@@ -46,7 +46,7 @@ import { thinkingHint, toolActionLine, toolLabel, toolResultLine } from "./tool-
 import { getCurrentLocale } from "./locale";
 import { apiFetch, readApiError } from "./api-client";
 import { refreshAccessToken } from "./auth-api";
-import { getPlanningModePref } from "./planning-mode-pref";
+import { getPlanningModePref, type PlanningModePref } from "./planning-mode-pref";
 import { useComposerCapabilities } from "./use-composer-capabilities";
 import { getTurnSnapshot, pendingSteerAcks, resetTurn } from "./turn-store";
 import {
@@ -996,6 +996,18 @@ function _loadPreferredModel(): { providerId: string; model: string } | null {
   }
 }
 
+/** The planning mode a send's wire snapshot carries for this preference. */
+export function planningWireMode(
+  planningCapability: boolean,
+  preference: PlanningModePref = getPlanningModePref(),
+): "planning" | "off" | null {
+  // Of the three states, only planning / off need wire fields; auto is the backend default and can be omitted,
+  // keeping ordinary-turn request bodies byte-identical to before off was wired. Never send when capability is false.
+  return planningCapability
+    ? (({ planning: "planning", off: "off", auto: null }) as const)[preference]
+    : null;
+}
+
 export function captureComposerSubmissionWireSnapshot(
   sessionId: string | null,
   planningCapability: boolean,
@@ -1007,13 +1019,7 @@ export function captureComposerSubmissionWireSnapshot(
     userProfile: _loadUserProfile(),
     preferredProvider: preferred?.providerId ?? null,
     preferredModel: preferred?.model ?? null,
-    // Of the three states, only planning / off need wire fields; auto is the backend default and can be omitted,
-    // keeping ordinary-turn request bodies byte-identical to before off was wired. Never send when capability is false.
-    planningMode: planningCapability
-      ? (({ planning: "planning", off: "off", auto: null }) as const)[
-        getPlanningModePref()
-      ]
-      : null,
+    planningMode: planningWireMode(planningCapability),
     ...(draftChatBinding ? { draftChatBinding: { ...draftChatBinding } } : {}),
   };
 }

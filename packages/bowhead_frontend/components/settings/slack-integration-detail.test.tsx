@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { catalogText, expectRefreshedGlyph } from "@/__tests__/catalog-glyph";
@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api-client";
 
 const state = vi.hoisted(() => ({
   fetchConfig: vi.fn(),
+  saveConfig: vi.fn(),
   replace: vi.fn(),
   deployment: vi.fn(),
 }));
@@ -18,7 +19,7 @@ vi.mock("@/lib/use-app-router", () => ({
 vi.mock("@/lib/slack-integration-api", () => ({
   fetchSlackAdminConfig: () => state.fetchConfig(),
   beginSlackInstall: vi.fn(),
-  updateSlackAdminConfig: vi.fn(),
+  updateSlackAdminConfig: (values: unknown) => state.saveConfig(values),
 }));
 vi.mock("@/lib/settings-nav-counts", () => ({
   loadDeploymentFacts: () => state.deployment(),
@@ -126,6 +127,73 @@ describe("SlackIntegrationDetail", () => {
     expect(screen.getByRole("button", { name: "复制 订阅事件" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "复制 命令" })).toBeTruthy();
     expect(screen.queryByText("安装时请求的 Bot Token Scopes")).toBeNull();
+  });
+});
+
+describe("SlackIntegrationDetail credentials form", () => {
+  const saved = {
+    configured: true,
+    status: "draft" as const,
+    channel_answers_enabled: false,
+    client_id: "123.456",
+    client_secret_configured: true,
+    signing_secret_configured: true,
+    oauth_callback_url: "https://example.com/oauth/callback",
+  };
+  const saveBar = () => screen.getByRole("region", { name: "有未保存的更改" });
+
+  it("saves from the save bar and keeps saved secrets without resending them", async () => {
+    state.fetchConfig.mockResolvedValue(saved);
+    state.saveConfig.mockResolvedValue({ ...saved, channel_answers_enabled: true });
+    renderIntl(<SlackIntegrationDetail />);
+
+    const clientId = await screen.findByRole("textbox", { name: "客户端 ID Client ID" });
+    expect(clientId).toHaveProperty("value", "123.456");
+    // Required fields carry no visible marker (D1) but are announced as required.
+    expect(clientId).toHaveAttribute("aria-required", "true");
+    expect(screen.getAllByText("已保存")).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "有未保存的更改" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "允许在被 @ 后向频道线程公开回答" }));
+    fireEvent.click(within(saveBar()).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(state.saveConfig).toHaveBeenCalledOnce());
+    expect(state.saveConfig.mock.calls[0][0]).toEqual({ client_id: "123.456", channel_answers_enabled: true, status: "draft" });
+  });
+
+  it("names the missing Client ID under the field instead of relying on the browser", async () => {
+    state.fetchConfig.mockResolvedValue(saved);
+    renderIntl(<SlackIntegrationDetail />);
+    fireEvent.change(await screen.findByRole("textbox", { name: /客户端 ID/ }), { target: { value: " " } });
+    fireEvent.click(within(saveBar()).getByRole("button", { name: "保存" }));
+
+    expect(state.saveConfig).not.toHaveBeenCalled();
+    expect(screen.getByText("请填写 客户端 ID。")).toBeTruthy();
+    expect(within(saveBar()).getByText("1 项需要修改：客户端 ID")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /客户端 ID/ })));
+  });
+
+  it("says enabling needs the step 4 install before sending the request", async () => {
+    state.fetchConfig.mockResolvedValue(saved);
+    renderIntl(<SlackIntegrationDetail />);
+    fireEvent.change(await screen.findByRole("combobox", { name: "连接状态" }), { target: { value: "enabled" } });
+    fireEvent.click(within(saveBar()).getByRole("button", { name: "保存" }));
+
+    expect(state.saveConfig).not.toHaveBeenCalled();
+    expect(screen.getByText("先完成第 4 步「安装到 Slack」，才能启用。")).toBeTruthy();
+  });
+
+  it("keeps the save failure in the save bar with the typed values", async () => {
+    state.fetchConfig.mockResolvedValue(saved);
+    state.saveConfig.mockRejectedValue(new ApiError(500, "boom"));
+    renderIntl(<SlackIntegrationDetail />);
+    fireEvent.click((await screen.findAllByRole("button", { name: /更换/ }))[0]);
+    fireEvent.change(screen.getByLabelText(/客户端密钥/), { target: { value: "new-secret" } });
+    fireEvent.click(within(saveBar()).getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(state.saveConfig).toHaveBeenCalledOnce());
+    expect(state.saveConfig.mock.calls[0][0]).toMatchObject({ client_secret: "new-secret" });
+    expect(await within(saveBar()).findByText(/保存失败/)).toBeTruthy();
+    expect(screen.getByLabelText(/客户端密钥/)).toHaveProperty("value", "new-secret");
   });
 });
 

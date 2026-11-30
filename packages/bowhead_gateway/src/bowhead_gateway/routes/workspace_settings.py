@@ -50,7 +50,7 @@ _ALLOWED_KEYS = {
 # default_time_window) are **permanently excluded** from this allowlist; Datarc owns its semantics, Bowhead
 # does not duplicate them (user decision). Retire existing ghost rows via scripts/retire_bi_settings_keys.py.
 
-_VALID_UI_LANGUAGES = {"zh-CN", "en-US", "de-DE", "fr-FR"}
+_VALID_UI_LANGUAGES = {"zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"}
 _VALID_DATA_LANGUAGES = {"zh-CN", "en-US"}
 _VALID_WEEK_START = {"monday", "sunday"}
 

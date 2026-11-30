@@ -79,3 +79,23 @@ describe.each(locales)("new matrix errors — $locale", (entry) => {
     expect(document.body.textContent).not.toContain("createMatrix: 422");
   });
 });
+
+describe("personal files refused where only-me matrices can be chosen", () => {
+  it("points to switching who can see it to only me, with moving the files as the alternative", async () => {
+    const [entry] = locales;
+    function PrivateHarness() {
+      const [error, setError] = useState("");
+      return (
+        <NextIntlClientProvider locale={entry.locale} messages={entry.messages}>
+          <NewMatrixFlow workspaceId="ws_test" preselectedFileIds={["file_test"]} privateOption onCancel={vi.fn()} onCreated={vi.fn()} onError={setError} />
+          <output>{error}</output>
+        </NextIntlClientProvider>
+      );
+    }
+    render(<PrivateHarness />);
+    fireEvent.click(screen.getByRole("button", { name: /创建/ }));
+    const message = await screen.findByText(messagesZh.kbMatrix.err_create_personal_files_private);
+    expect(message.textContent).toContain("「仅自己」");
+    expect(message.textContent).toContain("移到当前空间");
+  });
+});

@@ -26,6 +26,7 @@ from bowhead_core.documents.upload_confirmation import (
     has_confirmation_schema,
     register_confirmation,
 )
+from bowhead_core.member_storage import MemberStorageQuota, consume_reservation, reconcile_presigned_storage_size
 from bowhead_core.space_governance import SpaceOperation
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active
 from fastapi import APIRouter, HTTPException, Request, status
@@ -202,6 +203,8 @@ async def _atomic_insert_pending(
     expires_at_iso: str,
     confirmation_backend: ArtifactBackend | None = None,
     checksum_sha256: str | None = None,
+    quota: MemberStorageQuota | None = None,
+    storage_reserved: bool = False,
 ) -> bool:
     """Phase 1.4a review P1-1: atomic SELECT-COUNT + INSERT inside
     BEGIN IMMEDIATE. Returns True on insert success, False if user is at
@@ -220,6 +223,10 @@ async def _atomic_insert_pending(
             if count >= _PRESIGN_PENDING_CAP:
                 await db.execute("ROLLBACK")
                 return False
+            if storage_reserved:
+                await consume_reservation(db, aid)
+            elif quota is not None:
+                await quota.require_capacity(db, size_bytes)
             await db.execute(
                 "INSERT INTO artifacts(id, filename, mime, size, source, path, "
                 "canvas_id, created_by, created_at, status, expires_at, "
@@ -301,25 +308,30 @@ async def confirm_multipart_office_upload(
     artifact_id = _new_artifact_id()
     digest = hashlib.sha256(content).hexdigest()
     now = datetime.now(UTC)
-    path = await store.put_account_owned_bytes(created_by=user_id, aid=artifact_id, content=content, filename=_safe_filename(filename), mime=mime)
-    inserted = await _atomic_insert_pending(
-        store.db_path,
-        aid=artifact_id,
-        filename=filename,
-        mime=mime,
-        size_bytes=len(content),
-        backend_path=path,
-        user_id=user_id,
-        workspace_id=workspace_id,
-        session_id=session_id,
-        created_at_iso=now.isoformat(),
-        expires_at_iso=(now + timedelta(seconds=_PRESIGN_DEFAULT_EXPIRES_S)).isoformat(),
-        confirmation_backend=store.backend,
-        checksum_sha256=digest,
-    )
-    if not inserted:
-        await store.backend.delete(path)
-        raise _file_error(status.HTTP_429_TOO_MANY_REQUESTS, "file_upload_pending_limit")
+    quota = await store.storage_quota(user_id, workspace_id)
+    safe_filename = _safe_filename(filename)
+    async with store.reserved_storage_write(quota, artifact_id, len(content), safe_filename):
+        path = await store.put_account_owned_bytes(created_by=user_id, aid=artifact_id, content=content, filename=safe_filename, mime=mime)
+        inserted = await _atomic_insert_pending(
+            store.db_path,
+            aid=artifact_id,
+            filename=filename,
+            mime=mime,
+            size_bytes=len(content),
+            backend_path=path,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            session_id=session_id,
+            created_at_iso=now.isoformat(),
+            expires_at_iso=(now + timedelta(seconds=_PRESIGN_DEFAULT_EXPIRES_S)).isoformat(),
+            confirmation_backend=store.backend,
+            checksum_sha256=digest,
+            storage_reserved=quota is not None,
+        )
+        if not inserted:
+            if quota is None:
+                await store.backend.delete(path)
+            raise _file_error(status.HTTP_429_TOO_MANY_REQUESTS, "file_upload_pending_limit")
     try:
         await confirm_upload(
             store,
@@ -415,6 +427,7 @@ async def files_presign(
         expires_at_iso=presigned.expires_at.isoformat(timespec="seconds"),
         confirmation_backend=backend if is_office else None,
         checksum_sha256=body.checksum_sha256,
+        quota=await store.storage_quota(user_id, workspace_id),
     )
     if not inserted:
         # P1-2 review note: signed envelope wasted; 1h TTL self-cleans. Log so
@@ -604,6 +617,8 @@ async def files_presign_confirm(
             if h is None:
                 raise _file_error(410, "file_presign_expired")
 
+    quota = await store.storage_quota(user_id, binding_workspace_id)
+
     # 2. CAS UPDATE: only one concurrent confirm wins
     async with _open_db(store.db_path) as db:
         cur = await db.execute(
@@ -677,6 +692,7 @@ async def files_presign_confirm(
     # surfaces correctly in Assets. Columns guaranteed present by the ALTER-raise
     # migration (artifact_store.initialize).
     actual_size = head.size
+    await reconcile_presigned_storage_size(store.db_path, quota, file_id, row["size"], actual_size, _MAX_UPLOAD_BYTES)
     ready_at = datetime.now(tz=UTC).isoformat(timespec="microseconds")
     async with _open_db(store.db_path) as db:
         cursor = await db.execute(

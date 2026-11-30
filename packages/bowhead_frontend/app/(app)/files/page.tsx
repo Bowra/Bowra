@@ -16,6 +16,7 @@ import clsx from "clsx";
 import { useTranslations } from "next-intl";
 
 import { PageFrame, PageHeader } from "@/components/shell/page-frame";
+import { Button } from "@/components/ui/button";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { CategoryBadge } from "@/components/files/category-badge";
 import {
@@ -133,6 +134,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const [revision, setRevision] = useState(0);
   const t = useTranslations("files_page");
   const tKb = useTranslations("knowledge_base");
+  const lt = useTranslations("file_library");
   const knowledgeBases = useKnowledgeBasesEnabled();
   /** Knowledge bases: `?add_to_kb=<id>` preselects that target in "Add to knowledge base" (the dialog does not open by itself). */
   const [addToKbTarget] = useState<string | null>(() =>
@@ -149,7 +151,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const [error, setError] = useState<string | null>(null);
   /** null = identity has not arrived (show a team-card placeholder in the add-to-knowledge-base dialog without briefly showing a lock). */
   const [canPromoteToTeam, setCanPromoteToTeam] = useState<boolean | null>(null);
-  const { activeId: activeSpaceId, items: spaces } = useSpaceSelection();
+  const { activeId: activeSpaceId, items: spaces, loading: spacesLoading } = useSpaceSelection();
   const activeSpaceName = spaces.find((w) => w.id === activeSpaceId)?.name ?? null;
   // Space viewers cannot add files to Space knowledge; Team owners and admins keep that right.
   const activeSpaceReadOnly = canPromoteToTeam !== true && spaces.find((w) => w.id === activeSpaceId)?.role === "viewer";
@@ -164,13 +166,35 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const [offset, setOffset] = useState(0);
 
   const [sel, setSel] = useState<string[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<Map<string, FileDTO>>(() => new Map());
+  const selectLibraryFiles = useCallback((ids: string[], visible: LibraryFile[] = []) => {
+    const checked = new Set(ids);
+    setSelectedFiles(previous => {
+      const next = new Map([...previous].filter(([id]) => checked.has(id)));
+      for (const file of visible) if (checked.has(file.file_id)) next.set(file.file_id, file);
+      return next;
+    });
+    setSel(ids);
+  }, []);
+  const knownFiles = useMemo(() => {
+    const result = new Map(selectedFiles);
+    for (const file of items) result.set(file.file_id, file);
+    return result;
+  }, [items, selectedFiles]);
+  const selectionTrigger = useRef<HTMLButtonElement | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  useEffect(() => {
+    setSel([]);
+    setSelectedFiles(new Map());
+    setSelecting(false);
+  }, [activeSpaceId]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [dlg, setDlg] = useState<FilesDialog | null>(null);
   const [toasts, setToasts] = useState<FilesToast[]>([]);
   const [flashId, setFlashId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingUpload[]>([]);
   /** P4 usage split: bytes for assets / run data. Display both separately so users know which group to clean up. */
-  const [usage, setUsage] = useState<{ assets: number; run_data: number } | null>(null);
+  const [usage, setUsage] = useState<Awaited<ReturnType<typeof fetchFilesUsage>> | null>(null);
   const uploading = pending.some((p) => !p.error);
   const uploadRef = useRef<HTMLInputElement>(null);
   const focusHandled = useRef(false);
@@ -337,7 +361,6 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const doDelete = useCallback(async (ids: string[], blockedInput: number) => {
     setDlg(null);
     let blocked = blockedInput;
-    const names = new Map(items.map((i) => [i.file_id, i.filename]));
     const ok: string[] = [];
     let kbRejected = 0;
     let inDocument = 0;
@@ -363,7 +386,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
     }
     // A single deletion hits the backend safeguard → show the guidance dialog instead of failing silently
     if (ok.length === 0 && kbRejected === 1 && ids.length === 1) {
-      const f = items.find((i) => i.file_id === ids[0]);
+      const f = knownFiles.get(ids[0]);
       if (f) {
         setDlg({ kind: "del-kb", name: midTruncate(f.filename, 28), onGoto: gotoKb });
         return;
@@ -415,12 +438,12 @@ function FilesPageContent({ modern }: { modern: boolean }) {
     else if (blocked > 0) undoToast(t("toast.deleted_partial", { count: ok.length, blocked }));
     else if (ok.length === 1) {
       // File versions: deleting a file deletes every version, and Undo restores them together.
-      const earlier = (items.find((i) => i.file_id === ok[0])?.version_count ?? 1) - 1;
-      const name = midTruncate(names.get(ok[0]) ?? "", 24);
+      const earlier = (knownFiles.get(ok[0])?.version_count ?? 1) - 1;
+      const name = midTruncate(knownFiles.get(ok[0])?.filename ?? "", 24);
       undoToast(earlier > 0 ? t("toast.deleted_versions", { name, count: earlier }) : t("toast.deleted", { name }));
     }
     else undoToast(t("toast.deleted_n", { count: ok.length }));
-  }, [fetchList, gotoKb, items, pushToast, refreshCounts, refreshUsage, t]);
+  }, [fetchList, gotoKb, knownFiles, pushToast, refreshCounts, refreshUsage, t]);
 
   const askDelete = useCallback((f: FileDTO) => {
     // D2: knowledge-base files cannot be deleted here; offer guidance without a bypass.
@@ -531,9 +554,9 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   }, [fetchList, pushToast, refreshCounts, refreshUsage, t]);
 
   const askPurge = useCallback((ids: string[]) => {
-    const blocked = ids.filter((id) => items.find((f) => f.file_id === id)?.in_kb).length;
+    const blocked = ids.filter((id) => knownFiles.get(id)?.in_kb).length;
     setDlg({ kind: "purge", count: ids.length, blocked, onConfirm: () => void doPurge(ids) });
-  }, [doPurge, items]);
+  }, [doPurge, knownFiles]);
 
   const doRestore = useCallback(async (f: FileDTO) => {
     try {
@@ -585,8 +608,8 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const rows = items;
 
   const kbBlocked = useMemo(
-    () => sel.filter((id) => rows.find((f) => f.file_id === id)?.in_kb).length,
-    [sel, rows],
+    () => sel.filter((id) => knownFiles.get(id)?.in_kb).length,
+    [sel, knownFiles],
   );
   const openRow = rows.find((f) => f.file_id === openId) ?? items.find((f) => f.file_id === openId) ?? null;
   const allOn = rows.length > 0 && rows.every((f) => sel.includes(f.file_id));
@@ -600,8 +623,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
         ? t("stat_run", { size: fmtSize(sizeTotal), count: total })
         : t("stat_assets", { size: fmtSize(sizeTotal), count: total });
   // P4 usage split (PRD §4.6): the current tab's size does not tell users which group to clean up. Show assets and run
-  // data **together**, revealing the actual breakdown, e.g. my PPT takes 30MB and the agent's intermediate
-  // data takes 168MB. Provide visibility without imposing a hard quota.
+  // data together so users can see where they can free space.
   const usageLine = usage
     ? t("usage_split", { assets: fmtSize(usage.assets), run: fmtSize(usage.run_data) })
     : null;
@@ -609,6 +631,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   // Run data 1.08 GB"): the split already names both groups' sizes and the tabs carry the counts, so the per-tab
   // size line only stands in until the split loads, and the trash keeps its own count line.
   const topbarSummary = tab === "trash" ? stat : usageLine ?? stat;
+  const quota = usage?.storage_quota;
 
   const libraryDrawer = (file: LibraryFile, close: () => void) => (
     <FileDrawer
@@ -854,6 +877,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
     );
   };
 
+  const singleSelection = modern && sel.length === 1 ? knownFiles.get(sel[0]) : undefined;
   return (
     // PageFrame (Header, Language & Paging Spec §2, §6 #15): the standard header and the 1120 column; the
     // existing underline tabs stay. The column is a flex column so the file list keeps scrolling inside .f-scroll.
@@ -868,12 +892,15 @@ function FilesPageContent({ modern }: { modern: boolean }) {
           ) : (
             topbarSummary
           )}
+          {quota && <span className="usage-split" data-testid="files-storage-quota">
+            {t("usage_quota", { used: fmtSize(quota.used_bytes), limit: fmtSize(quota.limit_bytes), remaining: fmtSize(quota.remaining_bytes) })}
+          </span>}
         </span>
       }
     >
       {modern ? <>
-        <LibraryBrowser revision={revision} onPage={setItems} onTab={setTab} selected={sel} onSelection={setSel}
-          onUpload={()=>uploadRef.current?.click()} renderFile={libraryDrawer} />
+        {spacesLoading ? <p role="status">{t("loading")}</p> : <LibraryBrowser selectionTrigger={selectionTrigger} key={activeSpaceId ?? ""} selecting={selecting} onSelecting={setSelecting} revision={revision} onPage={setItems} onTab={setTab} selected={sel} onSelection={selectLibraryFiles}
+          onUpload={()=>uploadRef.current?.click()} onRestore={doRestore} onPurge={id => askPurge([id])} renderFile={libraryDrawer} />}
         {pending.map(p=><div key={p.localId} role="status">{p.name} · {p.error ?? (p.pct ? p.pct+"%" : t("upload_uploading"))}
           <button onClick={()=>p.error?retryUpload(p):p.ctrl.abort()}>{p.error?t("state.retry"):t("bulk.cancel")}</button></div>)}
       </> : <>
@@ -1015,28 +1042,28 @@ function FilesPageContent({ modern }: { modern: boolean }) {
 
       {sel.length > 0 && (
         <div className="bulkbar">
-          <span className="bl">{t("bulk.selected", { count: sel.length })}</span>
+          <span className="bl" role="status">{singleSelection
+            ? lt("selected_file", { name: singleSelection.filename })
+            : t("bulk.selected", { count: sel.length })}</span>
           {tab === "trash" ? (
             <>
-            <button
-              type="button"
-              className="btn sec"
+            <Button
               onClick={() => setDlg({
                 kind: "restore-bulk",
                 count: sel.length,
                 onConfirm: () => {
                   setDlg(null);
                   void (async () => {
-                    const targets = rows.filter((f) => sel.includes(f.file_id));
+                    const targets = sel;
                     let restored = 0;
                     const failed: string[] = [];
                     let failureMessage = "";
-                    for (const file of targets) {
+                    for (const id of targets) {
                       try {
-                        await restoreFile(file.file_id);
+                        await restoreFile(id);
                         restored++;
                       } catch (error) {
-                        failed.push(file.file_id);
+                        failed.push(id);
                         failureMessage = t(fileError(error, "restore"));
                       }
                     }
@@ -1047,31 +1074,27 @@ function FilesPageContent({ modern }: { modern: boolean }) {
                   })();
                 },
               })}
-            >{t("bulk.restore")}</button>
-              <button
-                type="button"
-                className="btn sec"
+            >{t("bulk.restore")}</Button>
+              <Button
                 data-testid="purge-bulk"
                 onClick={() => askPurge(sel)}
-              >{t("bulk.purge")}</button>
+              >{t("bulk.purge")}</Button>
             </>
           ) : (
-            <button
-              type="button"
-              className="btn sec"
+            <Button
               onClick={() => {
                 // D2: skip knowledge-base files in batch deletion, but report them explicitly in the result toast.
-                const run = () => void doDelete(sel.filter((id) => !rows.find((f) => f.file_id === id)?.in_kb), kbBlocked);
+                const run = () => void doDelete(sel.filter((id) => !knownFiles.get(id)?.in_kb), kbBlocked);
                 // Behavior Batch B: deletion is undoable without confirmation (still explain consequences for report-referenced files first)
-                if (!sel.some((id) => rows.find((f) => f.file_id === id)?.has_canvas_ref)) {
+                if (!sel.some((id) => knownFiles.get(id)?.has_canvas_ref)) {
                   run();
                   return;
                 }
                 setDlg({ kind: "del-bulk", count: sel.length, blocked: kbBlocked, onConfirm: run });
               }}
-            >{t("bulk.delete")}</button>
+            >{t("bulk.delete")}</Button>
           )}
-          <button type="button" className="btn ghost" onClick={() => setSel([])}>{t("bulk.cancel")}</button>
+          <Button variant="ghost" onClick={() => { setSel([]); setSelecting(false); selectionTrigger.current?.focus({ preventScroll: true }); }}>{t("bulk.cancel")}</Button>
         </div>
       )}
 

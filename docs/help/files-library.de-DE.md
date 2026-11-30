@@ -1,15 +1,23 @@
 # Dateien finden und verwalten
 
-Öffnen Sie **Bibliothek → Dateien**. Unter **Dateien** stehen Uploads und gelieferte Dateien, unter **Ausführungsdaten** während der Ausführung gespeicherte Dateien und im Papierkorb gelöschte Dateien. Wechseln Sie bei Bedarf die Registerkarte und suchen oder filtern Sie die Liste.
-
-Wählen Sie den Dateinamen für Details, Vorschau, Download und verfügbare Aktionen der Wissensdatenbank. Fehlt die Vorschau, laden Sie bei entsprechender Berechtigung das Original herunter. Bei einer im Chat überarbeiteten Datei öffnen Sie den Versionsverlauf in den Ergebnissen, um eine erhaltene frühere Version herunterzuladen. [Eine Dateiversion finden](conversation-workbench.de-DE.md)
-
-Wählen Sie mehrere Zeilen für die unten angezeigten Sammelaktionen. Nach dem Löschen können Sie den Vorgang rückgängig machen oder aus dem Papierkorb wiederherstellen. Endgültiges Löschen lässt sich nicht rückgängig machen. Bei blockierenden Verweisen aus der Wissensdatenbank oder aus Dokumenten prüfen Sie zuerst die Verweise. Für die Suche als Wissensquelle fügen Sie die Datei im gewünschten Geltungsbereich hinzu und warten, bis die Indexierung abgeschlossen ist. Wenn Wissensdatenbanken aktiviert sind, fragt **Zur Wissensdatenbank hinzufügen** stattdessen nach einer Wissensdatenbank, die bestimmt, wer die Datei durchsuchen kann; **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt sie aus. Liegt diese Wissensdatenbank in „Mein Wissen“, im aktuellen Bereich oder im Team, nennt die Spalte **Wissensdatenbank** auch ihren Namen. [Wissensdatenbank verwenden](knowledge-base.de-DE.md)
+Öffnen Sie **Bibliothek → Dateien**.
 
 ## Ergebnisse und Speicher
 
-Öffnet sich die Dateiseite mit **Ergebnisse**, erscheint auf dem Desktop die neueste verfügbare Vorschau. Tippen Sie auf dem Smartphone auf den Dateinamen. Suchen Sie nach Dateinamen oder filtern Sie nach Space, Chat, Datum oder Format. Weitere Dateien finden Sie unter Uploads, Ausführungsdaten und Alle Dateien. Details zeigt Verweise und Versionen.
+Öffnet sich die Dateiseite mit **Ergebnisse**, erscheint auf dem Desktop die neueste verfügbare Vorschau. Tippen Sie auf dem Smartphone auf den Dateinamen. Suchen Sie nach Dateinamen oder Chattiteln. Öffnen Sie **Filter**, wählen Sie Space, Chat, Zeitraum oder Format und wenden Sie die Filter an. Beim Abbrechen bleibt die Liste erhalten. Über **Dateien auswählen** bearbeiten Sie mehrere Dateien und behalten die geöffnete Vorschau bei. Weitere Dateien finden Sie unter Uploads, Ausführungsdaten und Alle Dateien. Details zeigt Verweise und Versionen.
 
-Unter **Speicher verwalten** sehen Sie Verbrauch, Aufbewahrungsgründe und den Papierkorb mit der jeweiligen Wiederherstellungsfrist. Eine wiederhergestellte automatisch entfernte Version bleibt erhalten, bis Sie die Bereinigung wieder erlauben.
+Öffnen Sie **Weitere Aktionen** in der Vorschau, um Details anzuzeigen, die Datei herunterzuladen oder sie anzuheften. Für Textdateien enthält das Menü auch Suche, Zeilenumbruch und Kopieren. Beim Tabwechsel bleiben Suchbegriff und passende Filter erhalten. Mit **Diese Seite auswählen** können Sie Dateien auf mehreren Seiten derselben Suche auswählen.
+
+Unter **Speicher verwalten** sehen Sie die Belegung nach Dateigruppe und die Anzahl der Dateien je Ansicht. **Größte Dateien anzeigen** öffnet alle Dateien, nach Größe absteigend sortiert. Unter **Papierkorb öffnen** sehen Sie die Wiederherstellungsfrist jeder Datei. Über das Aktionsmenü können Sie sie wiederherstellen oder die endgültige Löschung bestätigen. In den Details einer Ausführungsdatei können Sie eine Version behalten oder die automatische Bereinigung wieder erlauben. Nach der Wiederherstellung bleibt eine automatisch entfernte Version geschützt.
 
 Teamverantwortliche und Administratoren wählen in den Teameinstellungen unter **Dateiaufbewahrung und Bereinigung** 30 Tage, 90 Tage, Aus oder die Installationsvorgabe. Prüfen Sie die Vorschau und wählen Sie, ob die geprüften vorhandenen Dateien einbezogen werden. Speicherplatz wird nach der endgültigen Entfernung frei.
+
+## Dateiversionen, Wiederherstellung und Wissensdatenbanken
+
+Wählen Sie den Dateinamen für Details, Vorschau, Download und verfügbare Aktionen der Wissensdatenbank. Fehlt die Vorschau, laden Sie bei entsprechender Berechtigung das Original herunter. Bei einer im Chat überarbeiteten Datei öffnen Sie den Versionsverlauf in den Ergebnissen, um eine erhaltene frühere Version herunterzuladen. [Eine Dateiversion finden](conversation-workbench.de-DE.md)
+
+Wählen Sie mehrere Zeilen für die unten angezeigten Sammelaktionen. Nach dem Löschen können Sie den Vorgang rückgängig machen oder aus dem Papierkorb wiederherstellen. Endgültiges Löschen lässt sich nicht rückgängig machen. Bei blockierenden Verweisen aus der Wissensdatenbank oder aus Dokumenten prüfen Sie zuerst die Verweise. Für die Suche als Wissensquelle fügen Sie die Datei im gewünschten Geltungsbereich hinzu und warten, bis die Indexierung abgeschlossen ist. Wenn Wissensdatenbanken aktiviert sind, fragt **Zur Wissensdatenbank hinzufügen** stattdessen nach einer Wissensdatenbank, die bestimmt, wer die Datei durchsuchen kann (voreingestellt ist Ihre eigene, die nur Sie durchsuchen können); **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt sie aus. Liegt diese Wissensdatenbank in „Mein Wissen“, im aktuellen Bereich oder im Team, nennt die Spalte **Wissensdatenbank** auch ihren Namen. [Wissensdatenbank verwenden](knowledge-base.de-DE.md)
+
+## Wenn die Dateiseite mit dem Tab „Dateien“ geöffnet wird
+
+Unter **Dateien** stehen Uploads und gelieferte Dateien, unter **Ausführungsdaten** während der Ausführung gespeicherte Dateien und im Papierkorb gelöschte Dateien. Wechseln Sie bei Bedarf die Registerkarte und suchen oder filtern Sie die Liste.

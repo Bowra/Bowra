@@ -381,6 +381,9 @@ class PersonalMcpStore:
             if row["auth_type"] == "oauth":
                 # Only where the member signs in is shown; the grant itself never leaves the store.
                 row["provider_host"] = self._oauth_provider_host(owner, row["id"], cipher) or urlsplit(row["endpoint"]).hostname
+            elif row["auth_type"] == "api_key":
+                # The header name is shown so an edit starts from it; the key itself never leaves the store.
+                row["api_key_header"] = self._api_key_header(owner, row["id"], cipher)
             row["tools"] = await self.rows(
                 "SELECT id,remote_name,description,risk,selected,schema_digest FROM personal_mcp_tool WHERE connection_id=?", (row["id"],)
             )
@@ -496,6 +499,13 @@ class PersonalMcpStore:
                 await db.rollback()
                 raise
         return identity
+
+    def _api_key_header(self, owner: str, identity: str, cipher: str) -> str:
+        try:
+            header = self.unseal(owner, identity, "credentials", cipher).get("header")
+        except PersonalMcpError:
+            header = None
+        return str(header or "X-API-Key")
 
     # ── Signed-in connections (OAuth). The sealed auth holds the grant; its ciphertext is the version. ──
 

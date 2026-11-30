@@ -1137,7 +1137,7 @@ async def test_disabled_language_choice_cannot_be_staged(settings, monkeypatch):
     from bowhead_core.config_copilot import get_form
 
     class LanguagePreferences(BaseModel):
-        output_language: Literal["de-DE", "en-US", "auto"] | None = None
+        output_language: Literal["de-DE", "en-US", "es-ES", "auto"] | None = None
 
     reg = get_form("workspace_i18n")
 
@@ -1161,8 +1161,9 @@ async def test_disabled_language_choice_cannot_be_staged(settings, monkeypatch):
     child, _ = await prepare_configuration_agent(lead, form_id="user_language", intent_quote=lead.user_text)
     read = await call(child, "configuration_read", form_id="user_language")
     assert "de-DE" not in read["allowed_values"]["output_language"]
+    assert "es-ES" in read["allowed_values"]["output_language"]
     assert "de-DE" not in json.dumps(read["schema"])
-    assert read["schema"]["properties"]["output_language"]["anyOf"][0]["enum"] == ["en-US", "auto"]
+    assert read["schema"]["properties"]["output_language"]["anyOf"][0]["enum"] == ["en-US", "es-ES", "auto"]
     result = await call(child, "configuration_propose", form_id="user_language", patch={"output_language": "de-DE"})
     assert result["error"] == "invalid_patch" and not settings[2].proposals
 

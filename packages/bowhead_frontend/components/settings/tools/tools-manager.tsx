@@ -77,18 +77,22 @@ import { useConnectorPresets } from "@/lib/use-connector-presets";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
+import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { SourceKindBadge, SourceRow, SourceStatusToggle } from "./source-row";
 import { formatDateYMD } from "@/lib/format";
 import { DialogShell, Dialog } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import {
   AlertTriangle,
   Check,
-  ChevronRight,
   Lock,
   RefreshCw,
   Search,
@@ -220,16 +224,6 @@ function DatarcScopePanel({
   );
 }
 
-function KindBadge({ kind }: { kind: string }) {
-  const t = useTranslations("settings.tools");
-  const isMcp = kind === "mcp";
-  return (
-    <span className={`legacy-badge-tool-kind ${isMcp ? "is-mcp" : "is-openapi"}`}>
-      {isMcp ? t("kind_mcp") : t("kind_openapi")}
-    </span>
-  );
-}
-
 function AuthBadge({ source }: { source: TeamToolSourcePublic }) {
   const t = useTranslations("settings.tools");
   if (source.auth_type === "oauth" && (source.oauth_authorized === false || source.oauth_sign_in_ended)) {
@@ -243,36 +237,6 @@ function AuthBadge({ source }: { source: TeamToolSourcePublic }) {
     <span className="legacy-ai-tools-auth is-set ai-tools-auth">
       <Lock size={10} /> {label}
     </span>
-  );
-}
-
-function StatusToggle({
-  on,
-  busy,
-  disabled,
-  label,
-  buttonRef,
-  onToggle,
-}: {
-  on: boolean;
-  busy?: boolean;
-  disabled?: boolean;
-  label: string;
-  buttonRef?: (node: HTMLButtonElement | null) => void;
-  onToggle: () => void;
-}) {
-  return (
-    <Switch
-      ref={buttonRef}
-      checked={on}
-      aria-label={label}
-      busy={busy}
-      disabled={disabled}
-      onCheckedChange={() => onToggle()}
-      className={`legacy-switch-tools${on ? " is-on" : ""}${busy || disabled ? " is-inert" : ""}${disabled ? " is-disabled" : ""}`}
-    >
-      <span className={`legacy-switch-tools-knob${on ? " is-on" : ""}`} />
-    </Switch>
   );
 }
 
@@ -335,42 +299,37 @@ function SourceCard({
   const operationsId = `tool-source-operations-${source.id}`;
   const hasOperationMatches = matchingOperationIds.length > 0;
   const visibleOperationIds = expanded ? source.selected_op_ids : matchingOperationIds;
+  const menuTrigger = () => managementActionsRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? null;
   return (
-    <div className={`legacy-ai-tools-card ai-tools-card${off ? " is-off" : ""}`}>
-      <div className="tool-source-card-top legacy-ai-tools-card-top">
-        <div className="tool-source-card-main legacy-ai-tools-card-main">
-          <div className="legacy-ai-tools-card-head">
-            <span className="legacy-ai-tools-card-name ai-tools-card-name">{source.name}</span>
-            <KindBadge kind={source.kind} />
-            <AuthBadge source={source} />
-            {needsAuth ? (
-              <span className="legacy-ai-tools-pill is-accent ai-tools-pill">
-                {t("oauth_needs_auth")}
-              </span>
-            ) : null}
-            {needsSelection && canChooseTools ? (
-              <span className="legacy-ai-tools-pill is-accent ai-tools-pill">{t("oauth_setup_pending")}</span>
-            ) : null}
-          </div>
-          {source.oauth_workspace_name ? <p className="legacy-ai-tools-card-meta">{t("oauth_workspace", { name: source.oauth_workspace_name })}</p> : null}
-          <div className="tool-source-card-metadata legacy-ai-tools-card-meta ai-tools-card-meta">
-            <span className="legacy-ai-tools-card-url ai-tools-card-url">
-              {source.base_url}
-            </span>
-            <span>·</span>
-            {/* WP2b-3c: show imported/total when more tools exist than were selected for import (e.g.
-                an authorized OAuth/MCP source with 5 selected of 11 enumerated); otherwise show the
-                imported count. The translation keys retain their legacy names to avoid churn. */}
-            <span>
-              {neverAuthorized
-                ? t("exposed_pending")
-                : source.tools_count > source.op_count
-                  ? t("exposed_of", { n: source.op_count, total: source.tools_count })
-                  : t("exposed", { n: source.op_count })}
-            </span>
-            <span>·</span>
-            <span>{t("updated", { date: formatDateYMD(source.updated_at) })}</span>
-          </div>
+    <SourceRow
+      name={source.name}
+      off={off}
+      badges={
+        <>
+          <SourceKindBadge kind={source.kind} />
+          <AuthBadge source={source} />
+          {needsAuth ? <span className="legacy-ai-tools-pill is-accent ai-tools-pill">{t("oauth_needs_auth")}</span> : null}
+          {needsSelection && canChooseTools ? <span className="legacy-ai-tools-pill is-accent ai-tools-pill">{t("oauth_setup_pending")}</span> : null}
+        </>
+      }
+      note={source.oauth_workspace_name ? <p className="legacy-ai-tools-card-meta">{t("oauth_workspace", { name: source.oauth_workspace_name })}</p> : null}
+      meta={[
+        <span key="url" className="legacy-ai-tools-card-url ai-tools-card-url">
+          {source.base_url}
+        </span>,
+        // WP2b-3c: show imported/total when more tools exist than were selected for import (e.g. an authorized
+        // OAuth/MCP source with 5 selected of 11 enumerated); otherwise show the imported count.
+        <span key="count">
+          {neverAuthorized
+            ? t("exposed_pending")
+            : source.tools_count > source.op_count
+              ? t("exposed_of", { n: source.op_count, total: source.tools_count })
+              : t("exposed", { n: source.op_count })}
+        </span>,
+        <span key="updated">{t("updated", { date: formatDateYMD(source.updated_at) })}</span>,
+      ]}
+      extra={
+        <>
           <UsageSummaryInline summary={source.usage_summary} onOpen={onOpenUsage} />
           {validateState ? (
             <div className="legacy-ai-tools-validate">
@@ -384,10 +343,7 @@ function SourceCard({
                 // credential-readiness §19 follow-up: an auth-rejected credential DID reach
                 // the upstream (reachable), but a green check would hide exactly what the
                 // admin came here to find out — split it into an amber credential state.
-                <span
-                  data-testid="validate-auth-rejected"
-                  className="legacy-ai-tools-vstate is-icon is-warn"
-                >
+                <span data-testid="validate-auth-rejected" className="legacy-ai-tools-vstate is-icon is-warn">
                   <AlertTriangle size={13} /> {t("reachable_auth_rejected")}
                 </span>
               ) : validateState.reachable === true ? (
@@ -403,232 +359,428 @@ function SourceCard({
               )}
             </div>
           ) : null}
-        </div>
-        <div className="tool-source-card-actions legacy-ai-tools-card-actions">
-          <div ref={managementActionsRef} className="tool-source-card-management-actions">
-            {isOauth && needsAuth ? (
-              <Button className="tool-source-card-action" size="sm" variant="primary" onClick={onAuthorize} disabled={busy}>
-                <Lock size={13} /> {t("action_authorize")}
-              </Button>
-            ) : needsSelection ? (
-              <Button
-                className="tool-source-card-action"
-                size="sm"
-                variant="primary"
-                disabled={busy}
-                onClick={(event) => {
-                  if (canChooseTools) onChooseTools(event.currentTarget);
-                  else onRefresh(event.currentTarget);
-                }}
-              >
-                {t(canChooseTools ? "action_choose_tools" : "action_refresh_tools")}
-              </Button>
-            ) : null}
-            <RowActionsMenu
-              label={t("more_actions_for", { name: source.name })}
-              pending={busy}
-              actions={[
-                ...(isOauth && !needsAuth ? [{ id: "reauthorize", label: t("action_reauthorize"), disabled: busy, onSelect: onAuthorize }] : []),
-                { id: "validate", label: t("action_validate"), disabled: busy, onSelect: onValidate },
-                ...(canRefresh && (!needsSelection || canChooseTools)
-                  ? [{
-                    id: "refresh",
-                    label: t("action_refresh_tools"),
-                    disabled: busy,
-                    // The menu item unmounts with the menu; return focus to the "⋯" trigger.
-                    onSelect: () => onRefresh(managementActionsRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? null),
-                  }]
-                  : []),
-                ...(canChooseTools && !needsSelection
-                  ? [{
-                    id: "choose-tools",
-                    label: t("action_choose_tools"),
-                    disabled: busy,
-                    onSelect: () => onChooseTools(managementActionsRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? null),
-                  }]
-                  : []),
-                ...(canApproveN8n && onN8nWorkflows
-                  ? [{
-                    id: "n8n-workflows",
-                    label: t("n8n_action"),
-                    disabled: busy,
-                    onSelect: () => onN8nWorkflows(managementActionsRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? null),
-                  }]
-                  : []),
-                ...(canChooseTools && onConfirmCategories
-                  ? [{
-                    id: "confirm-categories",
-                    label: t("category_action"),
-                    disabled: busy,
-                    onSelect: () => onConfirmCategories(managementActionsRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? null),
-                  }]
-                  : []),
-                { id: "edit", label: t("action_edit"), disabled: busy, onSelect: onEdit },
-                { id: "delete", label: t("action_delete"), danger: true, disabled: busy, onSelect: onDelete },
-              ]}
-            />
-          </div>
-          {/* Availability is independent information column, never crowded with edit/delete/expand actions. */}
-          <div
-            className="tool-source-card-availability legacy-ai-tools-avail ai-tools-avail"
+        </>
+      }
+      primaryAction={
+        isOauth && needsAuth ? (
+          <Button className="tool-source-card-action" size="sm" variant="primary" onClick={onAuthorize} disabled={busy}>
+            <Lock size={13} /> {t("action_authorize")}
+          </Button>
+        ) : needsSelection ? (
+          <Button
+            className="tool-source-card-action"
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={(event) => {
+              if (canChooseTools) onChooseTools(event.currentTarget);
+              else onRefresh(event.currentTarget);
+            }}
           >
-            <span className="legacy-ai-tools-avail-label ai-tools-avail-label">
-              {off || neverAuthorized ? t("status_disabled") : t("status_enabled")}
-            </span>
-            {/* WP2b-3c: a never-authorized OAuth source has 0 tools → can't be enabled. An ended sign-in
-                keeps its switch: the administrator may still turn the source off while re-authorizing. */}
-            <StatusToggle
-              on={!off && !neverAuthorized}
-              busy={busy}
-              disabled={off && (needsAuth || needsSelection)}
-              label={t("toggle_aria", { name: source.name })}
-              buttonRef={toggleRef}
-              onToggle={onToggleStatus}
-            />
-          </div>
-          <button
-            className={`tool-source-card-expand legacy-ai-icon-btn legacy-ai-tools-expand ai-tools-expand${expanded ? " is-expanded" : ""}`}
-            type="button"
-            aria-label={expanded ? t("collapse") : t("expand")}
-            aria-expanded={expanded}
-            aria-controls={operationsId}
-            onClick={onToggleExpand}
-          >
-            <ChevronRight size={15} />
-          </button>
-        </div>
-      </div>
-      {expanded || hasOperationMatches ? (
-        <div id={operationsId} className="legacy-ai-tools-ops ai-tools-ops">
-          <div className="legacy-ai-tools-ops-label ai-tools-ops-label">
-            {expanded
-              ? t("expand_exposed", { n: source.op_count })
-              : t("search_operation_matches", { n: matchingOperationIds.length })}
-          </div>
-          {visibleOperationIds.length ? (
-            <div className="legacy-ai-chip-row">
-              {visibleOperationIds.map((op) => (
-                source.usage_summary !== undefined ? (
-                  <button
-                    type="button"
-                    key={op}
-                    onClick={() => onOpenOperationUsage(op)}
-                    className={`legacy-ai-tools-op is-button ai-tools-op${matchingOperationIds.includes(op) ? " is-match" : ""}`}
-                  >
-                    {op}
-                  </button>
-                ) : (
-                  <span
-                    key={op}
-                    className={`legacy-ai-tools-op ai-tools-op${matchingOperationIds.includes(op) ? " is-match" : ""}`}
-                  >
-                    {op}
-                  </span>
-                )
-              ))}
+            {t(canChooseTools ? "action_choose_tools" : "action_refresh_tools")}
+          </Button>
+        ) : null
+      }
+      menu={{
+        label: t("more_actions_for", { name: source.name }),
+        pending: busy,
+        containerRef: managementActionsRef,
+        actions: [
+          ...(isOauth && !needsAuth ? [{ id: "reauthorize", label: t("action_reauthorize"), disabled: busy, onSelect: onAuthorize }] : []),
+          { id: "validate", label: t("action_validate"), disabled: busy, onSelect: onValidate },
+          // The menu item unmounts with the menu; focus returns to the "⋯" trigger.
+          ...(canRefresh && (!needsSelection || canChooseTools)
+            ? [{ id: "refresh", label: t("action_refresh_tools"), disabled: busy, onSelect: () => onRefresh(menuTrigger()) }]
+            : []),
+          ...(canChooseTools && !needsSelection
+            ? [{ id: "choose-tools", label: t("action_choose_tools"), disabled: busy, onSelect: () => onChooseTools(menuTrigger()) }]
+            : []),
+          ...(canApproveN8n && onN8nWorkflows
+            ? [{ id: "n8n-workflows", label: t("n8n_action"), disabled: busy, onSelect: () => onN8nWorkflows(menuTrigger()) }]
+            : []),
+          ...(canChooseTools && onConfirmCategories
+            ? [{ id: "confirm-categories", label: t("category_action"), disabled: busy, onSelect: () => onConfirmCategories(menuTrigger()) }]
+            : []),
+          { id: "edit", label: t("action_edit"), disabled: busy, onSelect: onEdit },
+          { id: "delete", label: t("action_delete"), danger: true, disabled: busy, onSelect: onDelete },
+        ],
+      }}
+      availability={{
+        label: off || neverAuthorized ? t("status_disabled") : t("status_enabled"),
+        // WP2b-3c: a never-authorized OAuth source has 0 tools → can't be enabled. An ended sign-in keeps its
+        // switch: the administrator may still turn the source off while re-authorizing.
+        control: (
+          <SourceStatusToggle
+            on={!off && !neverAuthorized}
+            busy={busy}
+            disabled={off && (needsAuth || needsSelection)}
+            label={t("toggle_aria", { name: source.name })}
+            buttonRef={toggleRef}
+            onToggle={onToggleStatus}
+          />
+        ),
+      }}
+      expand={{ expanded, controlsId: operationsId, expandLabel: t("expand"), collapseLabel: t("collapse"), onToggle: onToggleExpand }}
+      detail={
+        expanded || hasOperationMatches ? (
+          <>
+            <div className="legacy-ai-tools-ops-label ai-tools-ops-label">
+              {expanded ? t("expand_exposed", { n: source.op_count }) : t("search_operation_matches", { n: matchingOperationIds.length })}
             </div>
-          ) : (
-            <div className="legacy-ai-tools-ops-empty">{t("expand_empty")}</div>
-          )}
-        </div>
-      ) : null}
-    </div>
+            {visibleOperationIds.length ? (
+              <div className="legacy-ai-chip-row">
+                {visibleOperationIds.map((op) =>
+                  source.usage_summary !== undefined ? (
+                    <button
+                      type="button"
+                      key={op}
+                      onClick={() => onOpenOperationUsage(op)}
+                      className={`legacy-ai-tools-op is-button ai-tools-op${matchingOperationIds.includes(op) ? " is-match" : ""}`}
+                    >
+                      {op}
+                    </button>
+                  ) : (
+                    <span key={op} className={`legacy-ai-tools-op ai-tools-op${matchingOperationIds.includes(op) ? " is-match" : ""}`}>
+                      {op}
+                    </span>
+                  ),
+                )}
+              </div>
+            ) : (
+              <div className="legacy-ai-tools-ops-empty">{t("expand_empty")}</div>
+            )}
+          </>
+        ) : null
+      }
+    />
   );
 }
 
-// ── Edit dialog (WP3: rename/credentials; MCP tool reselection lives in Choose Tools) ──
+// ── Edit dialog: the same fields as create (name, read-only address, auth, credential); tool reselection lives in Choose Tools ──
+const EDIT_AUTH_TYPES: AuthType[] = ["none", "bearer", "api_key"];
+
 function EditDialog({
   source,
   busy,
+  error,
   onClose,
   onSave,
 }: {
   source: TeamToolSourcePublic;
   busy: boolean;
+  /** Save failure, shown in the dialog so it is not hidden behind it. */
+  error?: string | null;
   onClose: () => void;
-  onSave: (patch: { name?: string; auth_type?: AuthType; auth?: Record<string, string> | null }) => void;
+  onSave: (patch: SourceEditPatch) => void;
 }) {
   const t = useTranslations("settings.tools");
+  const isOauth = source.auth_type === "oauth";
+  const initialAuth = ((source.auth_type as AuthType) || "none") as AuthType;
+  // Basic stays selectable only on sources that already use it; create offers none / Bearer / API Key.
+  const authOptions = EDIT_AUTH_TYPES.includes(initialAuth) ? EDIT_AUTH_TYPES : [...EDIT_AUTH_TYPES, initialAuth];
   const [name, setName] = useState(source.name);
-  const [rotate, setRotate] = useState(false);
-  const [authType, setAuthType] = useState<AuthType>((source.auth_type as AuthType) || "none");
+  const [authType, setAuthType] = useState<AuthType>(initialAuth);
+  const [replacing, setReplacing] = useState(false);
   const [secret, setSecret] = useState("");
+  const [errors, setErrors] = useState<{ name?: string; secret?: string }>({});
+
+  const authChanged = authType !== initialAuth;
+  const hasSavedSecret = source.has_auth && initialAuth !== "none" && !authChanged;
+  // The server stores whatever is sent, an empty value included, so a new or replaced credential must be filled in.
+  const needsSecret = authType !== "none" && (!hasSavedSecret || replacing);
+  const nameChanged = name.trim() !== source.name;
+  const dirty = nameChanged || authChanged || (replacing && secret !== "");
+  const { requestClose, guardDialog } = useDirtyCloseGuard(dirty && !busy, onClose);
+  // A field's error goes away as soon as that field is edited; Save checks again.
+  const clearError = (field: "name" | "secret") => setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
 
   const submit = () => {
-    const patch: { name?: string; auth_type?: AuthType; auth?: Record<string, string> | null } = {};
-    if (name.trim() && name.trim() !== source.name) patch.name = name.trim();
-    if (rotate) {
+    const nextErrors: { name?: string; secret?: string } = {};
+    if (!name.trim()) nextErrors.name = t("edit_name_required");
+    if (!isOauth && needsSecret && !secret.trim()) nextErrors.secret = t("edit_secret_required");
+    setErrors(nextErrors);
+    if (nextErrors.name || nextErrors.secret) {
+      focusFirstInvalid();
+      return;
+    }
+    const patch: SourceEditPatch = {};
+    if (nameChanged) patch.name = name.trim();
+    if (!isOauth && (authChanged || replacing)) {
       patch.auth_type = authType;
       patch.auth = authType === "none" ? null : { value: secret };
+    }
+    if (Object.keys(patch).length === 0) {
+      onClose();
+      return;
     }
     onSave(patch);
   };
 
-  return (
-    <Dialog
-      title={t("edit_title", { name: source.name })}
-      onClose={onClose}
-      busy={busy}
-      footer={
-        <>
-          <Button onClick={onClose} disabled={busy}>
-            {t("cancel")}
-          </Button>
-          <Button variant="primary" onClick={submit} disabled={busy || (rotate && authType !== "none" && !secret)}>
-            {t("save")}
-          </Button>
-        </>
-      }
-    >
-      <Field id="edit-tool-name" label={t("edit_name_label")}>
-        <input id="edit-tool-name" name="edit_tool_name" autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} className="ui-input legacy-input-tools" />
-      </Field>
+  const authLabel = (value: AuthType) =>
+    value === "none" ? t("auth_opt_none") : value === "bearer" ? "Bearer" : value === "api_key" ? "API Key" : value === "basic" ? "Basic" : "OAuth";
 
-      {/* review P3: an oauth source's creds are managed by the Authorize button, NOT rotate — offering
-          the rotate control would let Save send auth_type="oauth" (backend 422). Show a hint instead. */}
-      {source.auth_type === "oauth" ? (
-        <div className="legacy-tools-edit-box">
-          <p className="legacy-tools-edit-oauth-note">
-            <Lock size={13} /> {t("edit_oauth_note")}
-          </p>
-        </div>
-      ) : (
-        <div className="legacy-tools-edit-box">
-          <label className="legacy-tools-edit-rotate">
-            <input type="checkbox" checked={rotate} onChange={(e) => setRotate(e.target.checked)} />
-            <span className="legacy-tools-inline-icon">
-              <RefreshCw size={13} /> {t("edit_rotate_creds")}
-            </span>
-          </label>
-          <p className="legacy-tools-edit-creds-note">{t("edit_creds_note")}</p>
-          {rotate ? (
-            <div className="legacy-tools-edit-rotate-fields">
-              <Field id="edit-tool-auth" label={t("edit_auth_label")}>
-                <select id="edit-tool-auth" name="edit_tool_auth" autoComplete="off" value={authType} onChange={(e) => setAuthType(e.target.value as AuthType)} className="ui-input legacy-input-tools">
-                  <option value="none">{t("auth_opt_none")}</option>
-                  <option value="bearer">Bearer</option>
-                  <option value="api_key">API Key</option>
-                </select>
+  return (
+    <>
+      <Dialog
+        title={t("edit_title_plain")}
+        onClose={requestClose}
+        busy={busy}
+        footer={
+          <>
+            <Button onClick={requestClose} disabled={busy}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" onClick={submit} loading={busy}>
+              {t("save")}
+            </Button>
+          </>
+        }
+      >
+        <Field id="edit-tool-name" label={t("edit_name_label")} error={errors.name}>
+          <Input
+            name="edit_tool_name"
+            value={name}
+            onValueChange={(next) => {
+              setName(next);
+              clearError("name");
+            }}
+          />
+        </Field>
+        <Field id="edit-tool-address" label={t("edit_address_label")} readOnly={{ reason: t("edit_address_locked") }}>
+          <span className="bh-mono">{source.base_url}</span>
+        </Field>
+        {isOauth ? (
+          <Field id="edit-tool-auth" label={t("edit_auth_label")} readOnly={{ reason: t("edit_oauth_note") }}>
+            OAuth
+          </Field>
+        ) : (
+          <>
+            <Field id="edit-tool-auth" label={t("edit_auth_label")}>
+              <SegmentedControl
+                value={authType}
+                busy={busy}
+                onValueChange={(next) => {
+                  setAuthType(next as AuthType);
+                  setSecret("");
+                  setReplacing(false);
+                  clearError("secret");
+                }}
+              >
+                {authOptions.map((option) => (
+                  <Segment key={option} value={option}>
+                    {authLabel(option)}
+                  </Segment>
+                ))}
+              </SegmentedControl>
+            </Field>
+            {authType !== "none" ? (
+              <Field id="edit-tool-secret" label={t("edit_secret_label")} hint={t("edit_secret_hint")} error={errors.secret}>
+                <SecretInput
+                  value={secret}
+                  onValueChange={(next) => {
+                    setSecret(next);
+                    clearError("secret");
+                  }}
+                  saved={hasSavedSecret ? {} : null}
+                  replacing={replacing}
+                  onReplacingChange={setReplacing}
+                  placeholder={t("secret_ph")}
+                  name="edit_tool_secret"
+                  disabled={busy}
+                />
               </Field>
-              {authType !== "none" ? (
-                <Field id="edit-tool-secret" label={t("edit_secret_label")}>
-                  <input
-                    id="edit-tool-secret"
-                    name="edit_tool_secret"
-                    type="password"
-                    autoComplete="new-password"
-                    value={secret}
-                    onChange={(e) => setSecret(e.target.value)}
-                    placeholder={t("secret_ph")}
-                    className="ui-input legacy-input-tools legacy-tools-input-mono"
-                  />
-                </Field>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      )}
-    </Dialog>
+            ) : null}
+          </>
+        )}
+        {error ? (
+          <Notice tone="error" className="legacy-tools-dialog-error">
+            {error}
+          </Notice>
+        ) : null}
+      </Dialog>
+      {guardDialog}
+    </>
+  );
+}
+
+// ── Built-in services: Tavily and Datarc dialogs. Their save endpoints always test first, so the primary is 测试并保存. ──
+function TavilyDialog({
+  configured,
+  busy,
+  error,
+  onClose,
+  onSave,
+}: {
+  configured: boolean;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSave: (key: string) => void;
+}) {
+  const t = useTranslations("settings.tools");
+  const [key, setKey] = useState("");
+  const [keyError, setKeyError] = useState<string | undefined>();
+  const { requestClose, guardDialog } = useDirtyCloseGuard(key.trim() !== "" && !busy, onClose);
+  const submit = () => {
+    if (!key.trim()) {
+      setKeyError(t("builtin_key_required"));
+      focusFirstInvalid();
+      return;
+    }
+    onSave(key.trim());
+  };
+  return (
+    <>
+      <Dialog
+        title={t("tavily_title")}
+        onClose={requestClose}
+        busy={busy}
+        footer={
+          <>
+            <Button onClick={requestClose} disabled={busy}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" onClick={submit} loading={busy}>
+              {t("verify_save")}
+            </Button>
+          </>
+        }
+      >
+        <p className="legacy-tools-dialog-lead">{t("tavily_desc")}</p>
+        {/* The saved key can't be kept by omission (PUT always takes a key), so a saved key is only described. */}
+        <Field id="tavily-api-key" label={t("tavily_key_label")} hint={configured ? t("tavily_key_replace_note") : t("tavily_key_note")} error={keyError}>
+          <SecretInput
+            name="tavily_api_key"
+            value={key}
+            onValueChange={(next) => {
+              setKey(next);
+              setKeyError(undefined);
+            }}
+            saved={null}
+            replacing={false}
+            onReplacingChange={() => undefined}
+            placeholder={t("tavily_key_placeholder")}
+            disabled={busy}
+          />
+        </Field>
+        {error ? <Notice tone="error" className="legacy-tools-dialog-error">{error}</Notice> : null}
+      </Dialog>
+      {guardDialog}
+    </>
+  );
+}
+
+type BuiltinDatarcInput = { name: string; endpoint: string; connection_key?: string };
+
+function BuiltinDatarcDialog({
+  tool,
+  busy,
+  error,
+  scopeRefreshing,
+  onRefreshScope,
+  onClose,
+  onSave,
+}: {
+  tool: TeamBuiltinTool | null;
+  busy: boolean;
+  error: string | null;
+  scopeRefreshing: boolean;
+  onRefreshScope: () => void;
+  onClose: () => void;
+  onSave: (input: BuiltinDatarcInput) => void;
+}) {
+  const t = useTranslations("settings.tools");
+  const [name, setName] = useState(tool?.name ?? "");
+  const [endpoint, setEndpoint] = useState(tool?.endpoint ?? "");
+  const [key, setKey] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [errors, setErrors] = useState<{ name?: string; endpoint?: string; key?: string }>({});
+  const clearError = (field: "name" | "endpoint" | "key") =>
+    setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+  const needsKey = !tool || replacing;
+  const dirty = name.trim() !== (tool?.name ?? "") || endpoint.trim() !== (tool?.endpoint ?? "") || key.trim() !== "";
+  const { requestClose, guardDialog } = useDirtyCloseGuard(dirty && !busy, onClose);
+
+  const submit = () => {
+    const nextErrors: { name?: string; endpoint?: string; key?: string } = {};
+    if (!name.trim()) nextErrors.name = t("builtin_name_required");
+    if (!endpoint.trim()) nextErrors.endpoint = t("builtin_endpoint_required");
+    if (needsKey && !key.trim()) nextErrors.key = t("builtin_key_required");
+    setErrors(nextErrors);
+    if (Object.values(nextErrors).some(Boolean)) {
+      focusFirstInvalid();
+      return;
+    }
+    // Omitting the key keeps the saved one; the server tests the connection on every save.
+    onSave({ name: name.trim(), endpoint: endpoint.trim(), ...(needsKey ? { connection_key: key.trim() } : {}) });
+  };
+
+  return (
+    <>
+      <Dialog
+        title={tool ? t("datarc_edit_title") : t("datarc_title")}
+        onClose={requestClose}
+        busy={busy}
+        footer={
+          <>
+            <Button onClick={requestClose} disabled={busy}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" onClick={submit} loading={busy}>
+              {t("verify_save")}
+            </Button>
+          </>
+        }
+      >
+        <p className="legacy-tools-dialog-lead">{t("datarc_desc")}</p>
+        <Field id="datarc-name" label={t("datarc_config_name_label")} error={errors.name}>
+          <Input
+            name="datarc_name"
+            value={name}
+            maxLength={60}
+            placeholder={t("datarc_config_name_placeholder")}
+            onValueChange={(next) => {
+              setName(next);
+              clearError("name");
+            }}
+          />
+        </Field>
+        <Field id="datarc-endpoint" label={t("datarc_endpoint_label")} error={errors.endpoint}>
+          <Input
+            name="datarc_endpoint"
+            type="url"
+            mono
+            value={endpoint}
+            placeholder={t("datarc_endpoint_placeholder")}
+            onValueChange={(next) => {
+              setEndpoint(next);
+              clearError("endpoint");
+            }}
+          />
+        </Field>
+        <Field id="datarc-key" label={t("datarc_key_label")} hint={t("datarc_key_note")} error={errors.key}>
+          <SecretInput
+            name="datarc_connection_key"
+            value={key}
+            onValueChange={(next) => {
+              setKey(next);
+              clearError("key");
+            }}
+            saved={tool ? { hint: tool.key_hint ? t("secret_hint_last4", { hint: tool.key_hint }) : undefined } : null}
+            replacing={replacing}
+            onReplacingChange={(next) => {
+              setReplacing(next);
+              clearError("key");
+            }}
+            placeholder={t("datarc_key_placeholder")}
+            disabled={busy}
+          />
+        </Field>
+        {tool ? <DatarcScopePanel tool={tool} refreshing={scopeRefreshing} onRefresh={onRefreshScope} /> : null}
+        {error ? <Notice tone="error" className="legacy-tools-dialog-error">{error}</Notice> : null}
+      </Dialog>
+      {guardDialog}
+    </>
   );
 }
 
@@ -672,7 +824,7 @@ function builtinSaveErrorKey(error: unknown): BuiltinSaveErrorKey {
 }
 
 type ManagerTab = "sources" | "services";
-const TOOLS_PAGE = "/capabilities/?type=tools";
+const TOOLS_PAGE = "/capabilities/tools/";
 
 /**
  * The tab a landing URL belongs to: the Google Workspace sign-in return (`?google=`) and a repair link for a Tool of
@@ -725,13 +877,9 @@ export function ToolsManager() {
   }, []);
   const [builtinPickerQuery, setBuiltinPickerQuery] = useState("");
   const [tavilyConfigOpen, setTavilyConfigOpen] = useState(false);
-  const [tavilyKey, setTavilyKey] = useState("");
   const [datarcConfigOpen, setDatarcConfigOpen] = useState(false);
   const [datarcEditTarget, setDatarcEditTarget] = useState<TeamBuiltinTool | null>(null);
   const [datarcDeleteTarget, setDatarcDeleteTarget] = useState<TeamBuiltinTool | null>(null);
-  const [datarcName, setDatarcName] = useState("");
-  const [datarcEndpoint, setDatarcEndpoint] = useState("");
-  const [datarcKey, setDatarcKey] = useState("");
   // Save errors inside dialog (local display); page error banner reserved for actual load failures.
   const [builtinSaveError, setBuiltinSaveError] = useState<BuiltinSaveErrorKey | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -743,6 +891,7 @@ export function ToolsManager() {
   // external-capability-onboarding §3.1 — curated preset catalog, fetched when the card opens.
   const connectorPresets = useConnectorPresets(createOpen);
   const [editTarget, setEditTarget] = useState<TeamToolSourcePublic | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const [pendingImpact, setPendingImpact] = useState<PendingImpact | null>(null);
   const [legacyDeleteTarget, setLegacyDeleteTarget] = useState<TeamToolSourcePublic | null>(null);
   const [validateStates, setValidateStates] = useState<Record<string, "pending" | ValidateResult>>({});
@@ -950,7 +1099,7 @@ export function ToolsManager() {
       setEditTarget(null);
       await refresh();
     } catch (e) {
-      setError(withHttpFailureReason(t("change_failed_safe"), e));
+      setEditError(withHttpFailureReason(t("change_failed_safe"), e));
     } finally {
       setBusy(false);
     }
@@ -1032,18 +1181,16 @@ export function ToolsManager() {
   const datarcMatchesPicker = !builtinPickerQuery.trim() || `北极九章 datarc ${t("datarc_desc")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase());
   const powerbiMatchesPicker = !builtinPickerQuery.trim() || "power bi powerbi 语义模型 semantic model".includes(builtinPickerQuery.trim().toLowerCase());
   const googleMatchesPicker = googlePickable && (!builtinPickerQuery.trim() || `google workspace gmail drive docs sheets slides calendar ${t("google_desc")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase()));
-  const saveTavily = async () => {
-    if (!tavilyKey.trim()) return;
+  const saveTavily = async (key: string) => {
     setBusy(true);
     setBuiltinSaveError(null);
     try {
-      await configureTavily(tavilyKey.trim(), true);
+      await configureTavily(key, true);
     } catch (e) {
       setBuiltinSaveError(builtinSaveErrorKey(e));
       setBusy(false);
       return;
     }
-    setTavilyKey("");
     setTavilyConfigOpen(false);
     try { await refresh(); } finally { setBusy(false); }
   };
@@ -1068,9 +1215,6 @@ export function ToolsManager() {
   };
   const openDatarcConfig = (tool?: TeamBuiltinTool) => {
     setDatarcEditTarget(tool ?? null);
-    setDatarcName(tool?.name ?? "");
-    setDatarcEndpoint(tool?.endpoint ?? "");
-    setDatarcKey("");
     setBuiltinSaveError(null);
     setDatarcConfigOpen(true);
     if (tool) void refreshScope(tool);
@@ -1078,29 +1222,16 @@ export function ToolsManager() {
   const closeDatarcConfig = () => {
     setDatarcConfigOpen(false);
     setDatarcEditTarget(null);
-    setDatarcName("");
-    setDatarcEndpoint("");
-    setDatarcKey("");
     setBuiltinSaveError(null);
   };
-  const saveDatarc = async () => {
-    if (!datarcName.trim() || !datarcEndpoint.trim() || (!datarcEditTarget && !datarcKey.trim())) return;
+  const saveDatarc = async (input: BuiltinDatarcInput) => {
     setBusy(true);
     setBuiltinSaveError(null);
     try {
       if (datarcEditTarget) {
-        await updateDatarcTool(datarcEditTarget.id, {
-          name: datarcName.trim(),
-          endpoint: datarcEndpoint.trim(),
-          ...(datarcKey.trim() ? { connection_key: datarcKey.trim() } : {}),
-        });
+        await updateDatarcTool(datarcEditTarget.id, input);
       } else {
-        await createDatarcTool({
-          name: datarcName.trim(),
-          endpoint: datarcEndpoint.trim(),
-          connection_key: datarcKey.trim(),
-          enabled: true,
-        });
+        await createDatarcTool({ ...input, connection_key: input.connection_key ?? "", enabled: true });
       }
     } catch (e) {
       setBuiltinSaveError(builtinSaveErrorKey(e));
@@ -1185,7 +1316,7 @@ export function ToolsManager() {
               label={t("more_actions_for", { name: "Tavily" })}
               actions={[{ id: "edit", label: t("action_edit"), onSelect: () => setTavilyConfigOpen(true) }]}
             />
-            <StatusToggle on={tavily.status === "enabled"} busy={rowBusy === "tavily"} label={t("toggle_tavily")} onToggle={() => void toggleTavily()} />
+            <SourceStatusToggle on={tavily.status === "enabled"} busy={rowBusy === "tavily"} label={t("toggle_tavily")} onToggle={() => void toggleTavily()} />
           </div> : null}
 
           {datarcTools.map((tool) => <div key={tool.id} className={`legacy-ai-tools-builtin ai-tools-builtin${tool.status === "enabled" ? "" : " is-off"}`}>
@@ -1201,7 +1332,7 @@ export function ToolsManager() {
                 { id: "delete", label: t("action_delete"), danger: true, onSelect: () => setDatarcDeleteTarget(tool) },
               ]}
             />
-            <StatusToggle on={tool.status === "enabled"} busy={rowBusy === tool.id} label={t("toggle_datarc", { name: tool.display_name })} onToggle={() => void toggleDatarc(tool)} />
+            <SourceStatusToggle on={tool.status === "enabled"} busy={rowBusy === tool.id} label={t("toggle_datarc", { name: tool.display_name })} onToggle={() => void toggleDatarc(tool)} />
           </div>)}
 
           {shopifyEnabled ? <ShopifyToolSection tools={shopifyTools} createRequest={shopifyCreateRequest} onChanged={refresh} /> : null}
@@ -1353,7 +1484,10 @@ export function ToolsManager() {
                     }
                     : undefined}
                   onAuthorize={() => openAuthorize(s)}
-                  onEdit={() => setEditTarget(s)}
+                  onEdit={() => {
+                    setEditError(null);
+                    setEditTarget(s);
+                  }}
                   onDelete={() => {
                     if (s.impact_guard_enabled) void openImpactConfirmation(s, "delete");
                     else setLegacyDeleteTarget(s);
@@ -1410,24 +1544,33 @@ export function ToolsManager() {
         </div>
       </Dialog> : null}
 
-      {tavilyConfigOpen ? <Dialog title={t("tavily_title")} onClose={() => { setTavilyConfigOpen(false); setBuiltinSaveError(null); }}>
-        <p className="legacy-tools-dialog-lead">{t("tavily_desc")}</p>
-        <Field id="tavily-api-key" label={t("tavily_key_label")}><input id="tavily-api-key" type="password" value={tavilyKey} onChange={(event) => setTavilyKey(event.target.value)} placeholder={t("tavily_key_placeholder")} className="ui-input legacy-input-tools" autoComplete="off" /></Field>
-        <p className="legacy-tools-dialog-note">{t("tavily_key_note")}</p>
-        {builtinSaveError ? <Notice tone="error" className="legacy-tools-dialog-error">{t(builtinSaveError)}</Notice> : null}
-        <div className="legacy-tools-dialog-actions"><Button variant="secondary" onClick={() => { setTavilyConfigOpen(false); setBuiltinSaveError(null); }}>{t("cancel")}</Button><Button variant="primary" onClick={() => void saveTavily()} disabled={busy || !tavilyKey.trim()}>{tavily ? t("save") : t("verify_save")}</Button></div>
-      </Dialog> : null}
+      {tavilyConfigOpen ? (
+        <TavilyDialog
+          configured={Boolean(tavily)}
+          busy={busy}
+          error={builtinSaveError ? t(builtinSaveError) : null}
+          onClose={() => { setTavilyConfigOpen(false); setBuiltinSaveError(null); }}
+          onSave={(key) => {
+            setBuiltinSaveError(null);
+            void saveTavily(key);
+          }}
+        />
+      ) : null}
 
-      {datarcConfigOpen ? <Dialog title={datarcEditTarget ? t("datarc_edit_title") : t("datarc_title")} onClose={closeDatarcConfig}>
-        <p className="legacy-tools-dialog-lead">{t("datarc_desc")}</p>
-        <Field id="datarc-name" label={t("datarc_config_name_label")}><input id="datarc-name" value={datarcName} onChange={(event) => setDatarcName(event.target.value)} placeholder={t("datarc_config_name_placeholder")} className="ui-input legacy-input-tools" autoComplete="off" maxLength={60} /></Field>
-        <Field id="datarc-endpoint" label={t("datarc_endpoint_label")}><input id="datarc-endpoint" value={datarcEndpoint} onChange={(event) => setDatarcEndpoint(event.target.value)} placeholder={t("datarc_endpoint_placeholder")} className="ui-input legacy-input-tools" autoComplete="url" /></Field>
-        <Field id="datarc-key" label={t("datarc_key_label")}><input id="datarc-key" type="password" value={datarcKey} onChange={(event) => setDatarcKey(event.target.value)} placeholder={datarcEditTarget ? t("datarc_key_keep_placeholder") : t("datarc_key_placeholder")} className="ui-input legacy-input-tools" autoComplete="off" /></Field>
-        <p className="legacy-tools-dialog-note">{t("datarc_key_note")}</p>
-        {datarcEditTarget ? <DatarcScopePanel tool={datarcEditTarget} refreshing={rowBusy === datarcEditTarget.id} onRefresh={() => void refreshScope(datarcEditTarget)} /> : null}
-        {builtinSaveError ? <Notice tone="error" className="legacy-tools-dialog-error">{t(builtinSaveError)}</Notice> : null}
-        <div className="legacy-tools-dialog-actions"><Button variant="secondary" onClick={closeDatarcConfig}>{t("cancel")}</Button><Button variant="primary" onClick={() => void saveDatarc()} disabled={busy || !datarcName.trim() || !datarcEndpoint.trim() || (!datarcEditTarget && !datarcKey.trim())}>{t("verify_save")}</Button></div>
-      </Dialog> : null}
+      {datarcConfigOpen ? (
+        <BuiltinDatarcDialog
+          tool={datarcEditTarget}
+          busy={busy}
+          error={builtinSaveError ? t(builtinSaveError) : null}
+          scopeRefreshing={datarcEditTarget ? rowBusy === datarcEditTarget.id : false}
+          onRefreshScope={() => { if (datarcEditTarget) void refreshScope(datarcEditTarget); }}
+          onClose={closeDatarcConfig}
+          onSave={(input) => {
+            setBuiltinSaveError(null);
+            void saveDatarc(input);
+          }}
+        />
+      ) : null}
 
       {datarcDeleteTarget ? <ConfirmDialog
         title={t("datarc_delete_title", { name: datarcDeleteTarget.display_name })}
@@ -1506,7 +1649,18 @@ export function ToolsManager() {
         />
       ) : null}
 
-      {editTarget ? <EditDialog source={editTarget} busy={busy} onClose={() => setEditTarget(null)} onSave={(p) => void onSaveEdit(p)} /> : null}
+      {editTarget ? (
+        <EditDialog
+          source={editTarget}
+          busy={busy}
+          error={editError}
+          onClose={() => setEditTarget(null)}
+          onSave={(p) => {
+            setEditError(null);
+            void onSaveEdit(p);
+          }}
+        />
+      ) : null}
 
       {pendingImpact ? (
         <ConfirmDialog
@@ -1568,6 +1722,7 @@ function ImpactDescription({ pending }: { pending: PendingImpact }) {
             ? t("impact_remove_auth_lead", { n: pending.source.op_count })
             : t("impact_disable_lead", { n: pending.source.op_count })}
       </div>
+      {summary.builtin_helpers === "can_use" ? <div>{t("impact_builtin_helpers")}</div> : null}
       {hasActiveImpact ? (
         <div className="legacy-tools-impact-grid"
         >

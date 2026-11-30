@@ -271,7 +271,7 @@ export interface AnalysisPayloadRef {
  * `answer` beats carry the latest `AnalysisPayloadRef` from final_answer.
  */
 export type TurnBeat =
-  | { kind: "narrative"; segId: string; text: string }
+  | { kind: "narrative"; segId: string; text: string; held?: true }
   | { kind: "step"; stepId: string }
   | { kind: "picker"; clarification: ThetaClarificationState }
   // chat-solidify O2 (2026-07-03): answer beat now carries text; previously only
@@ -414,6 +414,37 @@ export interface TurnState {
    *  Lives in turn-store so live SSE and replay run the same set/clear rules: replaying a
    *  finished turn always ends cleared because its later events clear it. */
   modelRetry?: ModelRetryStatus;
+  /** Withdrawn Lead text kept on screen until its replacement arrives (see {@link HeldReply}). */
+  held?: HeldReply;
+}
+
+/**
+ * Withdrawn Lead text held in place (2026-11-30, docs/sprints/answer-withdrawal-jump-2026-11-30).
+ *
+ * `llm.stream_restarted` withdraws text Lead already streamed: a reply the final-answer gate sent back, or an attempt
+ * the Router restarted. Removing it at once dropped the page by the answer's height. The withdrawn text instead stays as
+ * a `held` narrative beat while the new attempt's text builds up here; the hold is released when that text is as long,
+ * when any other beat arrives, or when the Turn ends. Release replays the new text onto the beats with the ordinary
+ * append rule, so the beats after release equal those of an immediate withdrawal: replay, archived views and every
+ * reader of `beats` see the same Turn.
+ */
+export interface HeldReply {
+  /** segId of the held beat (always the last beat while held). */
+  segId: string;
+  /** "answer_returned" for the final-answer gate; absent for a Router restart. */
+  reason?: string;
+  /** The gate's cause, e.g. "zero_evidence_numbers". */
+  cause?: string;
+  /** Code points of the held text. */
+  heldLength: number;
+  /** The new attempt's narrative deltas, in arrival order, not shown yet. */
+  rewrite: { segId: string; text: string }[];
+  /** Code points in `rewrite`. */
+  rewriteLength: number;
+}
+
+export function isHeldBeat(beat: TurnBeat): boolean {
+  return beat.kind === "narrative" && beat.held === true;
 }
 
 // ───────────────────────────────────────────────────────────────
@@ -428,7 +459,7 @@ export interface TurnState {
 export function selectNarrativeBuffer(state: TurnState | undefined): string {
   if (!state) return "";
   let out = "";
-  for (const b of state.beats) if (b.kind === "narrative") out += b.text;
+  for (const b of state.beats) if (b.kind === "narrative" && !b.held) out += b.text;
   return out;
 }
 
@@ -1117,7 +1148,7 @@ export interface ApplyStepStartedInput {
 }
 
 export function applyStepStarted(input: ApplyStepStartedInput): void {
-  const prev = _states.get(input.turnId) ?? _emptyTurnState(input.turnId);
+  const prev = _releaseHeld(_states.get(input.turnId) ?? _emptyTurnState(input.turnId));
 
   // Replace by stepId if already present (defensive against duplicate
   // step_started, e.g. resume after disconnect).
@@ -1791,7 +1822,7 @@ export interface ApplyConfirmationRequestedInput {
  */
 export function applyConfirmationRequested(input: ApplyConfirmationRequestedInput): void {
   if (!input.turnId || !input.stepId || !input.confirmation.id) return;
-  const prev = _states.get(input.turnId) ?? _emptyTurnState(input.turnId);
+  const prev = _releaseHeld(_states.get(input.turnId) ?? _emptyTurnState(input.turnId));
   const idx = prev.steps.findIndex((s) => s.stepId === input.stepId);
   if (idx >= 0 && prev.steps[idx]!.confirmation?.id === input.confirmation.id) return;
   const confirmation: StepConfirmation = {
@@ -1890,21 +1921,47 @@ export interface ApplyNarrativeAppendInput {
 
 export function applyNarrativeAppend(input: ApplyNarrativeAppendInput): void {
   const prev = _states.get(input.turnId) ?? _emptyTurnState(input.turnId);
-  // Phase 1.7-A — push or append a `narrative` beat per the same-segId
-  // append rule (tech-design §2.2). If the last beat is narrative with
-  // the same segId, append the delta; else push a new beat.
-  const lastBeat = prev.beats[prev.beats.length - 1];
-  let nextBeats: TurnBeat[];
-  if (lastBeat && lastBeat.kind === "narrative" && lastBeat.segId === input.segId) {
-    nextBeats = prev.beats.slice(0, -1).concat({
-      kind: "narrative",
-      segId: lastBeat.segId,
-      text: lastBeat.text + input.text,
-    });
-  } else {
-    nextBeats = [...prev.beats, { kind: "narrative", segId: input.segId, text: input.text }];
+  if (prev.held) {
+    // The new attempt builds up off screen; once it is as long as the held text it replaces it.
+    const rewrite = [...prev.held.rewrite, { segId: input.segId, text: input.text }];
+    const held = { ...prev.held, rewrite, rewriteLength: prev.held.rewriteLength + _codePoints(input.text) };
+    const next = held.rewriteLength >= held.heldLength ? _releaseHeld({ ...prev, held }) : { ...prev, held };
+    _commit(input.turnId, next, input.frameBatched ? "frame" : "now");
+    return;
   }
-  _commit(input.turnId, { ...prev, beats: nextBeats }, input.frameBatched ? "frame" : "now");
+  _commit(input.turnId, { ...prev, beats: _appendNarrative(prev.beats, input.segId, input.text) }, input.frameBatched ? "frame" : "now");
+}
+
+/** Phase 1.7-A — the same-segId append rule (tech-design §2.2): extend the last beat when it is the same segment, else push. */
+function _appendNarrative(beats: TurnBeat[], segId: string, text: string): TurnBeat[] {
+  const lastBeat = beats[beats.length - 1];
+  if (lastBeat && lastBeat.kind === "narrative" && !lastBeat.held && lastBeat.segId === segId) {
+    return beats.slice(0, -1).concat({ kind: "narrative", segId: lastBeat.segId, text: lastBeat.text + text });
+  }
+  return [...beats, { kind: "narrative", segId, text }];
+}
+
+function _codePoints(text: string): number {
+  let n = 0;
+  for (const _ of text) n += 1;
+  return n;
+}
+
+/** Release a held reply: drop the held beat and show the new attempt's text as if it had streamed visibly. */
+function _releaseHeld(prev: TurnState): TurnState {
+  if (!prev.held) return prev;
+  let beats = prev.beats.filter((beat) => !isHeldBeat(beat));
+  for (const piece of prev.held.rewrite) beats = _appendNarrative(beats, piece.segId, piece.text);
+  const { held: _released, ...rest } = prev;
+  void _released;
+  return { ...rest, beats };
+}
+
+/** The Turn ended or its card was finalized: show whatever replaced the held text. */
+export function releaseHeldReply(turnId: string): void {
+  const prev = _states.get(turnId);
+  if (!prev?.held) return;
+  _commit(turnId, _releaseHeld(prev));
 }
 
 /**
@@ -1914,19 +1971,71 @@ export function applyNarrativeAppend(input: ApplyNarrativeAppendInput): void {
  * segment); non-narrative beats are kept and narrative beats left empty are dropped.
  * Returns the segIds of the dropped beats. Shared by live SSE and replay.
  */
-export function applyNarrativeWithdrawn(turnId: string, chars: number): string[] {
-  const prev = _states.get(turnId);
+export interface NarrativeWithdrawalInfo {
+  reason?: string;
+  cause?: string;
+}
+
+/**
+ * `llm.stream_restarted` for Lead narrative, holding the withdrawn text on screen ({@link HeldReply}).
+ * While a hold is open the withdrawal trims the hidden new text; one longer than that releases the hold first and holds
+ * again. Returns the segIds of visible beats dropped, as {@link applyNarrativeWithdrawn} does.
+ */
+export function applyNarrativeWithdrawnHeld(turnId: string, chars: number, info: NarrativeWithdrawalInfo = {}): string[] {
+  let prev = _states.get(turnId);
   if (!prev || !(chars > 0)) return [];
+  if (prev.held) {
+    if (chars <= prev.held.rewriteLength) {
+      const rewrite = prev.held.rewrite.slice();
+      let remaining = chars;
+      while (remaining > 0 && rewrite.length > 0) {
+        const last = rewrite[rewrite.length - 1]!;
+        const trimmed = _dropTrailingCodePoints(last.text, remaining);
+        remaining = trimmed.remaining;
+        if (trimmed.text) rewrite[rewrite.length - 1] = { ...last, text: trimmed.text };
+        else rewrite.pop();
+      }
+      _commit(turnId, { ...prev, held: { ...prev.held, rewrite, rewriteLength: prev.held.rewriteLength - chars } });
+      return [];
+    }
+    prev = _releaseHeld(prev);
+  }
+  const result = _withdrawBeats(prev.beats, chars);
+  if (!result.changed) {
+    if (prev !== _states.get(turnId)) _commit(turnId, prev);
+    return [];
+  }
+  if (!result.removed.trim()) {
+    _commit(turnId, { ...prev, beats: result.beats });
+    return result.dropped;
+  }
+  const segId = `held:${result.dropped.join(",")}:${result.beats.length}`;
+  _commit(turnId, {
+    ...prev,
+    beats: [...result.beats, { kind: "narrative", segId, text: result.removed, held: true }],
+    held: { segId, reason: info.reason, cause: info.cause, heldLength: _codePoints(result.removed), rewrite: [], rewriteLength: 0 },
+  });
+  return result.dropped;
+}
+
+/**
+ * Withdraw the last `chars` code points of Lead narrative from `beats`. The text may span several narrative beats (a
+ * step started inside the attempt opens a new segment); non-narrative beats are kept and narrative beats left empty are
+ * dropped. `removed` is the withdrawn text in reading order.
+ */
+function _withdrawBeats(beats: TurnBeat[], chars: number): { beats: TurnBeat[]; dropped: string[]; removed: string; changed: boolean } {
   let remaining = chars;
   let changed = false;
   const dropped: string[] = [];
-  const nextBeats = prev.beats.slice();
+  const removed: string[] = [];
+  const nextBeats = beats.slice();
   for (let i = nextBeats.length - 1; i >= 0 && remaining > 0; i--) {
     const beat = nextBeats[i];
-    if (beat.kind !== "narrative") continue;
+    if (beat.kind !== "narrative" || beat.held) continue;
     const trimmed = _dropTrailingCodePoints(beat.text, remaining);
     remaining = trimmed.remaining;
     changed = true;
+    removed.unshift(beat.text.slice(trimmed.text.length));
     if (trimmed.text) {
       nextBeats[i] = { ...beat, text: trimmed.text };
     } else {
@@ -1934,9 +2043,16 @@ export function applyNarrativeWithdrawn(turnId: string, chars: number): string[]
       nextBeats.splice(i, 1);
     }
   }
-  if (!changed) return [];
-  _commit(turnId, { ...prev, beats: nextBeats });
-  return dropped;
+  return { beats: nextBeats, dropped, removed: removed.join(""), changed };
+}
+
+export function applyNarrativeWithdrawn(turnId: string, chars: number): string[] {
+  const prev = _states.get(turnId);
+  if (!prev || !(chars > 0)) return [];
+  const result = _withdrawBeats(prev.beats, chars);
+  if (!result.changed) return [];
+  _commit(turnId, { ...prev, beats: result.beats });
+  return result.dropped;
 }
 
 // chat-solidify W7 (2026-07-03): removed applyAnswerToken no-op; its claimed
@@ -1959,7 +2075,7 @@ export function applyNarrativeSuperseded(turnId: string): void {
 }
 
 export function applyFinalAnswer(input: ApplyFinalAnswerInput): void {
-  const prev = _states.get(input.turnId) ?? _emptyTurnState(input.turnId);
+  const prev = _releaseHeld(_states.get(input.turnId) ?? _emptyTurnState(input.turnId));
   // Phase 1.7-A — ONE `answer` beat per turn. A turn can emit final_answer twice
   // (M2 report-reliability: the canvas-pointer reconciliation corrective fires a
   // 2nd final_answer after a D6-hidden phantom; runner.answer is overwritten in
@@ -2023,7 +2139,7 @@ export function pushPickerBeat(
   turnId: string,
   clarification: ThetaClarificationState,
 ): void {
-  const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  const prev = _releaseHeld(_states.get(turnId) ?? _emptyTurnState(turnId));
   // Idempotency: skip if a picker beat with the same clarificationId is
   // already in beats (dup clarification_required is rare but possible
   // across resume / replay paths).
@@ -2043,7 +2159,7 @@ export function pushPickerBeat(
  * replay/reconnect won't add a second card). Plan data lives in plan-store.
  */
 export function pushPlanBeat(turnId: string, planId: string): void {
-  const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  const prev = _releaseHeld(_states.get(turnId) ?? _emptyTurnState(turnId));
   const exists = prev.beats.some((b) => b.kind === "plan" && b.planId === planId);
   if (exists) return;
   _commit(turnId, { ...prev, beats: [...prev.beats, { kind: "plan", planId }] });
@@ -2054,7 +2170,7 @@ export function pushPlanBeat(turnId: string, planId: string): void {
  * Idempotent by key, so a `steer.applied` event delivered again adds nothing.
  */
 export function pushSteerBeat(turnId: string, beat: { key: string; text: string; queuedAt?: string }): void {
-  const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  const prev = _releaseHeld(_states.get(turnId) ?? _emptyTurnState(turnId));
   if (prev.beats.some((b) => b.kind === "steer" && b.key === beat.key)) return;
   _commit(turnId, { ...prev, beats: [...prev.beats, { kind: "steer", ...beat }] });
 }
@@ -2108,7 +2224,7 @@ export function applyTurnBlockedPlan(turnId: string, planId: string): void {
  * won't add a second card). Proposal payload lives in config-copilot-lite store.
  */
 export function pushLiteBeat(turnId: string, proposalId: string): void {
-  const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  const prev = _releaseHeld(_states.get(turnId) ?? _emptyTurnState(turnId));
   const exists = prev.beats.some((b) => b.kind === "lite" && b.proposalId === proposalId);
   if (exists) return;
   _commit(turnId, { ...prev, beats: [...prev.beats, { kind: "lite", proposalId }] });
@@ -2120,7 +2236,7 @@ export function pushLiteBeat(turnId: string, proposalId: string): void {
  * visible in its own turn (tech-design-batch1b §3-4). Draft payload lives in config-copilot-draft store.
  */
 export function pushDraftBeat(turnId: string, draftId: string): void {
-  const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  const prev = _releaseHeld(_states.get(turnId) ?? _emptyTurnState(turnId));
   const exists = prev.beats.some((b) => b.kind === "draft" && b.draftId === draftId);
   if (exists) return;
   _commit(turnId, { ...prev, beats: [...prev.beats, { kind: "draft", draftId }] });

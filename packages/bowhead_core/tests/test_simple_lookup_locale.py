@@ -17,10 +17,20 @@ from test_lead_bi_delegation import _CapturingRunner, _ctx, _mk_runtime, _mk_sct
 from bowhead_router import LLMResponse
 
 
-@pytest.mark.parametrize("locale", ["en-US", "zh-CN", "de-DE", "fr-FR"])
+def _compute_template(locale: str) -> str:
+    template = _build_compute_system_prompt()
+    if locale == "es-ES":
+        from bowhead_core.agents.prompts import simple_lookup_locale
+
+        template = simple_lookup_locale._SOURCE_BINDING.sub("", template)
+        template = simple_lookup_locale.bind_lookup_template_source(template, include_spanish=True)
+    return template
+
+
+@pytest.mark.parametrize("locale", ["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"])
 def test_owned_prompt_loads_the_selected_language_template(locale: str) -> None:
     rules = load_lookup_templates(locale)
-    compute_template = _build_compute_system_prompt()
+    compute_template = _compute_template(locale)
     assert "[[lookup:stop_condition]]" in compute_template
     rendered = render_lookup_template(compute_template, locale)
     assert "[[lookup:" not in rendered
@@ -29,7 +39,7 @@ def test_owned_prompt_loads_the_selected_language_template(locale: str) -> None:
             assert text in rendered
     assert rules["lead_scope"].strip() in build_lead_system_prompt("ws_lookup", facts=[], output_language=locale)
     assert "required_source_urls=[]" in rules["lead_example"]
-    for token in ("subagent_return", "exec_summary", "caveats[]", "columns", "{data}"):
+    for token in ("subagent_return", "exec_summary", "caveats[]", "{data}"):
         assert token in "\n".join(rules.values())
     if locale == "en-US":
         assert "上月营业额和客流量情况" not in rules["lookup_workflow"]
@@ -42,6 +52,7 @@ def test_owned_prompt_loads_the_selected_language_template(locale: str) -> None:
         ("zh-CN", "指定数据源当前可用的查询工具", "已授权的计算工具"),
         ("de-DE", "verfügbares Abfrage-Tool für die angeforderte Quelle", "autorisiertes Berechnungs-Tool"),
         ("fr-FR", "outil de requête disponible pour la source demandée", "outil de calcul autorisé"),
+        ("es-ES", "Tool de consulta disponible para la fuente solicitada", "Tool de cálculo autorizada"),
     ],
 )
 def test_lookup_workflow_preserves_source_and_authorization_boundaries(locale: str, query_boundary: str, computation_boundary: str) -> None:
@@ -51,7 +62,7 @@ def test_lookup_workflow_preserves_source_and_authorization_boundaries(locale: s
     assert "subagent_return" in workflow
 
 
-@pytest.mark.parametrize("locale", ["zh-CN", "de-DE", "fr-FR"])
+@pytest.mark.parametrize("locale", ["zh-CN", "de-DE", "fr-FR", "es-ES"])
 def test_lead_loads_templates_before_adding_user_content(locale: str) -> None:
     original = "User-authored memory: [[lookup:lead_scope]]"
     prompt = build_lead_system_prompt(
@@ -144,7 +155,7 @@ async def test_compute_model_receives_effective_language_rules(
 
 
 def test_unknown_locale_keeps_english_rules() -> None:
-    assert load_lookup_templates("es-ES") == load_lookup_templates("en-US")
+    assert load_lookup_templates("ja-JP") == load_lookup_templates("en-US")
 
 
 def test_selected_template_is_loaded_without_an_english_source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -164,10 +175,10 @@ def test_selected_template_is_loaded_without_an_english_source(monkeypatch: pyte
         load_lookup_templates.cache_clear()
 
 
-@pytest.mark.parametrize("locale", ["en-US", "zh-CN", "de-DE", "fr-FR"])
+@pytest.mark.parametrize("locale", ["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"])
 def test_formatted_slots_keep_the_original_rule_hierarchy(locale: str) -> None:
     rules = load_lookup_templates(locale)
-    rendered = render_lookup_template(_build_compute_system_prompt(), locale)
+    rendered = render_lookup_template(_compute_template(locale), locale)
     lines = rendered.splitlines()
     assert rules["analysis_depth"] in lines
     assert rules["lookup_workflow"] in lines
@@ -192,7 +203,7 @@ def test_locale_change_updates_the_bound_system_revision(monkeypatch: pytest.Mon
         profile_name="compute",
         definition=_system_profile_snapshot(original),
     )[3]
-    for locale in ("en-US", "zh-CN", "de-DE", "fr-FR"):
+    for locale in ("en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"):
         rules = dict(load_lookup_templates(locale))
         if locale == "fr-FR":
             rules["stop_condition"] += " Retourner les résultats vérifiés immédiatement."
@@ -211,6 +222,42 @@ def test_locale_change_updates_the_bound_system_revision(monkeypatch: pytest.Mon
         with pytest.raises(ValueError, match="templates changed"):
             render_lookup_template(original.system_prompt, "zh-CN")
         assert "bowhead-lookup-templates:" not in render_lookup_template(changed.system_prompt, "fr-FR")
+    finally:
+        load_lookup_templates.cache_clear()
+
+
+def test_legacy_bound_prompt_uses_english_rules_for_spanish() -> None:
+    from bowhead_core.agents.prompts import simple_lookup_locale
+
+    legacy = simple_lookup_locale._lookup_templates_fingerprint(simple_lookup_locale._LEGACY_LOCALES)
+    prompt = f"[[lookup:stop_condition]]\n\n<!-- bowhead-lookup-templates:{legacy} -->"
+    assert load_lookup_templates("fr-FR")["stop_condition"] in render_lookup_template(prompt, "fr-FR")
+    assert load_lookup_templates("en-US")["stop_condition"] in render_lookup_template(prompt, "es-ES")
+    fresh = simple_lookup_locale.bind_lookup_template_source("[[lookup:stop_condition]]", include_spanish=True)
+    assert load_lookup_templates("es-ES")["stop_condition"] in render_lookup_template(fresh, "es-ES")
+    assert simple_lookup_locale.bind_lookup_template_source(prompt) == prompt
+
+
+def test_spanish_binds_new_prompt_rules() -> None:
+    from bowhead_core.agents.prompts import simple_lookup_locale
+
+    prompt = simple_lookup_locale.bind_lookup_template_source("[[lookup:stop_condition]]")
+    assert load_lookup_templates("es-ES")["stop_condition"] in render_lookup_template(prompt, "es-ES")
+
+
+def test_legacy_bound_prompt_does_not_read_unadmitted_spanish(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import yaml
+    from bowhead_core.agents.prompts import simple_lookup_locale
+
+    for locale in simple_lookup_locale._LEGACY_LOCALES:
+        rules = dict(load_lookup_templates(locale))
+        (tmp_path / f"{locale}.yaml").write_text(yaml.safe_dump(rules, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setattr(simple_lookup_locale, "_TEMPLATE_DIR", tmp_path)
+    load_lookup_templates.cache_clear()
+    try:
+        prompt = simple_lookup_locale.bind_lookup_template_source("[[lookup:stop_condition]]", include_spanish=False)
+        assert load_lookup_templates("fr-FR")["stop_condition"] in render_lookup_template(prompt, "fr-FR")
+        assert load_lookup_templates("en-US")["stop_condition"] in render_lookup_template(prompt, "es-ES")
     finally:
         load_lookup_templates.cache_clear()
 

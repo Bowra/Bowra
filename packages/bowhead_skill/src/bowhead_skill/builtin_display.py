@@ -13,13 +13,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from bowhead_skill.builtin_listings import BUILTIN_LISTING_DESCRIPTIONS
+from bowhead_skill.builtin_listings_es import BUILTIN_SPANISH_DESCRIPTIONS
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-LISTING_LOCALES = ("en-US", "zh-CN", "de-DE", "fr-FR")
+LISTING_LOCALES = ("en-US", "zh-CN", "de-DE", "fr-FR", "es-ES")
 # DTO suffixes follow the authoring catalog's Tool translations (`description_en`, ...).
-_LOCALE_SUFFIX = {"en-US": "en", "zh-CN": "zh", "de-DE": "de", "fr-FR": "fr"}
+_LOCALE_SUFFIX = {"en-US": "en", "zh-CN": "zh", "de-DE": "de", "fr-FR": "fr", "es-ES": "es"}
 
 _DOCUMENT_TITLES = {
     "docx": "Word editing guide",
@@ -62,7 +63,10 @@ def builtin_listing_descriptions(skill_dir: Path, *, name: str) -> dict[str, str
     descriptions = BUILTIN_LISTING_DESCRIPTIONS.get(name)
     if not descriptions or not _is_installed_builtin(skill_dir, name):
         return {}
-    return {locale: descriptions[locale] for locale in LISTING_LOCALES if descriptions.get(locale)}
+    result = {locale: descriptions[locale] for locale in LISTING_LOCALES if descriptions.get(locale)}
+    if spanish := BUILTIN_SPANISH_DESCRIPTIONS.get(name):
+        result["es-ES"] = spanish
+    return result
 
 
 def listing_description_fields(spec: Any) -> dict[str, str]:

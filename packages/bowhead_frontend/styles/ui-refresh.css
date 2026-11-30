@@ -309,6 +309,158 @@
   --ui-btn-fg-hover: var(--c-err);
 }
 
+/* ── IconButton (components/ui/icon-button.tsx; controls standard 操作 · 图标按钮) ──
+ * Own rules, not part of the shared :is() lists above and below: those lists contain `.mset .iconbtn`, so their
+ * specificity would beat component rules such as `.ui-row-more.is-busy`. These rules sit before every component-specific
+ * rule (`.ui-row-more`, `.ui-dialog-sheet-close`, the drawer head), which keep winning where they differ. */
+:root:root .ui-icon-btn {
+  --ui-btn-bg: transparent;
+  --ui-btn-bg-hover: var(--c-fill-1);
+  --ui-btn-bg-press: var(--c-fill-2);
+  --ui-btn-fg: var(--c-ink-3);
+  --ui-btn-fg-hover: var(--c-ink);
+  position: relative;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: var(--ui-btn-bg);
+  color: var(--ui-btn-fg);
+  font-family: var(--font-control);
+  vertical-align: middle;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    background-color var(--dur-fast) linear,
+    color var(--dur-fast) linear;
+}
+:root:root .ui-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+:root:root .ui-icon-btn:is([aria-pressed="true"], [aria-expanded="true"]) {
+  --ui-btn-bg: var(--c-fill-2);
+  --ui-btn-bg-hover: var(--c-fill-3);
+  --ui-btn-fg: var(--c-ink);
+}
+:root:root .ui-icon-btn--danger {
+  --ui-btn-fg-hover: var(--c-err);
+}
+:root:root .ui-icon-btn--approve {
+  --ui-btn-bg: var(--c-accent);
+  --ui-btn-bg-hover: var(--c-accent-hover);
+  --ui-btn-bg-press: var(--c-accent-press);
+  --ui-btn-fg: var(--c-accent-ink);
+  --ui-btn-fg-hover: var(--c-accent-ink);
+}
+:root:root .ui-icon-btn--filled {
+  --ui-btn-bg: var(--c-fill-2);
+  --ui-btn-bg-hover: var(--c-fill-3);
+  --ui-btn-bg-press: var(--c-fill-3);
+  --ui-btn-fg: var(--c-ink-2);
+  --ui-btn-fg-hover: var(--c-ink);
+}
+/* sm stays 24 on every pointer (not --control-h-sm, which becomes 44 on coarse pointers); the hit area grows instead */
+:root:root .ui-icon-btn--sm {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-1);
+}
+:root:root .ui-icon-btn--sm svg {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  :root:root .ui-icon-btn--sm::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+}
+:root:root .ui-icon-btn:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--ui-btn-bg-hover);
+  color: var(--ui-btn-fg-hover);
+}
+:root:root .ui-icon-btn:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--ui-btn-bg-press);
+  color: var(--ui-btn-fg-hover);
+}
+:root:root .ui-icon-btn:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .ui-icon-btn:is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+/* Busy stays at full strength and focusable; only the icon becomes a ring */
+:root:root .ui-icon-btn[aria-busy="true"] {
+  cursor: progress;
+  opacity: 1;
+}
+:root:root .ui-icon-btn__spinner {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--c-fill-3);
+  border-top-color: var(--c-ink-3);
+  border-radius: 50%;
+  animation: ui-row-more-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-icon-btn__spinner {
+    width: 8px;
+    height: 8px;
+    border: 0;
+    background: var(--c-accent);
+    animation: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-icon-btn__spinner {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--c-accent);
+  animation: none;
+}
+
+/* ── CopyButton (components/ui/copy-button.tsx; controls standard 操作 · 复制按钮) ──
+ * The trigger is a Button or IconButton; this only lays out the trigger with its status and keeps the button text
+ * as wide as its longest label, so 「复制」→「已复制」→「复制失败」 never moves the layout. */
+:root:root .ui-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  max-width: 100%;
+}
+:root:root .ui-copy__labels {
+  display: inline-grid;
+}
+:root:root .ui-copy__label {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+:root:root .ui-copy__label--reserve {
+  visibility: hidden;
+}
+:root:root .ui-copy__status {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+:root:root .ui-copy__status--failed {
+  color: var(--c-err-ink);
+}
+
 /* ── States: hover / press / focus / disabled / loading (shared by text/icon buttons) ── */
 :root:root
   :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle, .v2-icon-btn, .kb-iconbtn, .mset .iconbtn, .memory-v2-icon-button, .memory-v2-refresh):hover:not(:disabled, [aria-disabled="true"], .dis) {
@@ -419,7 +571,7 @@
 }
 /* Mono content (keys, templates, IDs) retains mono font */
 :root:root
-  :is(.settings-input.bh-mono, .mset .fld .inp.mono) {
+  :is(.settings-input.bh-mono, .mset .fld .inp.mono, .ui-input.ui-input--mono) {
   font-family: var(--font-v2-mono);
 }
 :root:root
@@ -971,7 +1123,7 @@
  * .ui-segmented (SegmentedControl) and .ui-tabs--segmented (segmented TabList) cover:
  * chart styles .cs-segment / .cs-choice-group, matrix booleans .mx-triseg,
  * single/bulk invites .people-invite-mode, team-theme preview .tb-mode-switch, personal appearance .segmented,
- * memory active/trash, agent marketplace sources, result filters .results-explorer-filter-row,
+ * memory active/trash, agent marketplace sources,
  * notifications .notification-tabs, chart inspection .rc-inspect-seg, result-viewer modes .result-viewer-modes,
  * workbench report/data/code .v2-ws-right-head .tabs, mobile chat/results .v2-ws-mobile-tabs-pill.
  * Two button groups lack radio semantics, appearance only: KB scope .kb-scope-chips, file categories .f-tools .chips.
@@ -1133,8 +1285,11 @@
 /* ── Underline tabs (TabList appearance="underline" → .ui-tabs--underline) ──
  * Covers files .f-tabs, skill drawer .drawer-tabs, members .people-view-tabs, OpenAPI .team-openapi-tabs,
  * team-theme history .tb-history-tabs, personal MCP .personal-mcp-tabs.
- * 13px, vertical 8px, gap 20; selected body-text color 600 + 2px accent underline; list bottom 0.5px hairline. */
+ * 13px, vertical 8px, gap 20; selected body-text color 600 + 2px accent underline; list bottom 0.5px hairline.
+ * The list lays its tabs out in a row itself: a TabList with no page class of its own (file reader, admin access,
+ * composer library picker) otherwise ran its tab labels together. */
 :root:root .ui-tabs--underline {
+  display: flex;
   gap: 20px;
   border: 0;
   background: transparent;
@@ -2645,6 +2800,8 @@
   height: var(--table-head-h);
   padding: 0 12px;
   border: 0;
+  /* Headers line up with their left-aligned cells (browsers centre th by default); numeric columns stay right. */
+  text-align: start;
   background: var(--c-surface);
   color: var(--c-ink-3);
   font-family: var(--font-control);
@@ -2665,6 +2822,11 @@
   border: 0;
   border-top: var(--hairline) solid var(--c-separator);
   vertical-align: middle;
+}
+/* Header cells inside the body (group rows, row headers) draw the same rule above them as data cells, so the line
+   under the column header and between groups is never missing. */
+:root:root .ui-table.ui-table tbody th {
+  border-top: var(--hairline) solid var(--c-separator);
 }
 :root:root .ui-table.ui-table tbody tr {
   transition: background-color var(--dur-fast) linear;
@@ -2693,6 +2855,137 @@
   width: 1%;
   text-align: right;
   white-space: nowrap;
+}
+/* Shared Table (components/ui/table.tsx). Grid: vertical rules in the same one line, only for tables whose cells are
+   compared one by one. Fixed: full width, columns from the colgroup, so stacked tables line up. A row that opens
+   something opens from anywhere on it. */
+:root:root .ui-table.ui-table--grid :is(th, td) + :is(th, td) {
+  border-left: var(--hairline) solid var(--c-separator);
+}
+:root:root .ui-table.ui-table--fixed {
+  width: 100%;
+  table-layout: fixed;
+}
+:root:root .ui-table.ui-table tbody tr.ui-table-row--openable {
+  cursor: pointer;
+}
+/* Selection cells (components/ui/table-select-cell.tsx): the label fills the cell so the whole cell toggles. */
+:root:root .ui-table.ui-table :is(th, td).ui-table-select {
+  width: 1%;
+  padding: 0;
+  cursor: default;
+}
+:root:root .ui-table-select__hit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: var(--table-row-h);
+  padding: 0 0 0 4px;
+  cursor: pointer;
+}
+:root:root .ui-table.ui-table th.ui-table-select .ui-table-select__hit {
+  min-height: var(--table-head-h);
+}
+
+/* Bulk action bar (components/ui/bulk-action-bar.tsx; controls audit, lists and cards §6). Inline: a band above the
+   table it acts on. Floating: stuck to the bottom of its list. */
+:root:root .ui-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--table-row-h);
+  margin: 0 0 8px;
+  padding: 6px 8px 6px 14px;
+  border: 0;
+  border-radius: var(--r-3);
+  background: var(--c-accent-tint);
+  box-shadow: inset 0 0 0 var(--hairline) var(--c-separator);
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+}
+:root:root .ui-bulkbar__count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root:root .ui-bulkbar__select-all {
+  color: var(--c-accent-text);
+}
+:root:root .ui-bulkbar__error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+:root:root .ui-bulkbar__space {
+  flex: 1 1 auto;
+}
+:root:root .ui-bulkbar__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+:root:root .ui-bulkbar__sep {
+  align-self: stretch;
+  width: var(--hairline);
+  margin: 4px 2px;
+  background: var(--c-separator);
+}
+:root:root .ui-bulkbar__hints {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+:root:root .ui-bulkbar--floating {
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+  max-width: 720px;
+  margin: 8px auto 0;
+  background: var(--c-surface);
+  box-shadow: var(--shadow-overlay), 0 0 0 var(--hairline) var(--c-separator);
+}
+@media (max-width: 639.98px) {
+  :root:root .ui-bulkbar[data-narrow="hide"] {
+    display: none;
+  }
+  :root:root .ui-bulkbar[data-narrow="dock"] {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    max-width: none;
+    margin: 0;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+    border-radius: 0;
+    background: var(--c-surface);
+    box-shadow: var(--shadow-overlay);
+  }
+  :root:root .ui-bulkbar[data-narrow="dock"] .settings-button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:root .ui-bulkbar {
+    animation: ui-bulkbar-in var(--dur-fast, 120ms) ease-out;
+  }
+}
+@keyframes ui-bulkbar-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* Team member table: two identity lines (name 13/500, email 12 ink4), avatar 28; tier/last-active one line, tabular digits */
@@ -2922,14 +3215,6 @@
 :root:root .ui-row-more.is-busy {
   opacity: 1;
   cursor: progress;
-}
-:root:root .ui-row-more-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--c-fill-3);
-  border-top-color: var(--c-ink-3);
-  border-radius: 50%;
-  animation: ui-row-more-spin 0.8s linear infinite;
 }
 @keyframes ui-row-more-spin {
   to {
@@ -3841,14 +4126,7 @@
   position: absolute;
   inset: -6px;
 }
-:root:root .ui-dialog-sheet-close:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-:root:root .ui-dialog-sheet-close:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
-}
+/* Disabled and focus come from IconButton (.ui-icon-btn): 0.4 and --c-focus, as every icon button */
 :root:root .settings-dialog[data-dialog-presentation="sheet"] > .settings-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
@@ -3894,4 +4172,331 @@
 /* Undo Toast (Menus Spec section 5, Component Spec Toast): completed action + undo, no state marker */
 :root:root .rho-toast.ui-toast--undo .legacy-toast-dot {
   display: none;
+}
+
+
+/* ── Configuration form kit (components/ui: Field marker and read-only value, Input / Select / Textarea modifiers,
+ * NumberInput, Checkbox, SecretInput, TestStatus). Config-form design docs/sprints/config-form-2026-11-29/. ── */
+:root:root .settings-field__marker {
+  margin-left: 2px;
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  white-space: nowrap;
+}
+/* The name an external console uses for this field, after the label in the person's words (飞书 应用 ID `APP_ID`). */
+:root:root .settings-field__key {
+  margin-left: 2px;
+  padding: 0;
+  background: none;
+  color: var(--c-ink-4);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+/* Read-only value: text plus a reason line, never a disabled input. */
+:root:root .settings-field__value {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+:root:root .settings-field__value-text {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-md);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+:root:root .settings-field__reason {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* Input / Select / Textarea modifiers; the base look is the ui-input family above. */
+:root:root .ui-input.ui-input--full {
+  width: 100%;
+}
+:root:root .ui-input.ui-input--compact {
+  width: 96px;
+}
+/* (0,5,0) like the family rule, which sets the default height. */
+:root:root .ui-input.ui-input--sm.ui-input--sm {
+  height: max(var(--control-h-sm), 1.6em);
+  min-height: var(--control-h-sm);
+}
+:root:root textarea.ui-textarea {
+  resize: vertical;
+}
+:root:root textarea.ui-textarea.ui-input--fixed {
+  resize: none;
+}
+
+/* NumberInput: compact, right-aligned, tabular; the unit follows the input. */
+:root:root .ui-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:root:root .ui-number__input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+:root:root .ui-number__unit {
+  color: var(--c-ink-3);
+  font-size: var(--fs-md);
+}
+
+/* Checkbox row: the whole row is the label; description and disabled reason under it. */
+:root:root .ui-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  cursor: pointer;
+}
+:root:root .ui-check > .ui-check__box {
+  flex: none;
+  margin: 1px 0 0;
+}
+:root:root .ui-check__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+:root:root :is(.ui-check__desc, .ui-check__reason) {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+:root:root .ui-check.is-disabled {
+  cursor: default;
+}
+:root:root .ui-check.is-disabled :is(.ui-check__label, .ui-check__desc) {
+  color: var(--c-ink-4);
+}
+:root:root .ui-check__box[aria-invalid="true"] {
+  box-shadow:
+    inset 0 0 0 1px var(--c-err),
+    0 0 0 3px var(--c-err-soft);
+}
+:root:root .ui-check__box[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  :root:root .ui-check {
+    min-height: 44px;
+    align-items: center;
+  }
+}
+
+/* SecretInput: Empty / Replacing show the input; Saved shows a status line and 更换. */
+:root:root .ui-secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:root:root .ui-secret__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:root:root .ui-secret--saved {
+  min-height: var(--control-h-md);
+}
+:root:root .ui-secret__status {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+:root:root .ui-secret__status svg {
+  flex: none;
+  color: var(--c-ink-3);
+}
+:root:root .ui-secret__hint {
+  color: var(--c-ink-3);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+}
+
+/* Dialog footer convention: 测试连接 on the left, 取消 and the primary on the right. */
+:root:root .settings-dialog__footer > .ui-dialog-footer-start {
+  display: flex;
+  gap: 8px;
+  margin-inline-end: auto;
+}
+
+/* A group of Checkboxes (one row each, label plus description). */
+:root:root .ui-check-list {
+  display: grid;
+  gap: 10px;
+}
+
+/* Explained choices (RadioGroup cards inside a form): title plus a line saying what happens. */
+:root:root .ui-choice-list {
+  display: grid;
+  gap: 8px;
+}
+:root:root .ui-choice-list > .ui-choice {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: left;
+}
+:root:root .ui-choice__title {
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+:root:root .ui-choice__hint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* TestStatus: icon plus text at the top of the section a test checks; no coloured side bar. */
+:root:root .ui-test-status {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+:root:root .ui-test-status__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+:root:root .ui-test-status__line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+:root:root .ui-test-status__icon {
+  flex: none;
+  color: var(--c-ink-3);
+}
+:root:root .ui-test-status--ok .ui-test-status__icon {
+  color: var(--c-ok);
+}
+:root:root .ui-test-status--failed .ui-test-status__icon {
+  color: var(--c-err);
+}
+:root:root .ui-test-status--running .ui-test-status__icon {
+  animation: ui-refresh-spin 0.9s linear infinite;
+}
+:root:root .ui-test-status__time {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+:root:root .ui-test-status__time::before {
+  content: "· ";
+}
+:root:root .ui-test-status__detail {
+  padding-left: 20px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-test-status--running .ui-test-status__icon {
+    animation: none;
+  }
+}
+
+/* ── List editor (config-form R1–R5, components/ui/list-editor.tsx): header once, each row shows what it has,
+   settings open in an expand row under it, one row at a time. Below 640px each row stacks. ── */
+:root:root .ui-list-editor {
+  overflow: hidden;
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
+}
+:root:root .ui-list-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+:root:root .ui-list-editor__empty {
+  padding: 16px;
+}
+:root:root .ui-list-editor > .ui-table.ui-table {
+  width: 100%;
+}
+:root:root .ui-list-editor__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+:root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__row > td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  vertical-align: top;
+}
+:root:root .ui-list-editor .ui-table.ui-table tbody tr.ui-list-editor__row.is-open {
+  background: var(--c-surface-2);
+}
+:root:root .ui-list-editor .ui-table.ui-table tbody tr:is(.ui-list-editor__note, .ui-list-editor__detail):hover {
+  background: transparent;
+}
+:root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__note > td {
+  height: auto;
+  padding-top: 0;
+  border-top: 0;
+}
+:root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__detail > td {
+  height: auto;
+  padding: 0;
+  border-top: 0;
+  background: var(--c-surface-2);
+}
+:root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__group > th {
+  height: auto;
+  padding: 12px 12px 6px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+@media (max-width: 639.98px) {
+  :root:root .ui-list-editor .ui-table.ui-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :root:root .ui-list-editor .ui-table.ui-table,
+  :root:root .ui-list-editor .ui-table.ui-table :is(tbody, tr, td) {
+    display: block;
+    width: 100%;
+  }
+  :root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__row {
+    padding: 8px 0;
+    border-top: var(--hairline) solid var(--c-separator);
+  }
+  :root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__row > td {
+    height: auto;
+    padding: 4px 12px;
+    border-top: 0;
+  }
+  :root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__row > td.ui-table-actions {
+    text-align: start;
+  }
 }

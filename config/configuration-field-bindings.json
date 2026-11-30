@@ -62,6 +62,20 @@
     "reason": "The original control reads value-free metadata; saves and permissions remain in the original editor.",
     "schema_revision": "f0765dbf409c74f00180"
   },
+  "team_execution_limits.member_storage_pro_gib": {
+    "kind": "control",
+    "file": "components/settings/execution-limits.tsx",
+    "marker": "team_execution_limits.${key}",
+    "reason": "The original Team control accepts integer GiB and saves an explicit null to inherit the deployment default for this tier.",
+    "schema_revision": "ded478df95c7a9f31d3e"
+  },
+  "team_execution_limits.member_storage_ultra_gib": {
+    "kind": "control",
+    "file": "components/settings/execution-limits.tsx",
+    "marker": "team_execution_limits.${key}",
+    "reason": "The original Team control accepts integer GiB and saves an explicit null to inherit the deployment default for this tier.",
+    "schema_revision": "ded478df95c7a9f31d3e"
+  },
   "team_execution_limits.sandbox_default_timeout_s": {
     "kind": "control",
     "file": "components/settings/execution-limits.tsx",
@@ -74,6 +88,13 @@
     "file": "components/settings/execution-limits.tsx",
     "marker": "team_execution_limits.${key}",
     "reason": "The original control reads value-free metadata; saves and permissions remain in the original editor.",
+    "schema_revision": "f0765dbf409c74f00180"
+  },
+  "team_execution_limits.sandbox_output_max_bytes": {
+    "kind": "control",
+    "file": "components/settings/execution-limits.tsx",
+    "marker": "team_execution_limits.sandbox_output_max_bytes",
+    "reason": "The original sandbox settings control displays MiB and saves the validated byte value through the existing Team action.",
     "schema_revision": "f0765dbf409c74f00180"
   },
   "team_model_config.kb": {
@@ -1274,8 +1295,8 @@
     "kind": "control",
     "file": "components/settings/profile.tsx",
     "marker": "user_language.output_language",
-    "reason": "The original control reads value-free metadata; saves and permissions remain in the original editor.",
-    "schema_revision": "d7d7d771e4070295ed89"
+    "reason": "The existing answer-language control reads value-free metadata; the Spanish backend value is gated and its UI option remains pending. Original save and permission boundaries remain in force.",
+    "schema_revision": "5f59e5eb3512f5d722ae"
   },
   "workspace_i18n.default_data_language": {
     "kind": "control",

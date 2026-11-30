@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 from bowhead_core._db import open_pooled_read_ctx, run_sqlite_authority_write
 from bowhead_core.artifact_store import mime_to_family
+from bowhead_core.results_read_model import derive_artifact_viewer_profile
 from bowhead_core.space_governance import SpaceOperation
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
@@ -39,6 +40,7 @@ class Filters(BaseModel):
     q: str = Field("", max_length=512)
     workspace_id: str = ""
     session_id: str = ""
+    exact_source: bool = False
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
     mime_family: str = ""
@@ -46,6 +48,8 @@ class Filters(BaseModel):
     in_kb: bool | None = None
     retention: bool = False
     sort: Literal["date", "size"] = "date"
+    initial_preview: bool = False
+    locate: str = Field("", max_length=256)
     cursor: str | None = Field(None, max_length=1024)
     limit: int = Field(50, ge=1, le=200)
 
@@ -68,11 +72,24 @@ class Entry:
     sent: bool
 
 
-def matches_source(query, session_id, title):
-    return not query or query == session_id or query.casefold() in (title or "").casefold()
+def matches_source(query: str, session_id: str | None, title: str | None, *, exact: bool = False) -> bool:
+    return not query or query == session_id or (not exact and query.casefold() in (title or "").casefold())
 
 
-async def inventory(request, *, view=None, exact=None, history=False, session="", byte_totals=None, roots=None, proofs=None):
+async def inventory(
+    request,
+    *,
+    view=None,
+    exact=None,
+    history=False,
+    session="",
+    exact_source=False,
+    keyword="",
+    source_options=None,
+    byte_totals=None,
+    roots=None,
+    proofs=None,
+):
     store = files._store(request)
     owner = files._user_id(request)
     await files._require_request_workspace_access(request, operation=READ, user_id=owner)
@@ -138,14 +155,14 @@ async def inventory(request, *, view=None, exact=None, history=False, session=""
             candidates = members if history else [newest]
             eligible = []
             for proof in proofs.get(root, ()):
-                if not matches_source(session, proof.session_id, proof.title):
+                if not matches_source(session, proof.session_id, proof.title, exact=exact_source):
                     continue
                 if proof.workspace_id and await allowed(files._ArtifactScope("space", proof.workspace_id, False)):
                     # An existing, hidden version cannot supply evidence about its visible sibling.
                     if not proof.pruned and not any(r.art.id == proof.artifact_id for r in group):
                         continue
                     eligible.append(proof)
-            delivery = max(eligible, key=lambda d: (d.delivered_at, d.session_id), default=None)
+            latest = max(eligible, key=lambda d: (d.delivered_at, d.session_id), default=None)
             sent = False
             for ws in {ws for member in members for ws in member.sent_spaces if ws}:
                 if await allowed(files._ArtifactScope("space", ws, False)):
@@ -153,6 +170,13 @@ async def inventory(request, *, view=None, exact=None, history=False, session=""
                     break
             for r in candidates:
                 a = r.art
+                delivery = latest
+                if view == "deliverables" and keyword and keyword != a.id and keyword.casefold() not in a.filename.casefold():
+                    delivery = max(
+                        (proof for proof in eligible if keyword.casefold() in (proof.title or "").casefold()),
+                        key=lambda d: (d.delivered_at, d.session_id),
+                        default=None,
+                    )
                 views = {"all"}
                 if delivery:
                     views.add("deliverables")
@@ -169,6 +193,12 @@ async def inventory(request, *, view=None, exact=None, history=False, session=""
                     origin = {"session_id": r.session_id, "session_title": r.session_title}
                 if delivery and (view == "deliverables" or exact):
                     origin = {"session_id": delivery.session_id, "session_title": delivery.title}
+                if source_options is not None:
+                    if view == "deliverables":
+                        source_options.update((proof.session_id, proof.title) for proof in eligible if proof.title)
+                    elif origin.get("session_id") and origin.get("session_title"):
+                        source_options[origin["session_id"]] = origin["session_title"]
+                    continue
                 stamp = a.deleted_at or (delivery.delivered_at if view == "deliverables" and delivery else a.created_at)
                 out.append(Entry(r, members, delivery, views, origin, stamp, scopes[a.id].workspace_id, sent))
     if exact and not out:
@@ -241,9 +271,13 @@ async def listing(request: Request, filters: Annotated[Filters, Query()]):
         art = e.row.art
         stamp = library._parse_iso_utc(e.stamp)
         return (
-            (not filters.q or filters.q.casefold() in art.filename.casefold() or filters.q == art.id)
+            (
+                filters.q.casefold() in (e.source.get("session_title") or "").casefold()
+                or filters.q.casefold() in art.filename.casefold()
+                or filters.q == art.id
+            )
             and (not filters.workspace_id or filters.workspace_id == e.space)
-            and matches_source(filters.session_id, e.source.get("session_id"), e.source.get("session_title"))
+            and matches_source(filters.session_id, e.source.get("session_id"), e.source.get("session_title"), exact=filters.exact_source)
             and (not filters.category or filters.category == art.category)
             and (not filters.mime_family or filters.mime_family == mime_to_family(art.mime))
             and (not filters.since or stamp and stamp.timestamp() >= filters.since.timestamp())
@@ -254,7 +288,11 @@ async def listing(request: Request, filters: Annotated[Filters, Query()]):
         return (e.row.art.size if filters.sort == "size" else e.stamp, e.row.art.lineage_root)
 
     boundary = None
-    digest = hashlib.sha256(filters.model_dump_json(exclude={"cursor", "limit"}).encode()).hexdigest()[:16]
+    cursor_exclusions = {"cursor", "limit", "initial_preview", "locate"}
+    if not filters.exact_source:
+        # Preserve cursors issued before exact conversation choices were available.
+        cursor_exclusions.add("exact_source")
+    digest = hashlib.sha256(filters.model_dump_json(exclude=cursor_exclusions).encode()).hexdigest()[:16]
     if filters.cursor:
         try:
             marker, value, root = json.loads(base64.urlsafe_b64decode(filters.cursor))
@@ -281,21 +319,66 @@ async def listing(request: Request, filters: Annotated[Filters, Query()]):
                 args.extend(boundary)
             async with db.execute(query + " ORDER BY 1 DESC,2 DESC", args) as cur:
                 bounds = await cur.fetchall()
-    entries = []
-    for offset in range(0, len(bounds), 200):
-        if len(entries) > filters.limit and tuple(bounds[offset]) <= key(entries[-1]):
-            break
-        roots = {root for _, root in bounds[offset : offset + 200]}
+
+    def encode_cursor(sort_key):
+        return base64.urlsafe_b64encode(json.dumps([digest, *sort_key]).encode()).decode()
+
+    async def filtered_entries(roots):
         if filters.view == "deliverables":
             roots.intersection_update(proofs)
-        chunk = await inventory(request, view=filters.view, session=filters.session_id, roots=roots, proofs=proofs)
+        if not roots:
+            return []
+        chunk = await inventory(
+            request, view=filters.view, session=filters.session_id, exact_source=filters.exact_source, keyword=filters.q, roots=roots, proofs=proofs
+        )
         chunk = [e for e in chunk if matches(e) and (boundary is None or key(e) < boundary)]
         if filters.in_kb is not None:
             members, _, _ = await overlays(request, chunk, strict=True)
             chunk = [e for e in chunk if any(m.art.id in members for m in e.members) == filters.in_kb]
-        entries = sorted([*entries, *chunk], key=key, reverse=True)[: filters.limit + 1]
-    page = entries[: filters.limit]
-    cursor = base64.urlsafe_b64encode(json.dumps([digest, *key(page[-1])]).encode()).decode() if len(entries) > len(page) else None
+        return chunk
+
+    limit = filters.limit
+    locating = boundary is None and (filters.locate or (filters.initial_preview and filters.view == "deliverables"))
+    entries = []
+    positions = []
+    target_key = None
+    previous = []
+    for offset in range(0, len(bounds), 200):
+        if not locating and len(entries) > limit and tuple(bounds[offset]) <= key(entries[-1]):
+            break
+        chunk = await filtered_entries({root for _, root in bounds[offset : offset + 200]})
+        if not locating:
+            entries = sorted([*entries, *chunk], key=key, reverse=True)[: limit + 1]
+            continue
+
+        # Retain only authorized sort keys while looking past unsupported or denied rows.
+        for entry in chunk:
+            art = entry.row.art
+            sort_key = key(entry)
+            positions.append(sort_key)
+            if filters.locate:
+                eligible = any(member.art.id == filters.locate for member in entry.members)
+            else:
+                eligible = derive_artifact_viewer_profile(art.mime, art.filename) != "unsupported"
+            if eligible and (target_key is None or sort_key > target_key):
+                target_key = sort_key
+        last_batch = offset + 200 >= len(bounds)
+        if not last_batch and (target_key is None or tuple(bounds[offset + 200]) >= target_key):
+            continue
+        positions.sort(reverse=True)
+        start = positions.index(target_key) // limit * limit if target_key is not None else 0
+        window = positions[start : start + limit + 1]
+        if not last_batch and (len(window) <= limit or tuple(bounds[offset + 200]) > window[-1]):
+            continue
+        previous = [encode_cursor(positions[i - 1]) for i in range(limit, start + 1, limit)]
+        visible = set(window)
+        entries = [entry for entry in chunk if key(entry) in visible]
+        if len(entries) < len(window):
+            entries = await filtered_entries({root for _, root in window})
+        entries = sorted((entry for entry in entries if key(entry) in visible), key=key, reverse=True)
+        break
+    page = entries[:limit]
+    cursor = encode_cursor(key(page[-1])) if len(entries) > limit else None
     items = await serialize(request, page)
     if items and (filters.retention or filters.view == "run"):
         from bowhead_core.file_retention import evaluate
@@ -315,7 +398,14 @@ async def listing(request: Request, filters: Annotated[Filters, Query()]):
             fact = by_id.get(item["file_id"])
             item["retention_reason"] = fact.reason if fact else "retained"
             item["retention_days"] = fact.days if fact else None
-    return {"items": items, "next_cursor": cursor}
+    return {"items": items, "next_cursor": cursor, "previous_cursors": previous if locating else None}
+
+
+@router.get("/sources")
+async def source_conversations(request: Request, view: View = "deliverables"):
+    sources: dict[str, str] = {}
+    await inventory(request, view=view, source_options=sources)
+    return [{"id": key, "title": title} for key, title in sorted(sources.items(), key=lambda pair: (pair[1].casefold(), pair[0]))]
 
 
 @router.get("/summary")
@@ -324,7 +414,12 @@ async def summary(request: Request):
     sizes = Counter()
     for e in await inventory(request, byte_totals=sizes):
         counts.update(e.views)
-    return {"counts": counts, "bytes": sizes}
+    result = {"counts": counts, "bytes": sizes}
+    workspace_id = request.headers.get("X-Space-Id") or request.headers.get("X-Workspace-Id")
+    quota = await files._store(request).storage_usage(files._user_id(request), workspace_id)
+    if quota is not None:
+        return {**result, "storage_quota": quota}
+    return result
 
 
 @router.get("/items/{artifact_id}")

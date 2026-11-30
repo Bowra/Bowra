@@ -10,7 +10,7 @@ prompt_modules:
     version: 1
     lifecycle: active
     path: data-query-datarc-protocol-v1.md
-    sha256: sha256:b48b7f1be1c5355f49b55c4f8c8462af5e8805ccbea12db5964b564eac9c6c48
+    sha256: sha256:da3f1c1cb41072ce30cd59190bed95ddd6676beddb6d54692a0e3a9bcca97dfe
     priority: 90
     conflicts_with: []
     # The anchor comes from `capi_data_query_native.required_tools` (`bi_query`); no further narrowing is needed.

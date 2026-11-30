@@ -12,7 +12,7 @@ import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { ResourceGroup, ResourceToolPicker, pluginsFromCatalog, toolGroups, type PickerTool, type ToolGroupKey } from "@/components/ui/resource-picker";
 import { getAgentAuthoringCatalog, type AgentAuthoringCatalog, type AgentAuthoringTool, type AgentExactSkillGrant } from "@/lib/agents-api";
 import { groupToolConnections } from "@/lib/agent-tool-connections";
-import { authoringToolMatches, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
+import { authoringToolMatches, keptOnlyToolRefs, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { settingsTabHref } from "@/lib/settings-destinations";
 import {
@@ -353,9 +353,11 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
     return current && current.grant.revision !== grant.revision;
   });
   const unavailableSkills = catalog ? skills.filter((grant) => !catalog.skills.some((skill) => skill.grant.skill_ref.id === grant.skill_ref.id)) : [];
-  // A Tool the team turned off stays in the Plugin (the run leaves it out); it is not listed as unavailable.
+  // A Tool the team turned off, or one this deployment lacks, stays in the Plugin (the run leaves it out); it is
+  // not listed as unavailable.
+  const keptOnly = keptOnlyToolRefs(catalog);
   const unavailableTools = catalog
-    ? tools.filter((ref) => !catalog.tools.some((tool) => tool.stable_ref === ref) && !(catalog.team_disabled_tools ?? []).includes(ref))
+    ? tools.filter((ref) => !catalog.tools.some((tool) => tool.stable_ref === ref) && !keptOnly.has(ref))
     : [];
   const searching = query.trim().length > 0;
   const selectedTools = new Set(tools);

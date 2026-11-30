@@ -47,7 +47,9 @@ def _store_except(refused: dict[str, str | None]):
     return upload
 
 
-@pytest.mark.parametrize("entry,limit_mib", [("result.txt", 60), ("out/result.txt", 60), ("result.zip", 100), ("out/result.zip", 100)])
+@pytest.mark.parametrize(
+    "entry,limit_mib", [("report.html", 75), ("out/sheet.xlsx", 75), ("report.docx", 1), ("out/slides.pptx", 1), ("result.zip", 100)]
+)
 @pytest.mark.parametrize("extra_bytes", [0, 1], ids=["at-limit", "over-limit"])
 def test_sandbox_delivery_size_limit(runner, tmp_path, monkeypatch, entry: str, limit_mib: int, extra_bytes: int) -> None:
     size = limit_mib * 1024 * 1024 + extra_bytes
@@ -66,6 +68,7 @@ def test_sandbox_delivery_size_limit(runner, tmp_path, monkeypatch, entry: str, 
         _store_except({}),
         _output_purpose="deliverable",
         _deliverable_outputs=[entry],
+        _sandbox_output_max_bytes=limit_mib * 1024 * 1024,
     )
     if extra_bytes:
         assert result["ok"] is False

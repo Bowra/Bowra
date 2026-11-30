@@ -73,6 +73,7 @@ async def test_team_disable_is_admin_only_and_blocks_personal_restore(context):
     plugins = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
     assert plugins["web-research"]["team_disabled"] is True
     assert plugins["data-analysis"]["listing"]["en-US"]["name"] == "Data analysis"
+    assert plugins["data-analysis"]["listing"]["es-ES"]["name"] == "Análisis de datos"
     assert plugins["settings-space-preferences"]["version"] == latest_builtin_plugin("settings-space-preferences").version
     assert plugins["designs"]["ready"] is True and plugins["designs"]["unavailable_tools"] == []
     assert (await admin.put("/api/v1/builtin-plugins/nope/team-state", json={"disabled": True})).status_code == 404
@@ -96,9 +97,16 @@ async def test_personal_disable_affects_only_that_user(context):
 async def test_high_risk_tool_needs_acknowledgement_to_turn_on(context):
     admin, member, _store = context
     tools = {item["name"]: item for item in (await member.get("/api/v1/builtin-tools")).json()["tools"]}
-    assert set(tools) == USER_VISIBLE_TOOLS
+    # Tools this deployment does not offer (the Google writes while FEATURE_GOOGLE_WORKSPACE is off) are not listed.
+    assert set(tools) == USER_VISIBLE_TOOLS - {"google_doc_write", "google_sheet_write", "google_slides_write"}
+    # The Plugins page says the Google delivery Plugin is not provided here, instead of a bare "not ready".
+    plugins = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
+    assert (plugins["google-delivery"]["not_in_deployment"], plugins["google-delivery"]["ready"]) == (True, False)
+    assert plugins["email"]["not_in_deployment"] is False
     # High-risk Tools stay enabled by default until per-call confirmation ships (option A).
-    assert tools["send_email"] == {"name": "send_email", "risk": "external_write", "enabled": True}
+    assert {key: tools["send_email"][key] for key in ("name", "risk", "enabled")} == {"name": "send_email", "risk": "external_write", "enabled": True}
+    # The team has no mail service yet, so the page can say what send_email needs.
+    assert tools["send_email"]["readiness"] == {"state": "needs_team_setup", "reason": "email_service_not_configured"}
     assert tools["web_search"]["enabled"] is True
     turned_off = await admin.put("/api/v1/builtin-tools/send_email/team-state", json={"enabled": False})
     assert turned_off.status_code == 200, turned_off.text
@@ -110,8 +118,13 @@ async def test_high_risk_tool_needs_acknowledgement_to_turn_on(context):
     stale = await admin.put("/api/v1/builtin-tools/send_email/team-state", json={"enabled": True, "always_confirm": True, "acknowledge_risk": True})
     assert stale.status_code == 422
     tools = {item["name"]: item for item in (await member.get("/api/v1/builtin-tools")).json()["tools"]}
-    assert tools["send_email"] == {"name": "send_email", "risk": "external_write", "enabled": True}
+    assert {key: tools["send_email"][key] for key in ("name", "risk", "enabled")} == {"name": "send_email", "risk": "external_write", "enabled": True}
     assert (await member.put("/api/v1/builtin-tools/web_search/team-state", json={"enabled": False})).status_code == 403
+    # A Plugin whose only Tool the team turns off says so on the Plugins page.
+    assert (await admin.put("/api/v1/builtin-tools/image_generate/team-state", json={"enabled": False})).status_code == 200
+    plugins = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
+    assert plugins["image-generation"]["tools_disabled_by_team"] is True
+    assert plugins["web-research"]["tools_disabled_by_team"] is False
     assert (await admin.put("/api/v1/builtin-tools/skill_read/team-state", json={"enabled": False})).status_code == 404
 
 
@@ -143,3 +156,15 @@ async def test_impact_preview_is_admin_only_and_runs_on_the_real_schema(context)
     }
     assert (await admin.get("/api/v1/resources/impact", params={"kind": "builtin_plugin", "id": "nope"})).status_code == 404
     assert (await admin.get("/api/v1/resources/impact", params={"kind": "skill", "id": "x"})).status_code == 422
+
+
+async def test_usage_summary_is_admin_only_and_matches_the_impact_preview(context):
+    admin, member, _store = context
+    assert (await member.get("/api/v1/resources/usage-summary")).status_code == 403
+    response = await admin.get("/api/v1/resources/usage-summary")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    summary = response.json()
+    assert set(summary) == {"builtin_tools", "builtin_plugins", "team_plugins", "external_tools"}
+    assert summary["builtin_tools"]["send_email"] == {"team_agents": 0, "system_agents": 1, "scheduled_tasks": 0}
+    assert "web-research" in summary["builtin_plugins"]

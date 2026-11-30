@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import aiosqlite
-from bowhead_core.resource_disable_impact import disable_impact
+from bowhead_core.resource_disable_impact import disable_impact, usage_summary
 
 # Only the columns the preview reads; the gateway test runs the same queries on the migrated schema.
 _SCHEMA = """
@@ -28,6 +28,8 @@ async def _db(tmp_path) -> str:
             ("ts_plugin", "plugin", {"tool_refs": [], "capability_ids": ["tcap_pack"]}),
             ("ts_other", "other", {"tool_refs": ["bi_query"]}),
             ("ts_builtin", "builtin", {"tool_refs": [], "builtin_plugin_ids": ["builtin:web-research"]}),
+            # An external Tool, and a malformed Plugin selection that must not hide the rest of the team.
+            ("ts_external", "external", {"tool_refs": ["teammcp.ibt_src.read_rows"], "capability_ids": ["not-a-plugin"]}),
         ]
         for agent_id, name, definition in agents:
             await db.execute("INSERT INTO team_subagent VALUES (?,'t1',?,?,'enabled',?)", (agent_id, name, name.title(), f"arv_{agent_id}"))
@@ -92,3 +94,32 @@ def test_sandbox_impact_follows_runtime_names():
     # System manifests list python_exec; the user-facing Tool and Plugin name python_sandbox.
     assert "compute" in _affected_system_agents("builtin_tool", "python_sandbox")
     assert "compute" in _affected_system_agents("builtin_plugin", "code-computation")
+
+
+async def test_usage_summary_counts_what_each_impact_preview_lists(tmp_path):
+    from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
+    from bowhead_core.system_plugins import builtin_plugins
+
+    path = await _db(tmp_path)
+    summary = await usage_summary(path, "t1")
+    checks = [("builtin_tools", "builtin_tool", name) for name in sorted(USER_VISIBLE_TOOLS)]
+    checks += [("builtin_plugins", "builtin_plugin", name) for name in sorted({plugin.name for plugin in builtin_plugins()})]
+    checks += [("team_plugins", "team_plugin", "tcap_pack")]
+    for section, kind, ident in checks:
+        impact = await disable_impact(path, "t1", kind, ident)
+        assert impact is not None, (kind, ident)
+        expected = {
+            "team_agents": len(impact["team_agents"]),
+            "system_agents": len(impact["system_agents"]),
+            "scheduled_tasks": len(impact["scheduled_tasks"]),
+        }
+        assert summary[section][ident] == expected, (kind, ident)
+    assert summary["builtin_tools"]["web_search"]["team_agents"] == 3
+    assert summary["team_plugins"]["tcap_pack"] == {"team_agents": 1, "system_agents": 0, "scheduled_tasks": 1}
+
+
+async def test_usage_summary_counts_external_tools_and_skips_disabled_agents(tmp_path):
+    summary = await usage_summary(await _db(tmp_path), "t1")
+    assert summary["external_tools"] == {"teammcp.ibt_src.read_rows": {"team_agents": 1, "system_agents": 0, "scheduled_tasks": 0}}
+    # ts_off is disabled: its web_search does not count, and the malformed selection did not stop the read.
+    assert summary["builtin_tools"]["web_search"]["team_agents"] == 3

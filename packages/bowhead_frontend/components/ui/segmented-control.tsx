@@ -20,6 +20,8 @@
  * Immediate server submission (share audience, member settings, etc.) uses `activation="manual"`: arrows only focus; Space / Enter / click select.
  * With no selected item (value matches no segment), Tab lands on the first enabled segment without selecting it.
  * Clicking any segment (including the selected one) calls `onValueChange`, matching the pre-migration onClick semantics.
+ * Inside a `Field` without its own `aria-label` / `aria-labelledby`, the group is named by the Field label and described
+ * by its hint and error (a radiogroup cannot be the target of `<label for>`).
  */
 import {
   createContext,
@@ -35,6 +37,7 @@ import {
 } from "react";
 
 import { CompositeGroup, CompositeOption, uiClassName } from "./composite-selection";
+import { useFieldControl } from "./field-context";
 
 interface SegmentedContextValue {
   value: string | null;
@@ -66,6 +69,8 @@ function SegmentedControlInner<T extends string = string>(
   { value, onValueChange, busy = false, appearance = "segmented", className, ...rest }: SegmentedControlProps<T>,
   ref: ForwardedRef<HTMLDivElement>,
 ) {
+  const field = useFieldControl();
+  const named = Boolean(rest["aria-label"] || rest["aria-labelledby"]);
   const ctx = useMemo<SegmentedContextValue>(
     () => ({
       value,
@@ -80,6 +85,8 @@ function SegmentedControlInner<T extends string = string>(
     <SegmentedContext.Provider value={ctx}>
       <CompositeGroup
         {...rest}
+        aria-labelledby={named ? rest["aria-labelledby"] : field?.labelId}
+        aria-describedby={rest["aria-describedby"] ?? (named ? undefined : field?.describedBy)}
         className={uiClassName(APPEARANCE_CLASS[appearance], className)}
         aria-busy={busy || undefined}
         aria-disabled={busy || rest["aria-disabled"] || undefined}

@@ -10,7 +10,7 @@
  * design docs/design/组件统一-技术设计.md “逐页验收 B”.
  */
 
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 import { useNarrowViewport } from "@/components/ui/sheet";
 
@@ -66,7 +66,7 @@ export function ListRow({
   /** Expanded details below row (raw audit/event data). */
   detail?: ReactNode;
   /** Whole-row details opening (decision 11): title button fills row, ⋯/inline controls remain separately clickable. */
-  onOpen?: () => void;
+  onOpen?: MouseEventHandler<HTMLButtonElement>;
   /** Open button accessible name; defaults to title text. */
   openLabel?: string;
   /** Row itself expandable (audit): screen reader announces expanded state. */

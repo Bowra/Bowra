@@ -834,9 +834,11 @@
   line-height: 1.45;
 }
 
+/* The ui-integ-linkage-* hook rules in styles/ui-refresh-pages-settings.css win over these; both draw the one table
+   line and keep the header on the table surface. */
 .linkageTableFrame {
   overflow: hidden;
-  border: 1px solid var(--c-line-2);
+  border: var(--hairline) solid var(--c-separator);
   border-radius: 10px;
   background: color-mix(in srgb, var(--c-bg) 68%, var(--c-surface));
 }
@@ -858,7 +860,7 @@
 .linkageTable th,
 .linkageTable td {
   padding: 8px 11px;
-  border-top: 1px solid var(--c-line-2);
+  border-top: var(--hairline) solid var(--c-separator);
   overflow-wrap: anywhere;
   color: var(--c-ink-3);
   font-size: 0.59375rem;
@@ -869,7 +871,7 @@
 
 .linkageTable th {
   color: var(--c-ink-2);
-  background: var(--c-surface-2);
+  background: transparent;
   font-weight: 700;
 }
 
@@ -883,7 +885,7 @@
 .linkageTableFrame > p {
   margin: 0;
   padding: 9px 11px;
-  border-top: 1px solid var(--c-line-2);
+  border-top: var(--hairline) solid var(--c-separator);
   color: var(--c-ink-3);
   font-size: 0.59375rem;
   line-height: 1.5;

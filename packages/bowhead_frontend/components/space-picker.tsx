@@ -7,11 +7,12 @@
  * flip above if needed; near the right edge, shift left to stay on screen (measured on 116).
  */
 
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Placement } from "@floating-ui/react";
 import { Building2, ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { MenuSearchInput } from "@/components/ui/search-field";
 import { useCopyDiagnosticsToastAction } from "@/components/error-notice";
 
 import {
@@ -76,12 +77,6 @@ function SpaceMenuItem({
       {children}
     </button>
   );
-}
-
-/** Leave search keys to the input; only up/down navigate menu items, while Esc and Tab close as usual. */
-function keepTypingInSearch(event: KeyboardEvent<HTMLInputElement>) {
-  if (["ArrowDown", "ArrowUp", "Escape", "Tab"].includes(event.key)) return;
-  event.stopPropagation();
 }
 
 export function SpacePicker({ compact = true }: Props) {
@@ -178,15 +173,7 @@ export function SpacePicker({ compact = true }: Props) {
             <CopyDiagnosticsMenuItem error={ws.errorCause} />
           ) : null}
           {!ws.loading && showSearch && (
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("search_placeholder")}
-              aria-label={t("search_placeholder")}
-              onKeyDown={keepTypingInSearch}
-              className="legacy-menu-space-search"
-            />
+            <MenuSearchInput label={t("search_placeholder")} value={query} onChange={setQuery} />
           )}
           {!ws.loading && ws.items.length > 0 && visibleItems.length === 0 && (
             <div className="legacy-menu-space-note">

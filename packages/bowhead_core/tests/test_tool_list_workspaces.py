@@ -41,27 +41,21 @@ async def test_lists_full_roster_with_current(reg):
     assert inv.result["total"] == 3
     assert inv.result["workspaces"] == ["商超零售场景", "北极九章DEMO", "北极九章TEST"]
     assert inv.result["current"] == "商超零售场景"
-    # Return routing-discipline hints with results (observed model compliance: no indiscriminate switching, switch back after inspection).
-    assert "切回" in inv.result["hint"]
-    assert "一次只发起一个切换" in inv.result["hint"]  # Defense against blind parallel switching across 31 workspaces observed on 116.
-    # bi-answer-correctness B2: ask the user when a question seems to target another Datarc workspace; no silent model-decided switch (review c4).
-    assert "clarification_ask" in inv.result["hint"] and "不要自己切换" in inv.result["hint"]
-    assert "不确定就先问" not in inv.result["hint"]
-    # Small list (≤ soft cap): allow inspection in one turn without pushing batches/plan.
-    assert "plan_propose" not in inv.result["hint"]
+    # The hint states mechanism facts: per-call `workspace` reads, and switching for later Turns.
+    assert "`workspace` argument names another listed workspace for that call" in inv.result["hint"]
+    assert "tool_switch_context changes the selection for later Turns" in inv.result["hint"]
+    # Small list (≤ soft cap): no budget note.
+    assert "budget" not in inv.result["hint"]
     # Read-only: ctx remains unchanged.
     assert ctx.active_datarc_project == "1" and ctx.member_uid == "m"
 
 
-async def test_large_roster_hint_redirects_to_batching_or_plan(reg):
-    """方向①（116 真机 t_619ab802b174 撞 cap 实证）：名单超过单轮迭代预算时，
-    hint 引导改计划形状——报量级+挑重点/分批/plan_propose，而不是放行全量巡检。"""
+async def test_large_roster_hint_states_the_turn_budget(reg):
+    """方向①（116 真机 an observed task 撞 cap 实证）：名单超过单轮预算时，hint 报量级和预算事实；服务端不拦。"""
     roster = tuple({"id": str(i), "name": f"工作区{i:02d}"} for i in range(12))
     inv = await reg.execute("tool_list_workspaces", {}, _ctx(accessible=roster, active_name="工作区00"))
     hint = inv.result["hint"]
-    assert "12 个" in hint and "不要在本轮逐个盘点" in hint
-    assert "plan_propose" in hint and "分批" in hint
-    assert "切回" in hint  # Inspection discipline remains after scope selection.
+    assert "There are 12 workspaces" in hint and "step and context budget" in hint
 
 
 async def test_empty_accessible_refuses_structurally(reg):

@@ -26,6 +26,8 @@ const PAGES: Line[][] = [
     HEADER,
     { text: "2. Regions", x: 72, y: 760, size: 16 },
     { text: "The east region grew by eight percent.", x: 72, y: 730, size: 11 },
+    { text: "The west region opened two new offices this quarter and hired", x: 94, y: 700, size: 11 },
+    { text: "twelve people.", x: 72, y: 684, size: 11 },
   ],
 ];
 
@@ -67,6 +69,7 @@ function inventory(id: string, version: number, overrides: Record<string, unknow
       { key: "document:b2", kind: "body", table: null, text: "Two contracts moved to the second quarter.", heading_level: null, editable: true, reason: null },
       { key: "document:b3", kind: "body", table: null, text: "2. Regions", heading_level: 1, editable: true, reason: null },
       { key: "document:b4", kind: "body", table: null, text: "The east region grew by eight percent.", heading_level: null, editable: true, reason: null },
+      { key: "document:b5", kind: "body", table: null, text: "The west region opened two new offices this quarter and hired twelve people.", heading_level: null, editable: true, reason: null },
     ],
     read_only_parts: { header_footer: 1, note: 0, comment: 0 },
     read_only_paragraphs: [{ key: "header1:b0", part: "header", text: "Quarterly review", reason: "header_footer" }],
@@ -77,12 +80,14 @@ function inventory(id: string, version: number, overrides: Record<string, unknow
 }
 
 async function openDocument(page: Page, options: { refusal?: string } = {}) {
-  const state = { latest: "art_doc_1", saved: null as unknown };
+  const state = { latest: "art_doc_1", saved: null as unknown, gone: false };
   await page.request.post(`http://127.0.0.1:${apiPort}/api/v1/_test/reset`);
   await page.route("**/api/v1/auth/me", async (route: Route) => {
     const response = await route.fetch();
     const body = await response.json() as { capabilities?: Record<string, unknown> };
-    await route.fulfill({ response, json: { ...body, capabilities: { ...(body.capabilities ?? {}), docx_inline_edit: true } } });
+    await route.fulfill({ response, json: { ...body, capabilities: {
+      ...(body.capabilities ?? {}), docx_inline_edit: true,
+    } } });
   });
   await page.route("**/api/v1/chat/sessions/*/reference-queue?*", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/v1/results/capabilities", (route) => route.fulfill({ json: {
@@ -119,6 +124,10 @@ async function openDocument(page: Page, options: { refusal?: string } = {}) {
   });
   await page.route("**/api/v1/files/*/representations/*", async (route: Route) => {
     const [, id, mode] = new URL(route.request().url()).pathname.match(/files\/([^/]+)\/representations\/([^/]+)/) ?? [];
+    if (state.gone) {
+      await route.fulfill({ status: 404, json: { detail: { error: { code: "artifact_scope_unavailable" } } } });
+      return;
+    }
     if (mode === "docx-pdf") {
       await route.fulfill({ contentType: "application/pdf", body: documentPdf(PAGES) });
       return;
@@ -209,6 +218,96 @@ test("a Word paragraph is edited on its page, a longer one stays pending, and th
     ],
   });
   await page.screenshot({ path: test.info().outputPath("word-5-saved.png") });
+});
+
+test("a short edit to a paragraph of two lines is painted at the page's size, not shrunk", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openDocument(page);
+  await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
+  const editor = page.getByTestId("document-editor");
+  const hit = editor.locator('[data-hit-key="document:b5"][data-first]');
+  await hit.scrollIntoViewIfNeeded();
+  await hit.click();
+  await hit.click();
+  const field = editor.locator("textarea:not([data-armed])");
+  await expect(field).toBeFocused();
+  await field.fill("The west region opened two new offices this quarter and hired twelve people in May.");
+  await page.keyboard.press("Enter");
+  const painted = editor.locator("[data-painted='paragraph']");
+  await expect(painted).toHaveText(/twelve people in May\./);
+  const sizes = await painted.evaluate((element) => {
+    const pageElement = element.closest("[data-page]") as HTMLElement;
+    return { font: parseFloat(getComputedStyle(element).fontSize), scale: pageElement.getBoundingClientRect().width / 595 };
+  });
+  // The page draws the paragraph at 11 pt; the painted text keeps that size (it fits the two lines).
+  expect(sizes.font).toBeGreaterThan(11 * sizes.scale * 0.9);
+  // The first line keeps its indent (22 pt here).
+  const indent = await painted.locator("span").evaluate((element) => parseFloat(getComputedStyle(element).textIndent));
+  expect(indent).toBeGreaterThan(22 * sizes.scale * 0.8);
+  await page.screenshot({ path: test.info().outputPath("word-painted-two-lines.png") });
+});
+
+test("an open editor keeps its unsaved edit when its version is pruned meanwhile and the window regains focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await openDocument(page);
+  await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
+  const editor = page.getByTestId("document-editor");
+  const hit = editor.locator('[data-hit-key="document:b1"][data-first]');
+  await hit.click();
+  await hit.click();
+  const field = editor.locator("textarea:not([data-armed])");
+  await expect(field).toBeFocused();
+  await field.fill("Sales reached 3,105 thousand in the first quarter.");
+  await page.keyboard.press("Enter");
+  // Another window saved enough versions to prune this one; leaving and returning revalidates the viewer.
+  state.gone = true;
+  const revalidated = page.waitForResponse((response) => /representations\//.test(response.url()) && response.status() === 404);
+  await page.evaluate(() => {
+    const set = (value: string) => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+    set("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    set("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await revalidated;
+  await page.waitForTimeout(300);
+  await expect(editor).toBeVisible();
+  await expect(editor.locator("[data-painted='paragraph']")).toHaveText("Sales reached 3,105 thousand in the first quarter.");
+});
+
+test("Back from the editor with an unsaved edit asks first, keeps the edit on 继续编辑 and leaves only when confirmed", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openDocument(page);
+  // Opened from the Results list, the file is a history entry of its own, as on 116 (1.7.100).
+  await page.getByRole("button", { name: messages.results_workspace.back_to_results }).click();
+  await page.locator('[data-result-key="artifact:art_doc_1"] button').first().click();
+  await expect(page).toHaveURL(/result=art_doc_1/);
+  await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
+  const editor = page.getByTestId("document-editor");
+  const hit = editor.locator('[data-hit-key="document:b1"][data-first]');
+  await hit.click();
+  await hit.click();
+  const field = editor.locator("textarea:not([data-armed])");
+  await expect(field).toBeFocused();
+  await field.fill("Sales reached 3,105 thousand in the first quarter.");
+  await page.keyboard.press("Escape");
+
+  // The browser's Back; a held move never finishes, so it is not awaited to the end.
+  const pressBack = () => page.goBack({ timeout: 2_000 }).catch(() => null);
+  await pressBack();
+  const guard = page.getByRole("dialog", { name: copy.leave_guard_title });
+  await expect(guard).toBeVisible();
+  await expect(page).toHaveURL(/result=art_doc_1/);
+  await page.screenshot({ path: test.info().outputPath("word-back-guard.png") });
+  await guard.getByRole("button", { name: messages.canvas_object.guard_keep }).click();
+  await expect(editor.locator("[data-painted='paragraph']")).toHaveText("Sales reached 3,105 thousand in the first quarter.");
+
+  // 继续编辑 is a click on the page, so the browser holds Back again.
+  await pressBack();
+  await guard.getByRole("button", { name: copy.leave_guard_confirm }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page).not.toHaveURL(/result=art_doc_1/);
+  await expect(page.locator('[data-result-key="artifact:art_doc_1"]')).toBeVisible();
 });
 
 test("a header is explained, not edited, and a document with tracked changes offers download first", async ({ page }) => {

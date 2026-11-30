@@ -204,6 +204,15 @@ function formatEvidenceDate(value: string, locale: string): string {
   return formatDate(value, locale) || value;
 }
 
+/**
+ * Team-visible evidence counts only suites run on their own; "Test this change" before a release never projects
+ * into it. A missing state therefore says "not run on its own", as the Owner's Evaluate tab does, rather than
+ * "not tested", which contradicted a release whose test passed (116, 2026-11-28 H5).
+ */
+function qualityStateKey(state: string): string {
+  return state === "missing" ? "eval_state_missing_own" : `eval_state_${state}`;
+}
+
 type CapabilityStateKey =
   | "capability_state_ready"
   | "capability_state_degraded"
@@ -534,7 +543,7 @@ export function AgentDetail() {
                 {item.quality_evidence.suites.length ? item.quality_evidence.suites.map((suite) => (
                   <article key={`${suite.suite_kind}:${suite.name}`} data-state={suite.state}>
                     <div><span>{suite.suite_kind === "platform_contract" ? t("eval_platform_suite") : t("eval_owner_suite")}</span><strong>{suite.suite_kind === "platform_contract" ? t("eval_platform_suite_name") : suite.name}</strong></div>
-                    <em>{t(`eval_state_${suite.state}` as never)}</em>
+                    <em>{t(qualityStateKey(suite.state) as never)}</em>
                     <dl><div><dt>{t("eval_cases")}</dt><dd>{suite.sample_size}</dd></div><div><dt>{t("eval_passed")}</dt><dd>{suite.passed_cases}</dd></div><div><dt>{t("eval_flaky")}</dt><dd>{suite.flaky_cases}</dd></div></dl>
                     {suite.evaluated_at ? <small>{t("eval_last_run", { date: formatEvidenceDate(suite.evaluated_at, locale) })}</small> : null}
                   </article>
@@ -560,7 +569,7 @@ export function AgentDetail() {
               <dt>{t("risk")}</dt>
               <dd><strong>{t(`risk_${item.risk.level}` as never)}</strong><small>{t(riskEffectKey(item) as never)}</small></dd>
             </div>
-            {item.quality_evidence ? <div><dt>{t("quality")}</dt><dd data-state={item.quality_evidence.status}><strong>{t(`eval_state_${item.quality_evidence.status}` as never)}</strong></dd></div> : null}
+            {item.quality_evidence ? <div><dt>{t("quality")}</dt><dd data-state={item.quality_evidence.status}><strong>{t(qualityStateKey(item.quality_evidence.status) as never)}</strong>{item.quality_evidence.status === "missing" ? <small>{t("quality_missing_note")}</small> : null}</dd></div> : null}
             <div><dt>{t("access")}</dt><dd>{item.source.kind === "system" ? t("system_managed") : t("follows_your_access")}</dd></div>
             <div>
               <dt>{t("execution")}</dt>

@@ -396,11 +396,16 @@ export function styledRuns(oldText: string, newText: string, charGlyph: Readonly
   return runs;
 }
 
-/** Horizontal alignment of text in a box, judged from where the render placed it. */
+/**
+ * Horizontal alignment of text in a box, judged from where the render placed it. A wrapped line that
+ * fills the box says nothing, so the line with the most room decides: a centred title on two lines
+ * read as left-aligned from its full first line, and its edit was painted at the left (116, 1.8.1).
+ */
 export function alignment(glyphs: ReadonlyArray<PageGlyph>, left: number, right: number): "left" | "center" | "right" {
   if (!glyphs.length) return "left";
-  const start = Math.min(...glyphs.map((glyph) => glyph.left)) - left;
-  const end = right - Math.max(...glyphs.map((glyph) => glyph.right));
+  const { start, end } = lines(glyphs)
+    .map((line) => ({ start: line[0].left - left, end: right - Math.max(...line.map((glyph) => glyph.right)) }))
+    .reduce((roomiest, line) => (line.start + line.end > roomiest.start + roomiest.end ? line : roomiest));
   const width = right - left || 1;
   if (Math.abs(start - end) < width * 0.08 && start > width * 0.1) return "center";
   if (end < width * 0.12 && start > end * 2 && start > width * 0.2) return "right";

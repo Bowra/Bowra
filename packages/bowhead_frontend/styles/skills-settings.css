@@ -272,7 +272,7 @@
 .sset .dmd pre{background:var(--c-bg);border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--sset-r1);padding:12px 14px;overflow-x:auto;margin:0 0 12px}
 .sset .dmd pre code{background:none;color:var(--c-ink-2);padding:0}
 .sset .dmd table{border-collapse:collapse;margin:0 0 12px;font-size:0.75rem;display:block;overflow-x:auto}
-.sset .dmd th,.sset .dmd td{border:var(--border-w, 1px) solid var(--c-line);padding:5px 9px;text-align:left}
+.sset .dmd th,.sset .dmd td{border:var(--hairline) solid var(--c-separator);padding:5px 9px;text-align:left}
 .sset .dmd blockquote{background:var(--c-surface-2);border-left:2px solid var(--c-accent-soft);border-radius:0 var(--radius-lg) var(--radius-lg) 0;
   padding:11px 14px;font-size:0.75rem;color:var(--c-ink-3);margin:0 0 14px}
 

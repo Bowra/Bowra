@@ -125,7 +125,7 @@ for (const [locale, messages] of [["en-US", en], ["zh-CN", zh], ["de-DE", de], [
 test("desktop report reading width expands prose and keeps a local reversible margin choice", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await openReport(page);
-  await page.getByRole("button", { name: "放大报告（隐藏对话）", exact: true }).click();
+  await page.getByRole("button", { name: "放大成果（隐藏对话）", exact: true }).click();
   const paragraph = page.locator('.canvas-report-article [data-section-kind="narrative"] p').first();
   await expect(paragraph).toBeVisible();
   const standard = (await paragraph.boundingBox())!.width;

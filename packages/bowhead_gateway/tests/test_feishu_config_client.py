@@ -422,3 +422,40 @@ async def _write_app_config(store: FeishuEventStore, *, app_id: str) -> None:
         group_public_answers_enabled=False,
         actor_user_id="usr_admin",
     )
+
+
+@pytest.mark.asyncio
+async def test_cardkit_stream_disables_streaming_before_updating_the_same_entity() -> None:
+    from bowhead_gateway.feishu import renderer
+    from bowhead_gateway.feishu.config import EnvFeishuAppConfigResolver
+
+    calls = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        payload = json.loads(request.content)
+        if request.url.path.endswith("tenant_access_token/internal"):
+            return httpx2.Response(200, request=request, json={"code": 0, "tenant_access_token": "token", "expire": 120})
+        calls.append((request.method, request.url.path, payload))
+        return httpx2.Response(200, request=request, json={"code": 0, "data": {"card_id": "12345"}})
+
+    client = FeishuClient(
+        EnvFeishuAppConfigResolver(Settings(feishu_enabled=True, feishu_app_id="cli_app", feishu_app_secret="secret")),
+        transport=httpx2.MockTransport(handler),
+    )
+    try:
+        card = renderer.card_entity(renderer.processing_card(text="Question"), streaming=True)
+        card_id = await client.create_card_entity(card, tenant_key="tenant")
+        await client.stream_card_text(card_id, "Partial answer", 1, tenant_key="tenant")
+        await client.replace_card_entity(
+            card_id,
+            renderer.card_entity(renderer.answer_card("Final answer")),
+            2,
+            tenant_key="tenant",
+        )
+    finally:
+        await client.aclose()
+    assert json.loads(calls[0][2]["data"])["body"]["elements"][0]["element_id"] == "answer"
+    assert calls[1] == ("PUT", "/open-apis/cardkit/v1/cards/12345/elements/answer/content", {"content": "Partial answer", "sequence": 1})
+    assert json.loads(calls[2][2]["settings"]) == {"streaming_mode": False}
+    assert calls[3][2]["sequence"] == 3
+    assert json.loads(calls[3][2]["card"]["data"])["body"]["elements"][0]["content"] == "Final answer"

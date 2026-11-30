@@ -487,6 +487,45 @@ async def test_connection_discovery_ignores_readonly_hints_and_keeps_credentials
         assert (await other.get("/personal")).json() == {"connections": []}
 
 
+async def test_api_key_header_is_listed_and_changes_without_the_key_being_retyped(personal, monkeypatch):
+    observed = []
+
+    class Remote:
+        async def list_tools(self, *, params=None):
+            return SimpleNamespace(tools=[], next_cursor=None)
+
+    @asynccontextmanager
+    async def connect(endpoint, headers, **kwargs):
+        observed.append(headers)
+        yield Remote()
+
+    monkeypatch.setattr("bowhead_core.personal_mcp.connect_remote_mcp", connect)
+    endpoint = "http://localhost:9002/mcp"
+    async with await _client(personal) as client:
+        created = await client.post(
+            "/personal", json={"name": "Docs", "endpoint": endpoint, "auth_type": "api_key", "header": "X-Docs-Key", "value": "docs-secret"}
+        )
+        assert created.status_code == 200, created.text
+        identity = created.json()["connection_id"]
+
+        async def listed():
+            response = await client.get("/personal")
+            assert "docs-secret" not in response.text
+            return next(item for item in response.json()["connections"] if item["id"] == identity)
+
+        connection = await listed()
+        assert connection["api_key_header"] == "X-Docs-Key"
+        # A refresh sends no header and keeps the saved one.
+        refresh = {"name": "Docs", "endpoint": endpoint, "auth_type": "api_key", "version": connection["version"]}
+        assert (await client.put(f"/personal/{identity}", json=refresh)).status_code == 200
+        connection = await listed()
+        # An edit may change only the header; the saved key goes out under the new name.
+        renamed = {**refresh, "header": "X-Other-Key", "version": connection["version"]}
+        assert (await client.put(f"/personal/{identity}", json=renamed)).status_code == 200
+        assert (await listed())["api_key_header"] == "X-Other-Key"
+    assert observed == [{"X-Docs-Key": "docs-secret"}] * 2 + [{"X-Other-Key": "docs-secret"}]
+
+
 async def test_invalid_arguments_never_request_consent_or_reach_remote_service(personal, monkeypatch):
     calls = _remote(monkeypatch)
     spec = (await build_personal_specs(personal.registry, personal.ctx.user_id, personal.binding, personal.ctx))[0]

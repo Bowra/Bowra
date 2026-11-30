@@ -49,7 +49,8 @@ export function effectiveAnswerValue(output: string, teamLock: string | null): s
 function answerOptions(output: string, germanEnabled: boolean): AnswerLanguageChoice[] {
   return [
     "auto",
-    ...LOCALE_ORDER.filter((locale) => locale !== "de-DE" || germanEnabled || output === "de-DE"),
+    ...LOCALE_ORDER.filter((locale) =>
+      (locale !== "de-DE" || germanEnabled || output === "de-DE")),
   ];
 }
 

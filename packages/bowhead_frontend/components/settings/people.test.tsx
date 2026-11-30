@@ -5,6 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { renderIntl } from "@/__tests__/intl-render";
 import { chooseRowAction, expectConfirmGate, menuItemNames, openRowMenu } from "@/__tests__/row-actions";
 import { SettingsPeople } from "./people";
+import * as accessApi from "@/lib/admin-access-api";
 import { fetchMe, type MeUser } from "@/lib/auth-api";
 import {
   AdminMembersError,
@@ -168,6 +169,22 @@ describe("SettingsPeople", () => {
       invite_activation: false,
     });
   }
+
+  it("opens the Team organization profile from a member row when local directory management is enabled", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue({ ...baseMe, capabilities: { ...baseMe.capabilities, local_directory: true } } as MeUser);
+    const read = vi.spyOn(accessApi, "fetchOrganizationProfile").mockResolvedValue({
+      department: "Sales", title: "Manager", manager_label: null, manager_id: null, revision: 1,
+    });
+    renderIntl(<SettingsPeople />);
+    await screen.findByRole("button", { name: "Member 的更多操作" });
+    openMemberMoreMenu("Member");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /任职资料/ }));
+    const field = await screen.findByDisplayValue("Sales");
+    expect(field.tagName).toBe("INPUT");
+    expect(read).toHaveBeenCalledWith(baseMe.team_id, "u_member");
+  });
 
   it("opens a notified member outside the current list page and removes the link context on close", async () => {
     arrangeCommon();

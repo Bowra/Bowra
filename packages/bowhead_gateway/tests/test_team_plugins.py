@@ -99,8 +99,18 @@ async def test_plugin_keeps_a_tool_the_team_turned_off_but_refuses_adding_it(tmp
         assert renamed.status_code == 200, renamed.text
         assert renamed.json()["tool_refs"] == ["web_search"]
         refused = await client.post("/api/v1/team-capabilities", json={"name": "Search", "tool_refs": ["web_search"]})
+        # A Tool this deployment does not provide follows the same rule with its own reason.
+        catalog.update(team_disabled_tools=[], deployment_unavailable_tools=["web_search"])
+        kept = await client.put(
+            f"/api/v1/team-capabilities/{created.json()['id']}",
+            json={"name": "Research desk two", "tool_refs": ["web_search"], "row_version": renamed.json()["row_version"]},
+        )
+        assert kept.status_code == 200, kept.text
+        absent = await client.post("/api/v1/team-capabilities", json={"name": "Search two", "tool_refs": ["web_search"]})
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == "tool_disabled_by_team"
+    assert absent.status_code == 422
+    assert absent.json()["detail"]["code"] == "tool_not_in_deployment"
 
 
 @pytest.mark.asyncio

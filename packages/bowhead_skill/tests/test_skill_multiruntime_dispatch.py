@@ -128,7 +128,7 @@ async def test_team_timeout_policy_reaches_every_sandbox_entry(monkeypatch, tmp_
             "script": "gen.sh" if entry == "uploaded_skill" else "runner.py",
             "input": payload,
         }
-    token = sandbox_execution_policy.set(SandboxExecutionPolicy(30, 60))
+    token = sandbox_execution_policy.set(SandboxExecutionPolicy(30, 60, 10 * 1024 * 1024))
     try:
         result = await tools["python_exec" if entry == "python_exec" else "skill_invoke"].handler(
             args, _Ctx(_FakeUserStore({"myskill": str(user_dir)}))
@@ -136,7 +136,8 @@ async def test_team_timeout_policy_reaches_every_sandbox_entry(monkeypatch, tmp_
     finally:
         sandbox_execution_policy.reset(token)
     assert runtime.calls[0]["input_data"]["timeout_sec"] == expected
-    assert result["execution_policy"] == {"timeout_sec": expected, "maximum_timeout_sec": 60}
+    assert runtime.calls[0]["input_data"]["_sandbox_output_max_bytes"] == 10 * 1024 * 1024
+    assert result["execution_policy"] == {"timeout_sec": expected, "maximum_timeout_sec": 60, "maximum_output_bytes": 10 * 1024 * 1024}
 
 
 async def test_rewrite_swaps_to_python_sandbox(monkeypatch, tmp_path) -> None:

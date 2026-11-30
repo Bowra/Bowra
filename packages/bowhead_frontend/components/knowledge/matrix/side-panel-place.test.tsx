@@ -2,8 +2,12 @@
  * Document matrix step 1 S7: the source line names the page when the file has pages (PDF,
  * slides, images) and the paragraph (chunk position) otherwise. Cells written before S7 keep the
  * page they stored and have no chunk position.
+ * The quote says it is loading while the cited chunk is read, shows the "not located" fallback only once the chunk
+ * was read and the quote was not in it, and a failed read offers Retry.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -12,8 +16,9 @@ import type { MatrixCellVM, MatrixColumnVM, MatrixRowVM } from "@/lib/kb-matrix/
 import messagesEn from "@/messages/en-US.json";
 import messagesZh from "@/messages/zh-CN.json";
 
+const chunkMock = vi.hoisted(() => ({ useKbChunkContent: vi.fn((..._args: unknown[]): unknown => ({ status: "idle" })) }));
 vi.mock("@/lib/canvas-pm-adapter/kb-chunk-cache", () => ({
-  useKbChunkContent: () => ({ status: "idle" }),
+  useKbChunkContent: (...args: unknown[]) => chunkMock.useKbChunkContent(...args),
 }));
 
 import { CitePopover } from "./cite-popover";
@@ -50,7 +55,10 @@ function sourceLine(): string {
   return document.querySelector(".mx-srcmeta")?.textContent ?? "";
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  chunkMock.useKbChunkContent.mockImplementation(() => ({ status: "idle" }));
+});
 
 describe("Matrix source place (step 1 S7)", () => {
   it("shows the paragraph when the cell has no page", () => {
@@ -90,5 +98,62 @@ describe("Matrix source place (step 1 S7)", () => {
       </NextIntlClientProvider>,
     );
     expect(screen.getByTestId("kb-matrix-citepop").querySelector(".src")?.textContent).toBe("合同.docx · 第 3 段");
+  });
+});
+
+describe("Matrix quote while the cited chunk loads", () => {
+  const quote = () => screen.getByTestId("kb-matrix-panel-quote");
+  const zh = messagesZh.kbMatrix;
+  const ready = (content: string) => ({ status: "ready", content, chunk: { chunk_id: "chk_3", content } });
+
+  it("says it is loading, without the fallback note", () => {
+    chunkMock.useKbChunkContent.mockImplementation(() => ({ status: "loading" }));
+    renderPanel(BASE);
+    expect(quote().textContent).toBe(zh.cite_loading);
+    expect(quote()).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText(zh.cite_fallback)).toBeNull();
+  });
+
+  it("highlights the located quote, with no fallback note", () => {
+    chunkMock.useKbChunkContent.mockImplementation(() => ready("第三条 合同总金额为 500 万元。"));
+    renderPanel(BASE);
+    expect(quote().querySelector(".mx-hl")?.textContent).toBe("合同总金额");
+    expect(screen.queryByText(zh.cite_fallback)).toBeNull();
+  });
+
+  it("shows the AI excerpt with the fallback note once the chunk was read and the quote is not in it", () => {
+    chunkMock.useKbChunkContent.mockImplementation(() => ready("别的段落"));
+    renderPanel(BASE);
+    expect(quote().querySelector(".mx-hl")?.textContent).toBe("合同总金额");
+    expect(screen.getByText(zh.cite_fallback)).toBeTruthy();
+  });
+
+  it("says a failed read failed and reads again on Retry", () => {
+    chunkMock.useKbChunkContent.mockImplementation(() => ({ status: "error" }));
+    renderPanel({ ...BASE, seq: 5 });
+    expect(quote()).toHaveTextContent(zh.cite_load_failed);
+    expect(quote()).not.toHaveTextContent(zh.cite_unlocated);
+    expect(screen.queryByText(zh.cite_fallback)).toBeNull();
+    const before = chunkMock.useKbChunkContent.mock.calls.at(-1)?.[3] as { reload: string };
+    fireEvent.click(screen.getByRole("button", { name: zh.cite_retry }));
+    const after = chunkMock.useKbChunkContent.mock.calls.at(-1)?.[3] as { reload: string };
+    expect(after.reload).not.toBe(before.reload);
+    expect(chunkMock.useKbChunkContent).toHaveBeenLastCalledWith("kbf_1", "chk_3", undefined, { single: true, reload: after.reload });
+  });
+
+  it("the hover preview says it is loading too, and a failed read there points to opening the cell", () => {
+    const pop = () =>
+      render(
+        <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
+          <CitePopover anchor={new DOMRect(0, 0, 10, 10)} fileId="kbf_1" fileName="合同.docx" cell={BASE} />
+        </NextIntlClientProvider>,
+      );
+    chunkMock.useKbChunkContent.mockImplementation(() => ({ status: "loading" }));
+    pop();
+    expect(screen.getByTestId("kb-matrix-citepop").querySelector(".frag")?.textContent).toBe(zh.cite_loading);
+    cleanup();
+    chunkMock.useKbChunkContent.mockImplementation(() => ({ status: "error" }));
+    pop();
+    expect(screen.getByTestId("kb-matrix-citepop").querySelector(".frag")?.textContent).toBe(zh.cite_load_failed_hover);
   });
 });

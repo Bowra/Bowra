@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -10,7 +11,7 @@ import {
 import { usePathname } from "next/navigation";
 import { AGENT_MANAGEMENT_VIEWS, agentManagementHref, agentManagementViewForPath, withAgentReturnView } from "@/lib/agent-navigation";
 import { CapabilityLink } from "@/components/capabilities/capability-link";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
 import { DialogShell } from "@/components/ui/dialog";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -18,8 +19,10 @@ import { useListDate } from "@/components/ui/list-time";
 import { PageTabs } from "@/components/shell/page-frame";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import {
+  archiveAgent,
   getAgentUnhireImpact,
   getAgentReleaseInboxCount,
+  getAgentWorkingCopy,
   hireAgent,
   listManagedAgents,
   previewAgentTeamDefault,
@@ -52,24 +55,28 @@ import {
 import {
   archivedCreatedCount,
   CREATED_SEARCH_ROW_CAP,
-  createdAgentRows,
-  createdQueryActive,
-  DEFAULT_CREATED_QUERY,
-  splitHiredRows,
-  type CreatedListQuery,
+  defaultTableQuery,
+  type ManageTableQuery,
 } from "@/lib/agent-management-list";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
 import { agentArtworkStyle } from "./agent-artwork";
 import { agentMark } from "./agent-mark";
 import { AgentReleaseInbox } from "./agent-release-inbox";
-import { CreatedDraftRows, CreatedListControls, ManagedAgentRow, UnavailableHiredRow, type ManagedRowHost } from "./agent-management-rows";
+import {
+  AgentManagementTable,
+  CreatedDraftStrip,
+  type BulkKind,
+  type BulkOutcome,
+  type ManageTableHost,
+} from "./agent-management-tables";
 import { AgentRolePreferencesPanel } from "./agent-role-preferences";
 import { AgentTeamTagGovernance } from "./agent-team-tag-governance";
 import { AgentPageHeader } from "./agent-page-frame";
 import { useAgentListingText } from "./agent-listing-text";
 import { LimitedStatus, ReasonRetry, ReasonStatus } from "./availability-reason";
 import { useCapabilityLabel } from "./capability-label";
-import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { genericUserFacingErrorMessage, safeUserFacingErrorMessage, withHttpFailureReason } from "@/lib/user-facing-error";
+import { ApiError } from "@/lib/api-client";
 
 const VIEWS = AGENT_MANAGEMENT_VIEWS;
 
@@ -84,6 +91,34 @@ const LISTING_SAFETY_REASON_KEYS: Record<string, string> = {
   description_routing_hijack: "listing_safety_reason_content_injection",
   listing_safety_check_failed: "listing_safety_reason_check_failed",
 };
+
+/** A view's last first-page answer, shown at once when the tab is opened again while the list revalidates. */
+type CachedViewRows = {
+  items: AgentManagementItem[];
+  totalCount: number;
+  nextCursor: string | null;
+};
+
+function rowCacheKey(owner: string, view: AgentManagementView): string {
+  return `${owner}:${view}`;
+}
+
+/** Each tab's search, filters and sort, kept while the viewer moves between tabs. */
+function initialTableQueries(): Record<AgentManagementView, ManageTableQuery> {
+  return Object.fromEntries(VIEWS.map((view) => [view, defaultTableQuery(view)])) as Record<AgentManagementView, ManageTableQuery>;
+}
+
+/** Why one row of a bulk action did not happen: the server's message when it gave one, never a raw code. */
+function bulkFailureReason(cause: unknown, fallback: string): string {
+  if (cause instanceof ApiError && cause.code) {
+    const message = safeUserFacingErrorMessage(cause.message, cause.code);
+    if (message !== genericUserFacingErrorMessage()) return message;
+  }
+  return withHttpFailureReason(fallback, cause);
+}
+
+// Layout effects do nothing during the static prerender; use a passive effect there to avoid React's warning.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 type ActiveDialog =
   | { kind: "unhire"; item: AgentCatalogItem; value: AgentUnhireImpact }
@@ -131,7 +166,6 @@ export function AgentManagement() {
   const router = useAppRouter();
   const t = useTranslations("agents_marketplace");
   const tList = useTranslations("agent_list_v2");
-  const locale = useLocale();
   // FEATURE_AGENT_RELEASE_BAR: the redesigned rows, groups and 团队审批 label (slices 2-5 tech design §5).
   const listV2 = useAgentReleaseBarCapability();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
@@ -140,6 +174,7 @@ export function AgentManagement() {
   const canResumeDrafts = useOptionalAuthSession()?.me?.capabilities?.subagent_authoring?.authoring === true;
   const canResumeManualDrafts = useOptionalAuthSession()?.me?.capabilities?.subagent_authoring?.unified_draft === true;
   const teamId = useOptionalAuthSession()?.me?.team_id ?? "";
+  const sessionMe = useOptionalAuthSession()?.me;
   // Manual drafts are saved in a Space: wait for the resolved Space instead of asking without one.
   const spaces = useSpaceSelection();
   const manualDraftSpaceId = canResumeManualDrafts ? spaces.activeId : null;
@@ -150,7 +185,12 @@ export function AgentManagement() {
   const { displayName, summary } = useAgentListingText();
   const [view, setView] = useState<AgentManagementView>(requestedView);
   const [items, setItems] = useState<AgentManagementItem[]>([]);
-  const [visibleViews, setVisibleViews] = useState<Record<AgentManagementView, boolean>>({ hired: true, created: true, shared: true, archived: true, team: false });
+  // The list answers views.team with the same Team-admin check /me reports as is_team_admin, and actions.create
+  // with the authoring capability /me reports as subagent_creator. Start from them so the team tab and Create
+  // Agent are there on first paint; every list answer replaces both.
+  const [visibleViews, setVisibleViews] = useState<Record<AgentManagementView, boolean>>(() => ({
+    hired: true, created: true, shared: true, archived: true, team: sessionMe?.is_team_admin === true,
+  }));
   const [reviewCount, setReviewCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -159,19 +199,19 @@ export function AgentManagement() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
-  const [canCreate, setCanCreate] = useState(false);
+  const [canCreate, setCanCreate] = useState(() => sessionMe?.capabilities?.subagent_creator === true);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [statusMessage, setStatusMessage] = useState("");
   const [drafts, setDrafts] = useState<SubagentDraftListItem[]>([]);
   const [draftsError, setDraftsError] = useState<"failed" | "unavailable" | null>(null);
   const [draftsFailure, setDraftsFailure] = useState<unknown>(null);
-  const [draftsLoading, setDraftsLoading] = useState(false);
+  // The Team and Space whose drafts are listed: a view opened again keeps them while the list reloads.
+  const [draftsScope, setDraftsScope] = useState<string | null>(null);
   const [rosterVersion, setRosterVersion] = useState(0);
   const [manualDraftIds, setManualDraftIds] = useState<ReadonlySet<string>>(new Set());
   const [draftBusyId, setDraftBusyId] = useState<string | null>(null);
-  const [createdQuery, setCreatedQuery] = useState<CreatedListQuery>(DEFAULT_CREATED_QUERY);
-  const [searchLoading, setSearchLoading] = useState(false);
+  const [tableQueries, setTableQueries] = useState(initialTableQueries);
   const searchLoadRef = useRef(false);
   const searchLoadFailedRef = useRef(false);
   const refreshSequence = useRef(0);
@@ -180,7 +220,11 @@ export function AgentManagement() {
   const viewRef = useRef<AgentManagementView>(view);
   const loadedAdditionalPageRef = useRef(false);
   const listHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  // The layout keeps this page mounted across its tab routes; each view keeps its last rows for this user and Team.
+  const rowCacheRef = useRef(new Map<string, CachedViewRows>());
+  const rowCacheOwnerRef = useRef("");
   viewRef.current = view;
+  rowCacheOwnerRef.current = `${sessionMe?.id ?? ""}:${teamId}`;
 
   const refresh = useCallback(async (
     nextView: AgentManagementView,
@@ -211,6 +255,18 @@ export function AgentManagement() {
         refreshSequence.current !== sequence
         || viewRef.current !== nextView
       ) return false;
+      // A table revalidating behind its rows reads every page first and swaps once, so the rows never shrink to
+      // the first page and grow back (a first load shows the first page and loads the rest in the background).
+      if (listV2 && options.preserve && !options.append) {
+        let pageCursor = result.next_cursor ?? null;
+        while (pageCursor && result.items.length < CREATED_SEARCH_ROW_CAP) {
+          const more = await listManagedAgents(nextView, { cursor: pageCursor, limit: 100 });
+          if (refreshSequence.current !== sequence || viewRef.current !== nextView) return false;
+          result.items = [...new Map([...result.items, ...more.items].map((item) => [item.agent_id, item])).values()];
+          pageCursor = more.next_cursor ?? null;
+        }
+        result.next_cursor = pageCursor;
+      }
       setItems((current) => options.append
         ? [...new Map([...current, ...result.items].map((item) => [item.agent_id, item])).values()]
         : result.items);
@@ -221,6 +277,13 @@ export function AgentManagement() {
       ));
       loadedAdditionalPageRef.current = Boolean(options.append);
       setNextCursor(result.next_cursor ?? null);
+      if (!options.append) {
+        rowCacheRef.current.set(rowCacheKey(rowCacheOwnerRef.current, result.view), {
+          items: result.items,
+          totalCount: result.total_count ?? result.items.length,
+          nextCursor: result.next_cursor ?? null,
+        });
+      }
       setVisibleViews(result.views);
       setCanCreate(result.actions.create);
       if (result.view !== nextView) {
@@ -242,7 +305,7 @@ export function AgentManagement() {
         setValidating(false);
       }
     }
-  }, [router, t]);
+  }, [listV2, router, t]);
 
   const announceFirstPageReset = useCallback(() => {
     setStatusMessage(t("manage_saved_first_page"));
@@ -252,18 +315,33 @@ export function AgentManagement() {
     }, 0);
   }, [t]);
 
-  useEffect(() => {
+  // Before paint, so a tab never shows the previous view's rows: the next view's last rows, or the loading state.
+  useIsomorphicLayoutEffect(() => {
+    const cached = rowCacheRef.current.get(rowCacheKey(rowCacheOwnerRef.current, requestedView));
     setView(requestedView);
     setActiveDialog(null);
-    setCreatedQuery(DEFAULT_CREATED_QUERY);
     previewSequence.current += 1;
+    setItems(cached?.items ?? []);
+    setTotalCount(cached?.totalCount ?? 0);
+    setNextCursor(cached?.nextCursor ?? null);
+    setLoaded(Boolean(cached));
+    setLoading(!cached);
+    setLoadingMore(false);
+    setValidating(false);
+    setError(null);
+    setStatusMessage("");
+    loadedAdditionalPageRef.current = false;
+    searchLoadFailedRef.current = false;
   }, [requestedView]);
-  useEffect(() => { void refresh(view); }, [refresh, view]);
+  // A view shown from its last rows revalidates quietly; one never loaded here shows the loading rows.
+  useEffect(() => {
+    void refresh(view, { preserve: rowCacheRef.current.has(rowCacheKey(rowCacheOwnerRef.current, view)) });
+  }, [refresh, view]);
   useEffect(() => {
     if (view !== "created" || !canResumeDrafts || manualDraftSpacePending) return;
     let cancelled = false;
+    const scope = `${teamId}:${manualDraftSpaceId ?? ""}`;
     setDraftsError(null);
-    setDraftsLoading(true);
     void Promise.all([
       listSubagentDrafts(),
       // Without any Space there is no Space-bound manual draft to continue.
@@ -278,6 +356,7 @@ export function AgentManagement() {
       if (!cancelled) {
         setDrafts(items);
         setManualDraftIds(new Set(manualDrafts.map((draft) => draft.draft_id)));
+        setDraftsScope(scope);
         setDraftsError(null);
       }
     }).catch((cause: unknown) => {
@@ -286,8 +365,6 @@ export function AgentManagement() {
       const unavailable = cause instanceof SubagentDraftApiError && cause.code === "subagent_draft_store_unavailable";
       setDraftsError(unavailable ? "unavailable" : "failed");
       setDraftsFailure(cause);
-    }).finally(() => {
-      if (!cancelled) setDraftsLoading(false);
     });
     return () => { cancelled = true; };
   }, [view, canResumeDrafts, manualDraftSpaceId, manualDraftSpacePending, manualDraftSpaceFailed, teamId]);
@@ -302,15 +379,16 @@ export function AgentManagement() {
     return () => { cancelled = true; };
   }, [visibleViews.team]);
 
-  // Decision SD2: search, filter and sort first load the remaining pages through the cursor, at most 500 rows.
-  const searchActive = listV2 && view === "created" && createdQueryActive(createdQuery);
+  const draftsReady = draftsScope === `${teamId}:${manualDraftSpaceId ?? ""}`;
+
+  // Decision SD2: the tables load the remaining pages through the cursor in the background, at most 500 rows, and
+  // search, filter and sort them in the browser.
   useEffect(() => {
-    if (!searchActive || !nextCursor || loading || validating || loadingMore) return;
+    if (!listV2 || !nextCursor || loading || validating || loadingMore) return;
     if (searchLoadRef.current || searchLoadFailedRef.current || items.length >= CREATED_SEARCH_ROW_CAP) return;
     searchLoadRef.current = true;
     const sequence = refreshSequence.current;
     const requestView = viewRef.current;
-    setSearchLoading(true);
     void (async () => {
       let cursor: string | null = nextCursor;
       let count = items.length;
@@ -318,7 +396,16 @@ export function AgentManagement() {
         while (cursor && count < CREATED_SEARCH_ROW_CAP) {
           const result = await listManagedAgents(requestView, { cursor, limit: 100 });
           if (refreshSequence.current !== sequence || viewRef.current !== requestView) return;
-          setItems((current) => [...new Map([...current, ...result.items].map((item) => [item.agent_id, item])).values()]);
+          setItems((current) => {
+            const merged = [...new Map([...current, ...result.items].map((item) => [item.agent_id, item])).values()];
+            // The next visit to this tab starts from every row loaded so far.
+            rowCacheRef.current.set(rowCacheKey(rowCacheOwnerRef.current, requestView), {
+              items: merged,
+              totalCount: result.total_count ?? merged.length,
+              nextCursor: result.next_cursor ?? null,
+            });
+            return merged;
+          });
           loadedAdditionalPageRef.current = true;
           count += result.items.length;
           cursor = result.next_cursor ?? null;
@@ -330,10 +417,9 @@ export function AgentManagement() {
         setError(withHttpFailureReason(t("load_failed"), cause, { read: true }));
       } finally {
         searchLoadRef.current = false;
-        setSearchLoading(false);
       }
     })();
-  }, [searchActive, nextCursor, loading, validating, loadingMore, items.length, t]);
+  }, [listV2, nextCursor, loading, validating, loadingMore, items.length, t]);
 
   const deleteDraft = async (draft: SubagentDraftListItem, trigger: HTMLElement) => {
     const name = draft.title || t("drafts_untitled");
@@ -400,7 +486,8 @@ export function AgentManagement() {
   const setStatus = async (item: AgentCatalogItem, status: "active" | "disabled") => {
     if (!item.assignment.row_version) return;
     const actionView = viewRef.current;
-    const resetsPagination = loadedAdditionalPageRef.current;
+    // Tables reload every page, so nothing drops back to the first page.
+    const resetsPagination = !listV2 && loadedAdditionalPageRef.current;
     setStatusMessage("");
     setPendingId(item.agent_id);
     try {
@@ -413,9 +500,9 @@ export function AgentManagement() {
       const refreshed = await refresh(viewRef.current, { preserve: true, mutationSucceeded: true });
       setRosterVersion((current) => current + 1);
       if (refreshed && resetsPagination) announceFirstPageReset();
-      else setStatusMessage(tList(status === "disabled" ? "status_paused" : "status_enabled", { name: displayName(item) }));
-      // The row moves between 在用 and 现在用不了; keep keyboard focus on it instead of dropping it to the page.
-      window.setTimeout(() => focusMovedRow(item.agent_id), 0);
+      else setStatusMessage(tList(status === "disabled" ? (listV2 ? "status_paused_short" : "status_paused") : "status_enabled", { name: displayName(item) }));
+      // The row may move to another group or out of the filtered table; keep keyboard focus near it.
+      window.setTimeout(() => focusMovedRow(item.agent_id, () => listHeadingRef.current), 0);
     } catch (cause) {
       setError(withHttpFailureReason(t("action_failed"), cause));
     } finally {
@@ -425,7 +512,8 @@ export function AgentManagement() {
 
   const hire = async (item: AgentCatalogItem) => {
     const actionView = viewRef.current;
-    const resetsPagination = loadedAdditionalPageRef.current;
+    // Tables reload every page, so nothing drops back to the first page.
+    const resetsPagination = !listV2 && loadedAdditionalPageRef.current;
     setStatusMessage("");
     setPendingId(item.agent_id);
     try {
@@ -468,7 +556,8 @@ export function AgentManagement() {
     if (activeDialog?.kind !== "unhire") return;
     const { item, value } = activeDialog;
     const actionView = viewRef.current;
-    const resetsPagination = loadedAdditionalPageRef.current;
+    // Tables reload every page, so nothing drops back to the first page.
+    const resetsPagination = !listV2 && loadedAdditionalPageRef.current;
     setStatusMessage("");
     setPendingId(item.agent_id);
     try {
@@ -515,7 +604,8 @@ export function AgentManagement() {
     if (activeDialog?.kind !== "team_default") return;
     const { item, value } = activeDialog;
     const actionView = viewRef.current;
-    const resetsPagination = loadedAdditionalPageRef.current;
+    // Tables reload every page, so nothing drops back to the first page.
+    const resetsPagination = !listV2 && loadedAdditionalPageRef.current;
     setStatusMessage("");
     setPendingId(item.agent_id);
     try {
@@ -539,85 +629,159 @@ export function AgentManagement() {
     }
   };
 
+  /**
+   * Bulk actions (no bulk API): the existing per-Agent request for each row in turn, one refresh at the end.
+   * Archive and unhire confirm first, naming the Agents; rows already in the asked state are left alone.
+   */
+  const runBulk = async (kind: BulkKind, chosen: AgentCatalogItem[]): Promise<BulkOutcome | null> => {
+    if (!chosen.length || pendingId !== null) return null;
+    const outcome: BulkOutcome = { done: [], already: [], failed: [] };
+    const fail = (item: AgentCatalogItem, reason: string) => outcome.failed.push({ id: item.agent_id, name: displayName(item), reason });
+    const notAvailable = tList("bulk_reason_not_available");
+    const names = (items: AgentCatalogItem[]) => <ul className="am-mt-confirm-list">{items.map((item) => <li key={item.agent_id}>{displayName(item)}</li>)}</ul>;
+    const returnFocusRef = { current: document.activeElement instanceof HTMLElement ? document.activeElement : null };
+    const impacts = new Map<string, AgentUnhireImpact>();
+    const running: string[] = [];
+    if (kind === "archive") {
+      const confirmed = await confirm({
+        title: chosen.length === 1 ? tList("archive_title_one", { name: displayName(chosen[0]) }) : tList("archive_title_many", { count: chosen.length }),
+        description: <>{chosen.length > 1 ? names(chosen) : null}<p>{tList("archive_body")}</p></>,
+        confirmLabel: tList("archive_confirm"),
+        returnFocusRef,
+      });
+      if (!confirmed) return null;
+    }
+    setStatusMessage("");
+    setPendingId("bulk");
+    try {
+      if (kind === "unhire") {
+        // Preview each one first, as the single unhire does: running work keeps an Agent, active schedules pause.
+        const eligible: AgentCatalogItem[] = [];
+        for (const item of chosen) {
+          if (!item.actions.unhire) { fail(item, notAvailable); continue; }
+          try {
+            const impact = await getAgentUnhireImpact(item.agent_id);
+            if (impact.running_count) {
+              running.push(displayName(item));
+              fail(item, t("unhire_running_blocked"));
+            }
+            else { impacts.set(item.agent_id, impact); eligible.push(item); }
+          } catch (cause) {
+            fail(item, bulkFailureReason(cause, t("action_failed")));
+          }
+        }
+        if (eligible.length) {
+          const schedules = eligible.reduce((sum, item) => sum + (impacts.get(item.agent_id)?.active_count ?? 0), 0);
+          setPendingId(null);
+          const confirmed = await confirm({
+            title: eligible.length === 1 ? t("unhire_title", { name: displayName(eligible[0]) }) : tList("unhire_title_many", { count: eligible.length }),
+            description: <>
+              {eligible.length > 1 ? names(eligible) : null}
+              <p>{tList("unhire_body_many")}</p>
+              {schedules ? <p>{tList("unhire_schedules_many", { count: schedules })}</p> : null}
+              {running.length ? <p>{tList("unhire_running_many", { names: running.join(tList("review_list_separator")) })}</p> : null}
+            </>,
+            confirmLabel: schedules ? t("pause_and_unhire") : tList("unhire_confirm_many"),
+            returnFocusRef,
+          });
+          if (!confirmed) return null;
+          setPendingId("bulk");
+        }
+        for (const item of eligible) {
+          const impact = impacts.get(item.agent_id)!;
+          try {
+            await unhireAgent(item.agent_id, impact, impact.active_count ? "pause" : undefined);
+            outcome.done.push(item.agent_id);
+          } catch (cause) {
+            fail(item, bulkFailureReason(cause, t("action_failed")));
+          }
+        }
+      } else {
+        for (const item of chosen) {
+          try {
+            if (kind === "pause" || kind === "enable") {
+              const target = kind === "pause" ? "personal_disabled" : "active";
+              if (item.assignment.status === target) { outcome.already.push(item.agent_id); continue; }
+              const allowed = kind === "pause" ? item.actions.disable : item.actions.enable;
+              if (!allowed || !item.assignment.row_version) { fail(item, notAvailable); continue; }
+              await setAgentPersonalStatus(item.agent_id, kind === "pause" ? "disabled" : "active", item.assignment.row_version);
+            } else if (kind === "hire") {
+              if (!item.actions.hire) {
+                if (item.assignment.status === "active" || item.assignment.status === "personal_disabled") outcome.already.push(item.agent_id);
+                else fail(item, notAvailable);
+                continue;
+              }
+              await hireAgent(item.agent_id);
+            } else {
+              // Archive needs the Agent's own version, which only its workbench read carries.
+              const detail = await getAgentWorkingCopy(item.agent_id);
+              if (!detail.actions.archive) { fail(item, notAvailable); continue; }
+              const result = await archiveAgent(item.agent_id, detail.aggregate_row_version);
+              outcome.pausedSchedules = (outcome.pausedSchedules ?? 0) + result.paused_schedule_count;
+            }
+            outcome.done.push(item.agent_id);
+          } catch (cause) {
+            fail(item, bulkFailureReason(cause, kind === "archive" ? t("release_archive_failed") : t("action_failed")));
+          }
+        }
+      }
+      if (outcome.done.length) {
+        await refresh(viewRef.current, { preserve: true, mutationSucceeded: true });
+        setRosterVersion((current) => current + 1);
+      }
+      return outcome;
+    } finally {
+      setPendingId(null);
+    }
+  };
+
   const emptyState = (
     <div className="am-empty"><h3>{t(`empty_${view}_title`)}</h3><p>{t(`empty_${view}_body`)}</p>{view === "hired" || view === "shared" ? <a className="settings-button settings-button--primary settings-button--md" href={appPath("/agents/marketplace/")} onClick={(event) => navigate(event, "/agents/marketplace/")}>{t("find_agents")}</a> : null}</div>
   );
-  const rowHost: ManagedRowHost = {
+  const tableHost: ManageTableHost = {
     view,
     pending: pendingId !== null,
     canDirectUse,
     onNavigate: navigate,
+    onOpen: (path) => router.push(path),
     onStartUse: (item) => handoffAgentToNewChat({ agentId: item.agent_id, label: displayName(item) }),
     onHire: (item) => void hire(item),
     onSetStatus: (item, status) => void setStatus(item, status),
     onUnhire: (item, trigger) => void previewUnhire(item, trigger),
+    onTeamDefault: (item, trigger) => void previewDefault(item, trigger),
     onRetry: () => void refresh(view, { preserve: true }),
+    onBulk: runBulk,
   };
-  const skeleton = [0, 1, 2].map((value) => <div key={value} className="am-management-row am-skeleton" />);
-  // The announced count matches the visible heading: 我创建的 leaves archived Agents out and follows search and filter.
-  const v2ListCount = listV2 && view === "created"
-    ? (!nextCursor || searchActive ? createdAgentRows(items, createdQuery, { name: displayName, summary, locale }).length : Math.max(0, totalCount - archivedCreatedCount(items)))
-    : totalCount;
-
-  const renderListV2 = () => {
-    const busy = loading || validating || loadingMore || searchLoading;
-    if (view === "created") {
-      const rows = createdAgentRows(items, createdQuery, { name: displayName, summary, locale });
-      const archived = archivedCreatedCount(items);
-      const complete = !nextCursor;
-      const capped = searchActive && Boolean(nextCursor) && items.length >= CREATED_SEARCH_ROW_CAP;
-      return <>
-        {canResumeDrafts && !draftsLoading && !draftsError && drafts.length > 0
-          ? <CreatedDraftRows drafts={drafts} busyDraftId={draftBusyId} onNavigate={navigate} onDelete={(draft, trigger) => void deleteDraft(draft, trigger)} />
-          : null}
-        <CreatedListControls value={createdQuery} onChange={setCreatedQuery} />
-        <p className="am-list-v2-note" role="status">
-          {searchActive && searchLoading ? tList("search_loading") : capped ? tList("search_capped", { count: CREATED_SEARCH_ROW_CAP }) : ""}
+  const archivedInCreated = view === "created" ? archivedCreatedCount(items) : 0;
+  const renderTable = () => (
+    <AgentManagementTable
+      key={view}
+      view={view}
+      items={items}
+      loading={loading}
+      loaded={loaded}
+      error={Boolean(error)}
+      totalCount={totalCount}
+      nextCursor={nextCursor}
+      query={tableQueries[view]}
+      onQueryChange={(next) => setTableQueries((current) => ({ ...current, [view]: next }))}
+      host={tableHost}
+      emptyState={emptyState}
+      headingRef={listHeadingRef}
+      onlyArchived={archivedInCreated > 0}
+      before={view === "created" && canResumeDrafts && draftsReady && !draftsError && drafts.length > 0
+        ? <CreatedDraftStrip drafts={drafts} busyDraftId={draftBusyId} onNavigate={navigate} onDelete={(draft, trigger) => void deleteDraft(draft, trigger)} />
+        : undefined}
+      after={archivedInCreated ? (
+        <p className="am-list-v2-pointer">
+          {tList.rich(!nextCursor ? "archived_pointer" : "archived_pointer_some", {
+            count: archivedInCreated,
+            link: (chunks) => <a href={appPath(agentManagementHref("archived"))} onClick={(event) => navigate(event, agentManagementHref("archived"))}>{chunks}</a>,
+          })}
         </p>
-        <section className="am-management-list am-list-v2-group" aria-labelledby="am-list-v2-created" aria-busy={busy}>
-          <h2 id="am-list-v2-created" ref={listHeadingRef} tabIndex={-1}>
-            {tList("created_heading")}{complete || searchActive ? <span> · {rows.length}</span> : null}
-          </h2>
-          {loading ? skeleton : rows.length ? rows.map((item) => <ManagedAgentRow key={item.agent_id} item={item} host={rowHost} />)
-            : loaded && !error ? (searchActive ? <p className="am-list-v2-empty">{tList("no_match")}</p>
-              : archived ? <p className="am-list-v2-empty">{tList("created_none_active")}</p> : emptyState) : null}
-          {archived ? (
-            <p className="am-list-v2-pointer">
-              {tList.rich(complete ? "archived_pointer" : "archived_pointer_some", {
-                count: archived,
-                link: (chunks) => <a href={appPath(agentManagementHref("archived"))} onClick={(event) => navigate(event, agentManagementHref("archived"))}>{chunks}</a>,
-              })}
-            </p>
-          ) : null}
-        </section>
-      </>;
-    }
-    if (view === "hired") {
-      const groups = splitHiredRows(items);
-      return <>
-        <section className="am-management-list am-list-v2-group" aria-labelledby="am-list-v2-active" aria-busy={busy}>
-          <h2 id="am-list-v2-active" ref={listHeadingRef} tabIndex={-1}>{tList("hired_active_heading")}{loading ? null : <span> · {groups.active.length}</span>}</h2>
-          {loading ? skeleton : groups.active.length ? groups.active.map((item) => <ManagedAgentRow key={item.agent_id} item={item} host={rowHost} />)
-            : loaded && !error ? (groups.unavailable.length ? <p className="am-list-v2-empty">{tList("hired_active_empty")}</p> : emptyState) : null}
-        </section>
-        {!loading && groups.unavailable.length ? (
-          <details className="am-list-v2-folded">
-            <summary>{tList("hired_unavailable_heading")} <span>· {groups.unavailable.length}</span></summary>
-            <div className="am-management-list">
-              {groups.unavailable.map((item) => <UnavailableHiredRow key={item.agent_id} item={item} host={rowHost} />)}
-            </div>
-          </details>
-        ) : null}
-      </>;
-    }
-    const rows = items.filter(isCatalogItem);
-    return (
-      <section className="am-management-list am-list-v2-group" aria-labelledby="am-list-v2-shared" aria-busy={busy}>
-        <h2 id="am-list-v2-shared" ref={listHeadingRef} tabIndex={-1}>{t("view_shared")}{loading ? null : <span> · {totalCount}</span>}</h2>
-        {loading ? skeleton : rows.length ? rows.map((item) => <ManagedAgentRow key={item.agent_id} item={item} host={rowHost} />) : loaded && !error ? emptyState : null}
-      </section>
-    );
-  };
+      ) : undefined}
+    />
+  );
 
   return (
     <div className="am-page am-manage-page">
@@ -638,7 +802,7 @@ export function AgentManagement() {
       </div>
       {view === "created" && canResumeDrafts && draftsError === "failed" ? <p role="alert">{withHttpFailureReason(t("drafts_load_failed"), draftsFailure, { read: true })}</p> : null}
       {view === "created" && canResumeDrafts && draftsError === "unavailable" ? <p role="status">{t("drafts_unavailable")}</p> : null}
-      {!listV2 && view === "created" && canResumeDrafts && !draftsLoading && !draftsError && drafts.length > 0 ? (
+      {!listV2 && view === "created" && canResumeDrafts && draftsReady && !draftsError && drafts.length > 0 ? (
         <section className="am-management-context" aria-labelledby="am-resume-drafts-title">
           <div>
             <span>{t("drafts_eyebrow")}</span>
@@ -666,12 +830,7 @@ export function AgentManagement() {
       <p className="sr-only" role="status" aria-live="polite">{statusMessage}</p>
       {view === "team" ? <AgentReleaseInbox totalCount={reviewCount} /> : null}
       {view === "team" ? <AgentTeamTagGovernance /> : null}
-      {listV2 ? (
-        <p className="sr-only" aria-live="polite">
-          {loading ? t("view_loading") : validating ? t("view_result_count_updating", { count: v2ListCount })
-            : searchActive ? tList("search_result_count", { count: v2ListCount }) : t("view_result_count", { count: v2ListCount })}
-        </p>
-      ) : <section className="am-management-context" aria-labelledby="am-management-context-title">
+      {listV2 ? null : <section className="am-management-context" aria-labelledby="am-management-context-title">
         <div>
           <span>{t(`view_${view}_eyebrow` as never)}</span>
           <h2 id="am-management-context-title">{t(`view_${view}_title` as never)}</h2>
@@ -685,8 +844,8 @@ export function AgentManagement() {
               : t("view_result_count", { count: totalCount })}
         </strong>
       </section>}
-      {listV2 && (view === "created" || view === "hired" || view === "shared") ? renderListV2() : <section className="am-management-list" aria-busy={loading || validating || loadingMore}>
-        <h2 ref={listHeadingRef} className="sr-only" tabIndex={-1}>{listV2 && view === "team" ? tList("view_team") : t(`view_${view}`)}</h2>
+      {listV2 ? renderTable() : <section className="am-management-list" aria-busy={loading || validating || loadingMore}>
+        <h2 ref={listHeadingRef} className="sr-only" tabIndex={-1}>{t(`view_${view}`)}</h2>
         {loading ? [0, 1, 2].map((value) => <div key={value} className="am-management-row am-skeleton" />) : items.length ? items.map((item) => !isCatalogItem(item) ? (
           <article className="am-management-row" key={item.agent_id}>
             <CapabilityLink className="am-management-identity" href={withAgentReturnView(`/agents/manage/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>
@@ -772,7 +931,7 @@ export function AgentManagement() {
           </article>
         )) : loaded && !error ? emptyState : null}
       </section>}
-      {nextCursor && !loading && !searchActive ? <div className="am-load-more"><button type="button" disabled={loadingMore || pendingId !== null} onClick={() => void refresh(viewRef.current, { append: true, cursor: nextCursor })}>{loadingMore ? t("loading_more") : t("load_more")}</button></div> : null}
+      {nextCursor && !loading && !listV2 ? <div className="am-load-more"><button type="button" disabled={loadingMore || pendingId !== null} onClick={() => void refresh(viewRef.current, { append: true, cursor: nextCursor })}>{loadingMore ? t("loading_more") : t("load_more")}</button></div> : null}
       {/* Below the Agent list, and only once a role has two verified candidates (design §7.5). */}
       {view === "hired" && loaded ? <AgentRolePreferencesPanel rosterVersion={rosterVersion} /> : null}
       </div>
@@ -836,14 +995,22 @@ export function AgentManagement() {
   );
 }
 
-/** After 停用 / 重新启用 the row re-renders in another group: open a folded group and focus the row's first action. */
-function focusMovedRow(agentId: string): void {
-  const row = Array.from(document.querySelectorAll<HTMLElement>(".am-management-row[data-agent-id]"))
+/**
+ * After 停用 / 重新启用 the row re-renders elsewhere: focus the row's first action, or `fallback` (the list heading)
+ * when a filter now hides it. Only while focus was lost (on the page body), never taken from where the viewer moved it.
+ */
+function focusMovedRow(agentId: string, fallback: () => HTMLElement | null): void {
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) return;
+  const row = Array.from(document.querySelectorAll<HTMLElement>("[data-agent-id]"))
     .find((element) => element.dataset.agentId === agentId);
-  if (!row) return;
+  if (!row) {
+    fallback()?.focus();
+    return;
+  }
   const folded = row.closest("details");
   if (folded && !folded.open) folded.open = true;
-  row.querySelector<HTMLElement>(".am-management-actions button:not([disabled])")?.focus();
+  row.querySelector<HTMLElement>(":is(.am-management-actions, .ui-table-actions) :is(button, a):not([disabled])")?.focus();
 }
 
 /** Management-row “⋯” trigger; fall back to page main if not found. */

@@ -305,3 +305,4 @@ def test_a_new_file_from_an_edited_upload_gets_a_distinct_name() -> None:
     assert edited_filename("") == "演示文稿（已修改）.pptx"
     assert edited_filename("Deck.pptx", "en-US") == "Deck (edited).pptx"
     assert edited_filename("", "fr-FR") == "Présentation (modifié).pptx"
+    assert edited_filename("", "es-ES") == "Presentación (editado).pptx"

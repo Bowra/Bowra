@@ -57,6 +57,11 @@ vi.mock("@/lib/use-canvas-export", () => ({
 // Reports default scope follows the current Space. The mutable stub covers no-current-space
 // and current-space cases; default "" preserves existing-case behavior verbatim.
 const spaceState = vi.hoisted(() => ({ activeId: "" }));
+const routerPush = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/use-app-router", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useAppRouter: () => ({ push: routerPush, replace: vi.fn(), back: vi.fn() }),
+}));
 vi.mock("@/lib/use-space", () => ({
   useSpace: () => ({ items: [], activeId: spaceState.activeId || null }),
   getActiveSpace: (fallback: string) => spaceState.activeId || fallback,
@@ -217,6 +222,41 @@ describe("ReportsPage load failure copy", () => {
   });
 });
 
+describe("ReportsPage links", () => {
+  afterEach(() => {
+    cleanup();
+    api.fetchReports.mockReset();
+    routerPush.mockReset();
+    delete window.__BOWHEAD_BASE_PATH__;
+  });
+
+  it("keeps the deployment prefix in the title and Open links and opens the report in the app", async () => {
+    window.__BOWHEAD_BASE_PATH__ = "/bowhead";
+    const reportItem = {
+      id: "cv_1",
+      session_id: "s_1",
+      workspace_id: "ws_1",
+      title: "季度复盘",
+      status: "active",
+      created_at: "2026-09-01T00:00:00Z",
+      updated_at: "2026-09-01T00:00:00Z",
+      sections_count: 3,
+    };
+    api.fetchReports.mockImplementation((options: { scope?: string }) => Promise.resolve(options.scope === "shared" ? [] : [reportItem]));
+    renderIntl(<ReportsPage />);
+    const title = await screen.findByRole("link", { name: "季度复盘" });
+    const open = screen.getByRole("link", { name: "打开" });
+    expect(title.getAttribute("href")).toBe("/bowhead/?session=s_1&report=1");
+    expect(open.getAttribute("href")).toBe("/bowhead/?session=s_1&report=1");
+    expect(open.className).toBe("settings-button settings-button--secondary settings-button--sm reports-row-open");
+    // A modified click stays with the browser (new tab); a plain click navigates in the app.
+    fireEvent.click(open, { metaKey: true });
+    expect(routerPush).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    expect(routerPush).toHaveBeenCalledWith("/?session=s_1&report=1");
+  });
+});
+
 describe("ReportsPage list rows and controls", () => {
   afterEach(() => {
     cleanup();
@@ -287,7 +327,10 @@ describe("ReportsPage download menu", () => {
   it("moves between formats with the arrow keys and returns focus on Escape", async () => {
     const trigger = await openByKeyboard();
     const menu = screen.getByRole("menu");
+    const formats = screen.getAllByRole("menuitem");
     fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(formats[1]);
+    fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
     expect(document.activeElement?.textContent).toContain("PPTX");
 
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });

@@ -151,15 +151,22 @@ export interface NarrativeDeltaEvent {
 }
 
 /**
- * llm.stream_restarted — the Router restarted a model attempt after part of its
- * output was already streamed; emitted after `llm.retry_scheduled` and before the
- * retried attempt's output. Character counts are Unicode code points (Python `len`).
+ * llm.stream_restarted — streamed output is withdrawn: the Router restarted a model
+ * attempt after part of its output was already streamed (emitted after
+ * `llm.retry_scheduled` and before the retried attempt's output), or the final-answer
+ * gate sent Lead's reply back for what it says (`reason: "answer_returned"`, right
+ * after that reply). Character counts are Unicode code points (Python `len`).
  * Like `llm.retry_scheduled`, live frames may omit `card_id`; replay backfills it.
  */
 export interface LlmStreamRestartedEvent {
   card_id?: string;
-  subagent_id: string;
+  /** Absent when the final-answer gate withdraws Lead's reply. */
+  subagent_id?: string;
   profile: string | null;
+  /** "answer_returned" when the final-answer gate sent the reply back; absent for a Router restart. */
+  reason?: string;
+  /** The gate's cause (tool syntax as text, unsourced figures) for an answer_returned withdrawal. */
+  cause?: string;
   /** Present for peers/helpers: the same id their `partial_answer.parent_agent_id` carries. */
   parent_agent_id?: string | null;
   /** Lead only: trailing `narrative.delta` characters to withdraw. */
@@ -301,6 +308,10 @@ export interface StreamRestartWithdrawal {
   parentAgentId: string | null;
   narrativeChars: number;
   partialAnswerChars: number;
+  /** "answer_returned" when the final-answer gate sent the reply back; null for a Router restart. */
+  reason: string | null;
+  /** The gate's cause for an answer_returned withdrawal. */
+  cause: string | null;
 }
 
 function _nonNegativeCount(value: unknown): number {
@@ -315,6 +326,8 @@ export function parseStreamRestartWithdrawal(
     parentAgentId: typeof parent === "string" && parent ? parent : null,
     narrativeChars: _nonNegativeCount(payload.discarded_narrative_chars),
     partialAnswerChars: _nonNegativeCount(payload.discarded_partial_answer_chars),
+    reason: typeof payload.reason === "string" && payload.reason ? payload.reason : null,
+    cause: typeof payload.cause === "string" && payload.cause ? payload.cause : null,
   };
 }
 

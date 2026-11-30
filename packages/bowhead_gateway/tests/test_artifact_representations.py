@@ -246,6 +246,54 @@ async def test_word_pages_render_once_per_version(stored, monkeypatch):
     assert client.get(f"/api/v1/files/{art.id}/representations/pptx-pdf").status_code == 415
 
 
+async def test_renders_kept_before_the_cjk_font_aliases_render_again(stored, monkeypatch):
+    """Generation 1 renders were made before the sandbox resolved Chinese Office font names (boxes, garbled text)."""
+    from bowhead_core.artifact_views import write_view
+
+    from bowhead_gateway import artifact_representations
+
+    store, _ = stored
+    monkeypatch.setenv("FEATURE_DOCX_INLINE_EDIT", "1")
+    rendered = []
+
+    async def render(self, content):
+        rendered.append(content)
+        return b"%PDF-1.7\nNoto CJK"
+
+    monkeypatch.setattr(AuthoringExecutor, "view_presentation", render)
+    monkeypatch.setattr(AuthoringExecutor, "view_document", render)
+    app = FastAPI()
+    app.include_router(files.router, prefix="/api/v1/files")
+    app.state.artifact_store = store
+    app.state.settings = SimpleNamespace(dev_default_user="owner", auth_mode="dev")
+    app.state.document_service = SimpleNamespace(executor=lambda: SimpleNamespace(root=store.backend.root_dir, url="http://executor", token="test"))
+    app.state.presentation_previews = PresentationPreviewCoordinator()
+    client = TestClient(app)
+    for view, suffix, mime, before in (
+        (
+            artifact_representations._PPTX_VIEW,
+            "pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "ordinary-pptx-worker-v1|pptx-results-preview-v1|1",
+        ),
+        (
+            artifact_representations._DOCX_VIEW,
+            "docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "docx-script-worker-v1|docx-results-preview-v1|1",
+        ),
+    ):
+        art = await store.put_bytes(content=suffix.encode(), filename=f"review.{suffix}", mime=mime, source="sandbox_output", created_by="owner")
+        head = await store.backend.head(art.path)
+        kept = {"source": str(head.identity or head.etag)}
+        path = f"/api/v1/files/{art.id}/representations/{view.kind}"
+        await write_view(store.backend, art.id, view.kind, **kept, renderer=f"{view.renderer}|http://executor", pdf=b"%PDF-1.7\nkept")
+        assert client.get(path).content == b"%PDF-1.7\nkept" and rendered == [], "A render of this generation is kept"
+        await write_view(store.backend, art.id, view.kind, **kept, renderer=f"{before}|http://executor", pdf=b"%PDF-1.7\nold")
+        assert client.get(path).content == b"%PDF-1.7\nNoto CJK" and rendered == [suffix.encode()], view.kind
+        rendered.clear()
+
+
 async def test_raw_s3_uses_range_and_closes_body(stored):
     _, art = stored
     remaining = RAW_LIMIT + 4

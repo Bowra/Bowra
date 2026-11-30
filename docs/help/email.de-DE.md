@@ -34,14 +34,16 @@ Teamverantwortliche und Teamadministratoren können unter **Team-Einstellungen �
 
 1. Öffnen Sie **Team-Einstellungen → E-Mail-Dienst**. Unter **Effektive Zustellkonfiguration** sehen Sie, ob das Team eine eigene Konfiguration hat, den Instanzstandard übernimmt oder noch keine Konfiguration besitzt.
 2. Geben Sie unter **SMTP-Verbindung** den von Ihrem E-Mail-Anbieter genannten SMTP-Server, Port und Verschlüsselungstyp ein. Übliche Ports sind 465 (SSL/TLS) und 587 oder 2525 (STARTTLS).
-3. Geben Sie unter **Authentifizierung** den SMTP-Benutzernamen und das Passwort oder App-Passwort ein. Die meisten E-Mail-Dienste erfordern ein eigenes SMTP- oder App-Passwort statt des Anmeldepassworts. Ein gespeichertes Passwort wird nie wieder angezeigt. Lassen Sie das Feld beim erneuten Speichern leer, wenn das vorhandene Passwort erhalten bleiben soll.
-4. Geben Sie unter **Absenderidentität** eine von Ihrem E-Mail-Anbieter autorisierte Absenderadresse und den Anzeigenamen ein. Bowra hat keine Standard-Absenderdomain; ohne autorisierte Absenderadresse kann keine E-Mail zugestellt werden. Wählen Sie dann **Speichern**. Sie können auch **Speichern und testen** auswählen, um direkt zu speichern und eine Test-E-Mail zu senden.
-5. Wählen Sie **Test-E-Mail senden**. Die Test-E-Mail geht an Ihr eigenes Postfach. Kommt sie an, funktioniert die Konfiguration. Andernfalls prüfen Sie auch den Spam-Ordner.
+3. Geben Sie unter **Authentifizierung** den SMTP-Benutzernamen und das Passwort oder App-Passwort ein. Die meisten E-Mail-Dienste erfordern ein eigenes SMTP- oder App-Passwort statt des Anmeldepassworts. Ein gespeichertes Passwort wird nie wieder angezeigt; das Feld zeigt **Gespeichert**. Zum Ändern wählen Sie **Ersetzen** und geben das neue ein; **Gespeicherten Wert behalten** behält das bisherige.
+4. Geben Sie unter **Absenderidentität** die Absenderadresse und den Anzeigenamen ein. Nach einer Änderung erscheint unten eine Speicherleiste: Wählen Sie **Speichern** oder **Speichern und testen**, um direkt zu speichern und eine Test-E-Mail zu senden. Fehlende oder ungültige Angaben werden unter dem jeweiligen Feld genannt; wer die Seite mit ungespeicherten Änderungen verlässt, wird vorher gefragt.
+5. Wählen Sie unter **Wirksame Versandkonfiguration** **Test-E-Mail senden**. Die Test-E-Mail geht an Ihr eigenes Postfach; das Ergebnis erscheint darunter mit der Uhrzeit des Tests. Kommt sie an, funktioniert die Konfiguration. Andernfalls prüfen Sie auch den Spam-Ordner.
 
-Benötigt das Team keine eigene Konfiguration mehr, wählen Sie **Konfiguration löschen**. Diese Option erscheint nur, wenn das Team eine eigene Konfiguration gespeichert hat. System-E-Mails verwenden danach gegebenenfalls den Instanzstandard. Das Senden von E-Mails aus Chats ist dann nicht verfügbar.
+Benötigt das Team keine eigene Konfiguration mehr, wählen Sie unter **Wirksame Versandkonfiguration** **Konfiguration löschen**. Diese Option erscheint nur, wenn das Team eine eigene Konfiguration gespeichert hat. System-E-Mails verwenden danach gegebenenfalls den Instanzstandard. Das Senden von E-Mails aus Chats ist dann nicht verfügbar.
 
 ### Hinweise
 
 - Die Cloud- (SaaS-) Edition kann nur E-Mail-Server verwenden, die aus dem öffentlichen Internet über Port 25, 465, 587 oder 2525 erreichbar sind. Geben Sie eine interne Firmenadresse oder einen anderen Port ein, meldet das Speichern, dass die Adresse durch die Sicherheitsrichtlinie blockiert oder der Port nicht unterstützt wird. Verwenden Sie stattdessen die öffentliche SMTP-Adresse Ihres E-Mail-Anbieters.
 - Private Bereitstellungen können interne Firmen-Mailserver und andere Ports verwenden.
 - Nur Teamverantwortliche und Teamadministratoren können die Konfiguration des E-Mail-Dienstes anzeigen und ändern. Andere Mitglieder sehen diesen Eintrag nicht.
+
+Bowra hat keine Standard-Absenderdomain. Verwenden Sie eine vom E-Mail-Anbieter autorisierte Absenderadresse.

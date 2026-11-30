@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({ fetchSourceNavigation: vi.fn(), saveSourceNaviga
 vi.mock("@/lib/kb-source-navigation-api", () => api);
 const file = { file_id: "file-a", version: 1, scope: "space" } as KbFileDTO;
 const value: SourceNavigation = { file_id: "file-a", generation_id: "generation-a", source_version: 2, navigation_revision: 0, description: "", description_kind: "name", coverage: "sampled", categories: [], category_options: [], can_edit: true, generation_enabled: true, generation_model: "text-a", description_job: null };
+const travel = { id: "category-a", name: "Travel", aliases: [], scope: "space" as const, parent_id: null, revision: 1 };
 const mount = () => render(<NextIntlClientProvider locale="en-US" messages={messages}><KbSourceNavigation file={file} /></NextIntlClientProvider>);
 
 beforeEach(() => { vi.clearAllMocks(); api.fetchSourceNavigation.mockResolvedValue(value); api.saveSourceNavigation.mockResolvedValue({}); });
@@ -41,21 +42,103 @@ describe("source discovery editing", () => {
     api.fetchSourceNavigation.mockResolvedValue({ ...value, navigation_revision: 3, description: "Another maintainer's edit", description_kind: "manual" });
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.getByLabelText("Manual description")).toHaveValue("My unsaved draft");
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    // The description saves when the field is left, against the revision the draft started from.
+    fireEvent.blur(screen.getByLabelText("Manual description"));
     await act(async () => {});
     expect(api.saveSourceNavigation.mock.calls[0][0].navigation_revision).toBe(0);
     expect(api.saveSourceNavigation.mock.calls[0][1]).toEqual({ manual_description: "My unsaved draft" });
   });
 
-  it("does not turn Matrix text into a file-wide manual description when saving categories", async () => {
-    api.fetchSourceNavigation.mockResolvedValue({ ...value, description: "Private Matrix text", description_kind: "matrix", category_options: [{ id: "category-a", name: "Travel", aliases: [], scope: "space", parent_id: null, revision: 1 }] });
+  it("does not turn Matrix text into a file-wide manual description when a category is added", async () => {
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, description: "Private Matrix text", description_kind: "matrix", category_options: [travel] });
     mount();
     await screen.findByText("Private Matrix text");
     expect(screen.getByLabelText("Manual description")).toHaveValue("");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Travel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.focus(screen.getByTestId("kb-category-input"));
+    fireEvent.click(screen.getByRole("option", { name: "Travel" }));
     await waitFor(() => expect(api.saveSourceNavigation).toHaveBeenCalled());
     expect(api.saveSourceNavigation.mock.calls[0][1]).toEqual({ category_ids: ["category-a"] });
+  });
+
+  it("lists matching categories as you type, Enter picks the highlighted one and saves at once", async () => {
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, category_options: [travel, { ...travel, id: "category-b", name: "Contracts", aliases: ["agreements"] }] });
+    mount();
+    const input = await screen.findByTestId("kb-category-input");
+    fireEvent.change(input, { target: { value: "agree" } });
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Contracts", "Create category “agree”"]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(api.saveSourceNavigation).toHaveBeenCalledTimes(1));
+    expect(api.saveSourceNavigation.mock.calls[0][1]).toEqual({ category_ids: ["category-b"] });
+    expect(api.saveSourceCategory).not.toHaveBeenCalled();
+  });
+
+  it("creates a category from the typed name when none matches, then adds it to the file", async () => {
+    api.saveSourceCategory.mockResolvedValue({ id: "category-new", revision: 1 });
+    mount();
+    const input = await screen.findByTestId("kb-category-input");
+    fireEvent.change(input, { target: { value: " Quarterly reviews " } });
+    fireEvent.click(screen.getByRole("option", { name: "Create category “Quarterly reviews”" }));
+    await waitFor(() => expect(api.saveSourceNavigation).toHaveBeenCalledTimes(1));
+    expect(api.saveSourceCategory).toHaveBeenCalledWith({ scope: "space", name: "Quarterly reviews", aliases: [], parent_id: null });
+    expect(api.saveSourceNavigation.mock.calls[0][1]).toEqual({ category_ids: ["category-new"] });
+  });
+
+  it("does not offer to create a name the file's scope already has", async () => {
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, categories: [{ id: "category-a", name: "Travel", parent_id: null, revision: 1 }], category_options: [travel] });
+    mount();
+    const input = await screen.findByTestId("kb-category-input");
+    fireEvent.change(input, { target: { value: "travel" } });
+    expect(screen.queryByRole("option", { name: /Create category/ })).toBeNull();
+  });
+
+  it("removes a category with its chip, saving at once", async () => {
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, categories: [{ id: "category-a", name: "Travel", parent_id: null, revision: 1 }], category_options: [travel] });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove category Travel" }));
+    await waitFor(() => expect(api.saveSourceNavigation).toHaveBeenCalledTimes(1));
+    expect(api.saveSourceNavigation.mock.calls[0][1]).toEqual({ category_ids: [] });
+  });
+
+  it("stops at eight categories and says why", async () => {
+    const eight = Array.from({ length: 8 }, (_, i) => ({ id: `category-${i}`, name: `Topic ${i}`, parent_id: null, revision: 1 }));
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, categories: eight, category_options: eight.map((item) => ({ ...item, scope: "space" as const, aliases: [] })) });
+    mount();
+    expect(await screen.findByTestId("kb-category-input")).toBeDisabled();
+    expect(screen.getAllByText("Up to 8 categories. Remove one to add another.").length).toBeGreaterThan(0);
+  });
+
+  it("keeps rename, aliases and parent in Manage categories", async () => {
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, category_options: [travel] });
+    mount();
+    fireEvent.focus(await screen.findByTestId("kb-category-input"));
+    fireEvent.click(screen.getByRole("button", { name: "Manage Categories…" }));
+    const manager = await screen.findByTestId("kb-category-manager");
+    fireEvent.click(screen.getByRole("button", { name: "Edit category Travel" }));
+    expect(manager).toHaveTextContent("Aliases");
+    expect(screen.getByRole("combobox", { name: /Parent category/ })).toBeInTheDocument();
+  });
+
+  it("names categories from another scope in Manage categories instead of saying there are none", async () => {
+    const mine = { ...travel, id: "category-p", name: "KB Dogfood 1101", scope: "personal" as const };
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, category_options: [mine] });
+    mount();
+    fireEvent.focus(await screen.findByTestId("kb-category-input"));
+    fireEvent.click(screen.getByRole("button", { name: "Manage Categories…" }));
+    const manager = await screen.findByTestId("kb-category-manager");
+    expect(manager).toHaveTextContent("This Space has no categories yet.");
+    expect(manager).not.toHaveTextContent("No categories yet.");
+    const elsewhere = screen.getByTestId("kb-category-elsewhere");
+    expect(elsewhere).toHaveTextContent("KB Dogfood 1101");
+    expect(elsewhere).toHaveTextContent("Personal");
+    expect(elsewhere).toHaveTextContent("Edit personal categories from a file in My knowledge.");
+    expect(screen.queryByRole("button", { name: "Edit category KB Dogfood 1101" })).toBeNull();
+  });
+
+  it("says every category is already added when the list has nothing left to pick", async () => {
+    api.fetchSourceNavigation.mockResolvedValue({ ...value, category_options: [travel], categories: [travel] });
+    mount();
+    fireEvent.focus(await screen.findByTestId("kb-category-input"));
+    expect(screen.getByTestId("kb-category-list")).toHaveTextContent("Every existing category is already added.");
   });
 
   it("keeps read-only source information readable without offering edits or paid generation", async () => {

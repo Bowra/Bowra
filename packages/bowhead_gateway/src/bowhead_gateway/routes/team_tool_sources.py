@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -81,6 +82,8 @@ from bowhead_gateway.connector_presets import presets_for
 from bowhead_gateway.resource_impact_http import pause_affected_schedules as _pause_affected_schedules
 from bowhead_gateway.routes.auth import _require_team_role_dep, _store
 from bowhead_gateway.turn_service import resolve_team_model_runtime
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 _REQUIRE_TEAM_ADMIN = _require_team_role_dep("owner", "team_admin")
@@ -1408,7 +1411,9 @@ async def list_sources(
 ) -> dict[str, Any]:
     rows = await store.list_team_tool_sources(user.team_id, only_enabled=only_enabled)
     summaries = {}
+    offered: frozenset[tuple[str, str]] = frozenset()
     if rows:
+        offered = await _builtin_helper_tools(user.team_id, store)
         try:
             summaries = await ResourceUsageProjectionService(str(store.db_path)).summaries(
                 team_id=user.team_id,
@@ -1432,7 +1437,7 @@ async def list_sources(
         "items": [
             _public(
                 row,
-                usage_summary=(summaries[row.id].to_dict() if row.id in summaries else None),
+                usage_summary=({**summaries[row.id].to_dict(), "builtin_helpers": _builtin_helpers(row, offered)} if row.id in summaries else None),
             )
             for row in rows
         ]
@@ -1461,6 +1466,38 @@ async def list_connector_presets(
     except Exception:
         callback_https = False
     return {"items": presets_for(mcp_licensed=licensed, oauth_callback_https=callback_https)}
+
+
+async def _builtin_helper_tools(team_id: str, store: UserStore) -> frozenset[tuple[str, str]]:
+    """``(source_id, advertised_name)`` of every Team tool built-in helpers are offered at run time.
+
+    Built-in helpers (every built-in Agent except Lead, the configuration assistant and Coach) receive the
+    loader's tools of every enabled Team Tool source (agents/agent_runner_adapter.py, ``team_tool_bundle=None``).
+    Reading the same loader keeps the statement true: a source it yields nothing for (an OAuth source never
+    authorized, no imported operation) offers helpers nothing. A failed read states nothing rather than guess."""
+    from bowhead_core.team_tool_loader import load_team_tool_entries
+
+    try:
+        entries, _ = await load_team_tool_entries(team_id, store)
+    except Exception:
+        logger.warning("team_tool_sources.builtin_helper_tools_failed team=%s", team_id, exc_info=True)
+        return frozenset()
+    return frozenset((entry.source_id, entry.advertised_name) for entry in entries)
+
+
+def _builtin_helpers(
+    src: TeamToolSource,
+    offered: frozenset[tuple[str, str]],
+    *,
+    operation_ref: str | None = None,
+) -> str | None:
+    """``"can_use"`` when built-in helpers are offered this source (or this operation of it) at run time.
+    Usage edges record only what Agent definitions name, so this is stated beside them as a fact."""
+    if src.status != "enabled":
+        return None
+    if operation_ref is not None:
+        return "can_use" if (src.id, operation_ref) in offered else None
+    return "can_use" if any(source_id == src.id for source_id, _name in offered) else None
 
 
 @router.get("/{source_id}/usage")
@@ -1505,7 +1542,10 @@ async def get_source_usage(
         )
     except ResourceUsageUnavailableError as exc:
         raise HTTPException(503, {"code": "resource_usage_unavailable"}) from exc
-    return view.to_dict()
+    usage = view.to_dict()
+    offered = await _builtin_helper_tools(user.team_id, store)
+    usage["summary"] = {**usage["summary"], "builtin_helpers": _builtin_helpers(src, offered, operation_ref=resource_ref)}
+    return usage
 
 
 @router.get("/{source_id}")
@@ -1756,7 +1796,8 @@ async def preview_source_impact(
             )
         except ResourceImpactKeyUnavailable as exc:
             raise _impact_http_error(exc) from exc
-    summary = view.summary.to_dict()
+    offered = await _builtin_helper_tools(user.team_id, store)
+    summary = {**view.summary.to_dict(), "builtin_helpers": _builtin_helpers(src, offered)}
     return {
         "kind": "resource_change_impact",
         "schema_version": 1,

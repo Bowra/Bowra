@@ -77,6 +77,8 @@ for (const { storageTrust, completeList, trust } of [
     const sent = page.waitForResponse((response) => response.url().endsWith("/api/v1/chat/send"));
     await composer.press("Enter");
     const { turn_id: turnId, session_id: sessionId } = await (await sent).json();
+    // Results stays closed after a Turn until the reader opens it from its strip.
+    await page.locator(".v2-ws-edge--canvas").click();
     await expect(page.locator('[data-presentation="results-reading"]')).toBeVisible();
     const detailResponse = await (await page.request.get(`/api/v1/sessions/${sessionId}`)).json();
     await page.route(`**/api/v1/sessions/${sessionId}`, (route) => route.fulfill({ json: {
@@ -94,22 +96,24 @@ for (const { storageTrust, completeList, trust } of [
         summary: null,
       }],
     } }));
-    await page.getByRole("button", { name: "成果", exact: true }).click();
     if (completeList) {
-      await page.getByRole("button", { name: /浏览全部成果/ }).click();
-      await page.locator('.results-explorer-pane [data-result-key="artifact:art_delivery"] button').click();
-      expect(surfaces).toContain("quick");
+      await page.getByRole("button", { name: "返回成果列表", exact: true }).click();
+      await page.locator('[data-result-key="artifact:art_delivery"] button').first().click();
       expect(surfaces).toContain("explorer");
     } else {
+      await page.getByRole("button", { name: "成果", exact: true }).click();
       await page.getByRole("dialog", { name: "成果导航", exact: true })
         .locator(".results-nav-item", { hasText: "report.pdf" }).click();
     }
     await page.getByRole("tab", { name: "详情", exact: true }).click();
     const details = page.locator(".artifact-details");
-    await expect(details.locator(".artifact-details-head strong")).toHaveText("renamed-report.pdf");
+    // The file's own title may sit in the Results header row; the details table always names it.
+    const filename = details.locator("dl > div").filter({ has: page.locator("dt", { hasText: "文件名" }) }).locator("dd");
+    await expect(filename).toHaveText("renamed-report.pdf");
     await expect(details.locator("dl > div").filter({ has: page.locator("dt", { hasText: "可信状态" }) }).locator("dd"))
       .toHaveText(artifact.trust);
-    await expect(details.locator("a[href='/api/v1/files/art_delivery']").first()).toBeVisible();
+    // Download sits with the file's title, in the Results header row or above the details.
+    await expect(page.locator(".v2-ws-right a[href='/api/v1/files/art_delivery']").first()).toBeVisible();
     if (completeList) {
       const notice = page.locator('.result-file-viewer [role="note"]');
       if (trust === "export_copy_legacy_regenerable") {
@@ -120,13 +124,9 @@ for (const { storageTrust, completeList, trust } of [
       }
 
       surfaces.length = 0;
-      await page.goto(`/?session=${sessionId}&results=all&result=art_delivery&mode=details`);
-      await expect(details.locator(".artifact-details-head strong")).toHaveText(
-        "renamed-report.pdf",
-        { timeout: 15_000 },
-      );
-      await expect.poll(() => surfaces.filter((surface) => surface !== "changes"))
-        .toEqual(["locate"]);
+      await page.goto(`/?session=${sessionId}&result=art_delivery&mode=details`);
+      await expect(filename).toHaveText("renamed-report.pdf", { timeout: 15_000 });
+      await expect.poll(() => surfaces.filter((surface) => surface !== "changes")).toContain("explorer");
       await page.screenshot({ path: testInfo.outputPath(`${trust}-details-1280.png`) });
     }
   });

@@ -162,7 +162,7 @@ function validateRequest(request) {
     || !Number.isInteger(request.timeoutMs)
     || request.timeoutMs < 1_000
     || request.timeoutMs > 120_000
-    || !["zh-CN", "en-US", "de-DE", "fr-FR"].includes(request.locale)
+    || !["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"].includes(request.locale)
     || typeof request.timezone !== "string"
     || !request.payload
     || typeof request.payload !== "object"

@@ -22,21 +22,25 @@ class _TeamsStore:
         return SimpleNamespace(status="draft")
 
 
+class _FeishuConnections:
+    async def get(self, *, team_id: str) -> SimpleNamespace | None:
+        if team_id == "team_a":
+            return SimpleNamespace(
+                config=FeishuAppConfig(enabled=True),
+                event_verified=True,
+                card_verified=True,
+                api_verified=True,
+            )
+        return None
+
+
 @pytest.mark.unit
-async def test_overview_only_marks_enabled_healthy_connections_connected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        integration_overview,
-        "_diagnostics_payload",
-        lambda _request: {
-            "missing_credentials": [],
-            "enabled": True,
-            "ok": True,
-        },
-    )
+async def test_overview_only_marks_enabled_healthy_connections_connected() -> None:
     request = SimpleNamespace(
         app=SimpleNamespace(
             state=SimpleNamespace(
                 deployment_mode="local",
+                feishu_channel=SimpleNamespace(connections=_FeishuConnections()),
                 slack_store=_SlackStore(),
                 teams_store=_TeamsStore(),
             )
@@ -53,20 +57,13 @@ async def test_overview_only_marks_enabled_healthy_connections_connected(monkeyp
     ]
 
 
-class _StaticFeishuResolver:
-    def resolve(self, _tenant_key: str) -> FeishuAppConfig:
-        return FeishuAppConfig(app_id="cli_a", app_secret="secret", bot_open_id="ou_bot", enabled=False)
-
-
 @pytest.mark.unit
-def test_overview_route_uses_real_feishu_diagnostics_signature() -> None:
-    """Regression: the route must call the real Feishu diagnostics helper with its current signature."""
+def test_overview_route_only_reads_feishu_connection_for_the_current_team() -> None:
     app = FastAPI()
     app.include_router(integration_overview.router)
     app.state.deployment_mode = "saas"
-    app.state.settings = SimpleNamespace(auth_mode="oidc", env="prod")
-    app.state.feishu_app_config_resolver = _StaticFeishuResolver()
-    app.dependency_overrides[require_team_admin] = lambda: SimpleNamespace(team_id="team_a")
+    app.state.feishu_channel = SimpleNamespace(connections=_FeishuConnections())
+    app.dependency_overrides[require_team_admin] = lambda: SimpleNamespace(team_id="team_b")
 
     response = TestClient(app).get("/api/v1/team-settings/integrations/overview")
 

@@ -41,7 +41,7 @@ describe("kbFileError", () => {
         }),
         "load",
       ),
-    ).toBe("errors.access_denied");
+    ).toBe("errors.resource_grant_denied");
     expect(
       kbFileError(
         new ApiError(500, "SQLITE_PATH_AND_SCHEMA", {
@@ -102,6 +102,13 @@ describe("kbFileError", () => {
       expect(kbFileErrorFromCode(code, "upload")).toBe("errors.upload_operation_failed");
     },
   );
+
+  it("sends grant denials to the Team admins who manage grants, not to a Space admin", () => {
+    expect(kbFileError(new ApiError(403, "RAW", { code: "resource_grant_denied" }), "download")).toBe("errors.resource_grant_denied");
+    expect(kbFileError(new ApiError(403, "RAW", { code: "kb_file_access_denied" }), "download")).toBe("errors.access_denied");
+    expect((zhCN as Bundle).knowledge_base.errors.resource_grant_denied).toContain("团队负责人或团队管理员");
+    expect((enUS as Bundle).knowledge_base.errors.resource_grant_denied).toContain("Team owner or a Team admin");
+  });
 
   it("distinguishes an unlicensed Knowledge Base from a role denial", () => {
     expect(

@@ -81,7 +81,7 @@ export function pluginsFromCatalog(section: AgentAuthoringPluginSection | undefi
 }
 
 /** Reasons only a team administrator can act on; members never see Plugins locked for them. */
-const ADMIN_ONLY_REASONS = new Set<AgentAuthoringPluginLockedReason>(["disabled_by_team", "not_ready"]);
+const ADMIN_ONLY_REASONS = new Set<AgentAuthoringPluginLockedReason>(["disabled_by_team", "not_ready", "tools_disabled_by_team"]);
 
 /**
  * The Plugins this person may choose from (design §7.3 item 5). Settings Plugins are never listed;
@@ -91,7 +91,8 @@ const ADMIN_ONLY_REASONS = new Set<AgentAuthoringPluginLockedReason>(["disabled_
 export function visiblePlugins(plugins: PickerPlugin[], { canManage, selected }: { canManage: boolean; selected: ReadonlySet<string> }): PickerPlugin[] {
   return plugins.filter((plugin) => {
     if (selected.has(plugin.id)) return true;
-    if (plugin.lockedReason === "settings_assistant_only") return false;
+    // Nobody can set these up in this deployment, so nobody is offered them (an existing selection stays visible).
+    if (plugin.lockedReason === "settings_assistant_only" || plugin.lockedReason === "not_in_deployment") return false;
     return canManage || !plugin.lockedReason || !ADMIN_ONLY_REASONS.has(plugin.lockedReason);
   });
 }
@@ -162,12 +163,15 @@ function usePluginAdds(): (plugin: PickerPlugin) => string {
 function PluginReason({ plugin, checked }: { plugin: PickerPlugin; checked: boolean }) {
   const t = useTranslations("resource_picker");
   if (!plugin.lockedReason) return null;
-  const action = plugin.lockedReason === "settings_assistant_only" ? null : plugin.lockedReason === "not_ready" ? "action_configure" : "action_enable";
+  const action = plugin.lockedReason === "settings_assistant_only" || plugin.lockedReason === "not_in_deployment"
+    ? null
+    : plugin.lockedReason === "not_ready" ? "action_configure"
+    : plugin.lockedReason === "tools_disabled_by_team" ? "action_enable_tools" : "action_enable";
   // Email needs the team's mail service, which is set up in Team settings, not in the Capability Center.
   const needsEmailService = plugin.lockedReason === "not_ready" && Boolean(plugin.unavailableTools?.includes("send_email"));
   const href = needsEmailService
     ? teamSettingsPath("email-service")
-    : plugin.lockedReason === "not_ready" ? "/capabilities/?type=tools" : "/capabilities/?type=plugins";
+    : plugin.lockedReason === "not_ready" || plugin.lockedReason === "tools_disabled_by_team" ? "/capabilities/tools/" : "/capabilities/plugins/";
   return (
     <small className={styles.reason}>
       {needsEmailService ? t("reason_email_service_missing") : t(`reason_${plugin.lockedReason}`)}

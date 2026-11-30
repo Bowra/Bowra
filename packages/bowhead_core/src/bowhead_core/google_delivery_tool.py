@@ -92,6 +92,27 @@ _MESSAGES: Final[dict[str, str]] = {
 
 
 _LOCALIZED_MESSAGES: Final[dict[str, dict[str, str]]] = {
+    "es-ES": {
+        "google_connection_unavailable": "El equipo no ha habilitado la conexión de Google Workspace; no se escribió nada. Indícaselo claramente al usuario.",
+        "google_web_only": "Las escrituras en Google solo se realizan en el chat web; no se escribió nada. Indícalo y pide al usuario que lo intente desde el chat web.",
+        "google_not_connected": "El usuario no ha conectado su cuenta de Google; no se escribió nada. Pídele que la conecte en Mis conexiones y vuelva a intentarlo.",
+        "google_reauth_required": "La autorización de Google del usuario ha caducado o se ha revocado; no se escribió nada. Pídele que vuelva a conectar Google en Mis conexiones.",
+        "google_scope_missing": "La autorización de Google del usuario no incluye esta capacidad; no se escribió nada. Pídele que actualice el acceso en Mis conexiones.",
+        "google_file_not_granted": "Los permisos actuales no permiten editar este archivo; no se escribió nada. El usuario puede insertarlo con Seleccionar desde Google Drive en el cuadro de mensaje o pedir a un administrador que habilite la capacidad necesaria.",
+        "google_file_not_found": "El archivo no existe o el usuario no puede editarlo; no se escribió nada. Pídele que compruebe el enlace y los permisos.",
+        "google_invalid_reference": "El enlace del archivo de Google no es válido; no se escribió nada. Pide al usuario que confirme el enlace.",
+        "google_invalid_arguments": "Los parámetros no son válidos; no se escribió nada. Corrígelos según las instrucciones de la herramienta y vuelve a intentarlo.",
+        "google_tab_required": "El documento tiene varias pestañas; no se escribió nada. Usa la herramienta de aclaración para pedir al usuario que elija uno de los enlaces de pestaña devueltos y escribe usando ese enlace. No lo adivines.",
+        "google_heading_not_found": "No hay ningún título que coincida de forma única; no se escribió nada. Vuelve a intentarlo con un título devuelto solo si coincide claramente; de lo contrario, pregunta al usuario con la herramienta de aclaración qué sección reemplazar. No lo adivines.",
+        "google_range_not_empty": "El intervalo de destino ya contiene datos; no se escribió nada. Usa la herramienta de aclaración para indicar qué intervalo y cuántas celdas no vacías se sobrescribirían y pregunta si desea hacerlo. Usa overwrite=true solo después de su aprobación; de lo contrario, escribe en un intervalo vacío.",
+        "google_no_edit_access": "El usuario solo puede ver este archivo o no puede editarlo; no se escribió nada. Indícaselo claramente o crea un archivo nuevo.",
+        "google_capability_disabled": "Un administrador deshabilitó la edición de archivos existentes; solo se pueden modificar los seleccionados con Seleccionar desde Google Drive o creados por Bowhead. No se escribió nada. Crea un archivo nuevo o pide al usuario que contacte con un administrador del equipo.",
+        "google_revision_conflict": "Otra persona modificó el documento justo antes de la escritura; no se escribió nada. Vuelve a leerlo antes de escribir y, si el cambio puede afectar a la edición, pregunta primero al usuario con la herramienta de aclaración.",
+        "google_outcome_unknown": "La solicitud de escritura se envió, pero se desconoce su resultado. No se volverá a intentar automáticamente. Pide al usuario que lo compruebe en Google; no afirmes que se escribió.",
+        "google_quota_exceeded": "Google limita temporalmente las solicitudes; no se escribió nada. Vuelve a intentarlo más tarde.",
+        "google_unreachable": "No se pudo conectar con Google; no se escribió nada. Vuelve a intentarlo más tarde.",
+        "google_operation_failed": "Falló la escritura; no se escribió nada. Indícaselo claramente al usuario.",
+    },
     "en-US": {
         "google_connection_unavailable": "The team has not enabled the Google Workspace connection; nothing was written. Tell the user plainly.",
         "google_web_only": "Google writes only happen in web chats; nothing was written. Tell the user and ask them to try again from the web chat.",
@@ -770,6 +791,7 @@ def _localized_result(result: dict[str, Any], ctx: ToolExecutionContext) -> dict
             "en-US": "Nothing was written. These numbers have no source in data retrieved this turn: {numbers}. Check each against tool data from this turn and use those values. Calculate totals and differences with a calculation tool first; remove unverifiable numbers. After correcting, call this tool again. If writing remains impossible, explicitly tell the user nothing was written and why.",
             "de-DE": "Es wurde nichts geschrieben. Für diese Zahlen fehlt eine Quelle in den Daten dieser Gesprächsrunde: {numbers}. Gleichen Sie jede Zahl mit den Tooldaten dieser Runde ab und verwenden Sie die dort enthaltenen Werte. Berechnen Sie Summen und Differenzen zunächst mit einem Berechnungstool; entfernen Sie nicht verifizierbare Zahlen. Rufen Sie das Tool nach der Korrektur erneut auf. Ist das Schreiben weiterhin nicht möglich, teilen Sie dem Nutzer ausdrücklich mit, dass nichts geschrieben wurde, und nennen Sie den Grund.",
             "fr-FR": "Rien n’a été écrit. Ces nombres n’ont pas de source dans les données récupérées pendant cet échange : {numbers}. Vérifiez chacun dans les données des outils de cet échange et utilisez ces valeurs. Calculez d’abord les totaux et différences avec un outil de calcul ; supprimez les nombres invérifiables. Après correction, appelez à nouveau cet outil. Si l’écriture reste impossible, indiquez explicitement à l’utilisateur que rien n’a été écrit et pourquoi.",
+            "es-ES": "No se escribió nada. Estas cifras no tienen una fuente en los datos obtenidos en esta intervención: {numbers}. Comprueba cada una con los datos de las herramientas de esta intervención y usa esos valores. Calcula primero los totales y las diferencias con una herramienta de cálculo; elimina las cifras que no se puedan verificar. Después de corregirlas, vuelve a llamar a esta herramienta. Si sigue sin ser posible escribir, indica claramente al usuario que no se escribió nada y por qué.",
         }[lang].format(numbers=listed)
     result["message"] = (
         message
@@ -778,6 +800,7 @@ def _localized_result(result: dict[str, Any], ctx: ToolExecutionContext) -> dict
             "en-US": "Only ok=true means the content was written.",
             "de-DE": "Nur ok=true bedeutet, dass der Inhalt geschrieben wurde.",
             "fr-FR": "Seul ok=true signifie que le contenu a été écrit.",
+            "es-ES": "Solo ok=true significa que se escribió el contenido.",
         }[lang]
     )
     return result
@@ -918,6 +941,7 @@ _UNDELIVERED = {
         "{what} : {reason}.",
         "Vérifiez le fichier dans Google ; aucune nouvelle tentative ne sera effectuée automatiquement.",
     ),
+    "es-ES": ("**No se escribió en Google**", "{what}: {reason}.", "Comprueba el archivo en Google; no se volverá a intentar automáticamente."),
 }
 _REASONS = {
     "zh-CN": {
@@ -980,6 +1004,21 @@ _REASONS = {
         "google_outcome_unknown": "la demande d’écriture a été envoyée, mais son résultat est inconnu",
         "": "un problème est survenu pendant l’écriture",
     },
+    "es-ES": {
+        "google_unsourced_numbers": "algunas cifras no se pudieron cotejar con los datos obtenidos en esta intervención",
+        "google_web_only": "las escrituras en Google solo se realizan en el chat web; vuelve a solicitarlo allí",
+        "google_not_connected": "tu cuenta de Google no está conectada; conéctala en Mis conexiones",
+        "google_reauth_required": "tu autorización de Google ha caducado; vuelve a conectarla en Mis conexiones",
+        "google_scope_missing": "tu autorización de Google aún no incluye esta capacidad; actualízala en Mis conexiones",
+        "google_no_edit_access": "solo tienes permiso para ver este archivo",
+        "google_capability_disabled": "un administrador del equipo deshabilitó la edición de archivos existentes",
+        "connection_see_above": "tu autorización de Google requiere atención (ver arriba)",
+        "google_revision_conflict": "otra persona modificó el documento justo antes de la escritura",
+        "google_range_not_empty": "el intervalo de destino ya contiene datos",
+        "google_tab_required": "el documento tiene varias pestañas; elige primero cuál editar",
+        "google_outcome_unknown": "la solicitud de escritura se envió, pero se desconoce su resultado",
+        "": "ocurrió un problema durante la escritura",
+    },
 }
 
 _WHAT = {
@@ -987,6 +1026,7 @@ _WHAT = {
     "en-US": {DOC_TOOL: "Google Doc", SLIDES_TOOL: "Google Slides", SHEET_TOOL: "Google Sheet"},
     "de-DE": {DOC_TOOL: "Google-Dokument", SLIDES_TOOL: "Google-Präsentation", SHEET_TOOL: "Google-Tabelle"},
     "fr-FR": {DOC_TOOL: "Document Google", SLIDES_TOOL: "Présentation Google", SHEET_TOOL: "Feuille de calcul Google"},
+    "es-ES": {DOC_TOOL: "Documento de Google", SLIDES_TOOL: "Presentación de Google", SHEET_TOOL: "Hoja de cálculo de Google"},
 }
 
 

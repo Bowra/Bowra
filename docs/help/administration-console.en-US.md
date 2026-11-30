@@ -12,11 +12,19 @@ A Team role can authorize an administrative action. Access to the underlying Spa
 
 ## Distribute a report or HTML file to a group
 
-1. To manage a roster manually, a Team owner or administrator can create a group in **Access control**, leave the Space field empty and add existing Team members by member ID. For a Store Managers group, remove the outgoing manager and add the replacement when responsibilities change. Department and title changes do not automatically update a local roster.
+1. To manage a roster manually, a Team owner or administrator can create a group in **Access control**, leave the Space field empty and add existing Team members by member ID. For a Store Managers group, remove the outgoing manager and add the replacement when responsibilities change. Department and title changes do not automatically update a manual roster.
 2. Open the report or eligible HTML result, choose **Share**, select the group and confirm. A new member can use the existing link. Removing someone from the group takes away the access they received through it on their next request. A separate personal, group or Team-wide grant can still give them access.
 3. To maintain groups automatically in Business, use **Directory sync (SCIM 2.0)** when available. Create a provisioning credential. Copy the **Tenant URL** and the one-time **Secret Token** into your identity provider. Choose only the users and groups to sync. For Entra, enable both mappings in the enterprise application's **Provisioning** settings, test the connection, then start provisioning. Use an externally reachable HTTPS Team entry. [Microsoft Entra provisioning setup](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups)
 4. For an existing account, confirm the person's verified Team member ID and link it before provisioning. Refresh the directory list and choose **Publish for sharing** on the intended group. Use its directory ID to distinguish similar names. Maintain its direct members at the provider. A transfer takes effect after Bowhead receives and commits that update. Changing a job title alone does not change a group roster.
 5. Rotate the credential before its displayed expiration and update the provider. Disabling sync stops further updates and leaves the last confirmed membership effective. To withdraw material immediately, revoke the group's grant in the material's sharing dialog. A previously downloaded copy remains with its recipient.
+
+## Group people by department or title
+
+1. In Team settings → Team & People → Members, maintain each member's [organization profile](team-members.en-US.md).
+2. In Access control → Groups and members, choose **Create rule-based group**, name it and enter the conditions. For East Region Sales store managers, enter East Region Sales as the department and Store Manager as the title. Preview the members matching both and save. A single filled field matches independently. Identical department names match together.
+3. Open **Share** on the report or eligible HTML result and choose the group. Update the person's profile after a transfer. The roster and the access it grants update together. To change the conditions, select the group and choose **Edit membership rule**. Other grants held by that person apply independently.
+
+This flow works with local accounts. The create action appears when local organization profiles are available.
 
 ## Review knowledge base grants
 

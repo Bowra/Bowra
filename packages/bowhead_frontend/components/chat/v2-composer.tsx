@@ -105,7 +105,7 @@ import { LucideGlyph } from "@/components/icon-refresh";
 import { referencedSlides, toggleSlide, type PresentationSelection } from "@/lib/presentation-selection";
 import { referencedDocumentPages, toggleDocumentPage, type DocumentSelection } from "@/lib/document-selection";
 import { ComposerNotices, orderComposerNotices, type ComposerNoticeItem } from "./composer-notices";
-import { useAgentTrialChat, useTrialSendHint } from "./agent-trial-chat";
+import { useAgentTrialChat, useTrialClosedHint, useTrialSendHint } from "./agent-trial-chat";
 import { trialInputDocument, type TrialReference } from "@/lib/agent-trial";
 import { useComposerFileDrop, type ComposerDropVerdict } from "./use-composer-file-drop";
 import { CharIcon } from "@/components/char-icon";
@@ -172,7 +172,7 @@ interface Props {
   ) => Promise<ComposerDraftWriteProtocol | null>;
   /** Capture the editing target before any asynchronous draft persistence or auth preflight. */
   onCaptureSubmissionWireSnapshot?: (
-    actionKind: "start" | "steer", hasReferenceInput: boolean,
+    actionKind: "start" | "steer", referenceInput: InputDocument | null,
     documentRevisionTarget?: DocumentRevisionTarget,
   ) => ComposerSubmissionWireSnapshot | null;
   disabled?: boolean;
@@ -199,6 +199,9 @@ interface Props {
   submitRequest?: number;
   /** Exact, catalog-resolved reference for an explicit "use this Agent" action. */
   prefillInputDocument?: InputDocument | null;
+  /** What the next send would carry as structured input: the reference document (null for plain text) and whether
+   *  a document revision is staged. The Chat page derives the draft connection line above the composer from it. */
+  onSubmissionShapeChange?: (shape: ComposerSubmissionShape) => void;
   onPrefillInputDocumentConsumed?: (disposition: "applied" | "discarded") => void;
   /** Applied/discarded are acknowledged; no callback means hydration deferred it. */
   onPrefillConsumed?: (disposition: "applied" | "discarded") => void;
@@ -272,6 +275,11 @@ interface Props {
 }
 
 export type ComposerDraftWriteProtocol = "legacy_v0" | "terminal_v1";
+
+export interface ComposerSubmissionShape {
+  referenceInput: InputDocument | null;
+  documentRevision: boolean;
+}
 
 export interface ComposerDraftSubmissionContext {
   wireSnapshot?: ComposerSubmissionWireSnapshot;
@@ -658,17 +666,13 @@ export function V2Composer(props: Props) {
   // composer says what to do while the trial runs or after it ended.
   const trialChat = useAgentTrialChat();
   const tTrial = useTranslations("agent_trial");
-  const trialEnded = trialChat?.endedVersion ?? null;
+  const trialClosed = useTrialClosedHint();
   const trialProps: Partial<Props> = trialChat ? {
     onSteer: undefined,
-    // Without 开始使用 vN (no `agent_start_use`) the ended trial points to @ in a new conversation instead.
-    placeholder: trialEnded !== null
-      ? trialChat.startReleased
-        ? tTrial("ended_composer", { version: `v${trialEnded}` })
-        : tTrial("ended_composer_mention", { agent: trialChat.agentName })
-      : trialChat.unavailable ? tTrial("unavailable_composer")
-        : props.running ? tTrial("composer_running_placeholder") : tTrial("composer_placeholder"),
-    disabled: Boolean(props.disabled) || trialEnded !== null || trialChat.unavailable,
+    // Once the trial can send nothing the input is named by what to do instead (also shown as a line, G9).
+    placeholder: trialClosed
+      ?? (props.running ? tTrial("composer_running_placeholder") : tTrial("composer_placeholder")),
+    disabled: Boolean(props.disabled) || trialClosed !== null,
   } : {};
   const scopeKey = composerDraftScopeSignature(props.draftPersistenceScope ?? null);
   // A new draft scope gets a fresh composer instance, except for the first
@@ -705,7 +709,7 @@ function V2ComposerScope({
   onSend, onResolveDraftSubmissionProtocol, onCaptureSubmissionWireSnapshot, disabled, placeholder, sessionTexts, running, onCancel, prefillText, prefillInputDocument, onPrefillConsumed, onPrefillInputDocumentConsumed, statusMessage, prefillAttachments, onPrefillAttachmentsConsumed, onSteer,
   slideToggleRequest = null, onReferencedSlidesChange,
   lastUserText, lastUserAttachments = [], onReplay, readOnly, recoveryLocked = false, draftPersistenceScope = null, onPendingActionHydrated, draftReconcileEpoch = 0, draftPersistenceFailureMode = "block", autoFocus, hidden, surface = "workbench", stopRequested = false, awaitingAnswer = false, draftControlRef,
-  fileDropTargetRef, sendBlockedReason = null, draftTransferLocked, transferNotice = null, submitRequest,
+  fileDropTargetRef, sendBlockedReason = null, draftTransferLocked, transferNotice = null, submitRequest, onSubmissionShapeChange,
 }: Props & { draftTransferLocked: boolean; transferNotice?: ComposerNoticeItem | null }) {
   const t = useTranslations("composer");
   const tDrive = useTranslations("google_drive");
@@ -873,8 +877,10 @@ function V2ComposerScope({
   // frozen before each message.
   const trialChat = useAgentTrialChat();
   const tTrial = useTranslations("agent_trial");
-  // Unsaved Canvas edits: say above the input that sending saves them first (canvas ⑪).
+  // Unsaved Canvas edits: say above the input that sending saves them first (canvas ⑪), or why they can't be saved.
   const trialSendHint = useTrialSendHint();
+  // An ended trial says what to do in a line of its own, which text left in the input can't hide (G9).
+  const trialClosedHint = useTrialClosedHint();
   const trialHintId = useId();
   const [trialPreparing, setTrialPreparing] = useState(false);
   const trialPreparingRef = useRef(false);
@@ -1149,7 +1155,7 @@ function V2ComposerScope({
     if (!owns()) return { status: "stale" };
     if (readOnly || running || revisionStagePendingRef.current || typeof request.instruction !== "string")
       return { status: "blocked", reason: "unsupported_mode" };
-    const wire = onCaptureSubmissionWireSnapshot?.("start", false, { ...binding.target });
+    const wire = onCaptureSubmissionWireSnapshot?.("start", null, { ...binding.target });
     if (!wire || wire.planningMode === "planning" || wire.draftChatBinding || wire.workspaceSettingsBinding || wire.coachCanvasBinding)
       return { status: "blocked", reason: "unsupported_mode" };
     if (sendPendingRef.current || submissionHandedOffRef.current || recoveryLocked || acceptedCleanupRef.current || acceptedCleanupBlockedRef.current)
@@ -1164,7 +1170,7 @@ function V2ComposerScope({
       await ordinaryDraftWriteChainRef.current;
       if (!owns()) return { status: "stale" };
       const controls = revisionStageControlsRef.current;
-      const currentWire = controls.onCaptureSubmissionWireSnapshot?.("start", false, { ...binding.target });
+      const currentWire = controls.onCaptureSubmissionWireSnapshot?.("start", null, { ...binding.target });
       if (controls.readOnly || controls.running || !currentWire || currentWire.planningMode === "planning" || currentWire.draftChatBinding || currentWire.workspaceSettingsBinding || currentWire.coachCanvasBinding)
         return { status: "blocked", reason: "unsupported_mode" };
       if (controls.recoveryLocked || sendPendingRef.current || submissionHandedOffRef.current || acceptedCleanupRef.current || acceptedCleanupBlockedRef.current)
@@ -1297,6 +1303,8 @@ function V2ComposerScope({
       return;
     }
     const message = inputDocumentDisplayText(document);
+    // The remounted editor takes focus with the caret at the end, ready for the Owner to continue the sentence.
+    restoreInputFocusRef.current = true;
     inputDocumentRef.current = document;
     inputValueRef.current = message;
     currentValueRef.current = message;
@@ -1306,6 +1314,16 @@ function V2ComposerScope({
     onPrefillInputDocumentConsumed?.("applied");
     requestAnimationFrame(() => focusComposerFallback(composerRef.current, textareaRef.current));
   }, [draftConflict, draftReadBlocked, onPrefillInputDocumentConsumed, ordinaryDraftHydrating, prefillInputDocument, recoveryLocked, referenceInputEnabled]);
+  // The same reference document `submit` hands to the submission capture: a document with a reference, else none.
+  const submissionShapeRef = useRef(onSubmissionShapeChange);
+  submissionShapeRef.current = onSubmissionShapeChange;
+  useEffect(() => {
+    submissionShapeRef.current?.({
+      referenceInput: inputDocument?.nodes.some((node) => node.type === "reference") ? inputDocument : null,
+      documentRevision: documentRevision !== undefined,
+    });
+  }, [inputDocument, documentRevision]);
+  useEffect(() => () => submissionShapeRef.current?.({ referenceInput: null, documentRevision: false }), []);
   const previousDraftScopeRef = useRef(draftScopeSignature);
   useEffect(() => {
     // A submission recovery lock permits reads; the predecessor handoff
@@ -2312,30 +2330,33 @@ function V2ComposerScope({
     removeItem(localId);
   };
 
+  const addLocalFiles = (files: ArrayLike<File>) => {
+    for (let i = 0; i < files.length; i++) addFile(files[i], items.length + i);
+  };
+
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (uploadDisabled || mutationIsBlocked()) {
       e.target.value = "";
       return;
     }
-    const files = e.target.files;
-    if (!files) return;
-    for (let i = 0; i < files.length; i++) addFile(files[i], items.length + i);
+    if (e.target.files) addLocalFiles(e.target.files);
     // Reset input so selecting the same-named file again still triggers change.
     e.target.value = "";
   };
 
-  const addPastedImages = (clipboard: DataTransfer | null): boolean => {
+  const addPastedFiles = (clipboard: DataTransfer | null): boolean => {
     if (!clipboard || uploadDisabled || mutationIsBlocked()) return false;
-    const images = Array.from(clipboard.files ?? []).filter((file) => file.type.startsWith("image/"));
-    if (images.length === 0) {
+    const files = Array.from(clipboard.files ?? []);
+    if (files.length === 0) {
       for (const item of Array.from(clipboard.items ?? [])) {
-        if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+        if (item.kind !== "file") continue;
         const file = item.getAsFile();
-        if (file) images.push(file);
+        if (file) files.push(file);
       }
     }
-    images.forEach((file, index) => addFile(file, items.length + index));
-    return images.length > 0;
+    if (files.length === 0) return false;
+    addLocalFiles(files);
+    return true;
   };
 
   // A page taken out of a deck chip's page set; the last page takes the chip with it.
@@ -2517,7 +2538,7 @@ function V2ComposerScope({
       composerMountedRef.current
       && draftScopeSignatureRef.current === submissionScopeSignature
     );
-    const baseWire = onCaptureSubmissionWireSnapshot?.(running ? "steer" : "start", Boolean(referenceDocument), revisionBinding ? { ...revisionBinding.target } : undefined);
+    const baseWire = onCaptureSubmissionWireSnapshot?.(running ? "steer" : "start", referenceDocument, revisionBinding ? { ...revisionBinding.target } : undefined);
     if (revisionBinding && (!baseWire || baseWire.planningMode === "planning" || baseWire.draftChatBinding || baseWire.workspaceSettingsBinding || baseWire.coachCanvasBinding)) {
       setInputNotice(t("document_revision_mode_conflict"));
       return;
@@ -3347,8 +3368,8 @@ function V2ComposerScope({
         disabled={sendDisabled}
         onClick={() => submitEntry()}
         title={t("send_title")}
-        // A trial message saves the Canvas editor first; the button says so.
-        aria-label={trialSendHint ? tTrial("send_save_label") : t("send_btn")}
+        // A trial message saves the Canvas editor first; the button says so (not while the edits can't be saved).
+        aria-label={trialSendHint?.savesFirst ? tTrial("send_save_label") : t("send_btn")}
         aria-describedby={sendDisabled && shownNotice?.textId ? `${actionTooltipId} ${shownNotice.textId}` : actionTooltipId}
       >
         <ComposerGlyph kind="send" />
@@ -3486,13 +3507,17 @@ function V2ComposerScope({
         /> : null}
         {trialChat ? (
           <div className="composer-v2__trial-chip-row">
-            <span className="bh-trial-chip" data-kind={trialChat.candidateKind}>
-              {tTrial(trialChat.candidateKind === "submitted" ? "composer_chip_submitted" : "composer_chip", { agent: trialChat.agentName })}
+            {/* Once released, the chip no longer claims a draft (G9). */}
+            <span className="bh-trial-chip" data-kind={trialChat.endedVersion !== null ? "released" : trialChat.candidateKind}>
+              {trialChat.endedVersion !== null
+                ? tTrial("composer_chip_released", { agent: trialChat.agentName, version: `v${trialChat.endedVersion}` })
+                : tTrial(trialChat.candidateKind === "submitted" ? "composer_chip_submitted" : "composer_chip", { agent: trialChat.agentName })}
             </span>
             {trialPreparing ? <span className="composer-v2__trial-preparing" role="status">{tTrial("composer_preparing")}</span> : null}
           </div>
         ) : null}
-        {trialSendHint ? <p id={trialHintId} className="composer-v2__trial-hint">{trialSendHint}</p> : null}
+        {trialSendHint ? <p id={trialHintId} className="composer-v2__trial-hint">{trialSendHint.text}</p> : null}
+        {trialClosedHint ? <p className="composer-v2__trial-hint" data-state="closed" role="status">{trialClosedHint}</p> : null}
         <div style={{ position: "relative" }}>
           {showReferenceEditor ? (
             <ReferenceEditor
@@ -3501,11 +3526,11 @@ function V2ComposerScope({
               snapshot={draftPersistenceScope ? { scope: draftPersistenceScope, resetKey: String(inputResetKey), document: inputDocument ?? { schema_version: 1, nodes: [{ type: "text", text: val }] } } : null}
               readOnly={textareaMutationLocked || !referenceInputEnabled || Boolean(disabled && !inSteerMode)}
               autoFocus={autoFocus || restoreInputFocusRef.current}
-              placeholder={inputPrompt}
+              placeholder={trialClosedHint ? "" : inputPrompt}
               accessibleName={inputName}
               hasAttachments={hasCompletedAttachments}
               entryMode={inSteerMode ? "steer" : composerCapabilities.planning && planningMode === "planning" ? "plan" : "ordinary"}
-              onPasteImages={addPastedImages}
+              onPasteFiles={addPastedFiles}
               onCompositionStateChange={(blocked, scope) => {
                 if (composerDraftScopeSignature(scope) !== draftScopeSignatureRef.current) return;
                 compositionFencedRef.current = blocked;
@@ -3550,7 +3575,7 @@ function V2ComposerScope({
             aria-label={inputName}
             aria-describedby={trialSendHint ? trialHintId : undefined}
             onPaste={(event) => {
-              if (addPastedImages(event.clipboardData)) event.preventDefault();
+              if (addPastedFiles(event.clipboardData)) event.preventDefault();
             }}
             onChange={(e) => {
               chartPrefillRef.current = null;
@@ -3671,7 +3696,8 @@ function V2ComposerScope({
                 submitEntry();
               }
             }}
-            placeholder={inputPrompt}
+            // The closed trial's line above already says it; the input keeps it as its name only.
+            placeholder={trialClosedHint ? undefined : inputPrompt}
           />}
           {/* Ghost text overlay shares the textarea's font and inset tokens so
               suggestions stay aligned when text size changes on touch devices. */}

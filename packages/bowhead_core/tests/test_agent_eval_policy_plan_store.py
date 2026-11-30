@@ -511,6 +511,57 @@ async def test_plan_freezes_exact_suite_fixture_and_workspace_scope_then_rotates
 
 
 @pytest.mark.asyncio
+async def test_owner_refresh_recompiles_a_plan_whose_space_scope_moved(tmp_path: Path) -> None:
+    """A candidate frozen for a trial can wait while the Space changes; the Owner's test recompiles its plan."""
+    db_path = tmp_path / "core.db"
+    _upgrade(db_path)
+    _seed(db_path)
+    policy = await AgentEvalPolicyStore(db_path, clock=_Clock()).create_revision(
+        team_id="team_p",
+        agent_id="osa_policy",
+        actor_user_id="user_owner",
+        expected_revision_id=None,
+        draft=_draft(),
+    )
+    _insert_prepared(db_path)
+    async with open_shared_ctx(str(db_path)) as db:
+        db.row_factory = sqlite3.Row
+        await db.execute("BEGIN IMMEDIATE")
+        candidate = await (await db.execute("SELECT * FROM team_subagent_release_candidate WHERE id='arc_policy'")).fetchone()
+        first, _ = await AgentEvalPlanStore(db_path, clock=_Clock()).create_initial_plan_conn(
+            db,
+            candidate=candidate,
+            policy=policy,
+            actor_user_id="user_owner",
+            workspace_id="ws_eval",
+            source_working_copy_id="awc_policy",
+            source_working_copy_version=1,
+            source_working_copy_hash="sha256:working-copy",
+            created_at=NOW,
+        )
+        await db.commit()
+
+    # Nothing moved: the plan stays.
+    assert await _refresh_behind_plan(db_path) is None
+
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE workspaces SET revision=COALESCE(revision,1)+1 WHERE id='ws_eval'")
+    refreshed = await _refresh_behind_plan(db_path)
+    assert refreshed is not None
+    second, control_row_version = refreshed
+    assert second.sequence == 2
+    assert second.policy_revision_id == policy.id
+    assert second.execution_workspace_id == "ws_eval"
+    assert second.execution_workspace_scope_hash != first.execution_workspace_scope_hash
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT active_plan_id,row_version FROM agent_eval_candidate_control WHERE candidate_id='arc_policy'").fetchone() == (
+            second.id,
+            control_row_version,
+        )
+    assert await _refresh_behind_plan(db_path) is None
+
+
+@pytest.mark.asyncio
 async def test_appended_owner_cases_reach_the_next_plan_but_not_a_prepared_one(tmp_path: Path) -> None:
     """The policy follows the newest Owner suite revision; a candidate's frozen plan keeps its own."""
     db_path = tmp_path / "core.db"
@@ -1993,6 +2044,45 @@ async def test_a_note_submitted_for_review_reaches_the_reviewer_and_the_release_
     with sqlite3.connect(db_path) as db:
         note = db.execute("SELECT release_note FROM team_subagent_release WHERE id=?", (released.release_id,)).fetchone()
     assert note == ("Percentages keep one decimal place.",)
+
+
+@pytest.mark.asyncio
+async def test_the_review_queue_and_page_show_when_the_owner_submitted_not_when_the_candidate_was_frozen(tmp_path: Path) -> None:
+    """A trial or a test freezes the candidate first; the reviewer sees the submission time (116 acceptance pass 3, H1)."""
+    from bowhead_core.agent_release_read_store import AgentReleaseReadStore
+
+    class _Later:
+        def now(self) -> datetime:
+            return datetime.fromisoformat("2026-09-14T11:48:00+00:00")
+
+    db_path = tmp_path / "core.db"
+    _upgrade(db_path)
+    _seed(db_path)
+    service, plan, snapshot = await _ready_candidate(db_path, clock=_Clock())
+    service._clock = _Later()  # the Owner submits almost two hours after the freeze at NOW
+    await service.submit_for_review(
+        team_id="team_p",
+        agent_id="osa_policy",
+        candidate_id="arc_policy",
+        actor_user_id="user_owner",
+        candidate_row_version=1,
+        plan_id=plan.id,
+        plan_hash=plan.plan_hash,
+        snapshot_id=snapshot.id,
+        snapshot_hash=snapshot.snapshot_hash,
+        idempotency_key="submit-later",
+        **_EVIDENCE_KW,
+    )
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE team_members SET role='team_admin' WHERE user_id='user_other'")
+        frozen = db.execute("SELECT submitted_at FROM team_subagent_release_candidate WHERE id='arc_policy'").fetchone()[0]
+    assert frozen == NOW
+    reads = AgentReleaseReadStore(db_path)
+    [item] = await reads.inbox(team_id="team_p", actor_user_id="user_other")
+    detail = await reads.candidate_detail(team_id="team_p", candidate_id="arc_policy", actor_user_id="user_other")
+    for submitted in (item["submitted_at"], detail["submitted_at"]):
+        assert datetime.fromisoformat(submitted) == datetime.fromisoformat("2026-09-14T11:48:00+00:00")
+    assert detail["submitted_by"] == "user_owner"
 
 
 def _live_release(db_path: Path) -> tuple[Any, ...]:

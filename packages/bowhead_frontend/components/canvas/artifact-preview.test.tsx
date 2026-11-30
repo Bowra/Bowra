@@ -229,6 +229,31 @@ describe("ArtifactPreview", () => {
     expect(screen.getByRole("button", { name: "Full view" })).toBeInTheDocument();
   });
 
+  it("renders its title and actions in the Results header row when given one (results pane redesign §6)", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      const { container } = render(
+        <ArtifactPreview
+          fileId="art_inline"
+          filename="query.csv"
+          preview={{ family: "text", mode: "text", text: "hello" }}
+          headerHost={host}
+        />,
+      );
+      expect(within(host).getByText("query.csv")).toBeInTheDocument();
+      expect(within(host).getByRole("link", { name: "Download" })).toBeInTheDocument();
+      expect(within(container).queryByText("query.csv")).toBeNull();
+      // The preview stays in place; only the header moved.
+      expect(within(container).getByText("hello")).toBeInTheDocument();
+      // The full view has its own header.
+      fireEvent.click(within(host).getByRole("button", { name: "Full view" }));
+      expect(within(screen.getByRole("dialog")).getByText("query.csv")).toBeInTheDocument();
+    } finally {
+      host.remove();
+    }
+  });
+
   it("loads an exact HTML artifact URL into the safe static frame", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -733,6 +758,22 @@ describe("ArtifactPreview", () => {
       expect(screen.getByText("Reading view text")).toBeInTheDocument();
       expect(pdfGetDocument).not.toHaveBeenCalled();
       expect(onOpenFailed).not.toHaveBeenCalled();
+    });
+
+    it("names the header's reference the whole file once pages can be referenced one by one (116 dogfood on 1.7.100)", async () => {
+      setDocxInlineEditCapabilityForTest(true);
+      stubFetch(() => Promise.resolve(new Response(null, { status: 503 })));
+      const props = {
+        fileId: "art_docx", filename: "review.docx", profile: "docx" as const, preview: null, onReference: vi.fn(),
+        mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", resultRole: "deliverable" as const,
+        capabilities: new Set(["download", "reference_in_chat"]) as never,
+      };
+      const view = render(<ArtifactPreview {...props} />);
+      expect(await screen.findByRole("button", { name: "reference_whole_file" })).toBeInTheDocument();
+
+      setDocxInlineEditCapabilityForTest(false);
+      view.rerender(<ArtifactPreview {...props} fileId="art_docx_2" />);
+      expect(await screen.findByRole("button", { name: "Reference in chat" })).toBeInTheDocument();
     });
 
     it("asks for no pages while the switch is off", async () => {

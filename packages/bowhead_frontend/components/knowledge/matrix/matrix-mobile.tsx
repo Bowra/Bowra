@@ -9,11 +9,10 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog } from "@/components/ui/dialog";
 
-import { useKbChunkContent } from "@/lib/canvas-pm-adapter/kb-chunk-cache";
 import type { MatrixCellVM, MatrixColumnVM, MatrixRowVM, MatrixSnapshot } from "@/lib/kb-matrix/types";
 import { cellChoiceList } from "@/lib/kb-matrix/types";
 
-import { locateExcerpt, sourcePlaceLabel } from "./cite-popover";
+import { sourcePlaceLabel, useCellQuote } from "./cite-popover";
 import { IcCheck, IcChevR, IcClock, IcDoc, IcPencil, IcQuote, IcWarn } from "./matrix-icons";
 import { KbSourceDrawer } from "../kb-source-drawer";
 
@@ -108,8 +107,7 @@ function MRowVal({
 
 function SheetBody({ ctx }: { ctx: SheetCtx }) {
   const t = useTranslations("kbMatrix");
-  const chunk = useKbChunkContent(ctx.row.fileId, ctx.cell.chunkId, undefined, { single: true });
-  const located = chunk.status === "ready" ? locateExcerpt(chunk.content, ctx.cell.sourceExcerpt) : null;
+  const quote = useCellQuote(ctx.row.fileId, ctx.cell);
   const place = sourcePlaceLabel(t, ctx.cell.page, ctx.cell.chunkIndex);
   const [viewingSource, setViewingSource] = useState(false);
   return (
@@ -120,15 +118,24 @@ function SheetBody({ ctx }: { ctx: SheetCtx }) {
       {ctx.cell.status === "failed" && <p>{t(`fail_${ctx.cell.failReason ?? "llm_invoke_failed"}` as never)}</p>}
       {(ctx.cell.sourceCheckState === "source_temporarily_unavailable" || (ctx.cell.currentSourceState && ctx.cell.currentSourceState !== "eligible")) && <p role="note">{t("current_source_warning")}</p>}
       <div className="mx-seclabel">{t("sec_citation")}</div>
-      <div className="mx-quote" style={{ fontSize: "0.75rem" }}>
-        {located ? (
+      <div className="mx-quote" style={{ fontSize: "0.75rem" }} aria-busy={quote.kind === "loading" || undefined}>
+        {quote.kind === "located" ? (
           <>
-            {located.before}
-            <span className="mx-hl">{located.hit}</span>
-            {located.after}
+            {quote.before}
+            <span className="mx-hl">{quote.hit}</span>
+            {quote.after}
           </>
-        ) : chunk.status !== "error" && ctx.cell.sourceExcerpt ? (
-          <span className="mx-hl">{ctx.cell.sourceExcerpt}</span>
+        ) : quote.kind === "excerpt" ? (
+          <span className="mx-hl">{quote.text}</span>
+        ) : quote.kind === "loading" ? (
+          <span className="mx-quote-pending">{t("cite_loading")}</span>
+        ) : quote.kind === "error" ? (
+          <span className="mx-quote-failed" role="alert">
+            {t("cite_load_failed")}
+            <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={quote.retry}>
+              {t("cite_retry")}
+            </button>
+          </span>
         ) : (
           <span style={{ color: "var(--c-ink-3)" }}>{t("cite_unlocated")}</span>
         )}
@@ -149,7 +156,7 @@ function SheetBody({ ctx }: { ctx: SheetCtx }) {
         <KbSourceDrawer
           fileId={ctx.row.fileId}
           chunkId={ctx.cell.chunkId}
-          highlight={located?.hit}
+          highlight={quote.kind === "located" ? quote.hit : undefined}
           onClose={() => setViewingSource(false)}
         />
       )}

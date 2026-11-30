@@ -4,6 +4,8 @@ Use a published Agent that is shared with you from the Agent directory. Hiring a
 
 In the sidebar, choose **Agents → Marketplace** to find Agents. Choose **Agents → My Agents** to manage them. Its main tabs are **Hired by me**, **Created by me**, **Shared with me**, **Archived**, and **Team approvals** when authorized. Each tab has its own address that you can bookmark or reopen; browser Back and Forward return between views. Clicking **Agents** opens **Hired by me**.
 
+In the Marketplace, switch between **Tiles** and **List** at the right end of the toolbar; your browser remembers the choice.
+
 ## Hire an Agent
 
 1. Open **Agents → Marketplace** from a space where you are allowed to work.
@@ -16,6 +18,8 @@ For a member-created Agent to work, it must have a current released version, the
 ## Pause or remove an Agent
 
 Open **My hired Agents** and choose **Disable** when you do not want it used in your sessions. Re-enable it later if it remains shared and available. Choose **Remove** or **Unhire** to remove it from your working set. These actions affect your own use, not the published Agent or other members.
+
+To handle several at once, select them in **Hired by me** and choose **Pause**, **Enable** or **Unhire…**. Afterwards a message says how many succeeded; any that didn't are named with the reason and stay selected.
 
 After unhiring an Agent you created, open **Manage my Agents → Created by me** and choose **Hire** on its row. You do not need to open its details. The button appears only when the Agent is currently hireable; if it is missing, check the row's availability reason and confirm the Agent itself is enabled with an active release.
 

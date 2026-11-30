@@ -92,6 +92,71 @@ def test_a_screen_ends_at_a_block_boundary_even_when_content_crosses_it_and_name
     )
 
 
+def _sections_in_one_block() -> dict[str, Any]:
+    """A header block over one block holding three sections (a page whose sections share one ``<main>``)."""
+    return _layout(
+        height=1800,
+        blocks=[{"y": 0, "h": 180, "label": "Annual brief"}, {"y": 200, "h": 1600, "label": "Key figures Trend Mix"}],
+        guards=[[10, 170], [210, 240], [260, 560], [620, 650], [670, 1100], [1160, 1190], [1210, 1700]],
+        elements=[
+            {"kind": "heading", "x": 40, "y": 210, "w": 300, "h": 30, "label": "Key figures"},
+            {"kind": "heading", "x": 40, "y": 620, "w": 300, "h": 30, "label": "Trend"},
+            {"kind": "chart", "x": 40, "y": 670, "w": 1200, "h": 430, "label": ""},
+            {"kind": "heading", "x": 40, "y": 1160, "w": 300, "h": 30, "label": "Mix"},
+            {"kind": "chart", "x": 40, "y": 1210, "w": 1200, "h": 490, "label": ""},
+        ],
+        findings=[],
+    )
+
+
+def test_a_short_screen_is_filled_from_a_block_split_anyway_and_ends_above_a_heading() -> None:
+    # The 1.7.95 dark brief opened on its 189 px header alone: the boundary at the header's end was the only one in reach.
+    layout = vl.parse_layout(_sections_in_one_block())
+    cuts = vl.screen_cuts(layout, 1800)
+    # Screens end in the gaps above "Trend" and "Mix", so each section keeps its heading and chart on one screen.
+    assert [(c.top, c.bottom, c.crossing) for c in cuts] == [(0, 596, None), (596, 1136, None), (1136, 1800, None)]
+    assert vl.screen_line(layout, cuts, 0, 1800) == (
+        "Screen 1: page y 0-596 of 1,800 px; block b1 of 2 ('Annual brief', page y 0-180); block b2 of 2 ('Key figures Trend Mix', "
+        "page y 200-1,800), continues on screen 2; named elements: e1 heading 'Key figures' (page y 210-240)."
+    )
+
+
+def test_a_short_screen_stays_when_the_next_block_fits_on_its_own_screen() -> None:
+    layout = vl.parse_layout(
+        _layout(
+            height=1500,
+            blocks=[{"y": 0, "h": 180, "label": "Header"}, {"y": 200, "h": 700, "label": "Slide 1"}, {"y": 900, "h": 600, "label": "Slide 2"}],
+            guards=[[10, 170], [220, 880], [920, 1480]],
+            elements=[],
+            findings=[],
+        )
+    )
+    assert [(c.top, c.bottom) for c in vl.screen_cuts(layout, 1500)] == [(0, 200), (200, 900), (900, 1500)]
+
+
+def test_a_last_screen_that_shows_nothing_is_left_out_and_the_lines_say_so() -> None:
+    page = _layout(
+        height=1700,
+        blocks=[{"y": 0, "h": 700, "label": "Overview"}, {"y": 700, "h": 800, "label": "Detail"}],
+        guards=[[20, 680], [720, 1480]],
+        elements=[],
+        findings=[],
+    )
+    layout = vl.parse_layout(page)
+    cuts = vl.screen_cuts(layout, 1700)
+    assert [(c.top, c.bottom) for c in cuts] == [(0, 700), (700, 1500)]
+    assert vl.screen_line(layout, cuts, 1, 1700) == (
+        "Screen 2: page y 700-1,500 of 1,700 px; block b2 of 2 ('Detail', page y 700-1,500); "
+        "page y 1,500-1,700 holds no text or pictures and is not shown as a screen."
+    )
+    assert vl.screen_map(layout, cuts, range(2), 1700) == (
+        "Screens: 1 = page y 0-700 (b1), 2 = page y 700-1,500 (b2); page y 1,500-1,700 holds no text or pictures and is not shown as a screen."
+    )
+    # A block there, even one without text, is shown.
+    with_band = vl.parse_layout({**page, "blocks": [*page["blocks"], {"y": 1520, "h": 120, "label": ""}]})
+    assert [(c.top, c.bottom) for c in vl.screen_cuts(with_band, 1700)] == [(0, 700), (700, 1500), (1500, 1700)]
+
+
 def test_a_screen_without_a_free_row_is_cut_at_800_px() -> None:
     layout = vl.parse_layout(_layout(height=2000, blocks=[{"y": 0, "h": 2000, "label": "Poster"}], guards=[[0, 2000]], elements=[], findings=[]))
     cuts = vl.screen_cuts(layout, 2000)

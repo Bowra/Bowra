@@ -31,7 +31,7 @@ const SUGGESTED_FIELDS: Array<keyof ManualSubagentDraftDefinition> = [
 
 export function SubagentCanvasDraftEditor({
   manualDraft, purposeHint, nameHint, displayNameHint, refreshVersion,
-  continuous = false, inlineGeneration = false, onActivate, onAccessDenied, onMetadataChange, viewRef, onDraftChange, chatDraftEditEnabled = Boolean(onDraftChange), onManualDraftSaved, onRequestAiDraft, onClose, onCreated, onMarker, onAnswerInChat,
+  continuous = false, inlineGeneration = false, onActivate, onAccessDenied, onMetadataChange, viewRef, onDraftChange, chatDraftEditEnabled = Boolean(onDraftChange), chatLinked = false, onManualDraftSaved, onRequestAiDraft, onClose, onCreated, onMarker, onAnswerInChat, onDraftWithCoach,
 }: {
   manualDraft: ManualSubagentDraftDetail;
   continuous?: boolean;
@@ -54,6 +54,11 @@ export function SubagentCanvasDraftEditor({
   onMarker?: (marker: { marker: CanvasObjectMarker; statusLabel: string | null } | null) => void;
   /** Reveals the chat composer to answer an AI clarification. */
   onAnswerInChat?: () => void;
+  /** The next chat send edits this draft (toolbar "connected to chat"). */
+  chatLinked?: boolean;
+  /** Beside a chat composer that edits this draft: the draft button puts "@Coach …" into the composer instead of
+   *  opening the description form. Resolves false when Coach can't be referenced; the form opens then. */
+  onDraftWithCoach?: () => Promise<boolean>;
 }) {
   const t = useTranslations("create_subagent");
   const tObject = useTranslations("canvas_object");
@@ -285,6 +290,9 @@ export function SubagentCanvasDraftEditor({
       initial: manualDraft.source_mode === "intent" && suggestions.length === 0 && !draft.definition.system_prompt,
       onPurpose: (value) => { setPurpose(value); generationKey.current = null; },
       onOpen: () => void openAiDraft(),
+      onCoach: onDraftWithCoach ? () => {
+        void onDraftWithCoach().then((available) => { if (!available && mountedRef.current) void openAiDraft(); });
+      } : undefined,
       onGenerate: () => void generate(),
       onStop: () => { generationRequest.current?.abort(); },
       onCancel: () => { generationRequest.current?.abort(); setGenerationOpen(false); },
@@ -300,7 +308,7 @@ export function SubagentCanvasDraftEditor({
     <CreateSubagentCard manualDraft={draft} continuous={continuous} controllerRef={controllerRef} onActivate={onActivate} onAccessDenied={onAccessDenied}
       purposeHint={purposeHint} nameHint={nameHint} displayNameHint={displayNameHint}
       unifiedDraftEnabled embedded presentation="canvas" refreshVersion={Math.max(refreshVersion ?? 0, draft.version)}
-      chatDraftEditEnabled={chatDraftEditEnabled} aiSuggestions={model} externalBusy={applying} onCanvasState={setCanvasState}
+      chatDraftEditEnabled={chatDraftEditEnabled} chatLinked={chatLinked} aiSuggestions={model} externalBusy={applying} onCanvasState={setCanvasState}
       onDraftChange={handleDraftChange} onManualDraftSaved={onManualDraftSaved}
       onClose={onClose} onReceiptLabel={setReceiptLabel} onCreated={(name, count) => { setFinished(true); onCreated(name, count); }} />
   </>);

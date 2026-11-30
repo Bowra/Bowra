@@ -52,7 +52,7 @@ from bowhead_gateway.im.blocks import (
     TextBlock,
     resolve_markers,
 )
-from bowhead_gateway.im.error_messages import im_error_message, normalize_im_locale
+from bowhead_gateway.im.error_messages import im_error_message
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -460,7 +460,7 @@ def _terminal_error_block(
             },
         ),
         code=code,
-        locale=normalize_im_locale(locale),
+        locale=resolve_presentation_locale(locale),
         occurrence_id=state.failure_occurrence_id,
         turn_id=state.failure_turn_id or (state.turn_id if _TURN_ID_RE.fullmatch(state.turn_id) else None),
         safe_detail=state.failure_safe_detail,
@@ -499,7 +499,7 @@ def render_blocks(
     ``image_url_for`` resolves a section ``artifact_id`` to a fetchable URL (S3 presigned / ``?token``
     — §7); when absent, image/chart sections are skipped (the URL is adapter-resolved at send time).
     """
-    selected_locale = resolve_presentation_locale(locale)
+    source_locale = resolve_presentation_locale(locale)
     blocks: list[NeutralBlock] = []
 
     if not state.terminal and state.status_text:
@@ -509,7 +509,7 @@ def render_blocks(
     if sections:
         # B1-6: on a revise turn the card carries no h1 of its own — name the report that changed
         # FIRST, above the trust/lifecycle lines, so the reader knows what these fragments belong to.
-        revised_line = _revised_title_line(state, sections, locale=selected_locale)
+        revised_line = _revised_title_line(state, sections, locale=source_locale)
         if revised_line is not None:
             blocks.append(revised_line)
         # Prefer the strict authoritative per-field projection. Older events
@@ -521,12 +521,12 @@ def render_blocks(
             stats = compute_report_trust(sections)
             presentation = project_source_linkage({"verified": stats.verified, "unverified": stats.unverified, "sources": stats.sources})
         if presentation.visible:
-            blocks.append(SourceLinkageLine(presentation=presentation, locale=selected_locale))
+            blocks.append(SourceLinkageLine(presentation=presentation, locale=source_locale))
         if state.lifecycle in {"active", "verified", "stale", "archived", "quarantined_stale"}:
             blocks.append(
                 ReportLifecycleLine(
                     effective_status=state.lifecycle,  # type: ignore[arg-type]
-                    locale=selected_locale,
+                    locale=source_locale,
                 )
             )
         caveat_items: list[str] = []
@@ -536,7 +536,7 @@ def render_blocks(
                 if isinstance(un, list):
                     caveat_items.extend(resolve_markers(str(x), locale=locale) for x in un if str(x).strip())
         if caveat_items:
-            blocks.append(Caveat(items=tuple(caveat_items), locale=selected_locale))
+            blocks.append(Caveat(items=tuple(caveat_items), locale=source_locale))
         for sec in sections:
             blocks.extend(_section_to_blocks(sec, locale=locale, image_url_for=image_url_for))
         terminal_error = _terminal_error_block(state, locale=locale)
@@ -573,6 +573,7 @@ def _revised_title_line(state: NeutralTurnState, sections: list[dict[str, Any]],
         "en-US": f"**“{title}” updated**",
         "de-DE": f"**„{title}“ wurde aktualisiert**",
         "fr-FR": f"**« {title} » a été mis à jour**",
+        "es-ES": f"**«{title}» se ha actualizado**",
     }[resolve_presentation_locale(locale)]
     return TextBlock(markdown=text)
 

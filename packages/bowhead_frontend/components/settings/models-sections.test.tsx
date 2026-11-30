@@ -22,6 +22,9 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(w
 vi.mock("@/lib/config-copilot-lite", () => ({ refreshLiteState: vi.fn() }));
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("@/lib/auth/auth-session-context", () => ({
+  useOptionalAuthSession: () => ({ me: { team_id: "team_models", team_role: "owner" } }),
+}));
 vi.mock("@/lib/use-app-router", () => ({
   useAppRouter: () => navigation,
   BEFORE_APP_NAVIGATION_EVENT: "bowhead:before-app-navigation",
@@ -383,7 +386,7 @@ describe("scoped model settings", () => {
 
   it("shows external-only guidance only when a connection has no catalog models", async () => {
     show("connection");
-    await screen.findByRole("textbox", { name: "模型目录 1" });
+    await screen.findByRole("button", { name: /^编辑 / });
     expect(screen.queryByText(/若此连接只用于图像生成或搜索/)).toBeNull();
 
     cleanup();
@@ -434,6 +437,8 @@ describe("scoped model settings", () => {
 
   it("moves the main assignment when the connection's sole model ID is replaced", async () => {
     const view = show("connection");
+    // Catalog rows open one at a time (config-form R4).
+    fireEvent.click(await screen.findByRole("button", { name: /^编辑 / }));
     const modelId = await screen.findByRole("textbox", { name: "模型目录 1" });
     fireEvent.change(modelId, { target: { value: "model-b" } });
     fireEvent.click(within(view.container.querySelector(".connect") as HTMLElement).getByRole("button", { name: "保存" }));
@@ -466,7 +471,7 @@ describe("scoped model settings", () => {
   it("updates connection capability labels after verification and invalidates them on endpoint edits", async () => {
     const view = show("connection");
     await screen.findByDisplayValue("https://models.example.test/v1");
-    fireEvent.click(screen.getByRole("button", { name: messages.settings.models.overview.verify_one }));
+    fireEvent.click(screen.getByRole("button", { name: messages.settings.models.connect.verify_capabilities }));
     await screen.findByRole("heading", { name: "确认验证计划" });
     expect(
       view.container.querySelector(".connect .verification-plan"),
@@ -474,7 +479,7 @@ describe("scoped model settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认并开始验证" }));
     await waitFor(() =>
       expect(
-        view.container.querySelectorAll(".captoggle.verified").length,
+        view.container.querySelectorAll(".capbadge.verified").length,
       ).toBe(2),
     );
     fireEvent.change(
@@ -483,7 +488,7 @@ describe("scoped model settings", () => {
     );
     await waitFor(() =>
       expect(
-        view.container.querySelectorAll(".captoggle.verified").length,
+        view.container.querySelectorAll(".capbadge.verified").length,
       ).toBe(0),
     );
   });
@@ -656,7 +661,7 @@ describe("scoped model settings", () => {
 
   it("keeps image generation model edits in the external capability configuration", async () => {
     show("image");
-    fireEvent.change(await screen.findByLabelText("模型 ID"), {
+    fireEvent.change(await screen.findByLabelText("模型 ID 1"), {
       target: { value: "image-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: "检查并应用" }));
@@ -739,11 +744,11 @@ describe("Configuration Agent model review", () => {
 
   it("keeps manual input when a proposal link arrives in a dirty editor", async () => {
     const view = show("image");
-    fireEvent.change(await screen.findByLabelText("模型 ID"), { target: { value: "manual-image" } });
+    fireEvent.change(await screen.findByLabelText("模型 ID 1"), { target: { value: "manual-image" } });
     window.history.replaceState({}, "", "/team/settings/models/external/image/?configuration_proposal=ccd_later");
     view.rerender(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsModels section="image" /></NextIntlClientProvider>);
     await screen.findByText(messages.settings.models.configuration_proposal_unsaved);
-    expect((screen.getByLabelText("模型 ID") as HTMLInputElement).value).toBe("manual-image");
+    expect((screen.getByLabelText("模型 ID 1") as HTMLInputElement).value).toBe("manual-image");
     expect(configApi.fetchModelConfigurationProposal).not.toHaveBeenCalled();
     expect(configApi.saveAdminLlmConfig).not.toHaveBeenCalled();
   });
@@ -801,13 +806,63 @@ describe("automatic assignment maintenance", () => {
 });
 
 describe("Bowra import", () => {
-  it("offers Bowra beside Add connection even without saved connections", async () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    window.history.replaceState({}, "", "/team/settings/models/");
+  });
+
+  it("recommends Bowra once per tab session and keeps both connection actions after dismissal", async () => {
     vi.mocked(configApi.fetchAdminLlmConfig).mockResolvedValue({ ...response, config: {}, features: { model_discovery_v2: true, bowra_connect: true } });
+    const firstVisit = show("overview");
+    const dialog = await screen.findByRole("dialog", { name: "推荐使用 Bowra 服务" });
+    expect(within(dialog).getByRole("button", { name: "前往 Bowra 授权" })).toBeTruthy();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    firstVisit.unmount();
     show("overview");
     const button = await screen.findByRole("button", { name: "使用 Bowra 服务" });
     expect((button as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByRole("button", { name: messages.settings.models.overview.add_connection })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(bowraApi.startBowraConnection).not.toHaveBeenCalled();
+  });
+
+  it("offers manual connection when saved models cannot serve as the main model", async () => {
+    const saved = structuredClone(config);
+    saved.providers.corp.models[0].capabilities = ["embed"];
+    vi.mocked(configApi.fetchAdminLlmConfig).mockResolvedValue({ ...response, config: saved, features: { model_discovery_v2: true, bowra_connect: true } });
+    show("overview");
+
+    const dialog = await screen.findByRole("dialog", { name: "推荐使用 Bowra 服务" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "使用其他模型服务，暂不使用 Bowra 服务" }));
+    expect(navigation.push).toHaveBeenCalledWith("/team/settings/models/connections/new/");
+    expect(bowraApi.startBowraConnection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { case: "an eligible model even without an assignment", config: { ...config, tiers: {} }, enabled: true, route: "/team/settings/models/" },
+    { case: "Bowra disabled", config: {}, enabled: false, route: "/team/settings/models/" },
+    { case: "the assignments tab", config: {}, enabled: true, route: "/team/settings/models/#assignments" },
+    { case: "a cancelled authorization", config: {}, enabled: true, route: "/team/settings/models/?bowra_error=cancelled" },
+  ])("skips the recommendation for $case", async ({ config, enabled, route }) => {
+    window.history.replaceState({}, "", route);
+    vi.mocked(configApi.fetchAdminLlmConfig).mockResolvedValue({ ...response, config, features: { model_discovery_v2: true, bowra_connect: enabled } });
+    show("overview");
+
+    await screen.findByRole("tab", { name: messages.settings.models.sections.tab_connections });
+    expect(screen.queryByRole("dialog", { name: "推荐使用 Bowra 服务" })).toBeNull();
+  });
+
+  it("reuses the Bowra launch action and shows its existing error if launch fails", async () => {
+    vi.mocked(configApi.fetchAdminLlmConfig).mockResolvedValue({ ...response, config: {}, features: { model_discovery_v2: true, bowra_connect: true } });
+    vi.mocked(bowraApi.startBowraConnection).mockRejectedValueOnce(new Error("Unavailable"));
+    show("overview");
+
+    const dialog = await screen.findByRole("dialog", { name: "推荐使用 Bowra 服务" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "前往 Bowra 授权" }));
+    expect(await screen.findByText(messages.settings.models.bowra.start_failed)).toBeTruthy();
+    expect(bowraApi.startBowraConnection).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it.each([1, 2])("prepares Chat and Tool verification for %i Bowra models without requiring assignments", async (count) => {

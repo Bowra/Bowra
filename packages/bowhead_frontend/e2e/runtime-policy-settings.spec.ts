@@ -25,9 +25,13 @@ for (const scenario of [
         tool_call_limit: { min: 1, max: 10000 }, model_call_limit: { min: 1, max: 10000 }, model_call_time_limit_s: { min: 30, max: 36000 },
       } };
       const writes: Record<string, unknown>[] = [];
-      const executionDefaults = { sandbox_default_timeout_s: 120, sandbox_max_timeout_s: 600, html_max_bytes: 26214400 };
-      let executionLimits = { ...executionDefaults, defaults: executionDefaults, is_default: true, version: "default", ranges: {
+      const executionDefaults = { sandbox_default_timeout_s: 120, sandbox_max_timeout_s: 600, sandbox_output_max_bytes: 104857600, html_max_bytes: 26214400,
+        member_storage_pro_gib: null, member_storage_ultra_gib: null };
+      let executionLimits = { ...executionDefaults, defaults: executionDefaults, is_default: true, version: "default",
+        member_storage_defaults_gib: { member_storage_pro_gib: 10, member_storage_ultra_gib: 50 }, ranges: {
         sandbox_default_timeout_s: { min: 5, max: 600 }, sandbox_max_timeout_s: { min: 5, max: 600 }, html_max_bytes: { min: 1, max: 52428800 },
+        sandbox_output_max_bytes: { min: 1048576, max: 2147483648 },
+        member_storage_pro_gib: { min: 1, max: 1048576 }, member_storage_ultra_gib: { min: 1, max: 1048576 },
       } };
       const executionWrites: Record<string, unknown>[] = [];
       await page.context().route("**/api/v1/team-settings/execution-limits", async (route) => {
@@ -94,9 +98,11 @@ for (const scenario of [
       await expect(page.locator("#arl-model-call")).toHaveValue("900");
       const sandboxDefault = page.locator("#execution-sandbox_default_timeout_s");
       const sandboxMaximum = page.locator("#execution-sandbox_max_timeout_s");
+      const sandboxOutputMaximum = page.locator("#execution-sandbox_output_max_bytes");
       const htmlMaximum = page.locator("#execution-html_max_bytes");
       await expect(sandboxDefault).toHaveValue("120");
       await expect(sandboxMaximum).toHaveValue("600");
+      await expect(sandboxOutputMaximum).toHaveValue("100");
       await expect(htmlMaximum).toHaveValue("25");
       await sandboxMaximum.fill("60");
       await expect(sandboxDefault).toHaveAttribute("aria-invalid", "true");
@@ -104,6 +110,7 @@ for (const scenario of [
       await expect(executionSave).toBeDisabled();
       await sandboxMaximum.fill("500");
       await sandboxDefault.fill("240");
+      await sandboxOutputMaximum.fill("12");
       await htmlMaximum.fill("8");
       if (browserName === "chromium") {
         await htmlMaximum.press("Tab");
@@ -118,12 +125,13 @@ for (const scenario of [
       await page.locator(".execution-limits").screenshot({ path: testInfo.outputPath("sandbox-html-settings.png") });
       await executionSave.press("Enter");
       await expect.poll(() => executionWrites.length).toBe(1);
-      expect(executionWrites[0]).toMatchObject({ limits: { sandbox_default_timeout_s: 240, sandbox_max_timeout_s: 500, html_max_bytes: 8388608 }, expected_version: "default" });
+      expect(executionWrites[0]).toMatchObject({ limits: { sandbox_default_timeout_s: 240, sandbox_max_timeout_s: 500, sandbox_output_max_bytes: 12582912, html_max_bytes: 8388608 }, expected_version: "default" });
       await expect(executionSave).toBeHidden();
       await page.reload();
       await page.getByRole("tab", { name: /^(Run limits|运行上限)$/ }).click();
       await expect(page.locator("#execution-html_max_bytes")).toHaveValue("8");
       await expect(page.locator("#execution-sandbox_default_timeout_s")).toHaveValue("240");
+      await expect(sandboxOutputMaximum).toHaveValue("12");
     });
   });
 }

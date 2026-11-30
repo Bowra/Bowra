@@ -57,6 +57,11 @@ describe("styles/ui-refresh.css: every rule starts with the :root:root prefix", 
     }
   });
 
+  it("underline tab lists lay their tabs out in a row without a page class of their own", () => {
+    const list = RULES.find((rule) => rule.selector === ":root:root .ui-tabs--underline" && rule.media === null);
+    expect(list?.body ?? "").toMatch(/(^|;)\s*display:\s*flex\s*(;|$)/);
+  });
+
   it("every selector starts with :root:root", () => {
     const offenders = RULES.flatMap((rule) => splitSelectors(rule.selector))
       .filter((sel) => !sel.startsWith(PREFIX));

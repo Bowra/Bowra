@@ -29,10 +29,14 @@ from bowhead_core.agent_revision_store import (
     _names_from_listing,
     _working_copy_from_row,
     _working_copy_hash,
+    refuse_new_hidden_selections,
+    selection_tool_refs,
     working_copy_content_hash,
 )
-from bowhead_core.resource_dependency_projection import invalidate_working_copy_projection_conn
+from bowhead_core.resource_dependency_projection import refresh_working_copy_projection_conn
 from bowhead_core.sqlite_domains import domain_database_path
+from bowhead_core.subagent_authoring_catalog import SubagentAuthoringCatalogService, SubagentAuthoringCatalogSnapshot
+from bowhead_core.user_store import UserStore
 
 if TYPE_CHECKING:
     from bowhead_core.agent_coach_generation import CoachGenerationClaim
@@ -582,6 +586,7 @@ class AgentChangeProposalStore:
         selected = tuple(dict.fromkeys(selected_group_ids))
         if not selected:
             raise AgentChangeProposalError("agent_change_groups_required")
+        catalog = await self._selection_catalog(team_id=team_id, actor_user_id=actor_user_id)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -595,6 +600,7 @@ class AgentChangeProposalStore:
                     selected=selected,
                     expected_proposal_row_version=expected_proposal_row_version,
                     expected_working_copy_row_version=expected_working_copy_row_version,
+                    selection_catalog=catalog,
                 )
                 await db.commit()
             except BaseException:
@@ -613,6 +619,7 @@ class AgentChangeProposalStore:
         selected: tuple[str, ...],
         expected_proposal_row_version: int,
         expected_working_copy_row_version: int,
+        selection_catalog: SubagentAuthoringCatalogSnapshot | None = None,
     ) -> dict[str, Any]:
         timestamp = _now()
         working, _ = await _owned_working_conn(db, team_id=team_id, agent_id=agent_id, actor_user_id=actor_user_id)
@@ -642,7 +649,9 @@ class AgentChangeProposalStore:
         require_extension_policy_preserved(ours["definition"], merged["definition"])
         require_policy_preserved(ours["definition"], merged["definition"])
         await self._validate_document_conn(db, team_id=team_id, document=merged)
-        await self._write_working_conn(db, working=working, document=merged, actor_user_id=actor_user_id, timestamp=timestamp)
+        await self._write_working_conn(
+            db, working=working, document=merged, actor_user_id=actor_user_id, timestamp=timestamp, selection_catalog=selection_catalog
+        )
         changed = await db.execute(
             """
             UPDATE agent_change_proposal
@@ -679,12 +688,34 @@ class AgentChangeProposalStore:
         document: Mapping[str, Any],
         actor_user_id: str,
         timestamp: str,
+        selection_catalog: SubagentAuthoringCatalogSnapshot | None = None,
     ) -> None:
+        if selection_catalog is not None:
+            # The editor's new-selection rule (refuse_new_hidden_selections). A Tool the draft or the live version
+            # already has is not new, so undoing Coach's removal of a team-off Tool still works.
+            async with db.execute(
+                """SELECT revision.definition_json FROM team_subagent agent
+                   JOIN team_subagent_revision revision ON revision.id=agent.live_revision_id
+                   WHERE agent.team_id=? AND agent.id=?""",
+                (str(working["team_id"]), str(working["subagent_id"])),
+            ) as cursor:
+                live = await cursor.fetchone()
+            existing = selection_tool_refs(json.loads(str(working["definition_json"])))
+            if live is not None:
+                existing |= selection_tool_refs(json.loads(str(live[0])))
+            additions = selection_tool_refs(document["definition"]) - existing
+            if additions:
+                refuse_new_hidden_selections(selection_catalog, additions)
         if require_supported_knowledge_access(document["definition"]) is not None:
             if self._revision_store is None:
                 raise KnowledgeAccessError("knowledge_source_authorization_unavailable")
+            # Like a draft save: selections the working copy already has stay without a new access check.
             await self._revision_store._validate_knowledge_write(
-                db, document["definition"], team_id=str(working["team_id"]), actor_user_id=actor_user_id
+                db,
+                document["definition"],
+                team_id=str(working["team_id"]),
+                actor_user_id=actor_user_id,
+                previous=json.loads(str(working["definition_json"])),
             )
         definition_json, _ = _canonical_document(document["definition"], name="definition")
         listing_json, _ = _canonical_document(document["listing"], name="listing")
@@ -713,7 +744,7 @@ class AgentChangeProposalStore:
         )
         if updated.rowcount != 1:
             raise AgentRevisionConflictError("agent_working_copy_version_conflict")
-        await invalidate_working_copy_projection_conn(db, team_id=str(working["team_id"]), working_copy_id=str(working["id"]))
+        await refresh_working_copy_projection_conn(db, team_id=str(working["team_id"]), working_copy_id=str(working["id"]))
 
     async def create_applied(
         self,
@@ -741,6 +772,7 @@ class AgentChangeProposalStore:
         source_ref = source_ref.strip()
         if not source_ref or len(source_ref) > 240 or len(rationale) > 4_000:
             raise AgentChangeProposalError("agent_change_proposal_invalid")
+        catalog = await self._selection_catalog(team_id=team_id, actor_user_id=effective_owner_user_id)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -777,6 +809,7 @@ class AgentChangeProposalStore:
                         selected=tuple(str(group["id"]) for group in proposal.atomic_groups),
                         expected_proposal_row_version=proposal.row_version,
                         expected_working_copy_row_version=expected_baseline.working_copy_row_version,
+                        selection_catalog=catalog,
                     )
                     version = int(applied["working_copy"].row_version)
                     row = await _proposal_conn(db, team_id=team_id, agent_id=agent_id, proposal_id=proposal.id)
@@ -888,6 +921,7 @@ class AgentChangeProposalStore:
         if not selected or len(selected) > 64:
             raise AgentChangeProposalError("agent_coach_change_fields_required")
         timestamp = _now()
+        catalog = await self._selection_catalog(team_id=team_id, actor_user_id=actor_user_id)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -918,7 +952,9 @@ class AgentChangeProposalStore:
                     require_extension_policy_preserved(current["definition"], document["definition"])
                     require_policy_preserved(current["definition"], document["definition"])
                     await self._validate_document_conn(db, team_id=team_id, document=document)
-                    await self._write_working_conn(db, working=working, document=document, actor_user_id=actor_user_id, timestamp=timestamp)
+                    await self._write_working_conn(
+                        db, working=working, document=document, actor_user_id=actor_user_id, timestamp=timestamp, selection_catalog=catalog
+                    )
                     async with db.execute(
                         "SELECT * FROM team_subagent_working_copy WHERE team_id=? AND subagent_id=?", (team_id, agent_id)
                     ) as cursor:
@@ -962,6 +998,7 @@ class AgentChangeProposalStore:
         if not selected or len(selected) > 64:
             raise AgentChangeProposalError("agent_coach_change_fields_required")
         timestamp = _now()
+        catalog = await self._selection_catalog(team_id=team_id, actor_user_id=actor_user_id)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -1005,7 +1042,9 @@ class AgentChangeProposalStore:
                 require_extension_policy_preserved(current["definition"], document["definition"])
                 require_policy_preserved(current["definition"], document["definition"])
                 await self._validate_document_conn(db, team_id=team_id, document=document)
-                await self._write_working_conn(db, working=working, document=document, actor_user_id=actor_user_id, timestamp=timestamp)
+                await self._write_working_conn(
+                    db, working=working, document=document, actor_user_id=actor_user_id, timestamp=timestamp, selection_catalog=catalog
+                )
                 decision_ids = []
                 result_copy: Any = None
                 for proposal_id, (groups, paths) in touched.items():
@@ -1190,6 +1229,12 @@ class AgentChangeProposalStore:
                 raise
         assert row is not None
         return _proposal_from_row(row)
+
+    async def _selection_catalog(self, *, team_id: str, actor_user_id: str) -> SubagentAuthoringCatalogSnapshot:
+        """The authoring catalog for the new-selection guard, built before the writer lock."""
+        return await SubagentAuthoringCatalogService().build(
+            store=UserStore(self.db_path), team_id=team_id, actor_user_id=actor_user_id, actor_active=True, mcp_entitled=True
+        )
 
     async def _validate_document_conn(self, db: aiosqlite.Connection, *, team_id: str, document: Mapping[str, Any]) -> None:
         if set(document) != {"definition", "listing", "audience"}:
@@ -1828,6 +1873,7 @@ async def _create_neutral_working_copy_conn(
             timestamp,
         ),
     )
+    await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id=working_id)
     async with db.execute("SELECT * FROM team_subagent_working_copy WHERE id=?", (working_id,)) as cursor:
         working = await cursor.fetchone()
     if working is None:

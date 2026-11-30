@@ -19,7 +19,8 @@ import { Spinner } from "@/components/icons";
 import { MENU_DESCRIPTION_ATTR, MenuFloating, MenuSubmenu, useMenu, useMenuItem } from "@/components/ui/menu";
 import { setUserSetting } from "@/lib/api";
 import { browserLocale, type Locale } from "@/lib/locale";
-import { LOCALE_NATIVE_NAME, LOCALE_ORDER, clearLocaleCookie, readLocaleCookie, writeLocaleCookie } from "@/lib/locale-names";
+import { LOCALE_NATIVE_NAME, clearLocaleCookie, readLocaleCookie, writeLocaleCookie } from "@/lib/locale-names";
+import { useAvailableLocales } from "@/lib/use-available-locales";
 import type { UiLanguagePreference } from "@/lib/use-language-preferences";
 
 /** Maximum language-write wait: never trap users in switching if the network hangs. */
@@ -98,11 +99,12 @@ export function LanguageMenuOptions({
   saved: UiLanguagePreference;
   onPick: (next: UiLanguagePreference) => void;
 }) {
+  const locales = useAvailableLocales();
   return (
     <>
       <AutoOption checked={saved === "auto"} onPick={onPick} />
       <div role="separator" className="ui-row-menu-sep" />
-      {LOCALE_ORDER.map((option) => (
+      {locales.map((option) => (
         <LocaleOption key={option} locale={option} checked={saved === option} onPick={onPick} />
       ))}
     </>
@@ -170,7 +172,9 @@ export function LanguageMenuEntry({
 }) {
   const sidebarT = useTranslations("sidebar");
   const locale = useLocale() as Locale;
-  const selectedIndex = saved === "auto" ? 0 : LOCALE_ORDER.indexOf(saved) + 1;
+  const locales = useAvailableLocales();
+  const index = saved === "auto" ? -1 : locales.indexOf(saved);
+  const selectedIndex = saved === "auto" ? 0 : index < 0 ? -1 : index + 1;
   return (
     <MenuSubmenu
       label={sidebarT("language")}
@@ -234,10 +238,12 @@ export function LanguageMenuButton({
   const t = useTranslations("topbar");
   const localeT = useTranslations("locale");
   const locale = useLocale() as Locale;
+  const locales = useAvailableLocales();
   const [open, setOpen] = useState(false);
   const { switching, switchTo } = useInterfaceLanguageSwitch({ saved, beforeSwitch, onSaved });
   const switchingLabel = useSwitchingLabel(switching);
-  const selectedIndex = saved === "auto" ? 0 : LOCALE_ORDER.indexOf(saved) + 1;
+  const index = saved === "auto" ? -1 : locales.indexOf(saved);
+  const selectedIndex = saved === "auto" ? 0 : index < 0 ? -1 : index + 1;
   const menu = useMenu({
     open,
     onOpenChange: setOpen,

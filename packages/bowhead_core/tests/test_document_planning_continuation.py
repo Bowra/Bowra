@@ -42,6 +42,18 @@ pytestmark = pytest.mark.integration
 QUESTION = "Which comparison period should the presentation use?"
 
 
+def test_spanish_document_outcomes_preserve_review_and_failure_boundaries() -> None:
+    from bowhead_core.document_chat_runtime import outcome_message
+    from bowhead_core.documents.turn_policy import pending_source_action_message, task_source_failure_message, terminal_message
+
+    ctx = SimpleNamespace(language_context=LanguageContext(output_language="es-ES"))
+    assert "confirmar expresamente" in terminal_message(ctx, accepted=True)
+    assert "No se creó ningún borrador" in pending_source_action_message(ctx)
+    assert "no se creó ningún borrador nuevo" in str(task_source_failure_message(ctx, "document_task_source_ambiguous"))
+    assert "No se publicaron archivos" in outcome_message(ctx, "input_unavailable")
+    assert "revisión" in outcome_message(ctx, "review")
+
+
 async def planning(ctx):
     # Supply real bounded template bytes before admission freezes this fixture.
     source_bytes = _deck()

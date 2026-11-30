@@ -83,4 +83,14 @@ describe("in-place layout", () => {
     expect(alignment([glyph("1,200", 0.175, 0.5, 0.03, "", 0.05)], 0.1, 0.3)).toBe("center");
     expect(alignment([glyph("1,200", 0.24, 0.5, 0.03, "", 0.05)], 0.1, 0.3)).toBe("right");
   });
+
+  it("judges wrapped text by the line with the most room, not by a full first line (116, 1.8.1)", () => {
+    // 「经营分析部 · 2026 年 10 月（初 / 稿）」 centred in a box from 0.1 to 0.5: the first line fills it.
+    const centred = [glyph("经营分析部 · 2026 年 10 月（初", 0.103, 0.5, 0.03, "", 0.394), glyph("稿）", 0.28, 0.54, 0.03, "", 0.04)];
+    expect(alignment(centred, 0.1, 0.5)).toBe("center");
+    const left = [glyph("经营分析部 · 2026 年 10 月（初", 0.1, 0.5, 0.03, "", 0.394), glyph("稿）", 0.1, 0.54, 0.03, "", 0.04)];
+    expect(alignment(left, 0.1, 0.5)).toBe("left");
+    const right = [glyph("经营分析部 · 2026 年 10 月（初", 0.104, 0.5, 0.03, "", 0.394), glyph("稿）", 0.458, 0.54, 0.03, "", 0.04)];
+    expect(alignment(right, 0.1, 0.5)).toBe("right");
+  });
 });

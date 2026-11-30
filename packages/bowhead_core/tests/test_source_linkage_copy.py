@@ -21,6 +21,17 @@ from bowhead_core.source_linkage_presentation import SourceLinkagePresentation
 _COPY_FIXTURE = Path(__file__).resolve().parents[3] / "eval/fixtures/report_trust/b1a_copy_contract_v1.json"
 
 
+def test_spanish_source_linkage_copy_uses_presentation_resolver() -> None:
+    assert set(SOURCE_GENERIC_TYPE_COPY["es-ES"]) == set(SOURCE_GENERIC_TYPE_COPY["en-US"])
+    assert set(SOURCE_LINKAGE_COPY["es-ES"]) == set(SOURCE_LINKAGE_COPY["en-US"])
+    text = format_source_linkage(SourceLinkagePresentation(2, 1, 3), "es-ES")
+    assert "2 citas de fuentes" in text and "1 cifra por verificar" in text and "3 fuentes" in text
+    assert "no significan" in text
+    assert format_figure_review_caveat(["12%"], "es-ES") == "⚠ Cifras por verificar: 12%"
+    assert "cuarentena" in format_report_lifecycle("quarantined_stale", "es-ES")
+    assert generic_source_type_copy("document", "es-ES") == "Documento de la base de conocimiento"
+
+
 def test_source_linkage_copy_is_neutral_bilingual_and_ignores_zero_unknown() -> None:
     presentation = SourceLinkagePresentation(citation_count=2, figure_review_count=1, source_count=None)
     zh = format_source_linkage(presentation, "zh-Hant-TW")

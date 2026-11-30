@@ -417,6 +417,7 @@ surfaces:
   - id: authenticated_settings
     routes:
       - /capabilities
+      - /capabilities/**
       - /connections
       - /empty-workspace
       - /me/**

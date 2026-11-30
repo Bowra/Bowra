@@ -183,8 +183,10 @@ async def test_native_tools_never_show_the_raw_tool_name(
     public_query = query.to_public_dict()
     assert public_query["display_name_de"] == "Daten abfragen"
     assert public_query["display_name_fr"] == "Interroger les données"
+    assert public_query["display_name_es"] == "Consultar datos"
     assert public_query["description_de"].startswith("Daten aus der verbundenen Datenquelle")
     assert public_query["description_fr"].startswith("Récupérer les données de la source connectée")
+    assert public_query["description_es"].startswith("Obtener filas de la fuente de datos conectada")
 
     # Customer-facing copy, not model-facing: no internal protocol terms.
     leaked = [
@@ -533,3 +535,39 @@ async def test_team_turned_off_tool_is_hidden_from_new_selections_but_still_comp
     with pytest.raises(TeamSubagentValidationError) as refused:
         validate_tool_refs(["web_search"], catalog=catalog, require_selectable=True)
     assert (refused.value.code, refused.value.tool_ref) == ("tool_disabled_by_team", "web_search")
+
+
+async def test_tools_this_deployment_lacks_are_hidden_but_kept(monkeypatch) -> None:
+    """With Google Workspace switched off, editors do not offer its write Tools; Agents that have them keep them."""
+    from bowhead_core.team_subagent_validation import TeamSubagentValidationError, validate_tool_refs
+
+    from bowhead_core import resource_disable
+
+    async def no_team_tools(_team_id, _store):
+        return [], {}
+
+    async def nothing_turned_off(_db_path, _team_id, _user_id):
+        return resource_disable.DisableState()
+
+    monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", no_team_tools)
+    monkeypatch.setattr(resource_disable, "load_disable_state", nothing_turned_off)
+
+    async def build(google: str):
+        monkeypatch.setenv("FEATURE_GOOGLE_WORKSPACE", google)
+        return await SubagentAuthoringCatalogService().build(
+            store=SimpleNamespace(db_path="core.db"), team_id="team_a", actor_user_id="user_a", actor_active=True, mcp_entitled=True
+        )
+
+    switched_on = await build("1")
+    catalog = await build("0")
+    tool = catalog.tools_by_ref["google_doc_write"]
+    assert (tool.discoverable, tool.not_in_deployment, tool.kept_only_reason) == (False, True, "tool_not_in_deployment")
+    assert set(catalog.deployment_absent_refs) == {"google_doc_write", "google_sheet_write", "google_slides_write"}
+    assert "not_in_deployment" not in tool.to_public_dict()
+    assert switched_on.tools_by_ref["google_doc_write"].discoverable is True
+    assert switched_on.deployment_absent_refs == ()
+    assert catalog.fingerprint == switched_on.fingerprint
+    validate_tool_refs(["google_doc_write"], catalog=catalog, require_selectable=True, existing_tool_refs=["google_doc_write"])
+    with pytest.raises(TeamSubagentValidationError) as refused:
+        validate_tool_refs(["google_doc_write"], catalog=catalog, require_selectable=True)
+    assert (refused.value.code, refused.value.tool_ref) == ("tool_not_in_deployment", "google_doc_write")

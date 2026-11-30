@@ -2,169 +2,13 @@
 .content {
   width: 100%;
 }
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.card:hover {
-  background: var(--c-surface-2);
-}
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 16px;
-  margin-top: 24px;
-}
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px;
-  border: 1px solid var(--c-line-2);
-  border-radius: var(--ui-radius-card, 12px);
-  background: var(--c-surface);
-  color: var(--c-ink);
-  text-decoration: none;
-}
-.card h2,
-.card h3,
-.list h3 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-.card p,
-.list p {
-  margin: 0;
-  line-height: 1.6;
-  color: var(--c-ink-2);
-}
-.card .cardLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: auto;
-  color: var(--c-accent);
-  font-size: 0.8125rem;
-}
-.list {
-  padding: 0;
-  margin: 24px 0;
-  list-style: none;
-}
-.list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--c-line-2);
-}
-.list p {
-  margin-top: 6px;
-  overflow-wrap: anywhere;
-}
-.meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  min-width: 140px;
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-}
-.tabs a:focus-visible,
-.card:focus-visible {
-  outline: 2px solid var(--c-focus);
-  outline-offset: 3px;
-}
 @media (max-width: 639px) {
   .content {
     padding-top: 24px;
   }
-  .tabs a {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-  }
-  .list li {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .meta {
-    align-items: flex-start;
-  }
-  .pluginMeta {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-  }
-  .switchColumn {
-    min-height: 44px;
-    justify-content: center;
-  }
 }
 .overviewSection {
   margin-top: 24px;
-}
-.overviewHead {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.overviewHead .viewAll {
-  margin-left: auto;
-  color: var(--c-accent);
-  font-size: 0.8125rem;
-  text-decoration: none;
-}
-.overviewSection .grid {
-  margin-top: 12px;
-}
-.cardFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-}
-.attention {
-  display: inline-flex;
-  margin-top: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  font-size: 0.8125rem;
-  text-decoration: none;
-}
-.count {
-  display: block;
-  margin-top: 4px;
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-}
-/* Settings Plugins: a collapsed group under the other two, with the native disclosure triangle. */
-.settingsGroup > summary {
-  cursor: pointer;
-}
-.settingsGroup > summary h2 {
-  display: inline;
-}
-.settingsGroup > summary:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-.settingsGroup > .hint {
-  margin: 4px 0 0;
 }
 /* Count beside a list or group heading on the Plugins and Tools pages. */
 .headingCount {
@@ -172,12 +16,6 @@
   color: var(--c-ink-3);
   font-size: 0.8125rem;
   font-weight: 400;
-}
-.toolGroup {
-  margin-top: 28px;
-}
-.toolGroup .list {
-  margin-top: 8px;
 }
 .groupTitle {
   margin: 0;
@@ -189,47 +27,12 @@
   margin-left: 8px;
   vertical-align: 2px;
 }
-/* Plugin Switch Row Spec: one 56px column per switch, label above, Me always in the rightmost slot. */
-.switches {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 56px;
-  gap: 8px;
-  justify-content: end;
-}
-.switchColumn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  color: var(--c-ink-3);
-  font-size: 0.75rem;
-  text-align: center;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.switchColumn:has(:disabled) {
-  cursor: default;
-}
+/* The Team switch with its label in the Tool details drawer. */
 .switchLabel {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   color: var(--c-ink-2);
-}
-.version {
-  margin-left: 6px;
-  color: var(--c-ink-3);
-  font-size: 0.75rem;
-  font-weight: 400;
-}
-.onlyMine {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  color: var(--c-ink-2);
-  font-size: 0.8125rem;
 }
 
 /* Tool details panel (mockup file 3, C4). */
@@ -254,51 +57,15 @@
   font-size: 0.75rem;
   line-height: 1.45;
 }
-.detailsButton {
-  border: 0;
-  background: none;
-  padding: 0 4px;
-  color: var(--c-accent-text, var(--c-accent));
-  font-size: 0.75rem;
-  cursor: pointer;
-}
 
 /* Tools page (product logic: docs/sprints/tools-page-2026-11-27/product-logic.md §5.1). */
-.catalogSection {
-  margin-top: 32px;
-}
-.catalogSection:first-child {
-  margin-top: 8px;
-}
-.list h4 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-/* Server descriptions of external Tools can run to several hundred characters; the full text stays in the title. */
-.clamp {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
 .lockedReason {
   color: var(--c-ink-3);
   font-size: 0.8125rem;
 }
-/* State column of a Tool row: Details beside the switch or the state text. */
-.rowState {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  flex-shrink: 0;
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-}
-.rowOff h4,
-.rowOff p {
+/* A row the team or the viewer turned off. */
+.rowOff .cellMain,
+.rowOff .cellSub {
   color: var(--c-ink-3);
 }
 .riskList {
@@ -315,8 +82,267 @@
   color: var(--c-ink-2);
   font-size: 0.8125rem;
 }
+
+/* A built-in Tool's setup note under its description (needs team setup, needs your sign-in). */
+.readiness {
+  margin-top: 6px;
+  color: var(--c-warn-text, var(--c-ink-2));
+  font-size: 0.8125rem;
+}
+.readiness a {
+  color: var(--c-accent-text, var(--c-accent));
+  text-decoration: none;
+}
+
+/* Overview (S1): what needs the viewer's action, then one tile per resource. */
+.attentionList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--r-4, 14px);
+  background: var(--c-surface);
+  box-shadow: 0 0 0 var(--hairline, 0.5px) var(--c-separator);
+}
+.attentionList > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 12px 8px 20px;
+}
+.attentionList > li + li {
+  box-shadow: inset 0 var(--hairline, 0.5px) 0 var(--c-separator);
+}
+.attentionText {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.attentionText strong {
+  font-weight: 500;
+}
+.attentionText span {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 20px;
+  border-radius: var(--r-4, 14px);
+  background: var(--c-surface);
+  box-shadow: 0 0 0 var(--hairline, 0.5px) var(--c-separator);
+}
+.tile h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-base, 0.875rem);
+  font-weight: 600;
+}
+.tile h3 svg {
+  color: var(--c-ink-2);
+}
+.tile p {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  line-height: 1.5;
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.stats b {
+  margin-right: 4px;
+  color: var(--c-ink);
+  font-size: var(--fs-xl, 1.25rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tileUnavailable {
+  color: var(--c-ink-4);
+}
+.tileLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.tileLink,
+.tileLinkQuiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  color: var(--c-accent-text, var(--c-accent));
+  font-size: var(--fs-md, 0.8125rem);
+  text-decoration: none;
+}
+.tileLinkQuiet {
+  color: var(--c-ink-3);
+}
+.tileLink:hover,
+.tileLinkQuiet:hover {
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .tileLink,
+  .tileLinkQuiet {
+    min-height: 44px;
+  }
+}
 @media (max-width: 639px) {
-  .rowState {
-    justify-content: flex-start;
+  .attentionList > li {
+    flex-wrap: wrap;
+  }
+}
+
+/* Tools table (S3): one toolbar, group rows, the name cell carries only the badges a row has. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.toolbar > :first-child {
+  flex: 0 1 280px;
+}
+.toolbarCount {
+  margin-left: auto;
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm, 0.75rem);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.catalogTable td {
+  vertical-align: middle;
+}
+.groupRow th {
+  padding: 10px 12px 6px;
+  background: var(--c-bg);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 600;
+  text-align: start;
+}
+.groupNoteInline {
+  margin-left: 12px;
+  color: var(--c-ink-4);
+  font-weight: 400;
+}
+.groupNote {
+  margin: 0 0 6px;
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.phoneGroup {
+  margin-top: 16px;
+}
+.mono {
+  font-family: var(--font-v2-mono, ui-monospace, monospace);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.clampOne {
+  display: block;
+  max-width: 640px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.emptyNote {
+  margin: 12px 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.cellMain {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.cellSub {
+  display: block;
+  margin-top: 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+
+/* Plugins table (S4): one open row lists what a Plugin brings and who uses it. */
+.nowrap {
+  white-space: nowrap;
+}
+.detailRow td {
+  padding: 10px 12px 14px;
+  background: var(--c-fill-1);
+}
+.pluginDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tagLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tagLabel {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-1, 6px);
+  background: var(--c-surface);
+  box-shadow: inset 0 0 0 var(--hairline, 0.5px) var(--c-separator);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.detailUsage h4 {
+  margin: 4px 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 600;
+}
+.groupToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-2, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.groupToggle:hover {
+  background: var(--c-fill-1);
+}
+@media (pointer: coarse) {
+  .groupToggle {
+    min-height: 44px;
   }
 }

@@ -201,6 +201,7 @@ async def test_embedding_reindex_copies_published_ids_without_reparsing(source, 
         ("zh-CN", "部分知识库原件暂时无法核对", "知识库来源已变化"),
         ("de-DE", "Einige Originaldateien sind vorübergehend nicht verfügbar.", "Die Wissensquellen haben sich geändert"),
         ("fr-FR", "Certains fichiers originaux sont temporairement indisponibles.", "Les sources de connaissances ont changé"),
+        ("es-ES", "Algunos archivos originales no están disponibles temporalmente.", "Las fuentes de conocimiento cambiaron"),
     ],
 )
 async def test_source_warning_survives_no_citation_and_late_change_suppresses_citation(source, monkeypatch, locale, warning, paused):

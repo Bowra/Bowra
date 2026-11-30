@@ -470,7 +470,8 @@ describe("ChatWorkbench × ConfigDrawer 形态接缝", () => {
     const artifactSurface = files.closest(".results-object-surface--artifact");
     expect(artifactSurface).toBeTruthy();
     expect(artifactSurface?.closest("[hidden]")).toBeNull();
-    expect(container.querySelector(".v2-workspace.canvas-maxed")).toBeTruthy();
+    // Results pane redesign slice 1: opening a file on desktop never maximizes Results, so the chat stays visible.
+    expect(container.querySelector(".v2-workspace.canvas-maxed")).toBeNull();
     // Empty-report placeholder may remain mounted only hidden; users must not see an empty report.
     const visibleEmpty = [...container.querySelectorAll(".v2-empty")]
       .filter((el) => el.closest("[hidden]") === null);
@@ -600,7 +601,7 @@ describe("mobile results new-content dot and the maximize shortcut", () => {
     // ⌘\ without Shift belongs to the sidebar; do not handle it here.
     fireEvent.keyDown(window, { ...shortcut, key: "\\", shiftKey: false });
     expect(container.querySelector(".v2-workspace.canvas-maxed")).toBeNull();
-    const maxBtn = screen.getByRole("button", { name: "放大报告（隐藏对话）" });
+    const maxBtn = screen.getByRole("button", { name: "放大成果（隐藏对话）" });
     // jsdom has no keyboard layout: hint specifies the US-layout \ key position.
     expect(maxBtn.getAttribute("title")).toMatch(/\((Ctrl\+Shift\+|⌘⇧)\\ · 美式键盘的 \\ 键位\)$/);
     expect(maxBtn.getAttribute("aria-keyshortcuts")).toMatch(/Shift\+\\$/);
@@ -616,7 +617,7 @@ describe("mobile results new-content dot and the maximize shortcut", () => {
       canvasState.sections = [{ id: "sec_1", kind: "narrative", text: "Report" }];
       const { container } = renderWorkbench(false);
       await waitFor(() => expect(container.querySelector(".v2-split-divider")).not.toBeNull());
-      const maxBtn = screen.getByRole("button", { name: "放大报告（隐藏对话）" });
+      const maxBtn = screen.getByRole("button", { name: "放大成果（隐藏对话）" });
       await waitFor(() => expect(maxBtn.getAttribute("title")).toMatch(/\((Ctrl\+Shift\+|⌘⇧)#\)$/));
       expect(maxBtn.getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+Shift\+#$/);
     } finally {

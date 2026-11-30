@@ -1,4 +1,4 @@
-"""Sandbox time policy with a server-owned Team snapshot and deployment ceiling."""
+"""Sandbox runtime policy with a server-owned Team snapshot."""
 
 from __future__ import annotations
 
@@ -6,15 +6,17 @@ import os
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-STANDARD_SANDBOX_OUTPUT_BYTES = 60 * 1024 * 1024
-LARGE_SANDBOX_OUTPUT_BYTES = 100 * 1024 * 1024
-LARGE_SANDBOX_OUTPUT_MIMES = frozenset({"text/csv", "text/tab-separated-values", "application/zip", "application/x-zip-compressed"})
+MIN_SANDBOX_OUTPUT_BYTES = 1024 * 1024
+DEFAULT_SANDBOX_OUTPUT_BYTES = 100 * 1024 * 1024
+MAX_SANDBOX_OUTPUT_BYTES = 2 * 1024**3
+SANDBOX_STREAM_THRESHOLD_BYTES = 60 * 1024 * 1024
 
 
 @dataclass(frozen=True)
 class SandboxExecutionPolicy:
     default_timeout_s: int
     max_timeout_s: int
+    max_output_bytes: int = DEFAULT_SANDBOX_OUTPUT_BYTES
 
 
 sandbox_execution_policy: ContextVar[SandboxExecutionPolicy | None] = ContextVar("sandbox_execution_policy", default=None)
@@ -42,6 +44,11 @@ def sandbox_default_timeout_s() -> int:
     if policy:
         return min(sandbox_max_timeout_s(), policy.default_timeout_s)
     return deployment_sandbox_default_timeout_s()
+
+
+def sandbox_output_max_bytes() -> int:
+    policy = sandbox_execution_policy.get()
+    return policy.max_output_bytes if policy else DEFAULT_SANDBOX_OUTPUT_BYTES
 
 
 def deployment_sandbox_default_timeout_s() -> int:

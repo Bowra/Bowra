@@ -15,10 +15,11 @@
  * the API answers 404, so the page shows the not-found state (file-only links fall back to today's Knowledge page).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Upload } from "lucide-react";
 
+import { ChevronLeft } from "@/components/icons";
 import { PageStateHeading } from "@/components/shell/PageStateHeading";
 import { PageActionButton, PageFrame, PageHeader } from "@/components/shell/page-frame";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,8 @@ import { getKbFile, type KbFileDTO } from "@/lib/kb-api";
 import { kbFileError } from "@/lib/kb-file-error";
 import {
   audienceLabelKey,
+  CHUNK_LINK_ORIGIN_PARAM,
+  chunkLinkOrigin,
   homeLabel,
   isKnowledgeBaseOwner,
   knowledgeBaseHref,
@@ -150,18 +153,21 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
     ? knowledgeBaseOfFile(resolvedFile, directoryState.directory)
     : null;
   const resolvedId = !needsResolve || !resolvedFile ? null : resolvedFile.knowledge_base_id || defaultOfFile?.id || null;
+  // A search hit keeps saying so after the address is resolved.
+  const linkOrigin = chunkLinkOrigin(viewQuery);
   useEffect(() => {
     if (!resolvedId || !fileId) return;
-    routerRef.current.replace(knowledgeBaseHref(resolvedId, { fileId, chunkId }), { scroll: false });
-  }, [resolvedId, fileId, chunkId]);
+    routerRef.current.replace(knowledgeBaseHref(resolvedId, { fileId, chunkId, from: linkOrigin }), { scroll: false });
+  }, [resolvedId, fileId, chunkId, linkOrigin]);
   // Switch off: file-only links keep working on today's Knowledge page (rollback-safe).
   useEffect(() => {
     if (enabled || knowledgeBaseId || !fileId) return;
     const qs = new URLSearchParams({ file_id: fileId });
     if (chunkId) qs.set("chunk_id", chunkId);
+    if (chunkId && linkOrigin) qs.set(CHUNK_LINK_ORIGIN_PARAM, linkOrigin);
     if (spaceId) qs.set("space", spaceId);
     routerRef.current.replace(`/knowledge/?${qs.toString()}`, { scroll: false });
-  }, [enabled, knowledgeBaseId, fileId, chunkId, spaceId]);
+  }, [enabled, knowledgeBaseId, fileId, chunkId, spaceId, linkOrigin]);
 
   // ── The knowledge base ──
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -219,6 +225,7 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
       // File details live in the Files tab only.
       params.delete("file_id");
       params.delete("chunk_id");
+      params.delete(CHUNK_LINK_ORIGIN_PARAM);
     }
     const qs = params.toString();
     routerRef.current.replace(qs ? `/knowledge/base/?${qs}` : "/knowledge/base/", { scroll: false });
@@ -303,16 +310,27 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
     <PageActionButton icon={Upload} data-testid="kb-page-add-files" onClick={addFiles}>{tp("add_files")}</PageActionButton>
   ) : null;
 
+  const toDirectory = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    router.push(KNOWLEDGE_DIRECTORY_HREF);
+  };
+  // A button-sized way back next to the name: the breadcrumb alone was a small text link in the corner.
+  const back = (
+    <a
+      className="kb-iconbtn kbp-back"
+      href={appPath(KNOWLEDGE_DIRECTORY_HREF)}
+      aria-label={tp("back")}
+      title={tp("back")}
+      data-testid="kb-page-back"
+      onClick={toDirectory}
+    >
+      <ChevronLeft size={18} aria-hidden="true" />
+    </a>
+  );
   const crumb = (
     <nav className="kbp-crumb" aria-label={tp("breadcrumb_label")}>
-      <a
-        href={appPath(KNOWLEDGE_DIRECTORY_HREF)}
-        onClick={(event) => {
-          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          router.push(KNOWLEDGE_DIRECTORY_HREF);
-        }}
-      >
+      <a href={appPath(KNOWLEDGE_DIRECTORY_HREF)} onClick={toDirectory}>
         {tc("breadcrumb_root")}
       </a>
       <span className="kbp-crumb__sep" aria-hidden="true">›</span>
@@ -344,7 +362,10 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
           <header className="ui-page-head ui-page-header kbp-header">
             <div className="ui-page-header__copy">
               <div className="ui-page-header__crumb">{crumb}</div>
-              <h1 className="ui-page-title">{name}</h1>
+              <div className="kbp-title-row">
+                {back}
+                <h1 className="ui-page-title">{name}</h1>
+              </div>
               {kb.description ? <p className="ui-page-desc">{kb.description}</p> : null}
               {meta}
             </div>

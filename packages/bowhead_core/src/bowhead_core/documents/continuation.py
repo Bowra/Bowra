@@ -33,8 +33,8 @@ from bowhead_core.session_store import _read_chat_turn_user_source_in_tx
 class DocumentLanguageSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    ui_language: Literal["en-US", "zh-CN", "de-DE", "fr-FR"]
-    output_language: Literal["en-US", "zh-CN", "de-DE", "fr-FR"]
+    ui_language: Literal["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"]
+    output_language: Literal["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"]
     data_language: Literal["en-US", "zh-CN"]
     week_start_day: Literal["monday", "sunday"]
     # Viewer zone admitted with the turn (LanguageContext.time_zone); "" = none.

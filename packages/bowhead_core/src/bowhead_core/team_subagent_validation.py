@@ -23,7 +23,6 @@ from bowhead_core.skill_upload import NAME_PATTERN as _SKILL_NAME_RE
 from bowhead_core.subagent_authoring_catalog import (
     APPROVAL_EXECUTOR_UNAVAILABLE,
     COMPILER_DERIVED_SKILL_TOOLS,
-    TOOL_DISABLED_BY_TEAM,
     SubagentAuthoringCatalogSnapshot,
 )
 from bowhead_core.subagent_prompt_limits import (
@@ -342,13 +341,14 @@ def validate_tool_refs(
             # Accepted and ignored: Skill grants decide the Skill wrapper Tools.
             continue
         tool = tools.get(canonical_tool_name(tool_ref))
-        if tool is not None and tool.team_disabled:
-            # A Tool the team turned off stays where it was selected (the Turn drops it); it is never a new pick.
+        if tool is not None and tool.kept_only_reason is not None:
+            # A Tool the team turned off, or one this deployment does not provide, stays where it was selected
+            # (the Turn drops it); it is never a new pick.
             if canonical_tool_name(tool_ref) in existing:
                 continue
             raise TeamSubagentValidationError(
-                TOOL_DISABLED_BY_TEAM,
-                f"tool turned off for the team: {tool_ref!r}",
+                tool.kept_only_reason,
+                f"tool not available for new selections ({tool.kept_only_reason}): {tool_ref!r}",
                 field="tool_refs",
                 tool_ref=tool_ref,
             )

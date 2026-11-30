@@ -766,6 +766,8 @@ test("模型 V2: discovery stays unknown until declaration and verification conf
   await dialog.getByRole("button", {
     name: /添加所选模型|Add selected models/,
   }).click();
+  // Catalog rows open one at a time (config-form R4): open the first added model to tick its capabilities.
+  await page.getByRole("button", { name: /^(编辑|Edit) / }).first().click();
   const editor = page.locator(".medit-row").first();
   await expect(page.getByText(
     /请选择模型能力：|Choose model capabilities:/,
@@ -823,6 +825,7 @@ test("模型设置分区：连接、分工和外部能力使用各自页面", as
   await expect(page).toHaveURL(/\/models\/connections\/edit\/?\?id=llmp_/);
   await expect(page.getByRole("heading", { name: "连接配置", exact: true })).toBeVisible();
   await expect(page.locator('input[name="provider_base_url"]')).toHaveValue("https://api.deepseek.com/anthropic");
+  await page.getByRole("button", { name: /^编辑 / }).first().click();
   const contextWindow = page.locator('input[name="provider_model_context_window_0"]');
   const contextLabel = page.locator('label[for="mset-model-context-window-0"]');
   await expect(contextWindow).toBeVisible();

@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 from uuid import uuid4
 
 import httpx2
@@ -77,6 +78,13 @@ class FeishuClient:
         self._tenant_tokens[cache_key] = (token, now + float(data.get("expire") or 7200))
         return token
 
+    async def bot_open_id(self) -> str:
+        body = await self._request("GET", "/open-apis/bot/v3/info")
+        bot = body.get("bot")
+        if not isinstance(bot, dict) or not isinstance(bot.get("open_id"), str) or not bot["open_id"]:
+            raise FeishuAPIError("Feishu did not return an application bot identity")
+        return bot["open_id"]
+
     async def send_message(
         self,
         *,
@@ -121,6 +129,45 @@ class FeishuClient:
             json=body,
             tenant_key=tenant_key,
             retryable=bool(uuid),
+        )
+
+    async def create_card_entity(self, card: dict[str, Any], *, tenant_key: str) -> str:
+        result = await self._request(
+            "POST", "/open-apis/cardkit/v1/cards", tenant_key=tenant_key, json={"type": "card_json", "data": _content_string(card)}
+        )
+        card_id = result.get("card_id")
+        if not isinstance(card_id, str) or not card_id.isascii() or not card_id.isalnum():
+            raise FeishuAPIError("Feishu did not return a card entity ID")
+        return card_id
+
+    async def stream_card_text(self, card_id: str, text: str, sequence: int, *, tenant_key: str) -> None:
+        await self._request(
+            "PUT",
+            f"/open-apis/cardkit/v1/cards/{card_id}/elements/answer/content",
+            tenant_key=tenant_key,
+            json={"content": text, "sequence": sequence},
+        )
+
+    async def replace_card_entity(self, card_id: str, card: dict[str, Any], sequence: int, *, tenant_key: str) -> None:
+        await self._request(
+            "PATCH",
+            f"/open-apis/cardkit/v1/cards/{card_id}/settings",
+            tenant_key=tenant_key,
+            json={"settings": _content_string({"streaming_mode": False}), "sequence": sequence},
+        )
+        await self._request(
+            "PUT",
+            f"/open-apis/cardkit/v1/cards/{card_id}",
+            tenant_key=tenant_key,
+            json={"card": {"type": "card_json", "data": _content_string(card)}, "sequence": sequence + 1},
+        )
+
+    async def update_callback_card(self, *, token: str, open_id: str, card: dict[str, Any], tenant_key: str) -> None:
+        await self._request(
+            "POST",
+            "/open-apis/interactive/v1/card/update",
+            tenant_key=tenant_key,
+            json={"token": token, "open_ids": [open_id], "card": {**card, "config": {**card.get("config", {}), "update_multi": False}}},
         )
 
     async def patch_card(
@@ -180,14 +227,18 @@ class FeishuClient:
     ) -> str | None:
         data = await self._request(
             "GET",
-            f"/open-apis/contact/v3/users/{open_id}?user_id_type=open_id",
+            f"/open-apis/contact/v3/users/{quote(open_id, safe='')}?user_id_type=open_id",
             tenant_key=tenant_key,
             retryable=True,
         )
         user = data.get("user") if isinstance(data, dict) else None
         if isinstance(user, dict):
-            email = user.get("email")
-            return str(email).lower().strip() if email else None
+            if user.get("open_id") not in (None, open_id):
+                return None
+            for field in ("enterprise_email", "email"):
+                email = user.get(field)
+                if isinstance(email, str) and email.strip():
+                    return email.strip().lower()
         return None
 
     async def download_message_resource(

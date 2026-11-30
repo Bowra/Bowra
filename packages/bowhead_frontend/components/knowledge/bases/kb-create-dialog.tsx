@@ -18,6 +18,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, fieldDescribedBy } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
@@ -191,16 +192,12 @@ export function KbCreateDialog({
           />
         </Field>
         <Field id={descriptionId} label={t("description_label")} hint={t("description_hint")} error={descriptionError}>
-          <textarea
-            id={descriptionId}
-            className="settings-textarea"
+          <Textarea
             rows={3}
             value={description}
             placeholder={t("description_placeholder")}
-            aria-invalid={descriptionError ? true : undefined}
-            aria-describedby={fieldDescribedBy(descriptionId, { hint: true, error: Boolean(descriptionError) })}
             disabled={busy}
-            onChange={(event) => setDescription(event.target.value)}
+            onValueChange={setDescription}
           />
         </Field>
         <div className="settings-field">

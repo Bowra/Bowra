@@ -1,13 +1,21 @@
 "use client";
 
-import { FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Check, Copy } from "@/components/icons";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ConsoleKeyLabel, Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input, Select } from "@/components/ui/input";
+import { SaveBar } from "@/components/ui/save-bar";
+import { SecretInput } from "@/components/ui/secret-input";
+import { usePageLeaveGuard } from "@/components/ui/use-dirty-close";
 import { ApiError } from "@/lib/api-client";
 import { copyTextWithFallback } from "@/lib/clipboard";
 import { loadDeploymentFacts } from "@/lib/settings-nav-counts";
 import { useAppRouter } from "@/lib/use-app-router";
+import { toast } from "@/lib/use-toast";
 import { beginSlackInstall, fetchSlackAdminConfig, type SlackAdminConfig, updateSlackAdminConfig } from "@/lib/slack-integration-api";
 
 import { withUiHooks } from "./ui-hook-classes";
@@ -20,6 +28,12 @@ const styles = withUiHooks(rawStyles, "ui-integ");
 
 const empty: SlackAdminConfig = { configured: false, status: "draft", channel_answers_enabled: false };
 
+/** A secret being edited: `replacing` only matters once one is saved (config-form design §5.2: keep = omit). */
+type SecretDraft = { replacing: boolean; value: string };
+const NO_SECRET: SecretDraft = { replacing: false, value: "" };
+type SlackField = "client_id" | "client_secret" | "signing_secret" | "status";
+const STATUSES: SlackAdminConfig["status"][] = ["draft", "verified", "enabled", "disabled"];
+
 // Inline tags used by t.rich: bold Slack-console button names, monospace code values.
 const richTags = {
   strong: (chunks: ReactNode) => <strong>{chunks}</strong>,
@@ -30,17 +44,39 @@ export function SlackIntegrationDetail() {
   const router = useAppRouter();
   const t = useTranslations("settings.integrations.slack");
   const tCommon = useTranslations("settings.integrations.detail_common");
+  const common = useTranslations("common");
   const [config, setConfig] = useState<SlackAdminConfig>(empty);
-  const [clientSecret, setClientSecret] = useState("");
-  const [signingSecret, setSigningSecret] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [channelAnswers, setChannelAnswers] = useState(false);
+  const [status, setStatus] = useState<SlackAdminConfig["status"]>("draft");
+  const [clientSecret, setClientSecret] = useState<SecretDraft>(NO_SECRET);
+  const [signingSecret, setSigningSecret] = useState<SecretDraft>(NO_SECRET);
+  const [errors, setErrors] = useState<Partial<Record<SlackField, string>>>({});
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
 
+  // The form always starts from what the server holds; secrets are never put back into an input.
+  const accept = useCallback((next: SlackAdminConfig) => {
+    setConfig(next);
+    setClientId(next.client_id ?? "");
+    setChannelAnswers(next.channel_answers_enabled);
+    setStatus(next.status);
+    setClientSecret(NO_SECRET);
+    setSigningSecret(NO_SECRET);
+    setErrors({});
+    setSaveError(null);
+  }, []);
+
+  // Loading must not repeat when the router object changes: that would reset what the person is typing.
+  const routerRef = useRef(router);
+  routerRef.current = router;
   useEffect(() => {
     let cancelled = false;
-    const leave = () => router.replace("/team/settings/integrations/");
+    const leave = () => routerRef.current.replace("/team/settings/integrations/");
     // Slack is offered only in private deployments. Check the deployment kind first so other
     // deployments never request the admin config (which answers 404 slack_local_only there).
     void loadDeploymentFacts()
@@ -54,7 +90,7 @@ export function SlackIntegrationDetail() {
       })
       .then((next) => {
         if (cancelled || !next) return;
-        setConfig(next);
+        accept(next);
         setLoading(false);
       })
       .catch((reason: unknown) => {
@@ -63,40 +99,85 @@ export function SlackIntegrationDetail() {
           leave();
           return;
         }
-        setError(withHttpFailureReason(t("load_failed"), reason, { read: true }));
+        setLoadError(withHttpFailureReason(t("load_failed"), reason, { read: true }));
         setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [router, t]);
+  }, [accept, t]);
+
+  const dirty = !loading && (
+    clientId !== (config.client_id ?? "")
+    || channelAnswers !== config.channel_answers_enabled
+    || status !== config.status
+    || clientSecret.replacing || Boolean(clientSecret.value)
+    || signingSecret.replacing || Boolean(signingSecret.value)
+  );
+  const leaveGuard = usePageLeaveGuard(dirty);
 
   if (loading) return null;
 
   const installed = config.status === "verified" || config.status === "enabled";
+  const labels: Record<Exclude<SlackField, "status">, string> = {
+    client_id: t("client_id_label"),
+    client_secret: t("client_secret_label"),
+    signing_secret: t("signing_secret_label"),
+  };
+  const clearError = (field: SlackField) => setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
 
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setSaving(true); setError("");
-    const form = new FormData(event.currentTarget);
+  // Field problems are named under the field when Save is clicked (config-form D1); nothing is disabled for them.
+  const validate = () => {
+    const found: Partial<Record<SlackField, string>> = {};
+    if (!clientId.trim()) found.client_id = common("field_required", { field: labels.client_id });
+    const secrets = [
+      ["client_secret", clientSecret, config.client_secret_configured],
+      ["signing_secret", signingSecret, config.signing_secret_configured],
+    ] as const;
+    for (const [field, draft, saved] of secrets) {
+      if (draft.value.trim()) continue;
+      if (saved && draft.replacing) {
+        found[field] = common("secret_replace_required", { field: labels[field], cancel: common("secret_cancel_replace") });
+      } else if (!saved && status === "enabled") {
+        found[field] = common("required_to_enable", { field: labels[field] });
+      }
+    }
+    // Enabling needs the team Bot that step 4 installs.
+    if (status === "enabled" && !config.bot_token_configured) found.status = t("enable_needs_install");
+    return found;
+  };
+
+  const save = async () => {
+    const found = validate();
+    setErrors(found);
+    setSaveError(null);
+    if (Object.values(found).some(Boolean)) {
+      focusFirstInvalid();
+      return;
+    }
+    setSaving(true);
     try {
       const next = await updateSlackAdminConfig({
-        client_id: String(form.get("clientId") || ""),
-        channel_answers_enabled: form.get("channels") === "on",
-        status: String(form.get("status") || "draft") as SlackAdminConfig["status"],
-        ...(clientSecret ? { client_secret: clientSecret } : {}),
-        ...(signingSecret ? { signing_secret: signingSecret } : {}),
+        client_id: clientId.trim(),
+        channel_answers_enabled: channelAnswers,
+        status,
+        ...(clientSecret.value.trim() ? { client_secret: clientSecret.value.trim() } : {}),
+        ...(signingSecret.value.trim() ? { signing_secret: signingSecret.value.trim() } : {}),
       });
-      setConfig(next); setClientSecret(""); setSigningSecret("");
-    } catch (cause) { setError(withHttpFailureReason(t("save_failed"), cause)); } finally { setSaving(false); }
+      accept(next);
+      toast({ kind: "success", text: common("saved") });
+    } catch (cause) { setSaveError(withHttpFailureReason(t("save_failed"), cause)); } finally { setSaving(false); }
   };
   const install = async () => {
-    setInstalling(true); setError("");
+    setInstalling(true); setInstallError("");
     try { window.location.assign((await beginSlackInstall()).install_url); }
-    catch (cause) { setError(withHttpFailureReason(t("install_failed"), cause)); setInstalling(false); }
+    catch (cause) { setInstallError(withHttpFailureReason(t("install_failed"), cause)); setInstalling(false); }
   };
+  const problems = (Object.keys(errors) as SlackField[]).filter((field) => errors[field]);
+  const problemNames = problems.map((field) => (field === "status" ? tCommon("status_label") : labels[field]));
 
   return <div className={styles.page}>
     <button className={styles.backButton} type="button" onClick={() => router.push("/team/settings/integrations/")}><CharIconText ch="←">{tCommon("back")}</CharIconText></button>
     <header className={styles.pageHeader}><div><p className={styles.eyebrow}>{t("eyebrow")}</p><h1 className="ui-page-title">Slack</h1><p className="ui-page-desc">{t("description")}</p></div></header>
-    {error ? <div className={`${styles.statusBanner} ${styles.statusBannerWarn}`}><strong>{t("error_title")}</strong><p>{error}</p></div> : null}
+    {loadError ? <div className={`${styles.statusBanner} ${styles.statusBannerWarn}`}><strong>{t("error_title")}</strong><p>{loadError}</p></div> : null}
     <section className={styles.teamsHelp}>
       <div><p className={styles.eyebrow}>{t("step", { n: 1 })}</p><h2>{t("step1_title")}</h2></div>
       <p className={styles.teamsHelpNote}>{t("step1_note")}</p>
@@ -114,17 +195,47 @@ export function SlackIntegrationDetail() {
         <li><strong>{t("credentials_title")}</strong><p>{t.rich("credentials_body", richTags)}</p></li>
       </ol>
     </section>
-    <form className={styles.teamsConfigCard} onSubmit={save}>
-      <div className={styles.teamsCardHeader}><div><p className={styles.eyebrow}>{t("step_connection", { n: 3 })}</p><h2>{t("form_title")}</h2><p>{t("form_body")}</p></div></div>
-      <div className={styles.teamsFormGrid}>
-        <Field label="Client ID" hint={t("credentials_hint")}><input required name="clientId" defaultValue={config.client_id} /></Field>
-        <Field label={tCommon("status_label")}><select name="status" defaultValue={config.status}><option value="draft">{tCommon("status_draft")}</option><option value="verified">{t("status_verified")}</option><option value="enabled">{tCommon("status_enabled")}</option><option value="disabled">{tCommon("status_disabled")}</option></select></Field>
-        <Field label="Client Secret" hint={config.client_secret_configured ? tCommon("secret_saved_hint") : t("credentials_hint")}><input type="password" value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} /></Field>
-        <Field label="Signing Secret" hint={config.signing_secret_configured ? tCommon("secret_saved_hint") : t("credentials_hint")}><input type="password" value={signingSecret} onChange={(event) => setSigningSecret(event.target.value)} /></Field>
-        <label className={styles.teamsField}><span>{t("channel_answers_label")}</span><span className={styles.checkboxLabel}><input aria-label={t("channel_answers_checkbox")} name="channels" type="checkbox" defaultChecked={config.channel_answers_enabled} />{t("channel_answers_checkbox")}</span><small>{t("channel_answers_hint")}</small></label>
+    <section className="ui-group ui-integ-form-group" aria-labelledby="slack-form-title">
+      <div className="ui-group-head">
+        <p className={styles.eyebrow}>{t("step_connection", { n: 3 })}</p>
+        <h2 id="slack-form-title" className="ui-group-title">{t("form_title")}</h2>
+        <p className="ui-group-desc">{t("form_body")}</p>
       </div>
-      <div className={styles.teamsFormFooter}><p>{t("form_footer")}</p><button className={styles.primaryButton} disabled={saving} type="submit">{saving ? tCommon("saving") : tCommon("save")}</button></div>
-    </form>
+      <div className="ui-group-card">
+        <Field id="slack-client-id" required label={<ConsoleKeyLabel label={labels.client_id} consoleKey="Client ID" />} error={errors.client_id}>
+          <Input mono value={clientId} onValueChange={(next) => { setClientId(next); clearError("client_id"); }} />
+        </Field>
+        <Field id="slack-client-secret" label={<ConsoleKeyLabel label={labels.client_secret} consoleKey="Client Secret" />} error={errors.client_secret}>
+          <SecretInput
+            value={clientSecret.value}
+            onValueChange={(value) => { setClientSecret((current) => ({ ...current, value })); clearError("client_secret"); }}
+            saved={config.client_secret_configured ? {} : null}
+            replacing={clientSecret.replacing}
+            onReplacingChange={(replacing) => { setClientSecret({ replacing, value: "" }); clearError("client_secret"); }}
+          />
+        </Field>
+        <Field id="slack-signing-secret" label={<ConsoleKeyLabel label={labels.signing_secret} consoleKey="Signing Secret" />} error={errors.signing_secret}>
+          <SecretInput
+            value={signingSecret.value}
+            onValueChange={(value) => { setSigningSecret((current) => ({ ...current, value })); clearError("signing_secret"); }}
+            saved={config.signing_secret_configured ? {} : null}
+            replacing={signingSecret.replacing}
+            onReplacingChange={(replacing) => { setSigningSecret({ replacing, value: "" }); clearError("signing_secret"); }}
+          />
+        </Field>
+        <Field id="slack-channel-answers" label={t("channel_answers_label")} hint={t("channel_answers_hint")}>
+          <Checkbox checked={channelAnswers} onCheckedChange={setChannelAnswers} label={t("channel_answers_checkbox")} />
+        </Field>
+        <Field id="slack-status" label={tCommon("status_label")} error={errors.status}>
+          <Select
+            value={status}
+            onValueChange={(next) => { setStatus(next as SlackAdminConfig["status"]); clearError("status"); }}
+            options={STATUSES.map((value) => ({ value, label: value === "verified" ? t("status_verified") : tCommon(`status_${value}`) }))}
+          />
+        </Field>
+      </div>
+      <p className="ui-group-footnote">{t("form_footer")}</p>
+    </section>
     <section className={styles.teamsHelp}>
       <div><p className={styles.eyebrow}>{t("step", { n: 4 })}</p><h2>{t("step4_title")}</h2></div>
       {config.oauth_callback_url ? <div className={styles.slackOauthAction}>
@@ -135,6 +246,7 @@ export function SlackIntegrationDetail() {
         </ol>
         <div className={styles.callbackList}><Url label={t("bot_redirect_label")} value={config.oauth_callback_url} /></div>
         <button className={styles.secondaryButton} type="button" disabled={installing || !config.client_secret_configured || !config.signing_secret_configured} onClick={() => void install()}>{installing ? t("installing") : t("install")}</button>
+        {installError ? <p className={styles.teamsHelpNote} role="alert">{installError}</p> : null}
       </div> : <p className={styles.teamsHelpNote}>{t("step4_pending")}</p>}
     </section>
     <section className={styles.teamsHelp}><div><p className={styles.eyebrow}>{t("step", { n: 5 })}</p><h2>{t("step5_title")}</h2></div>
@@ -160,6 +272,15 @@ export function SlackIntegrationDetail() {
         <p className={styles.teamsHelpNote}>{t("personal_scopes_note")}</p>
       </div> : <p className={styles.teamsHelpNote}>{t("step6_pending")}</p>}
     </section>
+    <SaveBar
+      dirty={dirty}
+      saving={saving}
+      failed={Boolean(saveError)}
+      message={saveError ?? (problems.length ? common("fields_need_fix", { count: problems.length, fields: problemNames.join(common("list_separator")) }) : undefined)}
+      onSave={() => void save()}
+      onDiscard={() => accept(config)}
+    />
+    {leaveGuard}
   </div>;
 }
 
@@ -169,7 +290,6 @@ const PERSONAL_SLACK_MCP_USER_SCOPES = [
   "users:read", "users:read.email",
 ];
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) { return <label className={styles.teamsField}><span>{label}</span>{children}{hint ? <small>{hint}</small> : null}</label>; }
 function Url({ label, value }: { label: string; value: string }) {
   const t = useTranslations("settings.integrations.detail_common");
   const [copied, setCopied] = useState(false);

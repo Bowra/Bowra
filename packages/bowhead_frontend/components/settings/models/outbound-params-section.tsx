@@ -124,6 +124,15 @@ export function OutboundParamsSection({
         role="group"
         aria-label={t("title")}
       >
+        {/* Column headers once (config-form R1); each control keeps its own accessible name. */}
+        {embedded ? null : (
+          <div className="mset-outbound__row mset-outbound__header" aria-hidden="true">
+            <span>{t("col_param")}</span>
+            <span>{t("col_about")}</span>
+            <span>{t("col_mode")}</span>
+            <span>{t("col_value")}</span>
+          </div>
+        )}
         {OUTBOUND_PARAM_KEYS.map((key) => {
           if (key === "parallel_tool_calls" && !toolApplicable) return null;
           const rule = params[key];
@@ -213,8 +222,9 @@ export function OutboundParamsSection({
                   />
                 )
               ) : (
+                // A row shows only what it has (R2): no placeholder dash when there is no value to set.
                 <span className="mset-outbound__note">
-                  {mode === "omit" ? t("omit_note") : "—"}
+                  {mode === "omit" ? t("omit_note") : null}
                 </span>
               )}
               {missingValue ? (

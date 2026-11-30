@@ -1549,14 +1549,6 @@
   flex-shrink: 0;
   vertical-align: -0.125em;
 }
-:root:root .results-explorer-compact-filters > summary::after {
-  content: "";
-  width: 1em;
-  height: 1em;
-  background: currentColor;
-  -webkit-mask: var(--glyph-chevron-down) center / contain no-repeat;
-  mask: var(--glyph-chevron-down) center / contain no-repeat;
-}
 /* The rule list has no other met / unmet text, so the mask keeps the character as CSS alternative text for
  * assistive technology (`content: "" / "○"`). Engines without the alt-text syntax drop that declaration and keep
  * the plain `content: ""` before it. */

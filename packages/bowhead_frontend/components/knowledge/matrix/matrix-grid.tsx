@@ -211,7 +211,17 @@ export interface MatrixRowControls {
   onRemove: (row: MatrixRowVM) => void;
 }
 
-function FileCell({ row, missingLabel, controls }: { row: MatrixRowVM; missingLabel: string; controls?: MatrixRowControls }) {
+function FileCell({
+  row,
+  missingLabel,
+  controls,
+  onOpenFile,
+}: {
+  row: MatrixRowVM;
+  missingLabel: string;
+  controls?: MatrixRowControls;
+  onOpenFile?: (fileId: string) => void;
+}) {
   const t = useTranslations("kbMatrix");
   const name = row.missing ? missingLabel : row.fileName;
   return (
@@ -232,9 +242,24 @@ function FileCell({ row, missingLabel, controls }: { row: MatrixRowVM; missingLa
         {row.missing ? "?" : (row.fileName.split(".").pop() || "DOC").slice(0, 4).toUpperCase()}
       </span>
       <span className="fmeta">
-        <span className={"fname" + (row.missing ? " missing" : "")} title={name}>
-          {name}
-        </span>
+        {onOpenFile && !row.missing ? (
+          // The name opens the file in the matrix side panel, the same place View source opens it.
+          <button
+            type="button"
+            className="fname mx-fname-open"
+            title={name}
+            aria-label={t("open_file", { name })}
+            data-testid="kb-matrix-open-file"
+            onClick={(e) => { e.stopPropagation(); onOpenFile(row.fileId); }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {name}
+          </button>
+        ) : (
+          <span className={"fname" + (row.missing ? " missing" : "")} title={name}>
+            {name}
+          </span>
+        )}
       </span>
       {controls && (
         <RowActionsMenu
@@ -396,6 +421,8 @@ export interface MatrixGridProps {
   failFilter?: boolean;
   /** S2: row checkboxes and the row menu (absent in read-only and template views). */
   rowControls?: MatrixRowControls;
+  /** The row's file name opens the file in the side panel. */
+  onOpenFile?: (fileId: string) => void;
 }
 
 /** M3 §4.4: View failures positioning can scroll rows outside virtual window into view. */
@@ -404,7 +431,7 @@ export interface MatrixGridHandle {
 }
 
 export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function MatrixGrid(
-  { snapshot, focus, onCell, onCiteHover, onRunCell, onColMenu, failFilter, rowControls }: MatrixGridProps,
+  { snapshot, focus, onCell, onCiteHover, onRunCell, onColMenu, failFilter, rowControls, onOpenFile }: MatrixGridProps,
   ref,
 ) {
   const t = useTranslations("kbMatrix");
@@ -423,7 +450,9 @@ export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function
     }),
     [rowVirtualizer],
   );
-  const template = ["232px", ...snapshot.columns.map((c) => `${colWidth(c)}px`)].join(" ");
+  // A trailing filler track takes the width the columns leave, so the header band and row lines reach the right edge
+  // instead of stopping after the last column.
+  const template = ["232px", ...snapshot.columns.map((c) => `${colWidth(c)}px`), "minmax(0, 1fr)"].join(" ");
   // Stable reference: new inline-object identity each render defeats DataCell memo (same M1 lesson).
   const labels: GridLabels = useMemo(
     () => ({
@@ -467,6 +496,7 @@ export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function
         {snapshot.columns.map((c) => (
           <ColumnHeader key={c.columnId} col={c} rows={snapshot.rows} onMenu={onColMenu} />
         ))}
+        <div className="mx-colh mx-fill" aria-hidden="true" />
       </div>
       <div className="mx-grid" style={{ height: rowVirtualizer.getTotalSize() }}>
         {rowVirtualizer.getVirtualItems().map((vi) => {
@@ -479,7 +509,7 @@ export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function
               style={{ gridTemplateColumns: template, transform: `translateY(${vi.start}px)`, height: vi.size }}
             >
               <div className="gcell freeze">
-                <FileCell row={row} missingLabel={t("file_missing")} controls={rowControls} />
+                <FileCell row={row} missingLabel={t("file_missing")} controls={rowControls} onOpenFile={onOpenFile} />
               </div>
               {snapshot.columns.map((c) => (
                 <DataCell
@@ -494,6 +524,7 @@ export const MatrixGrid = forwardRef<MatrixGridHandle, MatrixGridProps>(function
                   labels={labels}
                 />
               ))}
+              <div className="gcell mx-fill" aria-hidden="true" />
             </div>
           );
         })}

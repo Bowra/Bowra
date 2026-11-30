@@ -399,7 +399,7 @@ async def test_thin_path_auto_strips_wrong_kind_section_ids() -> None:
     """chat-trace-fix-3 (2026-05-15): peer 把 add_chart 的 sec_id
     误塞进 insight_section_ids → 自动剥掉, 不让整个 payload 死.
 
-    Real bug from prod t_ebe7057b2797 — peer used add_chart × 3 but put
+    Real bug from prod an observed task — peer used add_chart × 3 but put
     those chart section_ids into payload.insight_section_ids → thin-path
     validator rejected → 0 retry budget left → canvas had charts but no
     composed report (kpi/narrative/insights/recs)."""
@@ -514,7 +514,7 @@ async def test_both_empty_rejected_at_handler() -> None:
 
 @pytest.mark.unit
 async def test_simple_computation_returns_once_without_report_schema_retry() -> None:
-    """116 t_6f95d818d6ad：简单短答不能被 R7/recommendations 闸逼成报告。"""
+    """an observed execution：简单短答不能被 R7/recommendations 闸逼成报告。"""
     reg = ToolRegistry()
     register_subagent_return_tool(reg)
     ctx = _stub_ctx()
@@ -690,7 +690,7 @@ async def test_eager_compose_peer_id_no_cross_attribution_under_concurrency(
     """C2（docs/sprints/plan-report-assembly-2026-08-24 §2）：并行腿的 ψ-E
     eager compose 必须各自拿到自己的 peer_id。
 
-    生产现场 t_a06cfbe66ec8：步0/步1 两条 compute 腿 1 秒内先后返回，两条
+    生产现场 an observed task：步0/步1 两条 compute 腿 1 秒内先后返回，两条
     ledger.reconcile 与两次 psi.eager_compose **全部记成同一个 sub id** →
     ψ-E 幂等键 (turn_id, peer_id, kind#ordinal) 撞号 → 后返回那条腿的 9 段整体
     被判重复丢弃，竞品那一整腿的报告一个字没上画布（计划卡仍显示 ✓Verified）。
@@ -1190,3 +1190,93 @@ async def test_a_returned_title_is_applied_when_the_helper_returns(monkeypatch: 
     assert inv.result["ok"] is True, inv.result
     assert len(applied) == 1 and applied[0]["payload"]["title"] == "2025年度经营复盘"
     assert applied[0]["store"] is ctx.canvas_store and applied[0]["bus"] is ctx.parent_bus and applied[0]["turn_id"] == ctx.turn_id
+
+
+# Spike helper-return-shape-2026-11-29: after a refused chat return, deepseek-flash resent the payload without
+# payload.delivery_surface (dropped, or written next to payload). It was checked as a report, R7 asked for
+# insights, and the helper invented them; 25 of 55 such Turns on 116 got an unrequested report Canvas.
+
+
+def _run_with_earlier_return(earlier_args: dict):
+    from bowhead_core.agents._lead_context import set_current_subagent_invocations
+    from bowhead_core.types import ToolInvocation
+
+    return set_current_subagent_invocations(
+        [ToolInvocation(tool_name="subagent_return", arguments=earlier_args, error="tool_delivery_review_required")]
+    )
+
+
+@pytest.mark.unit
+async def test_a_chat_return_resent_without_its_surface_is_told_why_it_was_checked_as_a_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Observed case an observed task: one refusal now names the missing surface, both contracts, the earlier
+    declaration, the absent insights and the empty title, instead of 'all insights dropped' and the title next call."""
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "0")
+    reg = ToolRegistry()
+    register_subagent_return_tool(reg)
+    token = _run_with_earlier_return({"payload": {"delivery_surface": "chat", "exec_summary": "已交付 q3-review.html。"}})
+    try:
+        inv = await reg.execute("subagent_return", {"payload": {"exec_summary": "已交付 q3-review.html。", "title": ""}}, _stub_ctx())
+    finally:
+        token.var.reset(token)
+    r = inv.result
+    assert r["ok"] is False and r["error_kind"] == "tool_arguments_invalid"
+    assert r["validation_errors"] == [
+        "payload has no delivery_surface, so it was checked as a report.",
+        'A report needs title, exec_summary and at least one insight with evidence; a chat answer (payload.delivery_surface "chat") '
+        "needs only exec_summary.",
+        'An earlier subagent_return in this run declared delivery_surface "chat".',
+        "R7: payload has no insights. A report needs at least one insight with evidence. With no data to report, return payload.error "
+        "with kind and message instead.",
+        "missing/empty top-level: title",
+    ]
+    assert r["error"].startswith("payload schema invalid:\n  - payload has no delivery_surface")
+
+
+@pytest.mark.unit
+async def test_a_surface_written_next_to_the_payload_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Observed case an observed task, second call: delivery_surface beside payload was ignored and the chat answer refused."""
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "0")
+    reg = ToolRegistry()
+    register_subagent_return_tool(reg)
+    ctx = _stub_ctx()
+    inv = await reg.execute("subagent_return", {"delivery_surface": "chat", "payload": {"exec_summary": "19 × 29 = 551"}}, ctx)
+    assert inv.result["ok"] is True, inv.result
+    assert getattr(ctx, CTX_PAYLOAD_ATTR)["delivery_surface"] == "chat"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("payload", "top", "expected_head"),
+    [
+        # payload keeps its own declaration; the report checks apply without the surface facts.
+        (
+            {"delivery_surface": "report", "exec_summary": "x"},
+            "chat",
+            ["delivery_surface next to payload was not used: payload.delivery_surface is set."],
+        ),
+        (
+            {"exec_summary": "x"},
+            "canvas",
+            [
+                "payload has no delivery_surface, so it was checked as a report.",
+                'A report needs title, exec_summary and at least one insight with evidence; a chat answer (payload.delivery_surface "chat") '
+                "needs only exec_summary.",
+                'delivery_surface next to payload was not used: it must be "chat" or "report".',
+            ],
+        ),
+    ],
+)
+async def test_a_surface_next_to_the_payload_that_was_not_used_is_named(
+    monkeypatch: pytest.MonkeyPatch, payload: dict, top: str, expected_head: list[str]
+) -> None:
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "0")
+    reg = ToolRegistry()
+    register_subagent_return_tool(reg)
+    ctx = _stub_ctx()
+    inv = await reg.execute("subagent_return", {"delivery_surface": top, "payload": payload}, ctx)
+    errs = inv.result["validation_errors"]
+    assert inv.result["ok"] is False
+    assert errs[: len(expected_head)] == expected_head
+    assert errs[len(expected_head)].startswith("R7: payload has no insights.")
+    assert errs[-1] == "missing/empty top-level: title"
+    assert getattr(ctx, CTX_PAYLOAD_ATTR, None) is None

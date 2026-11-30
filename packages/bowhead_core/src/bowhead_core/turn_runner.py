@@ -956,7 +956,10 @@ def _build_artifact_token_minter(orch: Any, user_id: str | None, *, ctx: Any | N
             scope = None
             if ctx is not None and ctx.session_id and ctx.turn_id:
                 scope = {"session_id": ctx.session_id, "turn_id": ctx.turn_id, "workspace_id": ctx.workspace_id or ""}
-            return mint_artifact_fetch_token(str(secret), str(user_id), producer_output=scope)
+            limits = getattr(ctx, "execution_limits", None)
+            return mint_artifact_fetch_token(
+                str(secret), str(user_id), producer_output=scope, producer_output_max_bytes=getattr(limits, "sandbox_output_max_bytes", None)
+            )
         except Exception:
             return ""
 

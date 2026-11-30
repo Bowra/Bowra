@@ -129,7 +129,8 @@ describe("UnifiedSidebar settings mode and docking (P2 batch 4)", () => {
   });
 
   it.each([
-    ["/capabilities/", "type=tools", "tools_catalog", "工具"],
+    ["/capabilities/tools/", "", "tools_catalog", "工具"],
+    ["/capabilities/plugins/", "", "capabilities_catalog", "插件"],
     ["/team/settings/tools/", "capability_return=team", "tools_catalog", "工具"],
     ["/team/settings/plugins/", "", "capabilities_catalog", "插件"],
     ["/skills/", "scope=mine", "skills", "技能与流程"],

@@ -76,3 +76,32 @@ it("offers a first AI draft on a blank draft, and regeneration only once there i
   view(model({ items: [], generation: { ...generation, purpose: "每周汇总销售" } }));
   expect(screen.getByRole("button", { name: "根据新的描述重新生成…" })).toBeTruthy();
 });
+
+it("beside a chat composer, the draft button names Coach and hands over to the chat instead of opening the form", () => {
+  const generation = {
+    open: false, purpose: "", generating: false, initial: false,
+    onPurpose: vi.fn(), onOpen: vi.fn(), onCoach: vi.fn(), onGenerate: vi.fn(), onStop: vi.fn(), onCancel: vi.fn(),
+  };
+  view(model({ items: [], generation }));
+  fireEvent.click(screen.getByRole("button", { name: "让 Coach 起草" }));
+  expect(generation.onCoach).toHaveBeenCalledOnce();
+  expect(generation.onOpen).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "描述需求，让 AI 起草…" })).toBeNull();
+  cleanup();
+  // Under existing suggestions (a described draft), the same hand-over offers a redraft.
+  view(model({ generation: { ...generation, purpose: "每周汇总销售" } }));
+  fireEvent.click(screen.getByRole("button", { name: "让 Coach 重新起草" }));
+  expect(generation.onCoach).toHaveBeenCalledTimes(2);
+  expect(generation.onOpen).not.toHaveBeenCalled();
+});
+
+it("without a chat composer, the draft button keeps the description form", () => {
+  const generation = {
+    open: false, purpose: "每周汇总销售", generating: false, initial: false,
+    onPurpose: vi.fn(), onOpen: vi.fn(), onGenerate: vi.fn(), onStop: vi.fn(), onCancel: vi.fn(),
+  };
+  view(model({ generation }));
+  fireEvent.click(screen.getByRole("button", { name: "根据新的描述重新生成…" }));
+  expect(generation.onOpen).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: /Coach/ })).toBeNull();
+});

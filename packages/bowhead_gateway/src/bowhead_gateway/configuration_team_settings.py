@@ -82,7 +82,7 @@ async def execution_limits_read(ctx: FormContext) -> dict[str, Any]:
     return {
         "revision": view["version"],
         "fields": {
-            item.name: {"value": view[item.name], "unset": view["is_default"], "default": view["defaults"][item.name]}
+            item.name: {"value": view[item.name], "unset": view["is_default"] or view[item.name] is None, "default": view["defaults"][item.name]}
             for item in fields(execution_limits.ExecutionLimits)
         },
     }
@@ -99,10 +99,10 @@ async def execution_limits_materialize(ctx: FormContext, patch: dict[str, Any]) 
 
 async def execution_limits_apply(ctx: FormContext, rows: list[dict[str, Any]], op: str):
     if op != "apply":
-        raise LiteApplyError("undo_not_supported", "Review a new sandbox or HTML limit change to restore earlier values.")
+        raise LiteApplyError("undo_not_supported", "Review a new execution limit change to restore earlier values.")
     current = await execution_limits_read(ctx)
     if not rows or any(row.get("baseline_revision") != current["revision"] for row in rows):
-        raise LiteApplyError("configuration_baseline_changed", "Sandbox or HTML limits changed. Read again before proposing.")
+        raise LiteApplyError("configuration_baseline_changed", "Execution limits changed. Read again before proposing.")
     values = {key: info["value"] for key, info in current["fields"].items()}
     if any(row.get("reset_all") for row in rows):
         if not all(row.get("operation") == "reset" and row.get("reset_all") for row in rows):
@@ -170,12 +170,13 @@ def register_team_configuration_forms(with_deps) -> None:
     )
 
     view = team_settings._execution_limits_view(None)
+    field_types = get_type_hints(execution_limits.ExecutionLimits)
     schema = create_model(
         "ExecutionLimitsDraft",
         __config__=ConfigDict(extra="forbid", strict=True),
         **{
             item.name: (
-                int,
+                field_types[item.name],
                 Field(
                     default=view["defaults"][item.name],
                     description=item.metadata["description"],
@@ -191,7 +192,7 @@ def register_team_configuration_forms(with_deps) -> None:
         FormRegistration(
             form_id="team_execution_limits",
             schema=schema,
-            guidance="Preserve unrequested sandbox and HTML limits. Durations are seconds and HTML size is bytes. The default sandbox duration cannot exceed the Team maximum or the deployment ceiling. reset_all restores deployment defaults for this group, independently of agent loop limits. Changes affect new tasks.",
+            guidance="Preserve unrequested limits and use each field's registered unit. The default sandbox duration cannot exceed the Team maximum or deployment ceiling. reset_all restores deployment defaults for this group. Sandbox changes affect new tasks. Member storage limits govern subsequent writes when file quotas are enabled.",
             field_policy=dict.fromkeys(schema.model_fields, POLICY_GENERATED),
             context_provider=team_adapter(with_deps, domain_context),
             materializer=team_adapter(with_deps, execution_limits_materialize),

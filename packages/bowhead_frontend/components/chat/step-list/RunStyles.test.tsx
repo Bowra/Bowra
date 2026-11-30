@@ -104,6 +104,47 @@ describe("the three other styles (chat running state R3.1, R3.4)", () => {
   });
 });
 
+describe("groups without marks", () => {
+  it.each(["chips", "lanes", "timeline"] as const)("%s leave out a finished Lead run that only reviewed the delivery", (style) => {
+    const finished = buildRunGroups({
+      steps: [
+        sv({ stepId: "a", startedAtMs: 0, durationMs: 2_000 }),
+        sv({ stepId: "spawn", toolName: "subagent_spawn", headerZh: "派发", startedAtMs: 2_000, durationMs: 9_000 }),
+        sv({ stepId: "h1", subagentId: "sub_1", startedAtMs: 3_000, durationMs: 5_000 }),
+        sv({ stepId: "review", toolName: "review_delivery", headerZh: "检查交付", startedAtMs: 11_000, durationMs: 1_000 }),
+      ],
+      peerNames: { sub_1: "data" },
+    });
+    expect(finished.filter((group) => group.kind === "lead")).toHaveLength(2);
+    const { container } = renderIntl(<RunStyleView {...base} groups={finished} running={false} style={style} expanded />);
+    const names = [...container.querySelectorAll(".bh-style__name, .bh-track__label")].map((node) => node.textContent);
+    expect(names.filter((name) => name === "Bowhead")).toHaveLength(1);
+  });
+});
+
+describe("a Lead run of notes alone", () => {
+  const groupsWithNote = () =>
+    buildRunGroups({
+      steps: [
+        sv({ stepId: "spawn", toolName: "subagent_spawn", headerZh: "派发", peerProseKey: "sub_1", startedAtMs: 0, durationMs: 9_000 }),
+        sv({ stepId: "h1", subagentId: "sub_1", startedAtMs: 1_000, durationMs: 5_000 }),
+      ],
+      peerNames: { sub_1: "data" },
+      notes: [{ key: "0:s1", text: "这次交给计算智能体一次完成。", beforeStepId: "spawn", draft: false, replaced: false }],
+    });
+
+  it("has no row on a finished timeline, and keeps its mark in lanes", () => {
+    const finished = groupsWithNote();
+    expect(finished.map((group) => group.kind)).toEqual(["lead", "helper"]);
+    expect(finished[0].items.map((item) => item.kind)).toEqual(["note"]);
+    const timeline = renderIntl(<RunStyleView {...base} groups={finished} running={false} style="timeline" expanded />);
+    expect([...timeline.container.querySelectorAll(".bh-track__label")].map((node) => node.textContent)).not.toContain("Bowhead");
+    timeline.unmount();
+    const lanes = renderIntl(<RunStyleView {...base} groups={finished} running={false} style="lanes" expanded />);
+    expect([...lanes.container.querySelectorAll(".bh-style__name")].map((node) => node.textContent)).toContain("Bowhead");
+  });
+});
+
 describe("the style setting (chat running state R3.2)", () => {
   it("the account value replaces the browser copy, and the card's switcher saves a pick", async () => {
     window.localStorage.setItem("bowhead.running_view_style", "chips");

@@ -4,7 +4,7 @@ This protocol applies only to Datarc queries through `bi_query`. Other data sour
 
 ## Before you query
 
-1. Call `bi_schema` once before your first query and build queries from what it lists, not from memory. Its `data_source.context_name` names the current Datarc workspace.
+1. Call `bi_schema` once before your first query in a workspace and build queries from what it lists, not from memory. Its `data_source.context_name` names the Datarc workspace it read.
 2. A metric or dimension the schema does not list is not supported here. Stop and report a domain mismatch. Do not reword the same request and try again: the engine silently falls back to a default field and returns data you did not ask for.
 3. Look up ambiguous business terms first with `bi_concept_resolve` — brand names, shortened site names, aliases. Send every ambiguous term of the turn in one call. It only looks terms up in the dictionary; it does not guess.
 4. A concept the dictionary does not hold — a region such as 华东, a grouping, a derived measure such as average order value — is yours to interpret. Expand it into member values, or into a formula over measures the schema lists, then pass the expanded values or measure names back to `bi_concept_resolve` to check which exist. Query only the confirmed ones, and state in your caveats which reading you used. If none exist, say the data does not hold it.

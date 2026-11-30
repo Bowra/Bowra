@@ -11,6 +11,8 @@ revoked membership or an unverified email stops later attempts:
    no deployment, member, default-workspace or environment-variable fallback.
 5. The workspace is the Owner's ladder in ``read_only`` mode with no session: no auto-select, no writes.
 6. The member comes from the Owner's verified email in that workspace (``MemberUidResolver``).
+7. A per-call ``workspace`` read authorizes the same Owner in another workspace of the Owner's roster
+   (``OwnerWorkspaceReader``); its Datarc reads still go through the attempt's budgeted proxies.
 
 Failures raise ``EvalDatarcUnavailable`` with a cause, never Datarc's message text.
 """
@@ -62,6 +64,40 @@ def _datarc_failure_cause(errors: list[BaseException]) -> str:
     if any(isinstance(exc, BIPermissionError) and getattr(exc, "source", None) == "http" for exc in errors):
         return "connection_rejected"
     return "datarc_unreachable"
+
+
+_ROSTER_UNAVAILABLE_REASONS = frozenset({"transient", "connection_rejected"})
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerWorkspaceReader:
+    """Per-call workspace reads for an evaluation attempt: the fixed Owner, never another caller."""
+
+    state: Any
+    client: Any
+    owner_id: str
+    email: str
+
+    async def roster(self, user_id: str) -> tuple[dict[str, str], ...]:
+        refs, reason = await self.state.tool_context_service.accessible_workspaces_ex(self.client, self.owner_id)
+        if reason in _ROSTER_UNAVAILABLE_REASONS:
+            raise RuntimeError("datarc_workspace_roster_unavailable")
+        return tuple({"id": ref.id, "name": ref.name} for ref in refs)
+
+    async def authorize(self, *, user_id: str, space_id: str, workspace_id: str) -> str:
+        from bowhead_gateway.member_resolver import MemberNotFoundError
+
+        if user_id != self.owner_id:
+            raise ValueError("datarc_identity_required")
+        if workspace_id not in {item["id"] for item in await self.roster(user_id)}:
+            raise ValueError("datarc_workspace_unavailable")
+        try:
+            member = await self.state.member_resolver.resolve(self.email, workspace_id, datarc=self.client)
+        except MemberNotFoundError:
+            raise ValueError("datarc_identity_required") from None
+        if not isinstance(member, str) or not member.strip():
+            raise ValueError("datarc_identity_required")
+        return member
 
 
 @dataclass(slots=True)
@@ -139,6 +175,8 @@ class TeamOwnerDatarcResolver:
             member_uid=member_uid,
             workspace_id=str(workspace_id),
             workspace_name=str(workspace_name or ""),
+            workspace_reader=OwnerWorkspaceReader(state=self.state, client=client, owner_id=str(owner["user_id"]), email=email),
+            vector_resolver=binding.vector_resolver if binding else None,
         )
 
     async def _current_owner(self, *, team_id: str, agent_id: str) -> aiosqlite.Row | None:
@@ -159,4 +197,4 @@ class TeamOwnerDatarcResolver:
                 return await cursor.fetchone()
 
 
-__all__ = ["TeamOwnerDatarcResolver"]
+__all__ = ["OwnerWorkspaceReader", "TeamOwnerDatarcResolver"]

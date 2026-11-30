@@ -2,6 +2,14 @@
 
 Team owners and administrators can view members, invite or add colleagues, and manage which spaces they can enter in **Team settings → Team & People → People**. The page shows the member list by default. Search by nickname or email, filter by team role, and page through the results. Members and pending invites share the same **Rows per page** setting: 10 by default on a phone and 25 on a desktop, and you can change it to 10, 25, or 50. With several pages, use the pagination above or below the list. Search, filters, page, and page size are kept in the page link. After filtering, the count on the tab shows the number of matches. Switch to **Pending Invites** to find invitations by email and work through unfinished ones page by page; if nothing matches, change or clear the search. On a desktop you can expand the settings groups to find a section; on narrow screens use the **Settings** selector to switch sections.
 
+## Maintain a member's organization profile
+
+When Organization profile is available, a Team owner or administrator can open the member's row menu, choose **Organization profile**, enter the department and job title, and select a direct manager from this Team by name or email. Save an empty field to clear it. Saving a transfer updates matching rule-based groups. A member who had read access only through the former group loses it the next time they open the original link. Administrators can preview rule conditions in Administration Console → Access control. [Share materials with a group](administration-console.en-US.md)
+
+## Manage messaging channel bindings
+
+In Business, Team owners and administrators can open the member row’s **More → Messaging channel bindings** to view and remove that member’s WeCom binding. You can remove your own binding. After removal, send a new message in the WeCom app conversation to get a fresh authorization card. Bowhead conversations and saved results are kept.
+
 ## Invite or add colleagues
 
 - Cloud edition: choose **Invite people** and enter an email address. When the window offers a choice of how the person joins, you can have them join specific spaces as soon as they accept, or join the team only and assign spaces later; without that choice, the person joins the team only and you assign spaces afterwards as described below. When you choose specific spaces, a space list opens: you can search it and select up to 20 spaces at a time, the list shows how many spaces match, and you can remove selected spaces at the top. All selected spaces use the same initial role. Before sending, check the email, how they join, the number of spaces, and the role at the bottom; if no space is selected, the window tells you what's missing. After sending, read the message: if the email wasn't sent, copy the invitation link and give it to the person through a suitable channel.

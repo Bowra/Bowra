@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import {
   canProjectResultsExplorerRoute,
   canPinResultsNavigator,
-  explorerOwnsArtifactSelection,
   projectResultsRoute,
   reportResultsTitle,
   shouldResetResultsSession,
@@ -135,27 +134,6 @@ describe("Results Workspace route projection", () => {
     expect(canProjectResultsExplorerRoute({ resolved: false, scaleNav: false })).toBe(true);
     expect(canProjectResultsExplorerRoute({ resolved: true, scaleNav: false })).toBe(false);
     expect(canProjectResultsExplorerRoute({ resolved: true, scaleNav: true })).toBe(true);
-  });
-
-  it("lets Explorer exclusively restore its selected artifact", () => {
-    expect(explorerOwnsArtifactSelection({
-      artifactId: "art_deep",
-      scaleNav: true,
-      selectionKey: "artifact:art_deep",
-      surface: "explorer",
-    })).toBe(true);
-    expect(explorerOwnsArtifactSelection({
-      artifactId: "art_deep",
-      scaleNav: true,
-      selectionKey: "artifact:art_other",
-      surface: "explorer",
-    })).toBe(false);
-    expect(explorerOwnsArtifactSelection({
-      artifactId: "art_deep",
-      scaleNav: true,
-      selectionKey: "artifact:art_deep",
-      surface: "viewer",
-    })).toBe(false);
   });
 });
 

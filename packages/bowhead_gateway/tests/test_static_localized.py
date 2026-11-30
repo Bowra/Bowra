@@ -115,6 +115,11 @@ def test_detect_locale_accept_fr():
     assert _detect_locale(_scope([(b"accept-language", b"fr-CA")])) == "fr-FR"
 
 
+def test_spanish_browser_language_is_supported():
+    assert _detect_locale(_scope([(b"accept-language", b"es-MX,es;q=0.9")])) == "es-ES"
+    assert _detect_locale(_scope([(b"accept-language", b"es-MX,fr;q=0.5")])) == "es-ES"
+
+
 def test_detect_locale_cookie_fr():
     assert _detect_locale(_scope([(b"cookie", b"NEXT_LOCALE=fr-FR"), (b"accept-language", b"zh-CN")])) == "fr-FR"
 
@@ -177,6 +182,49 @@ async def _served_body(app: LocalizedStaticFiles, headers: list[tuple[bytes, byt
     scope = {"type": "http", "method": "GET", "path": "/index.html", "headers": headers}
     await app(scope, receive, send)
     return b"".join(received_body)
+
+
+@pytest.mark.asyncio
+async def test_spanish_static_dispatch_and_missing_build(tmp_path: Path):
+    en, zh, es = (tmp_path / locale for locale in ("en-US", "zh-CN", "es-ES"))
+    for directory, content in ((en, "EN"), (zh, "ZH"), (es, "ES")):
+        directory.mkdir()
+        (directory / "index.html").write_text(f"<html>{content}</html>")
+    app = LocalizedStaticFiles(zh_dir=str(zh), en_dir=str(en), es_dir=str(es))
+    cookie = [(b"cookie", b"NEXT_LOCALE=es-ES"), (b"accept-language", b"fr-FR")]
+    assert await _served_body(app, cookie) == b"<html>ES</html>"
+    assert await _served_body(app, [(b"accept-language", b"es-MX,es;q=0.9")]) == b"<html>ES</html>"
+    old_image = LocalizedStaticFiles(zh_dir=str(zh), en_dir=str(en))
+    assert await _served_body(old_image, cookie) == b"<html>EN</html>"
+
+
+@pytest.mark.asyncio
+async def test_spanish_interface_requires_installed_build(tmp_path: Path):
+    en, zh, es = (tmp_path / locale for locale in ("en-US", "zh-CN", "es-ES"))
+    for directory in (en, zh, es):
+        directory.mkdir()
+        (directory / "index.html").write_text("<html><head></head><body>Test</body></html>")
+    app = LocalizedStaticFiles(zh_dir=str(zh), en_dir=str(en), es_dir=str(es))
+    assert b"window.__BOWHEAD_SPANISH_ENABLED__=true" in await _served_body(app, [])
+    old_image = LocalizedStaticFiles(zh_dir=str(zh), en_dir=str(en))
+    assert b"window.__BOWHEAD_SPANISH_ENABLED__=false" in await _served_body(old_image, [])
+
+
+@pytest.mark.asyncio
+async def test_application_mount_serves_the_spanish_build(tmp_path: Path, monkeypatch):
+    from bowhead_gateway.main import create_app
+
+    for locale in ("zh-CN", "en-US", "es-ES"):
+        directory = tmp_path / locale
+        directory.mkdir()
+        (directory / "index.html").write_text(f"<html><head></head><body>{locale}</body></html>")
+    monkeypatch.setenv("BOWHEAD_FRONTEND_STATIC_DIR", str(tmp_path))
+    app = create_app()
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/", headers={"accept-language": "es-MX"})
+    assert response.status_code == 200
+    assert "<body>es-ES</body>" in response.text
+    assert "window.__BOWHEAD_SPANISH_ENABLED__=true" in response.text
 
 
 @pytest.mark.asyncio

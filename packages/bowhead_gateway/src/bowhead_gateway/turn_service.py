@@ -2391,10 +2391,8 @@ async def _restart_ordinary_question_inputs(orchestrator: Any, turn_req: Any) ->
     checkpoint and its retained helper material are not reopened, so later Lead
     work may repeat earlier reads. Answers grant no file or operation authority.
     """
-    import json
-
     from bowhead_core._db import open_shared_ctx
-    from bowhead_core.ordinary_lead_continuation import require_ordinary_pause_in_tx, typed_answer
+    from bowhead_core.ordinary_lead_continuation import require_ordinary_pause_in_tx, restart_answer_context, typed_answer
     from bowhead_core.session_store import _read_chat_turn_user_source_in_tx
 
     from bowhead_gateway.chat_attachment_access import validate_chat_attachment_access
@@ -2426,17 +2424,11 @@ async def _restart_ordinary_question_inputs(orchestrator: Any, turn_req: Any) ->
             workspace_id=turn_req.workspace_id,
             session_id=turn_req.session_id,
         )
-    response = {
-        "clarification_id": record.card.request_id,
-        "answers": answers,
-        "skipped": all(answer.get("source") == "skip" for answer in answers),
-        "legacy_selected_values": [],
-    }
     turn_req.text = source.user_text
     turn_req.attachments = list(source.attachment_ids)
     turn_req.ordinary_lead_checkpoint = None
     turn_req.ordinary_restart = True
-    turn_req.resume_answer_context = json.dumps({"clarification_responses": [response]}, ensure_ascii=False, separators=(",", ":"))
+    turn_req.resume_answer_context = restart_answer_context(record.card.request_id, answers)
 
 
 async def spawn_resume_turn(

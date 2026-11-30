@@ -148,7 +148,7 @@ describe("逃生口对不消费它的协议整层不渲染", () => {
     const { container } = renderSection({ protocol: "anthropic_compatible", rawSlot: null });
 
     expect(screen.queryByText("原始请求参数（高级）")).toBeNull();
-    expect(container.querySelectorAll(".mset-outbound__row")).toHaveLength(4);
+    expect(container.querySelectorAll(".mset-outbound__row:not(.mset-outbound__header)")).toHaveLength(4);
   });
 
   it("负对照：openai 面照常有逃生口", () => {
@@ -171,3 +171,14 @@ describe("值输入", () => {
     expect(screen.getAllByText("由模型服务自己决定").length).toBeGreaterThan(0);
   });
 });
+
+describe("表头只写一次（配置表单 R1、R2）", () => {
+  it("列名在表头出现一次，没有值可填的行不再写「—」", () => {
+    const { container } = renderSection({ protocol: "openai_compatible" });
+
+    expect(container.querySelectorAll(".mset-outbound__header")).toHaveLength(1);
+    expect(container.querySelector(".mset-outbound__header")?.textContent).toBe("参数说明发送方式值");
+    expect([...container.querySelectorAll(".mset-outbound__note")].some((note) => note.textContent === "—")).toBe(false);
+  });
+});
+

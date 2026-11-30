@@ -867,6 +867,7 @@ export interface SkillSummaryDTO {
   description_zh?: string;
   description_de?: string;
   description_fr?: string;
+  description_es?: string;
   /** Category slug (analysis/documents/design/platform; empty defaults to FE prefix inference). */
   category?: string;
   usage_summary?: ResourceUsageSummary | null;
@@ -1991,6 +1992,7 @@ export async function purgeFiles(
 export async function fetchFilesUsage(): Promise<{
   assets: number;
   run_data: number;
+  storage_quota?: import("@/lib/file-library").MemberStorageUsage;
 }> {
   const r = await fetch(`/api/v1/files/usage`);
   if (!r.ok) throw await readApiError(r);

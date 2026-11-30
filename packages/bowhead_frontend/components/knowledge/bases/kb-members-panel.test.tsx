@@ -38,8 +38,9 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
 vi.mock("@/lib/use-space", () => ({
   useSpaceSelection: () => ({ items: [{ id: "ws_store", name: "门店", desc: "" }], activeId: "ws_store", loading: false, error: null }),
 }));
+const session = vi.hoisted(() => ({ teamRole: "member" as string }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { id: "usr_me", capabilities: { knowledge_bases: true } } }),
+  useOptionalAuthSession: () => ({ me: { id: "usr_me", team_role: session.teamRole, capabilities: { knowledge_bases: true } } }),
 }));
 vi.mock("@/lib/use-toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/use-toast")>();
@@ -112,6 +113,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  session.teamRole = "member";
 });
 
 async function openLevelMenu(name: string) {
@@ -180,6 +182,78 @@ describe("KbMembersPanel", () => {
     expect(within(group).getByText("群组已删除或停用")).toBeTruthy();
     expect(within(group).getByText("群组")).toBeTruthy();
     expect(screen.getByText("空间管理员 · 自动")).toBeTruthy();
+  });
+
+  it("shows the level a Space viewer's entry gives and why, and Undo re-adds it at that level", async () => {
+    const viewer = {
+      principal_type: "user" as const,
+      principal_id: "usr_view",
+      label: "吴悦",
+      level: "edit" as const,
+      effective_level: "use" as const,
+      limited_by: "space_viewer" as const,
+      state: "active" as const,
+      added_by: "usr_chen",
+      created_at: "2026-11-20T00:00:00Z",
+    };
+    const listed = { ...SPACE_MEMBERS, entries: [...SPACE_MEMBERS.entries, viewer] };
+    vi.mocked(getKnowledgeBaseMembers).mockResolvedValue(listed);
+    vi.mocked(putKnowledgeBaseMembers).mockResolvedValueOnce(SPACE_MEMBERS).mockResolvedValueOnce(listed);
+    renderIntl(<KbMembersPanel kb={SPACE_KB} />);
+    const row = (await screen.findByText("吴悦")).closest("tr")!;
+    expect(within(row).getByText("可使用 · 只读成员")).toBeTruthy();
+    expect(within(row).getByText("名单里是可编辑，在空间里改为成员后生效")).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /吴悦的权限/ })).toBeNull();
+    // A member's entry keeps its level menu.
+    expect(screen.getByRole("button", { name: "周明的权限 可编辑" })).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "吴悦的更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "移除" }));
+    await waitFor(() => expect(putKnowledgeBaseMembers).toHaveBeenCalledTimes(1));
+    const pushed = vi.mocked(toast).mock.calls[0][0] as Omit<Toast, "id" | "count">;
+    await act(async () => {
+      await pushed.action!.onAction();
+    });
+    expect(putKnowledgeBaseMembers).toHaveBeenLastCalledWith("kb_space", [{ principal_type: "user", principal_id: "usr_view", level: "use" }]);
+  });
+
+  it("says a group's Space viewers only use a Space knowledge base", async () => {
+    vi.mocked(getKnowledgeBaseMembers).mockResolvedValue({
+      ...SPACE_MEMBERS,
+      entries: [
+        { principal_type: "group", principal_id: "grp_ops", label: "运营组", level: "edit", state: "active", added_by: "usr_chen", created_at: "2026-11-20T00:00:00Z" },
+        { principal_type: "group", principal_id: "grp_all", label: "全员", level: "use", state: "active", added_by: "usr_chen", created_at: "2026-11-20T00:00:00Z" },
+      ],
+    });
+    renderIntl(<KbMembersPanel kb={SPACE_KB} />);
+    const ops = (await screen.findByText("运营组")).closest("tr")!;
+    expect(within(ops).getByText("群组里同时是本空间成员的人；其中的只读成员只能使用")).toBeTruthy();
+    const everyone = screen.getByText("全员").closest("tr")!;
+    expect(within(everyone).getByText("群组里同时是本空间成员的人")).toBeTruthy();
+  });
+
+  it("says when access-control grants narrow the knowledge base, linking Team admins to Access", async () => {
+    vi.mocked(getKnowledgeBaseMembers).mockResolvedValue({ ...TEAM_MEMBERS, resource_grants: { count: 2, enforced: true } });
+    renderIntl(<KbMembersPanel kb={TEAM_KB} />);
+    expect(await screen.findByText(/团队的「访问控制」里有 2 条资源授权作用于这个知识库或其中的文件/)).toBeTruthy();
+    expect(screen.getByText(/如需调整，请联系团队负责人或团队管理员。/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "在访问控制里查看" })).toBeNull();
+    cleanup();
+
+    session.teamRole = "team_admin";
+    renderIntl(<KbMembersPanel kb={TEAM_KB} />);
+    const link = await screen.findByRole("link", { name: "在访问控制里查看" });
+    expect(link.getAttribute("href")).toBe("/admin/access/");
+    cleanup();
+
+    // Grants that are only logged are news only for the people who manage them.
+    vi.mocked(getKnowledgeBaseMembers).mockResolvedValue({ ...TEAM_MEMBERS, resource_grants: { count: 1, enforced: false } });
+    renderIntl(<KbMembersPanel kb={TEAM_KB} />);
+    expect(await screen.findByText(/目前它们只记录、不拦截/)).toBeTruthy();
+    cleanup();
+    session.teamRole = "member";
+    renderIntl(<KbMembersPanel kb={TEAM_KB} />);
+    expect(await screen.findByText("李华")).toBeTruthy();
+    expect(screen.queryByText(/资源授权/)).toBeNull();
   });
 
   it("changes the audience of a named Space knowledge base with its revision", async () => {

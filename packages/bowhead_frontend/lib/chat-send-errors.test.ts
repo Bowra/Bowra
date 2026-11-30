@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AGENT_TRIAL_REFUSAL_CODES,
@@ -8,8 +8,13 @@ import {
   resolveChatSendErrorReason,
 } from "./chat-send-errors";
 
+beforeEach(() => {
+  (window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean }).__BOWHEAD_SPANISH_ENABLED__ = true;
+});
+
 afterEach(() => {
   document.documentElement.lang = "";
+  delete (window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean }).__BOWHEAD_SPANISH_ENABLED__;
 });
 
 describe("Owner draft trial refusals", () => {
@@ -20,7 +25,7 @@ describe("Owner draft trial refusals", () => {
     }
   });
 
-  it.each(["zh-CN", "en-US", "de-DE", "fr-FR"] as const)("gives each trial refusal distinct, actionable copy in %s", (locale) => {
+  it.each(["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"] as const)("gives each trial refusal distinct, actionable copy in %s", (locale) => {
     document.documentElement.lang = locale;
     const messages = AGENT_TRIAL_REFUSAL_CODES.map((code) => getChatSendErrorMessage(code));
     expect(new Set(messages).size).toBe(messages.length);
@@ -37,6 +42,11 @@ describe("Owner draft trial refusals", () => {
 });
 
 describe("chat send HTTP error mapping", () => {
+  it("explains unavailable Word references in Spanish", () => {
+    document.documentElement.lang = "es-ES";
+    expect(getChatSendErrorMessage("document_selection_unavailable")).toMatch(/párrafo|página/i);
+  });
+
   it.each(CHAT_SEND_BACKEND_CODES)(
     "maps backend code %s without collapsing it to a status fallback",
     (code) => {
@@ -44,7 +54,7 @@ describe("chat send HTTP error mapping", () => {
     },
   );
 
-  it.each(["zh-CN", "en-US", "de-DE", "fr-FR"] as const)(
+  it.each(["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"] as const)(
     "has a safe non-code message for every backend code in %s",
     (locale) => {
       document.documentElement.lang = locale;
@@ -77,7 +87,7 @@ describe("chat send HTTP error mapping", () => {
     );
   });
 
-  it.each(["en-US", "de-DE", "fr-FR"] as const)(
+  it.each(["en-US", "de-DE", "fr-FR", "es-ES"] as const)(
     "never falls back to Chinese for any send reason in %s",
     (locale) => {
       document.documentElement.lang = locale;

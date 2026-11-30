@@ -972,12 +972,20 @@ async def _latest_decision_conn(db: aiosqlite.Connection, *, team_id: str, agent
 
     The workbench joins only active candidates, so a declined submission would otherwise vanish from the
     Owner's page. A later submission, or a new live release, supersedes the decline and this returns None.
+    `draft_changed_since` says whether the saved draft moved after the declined version was frozen from
+    it (so the Owner's next step is the test, not the edit); None when the candidate has no record of the
+    draft it was frozen from.
     """
     async with db.execute(
         """
-        SELECT candidate.id,candidate.state,candidate.decision_reason_code,candidate.decided_at
+        SELECT candidate.id,candidate.state,candidate.decision_reason_code,candidate.decided_at,
+               control.source_working_copy_id,control.source_working_copy_version,
+               working.id AS working_id,working.row_version AS working_row_version
         FROM team_subagent_release_candidate candidate
         JOIN team_subagent agent ON agent.team_id=candidate.team_id AND agent.id=candidate.subagent_id
+        LEFT JOIN agent_eval_candidate_control control ON control.candidate_id=candidate.id
+        LEFT JOIN team_subagent_working_copy working
+          ON working.team_id=candidate.team_id AND working.subagent_id=candidate.subagent_id
         WHERE candidate.team_id=? AND candidate.subagent_id=?
           AND candidate.base_live_release_id IS agent.live_release_id
         ORDER BY candidate.submitted_at DESC,candidate.rowid DESC
@@ -988,9 +996,17 @@ async def _latest_decision_conn(db: aiosqlite.Connection, *, team_id: str, agent
         row = await cursor.fetchone()
     if row is None or str(row["state"]) != "rejected":
         return None
+    draft_changed_since: bool | None = None
+    if row["source_working_copy_id"] is not None:
+        # No saved draft left (discarded) is not a change to test; any other draft than the frozen one is.
+        draft_changed_since = row["working_id"] is not None and (str(row["working_id"]), int(row["working_row_version"])) != (
+            str(row["source_working_copy_id"]),
+            int(row["source_working_copy_version"]),
+        )
     return {
         "candidate_id": str(row["id"]),
         "decided_at": row["decided_at"],
+        "draft_changed_since": draft_changed_since,
         "reason_code": row["decision_reason_code"],
         "state": "rejected",
     }

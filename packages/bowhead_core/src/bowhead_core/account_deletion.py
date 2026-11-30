@@ -146,6 +146,9 @@ async def retire_account_conn(
         )
         await db.execute("DELETE FROM scim_users WHERE user_id=?", (user_id,))
         await db.execute("DELETE FROM wecom_bindings WHERE user_id=?", (user_id,))
+        await db.execute("DELETE FROM wecom_binding_revocations WHERE user_id=?", (user_id,))
+        await db.execute("DELETE FROM feishu_inbox WHERE user_id=?", (user_id,))
+        await db.execute("DELETE FROM feishu_binding_revocations WHERE user_id=?", (user_id,))
         await db.execute("DELETE FROM wecom_jobs WHERE user_id=?", (user_id,))
         await db.execute("DELETE FROM teams_activity_dedup WHERE delivery_user_id=?", (user_id,))
         from bowhead_core.terminal_auth_epochs import bump_terminal_auth_epoch

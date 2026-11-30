@@ -14,6 +14,48 @@ import pytest
 from bowhead_core.effective_language import carrier_language, channel_message_language, latin_language
 from bowhead_core.language_context import resolve_turn_language
 
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("¿Cuáles fueron las ventas del mes pasado?", "es-ES"),
+        ("MUESTRA LOS INGRESOS DE ESTE TRIMESTRE", "es-ES"),
+        ("Compara las ventas de 北京 y 上海 durante el año pasado", "es-ES"),
+        ("Show revenue for Banco Español and La Casa this month", "en-US"),
+        ("帮我看本月 ventas 和 ingresos 的数据", "zh-CN"),
+        ("1", ""),
+        ("hola", ""),
+        ("```sql\nSELECT ventas FROM ingresos\n```", ""),
+    ],
+)
+def test_spanish_question_detection(text: str, expected: str) -> None:
+    assert channel_message_language(text) == expected
+
+
+def test_spanish_turn_admission_respects_question_preference_and_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from bowhead_core.effective_language import pin_turn_output_language, read_turn_pin, session_follow_language_of_markdown
+    from bowhead_core.language_context import LanguageContext
+    from bowhead_core.team_language_policy import normalize_team_language_policy
+
+    question = "¿Cuáles fueron las ventas del mes pasado?"
+    turn = resolve_turn_language(message_text=question, user_profile_language="en-US")
+    assert (turn.ui_language, turn.output_language, turn.data_language) == ("en-US", "es-ES", "zh-CN")
+    assert resolve_turn_language(message_text=question, user_settings={"output_language": "fr-FR"}).output_language == "fr-FR"
+    assert resolve_turn_language(message_text="1", session_last_language="es-ES", user_profile_language="en-US").output_language == "es-ES"
+    assert resolve_turn_language(accept_language="es-MX,fr;q=0.5").ui_language == "es-ES"
+    assert resolve_turn_language(workspace_settings={"default_data_language": "es-ES"}).data_language == "zh-CN"
+    assert session_follow_language_of_markdown("Los ingresos del mes pasado subieron. Las ventas de este año muestran crecimiento.") == "es-ES"
+    bus = SimpleNamespace()
+    assert pin_turn_output_language(bus, turn.output_language) == "es-ES"
+    assert read_turn_pin(bus) == "es-ES"
+    assert '"es-ES"' in normalize_team_language_policy('{"defaults":{"output_language":"es-ES"}}')
+    snapshot = turn.to_dict()
+    assert LanguageContext.from_dict(snapshot).output_language == "es-ES"
+    assert resolve_turn_language(message_text=question, user_profile_language="en-US").output_language == "es-ES"
+
+
 # (Question, UI language, expected question language)
 CASES: list[tuple[str, str, str]] = [
     # ── Chinese: unchanged detection, even with many English terms / product names ──

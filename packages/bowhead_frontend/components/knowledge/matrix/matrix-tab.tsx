@@ -20,6 +20,7 @@ import {
 } from "@/lib/kb-knowledge-tables-api";
 import { fieldsToColumns } from "@/lib/kb-matrix/graduate-api";
 import { type MatrixListItem, listMatrices } from "@/lib/kb-matrix/snapshot-api";
+import { clearNewMatrixHandoff, readNewMatrixHandoff } from "@/lib/kb-matrix/new-matrix-handoff";
 import { patchMatrixCell, patchMatrixRow, setMatrixSnapshot, useMatrixSnapshot } from "@/lib/kb-matrix/store";
 import {
   buildCell,
@@ -46,9 +47,6 @@ import { TemplateManager } from "./template-manager";
 import "./matrix.css";
 
 type Focus = { fileId: string; columnId: string } | null;
-
-/** “打开为矩阵” file_ids handoff (unbounded URL length → sessionStorage bridge). */
-export const NEW_MATRIX_FILES_KEY = "kbMatrixNewFiles";
 
 /** KB left-navigation (2b) item served by MatrixTab. */
 export type MatrixSectionKey = "matrix" | "records" | "templates";
@@ -315,16 +313,8 @@ export function MatrixTab({
 
   // ── new matrix flow (list “＋新建矩阵” / Files “打开为矩阵” prefill) ──
   if (newFlow) {
-    const preselected =
-      typeof window !== "undefined"
-        ? ((): string[] => {
-            try {
-              return JSON.parse(sessionStorage.getItem(NEW_MATRIX_FILES_KEY) ?? "[]") as string[];
-            } catch {
-              return [];
-            }
-          })()
-        : [];
+    // “打开为矩阵” handoff (unbounded URL length → sessionStorage bridge), with whether it holds personal files.
+    const handoff = readNewMatrixHandoff();
     // M4 decision 14: ?from_dt=<doc_type_id> = apply template (column-group template → column prefill + skip template selection).
     // review P1: deep link/refresh before docTypes load → late preset strands flow;
     // mount after list loads (NewMatrixFlow derived effStep supplies second guard).
@@ -343,18 +333,19 @@ export function MatrixTab({
           workspaceId={ws}
           // review P2: from_dt application ignores stale sessionStorage selection (with zero-step footer,
           // would create against stale file set in one click).
-          preselectedFileIds={fromDt ? [] : preselected}
+          preselectedFileIds={fromDt ? [] : handoff.fileIds}
+          preselectedPersonal={!fromDt && handoff.hasPersonal}
           preset={preset}
           docTypes={docTypes}
           privateOption={sessionMe?.capabilities?.kb_matrix_private === true}
           onCancel={() => {
             // review P2: cancel also clears selection residue (previously onCreated only; leftovers silently made later
             // ?new=1 entry skipFiles).
-            if (typeof window !== "undefined") sessionStorage.removeItem(NEW_MATRIX_FILES_KEY);
+            clearNewMatrixHandoff();
             backToList();
           }}
           onCreated={(mxId) => {
-            if (typeof window !== "undefined") sessionStorage.removeItem(NEW_MATRIX_FILES_KEY);
+            clearNewMatrixHandoff();
             openView(mxId);
           }}
           onError={(m) => toast("error", m)}

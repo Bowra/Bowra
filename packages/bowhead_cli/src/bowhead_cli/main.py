@@ -493,6 +493,53 @@ def admin_ensure_agent_release_baseline(
         console.print(f"[green]Agent release baseline {result.state}:[/] imported={result.imported}")
 
 
+@admin_app.command("backfill-resource-dependencies")
+def admin_backfill_resource_dependencies(
+    db_url: str | None = typer.Option(None, "--db", help="SQLite file or URL; defaults to BOWHEAD_DB_URL"),
+    apply: bool = typer.Option(False, "--apply", help="Write projections; omit for a read-only preview"),
+    limit: int = typer.Option(100, "--limit", min=1, max=500, help="Subjects per transaction"),
+    json_output: bool = typer.Option(False, "--json", help="Print stable JSON"),
+) -> None:
+    """Project Agent definitions whose resource dependency rows are missing or stale (start-up step).
+
+    Idempotent: subjects already projected for their current definition are skipped. It always exits 0,
+    because a failed repair only leaves resource usage marked "may be incomplete"; it must not stop the app.
+    """
+    import asyncio
+    import json
+
+    from bowhead_core.resource_dependency_projection import ResourceDependencyBackfillService
+
+    from bowhead_cli.subagent_audit import resolve_sqlite_path
+
+    async def run() -> dict[str, object]:
+        service = ResourceDependencyBackfillService(resolve_sqlite_path(db_url))
+        totals = {"scanned_count": 0, "projected_count": 0, "complete_count": 0, "partial_count": 0, "failed_count": 0}
+        cursor: str | None = None
+        while True:
+            page = await service.run_page(cursor=cursor, limit=limit, apply=apply)
+            totals["scanned_count"] += page.scanned_count
+            totals["projected_count"] += page.projected_count
+            totals["complete_count"] += page.complete_count
+            totals["partial_count"] += page.partial_count
+            totals["failed_count"] += page.failed_count
+            cursor = page.next_cursor
+            if cursor is None:
+                break
+        return {"state": "applied" if apply else "preview", **totals, "verify": await service.verify()}
+
+    try:
+        payload = asyncio.run(run())
+    except Exception as exc:  # noqa: BLE001 -- a failed repair must never stop the app from starting.
+        payload = {"state": "failed", "error": type(exc).__name__, "detail": str(exc)[:200]}
+    if json_output:
+        console.print_json(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    elif payload["state"] == "failed":
+        console.print(f"[yellow]Resource dependency repair failed:[/] {payload['error']}")
+    else:
+        console.print(f"[green]Resource dependency {payload['state']}:[/] projected={payload['projected_count']} verify={payload['verify']}")
+
+
 @admin_app.command("ensure-agent-marketplace-cutover")
 def admin_ensure_agent_marketplace_cutover(
     db_url: str | None = typer.Option(

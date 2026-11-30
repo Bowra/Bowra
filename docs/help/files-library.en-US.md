@@ -1,15 +1,27 @@
 # Find and manage files
 
-Open **Library → Files**. Use **Assets** for uploaded files and delivered outputs, **Run data** for files saved during execution, and **Trash** for deleted files. Switch tabs if a file is missing from the current list. Search by name and narrow the list with the available filters.
-
-Select the file name to open its preview and details. Use the available preview, download or knowledge-base actions. If the preview is unavailable, download the original where permitted. For a file revised in conversation, open the latest version and use **Version History** in Results to download a retained earlier version. [Find or download a file version](conversation-workbench.en-US.md#find-or-download-a-file-version)
-
-You can select multiple rows for the bulk actions shown at the bottom. After deletion, use **Undo** or restore the file from **Trash**. Permanent deletion cannot be undone. If a knowledge-base or document reference blocks removal, inspect the file’s references before retrying. A file in the library becomes searchable as a knowledge source after you add it to the intended scope and indexing is ready. When knowledge bases are enabled, **Add to knowledge base** asks for a knowledge base instead, and that knowledge base decides who can search the file; **View in knowledge base** opens the knowledge base the file is in, with the file selected. The **Knowledge base** column also names that knowledge base when it is in My knowledge, the current Space or the Team. [Use the knowledge base](knowledge-base.en-US.md)
+Open **Library → Files**.
 
 ## Deliverables and storage management
 
-When Files opens on **Deliverables**, select a file to read its content. Desktop selects the newest previewable delivery. On a phone, tap a filename to open it. Search by filename or use Filters to narrow results by Space, conversation, date or format. Use **Uploads**, **Run data** or **All files** for material without a recorded delivery. Details shows references and retained versions.
+When Files opens on **Deliverables**, select a file to read its content. Desktop selects the newest previewable delivery. On a phone, tap a filename to open it. Search by filename or conversation title. Open **Filters** for Space, source conversation, dates or format, then apply your choices. Dismissing the panel keeps your current results. Use **Select files** for batch actions; the preview stays on the file you were reading. Use **Uploads**, **Run data** or **All files** for material without a recorded delivery. Details shows references and retained versions.
 
-Open **Manage storage** for your usage, retention reasons and trash. A deleted file shows its recovery deadline. Use **Keep this version** to exempt a runtime file from automatic cleanup. Restoring an automatically removed file keeps it available until you release the exemption.
+Open **More actions** in the preview for details, download and pinning. For text files, the same menu includes find, word wrap and copy. Switching tabs keeps the search and compatible filters. Use **Select this page** to add the visible files to your selection. You can continue selecting on other pages of the same search.
+
+**Manage storage** shows the space used by each file group and the number of files in each view. Choose **View largest files** to open All files in descending size order, or **Open Trash** to see each file’s recovery deadline. Open its actions to restore the file or confirm permanent deletion. In **Run data → Details**, you can keep a version or allow automatic cleanup again. A restored automatically removed file stays protected until you release it.
+
+**Manage storage** shows your used and available space across all Spaces in your Team. Uploads, generated files, retained versions and files in Trash count toward your tier. When there is insufficient space, new files cannot be saved. You can still download and restore existing files that you have permission to access. Permanently delete unneeded files from Trash to free space immediately, or contact a Team administrator about your storage tier.
+
+Automatic cleanup moves eligible run data to Trash under the Team’s retention setting. Trash is kept for 30 days and space is freed after permanent removal. Uploads, deliverables, kept files and files protected by references are exempt from automatic run-data cleanup.
 
 Team owners and administrators can open **Team settings → File retention and cleanup**, select 30 days, 90 days, Off or the deployment default, then preview the impact. Applying the reviewed change can include the eligible existing files shown in the preview. Figures describe recoverable files moved to trash. Storage is reclaimed after permanent removal.
+
+## File versions, recovery and knowledge bases
+
+Select the file name to open its preview and details. Use the available preview, download or knowledge-base actions. If the preview is unavailable, download the original where permitted. For a file revised in conversation, open the latest version and use **Version History** in Results to download a retained earlier version. [Find or download a file version](conversation-workbench.en-US.md#find-or-download-a-file-version)
+
+You can select multiple rows for the bulk actions shown at the bottom. After deletion, use **Undo** or restore the file from **Trash**. Permanent deletion cannot be undone. If a knowledge-base or document reference blocks removal, inspect the file’s references before retrying. A file in the library becomes searchable as a knowledge source after you add it to the intended scope and indexing is ready. When knowledge bases are enabled, **Add to knowledge base** asks for a knowledge base instead, and that knowledge base decides who can search the file (by default My knowledge, which only you can search); **View in knowledge base** opens the knowledge base the file is in, with the file selected. The **Knowledge base** column also names that knowledge base when it is in My knowledge, the current Space or the Team. [Use the knowledge base](knowledge-base.en-US.md)
+
+## If your Files page opens on Assets
+
+Use **Assets** for uploaded files and delivered outputs, **Run data** for files saved during execution, and **Trash** for deleted files. Switch tabs if a file is missing from the current list. Search by name and narrow the list with the available filters.

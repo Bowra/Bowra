@@ -211,16 +211,16 @@
 
 /* capability toggles (connect panel) */
 .mset .captoggle{font-family:var(--f-mono);font-size:0.625rem;letter-spacing:.02em;border-radius:var(--radius-md);padding:3px 9px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;border:var(--border-w, 1px) solid;transition:color 120ms var(--mset-ease),background-color 120ms var(--mset-ease),border-color 120ms var(--mset-ease);background:none}
-.mset .captoggle .tk{width:5px;height:5px;border-radius:50%;background:currentColor}
+.mset :is(.captoggle,.capbadge) .tk{width:5px;height:5px;border-radius:50%;background:currentColor}
 .mset .captoggle.off{color:var(--c-ink-4);background:var(--c-surface);border-color:var(--c-line)}
 .mset .captoggle.off .tk{opacity:.35}
 .mset .captoggle.off:hover{border-color:var(--c-own-line);color:var(--c-own-ink)}
-.mset .captoggle.on{color:var(--c-own-ink);background:var(--c-own-soft);border-color:var(--c-own-line)}
-.mset .captoggle:is(.unverified,.stale){color:var(--c-plat-ink);background:var(--c-plat-soft);border-color:var(--c-plat-line)}
-.mset .captoggle.testing{color:var(--c-ink-2);background:var(--c-surface-2);border-color:var(--c-line)}
-.mset .captoggle.verified{color:var(--c-own-ink);background:var(--c-own-tint);border-color:var(--c-own-line)}
-.mset .captoggle.degraded{color:var(--c-warn,#9a6b00);background:var(--c-warn-tint,#fbf5e6);border-color:var(--c-warn-soft,#e8d9ae)}
-.mset .captoggle.failed{color:var(--c-err-ink);background:var(--c-err-tint);border-color:var(--c-err-line)}
+.mset :is(.captoggle,.capbadge).on{color:var(--c-own-ink);background:var(--c-own-soft);border-color:var(--c-own-line)}
+.mset :is(.captoggle,.capbadge):is(.unverified,.stale){color:var(--c-plat-ink);background:var(--c-plat-soft);border-color:var(--c-plat-line)}
+.mset :is(.captoggle,.capbadge).testing{color:var(--c-ink-2);background:var(--c-surface-2);border-color:var(--c-line)}
+.mset :is(.captoggle,.capbadge).verified{color:var(--c-own-ink);background:var(--c-own-tint);border-color:var(--c-own-line)}
+.mset :is(.captoggle,.capbadge).degraded{color:var(--c-warn,#9a6b00);background:var(--c-warn-tint,#fbf5e6);border-color:var(--c-warn-soft,#e8d9ae)}
+.mset :is(.captoggle,.capbadge).failed{color:var(--c-err-ink);background:var(--c-err-tint);border-color:var(--c-err-line)}
 .mset :is(.captoggle,.proto-opt,.add-card,.mini-btn,.medit-x,.fb-add-picker select,.fb-item .fb-ctrl button):focus-visible{outline:none;box-shadow:var(--mset-focus);border-color:var(--c-accent)}
 
 /* confirm checkbox */
@@ -310,9 +310,6 @@
 
 /* ─── connect provider panel ─── */
 .mset .connect{border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--mset-r2);background:var(--c-surface);box-shadow:var(--mset-shadow-2);overflow:hidden}
-.mset .connect-head{display:flex;align-items:center;gap:10px;padding:15px 18px}
-.mset .connect-head .t{font-size:0.90625rem;font-weight:600}
-.mset .connect-head .step{margin-left:auto;font-family:var(--f-mono);font-size:0.625rem;color:var(--c-ink-4);letter-spacing:.04em}
 .mset .connect-body{padding:18px;display:flex;flex-direction:column;gap:16px}
 .mset .proto-sel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .mset .proto-opt{flex:1;border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--mset-r1);padding:11px 13px;cursor:pointer;display:flex;flex-direction:column;gap:3px;transition:color 130ms var(--mset-ease),background-color 130ms var(--mset-ease),border-color 130ms var(--mset-ease);background:none;text-align:left}
@@ -320,8 +317,6 @@
 .mset .proto-opt .ps{font-family:var(--f-mono);font-size:0.5625rem;letter-spacing:.04em;text-transform:uppercase;color:var(--c-ink-4)}
 .mset .proto-opt.on{border-color:var(--c-accent);background:var(--c-accent-tint)}
 .mset .proto-opt.on .pn{color:var(--c-accent)}
-.mset .proto-hint{font-size:0.6875rem;color:var(--c-ink-4);line-height:1.5;display:flex;gap:7px;align-items:flex-start}
-.mset .proto-hint code{font-family:var(--f-mono);font-size:0.65625rem;color:var(--c-ink-3)}
 .mset .fld{display:flex;flex-direction:column}
 .mset .fld .inp{font-family:var(--f-sans);font-size:0.78125rem;color:var(--c-ink);background:var(--c-surface);border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--mset-r1);padding:9px 11px;width:100%}
 /* Context preferences reuse the editor controls and remain usable with enlarged text. */
@@ -339,10 +334,7 @@
 .mset .fld .hint{color:var(--c-ink-4)}
 .mset .fld .hint code{font-family:var(--f-mono);color:var(--c-ink-3)}
 .mset .fld .hint.field-error{color:var(--c-err)}
-.mset .custom-http-contract{padding:14px;border:var(--border-w, 1px) solid var(--c-line-2);border-radius:var(--mset-r1);background:var(--c-surface-2)}
 .mset .custom-http-template{min-height:108px;resize:vertical;line-height:1.55;tab-size:2}
-.mset .custom-http-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.mset .custom-http-pair>div{display:flex;flex-direction:column;gap:6px;min-width:0}
 .mset .fld.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .mset .catalog-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mset .catalog-tools .lab{font-family:var(--f-mono);font-size:0.59375rem;letter-spacing:.06em;text-transform:uppercase;color:var(--c-ink-4);font-weight:600;margin-right:auto}
@@ -357,7 +349,6 @@
 .mset .connect-foot .test{margin-right:auto}
 /* Explain a disabled Save beside the button; reason and gate belong together, without making users look elsewhere. */
 /* Required asterisk: reuse --c-err-ink from the existing .kb-row .req marker, without a new red tier. */
-.mset .fld label .star{color:var(--c-err-ink);margin-left:3px;font-weight:600}
 .mset .save-blocked{font-size:0.71875rem;line-height:1.4;color:var(--c-ink-3);text-align:right;max-width:46ch}
 .mset .unver-note{font-size:0.6875rem;color:var(--c-plat-ink);background:var(--c-plat-tint);border:var(--border-w, 1px) solid var(--c-plat-line);border-radius:var(--mset-r1);padding:8px 11px;line-height:1.5;display:flex;align-items:flex-start;gap:7px;margin-top:9px}
 .mset .unver-note svg{flex:none;margin-top:1px;color:var(--c-plat)}
@@ -372,6 +363,16 @@
 .mset .medit-id input.mid{border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--radius-md);padding:4px 7px;min-width:120px}
 .mset .medit-id input.mid:focus-visible{border-color:var(--c-accent);box-shadow:var(--mset-focus);outline:none}
 .mset .medit-caps{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+/* Catalog table (config-form S5): a closed row shows the model and its ticked capabilities with their state. */
+.mset .capbadge{font-family:var(--f-mono);font-size:0.625rem;letter-spacing:.02em;border-radius:var(--radius-md);padding:3px 9px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;border:var(--border-w, 1px) solid;color:var(--c-own-ink);background:var(--c-own-soft);border-color:var(--c-own-line)}
+.mset .catalog-row-model{display:grid;gap:4px;min-width:0}
+.mset .catalog-row-id{display:flex;align-items:center;gap:8px;min-width:0}
+.mset .catalog-row-id code{font-family:var(--f-mono);font-size:0.75rem;color:var(--c-ink);overflow-wrap:anywhere}
+.mset .catalog-row-caps{display:flex;flex-wrap:wrap;gap:5px}
+.mset .catalog-row-missing{color:var(--c-ink-3);font-size:0.75rem}
+.mset .catalog-row-problem{display:inline-flex;align-items:center;gap:5px;color:var(--c-warn,#9a6b00);font-size:0.75rem}
+.mset .catalog-count{margin-right:auto;color:var(--c-ink-3);font-size:0.75rem}
+.mset .medit.medit--detail{border:0;border-radius:0}
 .mset .medit-x{width:24px;height:24px;border-radius:var(--radius-md);border:var(--border-w, 1px) solid transparent;background:transparent;color:var(--c-ink-4);cursor:pointer;display:grid;place-items:center;flex:none}
 .mset .medit-x:hover{background:var(--c-err-tint);color:var(--c-err);border-color:var(--c-err-line)}
 
@@ -669,7 +670,6 @@
   .review-foot .btn:first-child{margin-right:0}
   .mset .pcard-2col{grid-template-columns:1fr}
   .mset .fld.row2{grid-template-columns:1fr}
-  .mset .custom-http-pair{grid-template-columns:1fr}
   .mset .proto-sel{grid-template-columns:1fr}
   .mset .medit-row{grid-template-columns:1fr auto}
   .mset .medit-caps{grid-column:1/-1;justify-content:flex-start}
@@ -860,6 +860,7 @@
 .mset .mset-outbound__row{display:grid;grid-template-columns:150px 1fr 148px 118px;gap:6px 12px;
   align-items:center;padding:10px 12px;border-bottom:var(--rule-w, 1px) solid var(--c-line-2);position:relative}
 .mset .mset-outbound__row:last-child{border-bottom:0}
+.mset .mset-outbound__header{padding-top:8px;padding-bottom:8px;background:var(--c-surface-2);color:var(--c-ink-3);font-size:0.6875rem;font-weight:600}
 /* User-set rows: accent outline bar + very pale fill. **No filled color block**; dark-mode accent is mint,
    whose fill reads as success (dark self-check item 1). */
 .mset .mset-outbound__row.is-set{background:var(--c-accent-tint)}
@@ -896,25 +897,23 @@
   /* 412: stack four columns into two rows; explanation-bar buttons wrap left-aligned, with 48px touch targets */
   .mset .mset-outbound__row{grid-template-columns:1fr 148px}
   .mset .mset-outbound__hint{grid-column:1/-1}
+  /* Stacked rows explain themselves; the column header would no longer line up. */
+  .mset .mset-outbound__header{display:none}
   .mset .mset-outbound__adapted{flex-direction:column;align-items:flex-start}
   .mset .mset-outbound__acts{margin-left:0}
   .mset .mset-outbound__acts .btn{min-height:44px}
 }
 
 
-/* Independent image/search service model editors. */
-.mset .external-capability-model {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  align-items: end;
-  gap: 12px;
-  padding: 16px;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--r-2);
-}
-.mset .external-capability-model .fld { min-width: 0; }
-@media (max-width: 720px) {
-  .mset .external-capability-model { grid-template-columns: 1fr; }
+/* Independent image/search service models: one table, headers once (config-form R1); rows stack below 640px. */
+.mset .external-capability-model { overflow: hidden; }
+.mset .external-capability-table > .ui-table { width: 100%; }
+.mset .external-capability-table .configuration-field-label { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 639.98px) {
+  .mset .external-capability-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mset .external-capability-table :is(table, tbody, tr, td) { display: block; width: 100%; }
+  :root:root .mset .external-capability-table .ui-table.ui-table td { height: auto; padding: 4px 12px; border-top: 0; text-align: start; }
+  .mset .external-capability-table tbody tr { padding: 8px 0; border-top: var(--hairline) solid var(--c-separator); }
 }
 
 .mset .mset-output-budget__help{color:var(--c-ink-2);display:flex;flex-direction:column;align-items:flex-start;gap:6px;line-height:1.6;overflow-wrap:anywhere;min-width:0}
@@ -941,11 +940,6 @@
 .mset .overview-uses-link { font-size: 0.71875rem; color: var(--c-accent); text-decoration: none; }
 .mset .overview-uses-link:hover { color: var(--c-accent-hover); text-decoration: underline; }
 .mset .overview-uses-link:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 2px; }
-.mset .connect-uses { margin-top: 14px; padding: 10px 12px; border: var(--border-w, 1px) solid var(--c-line); border-radius: var(--r-md); }
-.mset .connect-uses .hint { margin: 4px 0 6px; }
-.mset .connect-uses ul { margin: 0; padding-left: 18px; font-size: 0.75rem; display: grid; gap: 2px; }
-.mset .connect-uses ul code { overflow-wrap: anywhere; }
-.mset .connect-uses-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
 .mset .model-advanced { grid-column: 1 / -1; min-width: 0; }
 .mset .verification-row-failures { grid-column: 1 / -1; min-width: 0; display: grid; gap: 6px; }
 .mset .verification-row-failure strong { display: flex; align-items: flex-start; gap: 5px; }
@@ -967,6 +961,17 @@
 }
 :root:root .mset .connect .lab,
 :root:root .mset .connect .empty .es { color: var(--c-ink-2); }
+
+.model-bowra-guide-actions {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+:root:root .model-bowra-guide-actions > .settings-button {
+  height: auto;
+  white-space: normal;
+}
 
 .mset .verification-response-details{min-width:0;font-size:0.875rem;line-height:1.6;color:var(--c-ink-2)}
 .mset .verification-response-details summary{cursor:pointer;min-height:32px;align-content:center}

@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 
 import { SettingsAccessBoundary } from "@/components/settings/access-boundary";
-import { FeishuIntegrationDetail } from "@/components/settings/feishu-integration-detail";
+import { FeishuTeamConnection } from "@/components/settings/feishu-team-connection";
 import { SettingsShell } from "@/components/settings/settings-shell";
 
 export default function FeishuIntegrationPage() {
@@ -11,7 +11,7 @@ export default function FeishuIntegrationPage() {
     <SettingsShell active="integrations" scope="team">
       <SettingsAccessBoundary tab="integrations">
         <Suspense fallback={<div aria-busy="true" />}>
-          <FeishuIntegrationDetail />
+          <FeishuTeamConnection />
         </Suspense>
       </SettingsAccessBoundary>
     </SettingsShell>

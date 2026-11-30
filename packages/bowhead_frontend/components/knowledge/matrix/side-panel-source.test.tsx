@@ -1,5 +1,6 @@
 /**
- * Knowledge base navigation discovery #1: matrix View Original opens file details in place and locates the source; closing retains matrix and side panel.
+ * Knowledge base navigation discovery #1: matrix View Original opens the file in the same side panel and locates the source;
+ * Back returns to the cell.
  * Previously switched to Files (leaving the matrix, wrong background scope, no source positioning).
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -63,14 +64,18 @@ describe("SidePanel · 查看原文", () => {
     expect(view.tagName).toBe("BUTTON");
     fireEvent.click(view);
 
+    // The source replaces the cell details in the same (widened) panel; no second layer opens.
     const drawer = await screen.findByTestId("kb-file-drawer");
+    expect(screen.getByTestId("kb-matrix-panel-source").contains(drawer)).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.location.href).toBe(href);
     await waitFor(() => expect(drawer.textContent).toContain("矩阵出处"));
     const pinnedLabel = screen.getByText(/矩阵出处/);
     expect(pinnedLabel.closest("li, article, section, div")?.textContent ?? "").toContain("6499");
-    expect(screen.queryByTestId("kb-delete-button")).toBeNull();
+    // Read-only in place: no delete.
+    expect(screen.queryByRole("button", { name: /的更多操作$/ })).toBeNull();
 
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: messagesZh.kbMatrix.back_to_cell.replace("{name}", COL.name) }));
     await waitFor(() => expect(screen.queryByTestId("kb-file-drawer")).toBeNull());
     expect(screen.getByText("6499 元")).toBeTruthy();
   });

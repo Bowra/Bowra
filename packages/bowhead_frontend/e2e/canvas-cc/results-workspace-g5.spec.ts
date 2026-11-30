@@ -119,7 +119,7 @@ test("G5 desktop: IA, Report persistence, Code output and Unsupported actions", 
   await expect(navigator.getByRole("button", { name: "固定成果导航", exact: true })).toHaveCount(0);
   await navigator.getByRole("button", { name: "关闭成果导航", exact: true }).click();
 
-  await page.getByRole("button", { name: "放大报告（隐藏对话）", exact: true }).click();
+  await page.getByRole("button", { name: "放大成果（隐藏对话）", exact: true }).click();
   const maximizedOverflow = await page.evaluate(() => Object.fromEntries(Object.entries({
     document: document.documentElement,
     splitArea: document.querySelector<HTMLElement>(".v2-split-area"),

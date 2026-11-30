@@ -147,7 +147,12 @@ def unfinished_reply_from_events(events: Iterable[tuple[str, Mapping[str, Any]]]
             continue
         elif kind == "llm.stream_restarted":
             withdrawn = payload.get("discarded_narrative_chars")
-            streamed = streamed[: max(0, len(streamed) - withdrawn)] if isinstance(withdrawn, int) and withdrawn > 0 else streamed
+            if isinstance(withdrawn, int) and withdrawn > 0:
+                if streamed:
+                    streamed = streamed[: max(0, len(streamed) - withdrawn)]
+                else:
+                    # A reply the final gate sent back is withdrawn after its call ended.
+                    reply = reply[: max(0, len(reply) - withdrawn)]
         elif kind == "llm.call_timing":
             reply = "" if payload.get("ok") and payload.get("tool_call_count") else streamed
             streamed = ""

@@ -15,6 +15,7 @@ import {
   formatShortDateTime,
   formatTime,
   getCurrentLocale,
+  isAvailableLocale,
   SUPPORTED_LOCALES,
 } from "./locale";
 
@@ -33,7 +34,7 @@ describe("buildLocale", () => {
     }
   });
 
-  it.each(["zh-CN", "en-US", "de-DE", "fr-FR"] as const)(
+  it.each(["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"] as const)(
     "returns the supported build locale %s",
     (locale) => {
       process.env.NEXT_PUBLIC_BUILD_LOCALE = locale;
@@ -56,6 +57,16 @@ describe("buildLocale", () => {
     expect(buildLocaleDescription("fr-FR")).toBe(
       "Verified Intelligence pour les décisions fondées sur les données en entreprise",
     );
+    expect(buildLocaleDescription("es-ES")).toContain("decisiones empresariales");
+  });
+
+  it("recognizes Spanish only when the gateway admits the interface", () => {
+    const runtime = window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean };
+    runtime.__BOWHEAD_SPANISH_ENABLED__ = false;
+    expect(isAvailableLocale("es-ES")).toBe(false);
+    runtime.__BOWHEAD_SPANISH_ENABLED__ = true;
+    expect(isAvailableLocale("es-ES")).toBe(true);
+    delete runtime.__BOWHEAD_SPANISH_ENABLED__;
   });
 });
 
@@ -243,7 +254,7 @@ describe("formatMessageTime (chat bylines)", () => {
   });
 
   it("covers every shipped interface language", () => {
-    expect([...SUPPORTED_LOCALES].sort()).toEqual(["de-DE", "en-US", "fr-FR", "zh-CN"]);
+    expect([...SUPPORTED_LOCALES].sort()).toEqual(["de-DE", "en-US", "es-ES", "fr-FR", "zh-CN"]);
   });
 
   it("reads a server time a few seconds ahead of the browser clock as today", () => {

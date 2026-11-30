@@ -13,12 +13,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { ListTime } from "@/components/ui/list-time";
-import { useKbChunkContent } from "@/lib/canvas-pm-adapter/kb-chunk-cache";
 import { CROSS_CHECK_DISAGREE_AT_MOST } from "@/lib/kb-matrix/review";
 import type { MatrixCellEvent, MatrixCellLastEvent, MatrixCellVM, MatrixColumnVM, MatrixRowVM } from "@/lib/kb-matrix/types";
 import { AI_CELL_EVENT_KINDS, cellChoiceList } from "@/lib/kb-matrix/types";
 
-import { locateExcerpt, sourcePlaceLabel } from "./cite-popover";
+import { sourcePlaceLabel, useCellQuote } from "./cite-popover";
 import { IcCheck, IcChevR, IcClock, IcDoc, IcPencil, IcRefresh, IcWarn, IcX } from "./matrix-icons";
 import { KbSourceDrawer } from "../kb-source-drawer";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
@@ -274,15 +273,18 @@ export function SidePanel({
   const [edit, setEdit] = useState(false);
   const [val, setVal] = useState<unknown>(cell.value);
   const [infoOpen, setInfoOpen] = useState(false);
-  // "查看原文" overlays file details in place and locates the source (no longer navigates to "文件" view, discovery #1).
+  // "查看原文" shows the file in this panel and locates the source (no longer navigates to "文件" view, discovery #1).
   const [viewingSource, setViewingSource] = useState(false);
   useEffect(() => {
     setVal(cell.value);
     setEdit(false);
   }, [cell]);
+  // Another cell opens on its details, not on the previous cell's source.
+  useEffect(() => {
+    setViewingSource(false);
+  }, [row.fileId, col.columnId]);
 
-  const chunk = useKbChunkContent(row.fileId, cell.chunkId, undefined, { single: true });
-  const located = chunk.status === "ready" ? locateExcerpt(chunk.content, cell.sourceExcerpt) : null;
+  const quote = useCellQuote(row.fileId, cell);
   const place = sourcePlaceLabel(t, cell.page, cell.chunkIndex);
   const review = cell.status === "needs_review";
   const failed = cell.status === "failed";
@@ -316,6 +318,21 @@ export function SidePanel({
     if (!cell.value) return <span className="mx-nullval">{t("choice_clear")}</span>;
     return <span className="mx-chipval" style={{ height: 26, fontSize: "0.84375rem" }}>{cell.value}</span>;
   };
+
+  // View source replaces the cell details in this same panel (widened), with a Back line to the cell.
+  if (viewingSource) {
+    return (
+      <div className="mx-panel is-source" data-testid="kb-matrix-panel-source" onClick={(e) => e.stopPropagation()}>
+        <KbSourceDrawer
+          fileId={row.fileId}
+          chunkId={cell.chunkId}
+          highlight={quote.kind === "located" ? quote.hit : undefined}
+          onClose={() => setViewingSource(false)}
+          embedded={{ backLabel: t("back_to_cell", { name: col.name }) }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-panel" data-testid="kb-matrix-panel" onClick={(e) => e.stopPropagation()}>
@@ -418,15 +435,24 @@ export function SidePanel({
         {!edit && (
           <>
             <div className="mx-seclabel">{t("sec_citation")}</div>
-            <div className="mx-quote">
-              {located ? (
+            <div className="mx-quote" aria-busy={quote.kind === "loading" || undefined} data-testid="kb-matrix-panel-quote">
+              {quote.kind === "located" ? (
                 <>
-                  {located.before}
-                  <span className="mx-hl">{located.hit}</span>
-                  {located.after}
+                  {quote.before}
+                  <span className="mx-hl">{quote.hit}</span>
+                  {quote.after}
                 </>
-              ) : chunk.status !== "error" && cell.sourceExcerpt ? (
-                <span className="mx-hl">{cell.sourceExcerpt}</span>
+              ) : quote.kind === "excerpt" ? (
+                <span className="mx-hl">{quote.text}</span>
+              ) : quote.kind === "loading" ? (
+                <span className="mx-quote-pending">{t("cite_loading")}</span>
+              ) : quote.kind === "error" ? (
+                <span className="mx-quote-failed" role="alert">
+                  {t("cite_load_failed")}
+                  <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={quote.retry}>
+                    {t("cite_retry")}
+                  </button>
+                </span>
               ) : (
                 <span className="mx-quote-unlocated">{t("cite_unlocated")}</span>
               )}
@@ -438,7 +464,7 @@ export function SidePanel({
                 {place ? ` · ${place}` : ""}
               </span>
             </div>
-            {!located && cell.sourceExcerpt && <div className="mx-fallback">{t("cite_fallback")}</div>}
+            {quote.kind === "excerpt" && <div className="mx-fallback">{t("cite_fallback")}</div>}
             {!row.missing && (
               <button type="button" className="mx-viewsrc" onClick={() => setViewingSource(true)}>
                 {t("view_source")} <IcChevR s={13} />
@@ -578,14 +604,6 @@ export function SidePanel({
         )}
       </div>
         </>
-      )}
-      {viewingSource && (
-        <KbSourceDrawer
-          fileId={row.fileId}
-          chunkId={cell.chunkId}
-          highlight={located?.hit}
-          onClose={() => setViewingSource(false)}
-        />
       )}
     </div>
   );

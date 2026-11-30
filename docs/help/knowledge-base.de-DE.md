@@ -4,7 +4,7 @@ Nachdem Sie Material zur Wissensdatenbank hinzugefügt haben, sucht Bowra bei Fr
 
 ## Beschreibungen und Kategorien zur Quellennavigation
 
-Öffnen Sie die Details einer fertigen Datei. Berechtigte Dateiverantwortliche können eine manuelle Beschreibung und bis zu acht Kategorien pflegen; Kategorien haben höchstens zwei Ebenen. Die Kategoriesuche findet Einträge außerhalb der ersten Liste. Beschreibungen helfen bei der Suche und ersetzen keine Originalbelege.
+Öffnen Sie eine fertige Datei und wechseln Sie im Leser zum Tab **Details**. Berechtigte Dateiverantwortliche können eine manuelle Beschreibung und bis zu acht Kategorien pflegen: Geben Sie im Kategoriefeld einen Namen ein und wählen Sie eine passende Kategorie oder drücken Sie die Eingabetaste; gibt es keine Kategorie mit diesem Namen, wählen Sie **Kategorie „…“ anlegen**. Hinzufügen und Entfernen wird sofort gespeichert. Kategorien haben höchstens zwei Ebenen; Umbenennen, Aliasse und übergeordnete Kategorien finden Sie unter **Kategorien Verwalten…** am Ende der Liste. Persönliche, Bereichs- und Team-Kategorien bearbeiten Sie nur in einer Datei ihrer eigenen Wissensdatenbank; anderswo lassen sie sich nur auswählen, und **Kategorien Verwalten…** listet sie mit dem Ort auf, an dem Sie sie bearbeiten. Die manuelle Beschreibung wird gespeichert, wenn Sie das Feld verlassen. Beschreibungen helfen bei der Suche und ersetzen keine Originalbelege.
 
 Manuelle Beschreibungen haben Vorrang. Leeren und Speichern stellt eine noch gültige automatische Beschreibung wieder her. Nach einer Quellenänderung muss eine veraltete manuelle Beschreibung geprüft und neu eingegeben werden. Statusaktualisierungen überschreiben keine ungespeicherten Entwürfe.
 
@@ -27,7 +27,7 @@ Wenn Wissensdatenbanken aktiviert sind, heißen die vier Tabs **Wissensdatenbank
 
 ## Material in Wissensdatenbanken ordnen und teilen
 
-Administratoren schalten diese Funktion schrittweise frei. Wenn Wissensdatenbanken aktiviert sind, ist der erste Tab der Wissensseite **Wissensdatenbanken**. Fehlt dieser Tab, funktioniert die Seite wie in den übrigen Abschnitten dieses Artikels beschrieben.
+Der erste Tab der Wissensseite ist **Wissensdatenbanken**. Hat die Administration diese Funktion für Ihre Bereitstellung abgeschaltet, fehlt dieser Tab, und die Seite funktioniert wie in den übrigen Abschnitten dieses Artikels beschrieben.
 
 Nach der Aktivierung wird Material in benannten Wissensdatenbanken geordnet. Jede Wissensdatenbank hat einen Namen, eine Beschreibung, einen Ort, an dem sie liegt, eine Einstellung, wer sie nutzen kann, und eine Mitgliederliste; außer den Standard-Wissensdatenbanken von Bereichen und Team hat sie auch einen Inhaber. Eine Datei gehört zu genau einer Wissensdatenbank; um sie an einen anderen Ort zu bringen, verschieben Sie sie in eine andere Wissensdatenbank.
 
@@ -39,7 +39,7 @@ Nach der Aktivierung wird Material in benannten Wissensdatenbanken geordnet. Jed
 
 Mein Wissen, die nach dem Bereich benannte Wissensdatenbank und die Team-Wissensdatenbank sind Standard-Wissensdatenbanken. Das System legt sie an und kennzeichnet sie mit **Standard**. Sie lassen sich nicht umbenennen, nicht anders beschreiben, nicht löschen und nicht übertragen, und wer sie nutzen kann, ist festgelegt: Mitglieder des Bereichs können die Standard-Wissensdatenbank ihres Bereichs bearbeiten (Betrachter können sie nur nutzen), und alle im Team können die Team-Wissensdatenbank nutzen. Wer sie verwalten kann, kann einzelnen Personen über die Mitgliederliste dennoch mehr Rechte geben, zum Beispiel damit ein Mitglied Dateien zur Team-Wissensdatenbank hinzufügen kann.
 
-Dokumentenmatrizen nehmen wie bisher nur Dateien aus Wissensdatenbanken von Bereichen und des Teams auf, nicht aus eigenen Wissensdatenbanken. Hat die Administration Matrizen freigeschaltet, die nur Sie sehen, nehmen Ihre eigenen Matrizen dieser Art auch Dateien aus Ihren eigenen Wissensdatenbanken auf; siehe „Matrizen, die nur Sie sehen“.
+Dokumentenmatrizen nehmen wie bisher nur Dateien aus Wissensdatenbanken von Bereichen und des Teams auf, nicht aus eigenen Wissensdatenbanken. Ihre eigenen Matrizen, die nur Sie sehen, nehmen auch Dateien aus Ihren eigenen Wissensdatenbanken auf; siehe „Matrizen, die nur Sie sehen“.
 
 ### Wer sie nutzen kann und die drei Zugriffsstufen
 
@@ -55,7 +55,7 @@ Die drei Zugriffsstufen:
 - **Kann bearbeiten**: außerdem Dateien hinzufügen, selbst hinzugefügte Dateien entfernen oder löschen, deren Beschreibungen und Kategorien pflegen und ihre Verarbeitung wiederholen.
 - **Kann verwalten**: außerdem alle Dateien, die Mitgliederliste, wer sie nutzen kann sowie Name und Beschreibung verwalten.
 
-Der Inhaber ist die eine verantwortliche Person unter den Verwaltern und kann nicht von der Liste entfernt werden; die Standard-Wissensdatenbanken von Bereichen und Team haben keinen Inhaber und werden von ihren automatischen Verwaltern verwaltet. Nur der Inhaber und automatische Verwalter können die Inhaberschaft übertragen oder die Wissensdatenbank löschen. Betrachter eines Bereichs können dessen Wissensdatenbanken höchstens nutzen: Sie können suchen, ansehen und herunterladen, aber keine Dateien hinzufügen oder löschen.
+Der Inhaber ist die eine verantwortliche Person unter den Verwaltern und kann nicht von der Liste entfernt werden; die Standard-Wissensdatenbanken von Bereichen und Team haben keinen Inhaber und werden von ihren automatischen Verwaltern verwaltet. Nur der Inhaber und automatische Verwalter können die Inhaberschaft übertragen oder die Wissensdatenbank löschen. Betrachter eines Bereichs können dessen Wissensdatenbanken höchstens nutzen: Sie können suchen, ansehen und herunterladen, aber keine Dateien hinzufügen oder löschen. Das gilt auch, wenn eine Gruppe, in der sie sind, oder **alle Mitglieder des Bereichs** bearbeiten dürfen. Wenn Sie einen Betrachter zu einer Bereichs-Wissensdatenbank hinzufügen, wird nur **Kann nutzen** angeboten; für mehr ändert ein Bereichsadministrator zuerst seine Rolle im Bereich auf Mitglied. Gibt die Liste einem Betrachter bereits mehr, etwa weil er erst später Betrachter wurde, zeigt seine Zeile **Kann nutzen · Betrachter**, und die eingetragene Stufe gilt wieder, sobald seine Rolle im Bereich Mitglied ist.
 
 ### Wissensdatenbanken und Dateien finden
 
@@ -78,14 +78,14 @@ Die neue, leere Wissensdatenbank öffnet sich. Sie können sofort Dateien hinzuf
 
 ### Die Seite einer Wissensdatenbank
 
-Wählen Sie den Namen einer Wissensdatenbank, um ihre Seite zu öffnen. Die Kopfzeile zeigt, wo sie liegt, Name und Beschreibung, wer sie nutzen kann, Ihre Stufe und die letzte Aktualisierung. Wenn Sie sie bearbeiten können, sehen Sie **Dateien hinzufügen**; wenn Sie sie verwalten können, sehen Sie **Teilen**, alle anderen sehen **Wer hat Zugriff**.
+Klicken Sie irgendwo in die Zeile einer Wissensdatenbank, um ihre Seite zu öffnen; die Zurück-Schaltfläche links neben dem Namen führt zurück zur Liste. Die Kopfzeile zeigt, wo sie liegt, Name und Beschreibung, wer sie nutzen kann, Ihre Stufe und die letzte Aktualisierung. Wenn Sie sie bearbeiten können, sehen Sie **Dateien hinzufügen**; wenn Sie sie verwalten können, sehen Sie **Teilen**, alle anderen sehen **Wer hat Zugriff**.
 
 Die Seite hat eine eigene Adresse, die Sie als Lesezeichen speichern oder an Kollegen senden können. Das Öffnen der Adresse gewährt keinen Zugriff: Personen ohne Zugriff sehen „Diese Wissensdatenbank wurde nicht gefunden“, genau wie bei einer Wissensdatenbank, die es nicht gibt.
 
 Die Seite hat drei Tabs:
 
 - **Dateien**: die Dateien dieser Wissensdatenbank. Sie funktionieren wie unter „Dateien finden“ und „Dateidetails“ beschrieben: Suche nach Dateinamen, Tiefensuche, Filter nach Status, Typ und Datum, Sortierung, Seiten und Sammelaktionen für mehrere ausgewählte Dateien. Es gibt keinen Filter und keine Spalte **Geltungsbereich**, dafür eine Spalte **Hinzugefügt von**.
-- **Mitglieder**: Die Gruppe „Wer sie nutzen kann“ zeigt, wer sie nutzen kann, die Standardstufe der Mitglieder des Bereichs und wo sie verwendet werden kann. Die Liste darunter zeigt Stufe und Herkunft jedes Mitglieds (Inhaber, automatisch, direkt hinzugefügt, Gruppe oder Bereich). Unten werden die drei Stufen erklärt.
+- **Mitglieder**: Die Gruppe „Wer sie nutzen kann“ zeigt, wer sie nutzen kann, die Standardstufe der Mitglieder des Bereichs und wo sie verwendet werden kann. Die Liste darunter zeigt Stufe und Herkunft jedes Mitglieds (Inhaber, automatisch, direkt hinzugefügt, Gruppe oder Bereich). Unten werden die drei Stufen erklärt. Gelten Ressourcenfreigaben unter **Zugriff** des Teams für diese Wissensdatenbank oder ihre Dateien, nennt ein Hinweis über der Liste ihre Anzahl. Sie greifen nach der Liste und schränken den Zugriff nur weiter ein: Wen die Liste zulässt, kann trotzdem von ihnen gesperrt werden. Nur der Teaminhaber und Teamadministratoren können sie unter **Zugriff** ändern, und der Hinweis verlinkt für sie dorthin; Freigaben, die nur protokolliert und noch nicht durchgesetzt werden, werden nur ihnen angezeigt. Sperrt Sie eine Freigabe, nennt die Meldung den Teaminhaber oder einen Teamadministrator als Ansprechpartner.
 - **Einstellungen**: Name, Beschreibung, Inhaber (**Inhaberschaft übertragen…**) und **Wissensdatenbank löschen…**.
 
 Hat eine Wissensdatenbank noch keine Dateien, sehen Personen mit Bearbeitungsrecht Möglichkeiten, Dateien hinzuzufügen oder aus „Dateien“ auszuwählen; alle anderen sehen, an wen sie sich wenden können. Wenn Sie sie nur nutzen können, werden **Dateien hinzufügen** und **Teilen** nicht angezeigt, und die Seite nennt, an wen Sie sich wenden, wenn Material hinzugefügt oder geändert werden soll.
@@ -114,7 +114,7 @@ Wenn Sie auf der Seite einer Wissensdatenbank **Dateien hinzufügen** wählen, i
 
 ### Dateien in eine andere Wissensdatenbank verschieben
 
-1. Wählen Sie in den Dateidetails **In eine andere Wissensdatenbank verschieben…** oder wählen Sie Dateien im Tab **Dateien** aus und dann **In andere Wissensdatenbank verschieben…**.
+1. Wählen Sie im Menü **⋯** des Dateilesers **In eine andere Wissensdatenbank verschieben…** oder wählen Sie Dateien im Tab **Dateien** aus und dann **In andere Wissensdatenbank verschieben…**.
 2. Wählen Sie das Ziel. Die Liste ist nach „Meine“, Bereich und „Team“ gruppiert und zeigt, wer die jeweilige Wissensdatenbank nutzen kann; Sie können nur Wissensdatenbanken wählen, die Sie bearbeiten können.
 3. Das Fenster nennt dann, wie viele Personen durch das Verschieben Zugriff erhalten und wie viele ihn verlieren. Bestätigen Sie mit **Verschieben**.
 
@@ -122,7 +122,7 @@ Um eine selbst hinzugefügte Datei zu verschieben, müssen Sie die Wissensdatenb
 
 ### Aus „Dateien“ oder einer Unterhaltung hinzufügen
 
-Unter **Bibliothek → Dateien** fragt **Zur Wissensdatenbank hinzufügen** nach einer Wissensdatenbank (mit denselben Regeln wie **Hinzufügen zu** oben) statt nach einem Geltungsbereich. **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt die Datei aus.
+Unter **Bibliothek → Dateien** fragt **Zur Wissensdatenbank hinzufügen** nach einer Wissensdatenbank statt nach einem Geltungsbereich. Voreingestellt ist Ihre eigene Wissensdatenbank, sodass nach dem Hinzufügen nur Sie die Datei durchsuchen können; sollen Mitglieder des Bereichs oder des Teams sie durchsuchen können, wählen Sie deren Wissensdatenbank. Kommen Sie aus einer Wissensdatenbank zu „Dateien“, um Dateien hinzuzufügen, ist diese Wissensdatenbank voreingestellt, sofern Sie ihr Dateien hinzufügen können. Wissensdatenbanken, denen Sie keine Dateien hinzufügen können, werden mit dem Grund angezeigt, lassen sich aber nicht wählen. **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt die Datei aus.
 
 Wenn Sie den Assistenten in einer Unterhaltung bitten, eine Datei zum Wissen hinzuzufügen, nennen Sie die Wissensdatenbank. Fehlt die Angabe oder können Sie diese Wissensdatenbank nicht bearbeiten, fragt der Assistent nach, bevor er etwas hinzufügt.
 
@@ -215,20 +215,20 @@ Wenn Wissensdatenbanken aktiviert sind, finden die folgenden Schritte im Tab **D
 
 Wenn Wissensdatenbanken aktiviert sind, finden Sie unter „Dateidetails und Zitate“ oben, was sich in den Details ändert.
 
-Wählen Sie eine Datei in der Liste aus, um Status, Sichtbarkeit, hochladende Person, Upload-Zeit und Größe zu sehen.
+Wählen Sie eine Datei in der Liste aus, um sie in einem Leser rechts auf der Seite zu öffnen. Die Liste daneben bleibt bedienbar: Eine andere Datei wechselt den Inhalt, die geöffnete Datei ist hervorgehoben. Der Leser hat drei Tabs: **Inhalt** zeigt die Datei originalgetreu (PDF, Word, Markdown und Text; andere Formate öffnen auf **Absätze**), **Absätze** zeigt den indexierten Text, **Details** zeigt Status, Sichtbarkeit, hochladende Person, Upload-Zeit, Größe, Beschreibung und Kategorien. Mit Esc oder × schließen Sie ihn.
 
 - Wenn eine Datei verfügbar ist, können Sie **Im Chat verwenden** wählen, um einen neuen Chat mit angehängter Datei zu starten. Diese Option wird für Dateien angeboten, die Sie im aktuellen Bereich hochgeladen haben. Andere Dateien werden in Chats weiterhin automatisch durchsucht.
 - Wurde eine Datei in Chats zitiert, erscheint die Anzahl der Zitate unter ihrem Namen.
 - Wenn Sie eine Datei aus den Ergebnissen der Tiefensuche öffnen, wird die passende Textstelle zuerst angezeigt und hervorgehoben.
-- In einer Dokumentenmatrix öffnet **Quelle ansehen** in einer Zelle die Dateidetails direkt auf der Seite und zeigt zuerst die zitierte Stelle. Schließen Sie die Details, um zur Matrix zurückzukehren.
+- In einer Dokumentenmatrix zeigt **Quelle ansehen** in einer Zelle die Datei im selben Seitenbereich, die zitierte Stelle zuerst und hervorgehoben; **Zurück zur Zelle** führt zur Antwort zurück. Ein Dateiname in einer Matrixzeile öffnet die Datei ebenfalls im Seitenbereich.
 - Bei einer noch verarbeiteten Datei wird der Fortschritt angezeigt. Sie können die Details schließen; die Verarbeitung wird fortgesetzt. Bei einem Fehler erklären die Details den Grund und bieten **Erneut versuchen** an.
-- Wenn Sie die nötige Berechtigung haben, können Sie die Sichtbarkeit ändern, die Datei in eine Tabelle extrahieren oder sie in den Details löschen. Wenn Sie die Sichtbarkeit einer Datei ändern, die jemand anderes hinzugefügt hat, geben Sie einen Grund mit mindestens 10 Zeichen an.
+- Wenn Sie die nötige Berechtigung haben, können Sie im Menü **⋯** oben im Leser die Sichtbarkeit ändern, die Datei in eine Tabelle extrahieren oder sie löschen. Wenn Sie die Sichtbarkeit einer Datei ändern, die jemand anderes hinzugefügt hat, geben Sie einen Grund mit mindestens 10 Zeichen an.
 
 ## Dieselben Fragen mit einer Dokumentenmatrix an viele Dateien stellen
 
 1. Wählen Sie **Dokumentenmatrix** und dann **Neue Matrix**. Wählen Sie die Dateien aus. Alternativ können Sie unter „Dateien“ mehrere Dateien auswählen und **Als Matrix öffnen** wählen.
-2. Fügen Sie eine Fragespalte hinzu (zum Beispiel „Wie hoch ist der Vertragswert?“), wählen Sie den Antworttyp und starten Sie den Durchlauf. Jede Zeile steht für eine Datei, jede Zelle enthält die Antwort auf die Frage für diese Datei.
-3. Wählen Sie eine Zelle aus, um Antwort und Quelle anzusehen. Sie können die Antwort bearbeiten oder als geprüft markieren. **Quelle ansehen** öffnet die Dateidetails auf derselben Seite und zeigt zuerst die betreffende Textstelle. Bei der Quelle steht auch, wo die Textstelle liegt: bei PDFs und Präsentationen die Seite, bei Word, Excel, Markdown und anderen Dateien ohne feste Seiten der Absatz. Wird der zitierte Text in der Datei nicht gefunden, steht dort keine Angabe. Zellen aus früheren Durchläufen können noch eine von der KI geschätzte Seite zeigen; führen Sie sie erneut aus, damit die Seite anhand der Quelle bestimmt wird.
+2. Fügen Sie eine Fragespalte hinzu (zum Beispiel „Wie hoch ist der Vertragswert?“), wählen Sie den Antworttyp und starten Sie den Durchlauf. Die Frage allein genügt, um die Spalte zu erstellen: Der Name wird aus der Frage übernommen und der Typ ist eine Fragespalte; beides können Sie ändern oder mit **KI um Vorschlag bitten** vorschlagen lassen. Solange die Schaltflächen nicht verfügbar sind, steht der Grund darunter. Jede Zeile steht für eine Datei, jede Zelle enthält die Antwort auf die Frage für diese Datei.
+3. Wählen Sie eine Zelle aus, um Antwort und Quelle anzusehen. Sie können die Antwort bearbeiten oder als geprüft markieren. **Quelle ansehen** zeigt die Datei im selben Seitenbereich und die betreffende Textstelle zuerst. Bei der Quelle steht auch, wo die Textstelle liegt: bei PDFs und Präsentationen die Seite, bei Word, Excel, Markdown und anderen Dateien ohne feste Seiten der Absatz. Wird der zitierte Text in der Datei nicht gefunden, steht dort keine Angabe. Während die Quellpassage geladen wird, zeigt der Bereich das an; lässt sie sich nicht laden, sagt er das ebenfalls und bietet **Erneut versuchen** an. Zellen aus früheren Durchläufen können noch eine von der KI geschätzte Seite zeigen; führen Sie sie erneut aus, damit die Seite anhand der Quelle bestimmt wird.
 4. Die Durchläufe verbrauchen abhängig von der Dokumentlänge Kontingent. Vor dem Start sehen Sie eine Schätzung.
 
 Eine Matrix kann standardmäßig höchstens 20 Spalten und 500 Dateien enthalten. Wird das Limit überschritten, nennt die Meldung das tatsächliche Limit und die aktuelle Anzahl. Spaltennamen dürfen nicht leer sein und keinen anderen Spaltennamen derselben Matrix wiederholen. Namen, die sich nur durch Leerzeichen am Anfang oder Ende oder durch Voll- und Halbbreitzeichen unterscheiden, gelten als gleich.
@@ -239,7 +239,7 @@ Die Liste **Dokumentenmatrix** zeigt jede Matrix in einer Zeile mit der Herkunft
 
 Dies geht am Computer; auf dem Telefon können Sie eine Matrix nur ansehen.
 
-- **Dateien hinzufügen**: Wählen Sie unter der Tabelle **Dateien hinzufügen** und suchen Sie nach dem Dateinamen. Die Dateien sind nach „Dieser Space“ und „Team“ gruppiert. Dateien, die bereits in der Matrix sind, persönliche Dateien und Dateien, die noch verarbeitet werden, erscheinen mit dem Grund, warum sie nicht hinzugefügt werden können; persönliche Dateien können nur in Matrizen aufgenommen werden, die nur Sie sehen (von der Administration freigeschaltet, siehe unten „Matrizen, die nur Sie sehen“); dort wählen Sie sie wie jede andere Datei aus. Sie können höchstens 100 Dateien auf einmal hinzufügen. Neue Dateien erscheinen am Ende der Tabelle als „Nicht ausgeführt“; **Ausführen** verarbeitet dann nur Zellen, die noch nicht ausgeführt wurden oder fehlgeschlagen sind, und vorhandene Ergebnisse bleiben erhalten.
+- **Dateien hinzufügen**: Wählen Sie unter der Tabelle **Dateien hinzufügen** und suchen Sie nach dem Dateinamen. Die Dateien sind nach „Dieser Space“ und „Team“ gruppiert. Dateien, die bereits in der Matrix sind, persönliche Dateien und Dateien, die noch verarbeitet werden, erscheinen mit dem Grund, warum sie nicht hinzugefügt werden können; persönliche Dateien können nur in Matrizen aufgenommen werden, die nur Sie sehen (siehe unten „Matrizen, die nur Sie sehen“); dort wählen Sie sie wie jede andere Datei aus. Sie können höchstens 100 Dateien auf einmal hinzufügen. Neue Dateien erscheinen am Ende der Tabelle als „Nicht ausgeführt“; **Ausführen** verarbeitet dann nur Zellen, die noch nicht ausgeführt wurden oder fehlgeschlagen sind, und vorhandene Ergebnisse bleiben erhalten.
 - **Dateien entfernen**: Zeigen Sie auf die Zeile einer Datei und wählen Sie **⋯** → **Aus Matrix entfernen…**, oder wählen Sie mehrere Zeilen aus und dann **Aus Matrix entfernen**, höchstens 100 auf einmal. Die Bestätigung nennt, wie viele Zellen gelöscht werden und wie viele davon manuell bearbeitet oder verifiziert wurden. Die Dateien bleiben in der Wissensdatenbank und können später erneut hinzugefügt werden; laufende Ausführungen überspringen entfernte Dateien.
 - **Umbenennen**: Wählen Sie oben den Matrixnamen oder **⋯** → **Umbenennen**. Geben Sie den neuen Namen ein und drücken Sie die Eingabetaste zum Speichern oder Esc, um den bisherigen Namen zu behalten. Der Name darf nicht leer sein.
 - **Matrix löschen**: Wählen Sie **⋯** → **Matrix löschen…**. Die Bestätigung nennt, wie viele Zellergebnisse gelöscht werden; laufende Ausführungen werden beendet, und bereits verbrauchte Credits werden nicht erstattet. Die Dateien selbst bleiben unverändert.
@@ -248,10 +248,12 @@ Mitglieder des Space können Dateien hinzufügen, die Matrix umbenennen und Date
 
 ### Matrizen, die nur Sie sehen
 
-Diese Funktion wird von der Administration schrittweise freigeschaltet. Danach fragt der Schritt, in dem Sie eine neue Matrix mit **Erstellen** anlegen, **Wer sie sehen kann**:
+Der Schritt, in dem Sie eine neue Matrix mit **Erstellen** anlegen, fragt **Wer sie sehen kann**:
 
 - **Space-Mitglieder** (Standard): wie bisher sehen Mitglieder des aktuellen Space die Matrix in der Liste und auf der Startseite und können sie öffnen; jede Zeile richtet sich weiter nach ihrem eigenen Zugriff auf die Datei.
 - **Nur ich**: nur Sie können die Matrix sehen und nutzen, auch keine Space- oder Team-Administration. Ihre persönlichen Dateien stehen zusätzlich zur Auswahl, und die Liste und der Kopf der Matrixseite zeigen **Nur ich**.
+
+Wählen Sie Dateien aus, unter denen persönliche Dateien sind (zum Beispiel in Ihrer eigenen Wissensdatenbank), und dann **Als Matrix öffnen**, ist **Wer sie sehen kann** auf **Nur ich** voreingestellt, mit dem Grund: Persönliche Dateien gehören nur in Matrizen, die nur Sie sehen. Wählen Sie **Space-Mitglieder**, erscheint ein Hinweis; so angelegt schlägt das Erstellen fehl, und die Meldung bittet Sie, wieder **Nur ich** zu wählen oder diese Dateien zuerst in den aktuellen Space zu verschieben.
 
 Bei einer bestehenden Matrix wählt die Person, die sie erstellt hat, am Computer **⋯** → **Nur für mich sichtbar machen** oder **Für Space-Mitglieder sichtbar machen** und bestätigt.
 
@@ -268,7 +270,7 @@ Bei einer bestehenden Matrix wählt die Person, die sie erstellt hat, am Compute
 - **Nur unfertige ausführen**: wie **Ausführen**.
 - **Nur veraltete erneut ausführen**: Zellen, deren Ergebnis veraltet ist, weil die Frage der Spalte geändert wurde oder die Datei eine neue Version hat.
 - **Nur fehlgeschlagene erneut ausführen**: nur die fehlgeschlagenen Zellen.
-- **Zuerst mit 3 Dateien testen…**: nur die ersten 3 Dateien, die noch unfertige Zellen haben. Prüfen Sie die Ergebnisse und passen Sie die Fragen bei Bedarf an, bevor Sie die übrigen Dateien ausführen. Die Aufgabenübersicht kennzeichnet diese Ausführung als Test.
+- **Zuerst mit 3 Dateien testen…**: nur die ersten 3 Dateien, die noch unfertige Zellen haben. Prüfen Sie die Ergebnisse und passen Sie die Fragen bei Bedarf an, bevor Sie die übrigen Dateien ausführen. Die Aufgabenübersicht kennzeichnet diese Ausführung als Test. Haben höchstens 3 Dateien unfertige Zellen, würde ein Test dasselbe tun wie **Nur unfertige ausführen**; der Eintrag ist dann nicht verfügbar und nennt den Grund. Das gilt auch, solange Zellen laufen oder wenn alle Zellen fertig sind.
 - **Alle erneut ausführen…**: extrahiert alle Zellen neu, behält aber verifizierte und manuell bearbeitete Zellen; das Menü nennt, wie viele es behält. Um eine verifizierte Zelle erneut auszuführen, heben Sie zuerst die Verifizierung auf, oder öffnen Sie die Zelle und wählen Sie **Zelle erneut ausführen**.
 
 **Diese Spalte ausführen** und **Ganze Spalte erneut ausführen…** im Menü eines Spaltenkopfs funktionieren für diese Spalte genauso.
@@ -332,7 +334,7 @@ Wenn eine Chatantwort Inhalte aus der Wissensdatenbank verwendet, steht neben de
 
 ## Dateien löschen
 
-Das Löschen in den Dateidetails wird sofort wirksam und kann nicht rückgängig gemacht werden. Wenn Sie mehrere Dateien aus der Liste löschen, können Sie dies innerhalb von fünf Sekunden rückgängig machen. Gelöschtes Material wird nicht mehr in Chats durchsucht.
+Das Löschen über das Menü **⋯** des Dateilesers wird sofort wirksam und kann nicht rückgängig gemacht werden. Wenn Sie mehrere Dateien aus der Liste löschen, können Sie dies innerhalb von fünf Sekunden rückgängig machen. Gelöschtes Material wird nicht mehr in Chats durchsucht.
 
 ## Probleme beim Hochladen
 

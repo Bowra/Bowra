@@ -126,7 +126,7 @@ describe("shared defaults and capability overrides", () => {
 
   it("keeps invalid advanced text and blocks saving instead of losing the draft", () => {
     setup();
-    fireEvent.click(screen.getByRole("button", { name: "JSON" }));
+    fireEvent.click(screen.getByRole("radio", { name: "JSON" }));
     fireEvent.change(
       screen.getByLabelText("Advanced parameter JSON for this scope"),
       { target: { value: '{"seed":1,"seed":2}' } },
@@ -136,7 +136,10 @@ describe("shared defaults and capability overrides", () => {
         .getByRole("button", { name: "Save fixture" })
         .hasAttribute("disabled"),
     ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Fields" }));
+    // The rows view stays off until the JSON is valid again.
+    const fields = screen.getByRole("radio", { name: "Fields" });
+    expect(fields.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(fields);
     expect(
       (
         screen.getByLabelText(

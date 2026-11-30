@@ -466,3 +466,29 @@ async def test_coach_source_changes_use_original_writer_and_cannot_remove_the_po
                 "operations": [{"op": "remove", "path": "/definition/knowledge_access"}],
             }
         )
+    # The owner lost the saved file: an unrelated Coach change still applies, and only an added file is checked.
+    authorize.reset_mock()
+    authorize.return_value = False
+    _, version, written = await store.create_applied(
+        **{
+            **args,
+            "source_ref": "coach:prompt",
+            "expected_baseline": AgentProposalBaseline(working.id, version, working.base_release_id),
+            "operations": [{"op": "replace", "path": "/definition/system_prompt", "value": "Answer from the selected files."}],
+            "atomic_groups": [{"id": "prompt", "operation_indexes": [0]}],
+        }
+    )
+    assert written
+    authorize.assert_not_awaited()
+    with pytest.raises(KnowledgeAccessError, match="source_unavailable"):
+        await store.create_applied(
+            **{
+                **args,
+                "source_ref": "coach:more-sources",
+                "expected_baseline": AgentProposalBaseline(working.id, version, working.base_release_id),
+                "operations": [
+                    {"op": "replace", "path": "/definition/knowledge_access", "value": {**policy, "file_ids": ["kbf_added", "kbf_allowed"]}}
+                ],
+            }
+        )
+    authorize.assert_awaited_once_with(("kbf_added",), "team_release", "user_owner")

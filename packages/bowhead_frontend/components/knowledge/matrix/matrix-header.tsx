@@ -21,6 +21,7 @@ import { useTranslations } from "next-intl";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import type { MatrixVisibility } from "@/lib/kb-matrix/types";
 
+import { IcBack } from "./matrix-icons";
 import { MatrixVisibilityBadge } from "./visibility-badge";
 
 export function MatrixHeader({
@@ -112,6 +113,17 @@ export function MatrixHeader({
 
   return (
     <div className="mx-topbar mx-head" data-testid="kb-matrix-head">
+      {/* A button-sized way back to the matrix list; the breadcrumb alone was a small text link in the corner. */}
+      <button
+        type="button"
+        className="kb-iconbtn mx-head-back"
+        aria-label={t("back")}
+        title={t("back")}
+        data-testid="kb-matrix-back"
+        onClick={onBack}
+      >
+        <IcBack s={18} />
+      </button>
       <div className="mx-headcopy">
         <nav className="mx-crumb" aria-label={t("crumb_label")}>
           <button type="button" className="mx-crumb-link" onClick={onHome}>

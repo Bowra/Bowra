@@ -82,7 +82,7 @@ describe("CSS Module 钩子类（components/settings/ui-hook-classes.ts）", () 
 
   it.each([
     ["components/settings/integrations.tsx", "integration-pages.module.css", "ui-integ"],
-    ["components/settings/feishu-integration-detail.tsx", "integration-pages.module.css", "ui-integ"],
+    ["components/settings/feishu-team-connection.tsx", "integration-pages.module.css", "ui-integ"],
     ["components/settings/slack-integration-detail.tsx", "integration-pages.module.css", "ui-integ"],
     ["components/settings/teams-integration-detail.tsx", "integration-pages.module.css", "ui-integ"],
     ["components/settings/email-config.tsx", "email-service.module.css", "ui-email"],
@@ -164,38 +164,10 @@ describe("集成页：页头、按钮、卡片、分组标题", () => {
   });
 });
 
-describe("飞书：主开关与接入方式规则（取舍 12：窄屏改列表行）", () => {
-  it("≥ 640 表格、< 640 列表行（互斥显示）", () => {
-    expect(rulesFor(".ui-integ-linkage-rows")).toMatchObject({ display: "none" });
-    const narrow = /max-width:\s*639\.98px/;
-    expect(rulesFor(".ui-integ-linkage-table", narrow)).toMatchObject({ display: "none" });
-    expect(rulesFor(".ui-integ-linkage-rows", narrow)).toMatchObject({ display: "block" });
-    expect(rulesFor(".ui-integ-linkage-rows-caption")).toMatchObject({ display: "none" });
-    expect(rulesFor(".ui-integ-linkage-rows-caption", narrow)).toMatchObject({ display: "block" });
-  });
-
-  it("列表行：最小 56（窄屏触控行）、主标题 13 正文色、次要信息 12 --c-ink-3、行尾状态徽标、行间发丝线", () => {
-    expect(rulesFor(".ui-integ-linkage-row")).toMatchObject({ "min-height": "56px", display: "grid" });
-    expect(rulesFor(".ui-integ-linkage-row + .ui-integ-linkage-row")).toMatchObject({ "border-top": "var(--hairline) solid var(--c-separator)" });
-    expect(rulesFor(".ui-integ-linkage-row__title")).toMatchObject({ "font-size": "var(--fs-md)", color: "var(--c-ink)" });
-    expect(rulesFor(".ui-integ-linkage-row__meta")).toMatchObject({ "font-size": "var(--fs-sm)", color: "var(--c-ink-3)" });
-    expect(rulesFor(".ui-integ-linkage-row__trail")).toMatchObject({ height: "20px", "border-radius": "999px" });
-  });
-
-  it("call site: table and list rows share the same data; the save bar saves", () => {
-    const src = read("components/settings/feishu-integration-detail.tsx");
-    expect(src).toContain("{linkageRows.map((row) => (\n                <tr key={row.key}>");
-    expect(src).toContain('<p className="ui-integ-linkage-rows-caption" id="feishu-linkage-rows-caption">');
-    expect(src).toContain('<ul className="ui-integ-linkage-rows" aria-labelledby="feishu-linkage-rows-caption">');
-    expect(src).toMatch(/<SaveBar\s+dirty=\{dirty\}\s+saving=\{saving\}\s+guard=\{false\}/);
-  });
-});
-
-describe("email service: form max width 560, group titles 16/650", () => {
-  it("表单与分区", () => {
-    expect(rulesFor(".ui-email-form")).toMatchObject({ "max-width": "560px" });
-    expect(rulesFor(".ui-email-section-header h2")).toMatchObject({ "font-size": "var(--fs-lg)", "font-weight": "650" });
-    expect(rulesFor(".ui-email-form-card")).toMatchObject({ border: "0", "box-shadow": "0 0 0 var(--hairline) var(--c-separator)" });
+describe("email service: settings groups (config-form S6)", () => {
+  it("keeps the 不加密 warning inside the connection card and the badge at its own width", () => {
+    expect(rulesFor(".ui-email-group .ui-group-card > .ui-email-card-notice")).toMatchObject({ margin: "0 24px 16px" });
+    expect(rulesFor(".ui-email-badge")).toMatchObject({ "justify-self": "start" });
   });
 
   it("the base-layer section carries no hook prefix", () => {

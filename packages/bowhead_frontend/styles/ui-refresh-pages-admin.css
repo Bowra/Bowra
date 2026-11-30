@@ -400,3 +400,14 @@
     min-height: 44px;
   }
 }
+
+.local-directory-fields {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.local-directory-fields .resource-grant-target { display: grid; gap: .5rem; }
+.local-directory-fields ul { max-height: 12rem; overflow: auto; }

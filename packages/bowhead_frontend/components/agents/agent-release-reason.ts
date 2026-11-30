@@ -44,7 +44,7 @@ const RELEASE_ERROR_KEYS: Record<string, string> = {
   agent_knowledge_access_admission_closed: "knowledge_sources_closed",
   agent_knowledge_access_invalid: "knowledge_sources_unsupported",
   agent_knowledge_access_preservation_required: "knowledge_sources_unsupported",
-  agent_knowledge_source_unavailable: "knowledge_sources_load_failed",
+  agent_knowledge_source_unavailable: "knowledge_sources_files_error_unavailable",
   agent_knowledge_access_migration_required: "knowledge_sources_unsupported",
   agent_knowledge_base_unavailable: "knowledge_sources_bases_error_unavailable",
   agent_knowledge_bases_preparing: "knowledge_sources_bases_preparing",

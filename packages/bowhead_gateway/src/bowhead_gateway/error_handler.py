@@ -61,7 +61,14 @@ _BUILTIN_MESSAGES = {
     "fr-FR": {
         _GENERIC_ERROR_CODE: "Une erreur s’est produite. Réessayez. Si le problème persiste, contactez votre administrateur.",
     },
+    "es-ES": {
+        _GENERIC_ERROR_CODE: "Se ha producido un error. Vuelve a intentarlo. Si el problema continúa, contacta con tu administrador.",
+    },
 }
+
+
+def _error_language_supported(language: object) -> bool:
+    return language in SUPPORTED_LANGUAGES
 
 
 def resolve_terminal_error_language(scope: dict[str, Any]) -> str:
@@ -75,7 +82,7 @@ def resolve_terminal_error_language(scope: dict[str, Any]) -> str:
         cookies = SimpleCookie()
         cookies.load(raw_cookie)
         locale = cookies.get("NEXT_LOCALE")
-        if locale is not None and locale.value in SUPPORTED_LANGUAGES:
+        if locale is not None and _error_language_supported(locale.value):
             return locale.value
     return _normalize_accept_language(headers.get("accept-language")) or DEFAULT_LANGUAGE
 
@@ -89,7 +96,7 @@ def _terminal_error_message(
         language = resolve_terminal_error_language(scope)
     except Exception:
         language = DEFAULT_LANGUAGE
-    if language not in SUPPORTED_LANGUAGES:
+    if not _error_language_supported(language):
         language = DEFAULT_LANGUAGE
     fallback = _BUILTIN_MESSAGES[language].get(
         code,
@@ -146,7 +153,7 @@ def _error_path_user_id(request: Request) -> str | None:
 async def _resolve_ui_language(request: Request) -> str:
     """Use cookie/account preferences, then browser/system language, then English."""
     cookie_language = request.cookies.get("NEXT_LOCALE")
-    if cookie_language in SUPPORTED_LANGUAGES:
+    if _error_language_supported(cookie_language):
         return cookie_language
 
     user_settings_store = getattr(request.app.state, "user_settings_store", None)
@@ -155,7 +162,7 @@ async def _resolve_ui_language(request: Request) -> str:
         if user_id:
             try:
                 lang = await user_settings_store.get(user_id, "ui_language")
-                if lang and lang != "auto" and lang in SUPPORTED_LANGUAGES:
+                if lang and lang != "auto" and _error_language_supported(lang):
                     return lang
                 if lang == "auto":
                     return _normalize_accept_language(request.headers.get("accept-language")) or DEFAULT_LANGUAGE

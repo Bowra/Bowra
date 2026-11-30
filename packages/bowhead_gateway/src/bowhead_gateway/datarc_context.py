@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from bowhead_core.datarc_selection import DatarcConnectionBinding, DatarcPreferenceScope
@@ -58,6 +58,64 @@ def _state(request_or_app: Any) -> Any | None:
     return getattr(app, "state", None)
 
 
+# Roster reasons that mean "could not be read now", as opposed to "the user has none".
+_ROSTER_UNAVAILABLE_REASONS = frozenset({"transient", "connection_rejected"})
+
+
+@dataclass(frozen=True)
+class DatarcWorkspaceReader:
+    """Read-only workspace access on one Team connection, for per-call workspace reads.
+
+    It needs only the connection client and the caller's Bowhead identity, so every entry
+    point that resolves the Team binding (web Chat, resumes, Terminal, scheduled runs, IM,
+    approvals, workflow solidify) behaves the same. It runs the checks of
+    ``DatarcContextSwitcher.prepare_selection`` and writes no preference.
+    """
+
+    state: Any = field(repr=False)
+    client: Any = field(repr=False)
+    team_id: str
+
+    async def roster(self, user_id: str) -> tuple[dict[str, str], ...]:
+        refs, reason = await self.state.tool_context_service.accessible_workspaces_ex(self.client, user_id)
+        if reason in _ROSTER_UNAVAILABLE_REASONS:
+            raise RuntimeError("datarc_workspace_roster_unavailable")
+        return tuple({"id": ref.id, "name": ref.name} for ref in refs)
+
+    async def authorize(self, *, user_id: str, space_id: str, workspace_id: str) -> str:
+        from bowhead_core.space_governance import SpaceOperation
+
+        from bowhead_gateway.access_context import AccessContextError, build_access_context
+        from bowhead_gateway.member_resolver import MemberNotFoundError
+
+        try:
+            await build_access_context(
+                user_store=self.state.user_store,
+                access_store=getattr(self.state, "access_control_store", None),
+                user_id=user_id,
+                workspace_id=space_id,
+                operation=SpaceOperation.EXECUTE,
+                expected_team_id=self.team_id,
+            )
+        except AccessContextError:
+            raise ValueError("datarc_space_access_denied") from None
+        user = await self.state.user_store.get_user(user_id)
+        if user is None or not user.email or not user.email_verified:
+            raise ValueError("datarc_identity_required")
+        refs, reason = await self.state.tool_context_service.accessible_workspaces_ex(self.client, user_id)
+        if reason in _ROSTER_UNAVAILABLE_REASONS:
+            raise RuntimeError("datarc_workspace_roster_unavailable")
+        if workspace_id not in {ref.id for ref in refs}:
+            raise ValueError("datarc_workspace_unavailable")
+        try:
+            member = await self.state.member_resolver.resolve(user.email, workspace_id, datarc=self.client)
+        except MemberNotFoundError:
+            raise ValueError("datarc_identity_required") from None
+        if not isinstance(member, str) or not member.strip():
+            raise ValueError("datarc_identity_required")
+        return member
+
+
 async def resolve_team_datarc_binding(request_or_app: Any, team_id: str | None) -> DatarcConnectionBinding | None:
     """Resolve the caller team's per-connection DatarcClient.
 
@@ -91,7 +149,15 @@ async def resolve_team_datarc_binding(request_or_app: Any, team_id: str | None) 
                 logger.warning("datarc_connection.vector_unavailable team_id=%s", team_id)
                 return None
 
-        return DatarcConnectionBinding(team_id, conn.id, revision, factory.get_client(conn.base_url, auth_key), resolve_vector)
+        client = factory.get_client(conn.base_url, auth_key)
+        return DatarcConnectionBinding(
+            team_id,
+            conn.id,
+            revision,
+            client,
+            resolve_vector,
+            workspace_reader=DatarcWorkspaceReader(state=state, client=client, team_id=team_id),
+        )
     except DatarcResolutionError:
         raise
     except Exception as exc:

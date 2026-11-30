@@ -295,6 +295,23 @@ describe("KbFilesManager knowledge base mode", () => {
     expect(params.has("space")).toBe(false);
   });
 
+  it("keeps the list usable beside the reader: another row switches the file in place and is marked open", async () => {
+    renderManager(knowledgeBase());
+    const [first, second] = await screen.findAllByTestId("kb-files-row");
+    fireEvent.click(within(first).getByRole("button", { name: "开店检查清单 2026.pdf" }));
+    await screen.findByTestId("kb-file-drawer");
+    expect(first).toHaveAttribute("aria-current", "true");
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    mocks.replace.mockClear();
+    fireEvent.click(within(second).getByRole("button", { name: second.querySelector(".kb-file-open")?.textContent ?? "" }));
+    // One history entry for the reader: switching replaces it, so a single Back returns to the list.
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(new URLSearchParams(String(mocks.replace.mock.calls.at(-1)?.[0]).split("?")[1]).get("file_id")).toBe(second.getAttribute("data-file-id"));
+    expect(second).toHaveAttribute("aria-current", "true");
+    expect(first).not.toHaveAttribute("aria-current");
+  });
+
   it("gives editors of an empty knowledge base Add files and Choose from Files", async () => {
     mocks.listKbFiles.mockResolvedValue({ files: [], total: 0, has_more: false });
     renderManager(knowledgeBase({ file_count: 0 }));

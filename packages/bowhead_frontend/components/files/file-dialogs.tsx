@@ -301,9 +301,10 @@ export function FilesDialogs({
 }
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.7): "Add to knowledge base" picks a knowledge base instead of a scope,
- * with the upload dialog's rules: the preferred target (`?add_to_kb=`) when you can add to it, else the current Space's
- * default, else My knowledge; ones you cannot add to stay visible with the reason. Same embedding-model check.
+ * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.7): "Add to knowledge base" picks a knowledge base instead of a scope:
+ * the preferred target (`?add_to_kb=`) when you can add to it, else My knowledge (the default before knowledge bases, so
+ * a file is shared with the Space only when the person picks that), else the current Space's default; ones you cannot
+ * add to stay visible with the reason. Same embedding-model check.
  */
 function KnowledgeBaseAddDialog({
   name,
@@ -329,7 +330,7 @@ function KnowledgeBaseAddDialog({
     if (!directory) return;
     const chosen = directoryKnowledgeBases(directory).find((kb) => kb.id === targetId);
     if (chosen && canAddToKnowledgeBase(chosen)) return;
-    setTargetId(defaultKnowledgeBaseTarget(directory, preferredId));
+    setTargetId(defaultKnowledgeBaseTarget(directory, preferredId, "personal"));
   }, [directory, targetId, preferredId]);
   const target = directoryKnowledgeBases(directory).find((kb) => kb.id === targetId) ?? null;
   const confirmable = readiness.state === "ready" && canAddToKnowledgeBase(target);

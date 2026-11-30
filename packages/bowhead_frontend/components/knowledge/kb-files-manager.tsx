@@ -81,13 +81,14 @@ import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { KbRebuildBatch } from "./kb-rebuild-batch";
 import { KbStatusPill, getExtractionState, type ExtractionState } from "./kb-status-pill";
 import { kbFailReason, kbFailRetryable, kbFileSettling, kbFileState } from "@/lib/kb-file-status";
-import { snippetWindow } from "@/lib/kb-snippet";
+import { readableChunkText, snippetWindow } from "@/lib/kb-snippet";
 import { evictKbChunks } from "@/lib/canvas-pm-adapter/kb-chunk-cache";
+import { writeNewMatrixHandoff } from "@/lib/kb-matrix/new-matrix-handoff";
 import { KbUploadModal } from "./kb-upload-modal";
 import { KbMoveDialog } from "./bases/kb-move-dialog";
 import { knowledgeBaseContact } from "./bases/kb-page-contact";
 import { useKnowledgeBaseNamer } from "./bases/use-knowledge-bases";
-import { knowledgeBaseHref } from "@/lib/knowledge-base-display";
+import { CHUNK_LINK_ORIGIN_PARAM, chunkLinkOrigin, knowledgeBaseHref } from "@/lib/knowledge-base-display";
 import {
   listKnowledgeBaseFiles,
   notifyKnowledgeBasesChanged,
@@ -320,6 +321,7 @@ export function KbFilesManager({
     if (!params.has("file_id") && !params.has("chunk_id")) return;
     params.delete("file_id");
     params.delete("chunk_id");
+    params.delete(CHUNK_LINK_ORIGIN_PARAM);
     const qs = params.toString();
     routerRef.current.replace(qs ? `${viewPath}?${qs}` : viewPath, { scroll: false });
   }, [viewPath]);
@@ -416,7 +418,9 @@ export function KbFilesManager({
             scope: dto.scope,
           },
           query: readKbFileView(viewQuery ?? "").query,
-          source: readKbFileView(viewQuery ?? "").query ? undefined : "citation",
+          // A content search hit (`chunk_from=search`, or a search in the address) is labelled as one; other chunk
+          // links come from answer citations.
+          source: readKbFileView(viewQuery ?? "").query || chunkLinkOrigin(viewQuery) === "search" ? undefined : "citation",
         });
       }
     }).catch((e) => {
@@ -686,6 +690,9 @@ export function KbFilesManager({
     } else clearDeepLinkParams();
   };
   const openFile = (f: KbFileDTO, viaPointer = false) => {
+    // The reader is a panel beside the list: opening another row while it is open switches the file in place, so the
+    // address is replaced and one Back still returns to the list.
+    const switching = drawerFile !== null && openedFromList.current;
     setDeepLinkFailed(false);
     setDrawerFile(f);
     setDrawerOpenedWithPointer(viaPointer);
@@ -696,11 +703,13 @@ export function KbFilesManager({
     const params = writeKbFileView(window.location.search, viewState);
     params.set("file_id", f.file_id);
     if (hit) params.set("chunk_id", hit.chunk_id); else params.delete("chunk_id");
+    params.delete(CHUNK_LINK_ORIGIN_PARAM);
     // Knowledge base mode: the page's address names the knowledge base, not a scope or Space.
     if (kbMode) params.delete("scope");
     else if (activeSpaceId) params.set("space", activeSpaceId);
     ownNavigation.current = params.toString();
-    routerRef.current.push(`${viewPath}?${params}`, { scroll: false });
+    if (switching) routerRef.current.replace(`${viewPath}?${params}`, { scroll: false });
+    else routerRef.current.push(`${viewPath}?${params}`, { scroll: false });
   };
 
   /** User-facing scope name: space uses its name (design 02·A), falling back to "空间" if unavailable. */
@@ -1109,11 +1118,10 @@ export function KbFilesManager({
             className="kb-btn kb-btn-primary kb-btn-sm"
             data-testid="kb-open-as-matrix"
             onClick={() => {
-              try {
-                sessionStorage.setItem("kbMatrixNewFiles", JSON.stringify([...selected]));
-              } catch {
-                /* sessionStorage unavailable → fall back to manual file selection. */
-              }
+              // Personal files only go into only-me matrices: the flow defaults to "仅自己" for them.
+              const ids = [...selected];
+              const hasPersonal = kb?.home === "personal" || ids.some((id) => (files.find((x) => x.file_id === id) ?? selectedMetaRef.current.get(id))?.scope === "personal");
+              writeNewMatrixHandoff(ids, hasPersonal);
               router.push("/knowledge?tab=matrix&new=1");
             }}
           >
@@ -1227,6 +1235,7 @@ export function KbFilesManager({
                   onMove: () => { setMenuFor(null); setMoveFiles(moveTargetsFor([f.file_id])); },
                 } : undefined}
                 selected={selected.has(f.file_id)}
+                opened={drawerLive?.file_id === f.file_id}
                 hit={deep ? hits[f.file_id] : undefined}
                 query={deep ? query.trim() : ""}
                 job={jobs[f.file_id]}
@@ -1404,6 +1413,8 @@ function Row(props: {
   /** Knowledge base mode row menu: "Move to another knowledge base…" and level-based reasons. */
   kbMenu?: KbRowMenuKnowledgeBase;
   selected: boolean;
+  /** The file open in the reader beside the list. */
+  opened?: boolean;
   hit?: KbSearchResultChunk;
   query: string;
   job?: PerRowJobStatus;
@@ -1443,7 +1454,8 @@ function Row(props: {
 
   return (
     <div
-      className={`kb-grid kb-row ${selected ? "sel" : ""} ${hit ? "hit" : ""}`}
+      className={`kb-grid kb-row ${selected ? "sel" : ""} ${hit ? "hit" : ""} ${props.opened ? "is-open" : ""}`}
+      aria-current={props.opened ? "true" : undefined}
       style={{ gridTemplateColumns: props.cols }}
       data-testid="kb-files-row"
       data-file-id={f.file_id}
@@ -1625,7 +1637,8 @@ function KbRowMenuItem({
   );
 }
 
+/** The hit's words around the match: parser HTML (`<p>…</p>`, `&gt;`) is dropped first, as in the directory search. */
 function snippetText(body: string, q: string) {
-  const w = snippetWindow(body, q);
+  const w = snippetWindow(readableChunkText(body), q);
   return (<>{w.before}{w.match && <mark>{w.match}</mark>}{w.after}</>);
 }

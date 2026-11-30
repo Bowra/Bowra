@@ -62,7 +62,7 @@ If the whole document has Track Changes on, restricts editing or is digitally si
 - After saving, the pages are created again from the new version; until they are ready, your changes show as they are. Select **Keep editing** to continue on the new version, or **Stop editing** to return to the page you were on.
 - Saving an uploaded file creates a new file named “original name (edited).docx” and leaves the upload unchanged; later saves add versions to the new file. If such an edited file already exists (made by you or the AI), the editor tells you when it opens, and you can keep editing that one.
 - **Discard changes** clears every unsaved change: a single change goes at once, and the notice offers **Undo**; with more than one, it asks you first.
-- With unsaved changes, leaving in any way (Stop editing, opening another conversation or reloading the page) first asks “Stop editing?” and says how many changes are not saved.
+- With unsaved changes, leaving in any way (Stop editing, opening another conversation, reloading the page, or the browser's Back or Forward, including the back gesture on a phone) first asks “Stop editing?” and says how many changes are not saved. An older browser, or pressing Back twice in a row, may leave without asking, so save once you are done.
 - After you save, the AI reads the version as you edited it and knows the changes are yours.
 
 ## When the AI saved a newer version first

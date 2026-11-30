@@ -20,6 +20,7 @@ from uuid import uuid4
 import aiosqlite
 
 from bowhead_core._db import open_pooled_read_ctx, open_shared_ctx, repeat_when_authority_busy, run_sqlite_authority_write
+from bowhead_core.local_directory import GroupRule
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active, require_domain_schema
 from bowhead_core.subagent_write_boundary import (
@@ -186,6 +187,7 @@ class GroupRecord:
     updated_at: str = ""
     member_count: int = 0
     directory_managed: bool = False
+    membership_rule: GroupRule | None = None
 
 
 @dataclass(frozen=True)
@@ -298,6 +300,7 @@ def _row_to_group(row: Any) -> GroupRecord:
         updated_at=row["updated_at"],
         member_count=int(row["member_count"] or 0) if "member_count" in row.keys() else 0,  # noqa: SIM118
         directory_managed="directory_managed" in row.keys() and bool(row["directory_managed"]),  # noqa: SIM118
+        membership_rule=GroupRule.decode(row["membership_rule"]) if "membership_rule" in row.keys() and row["membership_rule"] else None,  # noqa: SIM118
     )
 
 
@@ -495,7 +498,10 @@ class AccessControlStore:
         workspace_id: str | None = None,
         description: str = "",
         created_by: str | None = None,
+        membership_rule: GroupRule | None = None,
     ) -> GroupRecord:
+        if membership_rule and workspace_id:
+            raise ValueError("rule_requires_team_scope")
         now = _now()
         group = GroupRecord(
             id=_id("grp"),
@@ -528,8 +534,14 @@ class AccessControlStore:
                     group.updated_at,
                 ),
             )
+            if membership_rule:
+                await db.execute("UPDATE groups SET membership_rule=? WHERE team_id=? AND id=?", (membership_rule.encode(), team_id, group.id))
             await self._bump_policy_epoch_conn(db, team_id)
             await db.commit()
+        if membership_rule:
+            result = await self.get_group(team_id, group.id)
+            assert result is not None
+            return result
         return group
 
     async def list_groups(
@@ -558,7 +570,7 @@ class AccessControlStore:
         return [_row_to_group(r) for r in rows]
 
     async def get_group(self, team_id: str, group_id: str) -> GroupRecord | None:
-        async with diagnostic_connect(self.db_path) as db:
+        async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT g.*, COUNT(CASE WHEN gm.status='active' THEN 1 END) AS member_count "
@@ -594,6 +606,8 @@ class AccessControlStore:
                 group = await self._get_group_conn(db, team_id, group_id)
                 if group is None:
                     raise KeyError("group_not_found")
+                if group.membership_rule:
+                    raise ValueError("edit_group_rule")
                 if group.directory_managed:
                     raise ValueError("Edit this group in its connected directory.")
                 await self._assert_user_in_team_conn(db, user_id, team_id)
@@ -622,6 +636,8 @@ class AccessControlStore:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 group = await self._get_group_conn(db, team_id, group_id)
+                if group and group.membership_rule:
+                    raise ValueError("edit_group_rule")
                 if group and group.directory_managed:
                     raise ValueError("Edit this group in its connected directory.")
                 cur = await db.execute(
@@ -641,7 +657,7 @@ class AccessControlStore:
         return changed
 
     async def list_group_members(self, team_id: str, group_id: str) -> list[GroupMemberRecord]:
-        async with diagnostic_connect(self.db_path) as db:
+        async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT gm.*, u.email, u.display_name "
@@ -871,6 +887,28 @@ class AccessControlStore:
                 cur.row_factory = aiosqlite.Row
                 rows = await cur.fetchall()
         return [_row_to_grant(row) for row in rows], total
+
+    async def active_grant_targets(self, team_id: str, resource_kinds: tuple[str, ...]) -> list[tuple[str, str]]:
+        """``(resource_kind, resource_id)`` of each unrevoked, unexpired grant of a Team on ``resource_kinds``.
+
+        One row per grant, so a target with two grants appears twice. Both effects are listed:
+        an allow grant turns its target into an allow list and a deny grant refuses, so either
+        one narrows access to that target.
+        """
+        if not team_id or not resource_kinds:
+            return []
+        kinds = ",".join("?" for _ in resource_kinds)
+        async with (
+            open_pooled_read_ctx(self.db_path) as db,
+            db.execute(
+                "SELECT resource_kind, resource_id FROM resource_grants "  # noqa: S608 -- Placeholders only.
+                f"WHERE team_id=? AND resource_kind IN ({kinds}) AND revoked_at IS NULL "
+                "AND (expires_at IS NULL OR expires_at > ?)",
+                [team_id, *resource_kinds, _now()],
+            ) as cur,
+        ):
+            rows = await cur.fetchall()
+        return [(str(kind), str(resource_id)) for kind, resource_id in rows]
 
     async def revoke_resource_grant(
         self,

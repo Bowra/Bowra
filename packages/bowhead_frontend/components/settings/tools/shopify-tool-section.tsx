@@ -9,7 +9,11 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { SecretInput } from "@/components/ui/secret-input";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import {
   createShopifyTool,
   deleteShopifyTool,
@@ -36,19 +40,16 @@ export function ShopifyToolSection({
   const t = useTranslations("shopify_tool");
   const [editing, setEditing] = useState<TeamBuiltinTool | "new" | null>(null);
   const [removing, setRemoving] = useState<TeamBuiltinTool | null>(null);
-  const [form, setForm] = useState<ShopifyToolInput>(empty);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   function close() {
     setEditing(null);
-    setForm(empty);
     setError("");
   }
 
   useEffect(() => {
     if (createRequest > 0) {
-      setForm(empty);
       setError("");
       setEditing("new");
     }
@@ -79,7 +80,7 @@ export function ShopifyToolSection({
     }
   }
 
-  async function save() {
+  async function save(form: ShopifyToolInput) {
     const target = editing;
     if (!target) return;
     await run(async () => {
@@ -114,7 +115,6 @@ export function ShopifyToolSection({
             onClick={() => {
               setEditing(tool);
               setError("");
-              setForm({ name: tool.name, shop_domain: tool.shop_domain ?? "", client_id: tool.client_id ?? "", client_secret: "" });
             }}
           >
             {t("edit")}
@@ -139,38 +139,13 @@ export function ShopifyToolSection({
       ))}
       {error && !editing ? <Notice tone="error">{error}</Notice> : null}
       {editing ? (
-        <Dialog title={editing === "new" ? t("add_title") : t("edit_title")} onClose={busy ? () => undefined : close}>
-          <p>{t("intro")}</p>
-          {(["name", "shop_domain", "client_id", "client_secret"] as const).map((key) => (
-            <Field key={key} id={`shopify-${key}`} label={t(key)}>
-              <input
-                id={`shopify-${key}`}
-                className="ui-input"
-                type={key === "client_secret" ? "password" : "text"}
-                autoComplete="off"
-                disabled={busy || (key === "shop_domain" && editing !== "new")}
-                maxLength={key === "name" ? 60 : key === "client_secret" ? 4096 : 128}
-                value={form[key]}
-                onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))}
-                placeholder={key === "client_secret" && editing !== "new" ? t("keep_secret") : key === "shop_domain" ? "store.myshopify.com" : ""}
-              />
-            </Field>
-          ))}
-          <p className="legacy-tools-pbi-note">{t("app_note")}</p>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <div className="legacy-tools-pbi-actions">
-            <Button variant="secondary" disabled={busy} onClick={close}>
-              {t("cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={busy || !form.name.trim() || !form.shop_domain.trim() || !form.client_id.trim() || (editing === "new" && !form.client_secret)}
-              onClick={() => void save()}
-            >
-              {t("verify_save")}
-            </Button>
-          </div>
-        </Dialog>
+        <ShopifyDialog
+          tool={editing === "new" ? null : editing}
+          busy={busy}
+          error={error}
+          onClose={close}
+          onSave={(form) => void save(form)}
+        />
       ) : null}
       {removing ? (
         <ConfirmDialog
@@ -189,6 +164,98 @@ export function ShopifyToolSection({
           }
         />
       ) : null}
+    </>
+  );
+}
+
+type ShopifyErrors = Partial<Record<"name" | "shop_domain" | "client_id" | "client_secret", string>>;
+
+/** Add or edit one Shopify connection. Save always tests the shop first, so the primary is 测试并保存. */
+function ShopifyDialog({ tool, busy, error, onClose, onSave }: {
+  tool: TeamBuiltinTool | null;
+  busy: boolean;
+  error: string;
+  onClose: () => void;
+  onSave: (form: ShopifyToolInput) => void;
+}) {
+  const t = useTranslations("shopify_tool");
+  const initial: ShopifyToolInput = tool
+    ? { name: tool.name, shop_domain: tool.shop_domain ?? "", client_id: tool.client_id ?? "", client_secret: "" }
+    : empty;
+  const [form, setForm] = useState<ShopifyToolInput>(initial);
+  const [replacing, setReplacing] = useState(false);
+  const [errors, setErrors] = useState<ShopifyErrors>({});
+  const needsSecret = !tool || replacing;
+  const dirty = (["name", "shop_domain", "client_id", "client_secret"] as const).some((key) => form[key].trim() !== initial[key].trim());
+  const { requestClose, guardDialog } = useDirtyCloseGuard(dirty && !busy, onClose);
+
+  function setField(key: keyof ShopifyErrors, value: string) {
+    setForm((current) => ({ ...current, [key]: value }));
+    setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
+  }
+
+  function submit() {
+    const next: ShopifyErrors = {};
+    if (!form.name.trim()) next.name = t("name_required");
+    if (!tool && !form.shop_domain.trim()) next.shop_domain = t("domain_required");
+    if (!form.client_id.trim()) next.client_id = t("client_required");
+    if (needsSecret && !form.client_secret.trim()) next.client_secret = t("secret_required");
+    setErrors(next);
+    if (Object.values(next).some(Boolean)) {
+      focusFirstInvalid();
+      return;
+    }
+    onSave({ name: form.name.trim(), shop_domain: form.shop_domain.trim(), client_id: form.client_id.trim(), client_secret: needsSecret ? form.client_secret.trim() : "" });
+  }
+
+  return (
+    <>
+      <Dialog
+        title={tool ? t("edit_title") : t("add_title")}
+        onClose={requestClose}
+        busy={busy}
+        footer={
+          <>
+            <Button disabled={busy} onClick={requestClose}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" loading={busy} onClick={submit}>
+              {t("verify_save")}
+            </Button>
+          </>
+        }
+      >
+        <p className="legacy-tools-dialog-lead">{t("intro")}</p>
+        <Field id="shopify-name" label={t("name")} error={errors.name}>
+          <Input name="shopify_name" value={form.name} maxLength={60} onValueChange={(value) => setField("name", value)} />
+        </Field>
+        {tool ? (
+          <Field id="shopify-shop_domain" label={t("shop_domain")} readOnly={{ reason: t("shop_domain_locked") }}>
+            <span className="bh-mono">{tool.shop_domain}</span>
+          </Field>
+        ) : (
+          <Field id="shopify-shop_domain" label={t("shop_domain")} error={errors.shop_domain}>
+            <Input name="shopify_shop_domain" mono value={form.shop_domain} maxLength={128} placeholder="store.myshopify.com" onValueChange={(value) => setField("shop_domain", value)} />
+          </Field>
+        )}
+        <Field id="shopify-client_id" label={t("client_id")} error={errors.client_id}>
+          <Input name="shopify_client_id" mono value={form.client_id} maxLength={128} onValueChange={(value) => setField("client_id", value)} />
+        </Field>
+        <Field id="shopify-client_secret" label={t("client_secret")} hint={t("secret_note")} error={errors.client_secret}>
+          <SecretInput
+            name="shopify_client_secret"
+            value={form.client_secret}
+            onValueChange={(value) => setField("client_secret", value)}
+            saved={tool ? {} : null}
+            replacing={replacing}
+            onReplacingChange={(next) => { setReplacing(next); setErrors((current) => ({ ...current, client_secret: undefined })); }}
+            disabled={busy}
+          />
+        </Field>
+        <p className="legacy-tools-pbi-note">{t("app_note")}</p>
+        {error ? <Notice tone="error" className="legacy-tools-dialog-error">{error}</Notice> : null}
+      </Dialog>
+      {guardDialog}
     </>
   );
 }

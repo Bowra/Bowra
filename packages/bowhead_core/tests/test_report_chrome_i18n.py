@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
+
 from bowhead_core.agents.lead_orchestrator import (
     _chat_text_with_report,
     _claims_canvas_pointer,
@@ -15,6 +18,31 @@ from bowhead_core.report_writer_loop import _report_meta_pills
 _EN = LanguageContext(ui_language="en-US", output_language="en-US")
 _DE = LanguageContext(ui_language="de-DE", output_language="de-DE")
 _EN_POINTER = "The full report is on the canvas."
+
+
+def test_spanish_report_chrome_and_pointer_reconciliation() -> None:
+    from bowhead_core.report_chrome_text import _CHROME, delivery_gaps_notice
+
+    assert set(_CHROME["es-ES"]) == set(_CHROME["en-US"])
+    assert chrome_lang(SimpleNamespace(output_language="es-ES")) == "es-ES"
+    pointer = chrome_text("canvas_pointer", "es-ES")
+    assert pointer == "El informe completo está en el lienzo."
+    assert _claims_canvas_pointer(pointer)
+    assert _strip_canvas_pointer(f"Los ingresos aumentaron. {pointer}") == "Los ingresos aumentaron."
+    assert not _claims_canvas_pointer("Las ventas de lienzo aumentaron.")
+    assert delivery_gaps_notice(["falta el gráfico"], "es-ES") == "No completado: falta el gráfico."
+    assert "no se pudo confirmar" in delivery_gaps_notice(["falta el gráfico"], "es-ES", unconfirmed=True).lower()
+
+
+def test_spanish_numeric_caveat_remains_recognizable_after_persistence() -> None:
+    from bowhead_core.analysis_payload import check_fabrication_back_reference, non_provenance_caveats, provenance_caveats
+
+    caveats = check_fabrication_back_reference({"kpis": [{"label": "Ingresos", "value": "987"}]}, {12.0}, lang="es-ES")
+    assert len(caveats) == 1
+    assert "987 en el indicador 1" in caveats[0]
+    stored = json.loads(json.dumps({"caveats": [*caveats, "Los datos cubren un mes."]}))
+    assert provenance_caveats(stored) == caveats
+    assert non_provenance_caveats(stored) == ["Los datos cubren un mes."]
 
 
 def test_chrome_table_en_zh_and_default() -> None:

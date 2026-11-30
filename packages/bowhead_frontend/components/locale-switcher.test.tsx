@@ -70,6 +70,16 @@ function openMenu() {
 }
 
 describe("options (D1)", () => {
+  it("offers Spanish in the interface menu when admitted", () => {
+    const runtime = window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean };
+    runtime.__BOWHEAD_SPANISH_ENABLED__ = true;
+    try {
+      renderButton();
+      expect(within(openMenu()).getByRole("menuitemradio", { name: "Español" })).toBeTruthy();
+    } finally {
+      delete runtime.__BOWHEAD_SPANISH_ENABLED__;
+    }
+  });
   it("lists Automatic, then the four languages in their own names, fixed order, with lang and one check", () => {
     renderButton();
     const menu = openMenu();

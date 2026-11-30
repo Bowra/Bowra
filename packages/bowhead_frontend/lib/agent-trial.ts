@@ -5,7 +5,7 @@
  *
  * - Which release candidate a trial message names: reuse the current one when it covers the saved draft (or is
  *   in review, or is under test, decision TD1), otherwise prepare one from the saved draft (`replace_candidate`
- *   for a stale prepared one).
+ *   for a stale prepared one); nothing when the saved draft equals the release.
  * - The save rule before trying (or sending): only 工作说明 unsaved → save without asking; other fields unsaved →
  *   ask, naming them. Shared with AI 优化, which uses the same rule with its own button words.
  * - The trial reference in the input document and the per-answer draft label.
@@ -39,10 +39,20 @@ export type TrialCandidatePlan =
   | { kind: "reuse"; candidateId: string; revisionRef: string; candidateKind: "draft" | "submitted"; underTest: boolean }
   /** Freeze the saved draft; `replace` withdraws the stale prepared candidate in the same request. */
   | { kind: "prepare"; replace: { candidate_id: string; candidate_row_version: number; candidate_hash: string } | null }
-  /** The saved draft equals the released version: nothing to try. */
+  /** The saved draft equals the released version (`savedDraftUnchanged`): nothing to try. */
   | { kind: "nothing" }
   /** The draft was made on an older release and has to be updated before it can be frozen. */
   | { kind: "rebase" };
+
+/**
+ * The saved draft has nothing to try: there is no working copy, or the server lists no field that differs from the
+ * release (`draft_changes` present and empty, e.g. a draft edited back to the release text). The release bar reads the
+ * same facts as 「没有未发布的修改」 (F17), so a trial never freezes a candidate the bar calls unchanged (116 pass 2, G2).
+ * Servers without `draft_changes` fall back to the working copy alone.
+ */
+export function savedDraftUnchanged(workbench: Pick<AgentVersionWorkbench, "next_draft_identity" | "draft_changes">): boolean {
+  return !workbench.next_draft_identity || workbench.draft_changes?.length === 0;
+}
 
 export function trialCandidatePlan(workbench: AgentVersionWorkbench): TrialCandidatePlan {
   const candidate = workbench.candidate_identity;
@@ -52,21 +62,28 @@ export function trialCandidatePlan(workbench: AgentVersionWorkbench): TrialCandi
     return { kind: "reuse", candidateId: candidate.candidate_id, revisionRef: candidate.revision_id, candidateKind: "submitted", underTest: false };
   }
   if (candidate?.state === "prepared") {
+    const underTest = Boolean(workbench.active_execution_summary && ACTIVE_TEST.has(workbench.active_execution_summary.status));
+    // The saved draft equals the release, so a prepared candidate is either one the draft went back from or one
+    // equal to the release: nothing to try, as the release bar says (116 acceptance pass 3, H2). A running test
+    // keeps its candidate (TD1).
+    if (!underTest && workbench.draft_changes?.length === 0) return { kind: "nothing" };
     if (!workbench.draft_ahead_of_candidate) {
       return { kind: "reuse", candidateId: candidate.candidate_id, revisionRef: candidate.revision_id, candidateKind: "draft", underTest: false };
     }
     // TD1: replacing the candidate would stop its running test, so the trial keeps using it.
-    if (workbench.active_execution_summary && ACTIVE_TEST.has(workbench.active_execution_summary.status)) {
+    if (underTest) {
       return { kind: "reuse", candidateId: candidate.candidate_id, revisionRef: candidate.revision_id, candidateKind: "draft", underTest: true };
     }
     if (workbench.draft_rebase_state === "required") return { kind: "rebase" };
+    // The draft was edited back to the release after the freeze: freezing it again would try the live version.
+    if (savedDraftUnchanged(workbench)) return { kind: "nothing" };
     return {
       kind: "prepare",
       replace: { candidate_id: candidate.candidate_id, candidate_row_version: candidate.row_version, candidate_hash: candidate.candidate_hash },
     };
   }
   if (workbench.draft_rebase_state === "required") return { kind: "rebase" };
-  if (!workbench.next_draft_identity) return { kind: "nothing" };
+  if (savedDraftUnchanged(workbench)) return { kind: "nothing" };
   return { kind: "prepare", replace: null };
 }
 

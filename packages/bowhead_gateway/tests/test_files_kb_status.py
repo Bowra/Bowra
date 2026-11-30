@@ -117,6 +117,8 @@ def _items(client: TestClient, headers: dict[str, str]) -> dict[str, dict]:
 
 
 async def test_list_carries_kb_status_for_promoted_file_in_one_batch(env) -> None:
+    from bowhead_core.kb.knowledge_base_store import default_knowledge_base_id
+
     client, artifacts, kb = env
     ready = await _art(artifacts, "ready.pdf")
     broken = await _art(artifacts, "broken.pdf")
@@ -137,6 +139,8 @@ async def test_list_carries_kb_status_for_promoted_file_in_one_batch(env) -> Non
         "parse_progress_pct": None,
         "parse_stuck": False,
         "parse_error_code": None,
+        # Knowledge bases are on by default: the Knowledge column names the file's knowledge base.
+        "knowledge_base_id": default_knowledge_base_id(_TEAM, "personal", _UID),
     }
     assert by_id[broken.id]["kb"]["scope"] == "space"
     assert by_id[broken.id]["kb"]["parse_status"] == "failed"

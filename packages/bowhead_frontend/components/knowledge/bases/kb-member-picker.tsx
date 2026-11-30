@@ -8,7 +8,8 @@
  * of its Space (Q2), read from the Space member list and intersected with the directory. Groups come from the
  * groups directory, and the server decides whether a group applies (C8). Spaces are offered only for Team knowledge
  * bases and stand for that Space's members (C9). Both directory endpoints degrade to empty lists while they are
- * unavailable, so an empty unfiltered directory (the caller is always in it) is reported as unavailable.
+ * unavailable, so an empty unfiltered directory (the caller is always in it) is reported as unavailable. Space viewers
+ * can only use a Space knowledge base, so choosing one offers only "Can use", with the reason.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
@@ -50,6 +51,7 @@ export const KB_MEMBER_INVALID_REASONS = [
   "group_not_applicable",
   "space_entries_team_only",
   "space_not_found",
+  "space_viewer",
 ] as const;
 
 export type KbMemberInvalidReason = (typeof KB_MEMBER_INVALID_REASONS)[number];
@@ -146,7 +148,8 @@ const MAX_AUTO_PAGES = 5;
 const IDLE_LIMIT = 5;
 const SEARCH_DEBOUNCE_MS = 180;
 
-type SpaceMembers = { status: "idle" | "loading" | "ready" | "failed"; ids: ReadonlySet<string> };
+/** The Space's member IDs and their roles (`admin`, `member`, `viewer`). */
+type SpaceMembers = { status: "idle" | "loading" | "ready" | "failed"; roles: ReadonlyMap<string, string> };
 
 export interface KbMemberPickerProps {
   kb: Pick<KnowledgeBaseDTO, "id" | "home" | "home_id">;
@@ -163,6 +166,7 @@ export interface KbMemberPickerProps {
 
 export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, autoFocus = false }: KbMemberPickerProps) {
   const t = useTranslations("knowledge_bases.members");
+  const tCommon = useTranslations("knowledge_bases.common");
   const tErrors = useTranslations("knowledge_base");
   const { items: spaces } = useSpaceSelection();
   const isSpace = kb.home === "space";
@@ -182,7 +186,7 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
   const [loadingMore, setLoadingMore] = useState(false);
   const [directoryUnavailable, setDirectoryUnavailable] = useState(false);
   const [groups, setGroups] = useState<DirectoryGroup[]>([]);
-  const [spaceMembers, setSpaceMembers] = useState<SpaceMembers>({ status: isSpace ? "loading" : "idle", ids: new Set() });
+  const [spaceMembers, setSpaceMembers] = useState<SpaceMembers>({ status: isSpace ? "loading" : "idle", roles: new Map() });
   const requestRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = useId();
@@ -198,13 +202,15 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
       // A failed read leaves no groups to offer; people and Spaces stay searchable.
       .catch(() => undefined);
     if (isSpace) {
-      setSpaceMembers({ status: "loading", ids: new Set() });
-      apiJson<{ members?: Array<{ user_id: string }> }>(`/api/v1/workspaces/${encodeURIComponent(kb.home_id)}/members`)
+      setSpaceMembers({ status: "loading", roles: new Map() });
+      apiJson<{ members?: Array<{ user_id: string; role?: string | null }> }>(`/api/v1/workspaces/${encodeURIComponent(kb.home_id)}/members`)
         .then((result) => {
-          if (alive) setSpaceMembers({ status: "ready", ids: new Set((result.members ?? []).map((member) => member.user_id)) });
+          if (alive) {
+            setSpaceMembers({ status: "ready", roles: new Map((result.members ?? []).map((member) => [member.user_id, member.role ?? ""])) });
+          }
         })
         .catch(() => {
-          if (alive) setSpaceMembers({ status: "failed", ids: new Set() });
+          if (alive) setSpaceMembers({ status: "failed", roles: new Map() });
         });
     }
     return () => {
@@ -212,7 +218,7 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
     };
   }, [isSpace, kb.home_id]);
 
-  const spaceIds = spaceMembers.ids;
+  const spaceRoles = spaceMembers.roles;
   // Where people come from: the directory, nothing (the Space member list failed), or not yet known.
   const peopleSource: "directory" | "none" | "pending" = !isSpace
     ? "directory"
@@ -231,13 +237,13 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
       for (let page = 0; page < MAX_AUTO_PAGES && next != null; page += 1) {
         const result = await fetchTeamDirectory(term || undefined, next);
         raw += result.items.length;
-        items = items.concat(isSpace ? result.items.filter((user) => spaceIds.has(user.id)) : result.items);
+        items = items.concat(isSpace ? result.items.filter((user) => spaceRoles.has(user.id)) : result.items);
         next = result.next_cursor;
         if (!isSpace || items.length >= PEOPLE_TARGET) break;
       }
       return { items, next, raw };
     },
-    [isSpace, spaceIds],
+    [isSpace, spaceRoles],
   );
 
   // Debounced first page per query; out-of-order answers are dropped.
@@ -312,12 +318,16 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
     setError(null);
   };
 
+  // Space viewers can only use a Space knowledge base (the server refuses more); Team admins among them who manage it
+  // anyway are automatic managers and never offered here.
+  const viewerOnly = isSpace && selected?.principal_type === "user" && spaceRoles.get(selected.principal_id) === "viewer";
+
   const add = async () => {
     if (!selected || adding || busy) return;
     setAdding(true);
     setError(null);
     try {
-      await onAdd(selected, level);
+      await onAdd(selected, viewerOnly ? "use" : level);
       setSelected(null);
       setQuery("");
       setLevel("use");
@@ -464,12 +474,19 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
             </div>
           ) : null}
         </div>
-        <KbLevelMenu value={level} onChange={setLevel} label={t("picker_level_menu")} disabled={adding} testId="kb-member-picker-level" />
+        {viewerOnly ? (
+          <span className="kbm-level-fixed" data-testid="kb-member-picker-level-fixed">
+            {tCommon("level_use")}
+          </span>
+        ) : (
+          <KbLevelMenu value={level} onChange={setLevel} label={t("picker_level_menu")} disabled={adding} testId="kb-member-picker-level" />
+        )}
         <Button variant="secondary" onClick={() => void add()} disabled={!selected || adding || busy} loading={adding}>
           {adding ? t("picker_adding") : t("picker_add")}
         </Button>
       </div>
       <p className="kbm-picker-hint">{t(isSpace ? "picker_hint_space" : "picker_hint_team")}</p>
+      {viewerOnly && selected ? <Notice tone="muted">{t("reason_space_viewer", { name: selected.name })}</Notice> : null}
       {directoryUnavailable ? <Notice tone="muted">{t("picker_directory_unavailable")}</Notice> : null}
       {peopleUnavailable ? <Notice tone="muted">{t("picker_space_members_unavailable")}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}

@@ -80,6 +80,16 @@ def _selected_builtin_names(definition: dict[str, Any]) -> set[str]:
     return {item.removeprefix("builtin:") for item in value if isinstance(item, str) and item.startswith("builtin:")}
 
 
+def _selected_team_plugins(definition: dict[str, Any]) -> frozenset[str]:
+    """Team Plugin ids a team Agent selected (``capability_ids``); a malformed selection counts as none."""
+    from bowhead_core.team_plugin_store import TeamPluginError, selected_plugin_ids
+
+    try:
+        return frozenset(selected_plugin_ids(definition))
+    except TeamPluginError:
+        return frozenset()
+
+
 async def _team_plugin_tools(db: Any, team_id: str, plugin_ids: set[str]) -> dict[str, set[str]]:
     contents: dict[str, set[str]] = {}
     for plugin_id in plugin_ids:
@@ -94,11 +104,85 @@ async def _team_plugin_tools(db: Any, team_id: str, plugin_ids: set[str]) -> dic
     return contents
 
 
+@dataclass(frozen=True)
+class _TeamAgent:
+    id: str
+    name: str
+    display_name: str
+    team_plugins: frozenset[str]
+    builtin_plugins: frozenset[str]
+    # Runtime Tool names it can call: its own selection plus every Tool its built-in and team Plugins bring.
+    tools: frozenset[str]
+
+
+async def _live_team_agents(db: Any, team_id: str) -> list[_TeamAgent]:
+    """Enabled team Agents with what their live revision can call; malformed definitions are skipped."""
+    async with db.execute(
+        """SELECT agent.id, agent.name, agent.display_name, revision.definition_json
+           FROM team_subagent agent
+           JOIN team_subagent_revision revision ON revision.id=agent.live_revision_id AND revision.team_id=agent.team_id
+           WHERE agent.team_id=? AND agent.status='enabled'
+           ORDER BY agent.display_name, agent.name""",
+        (team_id,),
+    ) as cursor:
+        rows = await cursor.fetchall()
+    parsed: list[tuple[str, str, str, dict[str, Any]]] = []
+    for agent_id, name, display_name, definition_json in rows:
+        try:
+            definition = json.loads(definition_json)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(definition, dict):
+            parsed.append((str(agent_id), str(name), str(display_name or name), definition))
+    wanted = {plugin_id for *_rest, definition in parsed for plugin_id in _selected_team_plugins(definition)}
+    plugin_tools = await _team_plugin_tools(db, team_id, wanted)
+    agents = []
+    for agent_id, name, display_name, definition in parsed:
+        team_plugins = _selected_team_plugins(definition)
+        builtin = frozenset(_selected_builtin_names(definition))
+        tool_refs = definition.get("tool_refs")
+        tools = {runtime_tool_name(tool) for tool in tool_refs if isinstance(tool, str)} if isinstance(tool_refs, list) else set()
+        for plugin_id in team_plugins:
+            tools |= plugin_tools.get(plugin_id, set())
+        for plugin_name in builtin:
+            tools |= (_builtin_plugin_tools(plugin_name) or (frozenset(), ""))[0]
+        agents.append(_TeamAgent(agent_id, name, display_name, team_plugins, builtin, frozenset(tools)))
+    return agents
+
+
+def _affects(agent: _TeamAgent, kind: ImpactKind, ident: str) -> bool:
+    """Whether turning the resource off takes something from this Agent (the one rule behind both reads)."""
+    if kind == "team_plugin":
+        return ident in agent.team_plugins
+    if kind == "builtin_tool":
+        return ident in agent.tools
+    # Team Agents that selected the built-in Plugin lose what it brought; Tools they also selected directly
+    # survive, but the Agent still counts as affected.
+    return ident in agent.builtin_plugins
+
+
+async def _active_schedules(db: Any, team_id: str) -> dict[str, list[tuple[str, str]]]:
+    """Active scheduled tasks with a ready Agent binding, by bound Agent id: ``[(job id, job name)]``."""
+    async with db.execute(
+        """SELECT job.id, job.name, binding.agent_id
+           FROM scheduled_job_agent_binding binding
+           JOIN scheduled_jobs job ON job.id=binding.job_id
+           JOIN workspaces workspace ON workspace.id=job.workspace_id
+           WHERE workspace.team_id=? AND binding.state='ready' AND job.status='active'
+           ORDER BY job.name, job.id""",
+        (team_id,),
+    ) as cursor:
+        rows = await cursor.fetchall()
+    by_agent: dict[str, list[tuple[str, str]]] = {}
+    for job_id, job_name, agent_id in rows:
+        by_agent.setdefault(str(agent_id), []).append((str(job_id), str(job_name)))
+    return by_agent
+
+
 async def disable_impact(db_path: str, team_id: str, kind: ImpactKind, ident: str) -> dict[str, Any] | None:
     """Agents and active scheduled tasks affected by disabling one resource; None if it does not exist."""
     from bowhead_core._db import open_shared_ctx
     from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
-    from bowhead_core.team_plugin_store import selected_plugin_ids
 
     if kind == "builtin_tool" and ident not in USER_VISIBLE_TOOLS:
         return None
@@ -112,61 +196,14 @@ async def disable_impact(db_path: str, team_id: str, kind: ImpactKind, ident: st
             async with db.execute("SELECT 1 FROM team_capability WHERE team_id=? AND id=?", (team_id, ident)) as cursor:
                 if await cursor.fetchone() is None:
                     return None
-        async with db.execute(
-            """SELECT agent.id, agent.name, agent.display_name, revision.definition_json
-               FROM team_subagent agent
-               JOIN team_subagent_revision revision ON revision.id=agent.live_revision_id AND revision.team_id=agent.team_id
-               WHERE agent.team_id=? AND agent.status='enabled'
-               ORDER BY agent.display_name, agent.name""",
-            (team_id,),
-        ) as cursor:
-            rows = await cursor.fetchall()
-        live: list[tuple[str, str, str, dict[str, Any]]] = []
-        for agent_id, name, display_name, definition_json in rows:
-            try:
-                definition = json.loads(definition_json)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(definition, dict):
-                live.append((str(agent_id), str(name), str(display_name or name), definition))
-        plugin_tools: dict[str, set[str]] = {}
-        if kind == "builtin_tool":
-            wanted = {plugin_id for *_rest, definition in live for plugin_id in selected_plugin_ids(definition)}
-            plugin_tools = await _team_plugin_tools(db, team_id, wanted)
-        team_agents = []
-        for agent_id, name, display_name, definition in live:
-            plugins = selected_plugin_ids(definition)
-            builtin_selected = _selected_builtin_names(definition)
-            if kind == "team_plugin":
-                hit = ident in plugins
-            elif kind == "builtin_tool":
-                direct = {runtime_tool_name(str(tool)) for tool in definition.get("tool_refs") or [] if isinstance(tool, str)}
-                hit = (
-                    ident in direct
-                    or any(ident in plugin_tools.get(plugin_id, set()) for plugin_id in plugins)
-                    or any(ident in (_builtin_plugin_tools(selected) or (frozenset(), ""))[0] for selected in builtin_selected)
-                )
-            else:
-                # Team Agents that selected the built-in Plugin lose what it brought; Tools they also
-                # selected directly survive, but the Agent still counts as affected.
-                hit = ident in builtin_selected
-            if hit:
-                team_agents.append({"id": agent_id, "name": name, "display_name": display_name})
-        agent_ids = [f"system:{name}" for name in system_agents] + [item["id"] for item in team_agents]
-        schedules: list[dict[str, str]] = []
-        if agent_ids:
-            placeholders = ",".join("?" for _ in agent_ids)
-            async with db.execute(
-                f"""SELECT job.id, job.name, binding.agent_id
-                    FROM scheduled_job_agent_binding binding
-                    JOIN scheduled_jobs job ON job.id=binding.job_id
-                    JOIN workspaces workspace ON workspace.id=job.workspace_id
-                    WHERE workspace.team_id=? AND binding.state='ready' AND job.status='active'
-                      AND binding.agent_id IN ({placeholders})
-                    ORDER BY job.name, job.id""",  # noqa: S608 -- placeholders only
-                (team_id, *agent_ids),
-            ) as cursor:
-                schedules = [{"id": str(row[0]), "name": str(row[1]), "agent_id": str(row[2])} for row in await cursor.fetchall()]
+        agents = await _live_team_agents(db, team_id)
+        schedules_by_agent = await _active_schedules(db, team_id)
+    team_agents = [{"id": agent.id, "name": agent.name, "display_name": agent.display_name} for agent in agents if _affects(agent, kind, ident)]
+    agent_ids = [f"system:{name}" for name in system_agents] + [item["id"] for item in team_agents]
+    jobs = {job: (name, agent_id) for agent_id in agent_ids for job, name in schedules_by_agent.get(agent_id, [])}
+    schedules = [
+        {"id": job, "name": name, "agent_id": agent_id} for job, (name, agent_id) in sorted(jobs.items(), key=lambda item: (item[1][0], item[0]))
+    ]
     return {
         "kind": kind,
         "id": ident,
@@ -174,3 +211,42 @@ async def disable_impact(db_path: str, team_id: str, kind: ImpactKind, ident: st
         "team_agents": team_agents,
         "scheduled_tasks": schedules,
     }
+
+
+def _count(system_agents: list[str], team_agent_ids: list[str], schedules_by_agent: dict[str, list[tuple[str, str]]]) -> dict[str, int]:
+    agent_ids = [f"system:{name}" for name in system_agents] + team_agent_ids
+    jobs = {job for agent_id in agent_ids for job, _name in schedules_by_agent.get(agent_id, [])}
+    return {"team_agents": len(team_agent_ids), "system_agents": len(system_agents), "scheduled_tasks": len(jobs)}
+
+
+async def usage_summary(db_path: str, team_id: str) -> dict[str, dict[str, dict[str, int]]]:
+    """How many Agents and active scheduled tasks use each built-in Tool, built-in Plugin, team Plugin and external
+    Tool: the counts of the lists ``disable_impact`` returns for each, read in one pass. Display only.
+
+    External Tools are keyed by the ref team Agents select (the catalog's stable ref) and count team Agents only;
+    whether built-in helpers can use a source is reported on the Tool Source list.
+    """
+    from bowhead_core._db import open_shared_ctx
+    from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
+    from bowhead_core.system_plugins import builtin_plugins
+
+    async with open_shared_ctx(db_path) as db:
+        agents = await _live_team_agents(db, team_id)
+        async with db.execute("SELECT id FROM team_capability WHERE team_id=? ORDER BY id", (team_id,)) as cursor:
+            team_plugin_ids = [str(row[0]) for row in await cursor.fetchall()]
+        schedules_by_agent = await _active_schedules(db, team_id)
+
+    def summarize(kind: ImpactKind, ident: str, system_agents: list[str]) -> dict[str, int]:
+        return _count(system_agents, [agent.id for agent in agents if _affects(agent, kind, ident)], schedules_by_agent)
+
+    builtin_tools = {}
+    for name in sorted(USER_VISIBLE_TOOLS):
+        runtime = runtime_tool_name(name)
+        builtin_tools[name] = summarize("builtin_tool", runtime, _affected_system_agents("builtin_tool", runtime) or [])
+    plugin_names = sorted({plugin.name for plugin in builtin_plugins()})
+    builtin = {name: summarize("builtin_plugin", name, _affected_system_agents("builtin_plugin", name) or []) for name in plugin_names}
+    team = {plugin_id: summarize("team_plugin", plugin_id, []) for plugin_id in team_plugin_ids}
+    known = {runtime_tool_name(name) for name in USER_VISIBLE_TOOLS}
+    external_refs = sorted({tool for agent in agents for tool in agent.tools if tool not in known})
+    external = {ref: _count([], [agent.id for agent in agents if ref in agent.tools], schedules_by_agent) for ref in external_refs}
+    return {"builtin_tools": builtin_tools, "builtin_plugins": builtin, "team_plugins": team, "external_tools": external}

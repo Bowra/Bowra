@@ -101,7 +101,7 @@ def _pdf(pages: list[list[str]]) -> bytes:
     return buffer.getvalue()
 
 
-async def _keep_render(store, document, pdf: bytes, *, renderer: str = "docx-script-worker-v1|docx-results-preview-v1|1|http://executor") -> None:
+async def _keep_render(store, document, pdf: bytes, *, renderer: str = "docx-script-worker-v1|docx-results-preview-v1|2|http://executor") -> None:
     """Keep a render the way the Results view does: under the stored object's identity."""
     head = await store.backend.head(document.path)
     await write_view(store.backend, document.id, "docx-pdf", source=str(head.identity or head.etag), renderer=renderer, pdf=pdf)

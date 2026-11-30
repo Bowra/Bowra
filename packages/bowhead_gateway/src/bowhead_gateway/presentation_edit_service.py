@@ -87,9 +87,13 @@ async def latest_version_facts(app: Any, store: ArtifactStore, latest_id: str | 
 
 
 async def resolve_target(app: Any, store: ArtifactStore, *, session_id: str, user_id: str, artifact_id: str) -> EditTarget:
-    """The latest version of a deck in the owner's Results that this person may edit."""
-    versions = await store.list_result_versions(session_id=session_id, user_id=user_id, artifact_id=artifact_id)
-    if not versions or not any(version.id == artifact_id for version in versions):
+    """The latest version of a deck in the owner's Results that this person may edit.
+
+    Any other version is a newer-version conflict, including one pruned (kept-version limit)
+    while the editor still had it open; only a file without a live version in scope is unavailable.
+    """
+    versions = await store.list_result_versions(session_id=session_id, user_id=user_id, artifact_id=artifact_id, include_deleted_anchor=True)
+    if not versions:
         raise edit_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
     latest = versions[0]
     if latest.id != artifact_id:

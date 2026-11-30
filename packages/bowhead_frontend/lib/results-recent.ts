@@ -1,6 +1,7 @@
 import type { ResultsScope } from "@/lib/results-api";
 
-const MAX_RECENT_RESULTS = 3;
+/** Results pane redesign D2: the list keeps up to five recently viewed objects. */
+export const MAX_RECENT_RESULTS = 5;
 const RESULT_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const recentByScope = new Map<string, string[]>();
 
@@ -37,10 +38,6 @@ export function removeRecentResult(scopeKey: string, key: string): string[] {
   if (next.length > 0) recentByScope.set(scopeKey, next);
   else recentByScope.delete(scopeKey);
   return [...next];
-}
-
-export function clearRecentResults(scopeKey: string): void {
-  recentByScope.delete(scopeKey);
 }
 
 export function resetRecentResultsForTests(): void {

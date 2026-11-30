@@ -135,6 +135,16 @@ describe("defaultKnowledgeBaseTarget", () => {
     expect(defaultKnowledgeBaseTarget(null)).toBeNull();
   });
 
+  it("falls back to My knowledge first when asked (Files page), then the current Space's default", () => {
+    expect(defaultKnowledgeBaseTarget(directoryFixture(), null, "personal")).toBe("kb_my");
+    expect(defaultKnowledgeBaseTarget(directoryFixture(), "kb_contracts", "personal")).toBe("kb_my");
+    // A preferred knowledge base you can add to still wins.
+    expect(defaultKnowledgeBaseTarget(directoryFixture(), "kb_ops", "personal")).toBe("kb_ops");
+    const directory = directoryFixture();
+    directory.sections.personal = directory.sections.personal.map((kb) => ({ ...kb, can: { ...kb.can, add_files: false } }));
+    expect(defaultKnowledgeBaseTarget(directory, null, "personal")).toBe("kb_space");
+  });
+
   it("maps a target's home to the upload scope", () => {
     const { personal, space, team } = directoryFixture().sections;
     expect(knowledgeBaseUploadScope(personal[0])).toEqual({ scope: "personal", scope_id: "u_1" });

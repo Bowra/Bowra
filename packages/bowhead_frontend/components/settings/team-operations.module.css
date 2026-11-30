@@ -15,5 +15,5 @@
 .barGroup small { font-size: .6rem; white-space: nowrap; }
 .tableScroll { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-.table th, .table td { padding: .7rem; border-bottom: 1px solid var(--c-line-2); text-align: right; }
+.table th, .table td { padding: .7rem; border-bottom: var(--hairline) solid var(--c-separator); text-align: right; }
 .table th:first-child { text-align: left; }

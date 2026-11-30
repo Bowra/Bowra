@@ -8,6 +8,7 @@ import {
   fetchBuiltinPlugins,
   fetchBuiltinTools,
   fetchDisableImpact,
+  fetchUsageSummary,
   setBuiltinPluginMyState,
   setBuiltinPluginTeamState,
   setBuiltinToolTeamState,
@@ -16,7 +17,7 @@ import {
 import { toast } from "@/lib/use-toast";
 import { listSources, type TeamToolSourcePublic } from "@/lib/team-tool-sources-api";
 import type { DiscoveryTool } from "@/lib/capability-catalog-api";
-import { CapabilityCenter } from "./capability-center";
+import { CapabilityCatalogPage } from "./capability-catalog-page";
 
 const state = vi.hoisted(() => ({ query: "", session: null as AuthSessionValue | null }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.query), useRouter: () => ({ push: vi.fn() }) }));
@@ -30,6 +31,7 @@ vi.mock("@/lib/builtin-resources-api", () => ({
   fetchBuiltinPlugins: vi.fn(),
   fetchBuiltinTools: vi.fn(),
   fetchDisableImpact: vi.fn(),
+  fetchUsageSummary: vi.fn(),
   setBuiltinPluginMyState: vi.fn(),
   setBuiltinPluginTeamState: vi.fn(),
   setBuiltinToolTeamState: vi.fn(),
@@ -86,29 +88,11 @@ describe("Capability Center resource state", () => {
     vi.mocked(setBuiltinPluginMyState).mockResolvedValue();
     vi.mocked(setBuiltinToolTeamState).mockResolvedValue();
     vi.mocked(listSources).mockResolvedValue([]);
+    vi.mocked(fetchUsageSummary).mockResolvedValue({ builtin_tools: {}, builtin_plugins: {}, team_plugins: {}, external_tools: {} });
   });
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
-  });
-
-  it("shows one resource-sectioned overview and narrows it with Only mine", async () => {
-    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-      plugins: [plugin("web-research", ["web_search"]), plugin("email", ["send_email"], { my_disabled: true })],
-      team_plugins_my_disabled: [],
-    });
-    authenticate("owner");
-    state.query = "";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    expect(await screen.findByText("Web research")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "Plugins" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "Tools" })).toBeTruthy();
-    expect(screen.queryByRole("tablist")).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Only mine" }));
-    expect(screen.queryByText("Web research")).toBeNull();
-    expect(screen.getByText("Email")).toBeTruthy();
-    expect(screen.getByText("You turned off 1 Plugin")).toBeTruthy();
-    expect(screen.queryByRole("heading", { level: 2, name: "Tools" })).toBeNull();
   });
 
   it("marks a Plugin whose Tools are not configured as not ready", async () => {
@@ -117,16 +101,16 @@ describe("Capability Center resource state", () => {
       team_plugins_my_disabled: [],
     });
     authenticate("member");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
     expect(await screen.findByText("Not ready")).toBeTruthy();
   });
 
   it("previews who is affected before a team disables a Plugin", async () => {
     authenticate("owner");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    expect(await screen.findByText("v2")).toBeTruthy();
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    await screen.findByText("Web research");
+    // "Team" and "Me" are named once, in the header.
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Plugin", "Contents", "In use", "Team", "Me", "Expand"]);
     fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for the team" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Turning off “Web research” affects 2 agents")).toBeTruthy();
@@ -138,8 +122,7 @@ describe("Capability Center resource state", () => {
 
   it("applies a personal disable at once and hides the team switch from members", async () => {
     authenticate("member");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
     await screen.findByText("Web research");
     expect(screen.queryByRole("switch", { name: /for the team/ })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for me" }));
@@ -156,15 +139,18 @@ describe("Capability Center resource state", () => {
       team_plugins_my_disabled: [],
     });
     authenticate("owner");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
 
-    const row = (await screen.findByText("Team Administration Settings")).closest("li")!;
-    const group = row.closest("details")!;
-    expect(group.open).toBe(false);
-    expect(within(group).getByRole("heading", { name: /Used by the settings assistant/ }).textContent).toContain("1");
+    const toggle = await screen.findByRole("button", { name: /Settings assistant only/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("1");
+    expect(screen.queryByText("Team Administration Settings")).toBeNull();
+    expect(screen.getByRole("rowgroup", { name: "Built-in" }).textContent).toContain("Web research");
+    // No empty Team group: a note under the table says where team Plugins will appear.
+    expect(screen.queryByRole("rowgroup", { name: "Team" })).toBeNull();
+    fireEvent.click(toggle);
+    const row = screen.getByText("Team Administration Settings").closest("tr")!;
     expect(screen.queryByText("settings-team-administration")).toBeNull();
-    expect(screen.getByRole("heading", { name: /Built-in Plugins/ }).textContent).toContain("1");
     // The switches decide which settings forms the assistant may open, so they stay.
     expect(within(row).getByRole("switch", { name: /“Team Administration Settings” on or off for the team/ })).toBeTruthy();
     fireEvent.click(within(row).getByRole("switch", { name: "Turn “Team Administration Settings” on or off for me" }));
@@ -177,19 +163,44 @@ describe("Capability Center resource state", () => {
       team_plugins_my_disabled: [],
     });
     authenticate("member");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    await screen.findByText("Space Preferences");
-    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: "space pref" } });
-    expect(screen.getByText("Space Preferences").closest("details")!.open).toBe(true);
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    await screen.findByText("Web research");
+    expect(screen.queryByText("Space Preferences")).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "space pref" } });
+    expect(screen.getByText("Space Preferences")).toBeTruthy();
     expect(screen.queryByText("Web research")).toBeNull();
+    expect(screen.getByText("1 / 2 Plugins")).toBeTruthy();
+  });
+
+  it("opens one row at a time with the Tools a Plugin brings and, for administrators, who uses it", async () => {
+    vi.mocked(fetchUsageSummary).mockResolvedValue({
+      builtin_tools: {},
+      builtin_plugins: { "web-research": { team_agents: 1, system_agents: 3, scheduled_tasks: 0 } },
+      team_plugins: {},
+      external_tools: {},
+    });
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    await screen.findByText("Web research");
+    const row = screen.getByText("Web research").closest("tr")!;
+    await waitFor(() => expect(within(row).getByText("1 Agent")).toBeTruthy());
+    expect(within(row).getByText("plus 3 built-in helpers")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Expand “Web research”" }));
+    const detail = screen.getByTestId("plugin-detail");
+    expect(within(detail).getByText("Web Search")).toBeTruthy();
+    expect(within(detail).getByText("Version 1")).toBeTruthy();
+    expect(await within(detail).findByText("Weekly helper")).toBeTruthy();
+    expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "web-research");
+    // Opening another row closes this one.
+    fireEvent.click(within(screen.getByText("Email").closest("tr")!).getByRole("button", { name: "Expand “Email”" }));
+    expect(screen.getAllByTestId("plugin-detail")).toHaveLength(1);
+    expect(within(screen.getByTestId("plugin-detail")).getByText("Send Email")).toBeTruthy();
   });
 
   it("offers Undo only after a personal disable was saved", async () => {
     vi.mocked(setBuiltinPluginMyState).mockRejectedValueOnce(new Error("offline"));
     authenticate("member");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
     await screen.findByText("Web research");
     fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for me" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ kind: "error", text: "Couldn't save. Try again." }));
@@ -198,8 +209,7 @@ describe("Capability Center resource state", () => {
 
   it("asks an administrator to confirm the risk before turning on a high-risk Tool", async () => {
     authenticate("owner");
-    state.query = "type=tools";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
     const toggle = await screen.findByRole("switch", { name: "Turn “Send Email” on or off" });
     fireEvent.click(toggle);
     const dialog = await screen.findByRole("dialog");
@@ -211,8 +221,7 @@ describe("Capability Center resource state", () => {
 
   it("shows Tool details with who uses it and no per-call confirmation setting", async () => {
     authenticate("owner");
-    state.query = "type=tools";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
     fireEvent.click(await screen.findByRole("button", { name: "Details for “Web Search”" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Agents and scheduled tasks using it")).toBeTruthy();
@@ -222,50 +231,17 @@ describe("Capability Center resource state", () => {
     expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_tool", "web_search");
   });
 
-  it("summarizes Plugins and high-risk Tools on the overview", async () => {
-    authenticate("owner");
-    state.query = "";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    expect(await screen.findByText("1 high-risk tool not turned on")).toBeTruthy();
-    expect(screen.getByText("Built-in 2 · Team 0 · Off 0")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 3, name: "Manage team Plugins" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { level: 3, name: "Plugins" })).toBeNull();
-    expect(screen.getByText("Built-in 2 · External 0")).toBeTruthy();
-    expect(screen.getAllByText("v2").length).toBe(1);
-  });
-
-  it("counts team Plugins and external Tools by source on the overview", async () => {
-    const tool = (stable_ref: string, source_kind: string, source_display_name: string) =>
-      ({ stable_ref, display_name: stable_ref, description: "", source_kind, source_display_name, risk: "read", selectable: true, locked_reason: null }) as never;
-    vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
-      tools: [tool("web_search", "native", "Bowhead"), tool("addPet", "teammcp", "pet"), tool("getPet", "teammcp", "pet"), tool("search", "mcp", "Cloudflare")],
-      builtin_plugins: [],
-      capabilities: [{ id: "tcap_1", name: "Store pack", description: "", tool_count: 2, skill_count: 1 }],
-    });
-    authenticate("member");
-    state.query = "";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    expect(await screen.findByText("Built-in 2 · Team 1 · Off 0")).toBeTruthy();
-    expect(screen.getByText("Built-in 2 · External 3")).toBeTruthy();
-    expect(screen.getByText("Sources: pet · Cloudflare")).toBeTruthy();
-  });
-
-  it("counts the same built-in Tools on the overview and the Tools page while Google Workspace is off", async () => {
+  it("leaves Google Workspace Tools out of the Tools page while the feature is off", async () => {
     vi.mocked(fetchBuiltinTools).mockResolvedValue([
       { name: "web_search", risk: "read", enabled: true },
       { name: "send_email", risk: "external_write", enabled: true },
       { name: "google_doc_write", risk: "external_write", enabled: false },
     ]);
     authenticate("owner");
-    state.query = "";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    expect(await screen.findByText("Built-in 2 · External 0")).toBeTruthy();
-    expect(screen.queryByText(/high-risk tool/)).toBeNull();
-    cleanup();
-    state.query = "type=tools";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
-    const heading = await screen.findByRole("heading", { level: 2, name: /Built-in Tools/ });
-    expect(heading.textContent).toBe("Built-in Tools 2");
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+    // Two built-in Tools plus the always-on system capability.
+    expect(await screen.findByText("3 Tools")).toBeTruthy();
+    expect(screen.queryByText(/Google/)).toBeNull();
   });
 
   it("waits for the Plugin state, and explains a failed state load with a retry", async () => {
@@ -279,16 +255,15 @@ describe("Capability Center resource state", () => {
       capabilities: [],
     });
     authenticate("owner");
-    state.query = "type=plugins";
-    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
     await waitFor(() => expect(fetchCapabilityDiscoveryCatalog).toHaveBeenCalled());
     expect(await screen.findByRole("status")).toBeTruthy();
     expect(screen.queryByText("Space Preferences")).toBeNull();
     answer(null);
     expect((await screen.findByRole("alert")).textContent).toContain("Unable to load capabilities");
-    expect(screen.queryByRole("heading", { name: /Built-in Plugins/ })).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "Built-in" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("heading", { name: /Built-in Plugins/ })).toBeTruthy();
+    expect(await screen.findByRole("rowgroup", { name: "Built-in" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Turn “Web research” on or off for the team" })).toBeTruthy();
   });
 
@@ -311,9 +286,7 @@ describe("Capability Center resource state", () => {
       ...extra,
     });
 
-    beforeEach(() => {
-      state.query = "type=tools";
-    });
+    const rowOf = (name: string) => screen.getByText(name, { selector: "span" }).closest("tr") as HTMLElement;
 
     it("groups every built-in Tool by its Plugin, with knowledge management under Knowledge base", async () => {
       vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
@@ -325,13 +298,15 @@ describe("Capability Center resource state", () => {
         { name: "web_search", risk: "read", enabled: true },
       ]);
       authenticate("owner");
-      renderIntl(<CapabilityCenter />, { locale: "en-US" });
-      const knowledge = await screen.findByRole("region", { name: "Knowledge base" });
-      expect(within(knowledge).getByRole("heading", { name: "Add to Knowledge" })).toBeTruthy();
-      expect(screen.queryByRole("region", { name: "Skills" })).toBeNull();
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      const knowledge = await screen.findByRole("rowgroup", { name: "Built-in · Knowledge base" });
+      expect(within(knowledge).getByText("Add to Knowledge")).toBeTruthy();
+      expect(screen.queryByRole("rowgroup", { name: /Skills/ })).toBeNull();
+      // The column labels appear once, in the header.
+      expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Tool", "In use", "Team switch", "Details"]);
     });
 
-    it("lists external Tools under their source with risk tags and the specific reason a locked one can't be added", async () => {
+    it("lists external Tools under their source, with a badge only on rows that have one and the reason a locked one can't be added", async () => {
       vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
         builtin_plugins: [],
         capabilities: [],
@@ -342,18 +317,19 @@ describe("Capability Center resource state", () => {
         ],
       });
       authenticate("member");
-      renderIntl(<CapabilityCenter />, { locale: "en-US" });
-      const pet = await screen.findByRole("region", { name: "pet" });
-      expect(within(pet).getByRole("heading", { level: 3 }).textContent).toBe("pet 2");
-      const addPet = within(pet).getByRole("heading", { name: /addPet/ }).closest("li") as HTMLElement;
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      const pet = await screen.findByRole("rowgroup", { name: "External · pet" });
+      expect(within(pet).getAllByRole("row")).toHaveLength(3);
+      const addPet = rowOf("addPet");
       expect(within(addPet).getByText("Writes externally")).toBeTruthy();
+      expect(within(addPet).getByText("Can't be added to Agents")).toBeTruthy();
       expect(within(addPet).getByText("This deployment can't confirm this kind of write yet, so it can't be added to Agents.")).toBeTruthy();
-      const findPets = within(pet).getByRole("heading", { name: "findPets" }).closest("li") as HTMLElement;
-      expect(findPets.textContent).toBe("findPetsfindPets description");
-      const n8n = screen.getByRole("region", { name: "n8n" });
-      expect(within(n8n).getByText("Destructive")).toBeTruthy();
-      // Members are not told about sources they cannot manage.
+      expect(rowOf("findPets").textContent).toBe("findPetsfindPets description");
+      expect(within(rowOf("execute_workflow")).getByText("Destructive")).toBeTruthy();
+      // Members get neither the usage nor the switch column, and are not told about sources they cannot manage.
+      expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Tool", "Details"]);
       expect(listSources).not.toHaveBeenCalled();
+      expect(fetchUsageSummary).not.toHaveBeenCalled();
     });
 
     it("tells administrators how many sources are not on, since the catalog leaves their Tools out", async () => {
@@ -364,34 +340,92 @@ describe("Capability Center resource state", () => {
         { id: "ots_3", status: "disabled" },
       ] as TeamToolSourcePublic[]);
       authenticate("owner");
-      renderIntl(<CapabilityCenter />, { locale: "en-US" });
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
       const note = await screen.findByRole("note");
       expect(note.textContent).toContain("2 more external Tool sources are not turned on, so their Tools are not listed here.");
       expect(within(note).getByRole("link", { name: "Manage tool sources" }).getAttribute("href")).toBe("/team/settings/tools/");
+      expect(screen.getByRole("rowgroup", { name: "External · pet" }).textContent).toContain("The whole source is turned on or off together in Manage tool sources");
     });
 
     it("shows members a state only for Tools the team turned off, and the system capabilities as always on", async () => {
       authenticate("member");
-      renderIntl(<CapabilityCenter />, { locale: "en-US" });
-      const email = (await screen.findByRole("heading", { name: /Send Email/ })).closest("li") as HTMLElement;
-      expect(within(email).getByText("Off for the team")).toBeTruthy();
-      const search = screen.getByRole("heading", { name: "Web Search" }).closest("li") as HTMLElement;
-      expect(within(search).queryByText("On")).toBeNull();
-      expect(within(search).queryByText("Off for the team")).toBeNull();
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      await screen.findByText("Send Email");
+      expect(within(rowOf("Send Email")).getByText("Off for the team")).toBeTruthy();
+      expect(within(rowOf("Web Search")).queryByText("Off for the team")).toBeNull();
       expect(screen.queryByRole("switch")).toBeNull();
-      const system = screen.getByTestId("system-capabilities");
+      const system = screen.getByRole("rowgroup", { name: "System capabilities" });
       expect(within(system).getByText("Find conversation results")).toBeTruthy();
       expect(within(system).getByText("Always on")).toBeTruthy();
     });
 
-    it("counts matches out of the total while searching, and says when nothing matches", async () => {
+    it("counts matches out of the total while searching or filtering, and says when nothing matches", async () => {
       authenticate("owner");
-      renderIntl(<CapabilityCenter />, { locale: "en-US" });
-      await screen.findByRole("heading", { level: 2, name: /Built-in Tools/ });
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      await screen.findByText("3 Tools");
       fireEvent.change(screen.getByRole("searchbox", { name: "Search Tools" }), { target: { value: "web" } });
-      expect(screen.getByRole("heading", { level: 2, name: /Built-in Tools/ }).textContent).toBe("Built-in Tools 1 / 2");
+      expect(screen.getByText("1 / 3 Tools")).toBeTruthy();
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search Tools" }), { target: { value: "" } });
+      fireEvent.click(screen.getByTestId("tools-risk-filter"));
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Writes externally" }));
+      expect(screen.getByText("1 / 3 Tools")).toBeTruthy();
+      expect(screen.queryByText("Web Search")).toBeNull();
       fireEvent.change(screen.getByRole("searchbox", { name: "Search Tools" }), { target: { value: "zzz-no-tool" } });
       expect(screen.getByText("No Tools match your search.")).toBeTruthy();
+    });
+
+    it("says what a built-in Tool still needs, with the place to fix it for whoever can", async () => {
+      vi.mocked(fetchBuiltinTools).mockResolvedValue([
+        { name: "web_search", risk: "read", enabled: true, readiness: { state: "ready", reason: null } },
+        { name: "send_email", risk: "external_write", enabled: true, readiness: { state: "needs_team_setup", reason: "email_service_not_configured" } },
+      ]);
+      authenticate("owner");
+      const view = renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      await screen.findByText("Send Email");
+      const email = rowOf("Send Email");
+      expect(within(email).getByText("Needs setup")).toBeTruthy();
+      expect(within(email).getByText(/Needs your team to set up the email service\./)).toBeTruthy();
+      expect(within(email).getByRole("link", { name: "Set up" }).getAttribute("href")).toBe("/team/settings/email-service/");
+      expect(within(rowOf("Web Search")).queryByText(/Needs/)).toBeNull();
+      view.unmount();
+
+      authenticate("member");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      await screen.findByText("Send Email");
+      const memberEmail = rowOf("Send Email");
+      expect(within(memberEmail).getByText(/Ask a team owner or administrator\./)).toBeTruthy();
+      expect(within(memberEmail).queryByRole("link")).toBeNull();
+    });
+
+    it("shows administrators who uses each Tool, and explains a usage read that failed", async () => {
+      vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
+        builtin_plugins: [],
+        capabilities: [],
+        tools: [external("search_docs", "Docs", { stable_ref: "teammcp.tts_docs.search_docs" })],
+      });
+      vi.mocked(listSources).mockResolvedValue([
+        { id: "tts_docs", status: "enabled", usage_summary: { builtin_helpers: "can_use" } },
+      ] as TeamToolSourcePublic[]);
+      vi.mocked(fetchUsageSummary)
+        .mockRejectedValueOnce(new Error("secret transport detail"))
+        .mockResolvedValue({
+          builtin_tools: { web_search: { team_agents: 2, system_agents: 1, scheduled_tasks: 1 }, send_email: { team_agents: 0, system_agents: 0, scheduled_tasks: 0 } },
+          builtin_plugins: {},
+          team_plugins: {},
+          external_tools: { "teammcp.tts_docs.search_docs": { team_agents: 1, system_agents: 0, scheduled_tasks: 0 } },
+        });
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      expect(await screen.findByText("Usage can't be read right now.")).toBeTruthy();
+      expect(screen.queryByText("secret transport detail")).toBeNull();
+      expect(screen.queryByRole("columnheader", { name: "In use" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(within(rowOf("Web Search")).getByText("2 Agents")).toBeTruthy());
+      expect(within(rowOf("Web Search")).getByText("plus 1 built-in helper · 1 scheduled task")).toBeTruthy();
+      // Nothing uses Send Email: its usage cell stays empty instead of saying so.
+      expect(rowOf("Send Email").querySelectorAll("td")[1].textContent).toBe("");
+      expect(within(rowOf("search_docs")).getByText("1 Agent")).toBeTruthy();
+      expect(within(rowOf("search_docs")).getByText("Built-in helpers can use it")).toBeTruthy();
     });
   });
 });

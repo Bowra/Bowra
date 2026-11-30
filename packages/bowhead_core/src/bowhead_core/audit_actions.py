@@ -119,6 +119,8 @@ class AuditAction:
     AGENT_TAXONOMY_CONFIRMED: Final = "agent_taxonomy_confirmed"
     AGENT_TEAM_TAG_CREATED: Final = "agent_team_tag_created"
     AGENT_TEAM_TAG_STATUS_CHANGED: Final = "agent_team_tag_status_changed"
+    MEMBER_ORGANIZATION_UPDATED: Final = "member_organization_updated"
+    ACCESS_GROUP_RULE_UPDATED: Final = "access_group_rule_updated"
     ACCESS_GROUP_CREATED: Final = "access_group_created"
     ACCESS_GROUP_MEMBER_ADDED: Final = "access_group_member_added"
     ACCESS_GROUP_MEMBER_REMOVED: Final = "access_group_member_removed"

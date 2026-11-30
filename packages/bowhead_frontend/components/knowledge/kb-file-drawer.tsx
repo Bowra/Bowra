@@ -1,19 +1,28 @@
 "use client";
 
 /**
- * Knowledge-base file-details drawer — KB experience remediation design 03 (narrow-screen fullscreen: 06).
+ * Knowledge base file reader (docs/sprints/kb-reader-matrix-panel-tables-2026-11-29, design A).
  *
- * Header only filename/status and “对话中被引用 N 次” when N ≥1; status area follows five states: processing shows
- * progress, failed/stuck reason+retry, ready “在对话中使用”. Content-deep-search entry pins/highlights matching chunk.
+ * Opening a file shows its content first. Tabs: Content (the file as it looks: PDF pages, Word, Markdown or text),
+ * Paragraphs (its indexed text; a cited, searched or matrix paragraph is pinned, highlighted and scrolled into view) and
+ * Details (knowledge base and access, uploader, size, categories and description, health). The header keeps the status,
+ * the cite count, Use in chat, Download and a ⋯ menu (Move, Change visible scope, Extract to table, Delete…).
+ *
+ * Wide screens: a non-modal panel at the page edge, so the list beside it stays usable and a click on another row
+ * switches the file. Phones: a full-screen dialog. `embedded` renders the same body inside another panel (the document
+ * matrix side panel's View source), with a Back line instead of the close button.
  */
 
-import { readableChunkText } from "@/lib/kb-snippet";
+import { pageMarkerOnly, readableChunkText } from "@/lib/kb-snippet";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { KbSourceNavigation } from "./kb-source-navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { DialogShell } from "@/components/ui/dialog";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { kbFileError } from "@/lib/kb-file-error";
 import { kbFailReason, kbFileState, type KbFileState } from "@/lib/kb-file-status";
 import {
@@ -36,8 +45,9 @@ import {
   type KnowledgeBaseDTO,
 } from "@/lib/knowledge-bases-api";
 
-import { IconChat, IconChevL, IconDownload, IconEye, IconTrash, IconX } from "./kb-icons";
-import { KbPreview } from "./kb-preview";
+import { IconChat, IconChevL, IconDownload, IconX } from "./kb-icons";
+import { KbPreviewContent, kbPreviewSupported } from "./kb-preview";
+import { sidePanelEscape } from "./side-panel-escape";
 import { KbFileHealth } from "./kb-file-health";
 import { KbStatusPill, type ExtractionState } from "./kb-status-pill";
 import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer, useKnowledgeBasesEnabled } from "./bases/use-knowledge-bases";
@@ -75,6 +85,28 @@ type ShownChunk = Pick<KbChunkSummary, "chunk_id" | "content" | "page" | "sectio
   chunk_index: number | null;
 };
 
+/**
+ * The chunk list without chunks that hold only a parser page marker (`## Page N`): their page labels the next chunk
+ * instead, when that chunk has no page of its own. `keepId` (the pinned hit) always stays.
+ */
+export function foldPageMarkerChunks<T extends { chunk_id: string; content: string; page?: number | null }>(
+  chunks: readonly T[],
+  keepId?: string | null,
+): T[] {
+  const out: T[] = [];
+  let carried: number | null = null;
+  for (const c of chunks) {
+    const marker = c.chunk_id === keepId ? null : pageMarkerOnly(c.content);
+    if (marker !== null) {
+      carried = marker;
+      continue;
+    }
+    out.push(carried !== null && c.page == null ? { ...c, page: carried } : c);
+    carried = null;
+  }
+  return out;
+}
+
 const PILL_STATE: Record<KbFileState, ExtractionState> = {
   uploading: "uploading",
   queued: "queued",
@@ -82,6 +114,8 @@ const PILL_STATE: Record<KbFileState, ExtractionState> = {
   ready: "chunks_only",
   failed: "parse_failed",
 };
+
+type ReaderTab = "content" | "paragraphs" | "details";
 
 interface Props {
   file: KbFileDTO;
@@ -92,7 +126,7 @@ interface Props {
   onRetry?: () => void;
   /** “可见范围” text (space scope uses space name); defaults to scope name. */
   scopeLabel?: string;
-  /** Content-deep-search matching chunk: pin/highlight/scroll into view. */
+  /** Content-deep-search matching chunk: pin/highlight/scroll into view (opens on Paragraphs). */
   hitChunk?: KbSearchResultChunk | null;
   /** Matching keyword for chunk highlighting. */
   hitQuery?: string;
@@ -111,9 +145,23 @@ interface Props {
   onMove?: () => void;
   /** Bind template; omitted hides entry. */
   onBindTemplate?: () => void;
+  /** Rendered inside another panel (matrix View source): no container of its own, a Back line replaces the close button. */
+  embedded?: { backLabel: string };
 }
 
-export function KbFileDrawer({
+/** The tab a file opens on: a pinned paragraph opens Paragraphs; a file still processing or failed opens Details. */
+function openingTab(file: KbFileDTO, hasHit: boolean): ReaderTab {
+  if (hasHit) return "paragraphs";
+  if (kbFileState(file) !== "ready") return "details";
+  return kbPreviewSupported(file.mime_type) ? "content" : "paragraphs";
+}
+
+/** Compatibility name: every caller opens the reader through it. */
+export function KbFileDrawer(props: Props) {
+  return <KbFileReader {...props} />;
+}
+
+export function KbFileReader({
   file,
   onClose,
   onDeleted,
@@ -127,18 +175,16 @@ export function KbFileDrawer({
   onMove,
   onBindTemplate,
   openedWithPointer = false,
+  embedded,
 }: Props) {
   const t = useTranslations("knowledge_base.drawer");
   const tBases = useTranslations("knowledge_bases.drawer");
   const knowledgeBases = useKnowledgeBasesEnabled();
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [navigationDirty, setNavigationDirty] = useState(false);
-  const discard = useConfirmDialog();
+  const [closeQueued, setCloseQueued] = useState(false);
+  const confirm = useConfirmDialog();
   const discardT = useTranslations("locale");
-  const closeDrawer = async () => {
-    if (navigationBusy) return;
-    if (!navigationDirty || await discard.confirm({ title: discardT("discard_title"), description: discardT("discard_description"), confirmLabel: discardT("discard_confirm"), tone: "discard" })) onClose();
-  };
   const locale = useLocale();
   const tKb = useTranslations("knowledge_base");
   const tErr = useTranslations("knowledge_base.errors");
@@ -149,23 +195,38 @@ export function KbFileDrawer({
   const [deleting, setDeleting] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [chunks, setChunks] = useState<KbChunkSummary[] | null>(null);
   const [chunksLoading, setChunksLoading] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
+  const [tab, setTab] = useState<ReaderTab>(() => openingTab(file, Boolean(hitChunk)));
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
 
-  // Shell ignores Esc while upper layer (preview/delete confirmation) open (busy below); Esc here closes uppermost only.
+  // Another file (a click on another row) or another pinned paragraph opens on its own tab.
+  const openingKey = `${file.file_id}:${hitChunk?.chunk_id ?? ""}`;
+  const shownKey = useRef(openingKey);
   useEffect(() => {
-    if (!showPreview && !confirmingDelete) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (showPreview) setShowPreview(false);
-      else setConfirmingDelete(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [showPreview, confirmingDelete]);
+    if (shownKey.current === openingKey) return;
+    shownKey.current = openingKey;
+    setTab(openingTab(file, Boolean(hitChunk)));
+    setError(null);
+    // The tab is chosen once per opened file, not on every refresh of the same file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openingKey]);
+
+  // A description being saved when the reader is asked to close closes it once the save ends.
+  const requestClose = async () => {
+    if (navigationBusy) {
+      setCloseQueued(true);
+      return;
+    }
+    if (!navigationDirty || await confirm.confirm({ title: discardT("discard_title"), description: discardT("discard_description"), confirmLabel: discardT("discard_confirm"), tone: "discard" })) onClose();
+  };
+  useEffect(() => {
+    if (!closeQueued || navigationBusy) return;
+    setCloseQueued(false);
+    if (!navigationDirty) onClose();
+  }, [closeQueued, navigationBusy, navigationDirty, onClose]);
 
   useEffect(() => {
     if (file.parse_status !== "done") return;
@@ -189,9 +250,10 @@ export function KbFileDrawer({
   // Pin matching chunk; absent from list (display limit, etc.), prepend search result itself.
   const shownChunks = useMemo((): { c: ShownChunk; hit: boolean }[] | null => {
     if (!chunks) return null;
-    const list = chunks.slice(0, 50);
+    const readable = foldPageMarkerChunks(chunks, hitChunk?.chunk_id);
+    const list = readable.slice(0, 50);
     if (!hitChunk) return list.map((c) => ({ c, hit: false }));
-    const found = chunks.find((c) => c.chunk_id === hitChunk.chunk_id);
+    const found = readable.find((c) => c.chunk_id === hitChunk.chunk_id);
     // Chunk id without original text (chat-citation deep link), absent from list: never pin empty chunk.
     if (!found && !hitChunk.content) return list.map((c) => ({ c, hit: false }));
     const pinned: ShownChunk = found ?? {
@@ -207,12 +269,10 @@ export function KbFileDrawer({
     ];
   }, [chunks, hitChunk]);
 
-  // Scroll hit into view. Drawer body is scroll container (position: relative), set scrollTop directly,
-  // not scrollIntoView, which would also scroll page itself.
-  // Sections above the chunks (source navigation, health) load on their own and can finish after the hit appears,
-  // pushing it out of view (116, 2026-11-08: 2 of 3 citation opens). Keep the hit in place while they settle,
-  // until the reader scrolls or types in the drawer.
-  const hitShown = Boolean(shownChunks?.some((x) => x.hit));
+  // Scroll the hit into view inside the reader body (scrollTop, not scrollIntoView, which would also scroll the page).
+  // Content above it can finish loading after the hit appears (116, 2026-11-08: 2 of 3 citation opens); keep the hit in
+  // place while it settles, until the reader scrolls or types.
+  const hitShown = tab === "paragraphs" && Boolean(shownChunks?.some((x) => x.hit));
   useEffect(() => {
     if (!hitShown) return;
     const body = bodyRef.current;
@@ -233,6 +293,27 @@ export function KbFileDrawer({
     return stop;
   }, [hitShown]);
 
+  // Panel (wide screens): focus moves in on open (the panel itself after a pointer open, so no focus ring shows; the
+  // close button after a keyboard open). Esc closes it unless a modal above owns the key or the key edits a field.
+  const panelMode = !embedded && !narrow;
+  useEffect(() => {
+    if (!panelMode) return;
+    (openedWithPointer ? panelRef.current : closeRef.current ?? panelRef.current)?.focus({ preventScroll: true });
+    // Only on open: switching files keeps focus where the click left it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelMode]);
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+  useEffect(() => {
+    if (!panelMode) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!sidePanelEscape(event)) return;
+      void requestCloseRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelMode]);
+
   const handleDownload = async () => {
     setDownloading(true);
     setError(null);
@@ -246,7 +327,15 @@ export function KbFileDrawer({
     }
   };
 
+  const canDelete = Boolean(file.can_delete && onDeleted);
   const handleDelete = async () => {
+    const yes = await confirm.confirm({
+      title: t("delete_title", { name: file.filename }),
+      description: t("delete_body"),
+      confirmLabel: t("confirm_delete"),
+      tone: "danger",
+    });
+    if (!yes) return;
     setDeleting(true);
     setError(null);
     try {
@@ -268,270 +357,255 @@ export function KbFileDrawer({
     ? t("size_chunks", { size: formatBytes(file.size_bytes), n: file.chunks_count })
     : formatBytes(file.size_bytes);
 
-  const previewBtn = (
-    <button
-      type="button"
-      onClick={(e) => { e.currentTarget.focus(); setShowPreview(true); }}
-      disabled={!ready}
-      className="kb-btn kb-btn-secondary"
-      data-testid="kb-preview-button"
-    >
-      <IconEye /> {t("preview")}
-    </button>
-  );
-  const downloadBtn = (label: string, cls = "kb-btn kb-btn-secondary") => (
-    <button type="button" onClick={handleDownload} disabled={downloading} className={cls} data-testid="kb-download-link">
-      <IconDownload /> {downloading ? "…" : label}
-    </button>
-  );
-  const canDelete = Boolean(file.can_delete && onDeleted);
-  const deleteBtn = (small = false) =>
-    canDelete ? (
-      <button
-        type="button"
-        onClick={() => setConfirmingDelete(true)}
-        disabled={deleting}
-        className={`kb-btn kb-btn-danger del${small ? " kb-btn-sm" : ""}`}
-        data-testid="kb-delete-button"
-      >
-        <IconTrash /> {t("delete")}
-      </button>
-    ) : null;
+  const menuActions: RowAction[] = [];
+  if (ready && knowledgeBases && onMove) {
+    menuActions.push({
+      id: "move",
+      label: tBases("move"),
+      onSelect: () => onMove(),
+      disabled: !file.can_change_scope,
+      disabledReason: file.can_change_scope ? undefined : tBases("move_reason"),
+    });
+  }
+  if (ready && !knowledgeBases && onChangeScope) menuActions.push({ id: "scope", label: t("change_scope"), onSelect: () => onChangeScope() });
+  if (ready && onBindTemplate) menuActions.push({ id: "bind", label: t("bind_template"), onSelect: () => onBindTemplate() });
+  if (canDelete) menuActions.push({ id: "delete", label: t("delete"), danger: true, disabled: deleting, onSelect: () => void handleDelete() });
+  const showDownload = ready || (!failReason && state !== "uploading");
 
-  return (
-    // DialogShell owns Esc close/focus return to drawer opener (PRD FR2.5), always invokes latest onClose.
-    // Shell ignores Esc/backdrop click while preview/delete confirmation above: Esc closes uppermost only (preview handles itself),
-    // never closing entire drawer too.
-    <DialogShell
-      presentation="center"
-      onClose={() => void closeDrawer()}
-      busy={showPreview || confirmingDelete || navigationBusy}
-      label={file.filename}
-      backdropClassName="kb-drawer-overlay"
-      panelClassName="kb-drawer-panel"
-      panelProps={{
-        "data-testid": "kb-file-drawer",
-        "aria-hidden": showPreview || undefined,
-        "data-dialog-initial-focus": openedWithPointer ? "" : undefined,
-        // Delete-confirmation strip inside panel: shell prevents panel-key bubbling to document; Esc collapses it here.
-        onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-          if (event.key !== "Escape") return;
-          if (showPreview) setShowPreview(false);
-          else if (confirmingDelete) setConfirmingDelete(false);
-        },
-      } as React.HTMLAttributes<HTMLDivElement>}
-    >
-        <header className="dr-hd">
-          {narrow && (
-            <button type="button" className="kb-x" onClick={() => void closeDrawer()} aria-label={t("back_aria")}>
-              <IconChevL />
+  const notReadyWhy = failReason
+    ? (failReason === "source_missing" ? t("preview_source_missing") : t("preview_processing_failed"))
+    : t("preview_disabled_until_done");
+
+  const header = (
+    <header className="kbr-head">
+      {embedded ? (
+        <button type="button" className="kbr-back" onClick={() => void requestClose()} data-testid="kb-reader-back">
+          <IconChevL /> {embedded.backLabel}
+        </button>
+      ) : null}
+      <div className="kbr-titlerow">
+        {narrow && !embedded && (
+          <button type="button" className="kb-x" onClick={() => void requestClose()} aria-label={t("back_aria")}>
+            <IconChevL />
+          </button>
+        )}
+        <h2 className="kbr-name dr-name">{file.filename}</h2>
+        {!narrow && !embedded && (
+          <button ref={closeRef} type="button" className="kb-x" onClick={() => void requestClose()} aria-label={t("close_aria")}>
+            <IconX />
+          </button>
+        )}
+      </div>
+      <div className="kbr-state dr-state">
+        <KbStatusPill
+          sourceHealth={file.source_health}
+          state={PILL_STATE[state]}
+          pct={state === "processing" ? file.parse_progress_pct : null}
+        />
+        {file.cite_count >= 1 && (
+          <span className="dr-cited" data-testid="kb-drawer-cited">{t("cited_n", { n: file.cite_count })}</span>
+        )}
+      </div>
+      {(ready && onUseInChat) || showDownload || menuActions.length > 0 ? (
+        <div className="kbr-acts">
+          {ready && onUseInChat && (
+            <button type="button" className="kb-btn kb-btn-secondary" onClick={onUseInChat} data-testid="kb-drawer-use-in-chat">
+              <IconChat /> {t("use_in_chat")}
             </button>
           )}
-          <div className="dr-title">
-            <h2 className="dr-name">{file.filename}</h2>
-            <div className="dr-state">
-              <KbStatusPill
-                sourceHealth={file.source_health}
-                state={PILL_STATE[state]}
-                pct={state === "processing" ? file.parse_progress_pct : null}
-              />
-              {file.cite_count >= 1 && (
-                <span className="dr-cited" data-testid="kb-drawer-cited">{t("cited_n", { n: file.cite_count })}</span>
-              )}
-            </div>
-          </div>
-          {!narrow && (
-            <button type="button" className="kb-x" onClick={() => void closeDrawer()} aria-label={t("close_aria")}>
-              <IconX />
+          {showDownload && (
+            <button type="button" onClick={handleDownload} disabled={downloading} className="kb-btn kb-btn-secondary" data-testid="kb-download-link">
+              <IconDownload /> {downloading ? "…" : t("download")}
             </button>
           )}
-        </header>
-
-        <div className="dr-bd" ref={bodyRef}>
-          {(state === "processing" || state === "queued" || state === "uploading") && (
-            <div className="prog">
-              <div className="t">{t("processing_title")}</div>
-              <div className="d">{t("processing_sub")}</div>
-              {state === "processing" && file.parse_progress_pct != null && (
-                <div className="bar"><span style={{ width: `${file.parse_progress_pct}%` }} /></div>
-              )}
-            </div>
-          )}
-
-          {failReason && (
-            <div className="reason">
-              <div className="t">{t(`fail_title.${failReason}`)}</div>
-              <div className="d">{tKb(`fail_reason.${failReason}`)}</div>
-              <div className="r">
-                {onRetry && (
-                  <button type="button" onClick={onRetry} className="kb-btn kb-btn-primary kb-btn-sm" data-testid="kb-drawer-retry">
-                    {t("retry")}
-                  </button>
-                )}
-                {/* Previous missing-original failure first guides parsing retry; download offered after success. */}
-                {failReason !== "source_missing" && downloadBtn(t("download_original"), "kb-btn kb-btn-ghost kb-btn-sm")}
-              </div>
-            </div>
-          )}
-
-          {file.newer_version ? (
-            <div className="prog" data-testid="kb-drawer-newer-version">
-              <div className="t">{t("newer_version_title", { version: file.newer_version.version_no })}</div>
-              <div className="d">{t("newer_version_body")}</div>
-              <div className="r">
-                <a className="kb-btn kb-btn-ghost kb-btn-sm" href={appPath("/files/")}>{t("newer_version_open_files")}</a>
-              </div>
-            </div>
-          ) : null}
-
-          {ready && (
-            <div className="dr-acts">
-              {onUseInChat && (
-                <button type="button" className="kb-btn kb-btn-primary" onClick={onUseInChat} data-testid="kb-drawer-use-in-chat">
-                  <IconChat /> {t("use_in_chat")}
-                </button>
-              )}
-              {previewBtn}
-              {downloadBtn(t("download"))}
-            </div>
-          )}
-
-          <dl className="meta">
-            {knowledgeBases ? (
-              <KnowledgeBaseRows file={file} fallback={scopeText} />
-            ) : (
-              <>
-                <dt>{t("meta_scope")}</dt>
-                <dd>{scopeText}</dd>
-              </>
-            )}
-            <dt>{t("meta_uploaded_by")}</dt>
-            <dd>{file.uploaded_by_name ?? "—"}</dd>
-            <dt>{t("meta_uploaded_at")}</dt>
-            <dd>{formatShortDateTime(file.uploaded_at, locale)}</dd>
-            <dt>{t("meta_size")}</dt>
-            <dd>
-              {sizeText}
-              {file.truncated_rows ? (
-                <span className="dr-note" data-testid="kb-truncated-rows">
-                  {t("truncated_rows", { indexed: file.truncated_rows.indexed.toLocaleString(), total: file.truncated_rows.total.toLocaleString() })}
-                </span>
-              ) : null}
-            </dd>
-          </dl>
-            {ready && <KbSourceNavigation key={`${file.file_id}:${file.version}`} file={file} readOnly={!onDeleted} onDirtyChange={setNavigationDirty} onBusyChange={setNavigationBusy} />}
-
-          {!ready && (
-            <>
-              <div className="dr-acts">
-                {previewBtn}
-                {!failReason && state !== "uploading" && downloadBtn(t("download"))}
-                {deleteBtn()}
-              </div>
-              <div className="why">{failReason ? (failReason === "source_missing" ? t("preview_source_missing") : t("preview_processing_failed")) : t("preview_disabled_until_done")}</div>
-            </>
-          )}
-
-          <KbFileHealth fileId={file.file_id} version={file.version} allowActions={Boolean(file.can_delete)} />
-
-          {ready && (
-            <section className="dr-chunks" data-testid="kb-chunks-section">
-              <div className="sub-t">{t("title_chunks")}</div>
-              {chunksLoading && <div className="kb-skel" />}
-              {!chunksLoading && shownChunks !== null && shownChunks.length === 0 && (
-                <div className="why">{t("no_chunks_yet")}</div>
-              )}
-              {shownChunks && shownChunks.length > 0 && (
-                <div className="chunks">
-                  {shownChunks.map(({ c, hit }) => {
-                    const loc = kbChunkLocation(tKb, c);
-                    const locText = hit ? [loc, t(hitSource === "citation" ? "cited_hit" : hitSource === "matrix" ? "matrix_hit" : "search_hit")].filter(Boolean).join(" · ") : loc;
-                    const text = readableChunkText(c.content);
-                    const body = text.length > 300 ? `${text.slice(0, 300)}…` : text;
-                    return (
-                      <div
-                        key={c.chunk_id}
-                        className={`chunk${hit ? " hit" : ""}`}
-                        data-testid="kb-chunk-card"
-                        data-chunk-id={c.chunk_id}
-                        data-hit={hit ? "true" : undefined}
-                      >
-                        {locText && <span className="loc">{locText}</span>}
-                        <p>{hit ? kbHighlight(body, hitQuery) : body}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
-
-          {ready && ((knowledgeBases ? onMove : onChangeScope) || onBindTemplate || canDelete) && (
-            <div className="dr-acts">
-              {knowledgeBases ? (
-                onMove && (
-                  <button
-                    type="button"
-                    className="kb-btn kb-btn-ghost kb-btn-sm"
-                    onClick={onMove}
-                    disabled={!file.can_change_scope}
-                    aria-describedby={file.can_change_scope ? undefined : "kb-drawer-move-reason"}
-                    data-testid="kb-drawer-move"
-                  >
-                    {tBases("move")}
-                  </button>
-                )
-              ) : onChangeScope && (
-                <button type="button" className="kb-btn kb-btn-ghost kb-btn-sm" onClick={onChangeScope}>
-                  {t("change_scope")}
-                </button>
-              )}
-              {onBindTemplate && (
-                <button type="button" className="kb-btn kb-btn-ghost kb-btn-sm" onClick={onBindTemplate}>
-                  {t("bind_template")}
-                </button>
-              )}
-              {deleteBtn(true)}
-            </div>
-          )}
-          {ready && knowledgeBases && onMove && !file.can_change_scope ? (
-            <div className="why" id="kb-drawer-move-reason" data-testid="kb-drawer-move-reason">{tBases("move_reason")}</div>
-          ) : null}
-
-          {confirmingDelete && (
-            <div className="confirm" data-testid="kb-delete-confirm">
-              <div className="t">{t("delete_confirm")}</div>
-              <div className="r">
-                <button
-                  type="button"
-                  onClick={() => setConfirmingDelete(false)}
-                  disabled={deleting}
-                  className="kb-btn kb-btn-secondary kb-btn-sm"
-                >
-                  {t("cancel")}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDelete}
-                  disabled={deleting}
-                  className="kb-btn kb-btn-danger-solid kb-btn-sm"
-                  data-testid="kb-delete-confirm-button"
-                >
-                  {deleting ? t("deleting") : t("confirm_delete")}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <p role="alert" className="dr-error">
-              {error}
-            </p>
+          {menuActions.length > 0 && (
+            <RowActionsMenu label={t("more_actions", { name: file.filename })} actions={menuActions} busy={deleting} busyLabel={t("deleting")} />
           )}
         </div>
-      {discard.dialog}
-      {showPreview && <KbPreview file={file} onClose={() => setShowPreview(false)} />}
-    </DialogShell>
+      ) : null}
+    </header>
+  );
+
+  const notices = (
+    <>
+      {(state === "processing" || state === "queued" || state === "uploading") && (
+        <div className="prog">
+          <div className="t">{t("processing_title")}</div>
+          <div className="d">{t("processing_sub")}</div>
+          {state === "processing" && file.parse_progress_pct != null && (
+            <div className="bar"><span style={{ width: `${file.parse_progress_pct}%` }} /></div>
+          )}
+        </div>
+      )}
+      {failReason && (
+        <div className="reason">
+          <div className="t">{t(`fail_title.${failReason}`)}</div>
+          <div className="d">{tKb(`fail_reason.${failReason}`)}</div>
+          <div className="r">
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="kb-btn kb-btn-primary kb-btn-sm" data-testid="kb-drawer-retry">
+                {t("retry")}
+              </button>
+            )}
+            {/* Previous missing-original failure first guides parsing retry; download offered after success. */}
+            {failReason !== "source_missing" && (
+              <button type="button" onClick={handleDownload} disabled={downloading} className="kb-btn kb-btn-ghost kb-btn-sm" data-testid="kb-download-link">
+                <IconDownload /> {downloading ? "…" : t("download_original")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {file.newer_version ? (
+        <div className="prog" data-testid="kb-drawer-newer-version">
+          <div className="t">{t("newer_version_title", { version: file.newer_version.version_no })}</div>
+          <div className="d">{t("newer_version_body")}</div>
+          <div className="r">
+            <a className="kb-btn kb-btn-ghost kb-btn-sm" href={appPath("/files/")}>{t("newer_version_open_files")}</a>
+          </div>
+        </div>
+      ) : null}
+      {error && (
+        <p role="alert" className="dr-error">
+          {error}
+        </p>
+      )}
+    </>
+  );
+
+  const paragraphs = !ready ? (
+    <div className="why">{notReadyWhy}</div>
+  ) : (
+    <section className="dr-chunks" data-testid="kb-chunks-section" aria-label={t("tab_paragraphs")}>
+      {chunksLoading && <div className="kb-skel" />}
+      {!chunksLoading && shownChunks !== null && shownChunks.length === 0 && (
+        <div className="why">{t("no_chunks_yet")}</div>
+      )}
+      {shownChunks && shownChunks.length > 0 && (
+        <div className="chunks">
+          {shownChunks.map(({ c, hit }) => {
+            const loc = kbChunkLocation(tKb, c);
+            const locText = hit ? [loc, t(hitSource === "citation" ? "cited_hit" : hitSource === "matrix" ? "matrix_hit" : "search_hit")].filter(Boolean).join(" · ") : loc;
+            const text = readableChunkText(c.content);
+            const body = text.length > 300 ? `${text.slice(0, 300)}…` : text;
+            return (
+              <div
+                key={c.chunk_id}
+                className={`chunk${hit ? " hit" : ""}`}
+                data-testid="kb-chunk-card"
+                data-chunk-id={c.chunk_id}
+                data-hit={hit ? "true" : undefined}
+              >
+                {locText && <span className="loc">{locText}</span>}
+                <p>{hit ? kbHighlight(body, hitQuery) : body}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+
+  const content = !ready ? (
+    <div className="why">{notReadyWhy}</div>
+  ) : kbPreviewSupported(file.mime_type) ? (
+    <KbPreviewContent key={`${file.file_id}:${file.version}`} file={file} />
+  ) : (
+    <div className="kbr-unsupported" data-testid="kb-reader-unsupported">
+      <p>{t("content_unsupported")}</p>
+      <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={() => setTab("paragraphs")}>{t("open_paragraphs")}</button>
+    </div>
+  );
+
+  const details = (
+    <>
+      <dl className="meta">
+        {knowledgeBases ? (
+          <KnowledgeBaseRows file={file} fallback={scopeText} />
+        ) : (
+          <>
+            <dt>{t("meta_scope")}</dt>
+            <dd>{scopeText}</dd>
+          </>
+        )}
+        <dt>{t("meta_uploaded_by")}</dt>
+        <dd>{file.uploaded_by_name ?? "—"}</dd>
+        <dt>{t("meta_uploaded_at")}</dt>
+        <dd>{formatShortDateTime(file.uploaded_at, locale)}</dd>
+        <dt>{t("meta_size")}</dt>
+        <dd>
+          {sizeText}
+          {file.truncated_rows ? (
+            <span className="dr-note" data-testid="kb-truncated-rows">
+              {t("truncated_rows", { indexed: file.truncated_rows.indexed.toLocaleString(), total: file.truncated_rows.total.toLocaleString() })}
+            </span>
+          ) : null}
+        </dd>
+      </dl>
+      {ready && <KbSourceNavigation key={`${file.file_id}:${file.version}`} file={file} readOnly={!onDeleted} onDirtyChange={setNavigationDirty} onBusyChange={setNavigationBusy} />}
+      <KbFileHealth fileId={file.file_id} version={file.version} allowActions={Boolean(file.can_delete)} />
+    </>
+  );
+
+  const reader = (
+    <>
+      {header}
+      <Tabs<ReaderTab> value={tab} onValueChange={setTab} idBase={`kbr-${file.file_id}`}>
+        <TabList appearance="underline" className="kbr-tabs" aria-label={t("tabs_label")}>
+          <Tab value="content" data-testid="kb-reader-tab-content">{t("tab_content")}</Tab>
+          <Tab value="paragraphs" data-testid="kb-reader-tab-paragraphs">
+            {t("tab_paragraphs")}
+            {file.chunks_count > 0 ? <span className="cnt">{file.chunks_count}</span> : null}
+          </Tab>
+          <Tab value="details" data-testid="kb-reader-tab-details">{t("tab_details")}</Tab>
+        </TabList>
+        <div className="kbr-body dr-bd" ref={bodyRef}>
+          {notices}
+          <TabPanel value="content" className="kbr-panel kbr-panel--content">{content}</TabPanel>
+          <TabPanel value="paragraphs" className="kbr-panel">{paragraphs}</TabPanel>
+          {/* Details stay mounted: an unsaved description survives a look at the content. */}
+          <TabPanel value="details" className="kbr-panel" keepMounted>{details}</TabPanel>
+        </div>
+      </Tabs>
+      {confirm.dialog}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="kb-drawer-panel kbr kbr--embedded" data-testid="kb-file-drawer">{reader}</div>;
+  }
+  if (narrow) {
+    return (
+      // Phones: a full-screen dialog; DialogShell owns Esc, focus return and the inert background.
+      <DialogShell
+        presentation="center"
+        onClose={() => void requestClose()}
+        busy={navigationBusy || deleting}
+        label={file.filename}
+        backdropClassName="kb-drawer-overlay"
+        panelClassName="kb-drawer-panel kbr"
+        panelProps={{
+          "data-testid": "kb-file-drawer",
+          "data-dialog-initial-focus": openedWithPointer ? "" : undefined,
+        } as React.HTMLAttributes<HTMLDivElement>}
+      >
+        {reader}
+      </DialogShell>
+    );
+  }
+  return createPortal(
+    <aside
+      ref={panelRef}
+      className="kb-drawer-panel kbr kbr--panel"
+      role="dialog"
+      aria-modal="false"
+      aria-label={file.filename}
+      tabIndex={-1}
+      data-testid="kb-file-drawer"
+    >
+      {reader}
+    </aside>,
+    document.body,
   );
 }
 

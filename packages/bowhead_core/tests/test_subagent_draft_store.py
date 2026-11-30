@@ -30,6 +30,54 @@ class FakeClock:
 
 
 @pytest.mark.asyncio
+async def test_a_new_definition_suggestion_replaces_the_drafts_earlier_pending_ones(migrated_legacy_core_db) -> None:
+    clock = FakeClock(datetime(2026, 9, 27, 1, 0, tzinfo=UTC))
+    store = SubagentDraftStore(str(migrated_legacy_core_db), hmac_key=b"m" * 32, clock=clock)
+
+    async def manual(key: str) -> str:
+        draft = await store.create_manual_draft(
+            team_id="team_a", owner_user_id="user_a", workspace_id="ws_a", locale="zh-CN", purpose="", idempotency_key=f"manual-{key}"
+        )
+        return draft.id
+
+    async def suggest(draft_id: str, key: str, kind: str, name: str):
+        claim = await store.claim_request(
+            team_id="team_a", owner_user_id="user_a", idempotency_key=f"suggestion-{key}", request={"draft_id": draft_id, "key": key}
+        )
+        assert claim.outcome is DraftClaimOutcome.ACQUIRED
+        clock.value += timedelta(seconds=1)
+        return await store.record_canvas_suggestion(
+            draft_id,
+            team_id="team_a",
+            owner_user_id="user_a",
+            workspace_id="ws_a",
+            request_key_hash=claim.idempotency_key_hash,
+            lease_token=claim.lease_token,
+            base_version=1,
+            kind=kind,
+            payload={"definition": {"name": name}, "changed_fields": ["name"]},
+        )
+
+    draft_id, other_id = await manual("draft-one"), await manual("draft-two")
+    first = await suggest(draft_id, "first", "definition", "store-daily-report")
+    question = await suggest(draft_id, "question", "clarification", "")
+    elsewhere = await suggest(other_id, "elsewhere", "definition", "other-agent")
+    assert first.replaced_suggestion_ids == ()
+    latest = await suggest(draft_id, "latest", "definition", "contract-review")
+    assert latest.replaced_suggestion_ids == (first.id,)
+
+    pending = await store.list_canvas_suggestions(draft_id, team_id="team_a", owner_user_id="user_a", workspace_id="ws_a")
+    # One current set of suggested fields; the open question stays.
+    assert {item.id for item in pending} == {latest.id, question.id}
+    replaced = await store.get_canvas_suggestion(draft_id, first.id, team_id="team_a", owner_user_id="user_a", workspace_id="ws_a")
+    assert replaced is not None and replaced.status == "dismissed"
+    # Another draft's suggestions are untouched.
+    assert [item.id for item in await store.list_canvas_suggestions(other_id, team_id="team_a", owner_user_id="user_a", workspace_id="ws_a")] == [
+        elsewhere.id
+    ]
+
+
+@pytest.mark.asyncio
 async def test_canvas_generation_receipt_keeps_human_edits_and_applies_selected_fields(migrated_legacy_core_db) -> None:
     clock = FakeClock(datetime(2026, 9, 27, 1, 0, tzinfo=UTC))
     store = SubagentDraftStore(str(migrated_legacy_core_db), hmac_key=b"m" * 32, clock=clock)

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { buildLocale, type Locale } from "@/lib/locale";
+import { SPANISH_HELP_METADATA } from "@/lib/help-metadata-es";
 
 export type HelpArticleGroup =
   | "getting_started"
@@ -42,6 +43,7 @@ interface LocalizedText {
   "en-US": string;
   "de-DE"?: string;
   "fr-FR"?: string;
+  "es-ES"?: string;
 }
 
 export interface HelpArticleDefinition extends Omit<
@@ -884,12 +886,14 @@ export const RELEASE_NOTES_DEFINITION: HelpArticleDefinition = {
     "en-US": "Release notes",
     "de-DE": "Versionshinweise",
     "fr-FR": "Notes de version",
+    "es-ES": "Notas de la versión",
   },
   description: {
     "zh-CN": "按发布版本整理的产品变化",
     "en-US": "Product changes by released version",
     "de-DE": "Produktänderungen nach veröffentlichter Version",
     "fr-FR": "Évolutions du produit par version publiée",
+    "es-ES": "Cambios del producto por versión publicada",
   },
   group: null,
   source: "release-notes/index.zh-CN.md",
@@ -1183,11 +1187,12 @@ export function loadHelpArticles(
       const sourceRoot = root ?? extraHelpRoot(source) ?? resolvedRoot;
       const localized = localizedSource(source, locale, sourceRoot);
       const german = locale === "de-DE" ? GERMAN_HELP_METADATA[article.id] : null;
+      const spanish = locale === "es-ES" ? SPANISH_HELP_METADATA[article.id] : null;
       return {
         ...article,
-        title: german?.title ?? title[locale] ?? title["en-US"],
+        title: spanish?.title ?? german?.title ?? title[locale] ?? title["en-US"],
         description:
-          german?.description ?? description[locale] ?? description["en-US"],
+          spanish?.description ?? german?.description ?? description[locale] ?? description["en-US"],
         content: rewriteHelpLinks(
           readFileSync(path.join(sourceRoot, localized), "utf8"),
           localized,

@@ -129,7 +129,10 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "feedback_candidates",
         "feedback_casework",
         "feishu_app_configs",
+        "feishu_binding_revocations",
         "feishu_binding_sessions",
+        "feishu_connections",
+        "feishu_inbox",
         "feishu_message_dedup",
         "feishu_setup_sessions",
         "feishu_turn_links",
@@ -277,6 +280,7 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "scim_members",
         "scim_users",
         "wecom_bindings",
+        "wecom_binding_revocations",
         "wecom_connections",
         "wecom_jobs",
         "wecom_oauth_states",
@@ -450,6 +454,7 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "canvases",
         "design_flatten_exports",
         "file_retention_state",
+        "member_storage_reservations",
     ),
     "notifications": (
         "notification_deliveries",
@@ -470,6 +475,7 @@ TABLE_DOMAINS = {table: domain for domain, tables in DOMAIN_TABLES.items() for t
 # The split's frozen map (`sqlite_domain_schema.json`) never lists them; a layout upgraded only to an
 # earlier revision does not have them yet.
 APPENDED_TABLES: dict[str, tuple[str, str]] = {
+    "member_storage_reservations": ("content", "0242_member_storage"),
     "kb_matrix_cell_events": ("matrix", "0240_matrix_cell_events"),
     "kb_knowledge_bases": ("files", "0239_knowledge_bases"),
     "kb_knowledge_base_members": ("files", "0239_knowledge_bases"),
@@ -481,6 +487,10 @@ APPENDED_TABLES: dict[str, tuple[str, str]] = {
     "scim_members": ("core", "0237_team_directory"),
     "scim_users": ("core", "0237_team_directory"),
     "wecom_bindings": ("core", "0236_wecom_integration"),
+    "wecom_binding_revocations": ("core", "0243_wecom_binding_revocation"),
+    "feishu_connections": ("core", "0244_feishu_connections"),
+    "feishu_inbox": ("core", "0244_feishu_connections"),
+    "feishu_binding_revocations": ("core", "0245_feishu_binding_revocations"),
     "wecom_connections": ("core", "0236_wecom_integration"),
     "wecom_jobs": ("core", "0236_wecom_integration"),
     "wecom_oauth_states": ("core", "0236_wecom_integration"),
@@ -491,6 +501,10 @@ APPENDED_TABLES: dict[str, tuple[str, str]] = {
 # Columns appended to a table after the domain split exist only in the domain layout; the legacy
 # single-file schema stays frozen at the reviewed split revision.
 APPENDED_COLUMNS: dict[str, tuple[tuple[str, ...], str]] = {
+    "feishu_binding_sessions": (("proof_digest", "redirect_uri"), "0244_feishu_connections"),
+    "wecom_oauth_states": (("started_at",), "0243_wecom_binding_revocation"),
+    "team_members": (("org_profile", "org_manager_id", "org_revision"), "0241_local_directory"),
+    "groups": (("directory_managed", "membership_rule"), "0241_local_directory"),
     "kb_matrices": (("visibility",), "0240_matrix_cell_events"),
     "kb_files": (("knowledge_base_id",), "0239_knowledge_bases"),
     "teams_identity_bindings": (("confirmed_at",), "0235_teams_personal_chat"),

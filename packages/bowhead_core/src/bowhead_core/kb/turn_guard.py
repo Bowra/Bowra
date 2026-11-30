@@ -29,6 +29,10 @@ _NOTICES: dict[str, tuple[str, str]] = {
         "Les sources de connaissances ont changé ou ne peuvent pas être vérifiées actuellement. Les conclusions concernées ne sont pas vérifiables. Vérifiez les fichiers et réessayez.",
         "Certains fichiers originaux sont temporairement indisponibles. Les résultats utilisent des index vérifiés auparavant ; vérifiez les citations lorsque l’accès est rétabli.",
     ),
+    "es-ES": (
+        "Las fuentes de conocimiento cambiaron o no se pudieron verificar. No se pueden verificar las conclusiones relacionadas. Comprueba los archivos y vuelve a intentarlo.",
+        "Algunos archivos originales no están disponibles temporalmente. Los resultados usan índices verificados anteriormente; revisa las citas cuando se restablezca el acceso.",
+    ),
 }
 
 

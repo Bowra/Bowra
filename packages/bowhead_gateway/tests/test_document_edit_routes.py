@@ -173,6 +173,37 @@ async def test_an_older_base_is_refused_with_who_saved_the_newer_version(stores,
     assert latest["artifact_id"] == newer.id and latest["version_no"] == 2 and latest["produced_by"] == "agent"
 
 
+async def test_a_pruned_base_is_a_newer_version_conflict_until_the_file_is_deleted(stores, client):
+    """One window keeps version 1 open while another saves three more, so pruning removes version 1 (116 acceptance)."""
+    store, _ = stores
+    http, _, _ = client
+    document = await _agent_document(store)
+    stale = http.post(INVENTORY, json={"artifact_id": document.id}).json()
+    latest, before = document.id, "一季度销售额 2,905 万元。"
+    for after in ("一季度销售额 3,105 万元。", "一季度销售额 3,205 万元。", "一季度销售额 3,305 万元。"):
+        current = http.post(INVENTORY, json={"artifact_id": latest}).json()
+        saved = http.post(EDITS, json={"artifact_id": latest, "edits": [_edit(current, before, after)]})
+        assert saved.status_code == 201, saved.text
+        latest, before = saved.json()["artifact_id"], after
+    assert await store.prune_versions(await store.prune_version_candidates([document.id]), kb_protected=set()) == 1
+    assert await store.get(document.id) is None, "Only the newest three versions stay live"
+    requests = (
+        (INVENTORY, {"artifact_id": document.id}),
+        (EDITS, {"artifact_id": document.id, "edits": [_edit(stale, "一季度销售额 2,905 万元。", "人改的段落")]}),
+    )
+    for path, body in requests:
+        response = http.post(path, json=body)
+        assert response.status_code == 409, f"{path}: {response.text}"
+        error = response.json()["detail"]["error"]
+        assert error["code"] == "version_target_not_latest" and error["latest"]["artifact_id"] == latest
+        assert error["latest"]["version_no"] == 4 and error["latest"]["produced_by"] == "user", "As for any older base"
+
+    assert await store.soft_delete(latest, user_id="u_owner")
+    for path, body in (*requests, (INVENTORY, {"artifact_id": latest})):
+        response = http.post(path, json=body)
+        assert response.status_code == 404 and response.json()["detail"]["error"]["code"] == "results_scope_unavailable", path
+
+
 async def test_refusals_name_the_edit_or_the_document(stores, client):
     store, _ = stores
     http, _, _ = client

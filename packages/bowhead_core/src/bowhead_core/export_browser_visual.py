@@ -183,7 +183,7 @@ def _validate_configuration(
         or not renderer.script_path.is_absolute()
         or not renderer.script_path.is_file()
         or not renderer.script_path.is_relative_to(renderer.frontend_dir)
-        or renderer.locale not in {"zh-CN", "en-US", "de-DE", "fr-FR"}
+        or renderer.locale not in {"zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"}
         or not renderer.timezone
         or not 1 <= renderer.timeout_seconds <= 120
         or renderer.version != EXPORT_VISUAL_RENDERER_VERSION

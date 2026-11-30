@@ -34,6 +34,9 @@ const STEP_ICON: Partial<Record<ReleaseBarStep["tone"], typeof Check>> = {
   off: Minus,
 };
 
+/** The page's sticky bar height, read by the toast stack (agent-marketplace.css). */
+export const STICKY_HEIGHT_VAR = "--release-bar-sticky-height";
+
 export function AgentReleaseBar({
   state,
   status,
@@ -65,6 +68,23 @@ export function AgentReleaseBar({
     previous.current = status;
     setAnnouncement(status);
   }, [status]);
+  // The page's sticky bar sits where completion toasts appear; it publishes its height so the toast stack starts
+  // below it and never covers its actions (agent-marketplace.css, 116 acceptance pass 2, G10).
+  const sectionRef = useRef<HTMLElement>(null);
+  const publishesHeight = Boolean(state.sticky) && variant !== "canvas";
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!publishesHeight || !section) return undefined;
+    const root = document.documentElement;
+    const publish = () => root.style.setProperty(STICKY_HEIGHT_VAR, `${Math.ceil(section.getBoundingClientRect().height)}px`);
+    publish();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    observer?.observe(section);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(STICKY_HEIGHT_VAR);
+    };
+  }, [publishesHeight]);
 
   const view = (action: ReleaseBarAction | null) =>
     action ? actions[action] : undefined;
@@ -79,6 +99,7 @@ export function AgentReleaseBar({
 
   return (
     <section
+      ref={sectionRef}
       className="am-rb"
       aria-labelledby={titleId}
       data-tone={state.tone}

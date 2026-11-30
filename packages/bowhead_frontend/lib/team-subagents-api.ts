@@ -42,6 +42,8 @@ export interface ToolsCatalog {
   native_tools: string[];
   /** Built-in Tools the team turned off: kept where already selected, never offered. */
   team_disabled_tools?: string[];
+  /** Built-in Tools this deployment does not provide: kept where already selected, never offered. */
+  deployment_unavailable_tools?: string[];
 }
 
 /** A skill attachable to an team subagent as an auto-read SOP (the subagent skill_reads it first). */
@@ -298,6 +300,7 @@ export async function getToolsCatalog(context?: SubagentDraftRequestContext): Pr
     team_tools: data.team_tools ?? [],
     native_tools: withoutSkillOperationToolRefs(data.native_tools ?? []),
     team_disabled_tools: data.team_disabled_tools ?? [],
+    deployment_unavailable_tools: data.deployment_unavailable_tools ?? [],
   };
 }
 

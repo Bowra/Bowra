@@ -14,6 +14,7 @@ DELETE /api/v1/user-settings/{key}     → 删单个 key
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 from bowhead_core.language_context import LanguageContext, german_ai_output_enabled
@@ -97,6 +98,9 @@ class SettingsAll(BaseModel):
 
 
 def _validate_setting_value(key: str, value: str, request: Request | None = None) -> str:
+    spanish = key in {"ui_language", "output_language"} and re.fullmatch(r"es(?:[-_][A-Za-z0-9]{1,8})*", value.strip(), re.IGNORECASE)
+    if spanish:
+        return "es-ES"
     if key == "output_language" and value == "de-DE" and not german_ai_output_enabled():
         ui_language = LanguageContext.resolve(
             user_profile_language=(request.cookies.get("NEXT_LOCALE") if request else None),
@@ -107,6 +111,7 @@ def _validate_setting_value(key: str, value: str, request: Request | None = None
             "en-US": "German AI output is not enabled in this deployment.",
             "de-DE": "Die deutsche KI-Ausgabe ist in dieser Bereitstellung nicht aktiviert.",
             "fr-FR": "Les réponses de l’IA en allemand ne sont pas activées sur cette installation.",
+            "es-ES": "Las respuestas de IA en alemán no están habilitadas en esta instalación.",
         }[ui_language]
         raise HTTPException(400, message)
     if key == KEY_APPEARANCE_THEME_CONFIG:

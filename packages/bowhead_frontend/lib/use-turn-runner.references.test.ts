@@ -159,6 +159,42 @@ it.each(["off", "planning"] as const)("sends an @ input once with frozen %s mode
   });
 });
 
+it("sends the open creation draft binding with an @Coach start", async () => {
+  vi.mocked(singleAttemptChatActionFetch).mockClear();
+  const settled = vi.fn();
+  globalThis.fetch = vi.fn(async (_input, init) =>
+    init?.method === "POST"
+      ? new Response(JSON.stringify({
+          status: "started", session_id: "s_coach", turn_id: "t_coach", execution_generation: 1, stream_url: "/api/v1/chat/stream/t_coach",
+        }))
+      : new Response("{}", { status: 404 }),
+  );
+  const coachStart: InputDocument = {
+    schema_version: 1,
+    nodes: [
+      { type: "reference", node_id: "00000000-0000-4000-8000-000000000001", label: "Coach", parameters: {},
+        resource: { kind: "agent", source_kind: "system", id: "system:agent-coach", version: `sha256:${"a".repeat(64)}` } },
+      { type: "text", text: " 我想创建一个新的智能体，以下是我的要求：审阅合同" },
+    ],
+  };
+  renderHook(() =>
+    useTurnRunner({
+      ...base,
+      message: "@Coach 我想创建一个新的智能体，以下是我的要求：审阅合同",
+      referenceInputDocument: coachStart,
+      submissionWireSnapshot: { ...base.submissionWireSnapshot!, draftChatBinding: { draftId: "sad_e944428c26c1", version: 1, dirty: false } },
+      onSendInitSettled: settled,
+    }),
+  );
+  await waitFor(() => expect(settled).toHaveBeenCalled());
+  const sends = vi.mocked(singleAttemptChatActionFetch).mock.calls.filter(([input]) => String(input).includes("/api/v1/chat/send"));
+  expect(sends).toHaveLength(1);
+  const body = JSON.parse(String(sends[0][1]?.body));
+  expect(body).toMatchObject({ model_control_batch: "references", input_document: coachStart });
+  expect(body.client_info).toMatchObject({ agent_draft_id: "sad_e944428c26c1", agent_draft_version: "1" });
+  expect(body.client_info).not.toHaveProperty("agent_draft_dirty");
+});
+
 it.each(["scope", "auth", "disabled", "unmounted"])(
   "does not POST after %s changes during persistence",
   async (change) => {

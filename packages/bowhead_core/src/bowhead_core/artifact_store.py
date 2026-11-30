@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -50,6 +51,14 @@ class ArtifactReadLimitError(ValueError):
 import aiosqlite
 import anyio
 
+from bowhead_core.member_storage import (
+    MemberStorageError,
+    MemberStorageQuota,
+    chargeable_file,
+    consume_reservation,
+    member_storage_quota,
+    release_reservation,
+)
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active, require_domain_schema
 
 if TYPE_CHECKING:
@@ -415,11 +424,11 @@ async def _resolve_write_workspace_id(
             return None
         async with db.execute("SELECT workspace_id FROM sessions WHERE id=?", (resolved_session,)) as cur:
             row = await cur.fetchone()
-    except aiosqlite.OperationalError:
-        # SessionStore / CanvasStore create `sessions` / `turns` / `canvases`, sharing the artifacts DB in production
-        # (main.py:402-403/505 use the same db_path), but these tables may be absent in legacy store-only DBs and
-        # tests running only `ArtifactStore.initialize()`.
-        # Failed ownership inference must not fail the write; as in files.py:646, degrade to unassigned.
+    except aiosqlite.OperationalError as exc:
+        # Legacy standalone stores may not have the session and canvas tables.
+        # A busy authority lease must reach the caller and abort publication.
+        if not str(exc).startswith("no such table:"):
+            raise
         return None
     return (str(row[0]) or None) if row and row[0] else None
 
@@ -599,6 +608,7 @@ class StagedArtifact:
     session_id: str | None
     # File versions: the artifact this staged file revises, checked when its metadata is published.
     version_of_target: str | None = None
+    storage_reserved: bool = False
 
 
 @dataclass(frozen=True)
@@ -802,6 +812,7 @@ def mint_artifact_fetch_token(
     *,
     ttl_sec: int = _ARTIFACT_FETCH_DEFAULT_TTL,
     producer_output: dict[str, str] | None = None,
+    producer_output_max_bytes: int | None = None,
 ) -> str:
     """cca P3 F-B: mint a short-lived artifact-fetch-scoped HS256 token (aud + sub + exp).
     `secret` is the dedicated artifact-fetch secret (NOT the main JWT secret)."""
@@ -820,11 +831,17 @@ def mint_artifact_fetch_token(
         ):
             raise ValueError("invalid_producer_output_scope")
         payload["producer_output"] = dict(producer_output)
+        if producer_output_max_bytes is not None:
+            from bowhead_skill.execution_policy import MAX_SANDBOX_OUTPUT_BYTES, MIN_SANDBOX_OUTPUT_BYTES
+
+            if type(producer_output_max_bytes) is not int or not MIN_SANDBOX_OUTPUT_BYTES <= producer_output_max_bytes <= MAX_SANDBOX_OUTPUT_BYTES:
+                raise ValueError("invalid_producer_output_limit")
+            payload["producer_output"]["max_output_bytes"] = producer_output_max_bytes
     token = jwt.encode(payload, secret, algorithm="HS256")
     return token.decode("utf-8") if isinstance(token, bytes) else token
 
 
-def artifact_fetch_producer_output(secret: str, token: str) -> dict[str, str] | None:
+def artifact_fetch_producer_output(secret: str, token: str) -> dict[str, str | int] | None:
     """Read the signed run binding for narrowly admitted sandbox output types."""
     import jwt
 
@@ -833,10 +850,17 @@ def artifact_fetch_producer_output(secret: str, token: str) -> dict[str, str] | 
     except jwt.InvalidTokenError:
         return None
     scope = payload.get("producer_output")
-    if not isinstance(scope, dict) or set(scope) != {"session_id", "turn_id", "workspace_id"}:
+    fields = {"session_id", "turn_id", "workspace_id"}
+    if not isinstance(scope, dict) or set(scope) - {"max_output_bytes"} != fields:
         return None
-    if any(not isinstance(value, str) for value in scope.values()) or not scope["session_id"] or not scope["turn_id"]:
+    if any(not isinstance(scope[field], str) for field in fields) or not scope["session_id"] or not scope["turn_id"]:
         return None
+    if "max_output_bytes" in scope:
+        from bowhead_skill.execution_policy import MAX_SANDBOX_OUTPUT_BYTES, MIN_SANDBOX_OUTPUT_BYTES
+
+        limit = scope["max_output_bytes"]
+        if type(limit) is not int or not MIN_SANDBOX_OUTPUT_BYTES <= limit <= MAX_SANDBOX_OUTPUT_BYTES:
+            return None
     return scope
 
 
@@ -1550,6 +1574,7 @@ class ArtifactStore:
     _version_cols_present: bool | None = field(default=None, repr=False)
     _session_pins_present: bool | None = field(default=None, repr=False)
     _account_deletion_schema_present: bool | None = field(default=None, repr=False)
+    _member_storage_schema_present: bool | None = field(default=None, repr=False)
     # M1: loud flag set when the one-shot backfill fails to refine legacy rows
     # (DEFAULTs keep them valid; this is observable via /health).
     backfill_degraded: bool = field(default=False, repr=False)
@@ -1558,6 +1583,52 @@ class ArtifactStore:
         self.db_path = str(domain_database_path(self.db_path, "content"))
         self._core_db_path = str(domain_database_path(self.db_path, "core"))
         self._execution_db_path = str(domain_database_path(self.db_path, "execution"))
+
+    async def _member_storage_available(self) -> bool:
+        if self._member_storage_schema_present is None:
+            async with _open_db(self.db_path) as db:
+                self._member_storage_schema_present = await readable_table_exists(db, "member_storage_reservations")
+        return self._member_storage_schema_present
+
+    async def storage_quota(self, user_id: str, workspace_id: str | None) -> MemberStorageQuota | None:
+        if not await self._member_storage_available():
+            return None
+        return await member_storage_quota(self._core_db_path, user_id, workspace_id if workspace_id != TEAM_SCOPE_WORKSPACE_ID else None)
+
+    async def storage_usage(self, user_id: str, workspace_id: str | None) -> dict[str, int | str] | None:
+        quota = await self.storage_quota(user_id, workspace_id)
+        if quota is None:
+            return None
+        async with self.open_reader() as db:
+            return await quota.usage(db)
+
+    async def _storage_workspace(self, session_id: str | None, turn_id: str | None, canvas_id: str | None) -> str | None:
+        if not (session_id or turn_id or canvas_id):
+            return None
+        async with _open_read_db(self.db_path) as db:
+            return await _resolve_write_workspace_id(db, session_id=session_id, created_by_turn=turn_id, canvas_id=canvas_id)
+
+    @contextlib.asynccontextmanager
+    async def reserved_storage_write(self, quota: MemberStorageQuota | None, aid: str, size: int, storage_filename: str) -> AsyncIterator[None]:
+        if quota is None:
+            yield
+            return
+        await quota.reserve(self.db_path, aid, size)
+        try:
+            yield
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                try:
+                    # A cancellation after commit must leave published content intact.
+                    async with _open_db(self.db_path) as db, db.execute("SELECT 1 FROM artifacts WHERE id=?", (aid,)) as cursor:
+                        published = await cursor.fetchone() is not None
+                    path_builder = getattr(self.backend, "path_for_artifact", None)
+                    if not published and path_builder is not None:
+                        await self.backend.delete(path_builder(aid, storage_filename))
+                    await release_reservation(self.db_path, aid)
+                except Exception:
+                    logger.warning("artifact_store.failed_write_cleanup_pending art=%s", aid, exc_info=True)
+            raise
 
     async def initialize(self) -> None:
         if domain_layout_active(self.db_path):
@@ -1568,6 +1639,7 @@ class ArtifactStore:
             self._row_count_col_present = True
             self._workspace_col_present = True
             self._account_deletion_schema_present = True
+            self._member_storage_schema_present = True
             await self.cleanup_staged_export_orphans()
             return
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -1809,13 +1881,14 @@ class ArtifactStore:
             raise ValueError("Unsupported staged presentation/export source")
         aid = f"art_{uuid4().hex[:12]}"
         safe = _safe_filename(filename)
-        path = await self.put_account_owned_bytes(
-            created_by=created_by,
-            aid=aid,
-            content=content,
-            filename=f"{_STAGED_EXPORT_BLOB_MARKER}{safe}",
-            mime=mime,
-        )
+        workspace_id = None
+        quota = None
+        if chargeable_file("deliverable", producer_kind) and await self._member_storage_available():
+            workspace_id = await self._storage_workspace(session_id, created_by_turn, canvas_id)
+            quota = await self.storage_quota(created_by, workspace_id)
+        storage_filename = f"{_STAGED_EXPORT_BLOB_MARKER}{safe}"
+        async with self.reserved_storage_write(quota, aid, len(content), storage_filename):
+            path = await self.put_account_owned_bytes(created_by=created_by, aid=aid, content=content, filename=storage_filename, mime=mime)
         return StagedArtifact(
             artifact=Artifact(
                 id=aid,
@@ -1834,9 +1907,11 @@ class ArtifactStore:
                 producer_kind=producer_kind,
                 manifest_artifact_id=manifest_artifact_id,
                 created_by_turn=created_by_turn,
+                workspace_id=workspace_id,
             ),
             session_id=session_id,
             version_of_target=version_of_target,
+            storage_reserved=quota is not None,
         )
 
     async def stage_export_file(
@@ -1889,6 +1964,10 @@ class ArtifactStore:
                 created_by_turn=artifact.created_by_turn,
                 canvas_id=artifact.canvas_id,
             )
+            if staged.storage_reserved:
+                if workspace_id != artifact.workspace_id:
+                    raise MemberStorageError("file_storage_scope_unavailable", 403)
+                await consume_reservation(db, artifact.id)
             if self._workspace_col_present is None:
                 async with db.execute("PRAGMA table_info(artifacts)") as _wcur:
                     self._workspace_col_present = "workspace_id" in {str(r[1]) for r in await _wcur.fetchall()}
@@ -2035,6 +2114,8 @@ class ArtifactStore:
                     staged.artifact.id,
                     type(result).__name__,
                 )
+            elif staged.storage_reserved:
+                await release_reservation(self.db_path, staged.artifact.id)
 
     async def put_bytes(
         self,
@@ -2118,204 +2199,215 @@ class ArtifactStore:
                 # instead of adding a duplicate the user would see as another version.
                 logger.info("artifact_store.put_bytes: same-run save matches %s; no new version", target.id)
                 return target
-        owned_write = False
-        if created_by:
-            async with _open_db(self._core_db_path) as ownership_db:
-                await self._retired_owner_filter(ownership_db)
-                if self._account_deletion_schema_present:
-                    path_builder = getattr(self.backend, "path_for_artifact", None)
-                    if path_builder is not None:
-                        await ownership_db.execute(
-                            "INSERT INTO account_owned_artifact_writes(write_id,user_id,path,created_at) VALUES (?,?,?,?)",
-                            (aid, created_by, path_builder(aid, safe), _now()),
-                        )
-                        await ownership_db.commit()
-                        owned_write = True
-        if authorize_in_connection is not None and domain_layout_active(self.db_path):
-            async with _open_db(self.db_path) as authorization_db:
-                await authorize_in_connection(authorization_db)
-        path = (
-            ""
-            if authorize_in_connection is not None and not domain_layout_active(self.db_path)
-            else await self.put_account_owned_bytes(
-                created_by=created_by,
-                reserved=owned_write,
-                aid=aid,
-                content=content,
-                filename=safe,
-                mime=mime,
-            )
-        )
-        art = Artifact(
-            id=aid,
-            filename=filename,
-            mime=mime,
-            size=size,
-            source=source,
-            path=path,
-            canvas_id=canvas_id,
-            created_by=created_by,
-            created_at=_now(),
-            kind=_kind,
-            scope=_scope,
-            inject=_inject,
-            trust=_trust,
-            producer_kind=_producer,
-            created_by_turn=created_by_turn,
-            derived_from=derived_from,
-            manifest_artifact_id=manifest_artifact_id,
-            origin_query=(origin_query or "").strip() or None,
-            row_count=row_count if isinstance(row_count, int) and row_count >= 0 else None,
-        )
-        async with _open_db(self.db_path) as db:
-            await db.execute("BEGIN IMMEDIATE")
-            if authorize_in_connection is not None:
-                await authorize_in_connection(db)
-                if not domain_layout_active(self.db_path):
-                    art.path = await self.put_account_owned_bytes(
-                        created_by=created_by, reserved=owned_write, aid=aid, content=content, filename=safe, mime=mime
-                    )
-            # Feature-detect the asset-model columns once (cached). ALTER-RAISE in
-            # initialize() means these are present in practice; the legacy-INSERT
-            # fallback only matters for a degraded box that never migrated.
-            if self._asset_cols_present is None:
-                async with db.execute("PRAGMA table_info(artifacts)") as cur:
-                    _cols = {r[1] for r in await cur.fetchall()}
-                self._asset_cols_present = "kind" in _cols and "inject" in _cols
-            # derived_from validation: drop self-ref / dangling / soft-deleted parent.
-            if art.derived_from:
-                if art.derived_from == aid:
-                    art.derived_from = None
-                else:
-                    async with db.execute(
-                        "SELECT 1 FROM artifacts WHERE id=? AND deleted_at IS NULL",
-                        (art.derived_from,),
-                    ) as pcur:
-                        if await pcur.fetchone() is None:
-                            logger.warning(
-                                "artifact_store.put_bytes: dropping invalid derived_from=%s (missing/soft-deleted) for art=%s",
-                                art.derived_from,
-                                aid,
+        workspace_id = (workspace_id or "").strip() or None
+        quota_workspace_id = None
+        quota = None
+        if created_by and chargeable_file(_kind, _producer) and await self._member_storage_available():
+            quota_workspace_id = workspace_id or await self._storage_workspace(session_id, created_by_turn, canvas_id)
+            quota = await self.storage_quota(created_by, quota_workspace_id)
+        async with self.reserved_storage_write(quota, aid, size, safe):
+            owned_write = False
+            if created_by:
+                async with _open_db(self._core_db_path) as ownership_db:
+                    await self._retired_owner_filter(ownership_db)
+                    if self._account_deletion_schema_present:
+                        path_builder = getattr(self.backend, "path_for_artifact", None)
+                        if path_builder is not None:
+                            await ownership_db.execute(
+                                "INSERT INTO account_owned_artifact_writes(write_id,user_id,path,created_at) VALUES (?,?,?,?)",
+                                (aid, created_by, path_builder(aid, safe), _now()),
                             )
-                            art.derived_from = None
-            # New artifacts receive their final scope in the INSERT; a later
-            # scope UPDATE is reserved for reassignment of an existing artifact.
-            art.workspace_id = (workspace_id or "").strip() or await _resolve_write_workspace_id(
-                db, session_id=session_id, created_by_turn=art.created_by_turn, canvas_id=art.canvas_id
-            )
-            if self._workspace_col_present is None:
-                async with db.execute("PRAGMA table_info(artifacts)") as wcur:
-                    self._workspace_col_present = "workspace_id" in {r[1] for r in await wcur.fetchall()}
-            if version_of_target:
-                art.version_of, art.lineage_id, art.version_no = await _version_fields(
-                    db,
-                    version_of_target,
-                    user_id=created_by,
-                    session_id=session_id,
-                    workspace_id=art.workspace_id,
+                            await ownership_db.commit()
+                            owned_write = True
+            if authorize_in_connection is not None and domain_layout_active(self.db_path):
+                async with _open_db(self.db_path) as authorization_db:
+                    await authorize_in_connection(authorization_db)
+            path = (
+                ""
+                if authorize_in_connection is not None and not domain_layout_active(self.db_path)
+                else await self.put_account_owned_bytes(
+                    created_by=created_by,
+                    reserved=owned_write,
+                    aid=aid,
+                    content=content,
+                    filename=safe,
                     mime=mime,
-                    kind=_kind,
                 )
-                if not art.derived_from:
-                    art.derived_from = await _lineage_source(db, art.lineage_id, exclude=aid)
-            columns = "id,filename,mime,size,source,path,canvas_id,created_by,created_at"
-            values = (
-                art.id,
-                art.filename,
-                art.mime,
-                art.size,
-                art.source,
-                art.path,
-                art.canvas_id,
-                art.created_by,
-                art.created_at,
             )
-            if self._asset_cols_present:
-                columns += ",kind,scope,inject,trust,producer_kind,created_by_turn,derived_from,manifest_artifact_id"
-                values += (
-                    art.kind,
-                    art.scope,
-                    art.inject,
-                    art.trust,
-                    art.producer_kind,
-                    art.created_by_turn,
-                    art.derived_from,
-                    art.manifest_artifact_id,
+            art = Artifact(
+                id=aid,
+                filename=filename,
+                mime=mime,
+                size=size,
+                source=source,
+                path=path,
+                canvas_id=canvas_id,
+                created_by=created_by,
+                created_at=_now(),
+                kind=_kind,
+                scope=_scope,
+                inject=_inject,
+                trust=_trust,
+                producer_kind=_producer,
+                created_by_turn=created_by_turn,
+                derived_from=derived_from,
+                manifest_artifact_id=manifest_artifact_id,
+                origin_query=(origin_query or "").strip() or None,
+                row_count=row_count if isinstance(row_count, int) and row_count >= 0 else None,
+            )
+            async with _open_db(self.db_path) as db:
+                await db.execute("BEGIN IMMEDIATE")
+                if authorize_in_connection is not None:
+                    await authorize_in_connection(db)
+                    if not domain_layout_active(self.db_path):
+                        art.path = await self.put_account_owned_bytes(
+                            created_by=created_by, reserved=owned_write, aid=aid, content=content, filename=safe, mime=mime
+                        )
+                # Feature-detect the asset-model columns once (cached). ALTER-RAISE in
+                # initialize() means these are present in practice; the legacy-INSERT
+                # fallback only matters for a degraded box that never migrated.
+                if self._asset_cols_present is None:
+                    async with db.execute("PRAGMA table_info(artifacts)") as cur:
+                        _cols = {r[1] for r in await cur.fetchall()}
+                    self._asset_cols_present = "kind" in _cols and "inject" in _cols
+                # derived_from validation: drop self-ref / dangling / soft-deleted parent.
+                if art.derived_from:
+                    if art.derived_from == aid:
+                        art.derived_from = None
+                    else:
+                        async with db.execute(
+                            "SELECT 1 FROM artifacts WHERE id=? AND deleted_at IS NULL",
+                            (art.derived_from,),
+                        ) as pcur:
+                            if await pcur.fetchone() is None:
+                                logger.warning(
+                                    "artifact_store.put_bytes: dropping invalid derived_from=%s (missing/soft-deleted) for art=%s",
+                                    art.derived_from,
+                                    aid,
+                                )
+                                art.derived_from = None
+                # New artifacts receive their final scope in the INSERT; a later
+                # scope UPDATE is reserved for reassignment of an existing artifact.
+                art.workspace_id = workspace_id or await _resolve_write_workspace_id(
+                    db, session_id=session_id, created_by_turn=art.created_by_turn, canvas_id=art.canvas_id
                 )
-            if self._workspace_col_present:
-                columns += ",workspace_id"
-                values += (art.workspace_id,)
-            elif art.workspace_id:
-                logger.warning("artifact_store.put_bytes: workspace_id column absent, ownership dropped for art=%s", aid)
-            if art.version_of:
-                columns += ",version_of,lineage_id,version_no"
-                values += (art.version_of, art.lineage_id, art.version_no)
-            try:
-                await db.execute(
-                    f"INSERT INTO artifacts({columns}) VALUES ({','.join('?' for _ in values)})",  # noqa: S608 -- Fixed schema column names.
-                    values,
+                if quota is not None:
+                    if art.workspace_id != quota_workspace_id:
+                        raise MemberStorageError("file_storage_scope_unavailable", 403)
+                    await consume_reservation(db, aid)
+                if self._workspace_col_present is None:
+                    async with db.execute("PRAGMA table_info(artifacts)") as wcur:
+                        self._workspace_col_present = "workspace_id" in {r[1] for r in await wcur.fetchall()}
+                if version_of_target:
+                    art.version_of, art.lineage_id, art.version_no = await _version_fields(
+                        db,
+                        version_of_target,
+                        user_id=created_by,
+                        session_id=session_id,
+                        workspace_id=art.workspace_id,
+                        mime=mime,
+                        kind=_kind,
+                    )
+                    if not art.derived_from:
+                        art.derived_from = await _lineage_source(db, art.lineage_id, exclude=aid)
+                columns = "id,filename,mime,size,source,path,canvas_id,created_by,created_at"
+                values = (
+                    art.id,
+                    art.filename,
+                    art.mime,
+                    art.size,
+                    art.source,
+                    art.path,
+                    art.canvas_id,
+                    art.created_by,
+                    art.created_at,
                 )
-            except aiosqlite.IntegrityError as exc:
-                if art.version_of and "version_of" in str(exc):
-                    # Another writer chained a version after the same row first (uq_artifacts_version_of).
-                    raise VersionTargetRefused("version_target_not_latest", await _latest_live_version(db, art.lineage_id or "")) from exc
-                raise
-            # Optional provenance columns remain readable on older stores.
-            if art.origin_query:
-                if self._origin_col_present is None:
-                    async with db.execute("PRAGMA table_info(artifacts)") as _ocur:
-                        self._origin_col_present = "origin_query" in {r[1] for r in await _ocur.fetchall()}
-                if self._origin_col_present:
-                    await db.execute(
-                        "UPDATE artifacts SET origin_query=? WHERE id=?",
-                        (art.origin_query, art.id),
+                if self._asset_cols_present:
+                    columns += ",kind,scope,inject,trust,producer_kind,created_by_turn,derived_from,manifest_artifact_id"
+                    values += (
+                        art.kind,
+                        art.scope,
+                        art.inject,
+                        art.trust,
+                        art.producer_kind,
+                        art.created_by_turn,
+                        art.derived_from,
+                        art.manifest_artifact_id,
                     )
-                else:
-                    logger.warning(
-                        "artifact_store.put_bytes: origin_query column absent, provenance dropped for art=%s",
-                        aid,
-                    )
-            if art.row_count is not None:
-                if self._row_count_col_present is None:
-                    async with db.execute("PRAGMA table_info(artifacts)") as _rcur:
-                        self._row_count_col_present = "row_count" in {r[1] for r in await _rcur.fetchall()}
-                if self._row_count_col_present:
-                    await db.execute(
-                        "UPDATE artifacts SET row_count=? WHERE id=?",
-                        (art.row_count, art.id),
-                    )
-                else:
-                    logger.warning(
-                        "artifact_store.put_bytes: row_count column absent, dropped for art=%s",
-                        aid,
-                    )
-            if bind_chat_upload:
-                await db.execute(
-                    "INSERT INTO artifact_upload_bindings(artifact_id, workspace_id, user_id, session_id, created_at) VALUES (?, ?, ?, ?, ?)",
-                    (art.id, art.workspace_id or "", created_by, session_id, art.created_at),
-                )
-            # Sprint µ N4: pin to session if provided
-            if session_id and not domain_layout_active(self.db_path):
+                if self._workspace_col_present:
+                    columns += ",workspace_id"
+                    values += (art.workspace_id,)
+                elif art.workspace_id:
+                    logger.warning("artifact_store.put_bytes: workspace_id column absent, ownership dropped for art=%s", aid)
+                if art.version_of:
+                    columns += ",version_of,lineage_id,version_no"
+                    values += (art.version_of, art.lineage_id, art.version_no)
                 try:
                     await db.execute(
-                        "INSERT INTO session_attachments(session_id, artifact_id, pinned_at, detached_at) "
-                        "VALUES (?, ?, ?, NULL) "
-                        "ON CONFLICT(session_id, artifact_id) DO UPDATE SET detached_at=NULL",
-                        (session_id, aid, _now()),
+                        f"INSERT INTO artifacts({columns}) VALUES ({','.join('?' for _ in values)})",  # noqa: S608 -- Fixed schema column names.
+                        values,
                     )
-                except Exception as _e:
-                    logger.warning(
-                        "artifact_store.put_bytes: session_attachments insert failed session=%s art=%s err=%s",
-                        session_id,
-                        aid,
-                        _e,
+                except aiosqlite.IntegrityError as exc:
+                    if art.version_of and "version_of" in str(exc):
+                        # Another writer chained a version after the same row first (uq_artifacts_version_of).
+                        raise VersionTargetRefused("version_target_not_latest", await _latest_live_version(db, art.lineage_id or "")) from exc
+                    raise
+                # Optional provenance columns remain readable on older stores.
+                if art.origin_query:
+                    if self._origin_col_present is None:
+                        async with db.execute("PRAGMA table_info(artifacts)") as _ocur:
+                            self._origin_col_present = "origin_query" in {r[1] for r in await _ocur.fetchall()}
+                    if self._origin_col_present:
+                        await db.execute(
+                            "UPDATE artifacts SET origin_query=? WHERE id=?",
+                            (art.origin_query, art.id),
+                        )
+                    else:
+                        logger.warning(
+                            "artifact_store.put_bytes: origin_query column absent, provenance dropped for art=%s",
+                            aid,
+                        )
+                if art.row_count is not None:
+                    if self._row_count_col_present is None:
+                        async with db.execute("PRAGMA table_info(artifacts)") as _rcur:
+                            self._row_count_col_present = "row_count" in {r[1] for r in await _rcur.fetchall()}
+                    if self._row_count_col_present:
+                        await db.execute(
+                            "UPDATE artifacts SET row_count=? WHERE id=?",
+                            (art.row_count, art.id),
+                        )
+                    else:
+                        logger.warning(
+                            "artifact_store.put_bytes: row_count column absent, dropped for art=%s",
+                            aid,
+                        )
+                if bind_chat_upload:
+                    await db.execute(
+                        "INSERT INTO artifact_upload_bindings(artifact_id, workspace_id, user_id, session_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                        (art.id, art.workspace_id or "", created_by, session_id, art.created_at),
                     )
-            if owned_write and not domain_layout_active(self.db_path):
-                await db.execute("DELETE FROM account_owned_artifact_writes WHERE write_id=?", (aid,))
-            await db.commit()
-        if domain_layout_active(self.db_path):
-            await self._finish_domain_publication(((aid, session_id),), (aid,) if owned_write else ())
-        return art
+                # Sprint µ N4: pin to session if provided
+                if session_id and not domain_layout_active(self.db_path):
+                    try:
+                        await db.execute(
+                            "INSERT INTO session_attachments(session_id, artifact_id, pinned_at, detached_at) "
+                            "VALUES (?, ?, ?, NULL) "
+                            "ON CONFLICT(session_id, artifact_id) DO UPDATE SET detached_at=NULL",
+                            (session_id, aid, _now()),
+                        )
+                    except Exception as _e:
+                        logger.warning(
+                            "artifact_store.put_bytes: session_attachments insert failed session=%s art=%s err=%s",
+                            session_id,
+                            aid,
+                            _e,
+                        )
+                if owned_write and not domain_layout_active(self.db_path):
+                    await db.execute("DELETE FROM account_owned_artifact_writes WHERE write_id=?", (aid,))
+                await db.commit()
+            if domain_layout_active(self.db_path):
+                await self._finish_domain_publication(((aid, session_id),), (aid,) if owned_write else ())
+            return art
 
     async def put_file(
         self,
@@ -4092,15 +4184,17 @@ class ArtifactStore:
         page = await self.query_results_for_session(**query, lineage_key=f"artifact:{artifact.lineage_root}", limit=1)
         return page.entries[0] if page.entries else None
 
-    async def list_result_versions(self, *, session_id: str, user_id: str, artifact_id: str) -> list[Artifact]:
+    async def list_result_versions(self, *, session_id: str, user_id: str, artifact_id: str, include_deleted_anchor: bool = False) -> list[Artifact]:
         """Live versions of the file ``artifact_id`` belongs to, newest first (file-versions design R2 versions list).
 
         The owner Results fences apply per row: session membership, the owner, deletion,
         readiness and Results-internal visibility. Nothing outside them is listed.
+        ``include_deleted_anchor`` also finds the file from a deleted version (one pruned
+        while an editor still had it open); the deleted version itself is still not listed.
         """
         from bowhead_core.results_artifact_policy import results_internal_artifact_sql
 
-        anchor = await self.get(artifact_id)
+        anchor = await self.get(artifact_id, include_deleted=include_deleted_anchor)
         if anchor is None:
             return []
         internal_sql, internal_params = results_internal_artifact_sql("a")

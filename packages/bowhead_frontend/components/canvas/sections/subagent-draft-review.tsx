@@ -32,7 +32,7 @@ import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/component
 import { subagentDraftFailureKey } from "./subagent-draft-errors";
 import { DialogShell } from "@/components/ui/dialog";
 import { blockedItemLines, dependencyIssueItems, parseBlockedItems } from "@/lib/agent-blocked-items";
-import { isSkillOperationToolRef, toolSelectionLockedReasonKey, withoutSkillOperationTools } from "@/lib/agent-tool-selection";
+import { isSkillOperationToolRef, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationTools } from "@/lib/agent-tool-selection";
 import {
   getAgentAuthoringCatalog,
   type AgentAuthoringPluginSection,
@@ -369,7 +369,7 @@ export function SubagentDraftReview({
     try {
       const catalog = await getAgentAuthoringCatalog();
       setCatalogTools(withoutSkillOperationTools(catalog.tools));
-      setTeamDisabledTools(new Set(catalog.team_disabled_tools ?? []));
+      setTeamDisabledTools(keptOnlyToolRefs(catalog));
       setCatalogPlugins(catalog.plugins);
       setCatalogSkills(catalog.skills);
     } catch {
@@ -1505,7 +1505,7 @@ function ValidationSummary({
               )).join(" ") : null)
               || (issue.code === "subagent_tool_required"
                 ? t("draft_validation_tool_required")
-                : issue.code === "subagent_tool_no_longer_available" || issue.code === "subagent_tool_not_selectable" || issue.code === "tool_disabled_by_team"
+                : issue.code === "subagent_tool_no_longer_available" || issue.code === "subagent_tool_not_selectable" || issue.code === "tool_disabled_by_team" || issue.code === "tool_not_in_deployment"
                   ? t("draft_validation_tool_unavailable", { name: toolName })
                   : t("draft_validation_unknown"));
             return <li key={`${issue.code}:${index}`}>{message}</li>;

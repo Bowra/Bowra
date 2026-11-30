@@ -273,7 +273,8 @@ def test_chat_contract_tells_the_author_the_arrays_get_appended() -> None:
     assert "appended VERBATIM below it" in desc
     assert "exactly one of the two places" in desc
     surface = registry.get("subagent_return").schema.input_schema["properties"]["payload"]["properties"]["delivery_surface"]["description"]
-    assert "原样拼在 exec_summary 之后" in surface
+    assert "appended verbatim after exec_summary" in surface
+    assert "Without it, the payload is checked as a report" in surface
 
     # Positive control: documented order matches rendering (summary → KPI → insights → recommendations → caveats).
     md = render_chat_answer_markdown(
@@ -289,7 +290,7 @@ def test_chat_contract_tells_the_author_the_arrays_get_appended() -> None:
 
 
 def test_revised_turn_override_only_flips_non_user_chat() -> None:
-    """canvas-update-turn 批 B0（116 1.2.66 t_78d2ee478a61）：canvas-writer 就地改了上一轮正文，Lead/peer 档却判 chat
+    """canvas-update-turn 批 B0（116 1.2.66 an observed task）：canvas-writer 就地改了上一轮正文，Lead/peer 档却判 chat
     ⇒ compose 不进、修订收尾器不跑。改了上一轮正文的轮：非 user 档的 chat 一律覆盖成 canvas；user 明说 chat 不动。"""
     from bowhead_core.agents.delivery_decision import DeliveryDecision, revised_turn_override
 

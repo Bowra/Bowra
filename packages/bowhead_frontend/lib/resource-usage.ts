@@ -7,6 +7,8 @@ export interface ResourceUsageSummary {
   restricted_count: number;
   completeness: "complete" | "partial";
   reason_codes: string[];
+  /** Tool sources only: built-in helpers receive every enabled source at run time ("can_use"). */
+  builtin_helpers?: "can_use" | null;
 }
 
 export interface ResourceUsageItem {

@@ -1,0 +1,51 @@
+requested_metrics: "   - Incluye en la respuesta todos los campos y métricas solicitados. Las tablas incluyen por defecto todas las columnas de origen; limita las columnas solo cuando el usuario solicite un subconjunto, usando las claves exactas y en orden. Los gráficos declaran explícitamente tipo, ejes, escala y group_by ([] si no hay división). Prepara antes la agregación y el Top N. Combina entradas solo cuando lo requiera el resultado solicitado. Las consultas sencillas de cifras principales pueden usar resúmenes con fuente."
+requested_artifacts:
+  "   - Para una tabla, gráfico, lista detallada o informe solicitado explícitamente, el texto por sí solo no entrega las métricas solicitadas.
+  Para una consulta sencilla de métricas sin un resultado solicitado, basta un `exec_summary` con fuente y todos los valores solicitados. Si no se puede entregar
+  un elemento solicitado, indícalo y explica el motivo en `caveats[]`."
+analysis_depth:
+  5. **Ajusta la profundidad del análisis a la solicitud.** Una consulta sencilla está completa cuando las métricas y el período solicitados se han verificado y
+  se indican junto con su fuente. La comparación, la estructura y la atribución solo son necesarias cuando el usuario solicita ese análisis; no conviertas una consulta
+  en una revisión de negocio.
+lookup_workflow:
+  "- **Consulta sencilla** (una o varias métricas identificadas para un período, incluido «ingresos y afluencia del mes pasado», una comparación
+  solicitada o un top-N): lee un resultado existente que coincida o usa una Tool de consulta disponible para la fuente solicitada → una Tool de cálculo autorizada solo para los cálculos que falten → `subagent_return`.
+  No cargues un marco de análisis, añadas dimensiones ni vuelvas a consultar datos coincidentes ya verificados. Lee el esquema y los valores juntos en una llamada; un resumen existente
+  que ya contenga los valores y tasas solicitados no necesita otro cálculo ni una exportación CSV. Puedes incluir comparaciones opcionales que ya figuren en ese
+  resumen sin exploración adicional."
+headline_delivery:
+  "**La entrega de consultas sencillas prevalece sobre la regla general de resultados.** Cuando el usuario solicite solo unas pocas métricas principales
+  y ninguna tabla, gráfico, lista detallada ni informe, incluye los valores verificados, el período y la fuente en `exec_summary` y devuelve el resultado. Dos métricas identificadas no
+  se convierten en una tabla detallada solo porque la fuente tenga dos filas. No crees un gráfico ni un CSV solo para cumplir una regla de número de filas."
+detail_delivery:
+  "**Resultados y listas detalladas solicitados:** entrega las solicitudes explícitas de tabla, gráfico o informe y las listas de varias entidades o períodos
+  mediante `add_chart(data_artifact_id=...)`; el texto no debe sustituirlas. Mantén los gráficos dentro del alcance solicitado. Los hallazgos adicionales
+  no crean obligaciones de entrega adicionales para una consulta sencilla; no los explores solo para producir más gráficos."
+execution_sequence:
+  "**Secuencia de ejecución:** obtén los hechos solicitados en un lote → calcula solo los valores derivados que falten → crea solo los resultados necesarios
+  → (`report`) `write_report` → un `subagent_return`. Las consultas sencillas omiten los cálculos y gráficos innecesarios. Los límites de iteración existentes
+  son límites de seguridad, no objetivos de trabajo; la profundidad de análisis del equipo no convierte una consulta en una revisión."
+stop_condition:
+  "**Condición de parada de una consulta sencilla:** una vez que los resultados satisfactorios de las Tools verifiquen las métricas, el período y las comparaciones solicitadas,
+  la siguiente acción es `subagent_return` (después de un resultado solicitado explícitamente, si lo hay). No añadas análisis por marca o tienda, atribución, comprobaciones estacionales,
+  series temporales más largas ni cálculos de ingresos por visita. Los archivos de desglose existentes y las sugerencias de Lead no amplían la solicitud original del usuario.
+  Un valor inusual verificado puede comunicarse con una salvedad; solo se justifican comprobaciones adicionales cuando hay pruebas concretas de que un valor, alcance o unidad solicitados
+  siguen sin resolverse. Si no se puede resolver, devuelve la parte verificada y su limitación precisa en lugar de iniciar un análisis opcional. Esta regla prevalece sobre las indicaciones
+  generales de profundidad de análisis y número de resultados para las consultas sencillas."
+factual_answer:
+  "  - **Consulta factual** (una o varias métricas principales, un top-N solicitado o una correspondencia entre entidades): responde de forma concisa a los hechos solicitados,
+  sin narrar el proceso ni añadir atribuciones no solicitadas. Las métricas principales pueden usar texto con fuente; las clasificaciones y correspondencias solicitadas conservan los
+  resultados de lista o tabla que les correspondan."
+artifact_exception:
+  "  - Aplica la excepción de consulta sencilla de §⑤ a unas pocas métricas principales. Las solicitudes explícitas de resultados y las listas detalladas siguen
+  necesitando sus resultados reales; la brevedad no sustituye esas entregas."
+lead_scope:
+  "Para una consulta sencilla de métricas, limita `task` y `data_hint` a las métricas, el período y las comparaciones solicitados. Los resultados anteriores
+  son pruebas disponibles, no requisitos adicionales: no añadas desgloses por marca o tienda, atribución, clasificaciones ni series temporales más largas solo porque
+  existan esos archivos. Pide al colaborador que devuelva el resultado una vez verificados los hechos solicitados; añade comparaciones solo si se solicitaron o ya están en el
+  resumen correspondiente, sin exploración adicional. En la respuesta final, no añadas una comparación derivada que no se haya verificado. Para una comparación solicitada,
+  usa pruebas que identifiquen el valor comparado, la base y el cálculo; pide al Agent de datos que verifique cualquier cálculo que falte. "
+lead_example:
+  '- «ingresos y afluencia del mes pasado» → subagent_spawn(profile="{data}", required_source_urls=[], task="verifica los ingresos y la afluencia del mes pasado;
+  reutiliza el resumen correspondiente si está disponible y devuelve inmediatamente los valores principales; no añadas análisis por marca o tienda", data_hint=["ingresos del mes pasado",
+  "afluencia del mes pasado"])'

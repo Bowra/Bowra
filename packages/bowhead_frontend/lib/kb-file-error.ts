@@ -27,6 +27,7 @@ export type KbFileErrorKey =
   | "errors.sign_in_again"
   | "errors.missing_space"
   | "errors.access_denied"
+  | "errors.resource_grant_denied"
   | "errors.admin_required"
   | "errors.feature_unlicensed"
   | "errors.readonly"
@@ -39,6 +40,7 @@ export type KbFileErrorKey =
   | "errors.file_retry_rate_limited"
   | "errors.space_daily_rate_limited"
   | "errors.file_too_large"
+  | "errors.storage_quota_exceeded"
   | "errors.file_type_unsupported"
   | "errors.bundle_invalid"
   | "errors.bundle_too_large"
@@ -97,7 +99,8 @@ export const KB_FILE_ERROR_KEY: Readonly<Record<string, KbFileErrorKey>> = {
   workspace_access_denied: "errors.access_denied",
   workspace_role_unknown: "errors.access_denied",
   workspace_member_role_required: "errors.access_denied",
-  resource_grant_denied: "errors.access_denied",
+  // Only Team owners and admins change resource grants (Access), so this names them rather than a Space admin.
+  resource_grant_denied: "errors.resource_grant_denied",
   kb_scope_access_denied: "errors.access_denied",
   kb_file_access_denied: "errors.access_denied",
   workspace_admin_required: "errors.admin_required",
@@ -121,6 +124,7 @@ export const KB_FILE_ERROR_KEY: Readonly<Record<string, KbFileErrorKey>> = {
   rate_limit_per_ws_daily: "errors.space_daily_rate_limited",
   kb_file_too_large: "errors.file_too_large",
   file_too_large: "errors.file_too_large",
+  file_storage_quota_exceeded: "errors.storage_quota_exceeded",
   kb_file_type_unsupported: "errors.file_type_unsupported",
   file_type_unsupported: "errors.file_type_unsupported",
   kb_bundle_invalid: "errors.bundle_invalid",

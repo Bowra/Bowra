@@ -49,7 +49,9 @@ for (const [count, width] of [[1, 1440], [2, 768], [2, 390]]) {
       await route.fulfill({ json: response() });
     });
     await page.goto("/team/settings/models/", { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("button", { name: "Use Bowra service" })).toBeVisible({ timeout: 30_000 });
+    const recommendation = page.getByRole("dialog", { name: "We recommend Bowra" });
+    await expect(recommendation).toBeVisible({ timeout: 30_000 });
+    await expect(recommendation.getByRole("button", { name: "Use another model service for now" })).toBeVisible();
     let startHeader = "";
     await page.context().route("**/api/v1/admin/llm-config/bowra/start", async (route) => {
       startHeader = route.request().headers()["x-bowhead-public-base"] || "";
@@ -61,9 +63,10 @@ for (const [count, width] of [[1, 1440], [2, 768], [2, 390]]) {
     });
     const returnUrl = new URL("/connect/bowra/callback/?state=one-use&code=temporary-code", page.url()).href;
     await page.context().route("https://auth.bowra.test/connect/authorize", (route) => route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(returnUrl)})</script>` }));
-    await page.getByRole("button", { name: "Use Bowra service" }).click();
+    await recommendation.getByRole("button", { name: "Continue to Bowra" }).click();
     // The prepared plan waits in the save bar so Save and Cancel stay reachable.
     await expect(page.getByRole("button", { name: "Review and start" })).toBeVisible();
+    await expect(recommendation).toHaveCount(0);
     expect(startHeader).toBe(new URL(page.url()).origin);
     await expect(page).toHaveURL(/\/team\/settings\/models\/$/);
     await expect(page.locator('select[name="primary_model"]')).toHaveCount(0);

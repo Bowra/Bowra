@@ -4,6 +4,7 @@ import { Fragment, useId, useState, type MouseEvent, type ReactNode } from "reac
 import { useTranslations } from "next-intl";
 
 import { MoreH } from "@/components/icons";
+import { IconButton } from "@/components/ui/icon-button";
 import { MenuFloating, useMenu, useMenuItem, withConfirmEllipsis } from "@/components/ui/menu";
 
 export interface RowAction {
@@ -79,12 +80,12 @@ export function RowActionsMenu({
   const danger = actions.filter((action) => action.danger);
   return (
     <>
-      <button
+      <IconButton
         ref={menu.refs.setReference}
-        type="button"
         className={`ui-row-more${busy ? " is-busy" : ""}${className ? ` ${className}` : ""}`}
-        aria-label={busy && busyLabel ? busyLabel : name}
-        aria-busy={busy || undefined}
+        label={busy && busyLabel ? busyLabel : name}
+        icon={<MoreH />}
+        loading={busy}
         aria-disabled={busy || undefined}
         {...menu.getReferenceProps({
           // Rows often open details on click/Enter: trigger/menu clicks and keys must not bubble to row
@@ -92,9 +93,7 @@ export function RowActionsMenu({
           onClick: stopPropagation,
           onKeyDown: stopPropagation,
         })}
-      >
-        {busy ? <span className="ui-row-more-spinner" aria-hidden /> : <MoreH aria-hidden />}
-      </button>
+      />
       <MenuFloating menu={menu}>
         <div
           ref={menu.refs.setFloating}

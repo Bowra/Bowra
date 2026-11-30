@@ -236,6 +236,8 @@ logger = logging.getLogger(__name__)
 _PER_REQUEST_NOTES = frozenset({"bowhead_material_supplement_v1", VISUAL_VIEW_NOTE_NAME, OUTPUT_RECOVERY_STATE_NAME})
 
 _VISION_MESSAGE_MIMES = frozenset({"image/png", "image/jpeg", "image/webp"})
+# Native Datarc read Tools that take the per-call `workspace` argument (datarc_workspace_reads).
+_DATARC_WORKSPACE_READ_TOOLS = frozenset({"bi_schema", "bi_query", "bi_concept_resolve"})
 
 
 def _prepared_message_images(prepared_attachments: Sequence[Any]) -> list[ImageRef]:
@@ -3677,6 +3679,9 @@ class SubagentRunner:
         # tool_view None (every current turn) → effective is the shared base and
         # effective_whitelist == profile.tool_whitelist (behavior-identical).
         collaboration = None
+        # A frame identifies one provider transcript. The saved frame applies only
+        # once the exact continuation below is admitted; a restart starts a new one.
+        _retained_frame_id: str | None = None
         if isinstance(parent_ctx.collaboration_runtime, CollaborationRuntime) and exact_binding is not None:
             parent_ctx.collaboration_runtime.require_context(parent_ctx)
             parent_ctx = copy.copy(parent_ctx)
@@ -3689,7 +3694,7 @@ class SubagentRunner:
             if profile.name == "lead" and retained is not None:
                 if retained["execution_id"] != exact_binding.execution_id:
                     raise CollaborationUnavailable("collaboration_owner_invalid")
-                collaboration.frame_id = retained["frame_id"]
+                _retained_frame_id = retained["frame_id"]
             parent_ctx.collaboration_execution = collaboration
             parent_ctx.collaboration_call = None
             # Admission and membership precede this seam. A copied context
@@ -3892,6 +3897,59 @@ class SubagentRunner:
         if not filtered_schemas:
             logger.warning("subagent.no_tools_whitelisted profile=%s", profile.name)
 
+        # The exact continuation replays the saved transcript only with the Tools and step
+        # limit it was saved with. The card is already used and no provider or Tool work has
+        # started, so when only those changed this run restarts Lead from the original request
+        # with the saved answers, as the answer preflight does. It runs before agent_spawned,
+        # so the restart publishes one agent card.
+        if ordinary_checkpoint is not None:
+            from bowhead_core.ordinary_lead_continuation import (
+                RESTART_ANSWER_INSTRUCTIONS,
+                OrdinaryCheckpointChanged,
+                content_hash,
+                restart_answer_context,
+                tool_schema_changes,
+                tool_schema_digests,
+            )
+
+            _exact_refusals = tuple(
+                name
+                for name, refused in (
+                    ("tool_schemas", ordinary_checkpoint.tool_schema_hash != content_hash([asdict(schema) for schema in filtered_schemas])),
+                    ("step_limit", ordinary_checkpoint.max_iterations != profile.max_iterations + 1),
+                    ("bi_workspace_continuation", bi_workspace_continuation is not None),
+                    ("reference_read_question", reference_read_question is not None),
+                    ("required_model_input", required_model_input is not None),
+                    ("iteration_offset", bool(iteration_offset)),
+                )
+                if refused
+            )
+            if _exact_refusals:
+                _changes = tool_schema_changes(ordinary_checkpoint.tool_schema_digests, tool_schema_digests(filtered_schemas))
+                _restartable = set(_exact_refusals) <= {"tool_schemas", "step_limit"} and bool(ordinary_state.card_id)
+                logger.info(
+                    "ordinary_lead.exact_resume_refused turn=%s conditions=%s added_tools=%s removed_tools=%s changed_tools=%s restart=%s",
+                    parent_turn_id,
+                    ",".join(_exact_refusals),
+                    _changes["added_tools"],
+                    _changes["removed_tools"],
+                    _changes["changed_tools"],
+                    _restartable,
+                )
+                if not _restartable:
+                    raise OrdinaryCheckpointChanged(_exact_refusals)
+                # Continue as a fresh Lead run of the same execution: the shared run state
+                # keeps the used card and its answers but no longer retains the transcript.
+                ordinary_state.checkpoint = None
+                ordinary_state.final_bounce_count["n"] = 0
+                ordinary_state.zero_evidence_returned.clear()
+                ordinary_checkpoint = None
+                parent_ctx._resume_answer_context = restart_answer_context(ordinary_state.card_id, ordinary_state.answers)
+                extra_instructions = (extra_instructions or "") + RESTART_ANSWER_INSTRUCTIONS
+                logger.info("ordinary_lead.question_restarted turn=%s card=%s site=worker", parent_turn_id, ordinary_state.card_id)
+            elif collaboration is not None and _retained_frame_id is not None:
+                collaboration.frame_id = _retained_frame_id
+
         # In-place resume: continue the saved transcript of the same helper run. When the Agent
         # or its tools changed since it was saved, the helper runs fresh from the saved task and
         # the step list shows why.
@@ -4000,19 +4058,6 @@ class SubagentRunner:
         # no log line in between; small conversations take under 1 s.
         _prerun_t0 = time.perf_counter()
         _prerun_marks: list[tuple[str, float]] = []
-
-        if ordinary_checkpoint is not None:
-            from bowhead_core.ordinary_lead_continuation import content_hash
-
-            if (
-                ordinary_checkpoint.tool_schema_hash != content_hash([asdict(schema) for schema in filtered_schemas])
-                or ordinary_checkpoint.max_iterations != profile.max_iterations + 1
-                or bi_workspace_continuation is not None
-                or reference_read_question is not None
-                or required_model_input is not None
-                or iteration_offset
-            ):
-                raise OrdinaryContinuationUnavailable()
 
         from bowhead_core.source_obligations import required_source_urls, retained_sources, task_envelope
 
@@ -10679,8 +10724,35 @@ def _prettify_input_preview(tool_name: str, args: Any) -> str:
     Those IDs are Tool handles, not words for users (Regression check of 1.7.21: rows read
     "Read Chart · sec_4a5c8d7d2b6e" and the dispatch row stopped at "（section id").
     A label that is only an ID becomes empty, so the row shows the Tool name alone.
+    A Datarc read that names another workspace leads with that name, so parallel reads of
+    two workspaces are told apart.
     """
-    return strip_internal_object_ids(_input_preview_label(tool_name, args), artifacts=True).strip()
+    label = _input_preview_label(tool_name, args)
+    if tool_name in _DATARC_WORKSPACE_READ_TOOLS and isinstance(args, dict):
+        from bowhead_core.datarc_workspace_reads import WORKSPACE_ARG, requested_datarc_workspace
+
+        named = requested_datarc_workspace(args)
+        if named:
+            label = _workspace_preview_label(named, _input_preview_label(tool_name, {k: v for k, v in args.items() if k != WORKSPACE_ARG}))
+    return strip_internal_object_ids(label, artifacts=True).strip()
+
+
+_MORE_SUFFIX_RE = re.compile(r" \+\d+ more$")
+
+
+def _workspace_preview_label(workspace: str, rest: str) -> str:
+    """``<workspace> · <rest>`` within the label cap, keeping a batch's fixed " +N more" suffix."""
+    if not rest:
+        return _truncate_preview(workspace)
+    label = f"{workspace} · {rest}"
+    if len(label) <= _INPUT_PREVIEW_MAX_LEN:
+        return label
+    match = _MORE_SUFFIX_RE.search(rest)
+    suffix = match.group(0) if match else ""
+    room = _INPUT_PREVIEW_MAX_LEN - len(workspace) - len(" · ") - len(suffix)
+    if room < 2:
+        return _truncate_preview(workspace)
+    return f"{workspace} · {rest[: len(rest) - len(suffix)][: room - 1]}…{suffix}"
 
 
 def _input_preview_label(tool_name: str, args: Any) -> str:  # noqa: C901
@@ -12308,6 +12380,12 @@ _SPAWN_LANGUAGE_ALIASES: dict[str, str] = {
     "francais": "fr-FR",
     "法语": "fr-FR",
     "法文": "fr-FR",
+    "es": "es-ES",
+    "es-es": "es-ES",
+    "spanish": "es-ES",
+    "español": "es-ES",
+    "espanol": "es-ES",
+    "西班牙语": "es-ES",
     "zh": "zh-CN",
     "zh-cn": "zh-CN",
     "chinese": "zh-CN",
@@ -12342,6 +12420,12 @@ _SPAWN_LANGUAGE_LINES: dict[str, str] = {
         "exec_summary, libellés des KPI, titres/thèses/textes des insights, recommandations, réserves, "
         "titres et libellés d'axes des graphiques, ainsi que final_answer. Les valeurs des entités de données "
         "(noms de marques, de magasins et de produits) restent dans leur langue d'origine."
+    ),
+    "es-ES": (
+        "- **Idioma**: es-ES — Escribe TODO el texto visible para el usuario en español: título del informe, "
+        "exec_summary, etiquetas de KPI, títulos, conclusiones y texto de los análisis, recomendaciones, "
+        "limitaciones, títulos y etiquetas de ejes de gráficos, y final_answer. Conserva los valores de "
+        "las entidades de datos (nombres de marcas, tiendas y productos) en su idioma original."
     ),
 }
 
@@ -14449,7 +14533,16 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
             # `plan_driver._RETRYABLE_KINDS` listing only `transient` as retryable).
             if _bail:
                 _bk = str(_bail.get("kind") or "")
-                if _bk in ("domain_mismatch", "schema_invalid"):
+                if _bk == "domain_mismatch" and any(
+                    getattr(_inv, "tool_name", "") in _DATARC_WORKSPACE_READ_TOOLS for _inv in (result.tool_invocations or [])
+                ):
+                    # The conclusion covers the workspace the helper read; per-call `workspace` reads reach the
+                    # caller's other workspaces without a switch (cross-workspace design, spike §6.4 variant V4).
+                    _bail_advice = (
+                        "这个结论只针对 subagent 读过的数据源工作区：换措辞把同一任务重派到这个工作区不会有结果；"
+                        "其他可访问的工作区可以通过数据工具的 `workspace` 参数读取（名单见 tool_list_workspaces）。"
+                    )
+                elif _bk in ("domain_mismatch", "schema_invalid"):
                     _bail_advice = "这类原因是**做不到**，不是偶发失败：**不要**换措辞重派同一个任务。"
                 elif _bk in ("needs_user_input", "ambiguity"):
                     _bail_advice = "这类原因需要**用户先给信息**：把 subagent 给的候选/问题转达给用户，让他选。"
@@ -15082,7 +15175,7 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
                         # language in their message, this parameter is the only channel conveying it to peers.
                         "language": {
                             "type": "string",
-                            "enum": ["en-US", "zh-CN", "de-DE", "fr-FR"],
+                            "enum": ["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"],
                             "description": (
                                 "输出语言：仅当用户在消息里显式指定回答语言（如 'Answer in English only'／「用中文回答」）时传，"
                                 "每个 spawn 都要带；未显式指定就省略（后端按用户语言设置自动注入）。"

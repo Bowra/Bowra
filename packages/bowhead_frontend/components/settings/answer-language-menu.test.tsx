@@ -63,7 +63,7 @@ describe("answer language row", () => {
     const menu = screen.getByTestId("answer-language-menu");
     const options = within(menu).getAllByRole("menuitemradio");
     // German answers are off in this deployment: no Deutsch option.
-    expect(options.map((option) => option.getAttribute("data-answer-option"))).toEqual(["auto", "zh-CN", "en-US", "fr-FR"]);
+    expect(options.map((option) => option.getAttribute("data-answer-option"))).toEqual(["auto", "zh-CN", "en-US", "fr-FR", "es-ES"]);
     expect(options[0].getAttribute("aria-checked")).toBe("true");
 
     await act(async () => {
@@ -80,6 +80,16 @@ describe("answer language row", () => {
     const button = await renderRow();
     fireEvent.click(button);
     expect(within(screen.getByTestId("answer-language-menu")).getByRole("menuitemradio", { name: "Deutsch" })).toBeTruthy();
+  });
+
+  it("offers and saves Spanish answers", async () => {
+    const button = await renderRow("en-US");
+    fireEvent.click(button);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("answer-language-menu")).getByRole("menuitemradio", { name: "Español" }));
+    });
+    expect(setUserSetting).toHaveBeenCalledWith("output_language", "es-ES");
+    expect(button.textContent).toBe("Español");
   });
 
   it("keeps an explicit follow_input preference checked as Match my question without rewriting it", async () => {

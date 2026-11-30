@@ -33,7 +33,7 @@
   color: var(--c-accent-text);
 }
 :root:root .kb-page-v2 .kb-controls .kb-controls-main .kb-filterchip:focus-visible {
-  /* The shared filter-chip ring reads var(--c-focus) without a fallback; with the product palette that token is
+  /* The shared filter-chip ring reads var(--c-focus, var(--c-accent)) without a fallback; with the product palette that token is
    * not defined, the shorthand is invalid and no ring is drawn. Knowledge base filters get the fallback. */
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
@@ -560,14 +560,52 @@
 }
 
 /* ═══ 5 · Document matrix: side panels, menus, citation card, column question ═══
- * Side panels (cell, add column, edit column, template details) stay non-modal panels inside the matrix (user
- * decision 2026-10-01: visuals only): drawer look (solid, left --r-4, overlay shadow, --c-scrim, header 15/650 with
- * a hairline, 28 close, transparent footer with a hairline). Their stacking stays local to the matrix area. Run and
+ * Side panels (cell, View source, a row's file, add column, edit column) open at the page edge on the drawer layer,
+ * outside the matrix card and without a scrim, so the table stays usable beside them (user decision 2026-11-29,
+ * docs/sprints/kb-reader-matrix-panel-tables-2026-11-29 design B; the 2026-10-01 in-card panel is gone). Drawer look:
+ * solid, left --r-4, overlay shadow, header 15/650 with a hairline, 28 close, transparent footer with a hairline. Run and
  * column-header menus are shared menus (column-menu.tsx), so .ui-menu styles them; the citation
  * card is a small solid floating card on the page-local --z-dropdown layer; the column question tooltip follows the
  * tooltip look. */
+:root:root .mx-panelwrap {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  pointer-events: none;
+}
 :root:root .mx-panel-scrim {
-  background: var(--c-scrim);
+  display: none;
+}
+:root:root .mx-panel {
+  width: 420px;
+}
+/* View source and a row's file: the file reader in the same panel, widened. */
+:root:root .mx-panel.is-source {
+  width: min(640px, calc(100vw - 320px));
+  min-width: min(420px, 100vw);
+  max-width: none;
+}
+:root:root .mx-panel.is-source .kbr-loading {
+  color: var(--c-ink-3);
+}
+:root:root .mx-filecell .mx-fname-open {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+:root:root .mx-filecell .mx-fname-open:hover {
+  color: var(--c-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+:root:root .mx-filecell .mx-fname-open:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: 2px;
+  border-radius: var(--r-1);
 }
 :root:root .mx-panel {
   border-left: 0;
@@ -860,6 +898,26 @@
   color: var(--c-ink-3);
   font-size: 0.75rem;
 }
+/* One line for the whole matrix surface: body cells and the bars around the grid draw the same separator hairline
+ * as the header and the frame. Cells used the strong 1 px --c-line-2 and the bars --c-line while the header used
+ * the hairline, so the line under the header read as missing above the first row. The trailing filler track
+ * carries the header band and row lines to the right edge without a column line of its own. */
+:root:root .mx-grid .gcell {
+  border-bottom: var(--hairline) solid var(--c-separator);
+  border-right: var(--hairline) solid var(--c-separator);
+}
+:root:root .mx-vrow {
+  width: 100%;
+}
+:root:root :is(.mx-grid .gcell, .mx-colh).mx-fill {
+  border-right: 0;
+}
+:root:root :is(.mx-topbar, .mx-toolbar-wrap, .mx-toolbar--progress, .mx-runbanner, .mx-selbar, .mx-filterbar) {
+  border-bottom: var(--hairline) solid var(--c-separator);
+}
+:root:root :is(.mx-gridfoot, .mx-addrow) {
+  border-top: var(--hairline) solid var(--c-separator);
+}
 :root:root .kb-page-v2 :is(.mx, .tcard, .kb-tpl-card) {
   border: 0;
   box-shadow:
@@ -916,4 +974,143 @@
   :root:root :is(.kt-wizard-btn, .kt-wizard-btn-primary) {
     min-height: 44px;
   }
+}
+
+/* ═══ 8 · File reader (docs/sprints/kb-reader-matrix-panel-tables-2026-11-29, design A) ═══
+ * Opening a file shows its content first: a non-modal panel at the page edge (the list beside it stays usable),
+ * tabs Content / Paragraphs / Details under the header. The panel keeps the .kb-drawer-panel family so the notices,
+ * metadata and paragraph styles above still apply; `.kbr--embedded` is the same body inside the matrix side panel. */
+:root:root .kbr.kb-drawer-panel {
+  display: flex;
+  flex-direction: column;
+}
+:root:root .kbr--panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-drawer);
+  width: min(640px, calc(100vw - 320px));
+  min-width: min(420px, 100vw);
+  max-width: none;
+  height: auto;
+  outline: none;
+}
+:root:root .kbr--embedded {
+  width: auto;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+:root:root .kbr-head {
+  display: grid;
+  gap: 8px;
+  padding: 14px 12px 0 18px;
+}
+:root:root .kbr-titlerow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+:root:root .kbr-titlerow .kbr-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+:root:root .kbr-titlerow .kb-x {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  margin-top: -4px;
+  border-radius: var(--r-2);
+}
+:root:root .kbr-titlerow .kb-x:hover {
+  background: var(--c-fill-1);
+  color: var(--c-ink);
+}
+:root:root .kbr-state,
+:root:root .kbr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+:root:root .kbr-state {
+  margin-top: 0;
+}
+:root:root .kbr-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+:root:root .kbr-back:hover {
+  color: var(--c-ink);
+}
+:root:root .kbr-back:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+:root:root .kbr-tabs {
+  margin: 4px 0 0;
+  padding: 0 18px;
+}
+:root:root .kbr-tabs .cnt {
+  margin-left: 4px;
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm);
+}
+:root:root .kbr .kbr-body {
+  min-height: 0;
+}
+/* The rendered file flows in the reader body instead of scrolling in a box of its own; pages scale to the width. */
+:root:root .kbr-panel--content .kb-preview-body {
+  overflow: hidden;
+  border-radius: var(--r-3);
+  background: var(--c-fill-1);
+}
+:root:root .kbr-panel--content .kb-preview-pdf {
+  height: auto;
+  overflow: visible;
+  background: transparent;
+}
+:root:root .kbr-unsupported {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-3);
+  background: var(--c-fill-1);
+  color: var(--c-ink-2);
+}
+:root:root .kbr-unsupported p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  :root:root .kbr-head {
+    padding: 10px 12px 0;
+  }
+  :root:root .kbr-tabs {
+    padding: 0 12px;
+  }
+}
+/* The file open in the reader stays marked in the list beside it. */
+:root:root .kb-row.is-open,
+:root:root .kb-row.is-open:hover {
+  --c-ink-4: var(--c-ink-3);
+  background: var(--c-accent-tint);
 }

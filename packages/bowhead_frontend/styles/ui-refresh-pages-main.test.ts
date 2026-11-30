@@ -163,7 +163,7 @@ describe("acceptance B: main pages use classes instead of inline styles", () => 
   });
 });
 
-describe("智能体市场的两处对比度缺陷（两种外观都生效）", () => {
+describe("Agents marketplace featured-card contrast (both appearances)", () => {
   const own = parseRules(stripComments(read("styles/agent-marketplace.css")));
   it("精选卡片的能力小标只作用于文字区，不再命中插图里的领域字", () => {
     const sels = own.flatMap((r) => splitSelectors(r.selector));
@@ -171,10 +171,6 @@ describe("智能体市场的两处对比度缺陷（两种外观都生效）", (
     expect(sels).not.toContain(".am-featured-card > div > span");
     // Illustration text retains its original pale color (not overridden by the capability-eyebrow accent).
     expect(decls(own.find((r) => r.selector === ".am-artwork span")!.body).color).toBe("color-mix(in srgb, var(--c-surface) 94%, transparent)");
-  });
-
-  it("搜索框 ⌘K 提示用 --c-ink-3（≥ 4.5:1）", () => {
-    expect(decls(own.find((r) => r.selector === ".am-search kbd" && r.media === null)!.body).color).toBe("var(--c-ink-3)");
   });
 });
 

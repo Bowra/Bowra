@@ -293,10 +293,12 @@
 .changes { display: flex; flex-direction: column; gap: 8px; }
 .changesTitle { margin: 4px 0 0; color: var(--c-ink-2); font-size: 0.75rem; font-weight: 600; }
 
-.gridFrame { max-width: 100%; overflow-x: auto; border: 1px solid var(--c-line); border-radius: var(--r-2, 6px); }
-.grid { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
-.grid th, .grid td { min-width: 72px; padding: 0; border: 1px solid var(--c-line); text-align: left; vertical-align: top; }
-.grid th { padding: 6px 8px; background: var(--c-surface-2); color: var(--c-ink-2); font-weight: 600; white-space: nowrap; }
+/* Table and chart grids: frame and cell rules are the one table line. `border-style: hidden` on the collapsed table
+   drops the cells' outer edges, so the frame draws the edge once; header cells sit on the panel surface. */
+.gridFrame { max-width: 100%; overflow-x: auto; border: var(--hairline) solid var(--c-separator); border-radius: var(--r-2, 6px); }
+.grid { width: 100%; border-collapse: collapse; border-style: hidden; font-size: 0.8125rem; }
+.grid th, .grid td { min-width: 72px; padding: 0; border: var(--hairline) solid var(--c-separator); text-align: left; vertical-align: top; }
+.grid th { padding: 6px 8px; background: transparent; color: var(--c-ink-2); font-weight: 600; white-space: nowrap; }
 .grid td[data-pending] { background: var(--c-warn-soft); }
 .cellInput {
   width: 100%;

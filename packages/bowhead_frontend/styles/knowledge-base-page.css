@@ -36,6 +36,21 @@
 .kbp-header .ui-page-header__copy {
   flex: 1 1 auto;
 }
+/* Back to the directory: an icon button before the name. The negative margin lines the chevron up with the
+   breadcrumb above instead of pushing the name in by the button's padding. */
+.kbp-title-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-left: -8px;
+}
+.kbp-title-row .ui-page-title {
+  min-width: 0;
+}
+.kbp-back {
+  text-decoration: none;
+}
 .kbp-use-only {
   margin: 0 0 12px;
   color: var(--c-ink-3);
@@ -134,11 +149,14 @@
   font-weight: 600;
 }
 .kbp-settings__hint {
-  flex: 1 1 240px;
   margin: 0;
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+/* Only beside an action in a row: in the column sections a 240px basis became a 240px tall gap. */
+.kbp-settings__row > .kbp-settings__hint {
+  flex: 1 1 240px;
 }
 .kbp-settings__fixed,
 .kbp-settings__owner {

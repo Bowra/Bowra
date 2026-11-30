@@ -44,6 +44,13 @@ SOURCE_GENERIC_TYPE_COPY: dict[SupportedPresentationLocale, dict[str, str]] = {
         "generated_artifact": "Données générées par l’analyse",
         "other_source": "Source",
     },
+    "es-ES": {
+        "query_result": "Resultado de consulta",
+        "document": "Documento de la base de conocimiento",
+        "web_source": "Fuente web",
+        "generated_artifact": "Datos generados por el análisis",
+        "other_source": "Fuente",
+    },
 }
 
 # ⚠ "figure" in key names is frozen historical spelling (`figure_review` / `figures_to_review` /
@@ -131,6 +138,26 @@ SOURCE_LINKAGE_COPY: dict[SupportedPresentationLocale, dict[str, str]] = {
         "lifecycle_stale": "État du rapport : peut être obsolète",
         "lifecycle_archived": "État du rapport : archivé",
         "lifecycle_quarantined_stale": "État du rapport : peut être obsolète en raison de contenus mis en quarantaine",
+    },
+    "es-ES": {
+        "citation": "{count} cita{suffix} de fuentes",
+        "figure_review": "{count} cifra{suffix} por verificar",
+        "source": "{count} fuente{suffix}",
+        "definition": "Las citas de fuentes no significan que las cifras se hayan verificado numéricamente.",
+        "figures_to_review": "⚠ Cifras por verificar: {items}",
+        "sources_heading": "Fuentes",
+        "generic_source": "Fuente",
+        "kb_source_suffix": "Base de conocimiento",
+        "restricted_source": "Fuente restringida",
+        "embedded_injected_sources": "Datos de generación adjuntos · Citas de fuentes {sources}",
+        "embedded_injected_no_sources": "Datos de generación adjuntos · No se proporcionaron citas de fuentes",
+        "embedded_computed_sources": "El contenido estático no se cotejó con los resultados de herramientas · Citas de fuentes {sources}",
+        "embedded_computed_no_sources": "El contenido estático no se cotejó con los resultados de herramientas",
+        "lifecycle_active": "Estado del informe: activo",
+        "lifecycle_verified": "Estado del informe: marcado como revisado por el propietario",
+        "lifecycle_stale": "Estado del informe: puede estar desactualizado",
+        "lifecycle_archived": "Estado del informe: archivado",
+        "lifecycle_quarantined_stale": "Estado del informe: puede estar desactualizado por contenido en cuarentena",
     },
 }
 

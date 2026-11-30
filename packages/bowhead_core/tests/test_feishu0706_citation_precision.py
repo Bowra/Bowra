@@ -415,6 +415,7 @@ def test_v2s_weak_skips_a_failed_sandbox_run() -> None:
     [
         "sandbox structured exceeds Data artifact limit",
         "sandbox file annual payroll.csv is 62914561 bytes, above the 60 MiB output limit",
+        "sandbox file report.html is 1048580 bytes, above the 1048577 bytes output limit",
         "declared deliverable out/payroll.csv is 62914561 bytes, above the 60 MiB output limit",
     ],
 )

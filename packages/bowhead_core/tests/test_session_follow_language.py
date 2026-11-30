@@ -14,6 +14,14 @@ from bowhead_core.language_context import resolve_turn_language
 
 pytestmark = pytest.mark.unit
 
+
+def test_spanish_previous_answer_detection_ignores_quoted_data() -> None:
+    answer = "Los ingresos del mes pasado fueron mayores. Las ventas de este año muestran crecimiento."
+    assert session_follow_language_of_markdown(answer) == "es-ES"
+    english = 'The revenue for the month was higher. "Las ventas del mes pasado fueron mayores."'
+    assert session_follow_language_of_markdown(english) == "en-US"
+
+
 GERMAN_ANSWER = """Der Umsatz im letzten Monat lag bei 1,24 Mio. EUR und ist gegenüber dem Vormonat um 5,3 % gestiegen.
 
 - **Nord**: 412.000 EUR, das ist der höchste Wert im Quartal.

@@ -1,0 +1,117 @@
+# Configurar las capacidades de los agentes
+
+En el **Centro de capacidades**, abre **Herramientas** o **Plugins del equipo** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Administrar fuentes de herramientas** o **Administrar Plugins del equipo** en esa página. Usa el enlace de regreso para volver al catálogo; el mismo recurso permanecerá seleccionado en la barra lateral. Si abres la administración desde la vista **Administración del equipo** del resumen, regresarás a esa vista. Consultar el catálogo no concede acceso de ejecución.
+
+Usa esta guía cuando un equipo necesite activar un subagente integrado o configurar sus opciones admitidas. Los agentes creados por miembros son mantenidos y publicados por sus autores.
+
+## Crear con IA un borrador de asistente solo de texto
+
+Cuando esté disponible la revisión de borradores con IA, explica que el asistente debe trabajar únicamente con el texto que proporciones, sin consultas de datos ni acceso web.
+
+1. Revisa su propósito e instrucciones.
+2. Comprueba que no necesite herramientas ni Skills y confirma que su alcance se limita al texto proporcionado.
+3. Selecciona **Crear agente**. Si editas el borrador, guárdalo y revísalo, y vuelve a confirmar.
+
+Si la tarea necesita consultas de datos, archivos o scripts y no hay una herramienta adecuada disponible, configura los recursos necesarios o usa la configuración manual. Una lista de herramientas vacía no permite realizar esas tareas. Si la creación de borradores de solo texto con IA no está disponible, sigue las opciones manuales que ofrezca la página.
+
+## Crear un asistente que trabaje solo con el texto proporcionado
+
+Si la creación manual indica que puedes dejar vacías las herramientas y Skills, puedes crear un asistente para resumir, traducir o editar texto:
+
+1. Introduce un nombre, una descripción de enrutamiento e instrucciones de trabajo que lo limiten al contenido que proporciones.
+2. Deja vacía la selección de herramientas y continúa a la configuración. Las Skills también pueden permanecer vacías.
+3. Revisa la configuración y selecciona **Crear agente**. Los agentes nuevos son privados de forma predeterminada.
+
+Si no aparece esa indicación, sigue los requisitos mostrados en la página. Sin herramientas configuradas, el asistente no puede consultar datos, acceder a servicios externos ni ejecutar scripts. Añade recursos que estés autorizado a utilizar cuando necesites esas capacidades. Para actualizar agentes existentes, sigue el proceso de guardado y publicación de su página de administración.
+
+## Activar o desactivar un subagente integrado
+
+Los propietarios y administradores del equipo abren **Agentes → Administrar agentes integrados**, buscan la fila correspondiente y usan su interruptor. Lee cualquier confirmación de impacto antes de continuar. Espera a que se actualice la fila y comprueba la etiqueta **Activado** o **Desactivado**. La lista también muestra qué agentes siguen los **Valores predeterminados del sistema** y cuáles están **Personalizados**.
+
+Esta página solo enumera los agentes incluidos con el producto; administra los agentes que creaste, que se compartieron contigo o que proceden de otros lugares en sus propias páginas. Algunos agentes proporcionan capacidades clave del equipo (por ejemplo, el único agente que puede escribir informes en Canvas), por lo que se explica el impacto antes de desactivarlos. La desactivación solo afecta al equipo actual y puedes volver a activar el agente en cualquier momento.
+
+La lista incluye **Coach** y el **Agente de configuración**. En estos dos solo puedes activarlos o desactivarlos y cambiar su nombre y descripción. El diálogo de configuración no muestra los demás campos porque el producto establece su modelo, Skills e instrucciones. Un agente integrado desactivado deja de aparecer en el mercado de agentes y en la lista de menciones del chat, y el sistema no le asigna trabajo nuevo. Si intentas cambiar un campo que el agente no permite, el guardado falla y el mensaje identifica el campo.
+
+Si la versión de la configuración ha cambiado mientras tanto, la página lee la configuración más reciente y vuelve a aplicar tu acción de activación o desactivación, sin sobrescribir otros ajustes guardados recientemente. Si la versión vuelve a cambiar inmediatamente, la página indica que la configuración se actualizó; vuelve a intentarlo.
+
+## Establecer límites de ejecución
+
+La creación y configuración de agentes utilizan estos límites del equipo; no tienen una configuración de pasos independiente.
+
+Los propietarios y administradores del equipo establecen límites para todos sus agentes, integrados y personalizados, en **Configuración del equipo › Agentes › Límites de ejecución**:
+
+- **Tiempo límite del turno**: duración máxima de un turno de conversación. El valor predeterminado es 30 minutos; puedes establecer entre 10 minutos y 10 horas. Los ayudantes se detienen 5 minutos antes para que Lead pueda redactar la respuesta.
+- **Tiempo de una llamada al modelo**: de forma predeterminada **Sigue el tiempo del turno**, usando el tiempo restante del agente. Selecciona **Como máximo** para un límite menor de entre 30 y 36.000 segundos. No puede prolongar el turno y el tiempo de espera propio de la conexión al modelo sigue aplicándose.
+- **Límite de pasos por tarea**: número de pasos que un agente puede realizar en una tarea. El valor predeterminado del equipo es **Ilimitado**. Cuando se muestra una política efectiva del despliegue, se aplica el menor límite finito del equipo o del despliegue a Lead y a cada ayudante por separado. Un paso es una decisión del modelo; varias llamadas a herramientas en esa decisión no cuentan como varios pasos. El intervalo local de bloqueo mostrado protege las esperas sin operación activa ni progreso; las esperas del modelo y las herramientas tienen sus propios tiempos límite.
+- **Llamadas a herramientas por turno**: total de llamadas a herramientas de todos los agentes en un turno. El valor predeterminado es 300; todas las herramientas cuentan igual.
+- **Llamadas al modelo por turno**: total de llamadas de Lead y todos los ayudantes en un turno, incluidas su coordinación y la redacción de documentos. El valor predeterminado es **Como máximo 200**; puedes elegir **Ilimitado** o entre 1 y 10.000. Los ayudantes se detienen 2 llamadas antes del límite para que Lead pueda redactar la respuesta con sus resultados; con 1 o 2 llamadas, los ayudantes no pueden ejecutarse. Es distinto del **Límite de pasos por tarea**, que limita cada agente por separado.
+
+1. Abre **Configuración del equipo › Agentes** y selecciona la pestaña **Límites de ejecución**.
+2. Cambia los valores necesarios. Si un valor está fuera de rango, se muestra el rango permitido debajo del campo y no se puede guardar.
+3. Selecciona **Guardar**. Los límites se aplican a partir del siguiente turno; los turnos en curso no se ven afectados. Para volver a los valores predeterminados, selecciona **Restaurar valores predeterminados**.
+
+Cuando se alcanza un límite, la conversación muestra el motivo concreto y conserva los resultados conocidos. Una detención por límite finito de pasos también muestra las decisiones usadas y permitidas. Revisa los resultados antes de acotar la solicitud restante. Usa Continuar solo cuando la conversación ofrezca una continuación compatible; no está disponible para todas las detenciones. Restaurar los valores predeterminados del equipo no elimina el límite del despliegue mostrado. Los límites más altos permiten hacer más trabajo, pero aumentan la espera y el consumo de cuota.
+
+Si un agente envía repetidamente la misma solicitud a una herramienta y obtiene la misma respuesta, se le informa; a partir de la octava solicitud idéntica consecutiva, esta no se ejecuta y, si el agente insiste, se detiene y muestra el resultado parcial como «detenido después de que varios pasos no produjeran resultados nuevos». Las solicitudes que cambian algo, como editar un archivo o gráfico, o comprobar el estado de una tarea en curso, no se ven afectadas.
+
+## Establecer límites del sandbox y de HTML
+
+En **Configuración del equipo › Agentes › Límites de ejecución**, los propietarios y administradores también pueden configurar:
+
+- **Cálculo en sandbox**: tiempo de ejecución predeterminado (120 segundos inicialmente) y máximo (600 segundos inicialmente). El predeterminado no puede superar el máximo. El límite del despliegue mostrado es estricto; aumentarlo requiere al responsable del despliegue. El tamaño máximo de cada archivo generado es de 100 MiB por defecto y puede configurarse hasta 2 GiB.
+- **Almacenamiento personal de archivos**. Introduzca la cuota total por miembro para cada plan, Pro y Ultra, en GiB enteros. Deje el campo vacío para heredar el valor predeterminado del despliegue, inicialmente 10 GiB para Pro y 50 GiB para Ultra. Los cambios se aplican a los archivos que se guarden después.
+- **Informes HTML**: tamaño máximo de cada archivo HTML incrustado, incluidas imágenes y datos incorporados. El valor inicial es 25 MiB y el máximo es 50 MiB. Los archivos mayores y las tablas complejas necesitan más memoria y tiempo de procesamiento del navegador. Los valores del equipo guardados anteriormente y los valores predeterminados del despliegue siguen aplicándose: aumenta este campo y guarda si un límite anterior bloquea un informe. Esto controla todo el archivo, no la salida de tokens del modelo.
+
+La página muestra los valores predeterminados del despliegue y los rangos permitidos. Edita los valores y selecciona **Guardar límites**. Para volver a heredar los valores del despliegue, selecciona **Usar valores predeterminados del despliegue**, revisa los valores y guarda. Los límites del tiempo de tarea se guardan por separado. Si otro administrador guardó antes, tus cambios siguen visibles; descártalos y vuelve a cargar la configuración actual antes de editar de nuevo.
+
+Los cambios del sandbox se aplican a tareas nuevas; las tareas en curso conservan sus límites iniciales. Las vistas previas HTML usan la configuración del equipo del informe la próxima vez que se cargan. Aumentar la duración ayuda con cálculos lentos, pero no repara un ejecutor no disponible. Comprueba un resultado de ejecución desconocido antes de volver a intentarlo.
+
+## Configurar la responsabilidad y las Skills automáticas
+
+1. Selecciona **Configurar** para el subagente integrado correspondiente. El formulario agrupa los ajustes en **Nombre y propósito**, **Ejecución** y **Directrices del equipo**; **Cancelar** y **Guardar** permanecen visibles al desplazarte.
+2. Actualiza el nombre mostrado, la descripción de enrutamiento o las directrices del equipo cuando se admita.
+3. Elige una responsabilidad principal disponible y las Skills que el agente debe leer automáticamente.
+4. Si es necesario, ajusta el **Nivel de modelo** (Análisis, Escritura, Modelado de datos o Tareas ligeras; solo afecta a este agente integrado). Los pasos, el tiempo y las llamadas a herramientas se establecen para todos los agentes en la pestaña **Límites de ejecución**.
+5. Guarda, vuelve a abrir la configuración y confirma los valores.
+6. Prueba una tarea dentro de su alcance con una cuenta que tenga acceso al espacio y a los datos correspondientes.
+
+Para deshacer los cambios del equipo en un agente integrado, abre **⋯ → Restablecer valores predeterminados** en su fila personalizada. Para consultar el identificador y el modelo sin cambiar nada, abre **⋯ → Detalles** en su fila; está disponible para cualquiera que pueda ver la lista.
+
+Si falla el guardado: cuando haya cambiado la versión de configuración, vuelve a intentarlo con la configuración más reciente; si la configuración del equipo no está preparada o disponible, pide a un administrador del sistema que compruebe el estado de actualización del servicio y vuelve a intentarlo cuando se haya recuperado; si el agente integrado se ha eliminado, su fila desaparece y no hay nada más que hacer. Si la página no puede leer de forma fiable la configuración del equipo, no permite hacer cambios, para evitar confundir los valores predeterminados del producto con la configuración actual del equipo.
+
+Las opciones de responsabilidad y Skill ayudan al sistema a seleccionar un agente. No conceden permisos de datos a los miembros ni garantizan que una herramienta externa esté configurada. Las herramientas, los contratos de salida y las llamadas entre agentes definidos por el producto no se pueden sustituir arbitrariamente en esta configuración.
+
+## Encontrar tus flujos de trabajo guardados
+
+Abre **Centro de capacidades → Skills y flujos de trabajo → Míos** para encontrar los flujos guardados para ti. El enlace de flujos personales de la página de flujos del equipo abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente.
+
+## Elegir una Skill de documentos
+
+En **Documentos y exportación**, las Skills integradas se dividen por finalidad:
+
+| Grupo                        | Uso                                                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Guías de edición y escritura | Métodos para leer, editar y escribir archivos; las operaciones reales dependen de las capacidades disponibles. |
+| Crear documentos básicos     | Nuevos archivos de texto, listas y tablas; no edita las plantillas que hayas subido.                           |
+| Exportar informes existentes | Descargar un informe que ya está en Canvas como Word, PDF, PowerPoint o Excel.                                 |
+
+El grupo no concede acceso adicional ni activa funciones que falten. Tus Skills y las del equipo conservan sus grupos y nombres actuales.
+
+En la traza, **Crear nueva presentación** significa que se está creando un PPTX editable a partir del contenido proporcionado. **Editar documento de plantilla** prepara un borrador privado a partir de una plantilla PPTX o DOCX compatible que hayas subido; Word requiere que su capacidad esté activada. Revisa el borrador en Canvas y confírmalo antes de publicar. Elige Word para publicar únicamente el archivo Word; un PDF opcional correspondiente procede de esa misma fuente revisada. Exportar un informe existente de Canvas sigue siendo una acción independiente.
+
+## Encontrar al responsable de otras activaciones
+
+| Necesidad                                                 | Responsable                                                                                                                                     |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelo, búsqueda o servicio de imágenes del equipo        | Propietario o administrador en **Configuración del equipo → Modelos**                                                                           |
+| Fuente de herramientas o conexión externa                 | Propietario o administrador en **Centro de capacidades → Herramientas → Administrar fuentes de herramientas**                                   |
+| Conexión Datarc                                           | Propietario o administrador en **Configuración del equipo → Fuentes de datos**; los miembros siguen necesitando su propia autorización de datos |
+| Capacidad de licencia                                     | Responsable autorizado de licencias                                                                                                             |
+| Instrucciones o Skills de un agente creado por un miembro | Autor del agente                                                                                                                                |
+| Capacidad de plataforma no ofrecida por el producto       | Responsable del producto                                                                                                                        |
+
+Un Resultado describe el resultado que promete un agente y puede mostrar evidencia o disponibilidad. Un Plugin del equipo agrupa herramientas y Skills para que los autores de agentes las seleccionen. Ninguno sustituye la autorización de funciones, herramientas o datos.
+
+## Administrar flujos de trabajo compartidos
+
+Cuando estén activados los flujos de trabajo del equipo, abre su página de administración desde el catálogo de flujos. Revisa las aprobaciones de uso compartido pendientes y la lista de publicados. Usa la acción ofrecida para compartir, activar, desactivar o eliminar el flujo seleccionado. Antes de desactivar o eliminar uno, revisa cualquier impacto indicado sobre trabajo activo o programaciones. Para tus propios flujos, vuelve a **Skills y flujos de trabajo → Míos**.

@@ -14,6 +14,7 @@ import {
   kbFileErrorFromCode,
 } from "@/lib/kb-file-error";
 import { DialogShell } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/input";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
 import { type KbScope, bulkChangeKbFilesScope } from "@/lib/kb-api";
 
@@ -175,11 +176,10 @@ export function KbScopeModal({ targets, bulk, me, onClose, onMigrated, toast }: 
             {needsReason && (
               <div className="settings-field kb-scope-reason">
                 <label htmlFor="kb-scope-reason">{t("scope_modal.reason_label")}</label>
-                <textarea
+                <Textarea
                   id="kb-scope-reason"
-                  className="settings-textarea"
                   value={reason}
-                  onChange={(e) => setReason(e.target.value)}
+                  onValueChange={setReason}
                   aria-describedby="kb-scope-reason-hint"
                   data-testid="kb-scope-reason"
                 />

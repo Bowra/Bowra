@@ -716,6 +716,19 @@ def test_bounce_directive_follows_language() -> None:
     assert final_answer_bounce_directive(None) == final_answer_bounce_directive("en-US")
 
 
+@pytest.mark.unit
+def test_bounce_directive_names_at_most_five_amounts() -> None:
+    seven = [f"{n} 万元" for n in (100, 200, 300, 400, 500, 600, 700)]
+    zh = final_answer_bounce_directive("zh-CN", seven)
+    assert "100 万元、200 万元、300 万元、400 万元、500 万元等 7 个" in zh and "600 万元" not in zh
+    en = final_answer_bounce_directive("en-US", seven)
+    assert "100 万元, 200 万元, 300 万元, 400 万元, 500 万元 and 2 more" in en and "700 万元" not in en
+    assert "1,200 万元、800 万元。" in final_answer_bounce_directive("zh-CN", ["1,200 万元", "800 万元"])
+    # Every variant states that kept amounts are not sent back again.
+    assert "不会再被退回" in zh and "not sent back again" in en
+    assert ":" not in final_answer_bounce_directive("en-US").split(".")[0], "without amounts the instruction lists none"
+
+
 @pytest.mark.asyncio
 async def test_lead_history_carries_spawn_tool_calls_and_turn_sizes(
     monkeypatch: pytest.MonkeyPatch, fake_subagent_runner, make_subagent_result
@@ -781,6 +794,20 @@ async def test_lead_history_keeps_a_cancelled_turn_with_its_spawn_and_forces_the
     rules = inv.get("history_rules") or ""
     assert rules.startswith("## Follow-up rules for this session") and "cancelled" in rules
     assert "## Recent turns in this session" not in (inv.get("extra_instructions") or "")
+
+
+@pytest.mark.unit
+def test_unsourced_amounts_are_named_as_written() -> None:
+    from bowhead_core.analysis_payload import build_observed_numbers_from_texts, unsourced_absolute_figure_mentions
+
+    pool = build_observed_numbers_from_texts(["合计 91.17 亿元，金辉福 3.80 亿元。"])
+    assert unsourced_absolute_figure_mentions("金辉福约 5010 万。阿迪达斯（约 2217 万元）、银凤阁 ¥85.49M、哥弟 ¥ 1.2 亿", pool) == [
+        (50100000.0, "5010 万"),
+        (22170000.0, "2217 万元"),
+        (120000000.0, "¥ 1.2 亿"),
+        (85490000.0, "¥85.49M"),
+    ]
+    assert unsourced_absolute_figure_mentions("金辉福 3.80 亿元。", pool) == []
 
 
 @pytest.mark.unit
@@ -959,10 +986,13 @@ async def test_final_answer_gate_bounces_zero_tool_turn_that_states_unsourced_fi
     # `_req` carries no language context, so the bounce directive uses the English fallback.
     from bowhead_core.agents.lead_orchestrator import final_answer_bounce_directive as _directive
 
-    assert bounced == _directive("en-US") and "subagent_spawn" in bounced
+    assert bounced == _directive("en-US", ["5010 万", "2217 万"]) and "subagent_spawn" in bounced
+    assert "5010 万, 2217 万" in bounced, "the instruction names the amounts as written"
     assert getattr(captured["ctx"], "_lead_narrative_superseded", False) is True
-    assert await gate(made_up, "lead", []) is not None, "r10：上限是 2，第二次仍退"
-    assert await gate(made_up, "lead", []) is None, "第三次被上限挡住"
+    # 2026-11-30: the model was told these amounts and kept them, so the answer stands and nothing is withdrawn again.
+    captured["ctx"]._lead_narrative_superseded = False
+    assert await gate(made_up, "lead", []) is None, "the same amounts are not sent back twice"
+    assert getattr(captured["ctx"], "_lead_narrative_superseded", False) is False
 
 
 @pytest.mark.asyncio
@@ -1000,9 +1030,45 @@ async def test_a_turn_bounces_at_most_twice_even_for_the_same_cause(
     # `_req` carries no language context, so the bounce directive uses the English fallback.
     from bowhead_core.agents.lead_orchestrator import final_answer_bounce_directive as _directive
 
-    assert await gate(made_up, "lead", []) == _directive("en-US")
-    assert (await gate("换一个没出处的数：3.33 亿元。", "lead", [])) is not None, "the same cause bounces a second time"
+    assert await gate(made_up, "lead", []) == _directive("en-US", ["5010 万元"])
+    assert (await gate("换一个没出处的数：3.33 亿元。", "lead", [])) == _directive("en-US", ["3.33 亿元"]), "a new amount bounces a second time"
     assert (await gate("再来一个：4.44 亿元。", "lead", [])) is None, "the third is stopped by the cap"
+
+
+@pytest.mark.asyncio
+async def test_kept_amounts_are_not_sent_back_but_new_ones_are(monkeypatch: pytest.MonkeyPatch, fake_subagent_runner, make_subagent_result) -> None:
+    """2026-11-30 (docs/sprints/answer-withdrawal-jump-2026-11-30): an amount is named to the model once. The same amount
+    in another unit counts as kept; a new amount is still sent back, naming only that one."""
+    from bowhead_core.turn_runner import TurnRunner
+
+    helpers = _turn_runner_helpers()
+    _make_orch, _req = helpers._make_orch, helpers._req
+
+    monkeypatch.setenv(_FLAG, "1")
+    captured: dict[str, Any] = {}
+
+    class _Runner:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+            self.router = getattr(inner, "router", None)
+
+        async def run(self, **kw: Any) -> Any:
+            captured["gate"] = getattr(kw["parent_ctx"], "_final_answer_gate", None)
+            return await self._inner.run(**kw)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+    fake_subagent_runner.results = [make_subagent_result(final_answer="ok")]
+    ss = _session_store_with([_turn(1, user="各品牌营业额", answer="合计 91.17 亿元，金辉福 3.80 亿元。")], [])
+    orch = _make_orch(subagent_runner=_Runner(fake_subagent_runner), session_store=ss)
+    await TurnRunner(orch).run(_req("最高的是哪个"))
+    gate = captured["gate"]
+    from bowhead_core.agents.lead_orchestrator import final_answer_bounce_directive as _directive
+
+    assert await gate("示例：某店季度少了 1,200 万元。", "lead", []) == _directive("en-US", ["1,200 万元"])
+    assert await gate("示例：某店季度少了 0.12 亿元。", "lead", []) is None, "the same amount written in another unit is kept"
+    assert await gate("示例：少了 1,200 万元，其中华东 800 万元。", "lead", []) == _directive("en-US", ["800 万元"]), "only the new amount is named"
 
 
 @pytest.mark.asyncio
@@ -1071,7 +1137,7 @@ async def test_zero_evidence_pool_includes_injected_digest_block(monkeypatch: py
     # `_req` carries no language context, so the bounce directive uses the English fallback.
     from bowhead_core.agents.lead_orchestrator import final_answer_bounce_directive as _directive
 
-    assert bounced == _directive("en-US"), "the digest arms the gate; unsourced numbers still bounce"
+    assert bounced == _directive("en-US", ["5010 万元"]), "the digest arms the gate; unsourced numbers still bounce"
 
 
 @pytest.mark.asyncio

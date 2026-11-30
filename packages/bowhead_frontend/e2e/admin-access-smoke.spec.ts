@@ -1,7 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
+
+const test = base.extend<{ localDirectory: boolean }>({ localDirectory: [false, { option: true }] });
 
 test.describe("admin access page", () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, localDirectory }) => {
     await page.route("**/api/v1/auth/me", async (route) => {
       await route.fulfill({
         status: 200,
@@ -12,6 +14,7 @@ test.describe("admin access page", () => {
           display_name: "Admin",
           avatar_url: null,
           team_id: "team_1",
+          capabilities: { local_directory: localDirectory },
           tier: "pro",
           role: "team_admin",
           status: "active",
@@ -122,6 +125,31 @@ test.describe("admin access page", () => {
           },
         }),
       });
+    });
+  });
+
+  test.describe("local directory", () => {
+    test.use({ localDirectory: true });
+
+    test("creates a rule-based group from Access control without a directory connection", async ({ page }) => {
+      const conditions = { department: "East", title: "Manager" };
+      await page.route("**/api/v1/team/directory-sync", route => route.fulfill({ status: 404 }));
+      await page.route("**/api/v1/group-rules/preview", route => route.fulfill({
+        json: { total: 1, items: [{ user_id: "reader", display_name: "Casey", email: "casey@example.org" }] },
+      }));
+      await page.goto("/admin/access/");
+      await page.getByRole("button", { name: /新建规则组|Create rule-based group/ }).click();
+      const editor = page.getByRole("dialog");
+      await editor.getByLabel(/群组名称|Group name/).fill("East managers");
+      await editor.getByLabel(/部门|Department/).fill(conditions.department);
+      await editor.getByLabel(/职位|Job title/).fill(conditions.title);
+      await expect(editor.getByText("Casey · casey@example.org")).toBeVisible();
+      const save = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/groups"));
+      await editor.getByRole("button", { name: /保存|Save/ }).click();
+      expect((await save).postDataJSON()).toEqual({ name: "East managers", membership_rule: conditions });
+      await expect(editor).toHaveCount(0);
+      await page.getByRole("tab", { name: /资源授权|Resource grants/i }).click();
+      await expect(page.getByRole("heading", { name: /资源授权|Resource grants/i })).toBeVisible();
     });
   });
 

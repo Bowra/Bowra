@@ -59,6 +59,8 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
         ORDER BY x.seq DESC LIMIT 1)"""
     async with db.execute(select + source + finals, (owner,)) as cur:
         async for sid, ws, title, stamp, raw, _, _, _ in cur:
+            # Persisted event clocks can end in a #N uniqueness suffix.
+            delivered_at = stamp.split("#", 1)[0]
             try:
                 payload = json.loads(raw)
             except (TypeError, ValueError):
@@ -73,7 +75,7 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
                     continue
                 aid, root = card.get("id"), card.get("lineage_id")
                 if isinstance(aid, str) and aid.startswith("art_"):
-                    result.append(Delivery(aid, root if isinstance(root, str) else "", sid, ws, title, stamp))
+                    result.append(Delivery(aid, root if isinstance(root, str) else "", sid, ws, title, delivered_at))
     async with db.execute(
         select + source + f" AND (e.generation IS NULL OR e.generation={TURN_GENERATION}) AND " + PRESENTATION_EVENT_SQL, (owner,)
     ) as cur:
@@ -99,7 +101,8 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
                     raise UnverifiableDeliveryHistory("Unrecognized presentation receipt") from None
                 continue
             if declaration.origin == "explicit_tool":
-                result.extend(Delivery(item.artifact_id, "", sid, ws, title, stamp) for item in declaration.items)
+                delivered_at = stamp.split("#", 1)[0]
+                result.extend(Delivery(item.artifact_id, "", sid, ws, title, delivered_at) for item in declaration.items)
     async with db.execute(
         """SELECT a.id,s.id,j.workspace_id,s.title,c.created_at FROM document_confirmations c
         JOIN document_jobs j ON j.id=c.job_id AND j.requested_by=c.user_id AND j.team_id=c.team_id AND j.workspace_id=c.workspace_id

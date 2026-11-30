@@ -18,7 +18,7 @@ import aiosqlite
 
 from bowhead_core._db import open_shared_ctx, repeat_when_authority_busy
 from bowhead_core.agent_dependency_compiler import parse_exact_skill_grants
-from bowhead_core.resource_dependency_projection import invalidate_working_copy_projection_conn
+from bowhead_core.resource_dependency_projection import refresh_working_copy_projection_conn
 from bowhead_core.sqlite_domains import domain_database_path
 
 
@@ -201,6 +201,16 @@ class TeamPluginStore:
                 (title.casefold(), revision, now, plugin_id),
             )
         await self._insert_revision(db, plugin_id, revision, actor_user_id, now, title, detail, tools, grants)
+        if revision > 1:
+            # Drafts float to a Plugin's latest revision: their usage projection follows its new Tools.
+            async with db.execute(
+                "SELECT w.id FROM team_subagent_working_copy w, json_each(w.definition_json,'$.capability_ids') j WHERE w.team_id=? AND j.value=?",
+                (team_id, plugin_id),
+            ) as cursor:
+                selecting = [str(item[0]) for item in await cursor.fetchall()]
+            for working_copy_id in selecting:
+                await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id=working_copy_id)
+            db.row_factory = aiosqlite.Row
         async with db.execute("SELECT * FROM team_capability WHERE team_id=? AND id=?", (team_id, plugin_id)) as cursor:
             row = await cursor.fetchone()
         assert row is not None
@@ -255,13 +265,13 @@ class TeamPluginStore:
                     if not isinstance(ids, list) or plugin_id not in ids:
                         continue
                     definition["capability_ids"] = [item for item in ids if item != plugin_id]
-                    await invalidate_working_copy_projection_conn(db, team_id=team_id, working_copy_id=str(working["id"]))
                     await db.execute(
                         """UPDATE team_subagent_working_copy
                            SET definition_json=?,validation_json='{"status":"not_validated"}',
                                row_version=row_version+1,updated_at=? WHERE id=?""",
                         (_canonical(definition), now, working["id"]),
                     )
+                    await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id=str(working["id"]))
 
                 await db.execute(
                     "DELETE FROM team_subagent_capability_binding WHERE team_id=? AND capability_id=?",

@@ -62,7 +62,7 @@ function show() {
 }
 
 async function makeDirty() {
-  fireEvent.change(await screen.findByLabelText("模型 ID"), { target: { value: "image-b" } });
+  fireEvent.change(await screen.findByLabelText("模型 ID 1"), { target: { value: "image-b" } });
 }
 
 beforeEach(() => {
@@ -93,7 +93,7 @@ describe("Models settings: save bar and loading skeleton", () => {
 
   it("没有改动时不出现保存栏；改动后出现保存栏（写出改了几个配置区），不再渲染草稿坞", async () => {
     const view = show();
-    await screen.findByLabelText("模型 ID");
+    await screen.findByLabelText("模型 ID 1");
     expect(document.querySelector(".ui-savebar")).toBeNull();
     await makeDirty();
     const bar = await waitFor(() => {
@@ -121,6 +121,6 @@ describe("Models settings: save bar and loading skeleton", () => {
     await makeDirty();
     fireEvent.click(await screen.findByRole("button", { name: "放弃" }));
     await waitFor(() => expect(document.querySelector(".ui-savebar")).toBeNull());
-    expect((screen.getByLabelText("模型 ID") as HTMLInputElement).value).toBe("image-a");
+    expect((screen.getByLabelText("模型 ID 1") as HTMLInputElement).value).toBe("image-a");
   });
 });

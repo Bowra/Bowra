@@ -8,7 +8,7 @@
 import type { Locale } from "./locale";
 
 /** Fixed option order, independent of the current interface language. */
-export const LOCALE_ORDER: readonly Locale[] = ["zh-CN", "en-US", "de-DE", "fr-FR"];
+export const LOCALE_ORDER: readonly Locale[] = ["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"];
 
 /** Each language's own name ("中文", not "中文（简体）"). */
 export const LOCALE_NATIVE_NAME: Record<Locale, string> = {
@@ -16,6 +16,7 @@ export const LOCALE_NATIVE_NAME: Record<Locale, string> = {
   "en-US": "English",
   "de-DE": "Deutsch",
   "fr-FR": "Français",
+  "es-ES": "Español",
 };
 
 /** One year, the lifetime the Gateway also uses for `NEXT_LOCALE`. */

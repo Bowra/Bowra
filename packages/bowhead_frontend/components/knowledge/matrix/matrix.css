@@ -107,6 +107,8 @@
 
 .mx-seclabel { font-family: var(--font-v2-mono, ui-monospace, monospace); font-size: 0.625rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-4); margin: 18px 0 8px; }
 .mx-quote { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: 9px; padding: 13px 15px; font-size: 0.78125rem; line-height: 1.7; color: var(--c-ink-2); }
+.mx-quote-pending { color: var(--c-ink-3); }
+.mx-quote-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--c-ink-2); }
 .mx-hl { background: var(--c-warn-soft); color: var(--c-warn-ink); border-radius: 2px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .mx-srcmeta { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: 0.71875rem; color: var(--c-ink-3); font-family: var(--font-v2-mono, ui-monospace, monospace); line-height: 1.5; }
 .mx-viewsrc { margin-top: 10px; background: transparent; border: none; font-family: inherit; font-size: 0.75rem; font-weight: 600; color: var(--c-accent-hover); cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 5px; }
@@ -213,8 +215,8 @@
 .mx-warnbar { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--c-warn); background: var(--c-accent-tint); border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; line-height: 1.5; }
 .mx-warnbar .ic { display: inline-flex; flex: 0 0 auto; }
 .mx-warnbar.danger { color: var(--c-err); background: var(--c-err-soft); }
-.mx-breakdown { border: 1px solid var(--c-line); border-radius: 9px; overflow: hidden; margin: 4px 0 14px; }
-.mx-brow { display: flex; align-items: center; gap: 10px; padding: 10px 13px; font-size: 0.78125rem; color: var(--c-ink-2); border-bottom: 1px solid var(--c-line-2); }
+.mx-breakdown { border: var(--hairline) solid var(--c-separator); border-radius: 9px; overflow: hidden; margin: 4px 0 14px; }
+.mx-brow { display: flex; align-items: center; gap: 10px; padding: 10px 13px; font-size: 0.78125rem; color: var(--c-ink-2); border-bottom: var(--hairline) solid var(--c-separator); }
 .mx-brow:last-child { border-bottom: none; }
 .mx-brow .k { flex: 1; }
 .mx-brow .n { font-family: var(--font-v2-mono, ui-monospace, monospace); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c-ink); }
@@ -227,8 +229,8 @@
 /* Step 1 (S3): summary, per-column cost table, facts and the trial option. */
 .mx-run-summary { margin: 0 0 10px; font-size: 0.78125rem; line-height: 1.55; color: var(--c-ink-2); }
 .mx-costtable { width: 100%; border-collapse: collapse; font-size: 0.78125rem; color: var(--c-ink-2); }
-.mx-costtable th, .mx-costtable td { padding: 8px 13px; text-align: left; font-weight: 400; border-bottom: 1px solid var(--c-line-2); }
-.mx-costtable thead th { font-size: var(--fs-xs); color: var(--c-ink-3); background: var(--c-surface-2); }
+.mx-costtable th, .mx-costtable td { padding: 8px 13px; text-align: left; font-weight: 400; border-bottom: var(--hairline) solid var(--c-separator); }
+.mx-costtable thead th { font-size: var(--fs-xs); color: var(--c-ink-3); background: transparent; }
 .mx-costtable .num { text-align: right; white-space: nowrap; font-family: var(--font-v2-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
 .mx-costtable tbody td.num:last-child { font-weight: 700; color: var(--c-ink); }
 .mx-costtable tbody th { overflow-wrap: anywhere; }
@@ -254,6 +256,7 @@
 .mx-seg button { flex: 1; border: none; background: transparent; font-family: inherit; font-size: 0.71875rem; font-weight: 500; color: var(--c-ink-3); padding: 6px 4px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .mx-seg button.on { background: var(--c-surface); color: var(--c-accent-hover); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--c-ink) 10%, transparent); }
 .mx-suggest .hint { font-size: 0.71875rem; color: var(--c-ink-3); line-height: 1.5; margin-top: 10px; }
+.mx-addcol-reason { flex-basis: 100%; margin: 2px 0 0; text-align: end; font-size: 0.71875rem; line-height: 1.5; color: var(--c-ink-3); }
 .mx-spinline { display: inline-flex; align-items: center; gap: 7px; font-size: 0.78125rem; color: var(--c-ink-3); padding: 6px 0; }
 .mx-adv { margin-top: 14px; }
 .mx-adv-head { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600; color: var(--c-ink-2); cursor: pointer; }
@@ -302,6 +305,8 @@
 .mx-visopt-copy { display: grid; gap: 3px; min-width: 0; }
 .mx-visopt-copy .t { font-size: 0.78125rem; font-weight: 600; color: var(--c-ink); }
 .mx-visopt-copy .d { font-size: 0.71875rem; line-height: 1.5; color: var(--c-ink-3); }
+.mx-visibility-note { grid-column: 1 / -1; margin: 0; font-size: 0.75rem; line-height: 1.5; color: var(--c-ink-2); }
+.mx-visibility-note.warn { color: var(--c-warn); }
 .mx-filepick-group { padding: 8px 14px 4px; font-size: 0.6875rem; font-weight: 600; color: var(--c-ink-3); background: var(--c-surface-2); border-bottom: 1px solid var(--c-line-2); }
 .mx-filepick-empty { padding: 12px 14px; font-size: 0.75rem; color: var(--c-ink-3); border-bottom: 1px solid var(--c-line-2); }
 .mx-visbadge { display: inline-flex; align-items: center; gap: 4px; flex: none; vertical-align: middle; }
@@ -644,13 +649,17 @@
 .mx-crumb-link:hover { color: var(--c-ink); text-decoration: underline; text-underline-offset: 2px; }
 .mx-crumb-link:focus-visible, .mx-title-button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; border-radius: 4px; }
 .mx-titlerow { display: flex; align-items: center; gap: 10px; min-width: 0; }
-/* The name shrinks before the actions do (narrow desktop windows): it ellipsizes inside its button. */
-.mx-head .mx-title { margin: 0; max-width: 24em; padding: 0; flex: 0 1 auto; min-width: 0; }
-.mx-title-button { display: block; max-width: 100%; background: transparent; border: 0; border-radius: 5px; padding: 2px 6px; margin-left: -6px; font: inherit; color: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name shrinks before the actions do (narrow desktop windows): it ellipsizes inside its button.
+   The heading carries the -6px that lines the name up with the breadcrumb: on the button, it made the heading
+   6px narrower than the button, so even a short name was cut off. */
+.mx-head .mx-title { margin: 0 0 0 -6px; max-width: 24em; padding: 0; flex: 0 1 auto; min-width: 0; }
+.mx-title-button { display: block; max-width: 100%; background: transparent; border: 0; border-radius: 5px; padding: 2px 6px; margin: 0; font: inherit; color: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-title-button:hover { background: var(--c-surface-2); }
 .mx-title-input { width: min(24em, 50vw); padding: 3px 8px; font-size: 0.9375rem; font-weight: 600; }
 .mx-rename-error { margin-top: 4px; }
 .mx-topbar.mx-head .acts { align-self: center; }
+/* Back to the matrix list: an icon button before the breadcrumb and name, centred on the two lines. */
+.mx-head-back { align-self: center; margin: 0 -4px 0 -8px; }
 
 /* Rows: checkbox and ⋯ in the frozen file cell; ⋯ shows on hover, focus and while its menu is open. */
 .mx-rowcheck { flex: none; margin: 0; width: 14px; height: 14px; cursor: pointer; accent-color: var(--c-accent); }
@@ -684,7 +693,9 @@
 .mx-addfiles-state p { margin: 0; }
 .mx-addfiles-note { margin: 0; font-size: 0.71875rem; color: var(--c-ink-3); line-height: 1.5; }
 
-/* Matrix list as a table (mockup ③). */
+/* Matrix list as a table (mockup ③): full width of its frame, headers aligned with their cells. */
+.mx-list-table { width: 100%; }
+.mx-list-table th { text-align: start; }
 .mx-list-row { cursor: pointer; }
 .mx-list-name { display: block; color: var(--c-ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .mx-list-name:hover { text-decoration: underline; text-underline-offset: 2px; }

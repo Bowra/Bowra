@@ -89,6 +89,13 @@ _KIND_LABELS_BY_LOCALE: dict[str, dict[str, str]] = {
         "relationship": "Relation",
         "note": "Note",
     },
+    "es-ES": {
+        "rule": "Regla",
+        "preference": "Preferencia",
+        "fact": "Hecho",
+        "relationship": "Relación",
+        "note": "Nota",
+    },
 }
 
 
@@ -148,6 +155,20 @@ _MEMORY_COPY: dict[str, dict[str, str]] = {
         "too_long": "Cet élément est trop long ({length} caractères ; limite {limit}) et n’a pas été enregistré. Réduisez-le à une phrase.",
         "missing_key": "Une clé de sujet est nécessaire (en anglais, au format snake_case, comme kpi_money_unit). Réutilisez la clé existante pour un même sujet.",
         "confidence_conflict": "Cet élément contredit un souvenir que vous avez explicitement indiqué auparavant et ne l’a pas remplacé. Confirmez d’abord si vous souhaitez le modifier.",
+    },
+    "es-ES": {
+        "memory_unavailable": "La memoria a largo plazo no está disponible temporalmente; esto no se ha guardado.",
+        "no_user": "No se pudo determinar tu identidad; esto no se ha guardado en tu memoria personal.",
+        "empty_text": "No hay contenido que recordar.",
+        "deduped": "Esto ya está en tu memoria a largo plazo.",
+        "locked": "Estás editando tu memoria. Pídeme que recuerde esto de nuevo más tarde.",
+        "entry_locked": "Esta memoria está bloqueada y no se pudo modificar.",
+        "rejected": "Este contenido no se pudo guardar porque es demasiado largo o tiene un formato no válido.",
+        "write_failed": "Ocurrió un error al guardar en la memoria a largo plazo.",
+        "stored": "Guardado en la memoria a largo plazo. Puedes consultarlo o editarlo en Configuración › Memoria.",
+        "too_long": "Esto es demasiado largo ({length} caracteres; límite {limit}) y no se guardó. Redúcelo a una frase.",
+        "missing_key": "Se necesita una clave de tema (en inglés y snake_case, como kpi_money_unit). Reutiliza la clave existente para el mismo tema.",
+        "confidence_conflict": "Esto entra en conflicto con una memoria que indicaste explícitamente y no la ha sustituido. Confirma primero si deseas cambiarla.",
     },
 }
 

@@ -4,7 +4,7 @@ Bowra recherche les documents ajoutés à la base de connaissances lorsque vous 
 
 ## Descriptions et catégories pour la navigation des sources
 
-Ouvrez les détails d’un fichier prêt. Les responsables autorisés peuvent saisir une description manuelle et attribuer jusqu’à huit catégories sur deux niveaux au maximum. La recherche retrouve les catégories absentes de la première liste. Les descriptions guident la recherche et ne remplacent pas les preuves originales.
+Ouvrez un fichier prêt, puis l’onglet **Détails** du lecteur. Les responsables autorisés peuvent saisir une description manuelle et attribuer jusqu’à huit catégories : tapez un nom dans le champ des catégories, puis choisissez une catégorie correspondante ou appuyez sur Entrée ; si aucune ne porte ce nom, choisissez **Créer la catégorie « … »**. Ajouter ou retirer une catégorie est enregistré aussitôt. Les catégories ont deux niveaux au maximum ; renommez-les et gérez alias et parents dans **Gérer les Catégories…** en bas de la liste. Les catégories personnelles, d’espace et d’équipe se modifient uniquement depuis un fichier de leur propre base de connaissances ; ailleurs, on peut seulement les choisir, et **Gérer les Catégories…** les liste en indiquant où les modifier. La description manuelle est enregistrée quand vous quittez le champ. Les descriptions guident la recherche et ne remplacent pas les preuves originales.
 
 La description manuelle est prioritaire. L’effacer puis enregistrer rétablit une description automatique encore valide. Après modification de la source, vérifiez et ressaisissez une description manuelle périmée. Les mises à jour d’état préservent les brouillons non enregistrés.
 
@@ -27,7 +27,7 @@ Lorsque les bases de connaissances sont activées, les quatre onglets deviennent
 
 ## Organiser et partager dans des bases de connaissances
 
-Les administrateurs ouvrent cette fonction progressivement. Lorsque les bases de connaissances sont activées, le premier onglet de la page Connaissances est **Bases de connaissances**. Sans cet onglet, la page fonctionne comme le décrivent les autres sections de cet article.
+Le premier onglet de la page Connaissances est **Bases de connaissances**. Si un administrateur a désactivé cette fonction pour votre déploiement, cet onglet est absent et la page fonctionne comme le décrivent les autres sections de cet article.
 
 Une fois la fonction activée, les documents sont rangés dans des bases de connaissances nommées. Chacune a un nom, une description, un emplacement, un réglage de qui peut l’utiliser et une liste de membres ; sauf pour les bases par défaut des espaces et de l’équipe, elle a aussi un propriétaire. Un fichier appartient à une seule base de connaissances ; pour le placer ailleurs, déplacez-le vers une autre base.
 
@@ -39,7 +39,7 @@ Une fois la fonction activée, les documents sont rangés dans des bases de conn
 
 Mes connaissances, la base qui porte le nom de l’espace et la base de connaissances de l’équipe sont des bases par défaut créées par le système et marquées **Par défaut**. On ne peut ni les renommer, ni changer leur description, ni les supprimer, ni les transférer, et qui peut les utiliser est fixe : les membres d’un espace peuvent modifier sa base par défaut (les lecteurs peuvent seulement l’utiliser), et toute l’équipe peut utiliser la base de connaissances de l’équipe. Les personnes qui les gèrent peuvent toutefois donner plus de droits à certaines personnes dans la liste des membres, par exemple pour qu’un membre ajoute des fichiers à la base de connaissances de l’équipe.
 
-Comme avant, les matrices documentaires n’acceptent que des fichiers des bases d’un espace ou de l’équipe, pas de vos bases personnelles. Une fois les matrices visibles pour vous uniquement activées par votre administrateur, les vôtres acceptent aussi des fichiers de vos bases personnelles ; voir « Matrices visibles pour vous uniquement ».
+Comme avant, les matrices documentaires n’acceptent que des fichiers des bases d’un espace ou de l’équipe, pas de vos bases personnelles. Vos matrices visibles pour vous uniquement acceptent aussi des fichiers de vos bases personnelles ; voir « Matrices visibles pour vous uniquement ».
 
 ### Qui peut l’utiliser et les trois niveaux d’accès
 
@@ -55,7 +55,7 @@ Les trois niveaux d’accès :
 - **Peut modifier** : également ajouter des fichiers, retirer ou supprimer les fichiers ajoutés soi-même, tenir à jour leurs descriptions et catégories et relancer leur analyse.
 - **Peut gérer** : également gérer tous les fichiers, la liste des membres, qui peut l’utiliser, ainsi que le nom et la description.
 
-Le propriétaire est le gestionnaire responsable de la base ; il ne peut pas être retiré de la liste. Les bases par défaut des espaces et de l’équipe n’ont pas de propriétaire : leurs gestionnaires automatiques les gèrent. Seuls le propriétaire et les gestionnaires automatiques peuvent transférer la propriété ou supprimer la base. Les lecteurs d’un espace peuvent au plus utiliser ses bases : rechercher, consulter et télécharger, sans ajouter ni supprimer de fichiers.
+Le propriétaire est le gestionnaire responsable de la base ; il ne peut pas être retiré de la liste. Les bases par défaut des espaces et de l’équipe n’ont pas de propriétaire : leurs gestionnaires automatiques les gèrent. Seuls le propriétaire et les gestionnaires automatiques peuvent transférer la propriété ou supprimer la base. Les lecteurs d’un espace peuvent au plus utiliser ses bases : rechercher, consulter et télécharger, sans ajouter ni supprimer de fichiers. C’est aussi le cas quand un groupe dont ils font partie, ou **tous les membres de l’espace**, peuvent la modifier. Quand vous ajoutez un lecteur à une base d’espace, seul **Peut utiliser** est proposé ; pour lui en donner plus, un administrateur de l’espace change d’abord son rôle dans l’espace en membre. Si la liste donne déjà plus à un lecteur, par exemple parce qu’il est devenu lecteur plus tard, sa ligne indique **Peut utiliser · lecteur** et le niveau inscrit s’applique de nouveau dès que son rôle dans l’espace est membre.
 
 ### Trouver des bases et des fichiers
 
@@ -78,14 +78,14 @@ La nouvelle base, vide, s’ouvre : vous pouvez ajouter des fichiers tout de sui
 
 ### La page d’une base de connaissances
 
-Choisissez le nom d’une base pour ouvrir sa page. L’en-tête indique son emplacement, son nom et sa description, qui peut l’utiliser, votre niveau et la dernière mise à jour. Si vous pouvez la modifier, vous voyez **Ajouter des fichiers** ; si vous pouvez la gérer, vous voyez **Partager**, et les autres voient **Qui a accès**.
+Cliquez n’importe où sur la ligne d’une base pour ouvrir sa page ; le bouton de retour à gauche de son nom ramène à la liste. L’en-tête indique son emplacement, son nom et sa description, qui peut l’utiliser, votre niveau et la dernière mise à jour. Si vous pouvez la modifier, vous voyez **Ajouter des fichiers** ; si vous pouvez la gérer, vous voyez **Partager**, et les autres voient **Qui a accès**.
 
 La page a sa propre adresse, que vous pouvez enregistrer ou envoyer à des collègues. Ouvrir l’adresse ne donne aucun accès : sans accès, on voit « Base de connaissances introuvable », exactement comme pour une base qui n’existe pas.
 
 La page comporte trois onglets :
 
 - **Fichiers** : les fichiers de cette base. Ils fonctionnent comme décrit dans « Rechercher des fichiers » et « Détails d’un fichier » : recherche par nom, recherche approfondie, filtres d’état, de type et de date, tri, pagination et actions groupées sur plusieurs fichiers sélectionnés. Il n’y a ni filtre ni colonne **Périmètre**, mais une colonne **Ajouté par**.
-- **Membres** : le groupe « Qui peut l’utiliser » indique qui peut l’utiliser, le niveau par défaut des membres de l’espace et où elle s’utilise. La liste en dessous donne le niveau et l’origine de chaque membre (propriétaire, automatique, ajouté directement, groupe ou espace). Les trois niveaux sont expliqués en bas.
+- **Membres** : le groupe « Qui peut l’utiliser » indique qui peut l’utiliser, le niveau par défaut des membres de l’espace et où elle s’utilise. La liste en dessous donne le niveau et l’origine de chaque membre (propriétaire, automatique, ajouté directement, groupe ou espace). Les trois niveaux sont expliqués en bas. Quand des autorisations de ressources dans **Accès** de l’équipe s’appliquent à cette base ou à ses fichiers, une note au-dessus de la liste indique leur nombre. Elles s’appliquent après la liste et ne font que restreindre l’accès : une personne autorisée par la liste peut quand même être bloquée par elles. Seuls le propriétaire et les administrateurs de l’équipe peuvent les modifier, dans **Accès**, et la note leur en donne le lien ; les autorisations seulement journalisées, pas encore appliquées, ne sont signalées qu’à eux. Quand une autorisation vous bloque, le message vous invite à contacter le propriétaire ou un administrateur de l’équipe.
 - **Paramètres** : le nom, la description, le propriétaire (**Transférer la propriété…**) et **Supprimer la base de connaissances…**.
 
 Quand une base n’a pas encore de fichiers, les personnes qui peuvent la modifier voient comment ajouter des fichiers ou les choisir dans Fichiers ; les autres voient à qui s’adresser. Si vous pouvez seulement l’utiliser, **Ajouter des fichiers** et **Partager** ne s’affichent pas, et la page indique qui contacter pour ajouter ou modifier des documents.
@@ -114,7 +114,7 @@ Depuis la page d’une base, **Ajouter des fichiers** présélectionne cette bas
 
 ### Déplacer des fichiers vers une autre base
 
-1. Dans les détails d’un fichier, choisissez **Déplacer vers une autre base de connaissances…**, ou sélectionnez des fichiers dans l’onglet **Fichiers** et choisissez **Déplacer vers une autre base de connaissances…**.
+1. Dans le menu **⋯** du lecteur de fichier, choisissez **Déplacer vers une autre base de connaissances…**, ou sélectionnez des fichiers dans l’onglet **Fichiers** et choisissez **Déplacer vers une autre base de connaissances…**.
 2. Choisissez la base cible. La liste est regroupée sous Les miennes, Espace et Équipe et indique qui peut utiliser chacune ; seules les bases que vous pouvez modifier sont proposées.
 3. La fenêtre indique alors combien de personnes gagnent l’accès et combien le perdent avec ce déplacement. Confirmez avec **Déplacer**.
 
@@ -122,7 +122,7 @@ Pour déplacer un fichier que vous avez ajouté, vous devez pouvoir modifier la 
 
 ### Ajouter depuis Fichiers ou depuis une conversation
 
-Dans **Bibliothèque → Fichiers**, **Ajouter à la base de connaissances** demande une base de connaissances (avec les mêmes règles que **Ajouter à** ci-dessus) au lieu d’un périmètre. **Voir dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné.
+Dans **Bibliothèque → Fichiers**, **Ajouter à la base de connaissances** demande une base de connaissances au lieu d’un périmètre. Votre base personnelle est sélectionnée par défaut : une fois le fichier ajouté, vous seul pouvez le rechercher ; pour que les membres de l’espace ou de l’équipe puissent le rechercher, choisissez plutôt leur base. Si vous arrivez dans Fichiers depuis une base de connaissances pour y ajouter des fichiers, cette base est sélectionnée si vous pouvez y ajouter des fichiers. Les bases où vous ne pouvez pas ajouter de fichiers sont listées avec la raison, mais ne peuvent pas être choisies. **Voir dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné.
 
 Si vous demandez à l’assistant d’ajouter un fichier aux connaissances dans une conversation, précisez la base. Sans précision, ou si vous ne pouvez pas modifier cette base, l’assistant vous pose la question avant d’ajouter quoi que ce soit.
 
@@ -219,15 +219,15 @@ Dans ce mode, le clavier fonctionne aussi : Tab atteint un filtre, Entrée l’o
 
 Lorsque les bases de connaissances sont activées, voir « Détails d’un fichier et citations » plus haut pour ce qui change dans les détails.
 
-Ouvrez une ligne pour consulter état, visibilité, importateur, date et taille.
+Ouvrez une ligne pour afficher le fichier dans un lecteur à droite de la page. La liste reste utilisable à côté : une autre ligne change de fichier et le fichier ouvert est mis en évidence. Le lecteur a trois onglets : **Contenu** montre le fichier tel quel (PDF, Word, Markdown et texte ; les autres formats s’ouvrent sur **Paragraphes**), **Paragraphes** liste le texte indexé et **Détails** donne état, visibilité, importateur, date, taille, description et catégories. Échap ou × le ferme.
 
 - Lorsque le fichier est disponible, **Utiliser dans une conversation** démarre une nouvelle conversation avec le fichier joint. Cette action est proposée pour vos importations dans l’espace actuel ; les autres documents restent recherchés automatiquement.
 - Le nombre de citations apparaît sous le nom lorsqu’il a été cité.
 - Depuis une recherche approfondie, le passage correspondant apparaît en premier et surligné.
-- **Voir la source** d’une cellule de matrice ouvre ces détails sur la même page, sur le passage cité. Fermez pour revenir à la matrice.
+- **Voir la source** d’une cellule de matrice affiche le fichier dans le même panneau latéral, passage cité en premier et surligné ; **Retour à la cellule** revient à la réponse. Le nom d’un fichier dans une ligne de la matrice l’ouvre aussi dans ce panneau.
 - La progression reste active même si vous fermez les détails. Un échec y explique sa raison et propose **Réessayer**.
-- Avec les autorisations nécessaires, changez la visibilité, extrayez vers un tableau ou supprimez. Changer la visibilité d’un fichier ajouté par quelqu’un d’autre demande un motif d’au moins 10 caractères.
-- Un aperçu indisponible explique pourquoi. **Réessayer l’aperçu**, si proposé, ne nécessite pas de fermer. Si le contenu est lisible mais non affichable, téléchargez l’original. En cas de perte d’accès ou de fichier inaccessible, vérifiez vos droits ou contactez son responsable.
+- Avec les autorisations nécessaires, changez la visibilité, extrayez vers un tableau ou supprimez depuis le menu **⋯** du lecteur. Changer la visibilité d’un fichier ajouté par quelqu’un d’autre demande un motif d’au moins 10 caractères.
+- Si **Contenu** ne peut pas s’afficher, l’onglet explique pourquoi. **Réessayer l’aperçu**, si proposé, ne nécessite pas de fermer le lecteur. Si le contenu est lisible mais non affichable, téléchargez l’original. En cas de perte d’accès ou de fichier inaccessible, vérifiez vos droits ou contactez son responsable.
 
 ## Vérifier la source et restaurer l’original
 
@@ -258,8 +258,8 @@ Les anciens résultats et citations de matrice ne sont pas recalculés automatiq
 ## Poser les mêmes questions à plusieurs fichiers
 
 1. Ouvrez **Matrice documentaire → Nouvelle matrice** et choisissez les fichiers, ou sélectionnez-les dans Fichiers puis **Ouvrir comme matrice**.
-2. Ajoutez une colonne de question, par exemple « Quel est le montant du contrat ? », choisissez le type de réponse et lancez. Chaque ligne est un fichier, chaque cellule sa réponse.
-3. Ouvrez une cellule pour réponse et source. Modifiez-la ou marquez-la comme vérifiée. **Voir la source** ouvre le passage dans les détails sur place. La source indique aussi l’emplacement du passage : la page pour les PDF et les présentations, le paragraphe pour Word, Excel, Markdown et les autres fichiers sans pagination fixe. Aucun emplacement n’apparaît quand le texte cité est introuvable dans le fichier. Les cellules d’exécutions antérieures peuvent encore afficher une page estimée par l’IA ; relancez-les pour situer la page d’après la source.
+2. Ajoutez une colonne de question, par exemple « Quel est le montant du contrat ? », choisissez le type de réponse et lancez. La question suffit pour créer la colonne : son nom reprend la question et son type est une colonne de question ; vous pouvez modifier les deux, ou cliquer sur **Demander une suggestion à l’IA**. Tant que les boutons sont indisponibles, la raison s’affiche en dessous. Chaque ligne est un fichier, chaque cellule sa réponse.
+3. Ouvrez une cellule pour réponse et source. Modifiez-la ou marquez-la comme vérifiée. **Voir la source** affiche le passage dans le même panneau latéral. La source indique aussi l’emplacement du passage : la page pour les PDF et les présentations, le paragraphe pour Word, Excel, Markdown et les autres fichiers sans pagination fixe. Aucun emplacement n’apparaît quand le texte cité est introuvable dans le fichier. Pendant le chargement du passage source, le panneau l’indique ; s’il ne peut pas être chargé, le panneau le dit aussi et propose **Réessayer**. Les cellules d’exécutions antérieures peuvent encore afficher une page estimée par l’IA ; relancez-les pour situer la page d’après la source.
 4. Le coût dépend de la longueur des documents ; une estimation apparaît avant lancement.
 
 Par défaut, une matrice contient au plus 20 colonnes et 500 fichiers ; en cas de dépassement, le message indique la limite réelle et le nombre actuel. Un nom de colonne ne peut pas être vide ni reprendre celui d’une autre colonne de la même matrice ; des noms qui ne diffèrent que par des espaces au début ou à la fin, ou par des caractères pleine chasse et demi-chasse, comptent comme identiques.
@@ -270,7 +270,7 @@ La liste **Matrice documentaire** présente une matrice par ligne, avec l’orig
 
 Ces actions se font sur ordinateur ; sur téléphone, la matrice est en lecture seule.
 
-- **Ajouter des fichiers** : cliquez sur **Ajouter des fichiers** sous le tableau et recherchez par nom de fichier. Les fichiers sont regroupés sous « Cet espace » et « Équipe ». Les fichiers déjà dans la matrice, les fichiers personnels et ceux encore en traitement sont listés avec la raison pour laquelle ils ne peuvent pas être ajoutés ; les fichiers personnels ne peuvent aller que dans des matrices visibles pour vous uniquement (activées par votre administrateur, voir « Matrices visibles pour vous uniquement » plus bas), où vous les cochez comme tout autre fichier. Vous pouvez ajouter au plus 100 fichiers à la fois. Les nouveaux fichiers apparaissent à la fin du tableau comme « Non exécutée » ; **Exécuter** ne traite ensuite que les cellules pas encore exécutées ou en échec, et les résultats existants sont conservés.
+- **Ajouter des fichiers** : cliquez sur **Ajouter des fichiers** sous le tableau et recherchez par nom de fichier. Les fichiers sont regroupés sous « Cet espace » et « Équipe ». Les fichiers déjà dans la matrice, les fichiers personnels et ceux encore en traitement sont listés avec la raison pour laquelle ils ne peuvent pas être ajoutés ; les fichiers personnels ne peuvent aller que dans des matrices visibles pour vous uniquement (voir « Matrices visibles pour vous uniquement » plus bas), où vous les cochez comme tout autre fichier. Vous pouvez ajouter au plus 100 fichiers à la fois. Les nouveaux fichiers apparaissent à la fin du tableau comme « Non exécutée » ; **Exécuter** ne traite ensuite que les cellules pas encore exécutées ou en échec, et les résultats existants sont conservés.
 - **Retirer des fichiers** : survolez la ligne d’un fichier et choisissez **⋯** → **Retirer de la matrice…**, ou sélectionnez plusieurs lignes puis **Retirer de la matrice**, au plus 100 à la fois. La confirmation indique combien de cellules sont supprimées et combien d’entre elles ont été modifiées à la main ou vérifiées. Les fichiers restent dans la base de connaissances et pourront être ajoutés de nouveau ; les exécutions en cours ignorent les fichiers retirés.
 - **Renommer** : cliquez sur le nom de la matrice en haut, ou choisissez **⋯** → **Renommer**. Saisissez le nouveau nom et appuyez sur Entrée pour l’enregistrer, ou sur Échap pour garder le nom actuel. Le nom ne peut pas être vide.
 - **Supprimer la matrice** : choisissez **⋯** → **Supprimer la matrice…**. La confirmation indique combien de résultats de cellules sont supprimés ; les exécutions en cours s’arrêtent et les crédits déjà utilisés ne sont pas remboursés. Les fichiers eux-mêmes ne sont pas touchés.
@@ -279,10 +279,12 @@ Les membres de l’espace peuvent ajouter des fichiers, renommer la matrice et r
 
 ### Matrices visibles pour vous uniquement
 
-Votre administrateur active cette fonction progressivement. Ensuite, l’étape où vous cliquez sur **Créer** pour une nouvelle matrice demande **Qui peut la voir** :
+L’étape où vous cliquez sur **Créer** pour une nouvelle matrice demande **Qui peut la voir** :
 
 - **Membres de l’espace** (par défaut) : comme avant, les membres de l’espace actuel voient la matrice dans la liste et sur l’accueil et peuvent l’ouvrir ; chaque ligne suit toujours leur propre accès au fichier.
 - **Moi uniquement** : vous seul pouvez voir et utiliser la matrice, pas même les administrateurs d’espace ou d’équipe. Vos fichiers personnels s’ajoutent aux fichiers proposés, et la liste et le haut de la page de la matrice affichent **Moi uniquement**.
+
+Si vous sélectionnez des fichiers qui comprennent vos fichiers personnels (par exemple dans votre base personnelle) puis **Ouvrir comme matrice**, **Qui peut la voir** commence sur **Moi uniquement** et en donne la raison : les fichiers personnels ne vont que dans des matrices visibles par vous seul. Choisir **Membres de l’espace** affiche un avertissement ; la création échoue alors, et le message vous invite à revenir à **Moi uniquement** ou à déplacer d’abord ces fichiers dans l’espace actuel.
 
 Pour une matrice existante, son créateur choisit sur ordinateur **⋯** → **Rendre visible pour moi uniquement** ou **Rendre visible pour les membres de l’espace**, puis confirme.
 
@@ -299,7 +301,7 @@ Pour une matrice existante, son créateur choisit sur ordinateur **⋯** → **R
 - **Exécuter uniquement les inachevées** : comme **Exécuter**.
 - **Relancer uniquement les obsolètes** : les cellules dont le résultat est périmé parce que la question de la colonne a changé ou que le fichier a une nouvelle version.
 - **Relancer uniquement les échecs** : seulement les cellules en échec.
-- **Tester d’abord sur 3 fichiers…** : seulement les 3 premiers fichiers qui ont encore des cellules inachevées. Vérifiez les résultats et ajustez les questions si besoin avant d’exécuter le reste. Le résumé des tâches marque cette exécution comme un essai.
+- **Tester d’abord sur 3 fichiers…** : seulement les 3 premiers fichiers qui ont encore des cellules inachevées. Vérifiez les résultats et ajustez les questions si besoin avant d’exécuter le reste. Le résumé des tâches marque cette exécution comme un essai. Quand 3 fichiers ou moins ont des cellules inachevées, un essai ferait la même chose que **Exécuter uniquement les inachevées** : le choix est alors indisponible et en donne la raison. Il l’est aussi pendant que des cellules s’exécutent ou quand toutes les cellules sont terminées.
 - **Tout relancer…** : extrait de nouveau toutes les cellules, mais conserve les cellules vérifiées et modifiées à la main ; le menu indique combien il en conserve. Pour relancer une cellule vérifiée, retirez d’abord la vérification, ou ouvrez la cellule et cliquez sur **Relancer la cellule**.
 
 **Exécuter cette colonne** et **Relancer toute la colonne…** dans le menu d’un en-tête de colonne fonctionnent de la même façon pour cette colonne.
@@ -387,7 +389,7 @@ Un avertissement d’original indisponible signifie que le résultat utilise un 
 
 ## Supprimer des fichiers
 
-Depuis les détails, la suppression après confirmation est immédiate et irréversible. Depuis une sélection ou le menu de ligne, une confirmation est suivie d’**Annuler** en haut pendant au moins 8 secondes ; cette action garde les fichiers dans la liste sans suppression. Les documents supprimés ne sont plus recherchés.
+Depuis le menu **⋯** du lecteur de fichier, la suppression après confirmation est immédiate et irréversible. Depuis une sélection ou le menu de ligne, une confirmation est suivie d’**Annuler** en haut pendant au moins 8 secondes ; cette action garde les fichiers dans la liste sans suppression. Les documents supprimés ne sont plus recherchés.
 
 ## Problèmes d’importation
 

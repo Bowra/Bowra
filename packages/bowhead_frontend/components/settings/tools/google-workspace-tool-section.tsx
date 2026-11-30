@@ -5,10 +5,15 @@ import { useTranslations } from "next-intl";
 
 import { Check, Copy } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { SecretInput } from "@/components/ui/secret-input";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { Switch } from "@/components/ui/switch";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
@@ -136,6 +141,28 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<GoogleCallbackNotice | null>(null);
+  const [replacingSecret, setReplacingSecret] = useState(false);
+  const [replacingPicker, setReplacingPicker] = useState(false);
+  const [errors, setErrors] = useState<Partial<Record<"client_id" | "domain" | "client_secret", string>>>({});
+  const dirty = editing && JSON.stringify(form) !== JSON.stringify(formFrom(state?.connection ?? null));
+  const { requestClose, guardDialog } = useDirtyCloseGuard(dirty && !busy, () => setEditing(false));
+
+  function startEditing(connection: GoogleConnection | null) {
+    setForm(formFrom(connection));
+    setReplacingSecret(false);
+    setReplacingPicker(false);
+    setErrors({});
+    setError("");
+    setEditing(true);
+  }
+
+  function setField<K extends keyof Form>(key: K, value: Form[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+    if (key === "client_id" || key === "domain" || key === "client_secret") {
+      const field = key as "client_id" | "domain" | "client_secret";
+      setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+    }
+  }
 
   function failureMessage(cause: unknown, fallback: "change" | "authorize"): string {
     const code = (cause as GoogleApiError | null)?.code;
@@ -175,11 +202,7 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
   }, []);
 
   useEffect(() => {
-    if (createRequest > 0) {
-      setForm(formFrom(state?.connection ?? null));
-      setError("");
-      setEditing(true);
-    }
+    if (createRequest > 0) startEditing(state?.connection ?? null);
     // Opening is driven by the request counter only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createRequest]);
@@ -195,9 +218,7 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
   ];
 
   function openEdit() {
-    setForm(formFrom(connection));
-    setError("");
-    setEditing(true);
+    startEditing(connection);
   }
 
   function clientChanged(): boolean {
@@ -233,6 +254,15 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
   }
 
   function requestSave() {
+    const next: Partial<Record<"client_id" | "domain" | "client_secret", string>> = {};
+    if (!form.client_id.trim()) next.client_id = t("client_id_required");
+    if (!form.domain.trim()) next.domain = t("domain_required");
+    if ((!connection?.client_secret_configured || replacingSecret) && !form.client_secret.trim()) next.client_secret = t("client_secret_required");
+    setErrors(next);
+    if (Object.values(next).some(Boolean)) {
+      focusFirstInvalid();
+      return;
+    }
     if (clientChanged()) setConfirmClientChange(true);
     else void save();
   }
@@ -277,7 +307,6 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
     }
   }
 
-  const required = !form.client_id.trim() || !form.domain.trim() || (!connection?.client_secret_configured && !form.client_secret.trim());
   const statusLabel = !connection ? t("status_not_configured") : connection.status === "enabled" ? t("status_enabled") : t("status_configured");
 
   return (
@@ -318,8 +347,18 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
       ) : null}
       {error && !editing ? <Notice tone="error">{error}</Notice> : null}
       {editing ? (
-        <Dialog title={connection ? t("edit_title") : t("add_title")} onClose={() => setEditing(false)}>
-          <p>{t("intro")}</p>
+        <Dialog
+          title={connection ? t("edit_title") : t("add_title")}
+          onClose={requestClose}
+          busy={busy}
+          footer={
+            <>
+              <Button onClick={requestClose} disabled={busy}>{t("cancel")}</Button>
+              <Button variant="primary" loading={busy} onClick={requestSave}>{t("save")}</Button>
+            </>
+          }
+        >
+          <p className="legacy-tools-dialog-lead">{t("intro")}</p>
           <h3>{t("step_client")}</h3>
           <p>{t("step_client_help")}</p>
           {redirectUri && javascriptOrigin ? (
@@ -331,41 +370,44 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
             <Notice tone="info">{t("public_entry_required")}</Notice>
           )}
           <Field id="google-name" label={t("connection_name")}>
-            <input id="google-name" className="ui-input" value={form.name} maxLength={60} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            <Input name="google_name" value={form.name} maxLength={60} onValueChange={(value) => setField("name", value)} />
           </Field>
-          <Field id="google-client-id" label={t("client_id")}>
-            <input id="google-client-id" className="ui-input" value={form.client_id} onChange={(event) => setForm({ ...form, client_id: event.target.value })} autoComplete="off" />
+          <Field id="google-client-id" label={t("client_id")} error={errors.client_id}>
+            <Input name="google_client_id" mono value={form.client_id} onValueChange={(value) => setField("client_id", value)} />
           </Field>
-          <Field id="google-client-secret" label={t("client_secret")}>
-            <input
-              id="google-client-secret"
-              className="ui-input"
-              type="password"
-              autoComplete="new-password"
+          <Field
+            id="google-client-secret"
+            label={t("client_secret")}
+            hint={connection?.client_secret_configured && replacingSecret ? t("client_change_description") : undefined}
+            error={errors.client_secret}
+          >
+            <SecretInput
+              name="google_client_secret"
               value={form.client_secret}
-              placeholder={connection?.client_secret_configured ? t("secret_configured_placeholder") : ""}
-              onChange={(event) => setForm({ ...form, client_secret: event.target.value })}
+              onValueChange={(value) => setField("client_secret", value)}
+              saved={connection?.client_secret_configured ? {} : null}
+              replacing={replacingSecret}
+              onReplacingChange={(next) => {
+                setReplacingSecret(next);
+                setErrors((current) => ({ ...current, client_secret: undefined }));
+              }}
+              disabled={busy}
             />
           </Field>
-          <Field id="google-domain" label={t("domain")}>
-            <input id="google-domain" className="ui-input" value={form.domain} placeholder="example.com" onChange={(event) => setForm({ ...form, domain: event.target.value })} />
+          <Field id="google-domain" label={t("domain")} hint={t("domain_help")} error={errors.domain}>
+            <Input name="google_domain" mono value={form.domain} placeholder="example.com" onValueChange={(value) => setField("domain", value)} />
           </Field>
-          <p className="legacy-tools-pbi-note">{t("domain_help")}</p>
           <h3>{t("step_bundles")}</h3>
-          <div role="group" aria-label={t("step_bundles")}>
+          <div className="ui-check-list" role="group" aria-label={t("step_bundles")}>
             {GOOGLE_BUNDLE_IDS.map((id) => (
-              <label key={id} className="legacy-tools-google-bundle">
-                <input
-                  type="checkbox"
-                  checked={form.bundles[id]}
-                  disabled={id === "base"}
-                  onChange={(event) => setForm({ ...form, bundles: { ...form.bundles, [id]: event.target.checked } })}
-                />
-                <span>
-                  <strong>{t(`bundle.${id}.label`)}</strong>
-                  <span className="legacy-tools-pbi-note">{t(`bundle.${id}.help`)}</span>
-                </span>
-              </label>
+              <Checkbox
+                key={id}
+                checked={form.bundles[id]}
+                disabled={id === "base"}
+                label={t(`bundle.${id}.label`)}
+                description={t(`bundle.${id}.help`)}
+                onCheckedChange={(checked) => setField("bundles", { ...form.bundles, [id]: checked })}
+              />
             ))}
           </div>
           <h3>{t("step_scopes")}</h3>
@@ -376,39 +418,39 @@ function GoogleWorkspaceToolSectionBody({ createRequest, onAvailableChange }: Go
             ))}
           </ul>
           <h3>{t("step_picker")}</h3>
-          <Field id="google-picker-key" label={t("picker_api_key")}>
-            <input
-              id="google-picker-key"
-              className="ui-input"
-              type="password"
-              autoComplete="new-password"
+          <Field
+            id="google-picker-key"
+            label={t("picker_api_key")}
+            hint={form.clear_picker_api_key ? (
+              <>
+                {t("picker_api_key_will_clear")}{" "}
+                <Button size="sm" variant="plain" onClick={() => setField("clear_picker_api_key", false)}>{t("picker_api_key_keep")}</Button>
+              </>
+            ) : undefined}
+          >
+            <SecretInput
+              name="google_picker_api_key"
               value={form.picker_api_key}
-              placeholder={connection?.picker_api_key_configured ? t("secret_configured_placeholder") : ""}
-              onChange={(event) => setForm({ ...form, picker_api_key: event.target.value, clear_picker_api_key: false })}
+              onValueChange={(value) => setForm((current) => ({ ...current, picker_api_key: value, clear_picker_api_key: false }))}
+              saved={connection?.picker_api_key_configured && !form.clear_picker_api_key ? {} : null}
+              replacing={replacingPicker}
+              onReplacingChange={setReplacingPicker}
+              // The only secret the backend can clear without deleting the connection (an empty string on save).
+              onClear={() => {
+                setForm((current) => ({ ...current, picker_api_key: "", clear_picker_api_key: true }));
+                setReplacingPicker(false);
+              }}
+              disabled={busy}
             />
           </Field>
-          {connection?.picker_api_key_configured && !form.picker_api_key.trim() ? (
-            <label className="legacy-tools-google-bundle">
-              <input
-                type="checkbox"
-                checked={form.clear_picker_api_key}
-                onChange={(event) => setForm({ ...form, clear_picker_api_key: event.target.checked })}
-              />
-              <span>{t("picker_api_key_clear")}</span>
-            </label>
-          ) : null}
-          <Field id="google-picker-project" label={t("picker_project_number")}>
-            <input id="google-picker-project" className="ui-input" inputMode="numeric" value={form.picker_project_number} onChange={(event) => setForm({ ...form, picker_project_number: event.target.value })} />
+          <Field id="google-picker-project" label={t("picker_project_number")} hint={t("picker_help")}>
+            <Input name="google_picker_project_number" mono inputMode="numeric" value={form.picker_project_number} onValueChange={(value) => setField("picker_project_number", value)} />
           </Field>
-          <p className="legacy-tools-pbi-note">{t("picker_help")}</p>
           <p className="legacy-tools-pbi-note">{t("after_save_help")}</p>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <div className="legacy-tools-pbi-actions">
-            <Button variant="secondary" onClick={() => setEditing(false)}>{t("cancel")}</Button>
-            <Button variant="primary" disabled={busy || required} onClick={requestSave}>{t("save")}</Button>
-          </div>
+          {error ? <Notice tone="error" className="legacy-tools-dialog-error">{error}</Notice> : null}
         </Dialog>
       ) : null}
+      {editing ? guardDialog : null}
       {confirmClientChange ? (
         <ConfirmDialog
           title={t("client_change_title")}

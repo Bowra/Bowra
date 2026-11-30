@@ -53,7 +53,8 @@ def test_schema_shape() -> None:
     s = _bi_concept_resolve_schema()
     assert s.name == "bi_concept_resolve"
     props = s.input_schema["properties"]
-    assert set(props) == {"tokens"}, "query_context only fed the removed in-tool LLM guess"
+    # query_context only fed the removed in-tool LLM guess; workspace is the per-call Datarc workspace read.
+    assert set(props) == {"tokens", "workspace"}
     assert s.input_schema["required"] == ["tokens"]
 
 

@@ -57,6 +57,8 @@ async function openEditDraft() {
     </NextIntlClientProvider>,
   );
   await waitFor(() => expect(document.querySelector(".connect-body")).toBeTruthy());
+  // Catalog rows open one at a time (config-form R4).
+  fireEvent.click(screen.getByRole("button", { name: "编辑 qwen-plus" }));
 }
 
 const saveButton = () =>
@@ -71,6 +73,10 @@ describe("connection save validation at the editor", () => {
     expect(before?.disabled).toBe(false);
     fireEvent.change(box!, { target: { value: "{ invalid JSON" } });
     await waitFor(() => expect(saveButton()?.disabled).toBe(true));
+    // Closed again, the row still says it has a setting to fix.
+    fireEvent.click(screen.getByRole("button", { name: "收起 qwen-plus" }));
+    expect(document.querySelector("textarea[name^='provider_model_overrides']")).toBeNull();
+    expect(screen.getByText("有设置需要修改，点「编辑」查看")).toBeTruthy();
   });
 });
 

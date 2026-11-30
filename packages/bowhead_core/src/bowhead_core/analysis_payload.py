@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 # delivery-surface review #3: a 2-KPI/300-character window misses this sprint's anchor case:
 # three to five lookups should not require a report. A three-KPI peer chat answer loses the exemption and is forced into
-# a report (contract cliff observed on 116 t_0f77a0a0bd3b). Increase to 6 KPIs/600 characters, covering
+# a report (contract cliff observed on an observed execution. Increase to 6 KPIs/600 characters, covering
 # three to five lookups with margin; report downgrade prevention relies on title/insights/recommendations
 # shell-field classification (checks above in is_short_answer_payload), not these two numeric limits.
 
@@ -991,7 +991,7 @@ _RATIO_UNITS = ("%", "‰", "百分点")
 # either you have them or invent them. Deliberately exclude 元 / 个 (Eng-r3 P0-3: too common in everyday prose).
 # ⚠ Exclude bare 千: everyday prose such as 「3 千米 / 5 千瓦 / 5 千个网点」 would count as business numbers.
 # 千万 is different: since r9, the multi-character unit table below parses it correctly as 1e7.
-# r9 (116 live round 7, t_7b1b7bc0fac8): Lead fabricated seventh place as 「银凤阁，约 **118 百万元**」;
+# r9 (116 live round 7, an observed task): Lead fabricated seventh place as 「银凤阁，约 **118 百万元**」;
 # 百万 was absent from this table, so the gate missed it. 百万元 / ¥M are this product's own canonical notations
 # (KPI cards and peers' exec_summary use them), not edge cases.
 # ⇒ r8 uses its own longest-first multi-character unit scan; leave shared _NUMBER_RE unchanged, since payload guards and
@@ -1000,8 +1000,8 @@ _RATIO_UNITS = ("%", "‰", "百分点")
 _R8_MAGNITUDE_SCALE = {"万亿": 1e12, "百万": 1e6, "千万": 1e7, "亿": 1e8, "万": 1e4}
 _R8_MAGNITUDE_RE = re.compile(r"(-?\d+(?:[,，]\d{3})*(?:\.\d+)?)\s*(万亿|百万|千万|亿|万)")
 # r10 (116 live round 8): ¥379.55M is the default canvas KPI-card notation; after a request 「金额用百万元（¥M）展示」,
-# Lead used it throughout. This both missed detection (t_efde3ac984b3 invented 「银凤阁 ¥85.49M」 without rejection)
-# and falsely rejected a faithful restatement (t_9160f02cec89: prior report ¥9,116.78M restated as 「91.17 亿元」);
+# Lead used it throughout. This both missed detection (an observed task invented 「银凤阁 ¥85.49M」 without rejection)
+# and falsely rejected a faithful restatement (an observed task: prior report ¥9,116.78M restated as 「91.17 亿元」);
 # two sides of the same gap as 百万: unrecognized notation errs in both directions.
 # ⚠ Require a currency-symbol prefix: bare 3M is a brand (3M company); 1.2M may be a version, causing many false positives.
 _R8_CURRENCY_SUFFIX_SCALE = {"K": 1e3, "M": 1e6, "B": 1e9}
@@ -1034,13 +1034,33 @@ def _has_currency_prefix(text: str, start: int) -> bool:
     return i >= 0 and text[i] in "¥￥"
 
 
+def _r8_written(text: str, start: int, end: int) -> str:
+    """The amount as the text writes it: the matched number and unit, with a currency sign before it and 元 after it."""
+    i = start - 1
+    while i >= 0 and text[i].isspace():
+        i -= 1
+    if i >= 0 and text[i] in "¥￥":
+        start = i
+    j = end
+    while j < len(text) and text[j].isspace():
+        j += 1
+    if j < len(text) and text[j] == _CURRENCY_TAIL_CHAR:
+        end = j + 1
+    return text[start:end]
+
+
 def _r8_magnitude_figures(text: str, *, pool_side: bool = False) -> list[tuple[str, float, float, bool]]:
     """文本里所有「数字 + 量级单位」：返回 (写出来的数字串, 归一后的值, 单位倍率, 是不是钱)。
 
     与 `_extract_numbers_with_units` 分开的理由见 `_R8_MAGNITUDE_SCALE` 上方注释。
     ``pool_side=True`` 时额外收裸 `N[KMB]`（见 `_R8_BARE_SUFFIX_RE` 上方注释）——**只有证据池能这么放**。
     """
-    out: list[tuple[str, float, float, bool]] = []
+    return [(num, value, scale, money) for num, value, scale, money, _ in _r8_magnitude_matches(text, pool_side=pool_side)]
+
+
+def _r8_magnitude_matches(text: str, *, pool_side: bool = False) -> list[tuple[str, float, float, bool, str]]:
+    """`_r8_magnitude_figures` plus each amount as written (`_r8_written`), for naming it back to the model."""
+    out: list[tuple[str, float, float, bool, str]] = []
     for m in _R8_MAGNITUDE_RE.finditer(text):
         try:
             raw = float(m.group(1).replace(",", "").replace("，", ""))
@@ -1053,7 +1073,7 @@ def _r8_magnitude_figures(text: str, *, pool_side: bool = False) -> list[tuple[s
             tail and tail != _CURRENCY_TAIL_CHAR and (("\u4e00" <= tail <= "\u9fff") or (tail.isascii() and tail.isalpha()))
         )
         scale = _R8_MAGNITUDE_SCALE[m.group(2)]
-        out.append((m.group(1), raw * scale, scale, is_money))
+        out.append((m.group(1), raw * scale, scale, is_money, _r8_written(text, m.start(), m.end())))
     # r10: ¥379.55M already establishes money via currency symbol; no need to check the next character.
     seen: set[tuple[int, int]] = set()
     for m in _R8_CURRENCY_SUFFIX_RE.finditer(text):
@@ -1063,7 +1083,7 @@ def _r8_magnitude_figures(text: str, *, pool_side: bool = False) -> list[tuple[s
             continue
         seen.add(m.span(1))
         scale = _R8_CURRENCY_SUFFIX_SCALE[m.group(2)]
-        out.append((m.group(1), raw * scale, scale, True))
+        out.append((m.group(1), raw * scale, scale, True, m.group(0)))
     if pool_side:
         for m in _R8_BARE_SUFFIX_RE.finditer(text):
             if m.span(1) in seen:
@@ -1072,7 +1092,7 @@ def _r8_magnitude_figures(text: str, *, pool_side: bool = False) -> list[tuple[s
                 raw = float(m.group(1).replace(",", "").replace("，", ""))
             except ValueError:
                 continue
-            out.append((m.group(1), raw * _R8_CURRENCY_SUFFIX_SCALE[m.group(2)], _R8_CURRENCY_SUFFIX_SCALE[m.group(2)], True))
+            out.append((m.group(1), raw * _R8_CURRENCY_SUFFIX_SCALE[m.group(2)], _R8_CURRENCY_SUFFIX_SCALE[m.group(2)], True, m.group(0)))
     return out
 
 
@@ -1173,13 +1193,20 @@ def _written_precision(num_str: str) -> float:
 
 
 def unsourced_absolute_figures(text: str, observed: set[float]) -> list[float]:
-    """``text`` 里**带绝对量单位**（万 / 亿 / 百万 / 千万 / 万亿）却在 ``observed`` 里找不到出处的数字。
+    """Values of `unsourced_absolute_figure_mentions`; the rule is documented there."""
+    return [value for value, _ in unsourced_absolute_figure_mentions(text, observed)]
+
+
+def unsourced_absolute_figure_mentions(text: str, observed: set[float]) -> list[tuple[float, str]]:
+    """Each unsourced amount in ``text`` as (normalized value, the amount as written).
+
+    ``text`` 里**带绝对量单位**（万 / 亿 / 百万 / 千万 / 万亿）却在 ``observed`` 里找不到出处的数字。
 
     「有出处」= 与池子里某个数的差 ≤ 容差，容差取 ``_UNSOURCED_REL_TOL`` 与**写出来的精度**两者较大者
     ——复述会四舍五入、会带「约 / 近 / 超过」，`约 90 亿` 与 `91.17 亿` 是同一个事实；
     而同样粗的 `5000 万` 若离池子里任何数都远，仍然判得到。
     r8 用它判「零工具轮报了对话里没有出处的业务数字」。为什么判据是「带单位的绝对量」而不是
-    「所有数字」：真机 `t_8b05d38e92c7` 的答案是「银凤阁，约 1.63 亿元（据 2026 年…）」——
+    「所有数字」：真机 `an observed task` 的答案是「银凤阁，约 1.63 亿元（据 2026 年…）」——
     年份 2026 在历史里匹配得上，按「全部未匹配」判就漏了；而按「所有数字都要有出处」判，
     日期、序号、条数会把正常回答全打成造假。带单位的绝对量恰好圈出「业务数字」这一类，
     与 `pipeline_invariants._INV8_NUMBER_RE`（`亿|万|%`）选的是同一类东西——那条判据对，只是从没接到任何动作上。
@@ -1191,9 +1218,9 @@ def unsourced_absolute_figures(text: str, observed: set[float]) -> list[float]:
     """
     if not text or not observed:
         return []
-    out: list[float] = []
+    out: list[tuple[float, str]] = []
     _emitted: set[float] = set()
-    for num_str, v, scale, is_money in _r8_magnitude_figures(text):
+    for num_str, v, scale, is_money, written in _r8_magnitude_matches(text):
         if not is_money:
             continue  # Counts such as 12 万行 / 100 万 token are not monetary amounts.
         # Written precision uses normalized magnitude: 118 百万 has precision 1 百万; 3.80 亿 has precision 0.01 亿.
@@ -1203,7 +1230,7 @@ def unsourced_absolute_figures(text: str, observed: set[float]) -> list[float]:
         if v in _emitted:
             continue  # 2.11 亿元（¥211M） is one number in two notations; do not log it twice.
         _emitted.add(v)
-        out.append(v)
+        out.append((v, written))
     return out
 
 
@@ -1294,7 +1321,7 @@ def _payload_number_sources(
 #: own modeling limitations (see provenance_caveats). Changing the string silently breaks deterministic rendering,
 #: so use a constant rather than scattered f-string literals.
 FABRICATION_CAVEAT_PREFIX = "以下数值在工具结果中未找到对应来源, 可能为生成型估算: "
-# chrome-i18n: guard accusations in English turns must also be English (dogfood t_ea634e084407: the only Chinese block
+# chrome-i18n: guard accusations in English turns must also be English (dogfood an observed task: the only Chinese block
 # left in an otherwise English report). The prefix is both a provenance_caveats recognition marker and persisted with payloads;
 # filters must recognize both languages (old Chinese caveats persist indefinitely).
 FABRICATION_CAVEAT_PREFIX_EN = "The following values could not be matched to any tool result and may be model-estimated: "
@@ -1302,6 +1329,9 @@ FABRICATION_CAVEAT_PREFIX_DE = (
     "Für die folgenden Werte wurde keine passende Quelle in den Tool-Ergebnissen gefunden; sie könnten vom Modell geschätzt worden sein: "
 )
 FABRICATION_CAVEAT_PREFIX_FR = "Les valeurs suivantes n’ont pu être rattachées à aucun résultat d’outil et peuvent être des estimations du modèle : "
+FABRICATION_CAVEAT_PREFIX_ES = (
+    "Los siguientes valores no se pudieron relacionar con ningún resultado de herramienta y podrían ser estimaciones del modelo: "
+)
 
 # canvas-elements tech-design-document-minimalism §2.3 gap fix (2026-09-07): missing-plan-leg warnings also provide
 # system-generated honesty information (lead_orchestrator._plan_report_gap_caveats, FIX-2 / 2026-06-25 production incident:
@@ -1361,7 +1391,10 @@ def check_fabrication_back_reference(
     if fabricated_locs:
         # Cap to first 5 — caveat string for FE display, not full forensic.
         head = fabricated_locs[:5]
-        if lang == "fr-FR":
+        if lang == "es-ES":
+            suffix = "" if len(fabricated_locs) <= 5 else f" (y {len(fabricated_locs) - 5} más)"
+            caveats.append(f"{FABRICATION_CAVEAT_PREFIX_ES}{', '.join(head)}{suffix}")
+        elif lang == "fr-FR":
             suffix = "" if len(fabricated_locs) <= 5 else f" (et {len(fabricated_locs) - 5} autres)"
             caveats.append(f"{FABRICATION_CAVEAT_PREFIX_FR}{', '.join(head)}{suffix}")
         elif lang == "en-US":
@@ -1420,6 +1453,8 @@ def _humanize_fabrication_loc(loc: str, rendered_value: str, lang: str = "en-US"
     """
     m = re.fullmatch(r"kpis#(\d+)\.value", loc)
     if m:
+        if lang == "es-ES":
+            return f"{rendered_value} en el indicador {int(m.group(1)) + 1}"
         if lang == "fr-FR":
             return f"{rendered_value} dans le KPI {int(m.group(1)) + 1}"
         if lang == "en-US":
@@ -1429,6 +1464,9 @@ def _humanize_fabrication_loc(loc: str, rendered_value: str, lang: str = "en-US"
         return f"KPI {int(m.group(1)) + 1} 的 {rendered_value}"
     m = re.fullmatch(r"insights#(\d+)\.(thesis|narrative)", loc)
     if m:
+        if lang == "es-ES":
+            part = "conclusión" if m.group(2) == "thesis" else "texto"
+            return f"{rendered_value} en el análisis {int(m.group(1)) + 1} ({part})"
         if lang == "fr-FR":
             part = "conclusion" if m.group(2) == "thesis" else "texte"
             return f"{rendered_value} dans l’analyse {int(m.group(1)) + 1} ({part})"
@@ -1471,7 +1509,7 @@ _is_faithful_rounding = is_faithful_rounding
 
 # Digits inside identifier-like ASCII tokens (`sec_3bf299ae70f0`, `art_1301403add43`, `Q3`) and the
 # numbers of a hyphenated range or chained label (`1301-1400`, `1–2000`, `2026-11-08`) name things;
-# they are not values that a restatement copies. 116 t_7edbc155f8d8: `sec_3bf299ae70f0` contributed
+# they are not values that a restatement copies. an observed execution: `sec_3bf299ae70f0` contributed
 # 299 and the range labels contributed their ends, so Lead's correct 303 and 17 read as drift and the
 # guard replaced a correct reply. Values written next to a unit letter (`28M`) remain values.
 _ASCII_WORD_RE = re.compile(r"[A-Za-z0-9_]+")
@@ -1586,7 +1624,7 @@ def narrative_restates_payload_incorrectly(
 # Internal object IDs in user-visible prose.
 #
 # Canvas, section, revision and artifact IDs are handles for Tools, never words for
-# users (116 t_7edbc155f8d8: "图表节 sec_3bf299ae70f0" reached the answer and the
+# users (an observed execution: "图表节 sec_3bf299ae70f0" reached the answer and the
 # report). Removing them where text is produced keeps live, stored and replayed text
 # identical. Functional markers keep their IDs: `[figure:sec_…]`, `[data:art_…]` and
 # URLs are protected by the guard, and fenced code is left unchanged.
@@ -1782,7 +1820,15 @@ def provenance_caveats(payload: Any) -> list[str]:
         c
         for c in (payload.get("caveats") or [])
         if isinstance(c, str)
-        and c.startswith((FABRICATION_CAVEAT_PREFIX, FABRICATION_CAVEAT_PREFIX_EN, FABRICATION_CAVEAT_PREFIX_DE, FABRICATION_CAVEAT_PREFIX_FR))
+        and c.startswith(
+            (
+                FABRICATION_CAVEAT_PREFIX,
+                FABRICATION_CAVEAT_PREFIX_EN,
+                FABRICATION_CAVEAT_PREFIX_DE,
+                FABRICATION_CAVEAT_PREFIX_FR,
+                FABRICATION_CAVEAT_PREFIX_ES,
+            )
+        )
     ]
 
 
@@ -1837,7 +1883,7 @@ def author_caveats(payload: Any) -> list[str]:
 def non_provenance_caveats(payload: Any) -> list[str]:
     """`provenance_caveats` 的补集 —— **模型自己写的**建模局限，通用 caveats 段该渲的就是这些。
 
-    为什么要有这个函数（2026-08-25，116 `t_0dd71032d772` 复现）：守卫的判定被追加进
+    为什么要有这个函数（2026-08-25，116 `an observed task` 复现）：守卫的判定被追加进
     `payload["caveats"]`，而亲笔路收尾器有**两个互不排斥的消费者**——通用 caveats 段把
     整份 caveats 渲一遍，`provenance_caveats()` 又按前缀把同一条挑出来渲成独立的
     「数据可信度提示」段。用户于是在一份报告里读到同一句话两遍。
@@ -1928,7 +1974,7 @@ def is_chat_text_fabricated(
     turn we can't ground. In trace t_0e818cb5 all 6 chat numbers were unmatched
     (8.2/94.3/35/42/12.5/78 vs real 5.1/96.11/…) → True.
 
-    **Single-absolute-number case** (2026-07-21, 116 E2E turn ``t_02d904aaaa38``):
+    **Single-absolute-number case** (2026-07-21, 116 E2E turn ``an observed task``):
     the ``min_unmatched=2`` floor made the guard structurally unable to fire on a
     one-number answer — exactly the shape of a simple factual question. That turn
     called its team tool successfully, got ``stargazers_count=138521``, wrote the

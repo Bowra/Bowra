@@ -135,7 +135,7 @@ vi.mock("@/lib/use-autocomplete", () => ({
 }));
 
 // Import AFTER mocks register so they apply.
-import { V2Composer, type ComposerDraftControl, type ComposerDraftSubmissionContext } from "./v2-composer";
+import { V2Composer, type ComposerDraftControl, type ComposerDraftSubmissionContext, type ComposerSubmissionShape } from "./v2-composer";
 import { AgentTrialChatContext, type AgentTrialChatValue } from "./agent-trial-chat";
 import { uploadFile } from "@/lib/api";
 import type { AttachmentRef } from "@/lib/types";
@@ -150,6 +150,10 @@ import {
   retainComposerTransientDraft,
   readComposerTransientDraft,
 } from "@/lib/composer-transient-draft";
+
+// jsdom has no layout: a reference editor that takes focus at the end of a prefilled document measures the caret.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 let DRAFT_SCOPE = {
   userId: "u_1",
@@ -414,10 +418,75 @@ describe("Chat upload context", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("blocks pasted image uploads in read-only mode", async () => {
-    const view = render(<V2Composer onSend={vi.fn()} draftPersistenceScope={DRAFT_SCOPE} readOnly />);
+  it.each([false, true])("sends pasted documents in order with reference input enabled: %s", async (referenceInputEnabled) => {
+    const scope = { ...DRAFT_SCOPE, requestedSessionId: referenceInputEnabled ? "s_existing" : null };
+    const document = {
+      schema_version: 1 as const,
+      nodes: [
+        { type: "reference" as const, node_id: "12345678-1234-4234-8234-123456789abc", label: "review", parameters: {},
+          resource: { kind: "skill" as const, source_kind: "team" as const, id: "sk_review", version: `sha256:${"a".repeat(64)}` } },
+        { type: "text" as const, text: " Compare the files." },
+      ],
+    };
+    const message = referenceInputEnabled ? "/review Compare the files." : "Compare the files.";
+    recoveryMocks.read.mockResolvedValue({
+      message, ...(referenceInputEnabled && { input_document: document, schemaVersion: 2 }),
+      attachments: [], revision: "rev_paste", updatedAt: "2026-11-28T00:00:00Z",
+    });
+    const onSend = vi.fn();
+    const view = render(<V2Composer onSend={onSend} draftPersistenceScope={scope} referenceInputEnabled={referenceInputEnabled} />);
+    const input = await waitFor(() => {
+      const editor = view.container.querySelector<HTMLElement>(referenceInputEnabled
+        ? '[role="combobox"][contenteditable="true"]' : "textarea:not([readonly])");
+      expect(editor instanceof HTMLTextAreaElement ? editor.value : editor?.textContent).toContain("Compare the files.");
+      return editor!;
+    });
+    if (input instanceof HTMLTextAreaElement) input.select();
+    const pdf = new File(["document"], "notes.pdf", { type: "application/pdf" });
+    const sheet = new File(["sheet"], "totals.xlsx", { type: "application/octet-stream" });
+    const unsupported = new File(["binary"], "unknown.bin", { type: "application/octet-stream" });
+    const files = [pdf, unsupported, sheet];
+    for (const file of [pdf, sheet]) {
+      vi.mocked(uploadFile).mockResolvedValueOnce({ file_id: `id_${file.name}`, filename: file.name, size: file.size, mime: file.type, url: "/file" });
+    }
+    const items = [
+      { kind: "string" }, { kind: "file", getAsFile: () => null },
+      ...files.map((file) => ({ kind: "file", getAsFile: () => file })),
+    ];
+    expect(fireEvent.paste(input, { clipboardData: {
+      files: referenceInputEnabled ? [] : files, items, types: ["Files", "text/plain"], getData: () => "Copied file path",
+    } })).toBe(false);
+    await waitFor(() => expect(view.container.querySelectorAll(".v2-chip--error")).toHaveLength(1));
+    expect(vi.mocked(uploadFile).mock.calls.map(([file]) => file.name)).toEqual([pdf.name, sheet.name]);
+    expect(uploadFile).toHaveBeenCalledWith(pdf, expect.objectContaining({ sessionId: scope.requestedSessionId ?? undefined }));
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("发送"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onSend.mock.calls[0][0]).toBe(message);
+    expect(onSend.mock.calls[0][1].map((ref: AttachmentRef) => ref.fileId)).toEqual(["id_notes.pdf", "id_totals.xlsx"]);
+    if (referenceInputEnabled) expect(onSend.mock.calls[0][3]).toMatchObject({ referenceInputDocument: document });
+  });
+
+  it.each([false, true])("preserves text paste when a clipboard item has no file, reference input enabled: %s", async (referenceInputEnabled) => {
+    const view = render(<V2Composer onSend={vi.fn()} draftPersistenceScope={DRAFT_SCOPE} referenceInputEnabled={referenceInputEnabled} />);
+    const input = await waitFor(() => {
+      const editor = view.container.querySelector<HTMLElement>(referenceInputEnabled
+        ? '[role="combobox"][contenteditable="true"]' : "textarea:not([readonly])");
+      expect(editor).not.toBeNull();
+      return editor!;
+    });
+    const nativePaste = fireEvent.paste(input, { clipboardData: {
+      files: [], items: [{ kind: "file", getAsFile: () => null }], types: ["text/plain"], getData: () => "/files/report.pdf",
+    } });
+    if (referenceInputEnabled) expect(input.textContent).toBe("/files/report.pdf");
+    else expect(nativePaste).toBe(true);
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it.each(["readOnly", "recoveryLocked"] as const)("blocks pasted file uploads while %s", async (lock) => {
+    const view = render(<V2Composer onSend={vi.fn()} draftPersistenceScope={DRAFT_SCOPE} {...{ [lock]: true }} />);
     const input = await screen.findByRole("textbox");
-    const file = new File(["screenshot"], "screenshot.png", { type: "image/png" });
+    const file = new File(["document"], "notes.pdf", { type: "application/pdf" });
 
     fireEvent.paste(input, { clipboardData: { files: [file] } });
 
@@ -435,7 +504,7 @@ describe("Chat upload context", () => {
       await waitFor(() => expect(input.disabled).toBe(false));
       fireEvent.change(input, { target: { files: [new File(["abc"], "sales.csv", { type: "text/csv", lastModified: 1 })] } });
       await waitFor(() => expect(view.container.querySelectorAll(".v2-chip")).toHaveLength(1));
-      fireEvent.change(input, { target: { files: [new File(["abc"], "sales.csv", { type: "text/csv", lastModified: 1 })] } });
+      fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [new File(["abc"], "sales.csv", { type: "text/csv", lastModified: 1 })] } });
       expect(view.container.querySelectorAll(".v2-chip")).toHaveLength(1);
       expect(view.container.querySelector(".v2-chip-wrap")?.className).toContain("is-flash");
       expect(view.container.querySelector(".v2-composer-attachments [role=\"status\"]")?.textContent).toBe("duplicate");
@@ -447,7 +516,9 @@ describe("Chat upload context", () => {
     } finally { vi.mocked(uploadFile).mockReset(); }
   });
 
-  it.each([0, 4])("enforces the attachment limit across one picker batch with %s existing files", async (existing) => {
+  it.each([
+    { source: "picker", existing: 0 }, { source: "picker", existing: 4 }, { source: "paste", existing: 4 },
+  ])("enforces the attachment limit across a $source batch with $existing existing files", async ({ source, existing }) => {
     vi.mocked(uploadFile).mockImplementation(async (file) => ({
       file_id: `art_${file.name}`, filename: file.name, size: file.size, mime: file.type, url: "/file",
     }));
@@ -461,7 +532,8 @@ describe("Chat upload context", () => {
         expect(view.container.querySelectorAll(".v2-chip")).toHaveLength(existing);
       });
       const files = Array.from({ length: 6 - existing }, (_, i) => new File(["x"], `new_${i}.txt`, { type: "text/plain" }));
-      fireEvent.change(input, { target: { files } });
+      if (source === "paste") fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files } });
+      else fireEvent.change(input, { target: { files } });
       await waitFor(() => expect(view.container.querySelectorAll(".v2-chip--error").length).toBe(1));
       expect(uploadFile).toHaveBeenCalledTimes(5 - existing);
       fireEvent.click(screen.getByLabelText("发送"));
@@ -524,15 +596,18 @@ describe("Chat upload context", () => {
     expect((screen.getByRole("button", { name: "附件" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it.each(["space", "session", "identity"])("aborts and ignores old progress/results after changing %s", async (change) => {
+  it.each([
+    { source: "picker", change: "space" }, { source: "picker", change: "session" }, { source: "picker", change: "identity" },
+    { source: "paste", change: "space" }, { source: "paste", change: "session" },
+  ])("aborts a $source upload and ignores old progress/results after changing $change", async ({ source, change }) => {
     let resolveUpload!: (value: Awaited<ReturnType<typeof uploadFile>>) => void;
     vi.mocked(uploadFile).mockImplementationOnce(() => new Promise((resolve) => { resolveUpload = resolve; }));
     const onSend = vi.fn();
     const view = render(<V2Composer onSend={onSend} draftPersistenceScope={DRAFT_SCOPE} />);
     await waitFor(() => expect(view.container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false));
-    fireEvent.change(view.container.querySelector('input[type="file"]')!, {
-      target: { files: [new File(["late"], "late.txt", { type: "text/plain" })] },
-    });
+    const files = [new File(["late"], "late.txt", { type: "text/plain" })];
+    if (source === "picker") fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files } });
+    else fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files } });
     await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(1));
     const options = vi.mocked(uploadFile).mock.calls[0][1]!;
     const next = {
@@ -3617,6 +3692,47 @@ describe("alignment card continue through the real composer draft", () => {
 });
 
 
+describe("Create Agent through @Coach prefill", () => {
+  const coachDocument = {
+    schema_version: 1 as const,
+    nodes: [
+      { type: "reference" as const, node_id: "12345678-1234-4234-8234-123456789abc", resource: { kind: "agent" as const, source_kind: "system" as const, id: "system:agent-coach", version: "sha256:" + "a".repeat(64) }, label: "Coach", parameters: {} },
+      { type: "text" as const, text: " 我想创建一个新的智能体，以下是我的要求：" },
+    ],
+  };
+
+  it("focuses the editor after staging @Coach and reports the reference the next send carries", async () => {
+    const onShape = vi.fn((_shape: ComposerSubmissionShape) => {});
+    const consumed = vi.fn();
+    const props = { onSend: () => {}, referenceInputEnabled: true, draftPersistenceScope: DRAFT_SCOPE, onSubmissionShapeChange: onShape, onPrefillInputDocumentConsumed: consumed };
+    const view = render(<V2Composer {...props} />);
+    await waitFor(() => expect(view.container.querySelector('[role="combobox"][contenteditable="true"]')).not.toBeNull());
+    expect(onShape).toHaveBeenLastCalledWith({ referenceInput: null, documentRevision: false });
+    view.rerender(<V2Composer {...props} prefillInputDocument={coachDocument} />);
+    await waitFor(() => expect(consumed).toHaveBeenCalledWith("applied"));
+    const editor = await waitFor(() => {
+      const element = view.container.querySelector<HTMLElement>('[role="combobox"][contenteditable="true"]');
+      expect(element?.textContent).toContain("我想创建一个新的智能体，以下是我的要求：");
+      return element!;
+    });
+    // The editor takes focus with the caret after the lead-in, ready for the Owner's requirements.
+    // Mutation: stop focusing the remounted editor at the end → the caret stays at the start.
+    await waitFor(() => expect(editor.contains(document.activeElement)).toBe(true));
+    await waitFor(() => {
+      const selection = window.getSelection();
+      expect(selection?.isCollapsed).toBe(true);
+      expect(selection?.anchorNode?.textContent).toContain("以下是我的要求：");
+      expect(selection?.anchorOffset).toBe(selection?.anchorNode?.textContent?.length);
+    });
+    expect(onShape.mock.lastCall?.[0]).toMatchObject({
+      referenceInput: { nodes: [expect.objectContaining({ type: "reference", resource: coachDocument.nodes[0].resource }), coachDocument.nodes[1]] },
+      documentRevision: false,
+    });
+    view.unmount();
+    expect(onShape).toHaveBeenLastCalledWith({ referenceInput: null, documentRevision: false });
+  });
+});
+
 describe("Reference editor accessible name (2026-11-08 dogfood F11)", () => {
   // Real deployments render the reference editor (`capabilities.composer.reference_input`), not the textarea;
   // the earlier naming fix reached only the textarea, so the steering prompt stayed hidden from screen readers.
@@ -3673,6 +3789,7 @@ describe("Owner draft trial", () => {
       ...overrides,
     };
   }
+  const closedLine = () => document.querySelector<HTMLElement>(".composer-v2__trial-hint[data-state='closed']");
   function renderTrial(value: AgentTrialChatValue, extra: Partial<Parameters<typeof V2Composer>[0]> = {}) {
     const onSend = vi.fn(async (..._args: unknown[]) => true);
     const view = render(
@@ -3740,22 +3857,45 @@ describe("Owner draft trial", () => {
     expect(screen.queryByTestId("composer-steer-send")).toBeNull();
   });
 
-  it("can't send once the draft was released", () => {
+  it("can't send once the draft was released, and says so in a line of its own", () => {
     renderTrial(trialValue({ endedVersion: 3 }));
+    const input = screen.getByRole("textbox", { name: "ended_composer" }) as HTMLTextAreaElement;
+    expect(input.disabled).toBe(true);
+    expect(closedLine()?.textContent).toBe("ended_composer");
+    // The line says it; the empty input doesn't repeat it.
+    expect(input.placeholder).toBe("");
+  });
+
+  it("keeps the ended line and the unsent text visible together, and the chip stops saying 草稿 (116 pass 2, G9)", async () => {
+    // Mutation: show the ended hint only as the placeholder → the typed text hides it.
+    const value = trialValue();
+    const { view } = renderTrial(value);
     const input = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(input.placeholder).toBe("ended_composer");
+    fireEvent.change(input, { target: { value: "上周哪个品类最好？" } });
+    await waitFor(() => expect(input.value).toBe("上周哪个品类最好？"));
+    view.rerender(
+      <AgentTrialChatContext.Provider value={{ ...value, endedVersion: 3 }}>
+        <V2Composer onSend={vi.fn(async () => true)} draftPersistenceScope={DRAFT_SCOPE} referenceInputEnabled />
+      </AgentTrialChatContext.Provider>,
+    );
+    await waitFor(() => expect(closedLine()?.textContent).toBe("ended_composer"));
+    expect(closedLine()?.getAttribute("role")).toBe("status");
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("上周哪个品类最好？");
+    expect(screen.queryByText("composer_chip")).toBeNull();
+    expect(screen.getByText("composer_chip_released").getAttribute("data-kind")).toBe("released");
   });
 
   it("points to @ in a new conversation when 开始使用 isn't offered (F22)", () => {
     renderTrial(trialValue({ endedVersion: 3, startReleased: null }));
-    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(input.placeholder).toBe("ended_composer_mention");
+    expect(screen.getByRole("textbox", { name: "ended_composer_mention" })).toBeTruthy();
+    expect(closedLine()?.textContent).toBe("ended_composer_mention");
   });
 
   it("can't send in a trial whose draft is gone, and says what to do (F34)", () => {
     renderTrial(trialValue({ unavailable: true }));
-    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(input.placeholder).toBe("unavailable_composer");
+    const input = screen.getByRole("textbox", { name: "unavailable_composer" }) as HTMLTextAreaElement;
+    expect(input.disabled).toBe(true);
+    expect(closedLine()?.textContent).toBe("unavailable_composer");
   });
 
   it("leaves an ordinary composer unchanged", () => {
@@ -3777,6 +3917,15 @@ describe("Owner draft trial", () => {
     renderTrial(trialValue({ unsavedFields: ["instructions", "audience"] }));
     expect(screen.getByText("send_hint_fields")).toBeTruthy();
     expect(screen.getByLabelText("send_save_label")).toBeTruthy();
+  });
+
+  it("names why the edits can't be saved, and Send doesn't promise a save (116 pass 2, G8)", () => {
+    renderTrial(trialValue({ unsavedFields: ["audience"], saveBlockedProblem: "指定分享至少需要选择一名成员或一个群组。" }));
+    const hint = screen.getByText("send_hint_blocked");
+    expect(screen.queryByText("send_hint_fields")).toBeNull();
+    expect(screen.getByRole("textbox").getAttribute("aria-describedby")).toBe(hint.id);
+    expect(screen.queryByLabelText("send_save_label")).toBeNull();
+    expect(screen.getByLabelText("发送")).toBeTruthy();
   });
 
   it("shows no hint while everything is saved", () => {

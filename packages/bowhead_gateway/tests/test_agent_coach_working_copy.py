@@ -40,6 +40,11 @@ def test_original_release_baseline_and_repeated_open_preserve_newer_edits(resour
     with sqlite3.connect(resources.store.db_path) as db:
         original = db.execute("SELECT definition_json,listing_json,audience_json FROM team_subagent_working_copy").fetchone()
         assert tuple(map(json.loads, original)) == (live["definition"], live["listing"], live["audience"])
+        # Coach opening a draft projects it at once, so the team's usage stays complete.
+        assert db.execute(
+            "SELECT count(*) FROM team_subagent_working_copy w LEFT JOIN resource_dependency_subject_projection p "
+            "ON p.subject_kind='agent_working_copy' AND p.subject_ref=w.id WHERE p.subject_ref IS NULL"
+        ).fetchone() == (0,)
         changed = {**live["definition"], "system_prompt": "Newer Owner input."}
         db.execute("UPDATE team_subagent_working_copy SET definition_json=?,row_version=row_version+1", (json.dumps(changed),))
     again = _run(resources.authoring.open_working_copy(**args))

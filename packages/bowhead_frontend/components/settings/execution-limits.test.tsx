@@ -6,12 +6,19 @@ import type { ExecutionLimits } from "@/lib/execution-limits-api";
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 const getMock = vi.fn();
 const saveMock = vi.fn();
-vi.mock("@/lib/execution-limits-api", () => ({ getExecutionLimits: (...args: unknown[]) => getMock(...args), saveExecutionLimits: (...args: unknown[]) => saveMock(...args) }));
+vi.mock("@/lib/execution-limits-api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/execution-limits-api")>(),
+  getExecutionLimits: (...args: unknown[]) => getMock(...args),
+  saveExecutionLimits: (...args: unknown[]) => saveMock(...args),
+}));
 import { ExecutionLimitsSettings } from "./execution-limits";
 
-const values = { sandbox_default_timeout_s: 120, sandbox_max_timeout_s: 600, html_max_bytes: 26214400 };
-const initial: ExecutionLimits = { ...values, defaults: values, version: "default", is_default: true, ranges: {
+const values = { sandbox_default_timeout_s: 120, sandbox_max_timeout_s: 600, sandbox_output_max_bytes: 104857600, html_max_bytes: 26214400, member_storage_pro_gib: null, member_storage_ultra_gib: null };
+const initial: ExecutionLimits = { ...values, defaults: values, version: "default", is_default: true,
+  member_storage_defaults_gib: { member_storage_pro_gib: 10, member_storage_ultra_gib: 50 }, ranges: {
   sandbox_default_timeout_s: { min: 5, max: 600 }, sandbox_max_timeout_s: { min: 5, max: 600 }, html_max_bytes: { min: 1, max: 52428800 },
+  sandbox_output_max_bytes: { min: 1048576, max: 2147483648 },
+  member_storage_pro_gib: { min: 1, max: 1048576 }, member_storage_ultra_gib: { min: 1, max: 1048576 },
 } };
 
 beforeEach(() => getMock.mockResolvedValue(initial));
@@ -19,14 +26,15 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("ExecutionLimitsSettings", () => {
   it("saves displayed MiB as bytes with the loaded version", async () => {
-    saveMock.mockResolvedValue({ ...initial, sandbox_default_timeout_s: 240, html_max_bytes: 8388608, version: "v2", is_default: false });
+    saveMock.mockResolvedValue({ ...initial, sandbox_default_timeout_s: 240, sandbox_output_max_bytes: 12582912, html_max_bytes: 8388608, version: "v2", is_default: false });
     render(<ExecutionLimitsSettings />);
     await screen.findByLabelText("html_max_bytes_title");
     fireEvent.change(screen.getByLabelText("html_max_bytes_title"), { target: { value: "8" } });
     fireEvent.change(screen.getByLabelText("sandbox_default_timeout_s_title"), { target: { value: "240" } });
+    fireEvent.change(screen.getByLabelText("sandbox_output_max_bytes_title"), { target: { value: "12" } });
     fireEvent.click(screen.getByRole("button", { name: "save" }));
     await screen.findByText("saved");
-    expect(saveMock.mock.calls[0][0]).toEqual({ ...values, sandbox_default_timeout_s: 240, html_max_bytes: 8388608 });
+    expect(saveMock.mock.calls[0][0]).toEqual({ ...values, sandbox_default_timeout_s: 240, sandbox_output_max_bytes: 12582912, html_max_bytes: 8388608 });
     expect(saveMock.mock.calls[0][1]).toBe("default");
   });
 
@@ -37,6 +45,20 @@ describe("ExecutionLimitsSettings", () => {
     expect(screen.getByText("error_default_range")).toBeTruthy();
     expect((screen.getByRole("button", { name: "save" }) as HTMLButtonElement).disabled).toBe(true);
     expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("sets one storage tier and restores inheritance for the other", async () => {
+    getMock.mockResolvedValue({ ...initial, version: "v2", is_default: false, member_storage_ultra_gib: 70 });
+    saveMock.mockResolvedValue({ ...initial, version: "v3", is_default: false, member_storage_pro_gib: 24 });
+    render(<ExecutionLimitsSettings />);
+    const pro = await screen.findByLabelText("member_storage_pro_gib_title");
+    const ultra = screen.getByLabelText("member_storage_ultra_gib_title");
+    expect(pro.getAttribute("placeholder")).toBe("10");
+    fireEvent.change(pro, { target: { value: "24" } });
+    fireEvent.change(ultra, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await screen.findByText("saved");
+    expect(saveMock.mock.calls[0].slice(0, 2)).toEqual([{ ...values, member_storage_pro_gib: 24 }, "v2"]);
   });
 
   it("stages inherited defaults for review before saving", async () => {

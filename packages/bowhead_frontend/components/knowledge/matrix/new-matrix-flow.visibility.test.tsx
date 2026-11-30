@@ -96,3 +96,44 @@ describe("who can see a new matrix", () => {
     await waitFor(() => expect(mocks.createMatrix).toHaveBeenCalledWith("ws_a", m.blank_matrix_name, ["kbf_space"], [], "space"));
   });
 });
+
+describe("Open as matrix with personal files", () => {
+  function renderPreselected(preselectedPersonal: boolean, privateOption = true) {
+    render(
+      <NextIntlClientProvider locale="en-US" messages={messagesEn}>
+        <NewMatrixFlow
+          workspaceId="ws_a"
+          preselectedFileIds={["kbf_mine"]}
+          preselectedPersonal={preselectedPersonal}
+          privateOption={privateOption}
+          onCancel={vi.fn()}
+          onCreated={vi.fn()}
+          onError={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+  }
+
+  it("starts at only me, says why, and creates a private matrix", async () => {
+    renderPreselected(true);
+    expect(screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_private) })).toBeChecked();
+    expect(screen.getByTestId("kb-matrix-newflow-visibility-personal")).toHaveTextContent(m.newflow_visibility_personal_private);
+    fireEvent.click(screen.getByRole("button", { name: "Create (1 files)" }));
+    await waitFor(() => expect(mocks.createMatrix).toHaveBeenCalledWith("ws_a", m.blank_matrix_name, ["kbf_mine"], [], "private"));
+  });
+
+  it("warns when switched to Space members", () => {
+    renderPreselected(true);
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_space) }));
+    expect(screen.getByTestId("kb-matrix-newflow-visibility-personal")).toHaveTextContent(m.newflow_visibility_personal_space);
+  });
+
+  it("keeps Space members for Space files, and offers nothing while only-me matrices are off", () => {
+    renderPreselected(false);
+    expect(screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_space) })).toBeChecked();
+    expect(screen.queryByTestId("kb-matrix-newflow-visibility-personal")).toBeNull();
+    cleanup();
+    renderPreselected(true, false);
+    expect(screen.queryByTestId("kb-matrix-newflow-visibility")).toBeNull();
+  });
+});

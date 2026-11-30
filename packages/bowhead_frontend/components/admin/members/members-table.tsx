@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Folder, Shield, Trash } from "@/components/icons";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { Table, TableRow } from "@/components/ui/table";
 import {
   type SessionMenuAction,
 } from "@/components/sidebar/session-action-menu";
@@ -114,7 +115,7 @@ export function MembersTable({
           {t(allPageSelected ? "clear_page" : "select_page")}
         </button>
       ) : null}
-      <table className="team-members-table ui-table" aria-label={t("aria_list")}>
+      <Table frame={false} className="team-members-table" label={t("aria_list")}>
         <colgroup>
           <col />
           <col className="team-members-table__role-column" />
@@ -187,7 +188,7 @@ export function MembersTable({
             if (extraActions) moreActions.push(...extraActions(m));
 
             return (
-              <tr key={m.user_id} className={isOwner ? "row--creator" : ""}>
+              <TableRow key={m.user_id} className={isOwner ? "row--creator" : undefined}>
                 <td data-label={t("col_user")}>
                   <div className="member-cell">
                     {canDeactivateMembers && onToggleSelected ? <input type="checkbox"
@@ -256,11 +257,11 @@ export function MembersTable({
                     ]}
                   />
                 </td>
-              </tr>
+              </TableRow>
             );
           })}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }

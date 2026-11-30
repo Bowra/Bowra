@@ -502,6 +502,17 @@ async def test_user_language_applier_apply_and_undo(forms_app, stores, monkeypat
     assert changes[0].after == "de-DE"
 
 
+@pytest.mark.asyncio
+async def test_spanish_user_language_applier_supports_undo(forms_app, stores, monkeypatch) -> None:
+
+    reg = get_form("user_language")
+    changes = await reg.lite_applier(_fctx(), _rows(("output_language", None, "es-ES", True)), "apply")
+    assert changes[0].after == "es-ES"
+    changes = await reg.lite_applier(_fctx(), _rows(("output_language", None, "es-ES", True)), "undo")
+    assert changes[0].operation == "delete"
+    assert "output_language" not in stores["user_settings_store"].data.get("u_1", {})
+
+
 # ── 23: web-construction channel-source guard (review P1-1) ──
 
 

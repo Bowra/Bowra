@@ -173,7 +173,16 @@ async def test_sandbox_and_html_limits_save_reset_independently_of_task_limits(c
     assert {"team_execution_limits", "team_run_limits"} <= names
     path = "/api/v1/team-settings/execution-limits"
     _, read, proposal = await propose(
-        ctx.app, ctx.owner, "team_execution_limits", patch={"sandbox_default_timeout_s": 60, "sandbox_max_timeout_s": 120, "html_max_bytes": 1048576}
+        ctx.app,
+        ctx.owner,
+        "team_execution_limits",
+        patch={
+            "sandbox_default_timeout_s": 60,
+            "sandbox_max_timeout_s": 120,
+            "html_max_bytes": 1048576,
+            "sandbox_output_max_bytes": 12582912,
+            "member_storage_pro_gib": 24,
+        },
     )
     assert proposal["ok"], proposal
     assert (
@@ -183,6 +192,8 @@ async def test_sandbox_and_html_limits_save_reset_independently_of_task_limits(c
     assert client.post(f"/api/v1/config-proposals/{proposal['proposal_id']}/apply", cookies=_as(ctx.owner)).status_code == 200
     saved = client.get(path, cookies=_as(ctx.owner)).json()
     assert (saved["sandbox_default_timeout_s"], saved["sandbox_max_timeout_s"], saved["html_max_bytes"]) == (60, 120, 1048576)
+    assert saved["sandbox_output_max_bytes"] == 12582912
+    assert saved["member_storage_pro_gib"] == 24
     _, _, reset = await propose(ctx.app, ctx.owner, "team_execution_limits", reset_all=True)
     assert reset["ok"], reset
     assert client.post(f"/api/v1/config-proposals/{reset['proposal_id']}/apply", cookies=_as(ctx.owner)).status_code == 200

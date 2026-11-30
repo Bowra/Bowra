@@ -3,7 +3,7 @@
  * Canvas results alignment style contracts (technical design “Canvas results preview alignment”).
  *
  * Source facts only (jsdom does not cascade); real-browser screenshots validate pixels.
- *   1. Results surfaces (explorer, quick switcher, navigator, object detail, code runs, states) use the current design language:
+ *   1. Results surfaces (navigator, object detail, code runs, states) use the current design language:
  *      sidebar-style 44 rows without borders, filled search fields and secondary buttons in the system font, hairline separators,
  *      no card nested inside the results card, one accent-text primary per toolbar, 14 / 16 / 20 icon tiers.
  *   2. Split gutter (workbench file): two rounded cards with the divider inside the pane gap, never crossing a card edge.
@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { decls, norm, parseRules, PREFIX, read, specificity, splitSelectors, stripComments, type Rule } from "./css-contract";
+import { decls, norm, parseRules, PREFIX, read, splitSelectors, stripComments, type Rule } from "./css-contract";
 
 function section(rel: string, marker: string, end?: string): Rule[] {
   const css = read(rel);
@@ -63,7 +63,7 @@ function ruleWith(rules: Rule[], ...fragments: string[]): Record<string, string>
 }
 
 describe("Results list rows: sidebar row pattern", () => {
-  it.each([".results-explorer-row", ".results-quick-option", ".results-nav-item"])("%s is 44 high, r2, borderless, transparent", (sel) => {
+  it.each([".results-nav-item"])("%s is 44 high, r2, borderless, transparent", (sel) => {
     expect(rule(RESULTS, sel)).toMatchObject({
       "min-height": "44px",
       border: "0",
@@ -75,17 +75,14 @@ describe("Results list rows: sidebar row pattern", () => {
   });
 
   it("selected rows are fill-2 (no accent border), title 600, meta raised to ink-2 for 4.5:1 on fill-2", () => {
-    for (const sel of [".results-explorer-row.selected", ".results-quick-option.selected", ".results-nav-item.active"]) {
-      expect(rule(RESULTS, sel)).toEqual({ background: "var(--c-fill-2)" });
-    }
-    const selected = ".results-explorer-row.selected, .results-quick-option.selected, .results-nav-item.active";
-    expect(ruleWith(RESULTS, selected, ".results-explorer-row-copy strong")).toEqual({ "font-weight": "600" });
-    expect(ruleWith(RESULTS, selected, ".results-explorer-row-copy span")).toEqual({ color: "var(--c-ink-2)" });
+    expect(rule(RESULTS, ".results-nav-item.active")).toEqual({ background: "var(--c-fill-2)" });
+    expect(ruleWith(RESULTS, ".results-nav-item.active", ".results-nav-copy strong")).toEqual({ "font-weight": "600" });
+    expect(ruleWith(RESULTS, ".results-nav-item.active", ".results-nav-copy span")).toEqual({ color: "var(--c-ink-2)" });
   });
 
   it("type badges are filled chips without a border box; titles 13/500, meta 12 tabular", () => {
-    expect(rule(RESULTS, ".results-explorer-badge")).toMatchObject({ border: "0", background: "var(--c-fill-2)", "border-radius": "var(--r-1)" });
-    expect(rule(RESULTS, ".results-quick-copy strong")).toMatchObject({ "font-size": "var(--fs-md)", "font-weight": "500" });
+    expect(rule(RESULTS, ".results-nav-badge")).toMatchObject({ border: "0", background: "var(--c-fill-2)", "border-radius": "var(--r-1)" });
+    expect(rule(RESULTS, ".results-nav-copy strong")).toMatchObject({ "font-size": "var(--fs-md)", "font-weight": "500" });
     expect(rule(RESULTS, ".results-nav-copy span")).toMatchObject({ "font-size": "var(--fs-sm)", "font-variant-numeric": "tabular-nums" });
   });
 
@@ -96,11 +93,10 @@ describe("Results list rows: sidebar row pattern", () => {
       "text-transform": "none",
       "letter-spacing": "normal",
     });
-    expect(rule(RESULTS, ".results-explorer-group button")).toMatchObject({ "min-height": "32px", "border-radius": "var(--r-2)" });
   });
 
   it("row focus is an inset 2px focus ring with accent fallback", () => {
-    expect(rule(RESULTS, ".results-explorer-row:focus-visible")).toEqual({
+    expect(rule(RESULTS, ".results-nav-item:focus-visible")).toEqual({
       outline: "2px solid var(--c-focus, var(--c-accent))",
       "outline-offset": "-2px",
     });
@@ -109,22 +105,19 @@ describe("Results list rows: sidebar row pattern", () => {
 
 describe("Results controls", () => {
   it("search fields follow the filled 28 search spec with an accent focus ring", () => {
-    for (const sel of [".results-explorer-controls > input[type=\"search\"]", ".results-quick-search-wrap input", ".results-nav-search"]) {
-      expect(rule(RESULTS, sel)).toMatchObject({
-        "min-height": "var(--control-h-md)",
-        border: "0",
-        "border-radius": "var(--r-2)",
-        background: "var(--c-fill-2)",
-      });
-      expect(rule(RESULTS, `${sel}:focus-visible`)["box-shadow"]).toContain("var(--c-focus, var(--c-accent))");
-    }
+    expect(rule(RESULTS, ".results-nav-search")).toMatchObject({
+      "min-height": "var(--control-h-md)",
+      border: "0",
+      "border-radius": "var(--r-2)",
+      background: "var(--c-fill-2)",
+    });
+    expect(rule(RESULTS, ".results-nav-search:focus-visible")["box-shadow"]).toContain("var(--c-focus, var(--c-accent))");
   });
 
   it("toolbar and state buttons are secondary buttons: filled, borderless, system font, control height", () => {
     for (const sel of [
       ".result-file-viewer .artifact-viewer-actions button",
       ".result-file-viewer .artifact-viewer-actions a",
-      ".results-quick-footer button",
       ".results-explorer-state button",
       ".code-run-actions button",
     ]) {
@@ -152,7 +145,7 @@ describe("Results controls", () => {
       "font-size": "var(--fs-md)",
       color: "var(--c-ink-2)",
     });
-    expect(rule(RESULTS, ".results-explorer-back:hover")).toMatchObject({ background: "var(--c-fill-1)" });
+    expect(rule(RESULTS, ".results-return-context button:hover")).toMatchObject({ background: "var(--c-fill-1)" });
   });
 });
 
@@ -253,27 +246,5 @@ describe("Split gutter (workbench)", () => {
       width: "2px",
       background: "var(--c-focus, var(--c-accent))",
     });
-  });
-});
-
-describe("quick switcher bottom sheet on phones", () => {
-  const ALL = parseRules(stripComments(read("styles/ui-refresh-canvas.css")));
-  const searchRuleIndex = ALL.findIndex(
-    (r) => r.selector.includes(".results-quick-search-wrap input") && !r.selector.includes("ui-dialog-sheet"),
-  );
-  const sheetIndex = ALL.findIndex((r) =>
-    norm(r.selector).includes(
-      '.ui-dialog-sheet > .results-quick[data-dialog-presentation="sheet"] .results-quick-search-wrap input',
-    ),
-  );
-
-  it("keeps the search field at 16px so iOS does not zoom on focus", () => {
-    expect(searchRuleIndex).toBeGreaterThan(-1);
-    expect(sheetIndex).toBeGreaterThan(-1);
-    expect(norm(decls(ALL[sheetIndex]!.body)["font-size"] ?? "")).toBe("max(1rem, 16px)");
-    // It must win over the 13px R2 search rule: later in the file and at least as specific.
-    expect(sheetIndex).toBeGreaterThan(searchRuleIndex);
-    const r2 = Math.max(...splitSelectors(ALL[searchRuleIndex]!.selector).map((s) => specificity(s)[1]));
-    expect(specificity(ALL[sheetIndex]!.selector)[1]).toBeGreaterThanOrEqual(r2);
   });
 });

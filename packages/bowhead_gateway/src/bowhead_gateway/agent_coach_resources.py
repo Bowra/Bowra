@@ -16,7 +16,7 @@ from bowhead_core.resource_access import builtin_capability_ids_for_skill, resou
 from bowhead_core.resource_disable import KEY_TEAM_PLUGINS_DISABLED, disabled_names
 from bowhead_core.skill_instance_store import SkillInstanceStore
 from bowhead_core.skill_read_resolution import build_reference_skill_sources
-from bowhead_core.subagent_authoring_catalog import TOOL_DISABLED_BY_TEAM, SubagentAuthoringCatalogService, builtin_skill_offered_for_selection
+from bowhead_core.subagent_authoring_catalog import SubagentAuthoringCatalogService, builtin_skill_offered_for_selection
 from bowhead_core.team_plugin_store import TeamPluginStore
 from bowhead_core.team_tool_loader import load_team_tool_entries
 from bowhead_core.user_settings_store import UserSettingsStore
@@ -102,12 +102,12 @@ class AuthoringResourceCatalog:
             )
             schemas = await self._tool_schemas()
             for tool in (*catalog.native_tools, *catalog.team_tools):
-                if not tool.discoverable and not tool.team_disabled:
+                if not tool.discoverable and tool.kept_only_reason is None:
                     continue
                 row = tool.to_public_dict()
-                if tool.team_disabled:
+                if tool.kept_only_reason is not None:
                     # Listed only so Coach keeps an existing selection; it is never offered as a new one.
-                    row = {**row, "selectable": False, "locked_reason": TOOL_DISABLED_BY_TEAM}
+                    row = {**row, "selectable": False, "locked_reason": tool.kept_only_reason}
                 identity = row["stable_ref"]
                 if not await self._allowed(actor, resource_grant_targets_for_tool(identity, include_argument_targets=False)):
                     continue

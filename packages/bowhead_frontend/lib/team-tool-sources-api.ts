@@ -119,6 +119,16 @@ export interface TeamToolSourcePublic {
   paused_schedule_ids?: string[];
 }
 
+/**
+ * An OAuth source that cannot list or run Tools until an administrator authorizes it: never authorized, or the
+ * service stopped renewing the sign-in.
+ */
+export function sourceNeedsAuthorization(source: Pick<TeamToolSourcePublic, "auth_type" | "oauth_authorized" | "oauth_sign_in_ended" | "tools_count">): boolean {
+  if (source.auth_type !== "oauth") return false;
+  const neverAuthorized = !(source.oauth_authorized ?? source.tools_count > 0);
+  return neverAuthorized || source.oauth_sign_in_ended === true;
+}
+
 export interface CreateSourceBody {
   /** Optional identity returned by preview; old direct-create clients may omit it. */
   draft_source_id?: string;
@@ -150,6 +160,8 @@ export interface PatchSourceBody {
 export interface SourceToolEntry extends OpSummary {
   imported: boolean;
   category?: TeamToolCategory | "unknown";
+  /** Why this Tool cannot be chosen now (My Connections: its schema could not be read); absent when it can. */
+  unavailable_reason?: string;
 }
 
 /** GET /{id}/tools — the latest snapshot used to re-choose an existing source's imported tools. */

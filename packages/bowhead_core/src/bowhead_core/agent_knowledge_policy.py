@@ -35,9 +35,16 @@ _GENERIC_NEXT_STEP = (
 #: Codes whose field and next step differ from the generic ones. Never name a knowledge base here:
 #: an unknown and an unusable one must read the same (no existence leak).
 _GUIDANCE: dict[str, tuple[str, str]] = {
+    # Only selections added since the saved version are checked, so the next step names those.
     "agent_knowledge_base_unavailable": (
         "knowledge_access.knowledge_base_ids",
-        "Some selected knowledge bases are not available to you. Remove them or choose again from the knowledge bases you can use, then save.",
+        "Some knowledge bases you added are not available to you. Remove them in the Agent's knowledge sources, "
+        "or choose again from the knowledge bases you can use, then save.",
+    ),
+    "agent_knowledge_source_unavailable": (
+        "knowledge_access.file_ids",
+        "Some files you added are not available to you. Remove them in the Agent's knowledge sources, "
+        "or choose again from the files you can read, then save.",
     ),
     "agent_knowledge_bases_preparing": (
         "knowledge_access.mode",
@@ -191,6 +198,41 @@ def require_supported_knowledge_access(definition: Mapping) -> KnowledgeAccess |
         raise KnowledgeAccessError() from None
     except (TypeError, ValueError):
         raise KnowledgeAccessError() from None
+
+
+class KnowledgeSelectionChecks(_Record):
+    """What a write checks against the author's current access: the selections its saved baseline did not have.
+
+    ``file_ids``: the selected files to check (empty: none). ``knowledge_base_ids``: the selected knowledge
+    bases to check, or None when nothing needs a check; an empty tuple means the mode is newly chosen, so its
+    admission (the Team's chunk key backfill) is still checked.
+    """
+
+    file_ids: tuple[str, ...] = ()
+    knowledge_base_ids: tuple[str, ...] | None = None
+
+
+def knowledge_selection_checks(previous: Mapping | None, policy: KnowledgeAccess) -> KnowledgeSelectionChecks:
+    """The files and knowledge bases a write must check: those its saved baseline did not select.
+
+    A selection the baseline already saved stays without a new check, even when the author can no
+    longer use it: each execution re-resolves the selection for its invoker and drops what they cannot
+    use, so a stale entry never widens access, and refusing it would block every unrelated save.
+    ``previous`` is the baseline definition (the working copy, or the live release's); None, or one
+    whose policy cannot be read, checks everything.
+    """
+    try:
+        before = require_supported_knowledge_access(previous) if previous is not None else None
+    except KnowledgeAccessError:
+        before = None
+    saved_files = set(before.file_ids or ()) if before is not None else set()
+    files = tuple(sorted(set(policy.file_ids or ()) - saved_files))
+    if policy.knowledge_base_ids is None:
+        return KnowledgeSelectionChecks(file_ids=files)
+    if before is None or before.knowledge_base_ids is None:
+        return KnowledgeSelectionChecks(file_ids=files, knowledge_base_ids=tuple(sorted(policy.knowledge_base_ids)))
+    added = tuple(sorted(set(policy.knowledge_base_ids) - set(before.knowledge_base_ids)))
+    return KnowledgeSelectionChecks(file_ids=files, knowledge_base_ids=added or None)
 
 
 def require_policy_preserved(previous: Mapping, candidate: Mapping) -> None:

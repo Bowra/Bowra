@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { quoteLines, readableChunkText, snippetWindow } from "./kb-snippet";
+import { pageMarkerOnly, quoteLines, readableChunkText, snippetWindow } from "./kb-snippet";
 
 const TABLE = "| 2025-09-15 | 浦东张杨路店 | 酒饮 | 13828 | 830 |\n".repeat(20) + "| 2025-09-17 | 滨江龙湖天街店 | 进口水果 | 236,480 | 4121 |\n";
 
@@ -71,6 +71,24 @@ describe("readableChunkText", () => {
 
   it("decodes common entities and leaves comparisons alone", () => {
     expect(readableChunkText("A &amp; B，x < 5 且 y > 3")).toBe("A & B，x < 5 且 y > 3");
+  });
+
+  it("drops an html fence and table tags, keeping cells apart (seen in a chat citation of a PDF chunk)", () => {
+    const raw = '```html\n<table><tr><td style="text-align:center">纯度</td> <td style="width:40%">&gt;99%</td></tr></table>\n```';
+    expect(readableChunkText(raw)).toBe("纯度 >99%");
+  });
+});
+
+describe("pageMarkerOnly", () => {
+  it("returns the page of a chunk that is only a parser page marker", () => {
+    expect(pageMarkerOnly("## Page 1")).toBe(1);
+    expect(pageMarkerOnly("  ## Page 12  \n")).toBe(12);
+  });
+
+  it("ignores chunks with any other text", () => {
+    expect(pageMarkerOnly("## Page 2\n\n正文")).toBeNull();
+    expect(pageMarkerOnly("## 目录")).toBeNull();
+    expect(pageMarkerOnly("")).toBeNull();
   });
 });
 

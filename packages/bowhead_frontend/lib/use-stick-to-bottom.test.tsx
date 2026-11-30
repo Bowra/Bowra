@@ -185,6 +185,32 @@ describe("useStickToBottom — 只有真实用户手势才解除跟随", () => {
   });
 });
 
+describe("useStickToBottom — following pins the bottom without a glide (2026-11-29)", () => {
+  it("follows a growing answer instantly; only the reader's jump to the latest glides", () => {
+    // The scroller's CSS `scroll-behavior: smooth` turns `behavior: "auto"` into a glide, so every streamed
+    // line slid in after it appeared below the edge.
+    const { hook, scroll } = mount();
+    const behaviors: (ScrollBehavior | undefined)[] = [];
+    const scrollTo = (scroll.el as unknown as { scrollTo: (o: ScrollToOptions) => void }).scrollTo;
+    (scroll.el as unknown as { scrollTo: (o: ScrollToOptions) => void }).scrollTo = (o) => {
+      behaviors.push(o.behavior);
+      scrollTo(o);
+    };
+    scroll.setScrollTop(600);
+    growAndSettle(scroll, 48);
+    growAndSettle(scroll, 24);
+    expect(behaviors).toEqual(["instant", "instant"]);
+    expect(scroll.atBottom()).toBe(true);
+
+    act(() => {
+      scroll.setScrollTop(100);
+      scroll.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    });
+    act(() => hook.result.current.jumpToLatest());
+    expect(behaviors.at(-1)).toBe("smooth");
+  });
+});
+
 describe("useStickToBottom — 回到最新", () => {
   it("解除后长高不再贴底，点回到最新恢复", () => {
     const { hook, scroll } = mount();

@@ -3,6 +3,10 @@
 import { ConfigurationFieldHelp } from "@/components/settings/configuration-field-help";
 import { useTranslations } from "next-intl";
 
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { Table } from "@/components/ui/table";
+
 export interface ExternalCapabilityConfig {
   models: Record<
     string,
@@ -54,79 +58,78 @@ export function ExternalCapabilityEditor({
     <section className="block">
       <h2 className="block-title">{t("sections.external_models")}</h2>
       <p className="block-desc">{t("sections.external_models_body")}</p>
-      {Object.entries(config.models).map(([name, model]) => (
-        <div className="external-capability-model" key={name}>
-          <div className="fld">
-            <span className="configuration-field-label"><label htmlFor={`external-provider-${name}`}>
-              {t("sections.external_connection")}
-            </label><ConfigurationFieldHelp field={`${fieldPrefix}.provider`} label={t("sections.external_connection")} /></span>
-            <select
-              className="inp"
-              id={`external-provider-${name}`}
-              value={model.provider || ""}
-              disabled={busy}
-              onChange={(event) =>
-                update(name, { provider: event.target.value })
-              }
-            >
-              <option value="">{t("sections.select_connection")}</option>
-              {compatibleProviders.map(([key, provider]) => (
-                <option key={key} value={key}>
-                  {provider.display_name || key}
-                </option>
+      {/* One table, headers once (config-form R1); each row's controls are named with the header and the row number. */}
+      {Object.keys(config.models).length ? (
+        <div className="external-capability-model external-capability-table">
+          <Table label={t("sections.external_models")} frame={false}>
+            <thead>
+              <tr>
+                <th scope="col"><span className="configuration-field-label">{t("sections.external_connection")}<ConfigurationFieldHelp field={`${fieldPrefix}.provider`} label={t("sections.external_connection")} /></span></th>
+                <th scope="col"><span className="configuration-field-label">{t("sections.external_model_id")}<ConfigurationFieldHelp field={`${fieldPrefix}.real_id`} label={t("sections.external_model_id")} /></span></th>
+                <th scope="col"><span className="configuration-field-label">{t("sections.external_protocol")}<ConfigurationFieldHelp field={`${fieldPrefix}.protocol`} label={t("sections.external_protocol")} /></span></th>
+                <th scope="col" className="ui-table-actions"><span className="sr-only">{t("sections.remove_external_model")}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(config.models).map(([name, model], index) => (
+                <tr key={name}>
+                  <td>
+                    <Select
+                      id={`external-provider-${name}`}
+                      aria-label={`${t("sections.external_connection")} ${index + 1}`}
+                      value={model.provider || ""}
+                      disabled={busy}
+                      onValueChange={(provider) => update(name, { provider })}
+                      options={[
+                        { value: "", label: t("sections.select_connection") },
+                        ...compatibleProviders.map(([key, provider]) => ({ value: key, label: provider.display_name || key })),
+                      ]}
+                    />
+                  </td>
+                  <td>
+                    <Input
+                      id={`external-model-${name}`}
+                      mono
+                      aria-label={`${t("sections.external_model_id")} ${index + 1}`}
+                      placeholder={t("sections.external_model_id")}
+                      value={model.real_id || ""}
+                      disabled={busy}
+                      onValueChange={(realId) => update(name, { real_id: realId })}
+                    />
+                  </td>
+                  <td>
+                    <Select
+                      id={`external-protocol-${name}`}
+                      aria-label={`${t("sections.external_protocol")} ${index + 1}`}
+                      value={model.protocol || protocols[0]}
+                      disabled={busy}
+                      onValueChange={(protocol) => update(name, { protocol })}
+                      options={protocols.map((protocol) => ({ value: protocol, label: t(`sections.protocol_${protocol}`) }))}
+                    />
+                  </td>
+                  <td className="ui-table-actions">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${t("sections.remove_external_model")} ${model.real_id || index + 1}`}
+                      disabled={busy}
+                      onClick={() => {
+                        const models = { ...config.models };
+                        delete models[name];
+                        const active = { ...config.active };
+                        if (active[capability] === name) delete active[capability];
+                        onChange({ ...config, models, active });
+                      }}
+                    >
+                      {t("common.remove")}
+                    </Button>
+                  </td>
+                </tr>
               ))}
-            </select>
-          </div>
-          <div className="fld">
-            <span className="configuration-field-label"><label htmlFor={`external-model-${name}`}>
-              {t("sections.external_model_id")}
-            </label><ConfigurationFieldHelp field={`${fieldPrefix}.real_id`} label={t("sections.external_model_id")} /></span>
-            <input
-              className="inp mono"
-              id={`external-model-${name}`}
-              value={model.real_id || ""}
-              disabled={busy}
-              onChange={(event) =>
-                update(name, { real_id: event.target.value })
-              }
-            />
-          </div>
-          <div className="fld">
-            <span className="configuration-field-label"><label htmlFor={`external-protocol-${name}`}>
-              {t("sections.external_protocol")}
-            </label><ConfigurationFieldHelp field={`${fieldPrefix}.protocol`} label={t("sections.external_protocol")} /></span>
-            <select
-              className="inp"
-              id={`external-protocol-${name}`}
-              value={model.protocol || protocols[0]}
-              disabled={busy}
-              onChange={(event) =>
-                update(name, { protocol: event.target.value })
-              }
-            >
-              {protocols.map((protocol) => (
-                <option key={protocol} value={protocol}>
-                  {t(`sections.protocol_${protocol}`)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            className="btn ghost sm"
-            disabled={busy}
-            onClick={() => {
-              const models = { ...config.models };
-              delete models[name];
-              const active = { ...config.active };
-              if (active[capability] === name) delete active[capability];
-              onChange({ ...config, models, active });
-            }}
-          >
-            {t("sections.remove_external_model")}
-          </button>
+            </tbody>
+          </Table>
         </div>
-      ))}
+      ) : null}
       <button
         type="button"
         className="btn sec sm"

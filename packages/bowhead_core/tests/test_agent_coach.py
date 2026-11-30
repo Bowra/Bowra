@@ -111,6 +111,9 @@ async def test_admission_requires_selected_draft_and_matching_caller(enabled, ch
         lead.session_id = ""
     child, result = await prepare_agent_coach(lead)
     assert child is None and not result["ok"]
+    if change == "editor":
+        assert result["error"] == "agent_coach_saved_draft_required"
+        assert result["message"].startswith("This Coach dispatch did not start.")
 
 
 @pytest.mark.parametrize("conflict", [True, False])
@@ -343,8 +346,16 @@ async def test_resource_only_admission_keeps_draft_writes_unavailable(enabled):
     try:
         result = await registry.get("agent_resource_search").handler({"kind": "tool"}, child)
         assert result["ok"] and result["complete"]
-        write = await registry.get("agent_authoring_propose").handler({"patch": {"name": "new-name"}, "request_id": "one"}, child)
-        assert write["error"] == "agent_coach_saved_draft_required"
+        for name, arguments in (
+            ("agent_authoring_propose", {"patch": {"name": "new-name"}, "request_id": "one"}),
+            ("agent_authoring_validate", {"patch": {"name": "new-name"}}),
+            ("agent_authoring_tools", {}),
+        ):
+            write = await registry.get(name).handler(arguments, child)
+            assert write["error"] == "agent_coach_saved_draft_required"
+            # The refusal names the next step: an exact returned target, or a new draft through agent_draft_start.
+            assert "No saved creation draft is bound to this Turn" in write["message"]
+            assert "Pass target with the exact draft ID and version" in write["message"] and "agent_draft_start" in write["message"]
         child.workspace_id = "ws_other"
         assert (await registry.get("agent_resource_search").handler({"kind": "tool"}, child))["error"] == "agent_coach_not_admitted"
     finally:
@@ -872,6 +883,49 @@ async def test_current_draft_tools_keep_the_server_bound_baseline(enabled, suppl
     resolve_other.assert_not_awaited()
     if not allowed:
         assert result["error"] == "current_draft_target_is_server_bound"
+
+
+@pytest.mark.parametrize("draft_open", [True, False])
+async def test_a_draft_the_user_opened_is_the_only_draft_coach_writes(enabled, draft_open):
+    """@Coach with a creation draft open: Coach is not offered agent_draft_start and a direct call saves nothing."""
+    from unittest.mock import AsyncMock
+
+    lead, adapter = context()
+    if not draft_open:
+        lead.subagent_draft_editor = None
+    start_draft = AsyncMock(
+        return_value={
+            "ok": True,
+            "status": "draft_record",
+            "purpose": "Review contracts",
+            "target": {"kind": "agent_draft", "id": "sad_new", "version": 1},
+        }
+    )
+    lead.agent_coach_resources = SimpleNamespace(
+        caller=adapter.caller,
+        session_id=lead.session_id,
+        inspect=AsyncMock(return_value={"ok": True}),
+        authoring=SimpleNamespace(start_draft=start_draft),
+    )
+    registry = build_default_registry()
+    register_agent_coach_tools(registry)
+    child, admission = await prepare_agent_coach(lead, registry=registry)
+    assert child is not None and registry.has("agent_draft_start")
+    # An unbound Coach keeps the shared registry; a bound one gets a per-Turn view without the Tool.
+    assert (child.tool_view or registry).has("agent_draft_start") is not draft_open
+    token = set_current_peer_name(AGENT_NAME)
+    try:
+        result = await registry.get("agent_draft_start").handler({"purpose": "Review contracts", "request_id": "one", "locale": "en-US"}, child)
+    finally:
+        reset_current_peer_name(token)
+    if draft_open:
+        assert admission["draft_id"] == "sad_selected"
+        assert result["ok"] is False and result["error"] == "agent_draft_already_bound"
+        assert "agent_authoring_inspect without target" in result["message"]
+        start_draft.assert_not_awaited()
+    else:
+        assert result["ok"] is True and result["target"]["id"] == "sad_new"
+        start_draft.assert_awaited_once()
 
 
 async def test_alignment_tools_reach_only_the_owner_scoped_adapter_and_carry_no_labels(enabled):

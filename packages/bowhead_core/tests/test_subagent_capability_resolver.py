@@ -230,3 +230,49 @@ def test_required_intent_with_no_tool_in_catalog_is_reported_unmet() -> None:
 
     assert resolution.recommendations == []
     assert [(item.intent_id, item.cause) for item in resolution.unmet_required] == [("ci_sales", "no_matching_tool")]
+
+
+def test_a_tool_the_team_turned_off_is_never_recommended() -> None:
+    """Pickers hide team-off Tools; a generated draft must not pick one and then block on tool_disabled_by_team."""
+    from dataclasses import replace
+
+    turned_off = replace(_tool("web_search", classes=frozenset({"public_web_research"})), discoverable=False, team_disabled=True)
+    intent = CapabilityIntent(
+        intent_id="ci_web",
+        capability_class="public_web_research",
+        operation="read",
+        object_terms=["product announcements"],
+        source_preference="native",
+        necessity="required",
+        reason="Find and inspect public announcements",
+        confidence=0.95,
+    )
+    resolver = SubagentCapabilityResolver()
+
+    with_fetch = resolver.resolve_with_coverage([intent], _catalog(_tool("web_fetch", classes=frozenset({"public_web_fetch"})), turned_off))
+    assert [item.tool_ref for item in with_fetch.recommendations] == ["web_fetch"]
+    assert with_fetch.unmet_required == ()
+
+    only_off = resolver.resolve_with_coverage([intent], _catalog(turned_off))
+    assert only_off.recommendations == []
+    assert [(item.cause, item.candidate_tool_refs) for item in only_off.unmet_required] == [("tool_disabled_by_team", ("web_search",))]
+
+
+def test_a_tool_this_deployment_lacks_is_never_recommended() -> None:
+    from dataclasses import replace
+
+    absent = replace(_tool("web_search", classes=frozenset({"public_web_research"})), discoverable=False, not_in_deployment=True)
+    intent = CapabilityIntent(
+        intent_id="ci_web",
+        capability_class="public_web_research",
+        operation="read",
+        object_terms=["product announcements"],
+        source_preference="native",
+        necessity="required",
+        reason="Find and inspect public announcements",
+        confidence=0.95,
+    )
+    resolution = SubagentCapabilityResolver().resolve_with_coverage([intent], _catalog(absent))
+    assert resolution.recommendations == []
+    # Nothing to turn back on here, so the draft reports no matching Tool rather than a team switch.
+    assert [item.cause for item in resolution.unmet_required] == ["no_matching_tool"]

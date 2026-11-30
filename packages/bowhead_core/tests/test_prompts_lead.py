@@ -90,14 +90,14 @@ def test_active_facts_xml_escaping_in_summary() -> None:
 # =====  build_lead_system_prompt tests =====
 
 
-def test_lead_prompt_says_ask_before_switching_datarc_workspace() -> None:
-    """bi-answer-correctness B2（116 q5）：问题与当前北极九章工作区对不上 → 查名单、问用户换不换，不自己切换。"""
+def test_lead_prompt_states_datarc_workspace_read_and_switch_facts() -> None:
+    """Per-call `workspace` reads change no selection; switching changes it for later Turns (cross-workspace D1)."""
     prompt = build_lead_system_prompt("ws_test", facts=[])
     block = prompt[prompt.index("<datarc_workspace_scope>") : prompt.index("</datarc_workspace_scope>")]
     assert "tool_list_workspaces" in block
-    assert "clarification_ask" in block
-    assert "tool_switch_context" in block
-    assert "Do not switch on your own" in block
+    assert "unless their `workspace` argument names another accessible workspace" in block
+    assert "Helpers you dispatch have the same argument" in block
+    assert "`tool_switch_context` changes the selected workspace for this Chat's later calls and Turns" in block
 
 
 def test_lead_prompt_without_bi_omits_datarc_workspace_scope() -> None:
@@ -338,7 +338,7 @@ def test_lead_prompt_custom_skills_block_and_empty_pin() -> None:
 def test_memory_protocol_carves_out_language_preference():
     """多语言批0：语言偏好必须**离开** remember 的触发词族，改点名 config_propose。
 
-    116 实测 t_fe809270f6c7：「以后你回答都用英文吧」→ Lead 调 `remember`（deduped=true，
+    116 实测 an observed task：「以后你回答都用英文吧」→ Lead 调 `remember`（deduped=true，
     早记过而设置从没变）。根因是本块把 "以后都" 占为 remember 的 MUST 触发词，赢过了只写在
     工具 description 里的同名 MUST。这条钉的就是"赢的那一侧已经让出这一族"。
     """

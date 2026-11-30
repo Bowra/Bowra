@@ -103,6 +103,14 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
   const audienceText = (summary: AgentReleaseCandidateDetail["candidate"]["audience"]) => summary.mode === "custom"
     ? tList("review_audience_custom", { users: summary.user_count, groups: summary.group_count })
     : t(`release_audience_${summary.mode}` as never);
+  const rosterText = (roster: AgentReleaseCandidateDetail["diff"]["audience"]["roster"]) => roster
+    ? [
+        roster.added_users ? tList("review_roster_added_users", { count: roster.added_users }) : null,
+        roster.added_groups ? tList("review_roster_added_groups", { count: roster.added_groups }) : null,
+        roster.removed_users ? tList("review_roster_removed_users", { count: roster.removed_users }) : null,
+        roster.removed_groups ? tList("review_roster_removed_groups", { count: roster.removed_groups }) : null,
+      ].filter(Boolean).join(tList("review_roster_separator"))
+    : "";
   const lines = reviewChangeLines(detail.diff);
   const changed = lines.filter((line) => line.changed);
   const unchanged = lines.filter((line) => !line.changed);
@@ -119,7 +127,8 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
   })();
   const lookAt = [
     ...(firstShare ? [tList("review_look_first_share")] : []),
-    ...(detail.diff.audience.expanded ? [tList("review_look_audience_expanded")] : []),
+    // Someone new on a named list is not a wider scope: a one-for-one swap keeps the count (116 pass 3, H3).
+    ...(detail.diff.audience.expanded ? [tList(detail.diff.audience.roster ? "review_look_audience_new_people" : "review_look_audience_expanded")] : []),
     ...(detail.diff.knowledge_access_expanded ? [tList("review_look_knowledge_expanded")] : []),
   ];
   const riskReasons = [...new Set((candidate.risk.reasons ?? []).map((code) => t(agentReleaseReasonKey(code) as never)))];
@@ -190,12 +199,17 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
                   <dt>{tList(`review_field_${line.key}`)}</dt>
                   <dd>
                     {line.key === "audience" && detail.diff.audience.before
-                      // Only counts are served: a swapped member keeps 「指定成员 1 人」 on both sides, so say the list changed.
+                      // Only counts are served: a swapped member keeps 「指定成员 1 人」 on both sides, so say the list changed
+                      // and, when the server says so, how many joined and left.
                       ? audienceText(detail.diff.audience.before) === audienceText(detail.diff.audience.after)
-                        ? tList("review_audience_list_changed", { audience: audienceText(detail.diff.audience.after) })
+                        ? rosterText(detail.diff.audience.roster)
+                          ? tList("review_audience_roster", { audience: audienceText(detail.diff.audience.after), changes: rosterText(detail.diff.audience.roster) })
+                          : tList("review_audience_list_changed", { audience: audienceText(detail.diff.audience.after) })
                         : tList("review_audience_change", { before: audienceText(detail.diff.audience.before), after: audienceText(detail.diff.audience.after) })
                       : tList("review_changed")}
-                    {line.expanded ? <span className="am-review-v2-chip" data-tone="warning">{tList("review_expanded")}</span> : null}
+                    {line.expanded
+                      ? <span className="am-review-v2-chip" data-tone="warning">{tList(line.key === "audience" && detail.diff.audience.roster ? "review_expanded_new_people" : "review_expanded")}</span>
+                      : null}
                   </dd>
                 </div>)}
                 {unchanged.length ? <div>

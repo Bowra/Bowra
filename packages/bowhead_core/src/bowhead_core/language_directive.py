@@ -29,6 +29,7 @@ _LANGUAGE_LABELS: Final[dict[str, dict[str, str]]] = {
     "en-US": {"zh": "英语（美式）", "en": "American English"},
     "de-DE": {"zh": "德语", "en": "German"},
     "fr-FR": {"zh": "法语", "en": "French"},
+    "es-ES": {"zh": "西班牙语", "en": "Spanish"},
 }
 
 

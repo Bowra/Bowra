@@ -252,7 +252,7 @@ async def _team_skill_catalog(store: UserStore, team_id: str) -> list[dict[str, 
 
 
 def _validation_http(exc: TeamSubagentValidationError) -> HTTPException:
-    if exc.code in {"subagent_tool_not_selectable", "tool_disabled_by_team"}:
+    if exc.code in {"subagent_tool_not_selectable", "tool_disabled_by_team", "tool_not_in_deployment"}:
         return HTTPException(422, {"code": exc.code, "tool_ref": exc.tool_ref})
     return HTTPException(422, str(exc))
 
@@ -1158,6 +1158,8 @@ async def list_team_tools(
         "native_tools": sorted(tool.stable_ref for tool in catalog.native_tools if tool.discoverable and tool.for_selection().selectable),
         # Turned off by the team: kept where an Agent already selected them, never offered (see the authoring catalog).
         "team_disabled_tools": list(catalog.team_disabled_refs),
+        # Not provided by this deployment (a deployment switch is off): kept and hidden the same way.
+        "deployment_unavailable_tools": list(catalog.deployment_absent_refs),
         "catalog": {
             "schema_version": catalog.schema_version,
             "fingerprint": catalog.fingerprint,

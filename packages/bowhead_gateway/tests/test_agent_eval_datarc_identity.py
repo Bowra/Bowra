@@ -169,6 +169,9 @@ async def test_the_owner_who_started_the_run_reads_as_their_own_member(db_path: 
     binding = call.pop("connection_binding")
     assert binding.team_id == env.team.id and binding.client is env.client
     assert call == {"user_id": env.owner.id, "session_id": None, "read_only": True, "log": call["log"]}
+    # Per-call workspace reads authorize the same Owner, through the same connection client.
+    reader = identity.workspace_reader
+    assert (reader.owner_id, reader.email, reader.client) == (env.owner.id, "owner@example.com", env.client)
 
 
 async def test_an_administrator_start_is_refused_before_any_datarc_request(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

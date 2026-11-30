@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from bowhead_skill.execution_policy import (
+    DEFAULT_SANDBOX_OUTPUT_BYTES,
+    MAX_SANDBOX_OUTPUT_BYTES,
+    MIN_SANDBOX_OUTPUT_BYTES,
     SandboxExecutionPolicy,
     deployment_sandbox_default_timeout_s,
     deployment_sandbox_max_timeout_s,
@@ -21,6 +25,21 @@ from bowhead_core.html_preview_policy import MAX_HTML_PREVIEW_BYTES, deployment_
 
 logger = logging.getLogger(__name__)
 SETTINGS_KEY = "execution_limits"
+MIN_MEMBER_STORAGE_GIB = 1
+MAX_MEMBER_STORAGE_GIB = 1024**2
+MEMBER_STORAGE_FIELDS = {"pro": "member_storage_pro_gib", "ultra": "member_storage_ultra_gib"}
+
+
+def _storage_gib(value: Any) -> int | None:
+    return value if type(value) is int and MIN_MEMBER_STORAGE_GIB <= value <= MAX_MEMBER_STORAGE_GIB else None
+
+
+def deployment_member_storage_gib(tier: str) -> int:
+    default = 50 if tier == "ultra" else 10
+    try:
+        return _storage_gib(int(os.environ.get(f"BOWHEAD_MEMBER_STORAGE_{tier.upper()}_GIB", str(default)))) or default
+    except ValueError:
+        return default
 
 
 @dataclass(frozen=True)
@@ -37,6 +56,31 @@ class ExecutionLimits:
             "description": "Maximum bytes in a delivered HTML artifact, shared by server delivery and browser preview. Includes embedded images and data; larger or structurally complex reports use more browser memory and processing time.",
         }
     )
+    sandbox_output_max_bytes: int = field(
+        default=DEFAULT_SANDBOX_OUTPUT_BYTES,
+        metadata={
+            "unit": "bytes",
+            "description": "Maximum bytes per generated sandbox file. Applies to every format. A format-specific storage or preview limit may be lower.",
+        },
+    )
+    member_storage_pro_gib: int | None = field(
+        default=None,
+        metadata={
+            "unit": "gibibytes",
+            "description": "Total retained file storage per Pro member across this Team in GiB. Includes uploads, generated files, retained versions and Trash. Null inherits the deployment default.",
+        },
+    )
+    member_storage_ultra_gib: int | None = field(
+        default=None,
+        metadata={
+            "unit": "gibibytes",
+            "description": "Total retained file storage per Ultra member across this Team in GiB. Includes uploads, generated files, retained versions and Trash. Null inherits the deployment default.",
+        },
+    )
+
+    def member_storage_gib(self, tier: str) -> int:
+        override = self.member_storage_ultra_gib if tier == "ultra" else self.member_storage_pro_gib
+        return override if override is not None else deployment_member_storage_gib(tier)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
@@ -66,10 +110,20 @@ def validate(payload: dict[str, Any]) -> ExecutionLimits:
         return value
 
     maximum = integer("sandbox_max_timeout_s", 5, sandbox_ceiling_s())
+    storage = {
+        key: None if payload.get(key) is None else integer(key, MIN_MEMBER_STORAGE_GIB, MAX_MEMBER_STORAGE_GIB)
+        for key in MEMBER_STORAGE_FIELDS.values()
+    }
     return ExecutionLimits(
         sandbox_default_timeout_s=integer("sandbox_default_timeout_s", 5, maximum),
         sandbox_max_timeout_s=maximum,
         html_max_bytes=integer("html_max_bytes", 1, MAX_HTML_PREVIEW_BYTES),
+        sandbox_output_max_bytes=(
+            integer("sandbox_output_max_bytes", MIN_SANDBOX_OUTPUT_BYTES, MAX_SANDBOX_OUTPUT_BYTES)
+            if "sandbox_output_max_bytes" in payload
+            else DEFAULT_SANDBOX_OUTPUT_BYTES
+        ),
+        **storage,
     )
 
 
@@ -86,8 +140,19 @@ def parse_stored(raw: str | None) -> ExecutionLimits:
             if isinstance(payload[field], bool) or not isinstance(payload[field], int) or payload[field] < 1:
                 raise ValueError("Invalid stored execution limit")
         maximum = min(sandbox_ceiling_s(), max(5, payload["sandbox_max_timeout_s"]))
+        stored_output_limit = payload.get("sandbox_output_max_bytes")
+        output_limit = (
+            min(stored_output_limit, MAX_SANDBOX_OUTPUT_BYTES)
+            if type(stored_output_limit) is int and stored_output_limit >= MIN_SANDBOX_OUTPUT_BYTES
+            else fallback.sandbox_output_max_bytes
+        )
         return ExecutionLimits(
-            min(maximum, max(5, payload["sandbox_default_timeout_s"])), maximum, min(payload["html_max_bytes"], MAX_HTML_PREVIEW_BYTES)
+            min(maximum, max(5, payload["sandbox_default_timeout_s"])),
+            maximum,
+            min(payload["html_max_bytes"], MAX_HTML_PREVIEW_BYTES),
+            output_limit,
+            member_storage_pro_gib=_storage_gib(payload.get("member_storage_pro_gib")),
+            member_storage_ultra_gib=_storage_gib(payload.get("member_storage_ultra_gib")),
         )
     except (ValueError, TypeError, KeyError):
         logger.warning("execution_limits.stored_value_invalid")
@@ -106,7 +171,9 @@ def execution_limits_scope(limits: ExecutionLimits | None) -> Iterator[None]:
     if limits is None:
         yield
         return
-    sandbox_token = sandbox_execution_policy.set(SandboxExecutionPolicy(limits.sandbox_default_timeout_s, limits.sandbox_max_timeout_s))
+    sandbox_token = sandbox_execution_policy.set(
+        SandboxExecutionPolicy(limits.sandbox_default_timeout_s, limits.sandbox_max_timeout_s, limits.sandbox_output_max_bytes)
+    )
     html_token = html_preview_policy.set(limits.html_max_bytes)
     try:
         yield

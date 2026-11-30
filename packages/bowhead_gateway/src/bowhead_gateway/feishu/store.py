@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from dataclasses import dataclass
@@ -150,6 +151,7 @@ class FeishuBinding:
     email: str | None
     bowhead_user_id: str
     binding_method: str
+    created_at: str = ""
 
 
 @dataclass
@@ -384,6 +386,13 @@ class FeishuEventStore:
             bowhead_user_id=bowhead_user_id,
             binding_method=binding_method,
         )
+
+    async def has_source_turn(self, tenant_key: str, message_id: str) -> bool:
+        async with (
+            open_shared_ctx(self.db_path) as db,
+            db.execute("SELECT 1 FROM feishu_turn_links WHERE tenant_key=? AND source_message_id=? LIMIT 1", (tenant_key, message_id)) as rows,
+        ):
+            return await rows.fetchone() is not None
 
     async def upsert_turn_link(
         self,
@@ -647,6 +656,133 @@ class FeishuEventStore:
             )
             await db.commit()
 
+    async def prepare_binding_proof(self, session_id: str, user_id: str, redirect_uri: str | None = None) -> str | None:
+        proof = secrets.token_urlsafe(24)
+        async with open_shared_ctx(self.db_path) as db:
+            result = await db.execute(
+                """UPDATE feishu_binding_sessions SET proof_digest=?, bound_user_id=?, redirect_uri=?
+                   WHERE id=? AND expires_at>? AND state='pending' AND (bound_user_id IS NULL OR bound_user_id=?)""",
+                (_proof_digest(proof), user_id, redirect_uri, session_id, _now(), user_id),
+            )
+            await db.commit()
+        return proof if result.rowcount else None
+
+    async def find_binding_proof(
+        self,
+        proof: str,
+        *,
+        tenant_key: str = "",
+        open_id: str = "",
+        user_id: str = "",
+    ) -> tuple[FeishuBindingSession, str | None] | None:
+        async with open_shared_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """SELECT * FROM feishu_binding_sessions WHERE proof_digest=? AND state='pending' AND expires_at>?
+                   AND ((? != '' AND tenant_key=? AND open_id=? AND redirect_uri IS NULL)
+                     OR (? != '' AND bound_user_id=? AND redirect_uri IS NOT NULL))""",
+                (_proof_digest(proof), _now(), tenant_key, tenant_key, open_id, user_id, user_id),
+            ) as result:
+                row = await result.fetchone()
+        return (_binding_session_from_row(row), row["redirect_uri"]) if row else None
+
+    async def claim_oauth_binding(self, session_id: str, proof: str, user_id: str) -> bool:
+        async with open_shared_ctx(self.db_path) as db:
+            result = await db.execute(
+                """UPDATE feishu_binding_sessions SET state='verifying'
+                   WHERE id=? AND state='pending' AND proof_digest=? AND expires_at>?
+                   AND bound_user_id=? AND redirect_uri IS NOT NULL""",
+                (session_id, _proof_digest(proof), _now(), user_id),
+            )
+            await db.commit()
+        return bool(result.rowcount)
+
+    async def invalidate_oauth_binding(self, session_id: str, proof: str) -> None:
+        async with open_shared_ctx(self.db_path) as db:
+            await db.execute(
+                """UPDATE feishu_binding_sessions SET state='pending',proof_digest=NULL,redirect_uri=NULL
+                   WHERE id=? AND state='verifying' AND proof_digest=?""",
+                (session_id, _proof_digest(proof)),
+            )
+            await db.commit()
+
+    async def redeem_binding_proof(
+        self,
+        session: FeishuBindingSession,
+        proof: str,
+        team_id: str,
+        *,
+        oauth: bool = False,
+    ) -> bool:
+        now = _now()
+        version = datetime.now(tz=UTC).isoformat(timespec="microseconds")
+        async with open_shared_ctx(self.db_path) as db:
+            result = await db.execute(
+                """UPDATE feishu_binding_sessions SET state='bound', proof_digest=NULL, updated_at=?, completed_at=?
+                   WHERE id=? AND state=? AND expires_at>? AND proof_digest=? AND bound_user_id=?
+                   AND EXISTS (SELECT 1 FROM users u JOIN team_members tm ON tm.user_id=u.id
+                               WHERE u.id=? AND u.status='active' AND tm.team_id=? AND tm.status='active')
+                   AND NOT EXISTS (SELECT 1 FROM feishu_user_bindings WHERE tenant_key=?
+                                   AND (open_id=? OR bowhead_user_id=?))""",
+                (
+                    now,
+                    now,
+                    session.id,
+                    "verifying" if oauth else "pending",
+                    now,
+                    _proof_digest(proof),
+                    session.bound_user_id,
+                    session.bound_user_id,
+                    team_id,
+                    session.tenant_key,
+                    session.open_id,
+                    session.bound_user_id,
+                ),
+            )
+            if not result.rowcount:
+                return False
+            await db.execute(
+                """INSERT INTO feishu_user_bindings
+                   (tenant_key,open_id,union_id,email,bowhead_user_id,binding_method,created_at,updated_at)
+                   VALUES (?,?,?,?,?,'verified',?,?)""",
+                (session.tenant_key, session.open_id, session.union_id, None, session.bound_user_id, version, version),
+            )
+            await db.commit()
+        return True
+
+    async def list_team_bindings(self, team_id: str, scope: str) -> list[tuple[str, str, str | None]]:
+        async with (
+            open_shared_ctx(self.db_path) as db,
+            db.execute(
+                """SELECT u.id,u.display_name,MAX(b.created_at) FROM team_members tm
+                   JOIN users u ON u.id=tm.user_id
+                   LEFT JOIN feishu_user_bindings b ON b.bowhead_user_id=u.id AND b.tenant_key GLOB ?
+                   WHERE tm.team_id=? AND tm.status='active' AND u.status='active'
+                   GROUP BY u.id ORDER BY u.display_name""",
+                (scope + "*", team_id),
+            ) as result,
+        ):
+            return [(row[0], row[1], row[2]) for row in await result.fetchall()]
+
+    async def unbind_team_member(self, scope: str, user_id: str, version: str) -> bool:
+        async with open_shared_ctx(self.db_path) as db:
+            async with db.execute(
+                """DELETE FROM feishu_user_bindings WHERE tenant_key GLOB ? AND bowhead_user_id=? AND created_at=?
+                   RETURNING tenant_key, open_id""",
+                (scope + "*", user_id, version),
+            ) as result:
+                removed = await result.fetchall()
+            if not removed:
+                return False
+            await db.executemany(
+                "INSERT OR IGNORE INTO feishu_binding_revocations(tenant_key,open_id,user_id) VALUES (?,?,?)",
+                [(tenant_key, open_id, user_id) for tenant_key, open_id in removed],
+            )
+            await db.execute("DELETE FROM feishu_workspace_bindings WHERE tenant_key GLOB ? AND bowhead_user_id=?", (scope + "*", user_id))
+            await db.execute("DELETE FROM feishu_binding_sessions WHERE tenant_key GLOB ? AND bound_user_id=?", (scope + "*", user_id))
+            await db.commit()
+        return True
+
     async def get_app_config(
         self,
         *,
@@ -801,6 +937,7 @@ def _binding_from_row(row: aiosqlite.Row) -> FeishuBinding:
         email=row["email"],
         bowhead_user_id=row["bowhead_user_id"],
         binding_method=row["binding_method"],
+        created_at=row["created_at"],
     )
 
 
@@ -886,3 +1023,7 @@ def _stored_app_config_from_row(row: aiosqlite.Row) -> FeishuStoredAppConfig:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
+
+
+def _proof_digest(proof: str) -> str:
+    return hashlib.sha256(proof.encode()).hexdigest()

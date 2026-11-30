@@ -26,6 +26,7 @@ public/legal/
 /components/admin/audit/audit-filter-bar.tsx
 /components/admin/audit/audit-table.tsx
 /components/settings/wecom-integration-detail.tsx
+/components/settings/wecom-bindings.tsx
 /components/settings/local-license.test.tsx
 /components/settings/local-license.tsx
 /components/settings/local-oidc.test.tsx

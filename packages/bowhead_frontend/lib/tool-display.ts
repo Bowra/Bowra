@@ -36,9 +36,9 @@ export type ToolRisk = "read" | "compute" | "artifact_write" | "external_write" 
 /** Generated-table entry: UI wording by locale (German uses English placeholder until translated; see yaml header). */
 export interface GeneratedToolDisplay {
   /** Display name. */
-  label: Record<Locale, string>;
+  label: Record<Locale | "es-ES", string>;
   /** User-facing one-sentence explanation, for tool-choice lists needing capability explanation. */
-  blurb: Record<Locale, string>;
+  blurb: Record<Locale | "es-ES", string>;
   /** Chip prefix icon (`.tchip .lam`). */
   sigil: string;
   /** Category for ToolGroup / drawer grouping. */
@@ -160,6 +160,8 @@ export function localizedToolText(tool: {
   description_de?: string;
   display_name_fr?: string;
   description_fr?: string;
+  display_name_es?: string;
+  description_es?: string;
 }, locale: string = getCurrentLocale()): { name: string; description: string } {
   if (locale === "zh-CN") {
     return { name: tool.display_name_zh || tool.display_name, description: tool.description_zh || tool.description };
@@ -168,6 +170,7 @@ export function localizedToolText(tool: {
     "en-US": { name: tool.display_name_en, description: tool.description_en },
     "de-DE": { name: tool.display_name_de, description: tool.description_de },
     "fr-FR": { name: tool.display_name_fr, description: tool.description_fr },
+    "es-ES": { name: tool.display_name_es, description: tool.description_es },
   };
   const selected = translations[locale as keyof typeof translations] ?? translations["en-US"];
   return {

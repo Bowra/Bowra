@@ -10,7 +10,7 @@
 import { NextIntlClientProvider } from "next-intl";
 import { useEffect, useState } from "react";
 
-import { browserLocale, buildLocale, SUPPORTED_LOCALES, type Locale } from "@/lib/locale";
+import { browserLocale, buildLocale, isAvailableLocale, type Locale } from "@/lib/locale";
 import { LOCALE_MESSAGES as MESSAGES } from "@/lib/locale-messages";
 import { useViewerTimeZone } from "@/lib/time-zone";
 
@@ -21,7 +21,7 @@ function detectLocale(): Locale {
   if (typeof document === "undefined") return BUILD_LOCALE;
   // An explicit cookie records the user's language choice.
   const m = document.cookie.match(/(?:^|;\s*)NEXT_LOCALE=([^;]+)/);
-  if (m && (SUPPORTED_LOCALES as readonly string[]).includes(m[1])) return m[1] as Locale;
+  if (m && isAvailableLocale(m[1])) return m[1];
   return browserLocale();
 }
 

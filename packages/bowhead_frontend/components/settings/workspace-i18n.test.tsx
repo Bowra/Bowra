@@ -21,6 +21,20 @@ const labels = messages.settings.workspace_i18n;
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
+it("admits the Spanish interface default without changing data-language options", () => {
+  const runtime = window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean };
+  runtime.__BOWHEAD_SPANISH_ENABLED__ = true;
+  try {
+    renderIntl(<WorkspaceI18nFields settings={{}} fields={["default_ui_language", "default_data_language"]} onChange={vi.fn()} />, { locale: "en-US" });
+    const ui = screen.getByRole("combobox", { name: labels.field_ui_lang_label });
+    const data = screen.getByRole("combobox", { name: labels.field_data_lang_label });
+    expect(ui.querySelector('option[value="es-ES"]')).toBeTruthy();
+    expect(data.querySelector('option[value="es-ES"]')).toBeNull();
+  } finally {
+    delete runtime.__BOWHEAD_SPANISH_ENABLED__;
+  }
+});
+
 it("removes inaccessible settings and informs the host when canonical readback loses access", async () => {
   const denied = vi.fn();
   vi.mocked(getWorkspaceSettings).mockResolvedValue({ week_start_day: "monday" });

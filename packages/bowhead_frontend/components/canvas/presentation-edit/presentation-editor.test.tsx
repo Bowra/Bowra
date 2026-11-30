@@ -7,6 +7,7 @@ import type { PresentationInventory } from "@/lib/presentation-edit";
 import { appNavigationAllowed } from "@/lib/use-app-router";
 import { toast } from "@/lib/use-toast";
 import { setDocxInlineEditCapabilityForTest } from "@/lib/use-docx-inline-edit-capability";
+import { FakeNavigation } from "../edit-shell/use-history-leave-guard.fixtures";
 import { placeChartPopover, PresentationEditor } from "./presentation-editor";
 
 vi.mock("@/lib/use-toast", async (importOriginal) => ({
@@ -403,6 +404,28 @@ describe("PresentationEditor", () => {
     await waitFor(() => expect(proceed).toHaveBeenCalledTimes(1));
   });
 
+  it("asks before Back leaves unsaved edits, and goes there only once leaving is confirmed (116 dogfood on 1.7.100)", async () => {
+    const navigation = new FakeNavigation().install();
+    stubServer({ "/presentation-edit/inventory": [() => ({ status: 200, body: deck() })] });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ }));
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
+
+    expect(navigation.move("list").defaultPrevented).toBe(true);
+    let guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
+    expect(guard).toHaveTextContent('leave_guard_body:{"count":1,"filename":"季度复盘.pptx"}');
+    fireEvent.click(within(guard).getByRole("button", { name: "guard_keep" }));
+    await waitFor(() => expect(screen.queryByText("leave_guard_title")).not.toBeInTheDocument());
+    expect(navigation.traverseTo).not.toHaveBeenCalled();
+    expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument();
+
+    expect(navigation.move("list").defaultPrevented).toBe(true);
+    guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
+    fireEvent.click(within(guard).getByRole("button", { name: "leave_guard_confirm" }));
+    await waitFor(() => expect(navigation.traverseTo).toHaveBeenCalledWith("list"));
+    Reflect.deleteProperty(window, "navigation");
+  });
+
   it("references a picture with its slide in chat and stays in the editor", async () => {
     stubServer({ "/presentation-edit/inventory": [() => ({ status: 200, body: deck() })] });
     const onReferenceElement = vi.fn();
@@ -509,6 +532,28 @@ describe("PresentationEditor in the editor shell (PPT design §13.8, canvas Goog
       artifact_id: "art_v3",
       edits: [{ kind: "text", key: "256:2", paragraph: 0, expect: "季度复盘", text: "年度复盘" }],
     });
+  });
+
+  it("names the newer version when 继续修改 is refused after a save, and opens it (116 dogfood on 1.7.97)", async () => {
+    const latest = { artifact_id: "art_v6", version_no: 6, created_at: "2026-11-29T02:35:00Z", produced_by: "user", request_excerpt: null };
+    stubServer({
+      "/presentation-edit/inventory": [
+        () => ({ status: 200, body: deck() }),
+        () => ({ status: 409, body: { detail: { error: { code: "version_target_not_latest", latest } } } }),
+      ],
+      "/presentation-edits": () => ({ status: 201, body: { artifact_id: "art_v4", version_no: 4, filename: "季度复盘.pptx", new_file: false } }),
+    });
+    const onExit = renderEditor();
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(hit);
+    fireEvent.keyDown(hit, { key: "Enter" });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
+    fireEvent.click(screen.getByRole("button", { name: "save_version" }));
+    // Another window saved versions 5 and 6 meanwhile: the click says so instead of doing nothing.
+    fireEvent.click(await screen.findByRole("button", { name: "edit_again" }));
+    expect((await screen.findAllByText('not_latest_title:{"version":6}')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: 'open_latest:{"version":6}' })[0]);
+    await waitFor(() => expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ artifactId: "art_v6" })));
   });
 
   it("opens 修改记录 by itself when a newer version refuses the save, with the re-apply in the top bar", async () => {

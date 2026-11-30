@@ -25,12 +25,25 @@ export interface BuiltinPluginState {
   /** Ready while at least one of its Tools is configured (absent on older servers). */
   ready?: boolean;
   unavailable_tools?: string[];
+  /** Every Tool it brings is left out by a deployment switch (absent on older servers). */
+  not_in_deployment?: boolean;
+  /** Every Tool it brings is turned off for the team on the Tools page (absent on older servers). */
+  tools_disabled_by_team?: boolean;
 }
 
 export interface BuiltinToolState {
   name: string;
   risk: ToolRisk;
   enabled: boolean;
+  /** Whether the Tool can run for this team and person, and why not (one resolver with the Plugins page). */
+  readiness?: BuiltinToolReadiness;
+}
+
+export type BuiltinToolReadinessState = "ready" | "needs_team_setup" | "needs_my_setup" | "not_in_deployment" | "unknown";
+
+export interface BuiltinToolReadiness {
+  state: BuiltinToolReadinessState;
+  reason: string | null;
 }
 
 export type ImpactKind = "builtin_plugin" | "team_plugin" | "builtin_tool";
@@ -92,6 +105,26 @@ export function setBuiltinToolTeamState(
   state: { enabled: boolean; acknowledge_risk?: boolean },
 ): Promise<void> {
   return put(`/api/v1/builtin-tools/${encodeURIComponent(name)}/team-state`, { acknowledge_risk: false, ...state });
+}
+
+/** How many Agents and active scheduled tasks use a resource; the counts of the lists `fetchDisableImpact` returns. */
+export interface UsageCounts {
+  team_agents: number;
+  system_agents: number;
+  scheduled_tasks: number;
+}
+
+export interface UsageSummary {
+  builtin_tools: Record<string, UsageCounts>;
+  builtin_plugins: Record<string, UsageCounts>;
+  team_plugins: Record<string, UsageCounts>;
+  /** Keyed by the catalog's `stable_ref`; team Agents only (built-in helpers are reported per Tool Source). */
+  external_tools: Record<string, UsageCounts>;
+}
+
+/** Owners and team administrators only, like the impact preview. */
+export async function fetchUsageSummary(): Promise<UsageSummary | null> {
+  return readOrNull<UsageSummary>("/api/v1/resources/usage-summary");
 }
 
 export async function fetchDisableImpact(kind: ImpactKind, id: string): Promise<DisableImpact | null> {

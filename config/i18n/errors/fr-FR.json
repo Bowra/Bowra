@@ -755,5 +755,6 @@
   "personal_mcp_sign_in_renewal_unavailable": "Le service n’a pas répondu pendant que Bowhead renouvelait votre connexion. Votre connexion reste valide ; réessayez plus tard.",
   "personal_mcp_oauth_endpoint_locked": "Une connexion authentifiée conserve son adresse. Pour utiliser une autre adresse, ajoutez une nouvelle connexion.",
   "personal_mcp_oauth_sign_in_required": "Cette connexion se crée en se connectant au service. Choisissez « Continuer vers la connexion ».",
-  "tool_disabled_by_team": "Votre équipe a désactivé cet outil intégré : il ne peut donc pas être ajouté aux agents ni aux plugins. Les agents et plugins qui l’incluent déjà restent inchangés et ne l’utilisent pas lors de leur exécution. Un propriétaire ou un administrateur peut le réactiver dans Centre de capacités → Outils."
+  "tool_disabled_by_team": "Votre équipe a désactivé cet outil intégré : il ne peut donc pas être ajouté aux agents ni aux plugins. Les agents et plugins qui l’incluent déjà restent inchangés et ne l’utilisent pas lors de leur exécution. Un propriétaire ou un administrateur peut le réactiver dans Centre de capacités → Outils.",
+  "tool_not_in_deployment": "Ce déploiement ne fournit pas cet outil intégré : il ne peut donc pas être ajouté aux agents ni aux plugins. Les agents et plugins qui l’incluent déjà restent inchangés et ne l’utilisent pas lors de leur exécution. Pour l’utiliser, demandez aux responsables de ce déploiement d’activer la fonctionnalité."
 }

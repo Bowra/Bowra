@@ -1,6 +1,6 @@
 # Paramètres de langue
 
-L’interface et les réponses IA de Bowra prennent en charge le chinois simplifié, l’anglais, l’allemand et le français. Vous pouvez choisir séparément la langue de l’interface et celle des réponses.
+L’interface et les réponses IA de Bowra prennent en charge le chinois simplifié, l’anglais, l’allemand, le français et l’espagnol. Vous pouvez choisir séparément la langue de l’interface et celle des réponses.
 
 Lors de la première visite, Bowra suit la langue du navigateur, généralement issue du système. Les langues non prises en charge utilisent l’anglais. Les nouveaux comptes utilisent la sélection automatique. Sans préférence de réponse, l’IA répond dans la langue de la question, détectée de manière stricte, sauf si le Team impose une langue de réponse. Les choix explicites existants sont conservés.
 
@@ -11,11 +11,11 @@ La langue de l’interface ne change que les textes des boutons, des menus et de
 - **Menu du compte** : sélectionnez votre avatar en bas à gauche, ou au bas de la barre latérale sur téléphone. La ligne **Langue** indique la langue actuelle. Sur ordinateur, survolez **Langue** ou atteignez-la avec les flèches puis appuyez sur → pour ouvrir la liste ; ← ou Esc revient en arrière. Sur téléphone, appuyez sur **Langue** ; **‹ Compte** en haut à gauche revient au menu.
 - **Paramètres personnels → Compte → Préférences générales → Langue de l’interface** : le bouton ouvre la même liste.
 
-La première option est **Automatique** ; sa deuxième ligne indique la langue utilisée en ce moment (celle de votre navigateur, ou l’anglais si elle n’est pas prise en charge). Viennent ensuite le chinois (écrit dans sa propre écriture), « English », « Deutsch » et « Français », votre choix actuel étant coché. Après avoir choisi une langue précise, vous pouvez revenir à **Automatique**.
+La première option est **Automatique** ; sa deuxième ligne indique la langue utilisée en ce moment (celle de votre navigateur, ou l’anglais si elle n’est pas prise en charge). Viennent ensuite le chinois (écrit dans sa propre écriture), « English », « Deutsch », « Français » et « Español » ; votre choix actuel est coché. Après avoir choisi une langue précise, vous pouvez revenir à **Automatique**.
 
 Après votre choix, le bouton affiche « Passage en … » ; une fois le choix enregistré (en 2 secondes environ au plus), la page se recharge une fois dans la nouvelle langue. Choisir l’option déjà cochée ne recharge rien. Si la page des paramètres contient des modifications non enregistrées, il vous est d’abord demandé de confirmer leur abandon.
 
-Sur les pages de connexion, d’inscription, d’activation et d’invitation, le bouton de langue sous la carte propose les mêmes quatre langues (sans **Automatique**) ; la page se recharge une fois après votre choix et l’adresse e-mail déjà saisie est conservée.
+Sur les pages de connexion, d’inscription, d’activation et d’invitation, le bouton de langue sous la carte propose les mêmes langues disponibles (sans **Automatique**) ; la page se recharge une fois après votre choix et l’adresse e-mail déjà saisie est conservée.
 
 Le dernier élément de la liste **Langue** du menu du compte, **Langue des réponses**, ouvre **Langue des réponses** dans les paramètres personnels et affiche la langue de réponse actuelle.
 

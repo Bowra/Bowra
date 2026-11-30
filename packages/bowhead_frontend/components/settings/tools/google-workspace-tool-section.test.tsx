@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import type { GoogleConnection, GoogleConnectionState } from "@/lib/google-workspace-api";
-import type { Locale } from "@/lib/locale";
+import type { Locale as AppLocale } from "@/lib/locale";
+type Locale = Exclude<AppLocale, "es-ES">;
 
 const api = vi.hoisted(() => ({
   fetchGoogleConnection: vi.fn(),
@@ -158,9 +159,10 @@ describe("Google Workspace on the Tools page", () => {
     renderIntl(<Harness />, { locale: "en-US" });
     await screen.findByTestId("google-workspace-tool");
     fireEvent.click(screen.getByRole("button", { name: "open-config" }));
-    const secret = (await screen.findByLabelText("Client secret")) as HTMLInputElement;
-    expect(secret.value).toBe("");
-    expect(secret.placeholder).toMatch(/leave blank to keep/);
+    // A saved secret is a state, not an input to leave blank.
+    await screen.findByLabelText("Client ID");
+    expect(screen.getByRole("button", { name: "Replace Client secret" })).toBeTruthy();
+    expect(document.getElementById("google-client-secret")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.saveGoogleConnection).toHaveBeenCalledTimes(1));
@@ -176,6 +178,18 @@ describe("Google Workspace on the Tools page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change and save" }));
     await waitFor(() => expect(api.saveGoogleConnection).toHaveBeenCalledTimes(2));
     expect(api.saveGoogleConnection.mock.calls[1][0].client_id).toBe("client-2");
+  });
+
+  it("says what replacing the client secret does before it is saved", async () => {
+    api.fetchGoogleConnection.mockResolvedValue(state(connection()));
+    renderIntl(<Harness />, { locale: "en-US" });
+    await screen.findByTestId("google-workspace-tool");
+    fireEvent.click(screen.getByRole("button", { name: "open-config" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Replace Client secret" }));
+    expect(screen.getByText(enMessages.google_workspace.client_change_description)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Enter the Client Secret.")).toBeTruthy();
+    expect(api.saveGoogleConnection).not.toHaveBeenCalled();
   });
 
   it("explains that the admin must authorize before enabling", async () => {
@@ -219,7 +233,8 @@ describe("Google Workspace on the Tools page", () => {
     renderIntl(<Harness />, { locale: "en-US" });
     await screen.findByTestId("google-workspace-tool");
     fireEvent.click(screen.getByRole("button", { name: "open-config" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Clear the saved API key" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(screen.getByText("The saved API key will be cleared when you save.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.saveGoogleConnection).toHaveBeenCalledTimes(1));
     expect(api.saveGoogleConnection.mock.calls[0][0].picker_api_key).toBe("");

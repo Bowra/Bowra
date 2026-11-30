@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from bowhead_core.agents._generated.tool_kinds import TOOL_RISKS, USER_VISIBLE_TOOLS
 from bowhead_core.audit_actions import AuditAction
+from bowhead_core.authoring_plugin_catalog import tools_all_turned_off
 from bowhead_core.resource_disable import (
     KEY_BUILTIN_PLUGINS_DISABLED,
     KEY_TEAM_PLUGINS_DISABLED,
@@ -18,7 +19,7 @@ from bowhead_core.resource_disable import (
     with_name,
     with_tool_state,
 )
-from bowhead_core.system_plugins import BuiltinPlugin, builtin_plugins
+from bowhead_core.system_plugins import BuiltinPlugin, builtin_plugin_listing, builtin_plugins
 from bowhead_core.team_plugin_store import TeamPluginStore
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
@@ -106,7 +107,12 @@ async def _audit(request: Request, user_store: UserStore, actor: User, key: str,
 
 
 def _plugin_view(
-    plugin: BuiltinPlugin, team_disabled: frozenset[str], my_disabled: frozenset[str], unconfigured: frozenset[str] = frozenset()
+    plugin: BuiltinPlugin,
+    team_disabled: frozenset[str],
+    my_disabled: frozenset[str],
+    unconfigured: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
+    team_off: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     unavailable = sorted(tool for tool in plugin.tools if tool in unconfigured)
     return {
@@ -114,7 +120,7 @@ def _plugin_view(
         "version": plugin.version,
         "family": plugin.family,
         "selectable": plugin.selectable,
-        "listing": {locale: item.model_dump() for locale, item in (plugin.listing or {}).items()},
+        "listing": builtin_plugin_listing(plugin),
         "tools": list(plugin.tools),
         "tool_count": len(plugin.tools) + len(plugin.parts),
         "skill_count": len(plugin.exact_skill_grants),
@@ -125,6 +131,10 @@ def _plugin_view(
         # Same readiness rule as the authoring catalog: ready while at least one Tool is available.
         "ready": not plugin.tools or len(unavailable) < len(plugin.tools),
         "unavailable_tools": unavailable,
+        # Every Tool it brings is left out by a deployment switch: the page says so instead of "not ready".
+        "not_in_deployment": bool(plugin.tools) and set(plugin.tools) <= absent,
+        # Every Tool it brings is turned off for the team on the Tools page: selecting it would add nothing.
+        "tools_disabled_by_team": tools_all_turned_off(plugin.tools, team_off) and not plugin.exact_skill_grants,
     }
 
 
@@ -139,11 +149,19 @@ async def list_builtin_plugins(
     settings = _user_settings(request)
     my_disabled = disabled_names(await settings.get(user.id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
     my_team_disabled = disabled_names(await settings.get(user.id, KEY_TEAM_PLUGINS_DISABLED), KEY_TEAM_PLUGINS_DISABLED)
-    from bowhead_core.capability_resolver import resolve_unconfigured_capability_tools
+    from bowhead_core.capability_resolver import deployment_absent_tools, resolve_capability_readiness, team_unavailable_tools
 
-    unconfigured = await resolve_unconfigured_capability_tools(getattr(request.app.state, "orchestrator", None), user.team_id)
+    # One readiness rule with the Tools page and the Agent editor (the team email service included).
+    readiness = await resolve_capability_readiness(
+        getattr(request.app.state, "orchestrator", None), user.team_id, user_store=getattr(request.app.state, "user_store", None)
+    )
+    unconfigured = team_unavailable_tools(readiness)
+    absent = deployment_absent_tools(readiness)
+    from bowhead_core.subagent_authoring_catalog import team_turned_off_tools
+
+    team_off = await team_turned_off_tools(_user_store(request), user.team_id)
     return {
-        "plugins": [_plugin_view(plugin, team_disabled, my_disabled, unconfigured) for plugin in _latest_plugins().values()],
+        "plugins": [_plugin_view(plugin, team_disabled, my_disabled, unconfigured, absent, team_off) for plugin in _latest_plugins().values()],
         # Team Plugins this user disabled for themselves; team-level state stays on the team Plugin itself.
         "team_plugins_my_disabled": sorted(my_team_disabled),
     }
@@ -203,8 +221,20 @@ async def list_builtin_tools(
     user: User = Depends(_current_user),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store"
+    from bowhead_core.capability_resolver import resolve_capability_readiness
+
     states = tool_states(await _team_store(request).get(user.team_id, KEY_TEAM_TOOL_STATES))
-    return {"tools": [{"name": name, "risk": TOOL_RISKS[name], **state} for name, state in states.items()]}
+    readiness = await resolve_capability_readiness(
+        getattr(request.app.state, "orchestrator", None), user.team_id, user_id=user.id, user_store=getattr(request.app.state, "user_store", None)
+    )
+    return {
+        "tools": [
+            {"name": name, "risk": TOOL_RISKS[name], **state, **({"readiness": readiness[name].to_dict()} if name in readiness else {})}
+            for name, state in states.items()
+            # A Tool this deployment does not offer is not listed: there is nothing to turn on or set up.
+            if name not in readiness or readiness[name].state != "not_in_deployment"
+        ]
+    }
 
 
 @router.put("/builtin-tools/{name}/team-state", dependencies=[Depends(require_not_readonly)])
@@ -232,6 +262,20 @@ async def put_builtin_tool_team_state(
     )
     await _audit(request, user_store, user, key, name, before, after)
     return {"name": name, "risk": TOOL_RISKS[name], "enabled": body.enabled}
+
+
+@router.get("/resources/usage-summary")
+async def get_usage_summary(
+    request: Request,
+    response: Response,
+    user: User = Depends(_REQUIRE_TEAM_ADMIN),
+) -> dict[str, Any]:
+    """Per-row counts behind the Tools and Plugins tables' "In use" column: the same rule as the impact preview,
+    for every built-in Tool, built-in Plugin, team Plugin and selected external Tool at once; display only."""
+    from bowhead_core.resource_disable_impact import usage_summary
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return await usage_summary(_user_store(request).db_path, user.team_id)
 
 
 @router.get("/resources/impact")

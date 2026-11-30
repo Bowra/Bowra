@@ -34,6 +34,9 @@ class DatarcConnectionBinding:
     revision: str
     client: Any = field(repr=False, compare=False)
     vector_resolver: Any = field(default=None, repr=False, compare=False)
+    # ``datarc_workspace_reads.DatarcWorkspaceReader`` on this connection: per-call reads of
+    # another accessible workspace without changing the run's selection.
+    workspace_reader: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,9 @@ class DatarcRunState:
     current: DatarcExecutionScope
     team_id: str = ""
     lock: anyio.Lock = field(default_factory=anyio.Lock, repr=False)
+    # Per-call workspace reads authorized in this run, keyed by (workspace, connection revision,
+    # user). Never published: the run's current scope is unchanged by them.
+    read_scopes: dict[tuple[str, str, str], DatarcSelection] = field(default_factory=dict, repr=False)
 
     def publish(self, selection: DatarcSelection) -> DatarcExecutionScope:
         self.current = DatarcExecutionScope(selection, self.current.revision + 1)

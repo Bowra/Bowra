@@ -22,6 +22,7 @@ import messagesEn from "@/messages/en-US.json";
 const mocks = vi.hoisted(() => ({
   fetchFiles: vi.fn(),
   getFile: vi.fn(),
+  fetchChunks: vi.fn(),
   fetchMe: vi.fn(),
   listDocTypes: vi.fn(),
   setActiveId: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("@/lib/kb-api", async (importOriginal) => {
     ...actual,
     fetchKbFiles: (...args: unknown[]) => mocks.fetchFiles(...args),
     getKbFile: (...args: unknown[]) => mocks.getFile(...args),
+    fetchKbFileChunks: (...args: unknown[]) => mocks.fetchChunks(...args),
   };
 });
 
@@ -73,7 +75,7 @@ vi.mock("@/lib/kb-knowledge-tables-api", async (importOriginal) => {
 
 import { KbFilesManager } from "./kb-files-manager";
 
-function ui(props: { initialScope?: KbScope; initialSpaceId?: string; initialFileId?: string | null; initialChunkId?: string | null }) {
+function ui(props: { initialScope?: KbScope; initialSpaceId?: string; initialFileId?: string | null; initialChunkId?: string | null; viewQuery?: string }) {
   return (
     <NextIntlClientProvider locale="en-US" messages={messagesEn}>
       <KbFilesManager {...props} />
@@ -96,6 +98,7 @@ beforeEach(() => {
   mocks.listDocTypes.mockResolvedValue({ items: [] });
   mocks.fetchFiles.mockResolvedValue({ files: [], total: 0, has_more: false });
   mocks.getFile.mockRejectedValue(new Error("404"));
+  mocks.fetchChunks.mockResolvedValue({ chunks: [], total: 0 });
 });
 
 afterEach(() => {
@@ -198,5 +201,37 @@ describe("KbFilesManager · 深链失败提示与关闭后的地址", () => {
     rerender(ui({ initialScope: "personal", initialFileId: "kbf_1", initialChunkId: "c1" }));
     await screen.findByTestId("kb-file-drawer");
     expect(mocks.getFile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("KbFilesManager · where a chunk link came from", () => {
+  const ready = () => ({ ...dto("kbf_1"), parse_status: "done", chunks_count: 1 }) as KbFileDTO;
+  const hitLabel = async () => {
+    const card = await screen.findByTestId("kb-chunk-card");
+    return card.querySelector(".loc")?.textContent ?? "";
+  };
+
+  beforeEach(() => {
+    mocks.getFile.mockResolvedValue(ready());
+    mocks.fetchChunks.mockResolvedValue({
+      chunks: [{ chunk_id: "c1", content: "命中的正文", page: null, section_title: null, role: "body", chunk_index: 1 }],
+      total: 1,
+    });
+  });
+
+  it("labels a chunk opened from a content search result (chunk_from=search) as a search hit", async () => {
+    window.history.replaceState(null, "", "/knowledge/?scope=space&file_id=kbf_1&chunk_id=c1&chunk_from=search");
+    render(ui({ initialFileId: "kbf_1", initialChunkId: "c1", viewQuery: "scope=space&file_id=kbf_1&chunk_id=c1&chunk_from=search" }));
+    expect(await hitLabel()).toContain(messagesEn.knowledge_base.drawer.search_hit);
+    expect(document.body.textContent).not.toContain(messagesEn.knowledge_base.drawer.cited_hit);
+    // Closing the drawer drops the origin with the chunk.
+    fireEvent.click(screen.getByRole("button", { name: messagesEn.knowledge_base.drawer.close_aria }));
+    expect(mocks.replace).toHaveBeenLastCalledWith("/knowledge/?scope=space", { scroll: false });
+  });
+
+  it("keeps the answer-citation label for chunk links without it", async () => {
+    window.history.replaceState(null, "", "/knowledge/?file_id=kbf_1&chunk_id=c1");
+    render(ui({ initialFileId: "kbf_1", initialChunkId: "c1", viewQuery: "file_id=kbf_1&chunk_id=c1" }));
+    expect(await hitLabel()).toContain(messagesEn.knowledge_base.drawer.cited_hit);
   });
 });

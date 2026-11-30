@@ -9,8 +9,8 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { AgentPluginItem } from "@/lib/agents-api";
-import { toolDisplay } from "@/lib/tool-display";
 import type { Locale } from "@/lib/locale";
+import { toolDisplay } from "@/lib/tool-display";
 
 import styles from "./resource-diff.module.css";
 
@@ -23,7 +23,7 @@ export interface ResourceDiffInput {
 }
 
 export function pluginLabel(plugin: Pick<AgentPluginItem, "listing" | "name">, locale: string): string {
-  const listing = plugin.listing[locale as Locale] ?? plugin.listing["en-US"];
+  const listing = plugin.listing[locale as keyof typeof plugin.listing] ?? plugin.listing["en-US"];
   return listing?.name ?? plugin.name;
 }
 

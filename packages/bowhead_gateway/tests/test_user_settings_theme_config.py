@@ -214,3 +214,23 @@ async def test_german_output_language_requires_feature_flag(client, app_ctx, mon
     )
     assert enabled.status_code == 200, enabled.text
     assert await app_ctx.settings.get(app_ctx.member.id, "output_language") == "de-DE"
+
+
+@pytest.mark.parametrize("key", ["ui_language", "output_language"])
+@pytest.mark.parametrize("value", ["es-ES", "es-MX", "ES_es"])
+async def test_spanish_settings_normalize_regional_values(client, app_ctx, key: str, value: str) -> None:
+    response = client.put(f"/api/v1/user-settings/{key}", json={"value": value}, cookies=_as(app_ctx.member))
+    assert response.status_code == 200
+    assert await app_ctx.settings.get(app_ctx.member.id, key) == "es-ES"
+
+
+async def test_german_admission_error_can_be_shown_in_spanish(client, app_ctx, monkeypatch) -> None:
+    monkeypatch.delenv("FEATURE_GERMAN_AI_OUTPUT", raising=False)
+    response = client.put(
+        "/api/v1/user-settings/output_language",
+        json={"value": "de-DE"},
+        cookies=_as(app_ctx.member),
+        headers={"Accept-Language": "es-ES"},
+    )
+    assert response.status_code == 400
+    assert "alemán" in response.json()["detail"]

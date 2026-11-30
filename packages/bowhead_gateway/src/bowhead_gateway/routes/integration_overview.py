@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from bowhead_gateway.routes._deps import require_team_admin
-from bowhead_gateway.routes.feishu import _diagnostics_payload
 
 router = APIRouter(prefix="/api/v1/team-settings/integrations", tags=["team-settings"])
 TEAM_ADMIN_DEP = Depends(require_team_admin)
@@ -36,7 +35,17 @@ async def overview(
     Credentials and callback URLs remain exclusively in each provider's admin
     endpoint.  Slack is intentionally unavailable outside local deployments.
     """
-    feishu = _diagnostics_payload(request)
+    channel = getattr(request.app.state, "feishu_channel", None)
+    connection = await channel.connections.get(team_id=str(admin.team_id)) if channel is not None else None
+    feishu_configured = connection is not None
+    feishu_enabled = bool(connection and connection.config.enabled)
+    feishu_healthy = False
+    if connection and connection.config.enabled and connection.api_verified:
+        if connection.config.event_ingress == "webhook":
+            feishu_healthy = connection.event_verified and connection.card_verified
+        else:
+            worker = channel.runtime.workers.get(connection.id)
+            feishu_healthy = bool(worker and worker[1].status["phase"] == "connected")
 
     slack_available = getattr(request.app.state, "deployment_mode", "saas") == "local"
     slack_connection = None
@@ -56,9 +65,9 @@ async def overview(
             IntegrationOverviewItem(
                 provider="feishu",
                 available=True,
-                configured=not bool(feishu["missing_credentials"]),
-                enabled=bool(feishu["enabled"]),
-                healthy=bool(feishu["enabled"] and feishu["ok"]),
+                configured=feishu_configured,
+                enabled=feishu_enabled,
+                healthy=feishu_healthy,
             ),
             IntegrationOverviewItem(
                 provider="slack",

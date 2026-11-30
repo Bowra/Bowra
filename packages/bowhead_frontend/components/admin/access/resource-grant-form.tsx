@@ -82,12 +82,16 @@ async function resourceOptions(kind: ResourceKind, query: string, me: MeUser, t:
   }
 }
 
+export async function teamMemberOptions(query: string): Promise<Option[]> {
+  return (await fetchAdminMembers({ page: 1, size: 50, q: query })).items.map((member) => ({
+    id: member.user_id, label: member.display_name ? `${member.display_name} · ${member.email}` : member.email,
+  }));
+}
+
 async function principalOptions(kind: PrincipalType, query: string, me: MeUser, groups: AccessGroup[], t: GrantTranslations): Promise<Option[]> {
   switch (kind) {
     case "user":
-      return (await fetchAdminMembers({ page: 1, size: 50, q: query })).items.map((member) => ({
-        id: member.user_id, label: member.display_name ? `${member.display_name} · ${member.email}` : member.email,
-      }));
+      return teamMemberOptions(query);
     case "group":
       return groups.map((group) => ({ id: group.id, label: group.name })).filter((option) => matches(option, query));
     case "workspace":
@@ -97,7 +101,7 @@ async function principalOptions(kind: PrincipalType, query: string, me: MeUser, 
   }
 }
 
-function GrantTarget({ label, searchLabel, value, onChange, load }: {
+export function GrantTarget({ label, searchLabel, value, onChange, load }: {
   label: string;
   searchLabel: string;
   value: Option | null;

@@ -44,14 +44,16 @@ Team owners and administrators can set up an SMTP service for the team in **Team
 
 1. Open **Team settings → Email Service**. **Effective delivery configuration** shows whether the team has its own configuration, inherits the instance default, or has none yet.
 2. Under **SMTP connection**, enter the SMTP server, port, and encryption provided by your mail provider. Common ports are 465 (SSL/TLS) and 587 or 2525 (STARTTLS).
-3. Under **Authentication**, enter the SMTP username and password or app password. Most mail services require a dedicated SMTP password or app password rather than your sign-in password. A saved password is never shown again; leave the field empty when saving again to keep the saved password.
-4. Under **Sender identity**, enter a sender address authorized by your mail provider and a display name. Bowra has no default sender domain; email cannot be delivered without an authorized sender. Then choose **Save**. You can also choose **Save and test** to save and send a test email right away.
-5. Choose **Send test email**. The test email goes to your own mailbox. If it arrives, the configuration works; if not, also check your spam folder.
+3. Under **Authentication**, enter the SMTP username and password or app password. Most mail services require a dedicated SMTP password or app password rather than your sign-in password. A saved password is never shown again: the field says **Saved**. To change it, choose **Replace** and enter the new one; **Keep Saved Value** keeps the saved password.
+4. Under **Sender identity**, enter the sender address and display name. Once you change something, a save bar appears at the bottom of the page: choose **Save**, or **Save and test** to save and send a test email right away. A missing or invalid value is named under its field, and leaving the page with unsaved changes asks first.
+5. Under **Effective delivery configuration**, choose **Send test email**. The test email goes to your own mailbox, and the result appears below with the time of the test. If it arrives, the configuration works; if not, also check your spam folder.
 
-When the team no longer needs its own configuration, choose **Clear config** (shown only when the team has saved its own configuration). System email then uses the instance default configuration, if there is one, and sending email from chats becomes unavailable.
+When the team no longer needs its own configuration, choose **Clear config** under **Effective delivery configuration** (shown only when the team has saved its own configuration). System email then uses the instance default configuration, if there is one, and sending email from chats becomes unavailable.
 
 ### Notes
 
 - The cloud (SaaS) edition can only use mail servers reachable from the public internet, on ports 25, 465, 587, or 2525. If you enter an internal company address or another port, saving reports that the address is blocked by the security policy or that the port is not supported. Use the public SMTP address from your mail provider instead.
 - Private deployments can use internal company mail servers and other ports.
 - Only team owners and team administrators can view and change the mail service configuration. Other members do not see this entry.
+
+Bowra has no default sender domain. Use a sender address authorized by your mail provider.

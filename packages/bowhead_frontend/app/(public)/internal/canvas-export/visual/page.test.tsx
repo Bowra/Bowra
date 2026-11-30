@@ -50,7 +50,7 @@ describe("Canvas export visual payload", () => {
     });
   });
 
-  it.each(["zh-CN", "en-US", "de-DE", "fr-FR"])("accepts the %s interface locale", (locale) => {
+  it.each(["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"])("accepts the %s interface locale", (locale) => {
     const parsed = parseVisualExportPayload({
       blockKey: "sec_chart",
       sectionKind: "chart",

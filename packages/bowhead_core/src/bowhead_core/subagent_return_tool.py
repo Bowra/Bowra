@@ -48,6 +48,7 @@ from bowhead_router.types import ToolSchema
 
 from bowhead_core.agents._lead_context import run_invocations, run_ref_allowlist
 from bowhead_core.analysis_payload import (
+    is_deliverable_payload,
     is_short_answer_payload,
     payload_from_dict,
     validate_payload,
@@ -792,6 +793,75 @@ def _apply_output_schema_gate(
     return None
 
 
+_SURFACES = ("chat", "report")
+
+
+def _surface_next_to_payload(args: Any, payload: dict[str, Any]) -> list[str]:
+    """Read a ``delivery_surface`` written next to ``payload`` instead of inside it.
+
+    After a refused return, deepseek-flash resent the payload with the field beside it and the
+    handler read only ``payload``, so a chat answer was checked as a report (spike
+    helper-return-shape-2026-11-29). A usable value is moved inside; a value that was not used
+    is returned as a note for the report-shape refusal.
+    """
+    top = args.get("delivery_surface") if isinstance(args, dict) else None
+    if top is None:
+        return []
+    own = payload.get("delivery_surface")
+    if own is not None:
+        return [] if own == top else ["delivery_surface next to payload was not used: payload.delivery_surface is set."]
+    if top in _SURFACES:
+        payload["delivery_surface"] = top
+        logger.info("subagent_return.surface_from_top_level surface=%s", top)
+        return []
+    return ['delivery_surface next to payload was not used: it must be "chat" or "report".']
+
+
+def _earlier_declared_surface(invocations: Any) -> str | None:
+    """The surface the newest earlier ``subagent_return`` of this run declared, if any."""
+    for inv in reversed(list(invocations or [])):
+        if getattr(inv, "tool_name", "") != "subagent_return":
+            continue
+        args = getattr(inv, "arguments", None)
+        if not isinstance(args, dict):
+            continue
+        earlier = args.get("payload")
+        if isinstance(earlier, str):
+            try:
+                earlier = json.loads(earlier)
+            except (ValueError, TypeError):
+                earlier = None
+        for value in ((earlier or {}).get("delivery_surface") if isinstance(earlier, dict) else None, args.get("delivery_surface")):
+            if value in _SURFACES:
+                return value
+    return None
+
+
+def _report_check_facts(declared: Any, summary_empty: bool, earlier: str | None, notes: list[str]) -> list[str]:
+    """Why a payload was checked as a report, for a refusal on the report path (mechanism facts only)."""
+    if declared == "report" or (declared == "chat" and not summary_empty):
+        return list(notes)
+    if declared is None:
+        why = "payload has no delivery_surface, so it was checked as a report."
+    elif declared == "chat":
+        why = 'payload.delivery_surface is "chat" but exec_summary is empty, so it was checked as a report.'
+    else:
+        why = f'payload.delivery_surface {json.dumps(declared, ensure_ascii=False)} is neither "chat" nor "report", so it was checked as a report.'
+    facts = [
+        why,
+        'A report needs title, exec_summary and at least one insight with evidence; a chat answer (payload.delivery_surface "chat") '
+        "needs only exec_summary.",
+    ]
+    if earlier is not None and declared not in _SURFACES:
+        facts.append(f'An earlier subagent_return in this run declared delivery_surface "{earlier}".')
+    return facts + notes
+
+
+def _missing_report_keys(payload: dict[str, Any]) -> list[str]:
+    """The report keys besides insights that validate_payload requires of a non-thin report."""
+    return [f"missing/empty top-level: {k}" for k in ("title", "exec_summary") if k not in payload or payload[k] in (None, "", [])]
+
+
 def _make_handler() -> Any:
     async def _handler(args: dict[str, Any], ctx: Any) -> dict[str, Any]:
         # CTO P0-1 fix — capture `_current_subagent_id` sync BEFORE any await.
@@ -840,6 +910,7 @@ def _make_handler() -> Any:
                     f"payload must be a JSON object matching AnalysisPayload schema, got {type(payload).__name__}. 见 analyst-sop-output-contract."
                 ),
             }
+        _surface_notes = _surface_next_to_payload(args, payload)
         from bowhead_core.report_kpis import user_excludes_report_kpis
 
         if payload.get("kpis") and not is_short_answer_payload(payload) and user_excludes_report_kpis(getattr(ctx, "_psi_turn_user_text", "") or ""):
@@ -924,6 +995,17 @@ def _make_handler() -> Any:
             if _id_fields := strip_internal_ids_from_payload(payload):
                 logger.info("subagent_return.internal_ids_removed fields=%d", _id_fields)
 
+        # Read before auto-fix: C6 removes delivery_surface from a chat payload that is not a short answer.
+        _declared_surface = payload.get("delivery_surface")
+        _summary = payload.get("exec_summary")
+        _summary_empty = not (isinstance(_summary, str) and _summary.strip())
+        _off_report_path = (
+            isinstance(payload.get("error"), dict)
+            or is_deliverable_payload(payload)
+            or is_short_answer_payload(payload)
+            or bool(payload.get("insight_section_ids"))
+        )
+
         import os as _os_a
 
         _soft_gate = _os_a.environ.get("BOWHEAD_PAYLOAD_SOFT_GATE", "1") == "1"
@@ -946,6 +1028,17 @@ def _make_handler() -> Any:
                 _resolve_writer_id(ctx),
                 get_current_subagent_invocations() or [],
             )
+
+        def _report_facts() -> list[str]:
+            """Mechanism facts for a refusal from the report checks (spike helper-return-shape-2026-11-29)."""
+            if _off_report_path or _revision_mode or _authored:
+                return []
+            try:
+                return _report_check_facts(_declared_surface, _summary_empty, _earlier_declared_surface(run_invocations(ctx)), _surface_notes)
+            except Exception:  # The facts explain a refusal; a bug here must not replace it.
+                logger.warning("subagent_return.report_facts_failed turn=%s", getattr(ctx, "turn_id", ""), exc_info=True)
+                return []
+
         if _soft_gate:
             try:
                 from bowhead_core.payload_auto_fix import (
@@ -965,13 +1058,15 @@ def _make_handler() -> Any:
                 if _fix_res.hard_reject:
                     from bowhead_core.ordinary_lead_runtime import note_ordinary_return_rejection
 
+                    # One refusal names everything the report checks need, not R7 first and the title next call.
+                    _r7_errs = [*_report_facts(), _fix_res.hard_reject_reason, *_missing_report_keys(payload)]
                     return note_ordinary_return_rejection(
                         ctx,
                         {
                             "ok": False,
-                            "error": f"payload schema invalid (R7 after auto-fix): {_fix_res.hard_reject_reason}",
+                            "error": "payload schema invalid:\n" + "\n".join(f"  - {e}" for e in _r7_errs),
                             "error_kind": "tool_arguments_invalid",
-                            "validation_errors": [_fix_res.hard_reject_reason],
+                            "validation_errors": _r7_errs,
                         },
                     )
                 # auto-fixed payload now feeds into validate_payload below.
@@ -990,14 +1085,15 @@ def _make_handler() -> Any:
             # Give the LLM readable errors so it can repair and retry.
             from bowhead_core.ordinary_lead_runtime import note_ordinary_return_rejection
 
-            err_lines = "\n".join(f"  - {e}" for e in errs[:10])
+            errs = [*_report_facts(), *errs[:10]]
+            err_lines = "\n".join(f"  - {e}" for e in errs)
             return note_ordinary_return_rejection(
                 ctx,
                 {
                     "ok": False,
                     "error_kind": "tool_arguments_invalid",
                     "error": "payload schema invalid:\n" + err_lines,
-                    "validation_errors": errs[:10],
+                    "validation_errors": errs,
                 },
             )
 
@@ -1771,7 +1867,7 @@ def _make_handler() -> Any:
                 # The latter is explicitly SHARED across parallel sibling tasks → last-wins
                 # (_lead_context.py:44), overwritten by later sibling legs during spawn;
                 # even the handler-entry synchronous snapshot cannot rescue an already-overwritten value.
-                # In production t_a06cfbe66ec8, compute legs 0/1 got the same peer_id, colliding
+                # In production an observed task, compute legs 0/1 got the same peer_id, colliding
                 # on ψ-E idempotency key (turn_id, peer_id, kind#ordinal). The later-returning leg's
                 # nine sections were discarded as duplicates: no competitor-report prose reached canvas, yet its plan card still said ✓Verified.
                 # SubagentRunner sets ContextVar once per spawn with per-task isolation,
@@ -1855,7 +1951,7 @@ def _make_handler() -> Any:
                 # shared with Lead's runtime.parent_bus) so Lead end-of-turn
                 # compose can detect ψ-E already ran and skip — was previously
                 # set on `ctx` (peer ctx) which Lead never reads → double
-                # compose. Real bug from prod t_e6a617842126 (18 sections,
+                # compose. Real bug from prod an observed task (18 sections,
                 # 9-section report duplicated).
                 # canvas-update-turn batch B0 (116 follow-up s_f2c1700cd1d3): revise/append strips payload
                 # title/kpis/exec_summary, so eager often writes no sections (kinds=[]); do not mark composed then,
@@ -1954,8 +2050,7 @@ def register_subagent_return_tool(tool_registry: ToolRegistry) -> None:
             "**Final tool — call this LAST**, after analysis is complete. Pack the "
             "result into a structured AnalysisPayload (JSON). **delivery_surface is YOUR decision** "
             "('chat' or 'report') — always write it; the backend honors it and does not second-guess "
-            "whether the content 'looks like a report'. (Omitting it is not rejected, but then the "
-            "surface falls back to whatever evidence the turn produced — decide, don't drift.) "
+            "whether the content 'looks like a report'. (Without it, the payload is checked as a report.) "
             "If the Lead passed a delivery hint in the Sub-task context (user's words or remembered "
             "preference), follow it. "
             # Explain where each payload field renders. Repeating complete answers in both
@@ -1991,7 +2086,11 @@ def register_subagent_return_tool(tool_registry: ToolRegistry) -> None:
                             "type": "string",
                             "enum": ["chat", "report"],
                             "description": (
-                                "你的交付面决定，**每次都写**。chat=答案在聊天里（kpis/insights/建议/caveats 会**按序原样拼在 exec_summary 之后**——同一个数别在两处都写）；report=画布报告。后端照办、不替你判断算不算报告；省略不会被拒，但交付面会退回按本轮产出推断。"
+                                "Your delivery-surface decision; write it every time. chat = the answer is shown in the chat, and "
+                                "kpis / insights / recommendations / caveats are appended verbatim after exec_summary, in that order, "
+                                "so state each figure in one place only. report = a Canvas report. The backend follows it and does not "
+                                "judge whether the content is a report. Without it, the payload is checked as a report: title, "
+                                "exec_summary and insights are required."
                             ),
                         },
                         "title": {"type": "string"},

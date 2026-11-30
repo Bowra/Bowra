@@ -5017,7 +5017,7 @@ class UserStore:
         if not team_id or not ids:
             return {}
         placeholders = ",".join("?" for _ in ids)
-        async with diagnostic_connect(self.db_path) as db:
+        async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT DISTINCT u.id, u.display_name, u.email FROM users AS u "
@@ -5351,7 +5351,7 @@ class UserStore:
         return str(row[0]) if row else None
 
     async def list_members(self, workspace_id: str) -> list[dict[str, Any]]:
-        async with diagnostic_connect(self.db_path) as db:
+        async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT m.user_id, m.role, m.joined_at, u.email, u.display_name "
@@ -5398,7 +5398,7 @@ class UserStore:
         administrators may assign a Space administrator, but that does not
         grant the Team administrator content access to the Space.
         """
-        async with diagnostic_connect(self.db_path) as db:
+        async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT u.id AS user_id, u.email, u.display_name "
@@ -6144,7 +6144,7 @@ class UserStore:
             return []
         role_values = {r for r in roles if r != "owner"}
         out: list[str] = []
-        async with diagnostic_connect(self.db_path) as db:
+        async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             if include_creator and "owner" in roles:
                 async with db.execute(

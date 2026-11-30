@@ -138,7 +138,7 @@ def test_deprecated_workspaces_list_route_stays_deleted() -> None:
 # workspace, plus a third-party product's own workspace, which must carry the
 # product name so readers never mistake it for a Bowhead space. Exempted by
 # spelling, not by key: the same key still fails if it later drops the qualifier.
-_QUALIFIED_WORKSPACE_TERMS = ("北极九章工作区", "Slack 工作区", "Power BI 工作区")
+_QUALIFIED_WORKSPACE_TERMS = ("北极九章工作区", "Slack 工作区", "Power BI 工作区", "Notion 工作区")
 
 
 def test_i18n_zh_a_face_has_no_bare_workspace() -> None:

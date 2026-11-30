@@ -375,6 +375,17 @@ describe("AgentReleaseManager", () => {
     await waitFor(() => expect(screen.queryByDisplayValue("Throw this away.")).toBeNull());
   });
 
+  it("says the saved draft stays when the Canvas footer discards edits, since nothing closes", async () => {
+    renderIntl(<AgentReleaseManager agentId="osa_1" hosted={{ controllerRef: { current: null }, onClose: vi.fn(), onActivate: vi.fn(), onSaved: vi.fn(), readOnly: false }} />);
+    fireEvent.change(await screen.findByDisplayValue("Analyze the monthly result."), { target: { value: "Throw this away." } });
+    fireEvent.click(screen.getByRole("button", { name: "放弃" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("已保存的草稿不受影响");
+    expect(dialog.textContent).not.toContain("关闭后");
+    fireEvent.click(within(dialog).getByRole("button", { name: "放弃修改" }));
+    await waitFor(() => expect(screen.queryByDisplayValue("Throw this away.")).toBeNull());
+  });
+
   it("preserves input and the original version after a hosted save conflict", async () => {
     vi.mocked(getAgentWorkingCopy).mockResolvedValue(detail({ working_copy: WORKING_COPY }));
     vi.mocked(saveAgentWorkingCopy).mockRejectedValueOnce(new ApiError(409, "Original baseline changed"));
@@ -830,7 +841,7 @@ describe("AgentReleaseManager", () => {
     expect(connectionCheckbox.closest("article")?.querySelector('[data-source-icon="datarc"]')).toBeTruthy();
     fireEvent.click(screen.getByText("查看包含的能力"));
     expect(screen.getByText("查询数据")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "工具" }).getAttribute("href")).toBe("/capabilities/?type=tools");
+    expect(screen.getByRole("link", { name: "工具" }).getAttribute("href")).toBe("/capabilities/tools/");
     fireEvent.click(connectionCheckbox);
     closeResourceCatalog();
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
@@ -1769,6 +1780,36 @@ describe("AgentReleaseManager", () => {
       expect(screen.getByText("没有配置 · 用户可以在单个任务里指定使用")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "配置可选只读方法" }));
       expect(await screen.findByRole("dialog", { name: "可选只读方法" })).toBeTruthy();
+    });
+
+    it("warns in the knowledge row and drawer when the draft being edited cannot search knowledge", async () => {
+      vi.mocked(getAgentKnowledgeSources).mockResolvedValue({ enabled: true, available: true, items: [], selected_items: [], total: 0, max_selected: 64, top_k_min: 1, top_k_max: 20 });
+      const withKnowledge = detail();
+      withKnowledge.live.definition.builtin_plugin_ids = JSON.stringify(["builtin:knowledge-base"]);
+      vi.mocked(getAgentWorkingCopy).mockResolvedValue(withKnowledge);
+      vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({
+        ...CATALOG,
+        plugins: {
+          builtin: [{
+            id: "builtin:knowledge-base", name: "knowledge-base", version: 2, tools: ["kb_list_sources", "kb_search"], ready: true, unavailable_tools: [],
+            selectable: true, locked_reason: null, team_disabled: false, my_disabled: false, family: "general",
+            listing: { "zh-CN": { name: "知识库", description: "搜索和查询团队知识库，读取附件正文。" } }, prompt_modules: [],
+          }],
+          team: [],
+        },
+      });
+      renderIntl(<AgentReleaseManager agentId="osa_1" />);
+      const rows = await screen.findByRole("list", { name: "它能用的插件、工具和技能" });
+      await screen.findByText("当前上下文中能读到的知识 · 每次搜索结果数用团队默认值");
+      expect(screen.queryByTestId("knowledge-search-warning")).toBeNull();
+      // Removing the Plugin is enough, before any save: the draft being edited decides.
+      fireEvent.click(within(rows).getByRole("button", { name: "移除 知识库" }));
+      const warning = "这个智能体没有「知识库」插件，不会检索知识，这里的知识来源设置不会生效。要让它检索知识，请在「它能用什么」里点「添加插件、工具或技能」，添加「知识库」插件。";
+      expect(within(rows).getByTestId("knowledge-search-warning").textContent).toBe(warning);
+      expect(within(rows).getByTestId("knowledge-search-warning").closest("[data-tone='warning']")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "修改知识来源" }));
+      const knowledge = await screen.findByRole("dialog", { name: "知识来源" });
+      expect((await within(knowledge).findByTestId("knowledge-search-warning")).textContent).toBe(warning);
     });
 
     it("keeps the model select when the Team allows several roles", async () => {

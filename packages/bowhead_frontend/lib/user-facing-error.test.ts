@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import de from "@/messages/de-DE.json";
 import en from "@/messages/en-US.json";
 import fr from "@/messages/fr-FR.json";
+import es from "@/messages/es-ES.json";
 import zh from "@/messages/zh-CN.json";
 
 import { ApiError, HttpStatusError } from "./api-client";
@@ -212,6 +213,18 @@ describe("a reason replaces the surface's own next step", () => {
     );
   });
 
+  it("replaces Spanish retry guidance with the actual failure and next step", () => {
+    expect(
+      withHttpFailureReason(
+        "No se han podido guardar los cambios. Actualice la página y vuelva a intentarlo.",
+        unavailable,
+        { locale: "es-ES" },
+      ),
+    ).toBe(
+      "No se han podido guardar los cambios. El servicio no está disponible temporalmente; puede estar reiniciándose o en mantenimiento. Vuelve a intentarlo en unos momentos.",
+    );
+  });
+
   it("keeps the next step when no reason is known", () => {
     const message = "Could not save changes. Refresh and try again.";
     expect(withHttpFailureReason(message, new TypeError("Failed to fetch"), { locale: "en-US" })).toBe(message);
@@ -219,7 +232,7 @@ describe("a reason replaces the surface's own next step", () => {
   });
 
   it("drops the next step of the shared settings and composer copy in every interface language", () => {
-    const catalogs: Record<Locale, unknown> = { "en-US": en, "zh-CN": zh, "de-DE": de, "fr-FR": fr };
+    const catalogs: Record<Locale, unknown> = { "en-US": en, "zh-CN": zh, "de-DE": de, "fr-FR": fr, "es-ES": es };
     const read = (catalog: unknown, key: string) =>
       key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], catalog) as string;
     for (const [locale, catalog] of Object.entries(catalogs) as [Locale, unknown][]) {
@@ -233,7 +246,7 @@ describe("a reason replaces the surface's own next step", () => {
   });
 
   it("only ever shortens a catalog message and keeps what failed", () => {
-    const catalogs: Record<Locale, unknown> = { "en-US": en, "zh-CN": zh, "de-DE": de, "fr-FR": fr };
+    const catalogs: Record<Locale, unknown> = { "en-US": en, "zh-CN": zh, "de-DE": de, "fr-FR": fr, "es-ES": es };
     const strings = (node: unknown): string[] =>
       typeof node === "string" ? [node] : node && typeof node === "object" ? Object.values(node).flatMap(strings) : [];
     for (const [locale, catalog] of Object.entries(catalogs) as [Locale, unknown][]) {

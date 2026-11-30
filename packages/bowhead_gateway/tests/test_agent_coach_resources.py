@@ -244,7 +244,7 @@ def test_explicit_draft_target_cannot_cross_owner_or_space(resources, saved_draf
         )
 
 
-async def test_registered_start_and_explicit_target_work_without_selected_draft(resources):
+async def test_registered_start_and_explicit_target_work_without_selected_draft(resources, monkeypatch):
     from bowhead_core.agent_coach import prepare_agent_coach, register_agent_coach_tools
     from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
     from bowhead_core.events import TurnEventBus
@@ -279,5 +279,26 @@ async def test_registered_start_and_explicit_target_work_without_selected_draft(
         inspected = await registry.get("agent_authoring_inspect").handler({"target": created["target"]}, child)
         assert inspected["ok"] and inspected["draft_id"] == created["target"]["id"]
         assert child.subagent_draft_editor is None
+        start = registry.get("agent_draft_start").handler
+        for index, (supplied, expected, recovered) in enumerate(
+            [
+                ("es-MX", "es-ES", False),
+                ("es-ES", "es-ES", False),
+                (None, "en-US", True),
+                ("", "en-US", True),
+                (["es-ES"], "en-US", True),
+                ("de_DE", "de-DE", False),
+            ]
+        ):
+            result = await start({"purpose": "Read webpages", "request_id": f"locale-{index}", "locale": supplied}, child)
+            assert result["ok"]
+            assert bool(result.get("input_recovery")) is recovered
+            if recovered:
+                assert result["input_recovery"] == [{"field": "locale", "effect": "Used en-US for the draft language."}]
+            with sqlite3.connect(resources.store.db_path) as db:
+                row = db.execute("SELECT locale FROM team_subagent_draft WHERE id = ?", (result["target"]["id"],)).fetchone()
+            assert row == (expected,)
+        refused = await start({"purpose": "", "request_id": "invalid-purpose", "locale": None}, child)
+        assert refused["ok"] is False and refused["error"] == "invalid_arguments"
     finally:
         reset_current_peer_name(token)

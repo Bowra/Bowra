@@ -22,6 +22,8 @@ export function UsageSummaryInline({
   const t = useTranslations("resource_usage");
   if (!summary) return null;
   const parts = [
+    // Stated as a fact: usage edges record only what Agent definitions name.
+    summary.builtin_helpers === "can_use" ? t("summary_builtin_helpers") : null,
     summary.current_agent_count > 0
       ? t("summary_current", { count: summary.current_agent_count })
       : null,
@@ -106,6 +108,12 @@ export function ResourceUsageDetails({
   const visibleCount = GROUPS.reduce((count, group) => count + data.groups[group].length, 0);
   return (
     <div className="legacy-usage-details">
+      {data.summary.builtin_helpers === "can_use" ? (
+        <div className="legacy-usage-builtin">
+          <Bot size={13} aria-hidden="true" />
+          <span>{t("builtin_helpers_note")}</span>
+        </div>
+      ) : null}
       {data.completeness === "partial" ? (
         <div className="legacy-usage-partial"
         >

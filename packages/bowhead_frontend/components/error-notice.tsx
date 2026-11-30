@@ -23,6 +23,7 @@ import {
   Copy as LucideCopy,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
+import { useCopyFeedback } from "@/components/ui/copy-button";
 
 export interface ErrorDiagnosticsLabels {
   surfaceNames?: Partial<Record<ErrorSurface, string>>;
@@ -161,19 +162,20 @@ export function CopyDiagnosticsActionButton({
   className?: string;
 }) {
   const t = useTranslations("errors.diagnostics");
-  const [copyState, setCopyState] = useState<"idle" | "success" | "failed">("idle");
+  const { state, busy, run } = useCopyFeedback();
   const diagnostics = errorDiagnosticsFrom(error);
   if (!diagnostics) return null;
-  const copy = async () => {
-    setCopyState((await copyDiagnostics(diagnostics, surface, t("copyFallbackPrompt"))) ? "success" : "failed");
+  const copy = () => {
+    if (busy) return;
+    void run(() => copyDiagnostics(diagnostics, surface, t("copyFallbackPrompt")));
   };
   return (
     <>
-      <button type="button" className={className} onClick={() => void copy()} data-testid="final-fail-copy-diagnostics">
+      <button type="button" className={className} aria-busy={busy || undefined} onClick={copy} data-testid="final-fail-copy-diagnostics">
         {label}
       </button>
       <span className={styles.quickCopyStatus} role="status">
-        {copyState === "success" ? t("copied") : copyState === "failed" ? t("copyShortFailed") : ""}
+        {state === "copied" ? t("copied") : state === "failed" ? t("copyShortFailed") : ""}
       </span>
     </>
   );
@@ -187,17 +189,18 @@ function CopyDiagnosticsQuickButton({
   surface: ErrorSurface;
 }) {
   const t = useTranslations("errors.diagnostics");
-  const [copyState, setCopyState] = useState<"idle" | "success" | "failed">("idle");
-  const copy = async () => {
-    setCopyState((await copyDiagnostics(diagnostics, surface, t("copyFallbackPrompt"))) ? "success" : "failed");
+  const { state, busy, run } = useCopyFeedback();
+  const copy = () => {
+    if (busy) return;
+    void run(() => copyDiagnostics(diagnostics, surface, t("copyFallbackPrompt")));
   };
   return (
     <span className={styles.quickCopy} data-testid="error-copy-diagnostics">
-      <button className={styles.quickCopyButton} type="button" onClick={() => void copy()}>
+      <button className={styles.quickCopyButton} type="button" aria-busy={busy || undefined} onClick={copy}>
         {t("copyShort")}
       </button>
       <span className={styles.quickCopyStatus} role="status">
-        {copyState === "success" ? t("copied") : copyState === "failed" ? t("copyShortFailed") : ""}
+        {state === "copied" ? t("copied") : state === "failed" ? t("copyShortFailed") : ""}
       </span>
     </span>
   );

@@ -126,7 +126,9 @@ def test_datarc_workspace_operations_keep_their_source_and_availability_boundary
     assert "only to requests using Datarc" in scope
     assert "only when it is available" in scope
     assert "tool_list_workspaces" in scope and "tool_switch_context" in scope
-    assert "Do not switch on your own" in scope
+    # Per-call reads leave the selection unchanged; the model judges whether another workspace fits (D1).
+    assert "applies to that call only and does not change the selection" in scope
+    assert "A helper's `domain_mismatch` describes the workspace that helper read" in scope
     bail = _block(prompt, "peer_bail_handling")
     assert "actual source" in bail
     assert "bi_concept_resolve" not in bail

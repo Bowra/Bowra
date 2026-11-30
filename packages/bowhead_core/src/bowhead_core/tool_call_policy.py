@@ -365,6 +365,12 @@ class DatarcCapabilityPolicy:
         return PolicyDenial(error=f"DatarcUnavailableError: {err_msg}")
 
 
+def _names_datarc_workspace(call: ToolCallRequest) -> bool:
+    from bowhead_core.datarc_workspace_reads import accepts_datarc_workspace, requested_datarc_workspace
+
+    return call.spec is not None and accepts_datarc_workspace(call.spec.handler) and bool(requested_datarc_workspace(call.arguments))
+
+
 class ConnectorBindingPolicy:
     """S1 (datarc-as-connector): a bound client whose workspace maps to no connector project.
 
@@ -392,6 +398,10 @@ class ConnectorBindingPolicy:
         # `clarification_required` (does not rely on the LLM asking proactively; avoids qwen act-first).
         # Empty snapshot (legacy mode / absence-matrix cases) → retain the original bare unavailable error.
         _accessible = tuple(getattr(ctx, _ctx_binding.accessible_attr, ()) or ())
+        if len(_accessible) > 1 and _names_datarc_workspace(call):
+            # The call names its workspace for this call only; the handler resolves it inside the
+            # caller's accessible roster or refuses it without reading. A picker would ask again.
+            return None
         if len(_accessible) > 1:
             sentinel = {
                 "ok": False,

@@ -268,6 +268,16 @@ describe("KbPage · header by level", () => {
     expect(await screen.findByTestId("share-dialog")).toBeInTheDocument();
   });
 
+  it("leads the name with a back button to the knowledge base directory", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "门店运营手册" });
+    const back = screen.getByRole("link", { name: zhPage.back });
+    expect(back).toHaveAttribute("href", "/knowledge/");
+    mocks.push.mockReset();
+    fireEvent.click(back);
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/");
+  });
+
   it("gives editors Who has access and Add files, without ⋯ or Settings", async () => {
     mocks.getKnowledgeBase.mockResolvedValue(knowledgeBase(EDIT));
     renderPage();
@@ -394,6 +404,14 @@ describe("KbPage · file-only links", () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/knowledge/base/?id=kbase_ops&file_id=kbf_1&chunk_id=c_7", { scroll: false }));
     expect(mocks.getKbFile).toHaveBeenCalledWith("kbf_1");
     expect(mocks.getKnowledgeBase).not.toHaveBeenCalled();
+  });
+
+  it("keeps a search hit's origin when it replaces the address", async () => {
+    mocks.getKbFile.mockResolvedValue(kbFile());
+    renderPage({ knowledgeBaseId: null, fileId: "kbf_1", chunkId: "c_7", viewQuery: "file_id=kbf_1&chunk_id=c_7&chunk_from=search" });
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith("/knowledge/base/?id=kbase_ops&file_id=kbf_1&chunk_id=c_7&chunk_from=search", { scroll: false }),
+    );
   });
 
   it("uses the scope's default knowledge base when the file names none", async () => {

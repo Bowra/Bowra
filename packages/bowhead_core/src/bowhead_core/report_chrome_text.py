@@ -127,6 +127,35 @@ _CHROME["fr-FR"] = {
     "doc_clause_sep": "; ",
 }
 
+_CHROME["es-ES"] = {
+    "updated_on": "Actualizado el {date}",
+    "data_systems": "{n} sistemas de datos",
+    "generated_by": "Generado por {product}",
+    "sources_label": "Fuentes de datos",
+    "sources_run_ordinal": " (ejecución {n})",
+    "caveats_heading": "**Limitaciones de los datos / notas**",
+    "canvas_pointer": "El informe completo está en el lienzo.",
+    "no_report_this_turn": "No se generó ningún informe en el lienzo durante esta intervención.",
+    "turn_empty_hint": "No se generó contenido que mostrar en esta intervención. Describe los datos que quieres ver o formula una pregunta más concreta, por ejemplo indicando el período o la dimensión.",
+    "data_system_one": "1 sistema de datos",
+    "provenance_heading": "**Notas sobre la fiabilidad de los datos**",
+    "revise_incomplete_line": "Después de esta revisión, los siguientes valores siguen siendo los anteriores. Compruébalos: {values} (en: {kinds})",
+    "section_alias_kpi_row": "la franja de indicadores clave",
+    "section_alias_recommendations": "las recomendaciones",
+    "section_alias_narrative": "el cuerpo del texto",
+    "section_alias_other": "otras partes del informe",
+    "doc_recommendations_heading": "## Recomendaciones",
+    "doc_figure_caption": "Figura {n}: {caption}",
+    "doc_confidence_med": "Confianza: media",
+    "doc_confidence_low": "Confianza: baja",
+    "doc_impact": "Impacto {value}",
+    "doc_expected": "Resultado esperado: {value}",
+    "doc_computation": "Cálculo",
+    "doc_table": "Tabla de datos",
+    "doc_meta_wrap": " ({value})",
+    "doc_clause_sep": "; ",
+}
+
 
 def chrome_lang(language_context: Any) -> str:
     """Use the pinned output language, then the context, then English."""
@@ -149,6 +178,7 @@ for _locale, _message in {
     "zh-CN": "未能确认全部要求都已完成。使用结果前，请核对回答中说明的限制和执行步骤。",
     "de-DE": "Nicht alle Anforderungen konnten als erledigt bestätigt werden. Prüfen Sie vor der Verwendung die in der Antwort genannten Einschränkungen und die Ausführungsschritte.",
     "fr-FR": "Toutes les demandes n'ont pas pu être confirmées comme terminées. Avant d'utiliser le résultat, vérifiez les limites indiquées dans la réponse et les étapes d'exécution.",
+    "es-ES": "No se pudo confirmar que todas las solicitudes se hayan completado. Antes de utilizar el resultado, comprueba las limitaciones indicadas en la respuesta y los pasos de ejecución.",
 }.items():
     _CHROME[_locale]["delivery_unverified"] = _message
 # Regression check N1: an incomplete delivery whose review names its gaps says what is missing instead of the generic notice.
@@ -157,6 +187,7 @@ for _locale, _message in {
     "zh-CN": "未完成：{gaps}。",
     "de-DE": "Nicht erledigt: {gaps}.",
     "fr-FR": "Non réalisé : {gaps}.",
+    "es-ES": "No completado: {gaps}.",
 }.items():
     _CHROME[_locale]["delivery_gaps"] = _message
 # The reviewed gaps when an unfulfilled call's effect may be unknown: "not completed" could misstate it.
@@ -165,6 +196,7 @@ for _locale, _message in {
     "zh-CN": "未能确认以下要求已完成：{gaps}。使用结果前，请核对回答中说明的限制和执行步骤。",
     "de-DE": "Diese Anforderungen konnten nicht als erledigt bestätigt werden: {gaps}. Prüfen Sie vor der Verwendung die in der Antwort genannten Einschränkungen und die Ausführungsschritte.",
     "fr-FR": "Ces demandes n'ont pas pu être confirmées comme terminées : {gaps}. Avant d'utiliser le résultat, vérifiez les limites indiquées dans la réponse et les étapes d'exécution.",
+    "es-ES": "No se pudo confirmar que se hayan completado estas solicitudes: {gaps}. Antes de utilizar el resultado, comprueba las limitaciones indicadas en la respuesta y los pasos de ejecución.",
 }.items():
     _CHROME[_locale]["delivery_unconfirmed_gaps"] = _message
 
@@ -186,6 +218,11 @@ for _locale, _done, _partial in (
         "fr-FR",
         "Le plan a terminé ses {n} étapes.",
         "Le plan est terminé : {done} étapes réalisées, {partial} seulement en partie ; les lacunes figurent à la fin du rapport.",
+    ),
+    (
+        "es-ES",
+        "El plan completó sus {n} pasos.",
+        "El plan terminó: {done} pasos completados y {partial} solo en parte; las tareas pendientes se indican al final del informe.",
     ),
 ):
     _CHROME[_locale]["plan_done"] = _done

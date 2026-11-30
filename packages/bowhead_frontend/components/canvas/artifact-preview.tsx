@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 
-import { Chat, FileDown, Maximize, RefreshCw, X } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { ChevronLeft, Chat, FileDown, Maximize, RefreshCw, X } from "@/components/icons";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
+import { copyTextWithFallback } from "@/lib/clipboard";
+import { toast } from "@/lib/use-toast";
 import { DialogShell } from "@/components/ui/dialog";
 import {
   deriveArtifactViewerProfile,
@@ -30,6 +35,7 @@ import {
   ArtifactImagePreview,
   ArtifactRowsPreview,
   ArtifactTextPreview,
+  readablePreviewText,
   ArtifactWorkbookPreview,
   DEFAULT_IMAGE_VIEW_STATE,
   DEFAULT_TEXT_VIEW_STATE,
@@ -89,6 +95,13 @@ export interface PresentationEditHost {
   referencedSlides?: Readonly<Record<string, ReadonlyArray<number>>>;
 }
 
+interface FileReaderToolbar {
+  actions: RowAction[];
+  source: React.ReactNode;
+  primary: React.ReactNode;
+  backLabel: string;
+}
+
 export function ArtifactPreview({
   fileId,
   filename,
@@ -105,6 +118,8 @@ export function ArtifactPreview({
   trust,
   showHeaderTitle = true,
   compactToolbar,
+  headerHost,
+  fileReader,
   allowFileShare = false,
   onReference,
   onDownload,
@@ -120,6 +135,7 @@ export function ArtifactPreview({
   onOpenFailed,
   onClose,
   presentationEdit,
+  onEditingChange,
 }: {
   fileId: string;
   filename: string;
@@ -136,6 +152,9 @@ export function ArtifactPreview({
   trust?: string | null;
   showHeaderTitle?: boolean;
   compactToolbar?: CompactResultToolbar;
+  /** Results pane redesign §6: render the title and actions here (the Results header row), except in the full view. */
+  headerHost?: HTMLElement | null;
+  fileReader?: FileReaderToolbar;
   allowFileShare?: boolean;
   onReference?: () => void;
   onDownload?: () => void;
@@ -151,6 +170,8 @@ export function ArtifactPreview({
   onOpenFailed?: (errorClass: ResultsWorkspaceErrorClass) => void;
   onClose?: () => void;
   presentationEdit?: PresentationEditHost;
+  /** Whether a deck or Word editor is open, so the host keeps this viewer mounted meanwhile. */
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const t = useTranslations("artifact_viewer");
   const href = downloadHref ?? appPath(`/api/v1/files/${encodeURIComponent(fileId)}`);
@@ -252,9 +273,13 @@ export function ArtifactPreview({
         onReload: onContentVersionChanged ?? (() => setReloadToken((value) => value + 1)),
       }
     : null;
+  const [findOpen, setFindOpen] = useState(false);
+  const codeLanguage = codeLanguageForFile(filename, mime);
+  const plainText = profile === "text" && !codeLanguage && mode !== "raw" && /(?:\.txt$|^[^.]+$)/i.test(filename);
   const bodyProps = {
+    reader: fileReader ? { findOpen, plainText } : undefined,
     profile,
-    codeLanguage: codeLanguageForFile(filename, mime),
+    codeLanguage,
     mode,
     preview,
     loading,
@@ -320,6 +345,11 @@ export function ArtifactPreview({
   // Word files: the same host, the edit_document capability (docx inline edit design §7.1, §8.4).
   const canEditDocument = docxPages && !loading && !error && Boolean(presentationEdit) && Boolean(capabilities?.has("edit_document"));
   const editingDocument = docxPages && Boolean(editHost) && editing && expanded;
+  const editorOpen = editingPresentation || editingDocument;
+  const editingChangeRef = useRef(onEditingChange);
+  editingChangeRef.current = onEditingChange;
+  useEffect(() => { editingChangeRef.current?.(editorOpen); }, [editorOpen]);
+  useEffect(() => () => editingChangeRef.current?.(false), []);
   const startEditing = (trigger?: HTMLElement) => {
     if (!expanded && trigger) returnFocusRef.current = trigger;
     editOriginRef.current = expanded ? "full" : "panel";
@@ -376,13 +406,50 @@ export function ArtifactPreview({
   }, [editingDocument, editingPresentation, fileId]);
   // The full view says how many pages of this file wait in the Composer (design §13.7).
   const headerMeta = expanded && referencedPages?.length ? `${meta} · ${t("pages_referenced", { count: referencedPages.length })}` : meta;
+  const textActions: RowAction[] = [];
+  if (fileReader && preview?.text != null && (["text", "json", "markdown"].includes(profile) || mode === "raw")) {
+    if (profile !== "markdown" || mode === "raw") {
+      textActions.push(
+        {
+          id: "find",
+          label: t("text_find"),
+          onSelect: () => {
+            setFindOpen(value => !value);
+            setTextView(current => ({ ...current, query: "" }));
+          },
+        },
+        {
+          id: "wrap",
+          label: t(textView.wrap ? "text_unwrap" : "text_wrap"),
+          onSelect: () => setTextView(current => ({ ...current, wrap: !current.wrap })),
+        },
+      );
+    }
+    const text = preview.text;
+    textActions.push({
+      id: "copy",
+      label: t("text_copy"),
+      onSelect: async () => {
+        const content = readablePreviewText(text, profile, mode === "raw");
+        if (await copyTextWithFallback(content, t("text_copy"))) {
+          toast({ kind: "info", text: t("text_copied") });
+        }
+      },
+    });
+  }
   const sharedHeaderProps = {
+    readerActions: fileReader && [
+      ...textActions,
+      { id: "download", label: t("download"), href, newTab: true, onSelect: onDownload },
+      ...fileReader.actions.map(action => ({ ...action, onSelect: action.onSelect && leaveFullViewThen(action.onSelect) })),
+    ],
     artifactId: fileId, filename, meta: headerMeta, href, onDownload, capabilities, resultRole, mode,
     downloadLabel, feedbackRecorded, onFeedbackUnsupported,
     compactActions,
     onEditPresentation: canEditPresentation || canEditDocument ? startEditing : undefined,
     onReference: onReference && leaveFullViewThen(onReference),
-    referenceLabel: pptxPreview ? t("reference_whole_file") : undefined,
+    // Pages carry their own 「引用这一页」, so the header names the whole file (Word design §8.4, as on a deck).
+    referenceLabel: pptxPreview || docxPages ? t("reference_whole_file") : undefined,
     onViewerModeChange: compactToolbar && onViewerModeChange ? leaveFullViewThen(onViewerModeChange) : onViewerModeChange,
     onOpenHistory: compactToolbar && onOpenHistory ? leaveFullViewThen(onOpenHistory) : onOpenHistory,
   };
@@ -434,18 +501,24 @@ export function ArtifactPreview({
             onExit={finishEditing}
           />
         ) : <>
-        <ArtifactPreviewHeader
-          {...sharedHeaderProps}
-          compactTitle={inPlaceFullView && expanded ? undefined : compactToolbar?.title}
-          onExpand={(trigger) => {
-            returnFocusRef.current = trigger;
-            setExpanded((value) => !value);
-          }}
-          fullViewActive={inPlaceFullView && expanded}
-          allowFileShare={allowFileShare && isSafeHtmlMime(mime)}
-          onClose={inPlaceFullView && expanded ? undefined : onClose}
-          showTitle={showHeaderTitle}
-        />
+        {portalHeader(
+          <ArtifactPreviewHeader
+            {...sharedHeaderProps}
+            fileReader={expanded ? undefined : fileReader}
+            compactText={profile === "text" || profile === "markdown" || profile === "json"}
+            compactTitle={inPlaceFullView && expanded ? undefined : compactToolbar?.title}
+            onExpand={(trigger) => {
+              returnFocusRef.current = trigger;
+              setExpanded((value) => !value);
+            }}
+            fullViewActive={inPlaceFullView && expanded}
+            allowFileShare={allowFileShare && isSafeHtmlMime(mime)}
+            onClose={inPlaceFullView && expanded ? undefined : onClose}
+            showTitle={showHeaderTitle}
+          />,
+          // The full view keeps its own header.
+          headerHost && !compactToolbar && !(inPlaceFullView && expanded) ? headerHost : null,
+        )}
         {!expanded || inPlaceFullView ? <ArtifactPreviewBody {...bodyProps} onReferencePage={referencePage} referencedPages={referencedPages} expanded={inPlaceFullView && expanded} /> : null}
         </>}
       </InPlaceFullView>
@@ -480,6 +553,10 @@ export function ArtifactPreview({
       ) : null}
     </>
   );
+}
+
+function portalHeader(header: React.ReactElement, host: HTMLElement | null): React.ReactNode {
+  return host ? createPortal(header, host) : header;
 }
 
 /** Narrow desktop layout (design §5): action labels become icons in this order before the title gets too narrow. */
@@ -535,6 +612,9 @@ function ArtifactPreviewHeader({
   fullViewActive = false,
   compactTitle,
   compactActions,
+  readerActions,
+  fileReader,
+  compactText,
   onEditPresentation,
   referenceLabel,
 }: {
@@ -561,48 +641,82 @@ function ArtifactPreviewHeader({
   modalClose?: boolean;
   fullViewActive?: boolean;
   compactTitle?: React.ReactNode;
+  readerActions?: RowAction[];
+  fileReader?: FileReaderToolbar;
+  compactText?: boolean;
   compactActions?: React.ComponentProps<typeof ResultObjectActions>["compact"];
   onEditPresentation?: (trigger?: HTMLElement) => void;
 }) {
   const t = useTranslations("artifact_viewer");
+  const compact = Boolean(compactActions || readerActions);
   const expandLabel = t(fullViewActive ? "close" : "open_full");
   const headRef = useRef<HTMLDivElement | null>(null);
   useToolbarFit(headRef, {
     steps: FILE_HEADER_FIT_STEPS,
     first: fileHeaderStacked,
     fits: fileHeaderFits,
-    enabled: !compactActions,
+    enabled: !compact,
   });
+  if (fileReader && readerActions) {
+    return (
+      <header className="artifact-viewer-head library-reader-head">
+        {onClose && (
+          <Button variant="plain" className="library-reader-back" onClick={onClose}>
+            <ChevronLeft size={16} aria-hidden />{fileReader.backLabel}
+          </Button>
+        )}
+        <div className="artifact-viewer-title">
+          <strong title={filename}>{filename}</strong>
+          {fileReader.source}
+        </div>
+        <div className="library-reader-actions">
+          {fileReader.primary}
+          {onExpand && (
+            <Button variant="plain" className={compactText ? "library-expand-text" : undefined}
+              aria-label={expandLabel} title={expandLabel} onClick={event => onExpand(event.currentTarget)}>
+              <Maximize size={16} aria-hidden />
+            </Button>
+          )}
+          <RowActionsMenu actions={readerActions} />
+          {onClose && (
+            <Button variant="plain" className="library-reader-close" aria-label={t("close")} title={t("close")} onClick={onClose}>
+              <X size={16} aria-hidden />
+            </Button>
+          )}
+        </div>
+      </header>
+    );
+  }
   const tools = onExpand || onClose ? (
     <div className="artifact-viewer-tools">
       {onExpand ? (
         <button type="button" aria-label={expandLabel} title={expandLabel} data-fit-key="full"
           onClick={(event) => onExpand(event.currentTarget)}>
           {fullViewActive ? <X size={13} aria-hidden="true" /> : <Maximize size={13} aria-hidden="true" />}
-          {compactActions ? null : <span className="result-action-label">{expandLabel}</span>}
+          {compact ? null : <span className="result-action-label">{expandLabel}</span>}
         </button>
       ) : null}
       {onClose ? (
-        <button type="button" aria-label={t("close")} title={compactActions ? t("close") : undefined}
+        <button type="button" aria-label={t("close")} title={compact ? t("close") : undefined}
           onClick={onClose} data-dialog-initial-focus={modalClose || undefined}>
           <X size={13} aria-hidden="true" />
-          {compactActions ? null : t("close")}
+          {compact ? null : t("close")}
         </button>
       ) : null}
     </div>
   ) : null;
   return (
-    <div ref={headRef} className={compactActions ? "artifact-viewer-head result-file-toolbar" : "artifact-viewer-head"}>
+    <div ref={headRef} className={compact ? "artifact-viewer-head result-file-toolbar" : "artifact-viewer-head"}>
       {compactTitle ?? (
         <div className="artifact-viewer-title">
           {showTitle ? <strong title={filename}>{filename}</strong> : null}
-          {!compactActions && meta ? <span>{meta}</span> : null}
+          {!compact && meta ? <span>{meta}</span> : null}
         </div>
       )}
       <div className="artifact-viewer-actions">
-        {compactActions ? tools : null}
+        {compact ? tools : null}
         <div className="artifact-object-actions">
-          {capabilities && resultRole ? (
+          {readerActions ? <RowActionsMenu actions={readerActions} /> : capabilities && resultRole ? (
             <ResultObjectActions
               artifactId={artifactId}
               capabilities={capabilities}
@@ -626,7 +740,7 @@ function ArtifactPreviewHeader({
               {onReference ? (
                 <button type="button" onClick={onReference}>
                   <Chat size={13} aria-hidden="true" />
-                  {t("reference_in_chat")}
+                  {referenceLabel ?? t("reference_in_chat")}
                 </button>
               ) : null}
               <a href={href} target="_blank" rel="noreferrer" onClick={onDownload}>
@@ -636,13 +750,14 @@ function ArtifactPreviewHeader({
             </>
           )}
         </div>
-        {compactActions ? null : tools}
+        {compact ? null : tools}
       </div>
     </div>
   );
 }
 
 function ArtifactPreviewBody({
+  reader,
   profile,
   codeLanguage,
   mode,
@@ -670,6 +785,7 @@ function ArtifactPreviewBody({
   referencedPages,
 }: {
   profile: ArtifactViewerProfile;
+  reader?: { findOpen: boolean; plainText: boolean };
   /** Syntax grammar derived from the file name/MIME for text previews. */
   codeLanguage: string | null;
   mode: ResultsViewerMode;
@@ -786,6 +902,7 @@ function ArtifactPreviewBody({
         <ArtifactWorkbookPreview text={preview.text} />
       ) : preview.text != null ? (
         <ArtifactTextPreview
+          reader={reader}
           text={preview.text}
           profile={profile}
           language={codeLanguage}

@@ -18,7 +18,7 @@ import { resolveAgentReferenceDocument } from "@/lib/agent-reference-document";
 import { randomUuid } from "@/lib/random-id";
 import { useAgentTrialChatController, type TrialHandoff } from "@/components/chat/use-agent-trial-chat-controller";
 import { clearNewChatDraftForTrial } from "@/lib/agent-trial-composer";
-import { AgentTrialBand, AgentTrialChatContext, TrialFirstQuestions } from "@/components/chat/agent-trial-chat";
+import { AgentTrialBand, AgentTrialChatContext, TrialFirstQuestions, trialTitleKey } from "@/components/chat/agent-trial-chat";
 import { AgentTrialLayoutContext } from "@/components/agents/agent-trial-layout";
 import { useAgentDraftUrl } from "@/lib/use-agent-draft-url";
 import { agentCreationDraftId } from "@/lib/agent-creation-handoff";
@@ -37,7 +37,11 @@ import { documentCanvasOpen, documentCanvasVersion, subscribeDocumentCanvas } fr
 import { subscribeDocumentCanvasRequests } from "@/lib/document-canvas-requests";
 import { recordedChangePointer, subscribeCoachOperationRequests, type CoachReceiptScope } from "@/lib/coach-operation-requests";
 import { subscribeCoachAlignmentContinue } from "@/lib/coach-alignment-cards";
-import { COACH_AGENT_ID, composerAcceptsContinue, shouldSendStagedContinue } from "@/lib/coach-alignment-continue";
+import { COACH_AGENT_ID, composerAcceptsContinue, draftConnectionKind, sendCarriesDraftBinding, shouldSendStagedContinue } from "@/lib/coach-alignment-continue";
+import { agentCreationPanel, prepareCoachCreationPrefill, type AgentCreationPanel } from "@/lib/agent-creation-coach";
+import { AgentCreationComposerHint, DraftConnectionLine } from "@/components/home/agent-creation-prompt";
+import { focusComposerFallback } from "@/lib/composer-menu";
+import { usePlanningModePref } from "@/lib/planning-mode-pref";
 import { DocumentDraftCanvasObject, type DocumentDraftCanvasPublication } from "@/components/canvas/document-draft-canvas-object";
 import { DocumentCanvasList } from "@/components/canvas/document-canvas-list";
 import { ConfigurationCanvasHost, ConfigurationCanvasStrip, type ConfigurationCanvasObject } from "@/components/canvas/configuration-canvas-host";
@@ -70,6 +74,7 @@ import {
   type ComposerDraftControl,
   type ComposerDraftSubmissionContext,
   type ComposerDraftWriteProtocol,
+  type ComposerSubmissionShape,
 } from "@/components/chat/v2-composer";
 import { ComposerRecoveryNotice } from "@/components/chat/composer-recovery-notice";
 import { CreateToolCard } from "@/components/canvas/sections/create-tool-card";
@@ -206,12 +211,14 @@ import {
   useSessionTitleOverrides,
 } from "@/lib/session-rename";
 import { resolveSessionTopbarTitle, sessionTopbarMenuTarget } from "@/lib/session-topbar-title";
+import { currentSessionIsTrial, withCurrentSession } from "@/lib/sidebar-current-session";
 import { pickScenarioFromText, pickScenarioFromUrl } from "@/lib/scenarios";
 import { notifySessionListChanged } from "@/lib/session-list-events";
 import { useSessionList } from "@/lib/use-sessions";
 import { olderSessionsPaging } from "@/components/sidebar/older-sessions-row";
 import {
   captureComposerSubmissionWireSnapshot,
+  planningWireMode,
   useTurnRunner,
   type ArchivedTurnsHydrationPatch,
   type CurrentTurnHydrationPatch,
@@ -288,7 +295,7 @@ import {
   shouldRouteSecondaryChatEntryThroughComposer,
   terminalChatActionAttachmentsSupported,
 } from "@/lib/terminal-chat-capability";
-import { restoreActiveSpace, useSpace } from "@/lib/use-space";
+import { restoreActiveSpace, SPACE_SWITCHED_EVENT, useSpace } from "@/lib/use-space";
 import { requestCanvasResultOpen } from "@/lib/canvas-workspace-focus";
 import type {
   AttachmentRef,
@@ -842,6 +849,7 @@ function CanvasHomeInner() {
   const locale = useLocale();
   const tSidebar = useTranslations("sidebar");
   const tHome = useTranslations("home");
+  const tAgentTrial = useTranslations("agent_trial");
   const tComposer = useTranslations("composer");
   const tCreateAgent = useTranslations("create_subagent");
   const tMarketplace = useTranslations("agents_marketplace");
@@ -2631,6 +2639,15 @@ function CanvasHomeInner() {
     useState<CreateSubagentOpenPayload | null>(null);
   const [subagentEntryIntent, setSubagentEntryIntent] = useState(false);
   const [subagentEntryChooser, setSubagentEntryChooser] = useState(false);
+  // Create Agent through @Coach (CreateCoach board C1/C2): New work names the task, its composer starts with
+  // "@Coach …", and the right panel stays closed until Coach saves a draft or the Owner opens one below the
+  // composer. Page state, so Back leaves to the page that offered Create Agent; sending or New work ends it.
+  // The purpose an entry handed over continues the prefilled sentence and seeds 自己填表 (subagentCardPayload).
+  const [agentCreation, setAgentCreation] = useState<{ coachUnavailable: boolean } | null>(null);
+  // An "@Coach …" document for the composer on screen (New work or the conversation), only for the draft scope it
+  // was resolved in: a send that creates the session, or opening another one, drops it.
+  const [coachPrefill, setCoachPrefill] = useState<{ surface: "home" | "workbench"; scopeKey: string; document: InputDocument } | null>(null);
+  const coachPrefillRequestRef = useRef<AbortController | null>(null);
   const [draftChatSubmissionError, setDraftChatSubmissionError] = useState<string | null>(null);
   const [canvasResultsSelected, setCanvasResultsSelected] = useState(false);
   const [canvasResultsReveal, setCanvasResultsReveal] = useState<{ sessionId: string; sequence: number } | null>(null);
@@ -2727,6 +2744,8 @@ function CanvasHomeInner() {
   const [documentReceipt, setDocumentReceipt] = useState<DocumentDraftCanvasPublication | null>(null);
   const draftChatEditEnabled = authSession?.me?.capabilities?.subagent_authoring?.draft_chat_edit === true;
   const unifiedDraftEnabled = authSession?.me?.capabilities?.subagent_authoring?.unified_draft === true;
+  // Coach saves a creation draft only with draft chat editing, and the prefill needs the composer's @ references.
+  const coachCreationAdmitted = unifiedDraftEnabled && draftChatEditEnabled && referenceInputEnabled;
   const subagentCanvasEnabled = authSession?.me?.capabilities?.subagent_authoring?.authoring === true;
   const { showDraftInUrl, scopeMatches: draftScopeMatches } = useAgentDraftUrl({
     searchParams,
@@ -2746,6 +2765,7 @@ function CanvasHomeInner() {
       setSubagentCardPayload(null);
       setSubagentEntryIntent(false);
       setSubagentEntryChooser(false);
+      leaveAgentCreation();
       setDraftChatSubmissionError(null);
       setCanvasResultsSelected(false);
     },
@@ -2763,12 +2783,13 @@ function CanvasHomeInner() {
       documentCanvas.deselect();
       resourceCanvas.select(null);
       operationCanvas.select(null);
-      setSubagentEntryIntent(true);
-      setSubagentEntryChooser(true);
       setSubagentCardPayload({ purpose_hint: purpose, draft_id: null, draft_status: null, draft_title: null });
-      setSubagentCardOpen(true);
       setCanvasResultsSelected(false);
       settingsCanvas.deselect();
+      // Coach drafting keeps the panel closed (C2); without it (draft chat editing off, no @ references) the chooser opens.
+      const panel = agentCreationPanel("entry", coachCreationAdmitted);
+      openAgentCreationPanel(panel);
+      if (panel === "closed") enterAgentCreation(purpose);
     },
   });
   const settingsTarget = settingsCanvas.target;
@@ -2809,7 +2830,8 @@ function CanvasHomeInner() {
     if (window.matchMedia?.("(min-width: 1024px)").matches) openTrialEditor(trialEditorAgentId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per trial
   }, [trialEditorAgentId, trialCanvasReady, trialChat.origin, trialChat.scopeKey]);
-  const captureCanvasSubmissionWire = (actionKind: "start" | "steer", hasReferenceInput: boolean, documentRevisionTarget?: DocumentRevisionTarget, bindDraft = true): ComposerSubmissionWireSnapshot | null => {
+  const captureCanvasSubmissionWire = (actionKind: "start" | "steer", referenceInput: InputDocument | null, documentRevisionTarget?: DocumentRevisionTarget, bindDraft = true): ComposerSubmissionWireSnapshot | null => {
+    const hasReferenceInput = referenceInput !== null;
     // A trial message is an ordinary @ start: no plan mode and no editor binding, even with the Agent editor open.
     if (trialChatActive && hasReferenceInput && !documentRevisionTarget) {
       return actionKind === "start" ? captureComposerSubmissionWireSnapshot(activeSessionId, false, null) : null;
@@ -2818,9 +2840,11 @@ function CanvasHomeInner() {
       if (actionKind !== "start" || hasReferenceInput || documentRevisionTarget.session_id !== activeSessionId) return null;
       return captureComposerSubmissionWireSnapshot(activeSessionId, authSession?.me?.capabilities?.planning === true, null);
     }
-    const snapshot = captureComposerSubmissionWireSnapshot(activeSessionId,
-      authSession?.me?.capabilities?.planning === true,
-      bindDraft && actionKind === "start" && !hasReferenceInput ? activeDraftChatBinding : null);
+    const unbound = captureComposerSubmissionWireSnapshot(activeSessionId, authSession?.me?.capabilities?.planning === true, null);
+    const snapshot = bindDraft && activeDraftChatBinding && sendCarriesDraftBinding({
+      bound: true, trialChat: trialChatActive, documentRevision: Boolean(documentRevisionTarget),
+      actionKind, referenceInput, planningMode: unbound.planningMode,
+    }) ? { ...unbound, draftChatBinding: { ...activeDraftChatBinding } } : unbound;
     if (activeCanvasSelection?.kind === "resource") {
       if (!bindDraft || actionKind !== "start" || hasReferenceInput || snapshot.planningMode === "planning") {
         setBanner(tCoachResourceEditor("chat_protocol_unavailable")); return null;
@@ -3305,35 +3329,25 @@ function CanvasHomeInner() {
   });
 
   // Optimistic injection: when a turn starts but the backend session has not appeared in /api/v1/sessions yet,
-  // synthesize a local "streaming…" entry so users see it immediately.
+  // synthesize a local "streaming…" entry so users see it immediately. An Owner draft trial is never listed, so it
+  // is not injected either: the open list agrees with the one a reload shows (116 pass 2, G7).
+  const runnerSessionIsTrial = Boolean(runner.sessionId) && currentSessionIsTrial({
+    sessionId: runner.sessionId ?? "",
+    openedTrialSessionId: sessionTrial?.sessionId ?? null,
+    trialChat: { active: trialChatActive, sessionId: trialChat.sessionId },
+  });
   const groups = useMemo<SessionGroup[]>(() => {
     if (!runner.started || !runner.sessionId) return remoteGroups;
-
-    const sid = runner.sessionId;
-    const exists = remoteGroups.some((g) =>
-      g.items.some((it) => it.id === sid),
-    );
-    if (exists) return remoteGroups;
-
     const optimistic: SessionItem = {
-      id: sid,
+      id: runner.sessionId,
       title: runner.sessionTitle || runner.user || ts("new_session"),
       intents: runner.intent ? [runner.intent] : [],
       time: runner.running ? ts("streaming") : ts("just_now"),
       state: runner.running ? "active" : "done",
     };
-    const today = remoteGroups.find((g) => g.id === "today");
-    if (today) {
-      return remoteGroups.map((g) =>
-        g.id === "today" ? { ...g, items: [optimistic, ...g.items] } : g,
-      );
-    }
-    return [
-      { id: "today", label: "TODAY", items: [optimistic] },
-      ...remoteGroups,
-    ];
+    return withCurrentSession(remoteGroups, { item: optimistic, trial: runnerSessionIsTrial });
   }, [remoteGroups, runner.started, runner.sessionId, runner.sessionTitle,
-      runner.user, runner.intent, runner.running]);
+      runner.user, runner.intent, runner.running, runnerSessionIsTrial]);
 
   // file-management-v2 P2 "在新会话中使用": files page writes a one-time sessionStorage key before navigating here.
   //
@@ -3504,7 +3518,7 @@ function CanvasHomeInner() {
     const capturedWireSnapshot = referenceRecovery?.wireSnapshot
       ?? recoveredSubmission?.wireSnapshot
       ?? submissionContext?.wireSnapshot
-      ?? captureCanvasSubmissionWire("start", Boolean(submissionContext?.referenceInputDocument), undefined, !replaySourceTurnId && !preparedTerminalAction);
+      ?? captureCanvasSubmissionWire("start", submissionContext?.referenceInputDocument ?? null, undefined, !replaySourceTurnId && !preparedTerminalAction);
     if (!capturedWireSnapshot) return false;
     // Continue is an ordinary start: it never carries planning mode or an open draft, settings or resource editor.
     const sendWireSnapshot = continueCheckpointIds?.length
@@ -4601,6 +4615,7 @@ function CanvasHomeInner() {
     setActiveSessionId(null);              // Crucial: clear it so Gateway creates a new session on the next message.
     setResetSignal((k) => k + 1);          // Runner clears canvas + turn state.
     setComposerResetKey((k) => k + 1);     // remount → clear draft/files + focus
+    leaveAgentCreation();                  // New work is ordinary new work again.
     setSessionsRefreshKey((k) => k + 1);
     setHydrate(null);
     return "created" as const;
@@ -4761,7 +4776,140 @@ function CanvasHomeInner() {
     notifySessionListChanged();
   };
 
+  // A conversation belongs to the Space it was created in, while the next message is sent with the tab's
+  // Space. Choosing another Space in this tab (the picker already confirmed unsaved Canvas changes) therefore
+  // leaves the open or opening conversation for New Work in the chosen Space, instead of keeping a conversation
+  // on screen that the chosen Space cannot continue. Reopening a conversation restores its own Space without
+  // firing SPACE_SWITCHED_EVENT, so it never leaves itself.
+  const leaveSessionForSwitchedSpace = async () => {
+    let urlSessionId: string | null = null;
+    try {
+      urlSessionId = new URL(window.location.href).searchParams.get("session");
+    } catch {
+      // Page state remains the primary source when URL parsing is unavailable.
+    }
+    const openSessionId =
+      activeSessionIdRef.current ?? requestedSessionIdRef.current ?? runner.sessionId ?? urlSessionId;
+    if (!openSessionId) return;
+    let left = false;
+    try {
+      left = (await resetToNewWork({ confirmNavigation: false })) !== "cancelled";
+    } catch {
+      left = false;
+    }
+    if (!left) {
+      // As after deleting the open conversation: when the in-page reset declines or fails, load New Work.
+      try {
+        window.location.assign(appPath("/"));
+      } catch {
+        // The Space choice is already saved; the next load opens its New Work.
+      }
+    }
+  };
+  const leaveSessionForSwitchedSpaceRef = useRef(leaveSessionForSwitchedSpace);
+  leaveSessionForSwitchedSpaceRef.current = leaveSessionForSwitchedSpace;
+  useEffect(() => {
+    const onSpaceSwitched = () => {
+      void leaveSessionForSwitchedSpaceRef.current();
+    };
+    window.addEventListener(SPACE_SWITCHED_EVENT, onSpaceSwitched);
+    return () => window.removeEventListener(SPACE_SWITCHED_EVENT, onSpaceSwitched);
+  }, []);
+
   const showingReportOnly = Boolean(reportOnlySessionId && activeSessionId === reportOnlySessionId);
+
+  // ── Create Agent through @Coach (CreateCoach board) ──
+  // The composer on screen: New work's (also while an editor is open before the first message) or the conversation's.
+  const composerSurface: "home" | "workbench" = runner.started || showingReportOnly ? "workbench" : "home";
+  const agentCreationActive = agentCreation !== null && composerSurface === "home" && !sessionLoading && !activeSessionId;
+  // Sending (the runner starts a session) or opening a session ends creation mode.
+  useEffect(() => {
+    if (runner.started || activeSessionId) setAgentCreation(null);
+  }, [runner.started, activeSessionId]);
+  useEffect(() => {
+    setCoachPrefill((current) => current && current.scopeKey !== composerDraftScopeKey ? null : current);
+  }, [composerDraftScopeKey]);
+  const homeComposerDockRef = useRef<HTMLDivElement | null>(null);
+  const focusHomeComposer = () => {
+    requestAnimationFrame(() => focusComposerFallback(homeComposerDockRef.current?.querySelector<HTMLElement>(".composer-v2") ?? null));
+  };
+  /**
+   * Stage "@Coach <text>" (the reference the @ menu inserts) into the composer on screen. A composer that holds
+   * content keeps it and is only focused. Resolves false when Coach can't be referenced right now.
+   */
+  const requestCoachPrefill = async (surface: "home" | "workbench", text: string): Promise<boolean> => {
+    coachPrefillRequestRef.current?.abort();
+    const scope = referenceInputEnabled ? submissionRecoveryScope : null;
+    const scopeKey = composerDraftScopeKey;
+    if (!scope) return false;
+    const controller = new AbortController();
+    coachPrefillRequestRef.current = controller;
+    const control = surface === "home" ? homeComposerDraftControlRef : workbenchComposerDraftControlRef;
+    const result = await prepareCoachCreationPrefill({
+      readControl: () => control.current, scope, coachLabel: tMarketplace("system_agent_coach_name"), text, signal: controller.signal,
+    });
+    if (coachPrefillRequestRef.current !== controller) return true;
+    coachPrefillRequestRef.current = null;
+    if (composerDraftScopeKeyRef.current !== scopeKey) return true;
+    if (result.status === "staged") setCoachPrefill({ surface, scopeKey, document: result.document });
+    else if (result.status === "kept" && surface === "home") focusHomeComposer();
+    return result.status !== "unavailable";
+  };
+  const enterAgentCreation = (purpose: string | null) => {
+    setAgentCreation({ coachUnavailable: false });
+    // A purpose handed over (a feedback suggestion) continues the sentence.
+    const text = purpose ? tCreateAgent("coach_entry_prefill_purpose", { purpose }) : tCreateAgent("coach_entry_prefill");
+    void requestCoachPrefill("home", text).then((available) => {
+      if (available) return;
+      setAgentCreation((current) => current ? { coachUnavailable: true } : current);
+      focusHomeComposer();
+    });
+  };
+  const leaveAgentCreation = () => {
+    coachPrefillRequestRef.current?.abort();
+    coachPrefillRequestRef.current = null;
+    setAgentCreation(null);
+    setCoachPrefill(null);
+  };
+  const openAgentCreationPanel = (panel: AgentCreationPanel) => {
+    if (panel === "closed") {
+      setSubagentCardOpen(false);
+      return;
+    }
+    const chooser = panel === "chooser";
+    canvasOpenIntentRef.current += 1;
+    documentCanvas.deselect();
+    resourceCanvas.select(null);
+    operationCanvas.select(null);
+    settingsCanvas.deselect();
+    setSubagentEntryIntent(chooser);
+    setSubagentEntryChooser(chooser);
+    setSubagentCardOpen(true);
+    setCanvasResultsSelected(false);
+  };
+  // The line above the composer and the editor's "connected" badge follow the predicate the submission capture uses.
+  const [composerShapes, setComposerShapes] = useState<Record<"home" | "workbench", ComposerSubmissionShape | null>>({ home: null, workbench: null });
+  const reportComposerShape = useCallback((surface: "home" | "workbench", shape: ComposerSubmissionShape) => setComposerShapes((current) => {
+    const previous = current[surface];
+    if (previous?.referenceInput === shape.referenceInput && previous?.documentRevision === shape.documentRevision) return current;
+    return { ...current, [surface]: shape };
+  }), []);
+  const reportHomeComposerShape = useCallback((shape: ComposerSubmissionShape) => reportComposerShape("home", shape), [reportComposerShape]);
+  const reportWorkbenchComposerShape = useCallback((shape: ComposerSubmissionShape) => reportComposerShape("workbench", shape), [reportComposerShape]);
+  const [planningPreference] = usePlanningModePref();
+  const activeComposerShape = composerShapes[composerSurface];
+  const draftConnection = selectedAgentObject ? draftConnectionKind({
+    bound: draftChatPresentationConnected,
+    trialChat: trialChatActive,
+    documentRevision: activeComposerShape?.documentRevision ?? false,
+    actionKind: runner.running ? "steer" : "start",
+    referenceInput: activeComposerShape?.referenceInput ?? null,
+    planningMode: planningWireMode(authSession?.me?.capabilities?.planning === true, planningPreference),
+  }) : "none";
+  const draftConnectionLine = (placement: "home" | "workbench") => selectedAgentObject && draftConnection !== "none" ? (
+    <DraftConnectionLine kind={draftConnection} placement={placement}
+      title={selectedAgentObject.payload.draft_title || selectedAgentObject.initialDraft?.definition.display_name || tCreateAgent("entry_untitled")} />
+  ) : null;
   // Single-column home page (Workbench Spec §1「标题 → 输入框 → 三张提议卡 → 分组」): the input occupies a HomeWorkSurface slot
   // after the heading (DOM, focus and screen-reader order match visual order).
 
@@ -4810,14 +4958,23 @@ function CanvasHomeInner() {
   // the home surface shows the actionable join/create guidance instead of a
   // disabled composer that cannot submit anything.
   const showHomeComposer = workspace.loading || Boolean(workspace.error) || Boolean(activeWorkspaceId);
+  // An Owner draft trial is named like its band (「试用草稿 · …」) until its session has a title of its own; its first
+  // screen shows no home heading (116 pass 2, G5).
+  const trialTitle = trialChat.value
+    ? tAgentTrial(trialTitleKey(trialChat.value.candidateKind), { agent: trialChat.value.agentName })
+    : null;
   // The home surface's H1 doubles as the top-bar title, so the large-title pattern shows it once.
   const homeTitle = !runner.started && !showingReportOnly && !sessionLoading
-    ? tHome(homePageTitleKey({
+    ? trialTitle ?? (agentCreationActive ? tMarketplace("create_agent") : tHome(homePageTitleKey({
       workspaceId: activeWorkspaceId || null,
       workspaceLoading: workspace.loading,
       workspaceError: workspace.error,
-    }))
+    })))
     : null;
+  // Create Agent names the task above the composer; the composer slot adds the hint and the draft links (C1/C2).
+  const agentCreationHeading = agentCreationActive
+    ? { title: tMarketplace("create_agent"), detail: tCreateAgent("coach_entry_subtitle") }
+    : undefined;
   const showSubmissionRecovery = recoveredSubmission !== null && submissionOutcomeUnknown;
   const subagentCanvas = agentEntryVisible ? (
     subagentEntryChooser && unifiedDraftEnabled ? (
@@ -5232,6 +5389,15 @@ function CanvasHomeInner() {
       {draftChatSubmissionError === object.payload.draft_id ? <Notice tone="error">{tSubagents("draft_chat_protocol_unavailable")}</Notice> : null}
       <AgentDraftCanvasObject key={object.incarnation} object={object} workspaceId={activeWorkspaceId} teamId={authSession?.me?.team_id ?? undefined} unified={unifiedDraftEnabled} continuous={multipleCanvasEnabled}
         connected={draftChatPresentationConnected && selectedAgentObject?.key === object.key}
+        chatLinked={draftConnection !== "none" && selectedAgentObject?.key === object.key}
+        // C3: beside a composer whose sends edit this draft, "Let Coach draft it" writes "@Coach …" there.
+        onDraftWithCoach={draftChatPresentationConnected && referenceInputEnabled && selectedAgentObject?.key === object.key ? () => {
+          const scope = composerDraftPersistenceScope;
+          if (!scope) return Promise.resolve(false);
+          canvasOpenIntentRef.current += 1;
+          setComposerRevealRequest({ id: randomUuid(), scopeKey: composerDraftScopeSignature(scope) });
+          return requestCoachPrefill(composerSurface, tCreateAgent("coach_entry_prefill"));
+        } : undefined}
         onBinding={agentCanvas.bind} onTitle={agentCanvas.title} onClose={closeAgentCanvas} onActivate={selectAgentCanvas}
         onMarker={(value) => reportCanvasMarker(object.key, value)}
         // A clarification is answered in chat only while the chat is connected to this draft.
@@ -5407,6 +5573,7 @@ function CanvasHomeInner() {
 
   const homeComposerDock = (
     <div
+      ref={homeComposerDockRef}
       className="home-work-composer-dock home-work-composer-dock--inline"
     >
       <div className="home-work-composer-inner">
@@ -5429,8 +5596,10 @@ function CanvasHomeInner() {
               : handleAbandonRecoveredSubmission}
           />
         ) : null}
+        {draftConnectionLine("home")}
         <V2Composer
           onInputInteraction={() => { canvasOpenIntentRef.current += 1; }}
+          onSubmissionShapeChange={reportHomeComposerShape}
           surface="home"
           key={`${composerResetKey}:${trialComposerGeneration}`}
           draftControlRef={homeComposerDraftControlRef}
@@ -5481,13 +5650,29 @@ function CanvasHomeInner() {
             ?? (recoveredSubmission && !("input_document" in recoveredSubmission) && !recoveredSubmission.wireSnapshot?.documentRevisionTarget ? recoveredSubmission.message : null)
             ?? externalComposerPrefill
           }
-          prefillInputDocument={externalAgentDocument}
+          prefillInputDocument={externalAgentDocument
+            ?? (coachPrefill?.surface === "home" && coachPrefill.scopeKey === composerDraftScopeKey ? coachPrefill.document : null)}
           onPrefillInputDocumentConsumed={(disposition) => {
-            setExternalAgentDocument(null);
-            if (disposition === "discarded") setAgentUseNotice(agentUseDraftPreservedText);
+            if (externalAgentDocument) {
+              setExternalAgentDocument(null);
+              if (disposition === "discarded") setAgentUseNotice(agentUseDraftPreservedText);
+              return;
+            }
+            // "@Coach …" over a draft the composer hydrated meanwhile: the draft stays, the composer gets focus.
+            setCoachPrefill(null);
+            if (disposition === "discarded") focusHomeComposer();
           }}
           onPrefillConsumed={() => setExternalComposerPrefill(null)}
         />
+        {agentCreationActive && agentCreation ? (
+          <AgentCreationComposerHint
+            requestContext={{ teamId: authSession?.me?.team_id ?? "", workspaceId: activeWorkspaceId }}
+            coachUnavailable={agentCreation.coachUnavailable}
+            onOpenDraft={(draftId) => void openAgentCanvas({ purpose_hint: null, draft_id: draftId, draft_status: null, draft_title: null })}
+            onShowAllDrafts={() => openAgentCreationPanel(agentCreationPanel("show_drafts", true))}
+            onNewDraft={() => openAgentCreationPanel(agentCreationPanel("new_draft", true))}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -5530,7 +5715,7 @@ function CanvasHomeInner() {
   });
   const topbarTitle = displaySessionTitle
     || (pendingSessionId ? pendingSessionTitle : "")
-    || (titleSessionId ? tSidebar("new_work") : homeTitle ?? tSidebar("new_work"));
+    || (titleSessionId ? trialTitle ?? tSidebar("new_work") : homeTitle ?? tSidebar("new_work"));
   const submitTopbarRename = async (sessionId: string, title: string) => {
     setRenamingSessionId(null);
     if (title === displaySessionTitle) return;
@@ -5704,8 +5889,17 @@ function CanvasHomeInner() {
           }
           onPrefillConsumed={() => setExternalComposerPrefill(null)}
           composerSubmitRequest={composerSubmitRequest}
-          prefillInputDocument={alignmentContinueDocument}
-          onPrefillInputDocumentConsumed={onAlignmentContinueConsumed}
+          prefillInputDocument={alignmentContinueDocument
+            ?? (coachPrefill?.surface === "workbench" && coachPrefill.scopeKey === composerDraftScopeKey ? coachPrefill.document : null)}
+          onPrefillInputDocumentConsumed={(disposition) => {
+            if (alignmentContinueDocument) {
+              onAlignmentContinueConsumed(disposition);
+              return;
+            }
+            setCoachPrefill(null);
+          }}
+          composerNotice={draftConnectionLine("workbench")}
+          onComposerSubmissionShapeChange={reportWorkbenchComposerShape}
           prefillAttachments={
             recoveredChatAction?.attachments
             ?? recoveredSubmission?.attachments
@@ -5809,7 +6003,8 @@ function CanvasHomeInner() {
           homePane={!runner.started && !showingReportOnly ? <HomeWorkSurface workspaceId={activeWorkspaceId || null} workspaceName={workspace.activeName}
             workspaceLoading={workspace.loading} workspaceError={workspace.error} readOnly={sendReadOnlyActive}
             onStartPrompt={(prompt) => { setExternalComposerPrefill(prompt); return true; }} onWorkspaceInvalidated={workspace.refresh}
-            composerSlot={showHomeComposer ? homeComposerDock : undefined} composerOnly={trialChatActive} /> : undefined}
+            composerSlot={showHomeComposer ? homeComposerDock : undefined} composerOnly={trialChatActive} composerOnlyTitle={trialTitle ?? undefined}
+            creationHeading={agentCreationHeading} /> : undefined}
         />
       ) : (
         <div className={`home-work-page${editorCanvas ? " home-work-page--agent-creation" : ""}`}>
@@ -5833,8 +6028,10 @@ function CanvasHomeInner() {
               }}
               onWorkspaceInvalidated={workspace.refresh}
               composerSlot={showHomeComposer ? homeComposerDock : undefined}
-              // An Owner draft trial's first screen offers its own case questions, not ordinary work (F24).
+              // An Owner draft trial's first screen offers its own case questions, not ordinary work (F24, G5).
               composerOnly={trialChatActive}
+              composerOnlyTitle={trialTitle ?? undefined}
+              creationHeading={agentCreationHeading}
             />
           </div>
           {editorCanvas ? (

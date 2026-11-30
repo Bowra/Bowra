@@ -1,9 +1,18 @@
 import { localizedToolText } from "./tool-display";
 
+/**
+ * Built-in Tools every picker hides but keeps where already selected (the run leaves them out): the team turned
+ * them off, or this deployment does not provide them. They are neither offered nor reported as unavailable.
+ */
+export function keptOnlyToolRefs(catalog: { team_disabled_tools?: string[]; deployment_unavailable_tools?: string[] } | null | undefined): Set<string> {
+  return new Set([...(catalog?.team_disabled_tools ?? []), ...(catalog?.deployment_unavailable_tools ?? [])]);
+}
+
 /** Shared reason copy for all Agent authoring pickers; the server owns eligibility. */
 export function toolSelectionLockedReasonKey(reason: string) {
   if (reason === "approval_executor_unavailable") return "draft_locked_approval_executor";
   if (reason === "tool_disabled_by_team") return "draft_locked_disabled_by_team";
+  if (reason === "tool_not_in_deployment") return "draft_locked_not_in_deployment";
   if (reason === "mcp_feature_unlicensed") return "draft_locked_mcp";
   if (reason === "risk_metadata_unknown") return "draft_locked_risk_unknown";
   if (reason === "precise_skill_scope_required") return "draft_locked_precise_skill_scope";

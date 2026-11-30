@@ -1169,6 +1169,7 @@ class SkillSummaryDTO(BaseModel):
     description_zh: str = ""
     description_de: str = ""
     description_fr: str = ""
+    description_es: str = ""
     category: str = ""
     usage_summary: ResourceUsageSummaryDTO | None = None
     # skill-import batch 1 (tech-design r3 §2): pending import state: null | pending | cleared | overridden;

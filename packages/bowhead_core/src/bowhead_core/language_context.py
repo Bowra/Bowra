@@ -23,7 +23,8 @@ from bowhead_core.iana_time_zone import load_iana_time_zone
 from bowhead_core.team_language_policy import SOURCE_LOCK, SOURCE_TEAM_DEFAULT, output_language_decision
 
 # v1 supported languages (same domain for UI and answers).
-SUPPORTED_LANGUAGES = ("zh-CN", "en-US", "de-DE", "fr-FR")
+SUPPORTED_LANGUAGES = ("zh-CN", "en-US", "de-DE", "fr-FR", "es-ES")
+_SNAPSHOT_LANGUAGES = SUPPORTED_LANGUAGES
 SUPPORTED_DATA_LANGUAGES = ("zh-CN", "en-US")
 DEFAULT_LANGUAGE = "en-US"
 # Source-data language describes existing data, independently of product copy.
@@ -38,6 +39,14 @@ def german_ai_output_enabled() -> bool:
         "yes",
         "on",
     }
+
+
+def allowed_answer_language_preferences() -> tuple[str, ...]:
+    """Return the answer preferences admitted by the current deployment."""
+    values = ["auto", "follow_input", "en-US", "zh-CN", "fr-FR", "es-ES"]
+    if german_ai_output_enabled():
+        values.append("de-DE")
+    return tuple(values)
 
 
 # Third settings tier (scheme A=③): follow this question's **carrier language**.
@@ -66,11 +75,11 @@ class LanguageContext:
     time_zone: str = ""
 
     def __post_init__(self) -> None:
-        if self.ui_language not in SUPPORTED_LANGUAGES:
+        if self.ui_language not in _SNAPSHOT_LANGUAGES:
             raise ValueError(
                 f"unsupported ui_language: {self.ui_language} (supported: {SUPPORTED_LANGUAGES})",
             )
-        if self.output_language not in SUPPORTED_LANGUAGES:
+        if self.output_language not in _SNAPSHOT_LANGUAGES:
             raise ValueError(
                 f"unsupported output_language: {self.output_language}",
             )
@@ -152,6 +161,8 @@ class LanguageContext:
         # ─── data_language ──────────────────────────────────────
         # Workspace-level attribute, no user override.
         data = _normalize_or_none(workspace_settings.get("default_data_language")) or DEFAULT_DATA_LANGUAGE
+        if data == "es-ES":
+            data = DEFAULT_DATA_LANGUAGE
 
         # ─── week_start_day ─────────────────────────────────────
         wsd_raw = workspace_settings.get("week_start_day")
@@ -430,7 +441,7 @@ def _normalize_accept_language(header: str | None) -> str | None:
     """Choose a supported browser language by quality, preserving order on ties."""
     if not header:
         return None
-    locales = {"zh": "zh-CN", "en": "en-US", "de": "de-DE", "fr": "fr-FR"}
+    locales = {"zh": "zh-CN", "en": "en-US", "de": "de-DE", "fr": "fr-FR", "es": "es-ES"}
     candidates: list[tuple[float, int, str]] = []
     for index, item in enumerate(header.split(",")):
         parts = item.strip().split(";")

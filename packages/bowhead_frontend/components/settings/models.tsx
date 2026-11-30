@@ -12,10 +12,11 @@ import { modelExternalCapabilitiesPath, modelSettingsOverviewPath, teamSettingsP
  * Production Review / Apply keeps the existing server-authoritative evidence contract.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { appPath } from "@/lib/base-path";
+import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { claimBowraImport, startBowraConnection, type BowraImport } from "@/lib/bowra-connect-api";
 import { ApiError } from "@/lib/api-client";
@@ -38,14 +39,22 @@ import { RetrySettingSection } from "@/components/settings/models/retry-setting-
 import { runtimeParametersValid, type ParameterPreview, type ParameterProfile, type RuntimeParameters } from "@/lib/runtime-parameters";
 
 import {
-  AlertTriangle, Bolt, Bot, Check, ChevronDown, ChevronRight, Cpu, Database, Edit, Info,
+  AlertTriangle, Bolt, Bot, Check, ChevronDown, ChevronRight, Cpu, Database, Edit, ExternalLink, Info,
   Layers, Lock, Palette, Plug, Plus, RefreshCw, Search, Server, Spinner, Trash,
   Users, XSm,
 } from "@/components/icons";
 import { AiFillPanel, type AiFillApplyReceipt } from "@/components/config-copilot/ai-fill-panel";
 import { DiscoveryPicker } from "@/components/settings/models/discovery-picker";
-import { DialogShell } from "@/components/ui/dialog";
+import { Dialog, DialogShell } from "@/components/ui/dialog";
+import { MODEL_ADMIN_ROLES, teamRoleForUser } from "@/lib/settings-navigation";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
+import { Field } from "@/components/ui/field";
+import { KeyValueTable, type KeyValueRow, type KeyValueView } from "@/components/ui/key-value-table";
+import { ListEditor } from "@/components/ui/list-editor";
+import { Table } from "@/components/ui/table";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import {
   connectionUseLabelKey,
   isKnowledgeBaseRole,
@@ -891,6 +900,7 @@ export type SaveBlockReason =
   | "name_format"
   | "address_missing"
   | "api_version_missing"
+  | "custom_request_invalid"
   | "no_model"
   | "duplicate_ids"
   | "capability_missing"
@@ -915,20 +925,6 @@ export interface SaveGateInput {
     maxOutputTokens?: number;
     parameterError?: string;
   }>;
-}
-
-/**
- * Required-field markers.
- *
- * ★ User testing: leaving "来源标识" blank for a new connection disabled Save — the page **said nothing**.
- * The asterisk tells users the field is required before filling it; `saveBlockReason` explains where they are blocked afterward.
- * Both are needed: an asterisk alone does not explain the disabled button; a reason alone requires hitting the block first.
- *
- * Mark **only fields genuinely required by the save gate** — marking without blocking, or blocking without marking, misleads users:
- * do not mark the key (save does not require it; only the "验证计划" does).
- */
-function RequiredMark() {
-  return <span className="star" aria-hidden="true">*</span>;
 }
 
 /**
@@ -970,7 +966,8 @@ export function saveBlockReason(
   if (!name) return "name_missing";
   if (opts.v2Enabled && !V2_RUNTIME_KEY.test(name)) return "name_format";
   if (!opts.addressValid) return "address_missing";
-  if (!opts.protocolFieldsValid) return "api_version_missing";
+  // custom_http's protocol fields are its request templates, not an API version: name the right one.
+  if (!opts.protocolFieldsValid) return draft.protocol === "custom_http" ? "custom_request_invalid" : "api_version_missing";
   if (!opts.modelsOptional && !connectDraftHasModel(draft.models)) return "no_model";
   if (!connectDraftModelIdsUnique(draft.models)) return "duplicate_ids";
   if (
@@ -1648,6 +1645,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   newConnection?: boolean;
 }) {
   const router = useAppRouter();
+  const currentUser = useOptionalAuthSession()?.me;
   const searchParams = useSearchParams();
   const requestedProposalId = searchParams?.get("configuration_proposal") ?? null;
   const returnToAssignments = searchParams?.get("from") === "assignments";
@@ -1656,6 +1654,9 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     return { token: query.get("bowra_import"), error: query.get("bowra_error") };
   });
   const bowraImportRequest = useRef<Promise<BowraImport> | null>(null);
+  const [bowraGuideTeam, setBowraGuideTeam] = useState<string | null>(null);
+  const bowraGuideDescriptionId = useId();
+  const connectionsTabRef = useRef<HTMLButtonElement>(null);
   const bowraImportLoaded = useRef(false);
   const [bowraImported, setBowraImported] = useState(false);
   const [bowraProviderKey, setBowraProviderKey] = useState<string | null>(null);
@@ -4319,6 +4320,29 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   }
   const showOverview = LLM_SETTINGS_V4_ENABLED
     && ((!scoped && pageMode === "overview") || (scoped && (section === "index" || section === "external")));
+  const modelRole = teamRoleForUser(currentUser);
+  const bowraGuideEligible = showOverview && !scoped && overviewTab === "connections"
+    && !loading && !busy && !verificationWorkflowOpen && !isDirty && !connectionDirty
+    && !bowraCallback.token && !bowraCallback.error && !requestedProposalId
+    && data?.features?.bowra_connect === true
+    && modelRole !== null && MODEL_ADMIN_ROLES.includes(modelRole)
+    && !Object.values(baseConfig.providers).some((provider) =>
+      normModels(provider).some(({ caps }) => caps.includes("chat") && caps.includes("tool")),
+    );
+  const currentTeamId = currentUser?.team_id;
+  useEffect(() => {
+    if (!bowraGuideEligible || !currentTeamId) return;
+    const key = `bowhead:bowra-model-guide:${currentTeamId}`;
+    try {
+      if (window.sessionStorage.getItem(key) !== null) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      // Skip the optional prompt when its per-tab limit cannot be persisted.
+      return;
+    }
+    setBowraGuideTeam(currentTeamId);
+  }, [bowraGuideEligible, currentTeamId]);
+  const addModelConnection = () => router.push("/team/settings/models/connections/new/");
   /** Saved image-generation and web-search choices, shown by model and connection on 外部能力 (walk W10). */
   const externalTargets = useMemo(() => {
     const target = (models: Record<string, MediaModel> | undefined, active: string | undefined) => {
@@ -4399,7 +4423,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
             setConfig({ ...config, kb: { ...config.kb, active: { ...config.kb.active, embed: model } } });
           } : undefined}
       retryIndexDisabled={busy || isDirty}
-      onAddProvider={() => router.push("/team/settings/models/connections/new/")}
+      onAddProvider={addModelConnection}
       onConnectBowra={data?.features?.bowra_connect ? () => void connectBowra() : undefined}
       onVerifyProvider={(runtimeKey) => {
         // A connection's Verify offers everything it declares, as the editor's does (audit F11), and preselects only
@@ -4499,7 +4523,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         }} idBase="model-settings">
           <div className="model-settings-overview-navigation">
             <TabList appearance="underline" className="team-openapi-tabs" aria-label={t("sections.overview_tabs_label")}>
-              <Tab value="connections" className={overviewTab === "connections" ? "is-active" : undefined}>{t("sections.tab_connections")}</Tab>
+              <Tab ref={connectionsTabRef} value="connections" className={overviewTab === "connections" ? "is-active" : undefined}>{t("sections.tab_connections")}</Tab>
               <Tab value="assignments" className={overviewTab === "assignments" ? "is-active" : undefined}>{t("sections.tab_assignments")}</Tab>
             </TabList>
             <a className="ui-btn model-settings-external-link" href={appPath(externalEntry)}
@@ -4511,7 +4535,34 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
               {t("sections.tab_external")} <ChevronRight size={15} aria-hidden />
             </a>
           </div>
-          <TabPanel value="connections" className="team-openapi-panel">{modelOverview}</TabPanel>
+          <TabPanel value="connections" className="team-openapi-panel">
+            {modelOverview}
+            {bowraGuideEligible && currentTeamId && bowraGuideTeam === currentTeamId ? (
+              <Dialog
+                title={t("bowra.guide_title")}
+                describedBy={bowraGuideDescriptionId}
+                onClose={() => setBowraGuideTeam(null)}
+                returnFocusRef={connectionsTabRef}
+                width={440}
+              >
+                <p id={bowraGuideDescriptionId}>{t("bowra.guide_description")}</p>
+                <div className="model-bowra-guide-actions">
+                  <Button variant="primary" size="lg" data-dialog-initial-focus onClick={() => {
+                    setBowraGuideTeam(null);
+                    void connectBowra();
+                  }}>
+                    {t("bowra.guide_authorize")} <ExternalLink size={14} aria-hidden />
+                  </Button>
+                  <Button variant="plain" size="sm" onClick={() => {
+                    setBowraGuideTeam(null);
+                    addModelConnection();
+                  }}>
+                    {t("bowra.guide_manual")}
+                  </Button>
+                </div>
+              </Dialog>
+            ) : null}
+          </TabPanel>
           <TabPanel value="assignments" className="team-openapi-panel">
             {modelOverview}
             {/* Turn-wide model behavior lives with the role assignments; it saves on its own endpoint. */}
@@ -4757,8 +4808,12 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
         {connect ? (
           <>
             <ConnectPanel
+              key={`${connect.mode}:${connect.origKey ?? ""}`}
               t={t}
               draft={connect}
+              savedKey={connect.mode === "edit" && connect.origKey && baseConfig.providers[connect.origKey]
+                ? { fingerprint: (fingerprints[connect.origKey] || "").replace(/^sha256:/, "") || undefined }
+                : null}
               modelsOptional={modelsOptional}
               adaptations={outboundAdaptations}
               caps={connectCaps}
@@ -5680,6 +5735,98 @@ function PageHead({
 // ─── connect panel ─────────────────────────────────────────────────
 /** Exported only for testing: R3 review showed inferring manual edits from patch keys mislabels internal component updates;
  *  only rendering the real panel and clicking real buttons catches this bug (pure-function guards cannot lock call sites). */
+/**
+ * Custom HTTP query or headers (config-form S5): name/value rows on `KeyValueTable`, stored as the same JSON object of
+ * strings as before; 用 JSON 编辑 shows that text. A row with a value but no name, or a repeated name, cannot become
+ * an object: the field says which, and the draft holds text that fails the object check, so Save stays blocked.
+ */
+function StringRecordField({ id, name, label, value, invalidJson, onChange }: {
+  id: string;
+  name: string;
+  label: string;
+  value: string;
+  invalidJson: string;
+  onChange: (text: string) => void;
+}) {
+  const tCommon = useTranslations("common");
+  const toRows = (record: Record<string, string>) => Object.entries(record).map(([key, item]) => ({ key, value: item }));
+  const [view, setView] = useState<KeyValueView>(() => (parseStringRecord(value) ? "fields" : "json"));
+  const [rows, setRows] = useState<KeyValueRow[]>(() => toRows(parseStringRecord(value) ?? {}));
+  const lastEmitted = useRef(value);
+  // A change from outside (AI fill, reload) replaces the rows; our own edits do not.
+  useEffect(() => {
+    if (value === lastEmitted.current) return;
+    lastEmitted.current = value;
+    const record = parseStringRecord(value);
+    if (record) setRows(toRows(record));
+    else setView("json");
+  }, [value]);
+  const rowProblem = (next: KeyValueRow[]): { index: number; message: string } | null => {
+    const seen = new Set<string>();
+    for (const [index, row] of next.entries()) {
+      const key = row.key.trim();
+      if (!key && !row.value) continue;
+      if (!key) return { index, message: tCommon("kv_name_missing", { index: index + 1 }) };
+      if (seen.has(key)) return { index, message: tCommon("kv_name_duplicate", { name: key }) };
+      seen.add(key);
+    }
+    return null;
+  };
+  const emit = (text: string) => {
+    lastEmitted.current = text;
+    onChange(text);
+  };
+  const changeRows = (next: KeyValueRow[]) => {
+    setRows(next);
+    const used = next.filter((row) => row.key.trim() || row.value);
+    emit(rowProblem(next)
+      // An array never passes the object check, so Save stays blocked until the rows are fixed.
+      ? JSON.stringify(used.map((row) => [row.key, row.value]))
+      : JSON.stringify(Object.fromEntries(used.map((row) => [row.key.trim(), row.value])), null, 2));
+  };
+  const problem = view === "fields" ? rowProblem(rows) : null;
+  const jsonValid = Boolean(parseStringRecord(value));
+  const error = problem ? problem.message : jsonValid ? null : invalidJson;
+  return (
+    <Field id={id} className="connect-row--top" label={label} error={error ?? undefined}>
+      <KeyValueTable
+        idPrefix={name}
+        label={label}
+        labels={{
+          name: tCommon("kv_name"),
+          value: tCommon("kv_value"),
+          nameRow: (index) => tCommon("kv_name_row", { index }),
+          valueRow: (index) => tCommon("kv_value_row", { index }),
+          removeRow: (index) => tCommon("kv_remove_row", { index }),
+          remove: tCommon("kv_remove"),
+          add: tCommon("kv_add"),
+          view: tCommon("kv_view"),
+          fields: tCommon("kv_fields"),
+          json: tCommon("kv_json"),
+        }}
+        rows={rows}
+        onRowsChange={changeRows}
+        view={view}
+        onViewChange={(next) => {
+          if (next === "json") {
+            if (!problem) setView("json");
+            return;
+          }
+          const record = parseStringRecord(value);
+          if (!record) return;
+          setRows(toRows(record));
+          setView("fields");
+        }}
+        json={value}
+        onJsonChange={emit}
+        fieldsUnavailable={view === "json" && !jsonValid}
+        invalidRows={problem ? [problem.index] : []}
+        jsonRows={3}
+      />
+    </Field>
+  );
+}
+
 export function ConnectPanel(props: {
   t: ReturnType<typeof useTranslations>;
   draft: ConnectDraft;
@@ -5699,6 +5846,8 @@ export function ConnectPanel(props: {
   /** v2: why a capability failed, under its model row; keyed by trimmed model ID. */
   rowFailures?: Record<string, React.ReactNode>;
   dirty?: boolean;
+  /** The stored key of a saved connection: the Saved state of the key field, with its fingerprint when known. */
+  savedKey?: { fingerprint?: string } | null;
   saveEnabled: boolean;
   /** Outbound URL policy (`local` / `saas`). When unknown, URL hints omit format guidance — wrong guesses mislead users. */
   deploymentMode?: "local" | "saas";
@@ -5737,7 +5886,7 @@ export function ConnectPanel(props: {
   previewKey?: string;
   onParameterPreview?: (modelId: string, capability: string) => Promise<ParameterPreview>;
 }) {
-  const tKeyField = useTranslations("provider_key_field");
+  const tCommon = useTranslations("common");
   const locale = useLocale();
   const chatModel = props.draft.models.find((model) => model.caps.some((capability) => capability === "chat" || capability === "tool" || capability === "vision"));
   const {
@@ -5772,10 +5921,26 @@ export function ConnectPanel(props: {
     azureEnabled,
     customHttpEnabled,
     verification,
-  aiFill,
+    aiFill,
     onTouch,
+    savedKey = null,
   } = props;
   const touch = onTouch ?? (() => {});
+  // The runtime key is fixed once saved (v4): shown as text with the reason, not as a disabled input.
+  const nameLocked = LLM_SETTINGS_V4_ENABLED && draft.mode === "edit";
+  const keyLabel = draft.protocol === "custom_http" && draft.authType === "secret_header" ? t("connect.secret_value") : t("connect.api_key");
+  // A saved key is never sent back; an empty key keeps it. 更换 opens a new input, and Save then needs a value.
+  const [replacingKey, setReplacingKey] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const keyShown = draft.protocol !== "custom_http" || draft.authType !== "none";
+  const requestSave = () => {
+    if (keyShown && savedKey && replacingKey && !draft.apiKey.trim()) {
+      setKeyError(t("connect.api_key_replace_required", { field: keyLabel, cancel: tCommon("secret_cancel_replace") }));
+      focusFirstInvalid();
+      return;
+    }
+    onSave();
+  };
   const hasManualCaps = draft.models.some((m) => m.source === "manual" && m.caps.length > 0);
   const hasUnknownCapabilities = draft.models.some((model) =>
     model.id.trim() && !isPureSpecialCap(model.caps)
@@ -5787,7 +5952,12 @@ export function ConnectPanel(props: {
     touch("models");
     onPatch({ models, test: undefined });
   };
-  const addRow = () => patchModelRows([...draft.models, { id: "", caps: v2 ? [] : ["chat"], source: "manual" }]);
+  // Catalog rows open one at a time (config-form R4); a new row opens so its ID and capabilities can be filled.
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const addRow = () => {
+    setOpenRow(String(draft.models.length));
+    patchModelRows([...draft.models, { id: "", caps: v2 ? [] : ["chat"], source: "manual" }]);
+  };
   const setRowId = (idx: number, id: string) =>
     patchModelRows(
       draft.models.map((model, index) =>
@@ -5824,7 +5994,28 @@ export function ConnectPanel(props: {
     patchModelRows(draft.models.map((model, index) => (index === idx ? { ...model, outboundParams: next } : model)));
   const setRowProtocol = (idx: number, protocol: string) =>
     patchModelRows(draft.models.map((m, i) => (i === idx ? { ...m, protocol } : m)));
-  const removeRow = (idx: number) => patchModelRows(draft.models.filter((_, i) => i !== idx));
+  const removeRow = (idx: number) => {
+    setOpenRow((open) => {
+      if (open === null) return null;
+      const openIndex = Number(open);
+      return openIndex === idx ? null : openIndex > idx ? String(openIndex - 1) : open;
+    });
+    patchModelRows(draft.models.filter((_, i) => i !== idx));
+  };
+  const capabilityState = (m: DraftModel, c: string): CapabilityTestState => (v2 && capabilityStates
+    ? m.caps.includes(c) ? capabilityStates[`${m.id.trim()}:${c}`] ?? "unverified" : "off"
+    : modelCapabilityTestState(m.id, m.caps, c, draft.testing, testResult?.steps));
+  const capabilityStatus = (state: CapabilityTestState) => (state === "verified" ? t("connect.verified")
+    : state === "degraded" ? t("connect.degraded")
+      : state === "failed" ? t("connect.verification_failed")
+        : state === "testing" ? t("connect.verifying")
+          : state === "stale" ? t("connect.needs_reverify")
+            : state === "unverified" ? t("connect.unverified")
+              : "");
+  /** Settings inside a closed row that block Save; the row says so, since its fields are out of sight. */
+  const rowAdvancedInvalid = (m: DraftModel) => Boolean(m.parameterError || !creditRatesValid(m.creditRates)
+    || !outboundParamsValid(m.outboundParams) || !runtimeParametersValid(m.runtimeParameters)
+    || !contextPolicyValid(m.contextPolicy) || !modelRequestBodyOverridesValid(m.requestBodyOverrides || "{}", m.caps));
   // Protocols form a single-choice group (role="radiogroup"; arrow-key movement selects); clicking the selected item also resets verification, matching original buttons.
   const selectProtocol = (protocol: ConnectDraft["protocol"]) => {
     touch("protocol");
@@ -5877,405 +6068,346 @@ export function ConnectPanel(props: {
     return t(`verify.${testSummary.state}`, { failed: testSummary.failed, total: testSummary.total });
   };
   return (
-    <div className="connect">
-      <div className="connect-head"><Plug size={16} /><span className="t">{t("connect.title")}</span>
-        <span className="step">{connectDraftHasModel(draft.models) ? t("connect.step2") : t("connect.step1")}</span></div>
+    <div className="connect connect--grouped">
       {/* Batch 1-d completion: patchConnect is entirely a no-op while a verification batch runs, but inputs were not disabled —
           typed text vanished silently (and copilot retained a Manually Edited protection). A fieldset disables
           all form controls together, aligning values and protection. */}
       <fieldset className="connect-body legacy-mset-connect-fieldset" disabled={busy}>
         {aiFill ? <div className="ccp">{aiFill}</div> : null}
-        <div className="fld"><span className="configuration-field-label"><label>{t("connect.protocol")}</label><ConfigurationFieldHelp field="team_model_config.providers.*.type" label={t("connect.protocol")} /></span>
-          {/* Protocol switches filter model capabilities: arrowing through Anthropic deletes embed/rerank,
-              so arrows only move focus; space / enter / click switches protocols. */}
-          <RadioGroup
-            className="proto-sel"
-            orientation="both"
-            activation="manual"
-            aria-label={t("connect.protocol")}
-            value={draft.protocol}
-            onValueChange={(protocol) => selectProtocol(protocol as ConnectDraft["protocol"])}
-          >
-            <Radio value="openai_compatible" className={`proto-opt${draft.protocol === "openai_compatible" ? " on" : ""}`}>
-              <span className="pn">{t("proto.openai")}</span><span className="ps">openai-compat · {t("connect.default")}</span></Radio>
-            <Radio value="anthropic_compatible" className={`proto-opt${draft.protocol === "anthropic_compatible" ? " on" : ""}`}>
-              <span className="pn">{t("proto.anthropic")}</span><span className="ps">anthropic-compat</span></Radio>
-            {v2 && azureEnabled ? (
-              <Radio value="azure_openai" className={`proto-opt${draft.protocol === "azure_openai" ? " on" : ""}`}>
-                <span className="pn">{t("proto.azure")}</span>
-                <span className="ps">azure-openai</span>
-              </Radio>
-            ) : null}
-            {v2 && customHttpEnabled ? (
-              <Radio value="custom_http" className={`proto-opt${draft.protocol === "custom_http" ? " on" : ""}`}>
-                <span className="pn">{t("proto.custom_http")}</span>
-                <span className="ps">{t("connect.advanced")}</span>
-              </Radio>
-            ) : null}
-          </RadioGroup>
-          <div className="proto-hint">
-            <Info size={13} />
-            <span>
-              {draft.protocol === "azure_openai"
+        {/* Configuration form (tech design S5): groups of label-left rows; only optional fields are marked. */}
+        <section className="ui-group connect-group" aria-labelledby="mset-connect-basic">
+          <div className="ui-group-head"><h4 className="ui-group-title" id="mset-connect-basic">{t("connect.group_basic")}</h4></div>
+          <div className="ui-group-card">
+            {nameLocked ? (
+              <Field
+                id="mset-provider-name"
+                label={v2 ? t("v2.runtime_key") : t("connect.name")}
+                help={<ConfigurationFieldHelp field="team_model_config.providers.*.display_name" label={t("connect.name")} />}
+                readOnly={{ reason: t("v4.provider_id_immutable") }}
+              >
+                <span className="mono" translate="no">{draft.name}</span>
+              </Field>
+            ) : (
+              <Field
+                id="mset-provider-name"
+                label={v2 ? t("v2.runtime_key") : t("connect.name")}
+                help={<ConfigurationFieldHelp field="team_model_config.providers.*.display_name" label={t("connect.name")} />}
+                hint={v2 ? t("v2.runtime_key_hint") : undefined}
+              >
+                <Input
+                  name="provider_name"
+                  aria-required="true"
+                  mono={v2}
+                  value={draft.name}
+                  placeholder={v2 ? "corp-openai" : t("connect.name_ph")}
+                  onValueChange={(name) => { touch("name"); onPatch({ name, test: undefined }); }}
+                />
+              </Field>
+            )}
+          </div>
+        </section>
+        <section className="ui-group connect-group" aria-labelledby="mset-connect-connection">
+          <div className="ui-group-head">
+            <h4 className="ui-group-title" id="mset-connect-connection">{t("connect.group_connection")}</h4>
+            <p className="ui-group-desc">{t("connect.group_connection_desc")}</p>
+          </div>
+          <div className="ui-group-card">
+            <Field
+              id="mset-provider-protocol"
+              className="connect-row--top"
+              label={t("connect.protocol")}
+              help={<ConfigurationFieldHelp field="team_model_config.providers.*.type" label={t("connect.protocol")} />}
+              hint={draft.protocol === "azure_openai"
                 ? t("connect.proto_hint_azure")
                 : draft.protocol === "custom_http"
                   ? t("connect.proto_hint_custom")
                   : t("connect.proto_hint")}
-            </span>
-          </div>
-        </div>
-        <div className="fld"><span className="configuration-field-label"><label htmlFor="mset-provider-name">{v2 ? t("v2.runtime_key") : t("connect.name")}<RequiredMark /></label><ConfigurationFieldHelp field="team_model_config.providers.*.display_name" label={t("connect.name")} /></span>
-          <input
-            id="mset-provider-name"
-            name="provider_name"
-            className="inp"
-            aria-required="true"
-            value={draft.name}
-            placeholder={v2 ? "corp-openai" : t("connect.name_ph")}
-            disabled={LLM_SETTINGS_V4_ENABLED && draft.mode === "edit"}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => { touch("name"); onPatch({ name: e.target.value, test: undefined }); }}
-          />
-          {LLM_SETTINGS_V4_ENABLED && draft.mode === "edit"
-            ? <span className="hint">{t("v4.provider_id_immutable")}</span>
-            : v2
-              ? <span className="hint">{t("v2.runtime_key_hint")}</span>
-              : null}</div>
-        <div className="fld"><span className="configuration-field-label"><label htmlFor="mset-provider-base-url">
-          {draft.protocol === "azure_openai"
-            ? t("sources.base_url")
-            : draft.protocol === "custom_http"
-              ? t("connect.custom_base_url")
-              : t("sources.base_url")}
-          {/* custom_http templates may contain a complete URL, allowing empty base_url (the label already says "可选"). */}
-          {draft.protocol === "custom_http" ? null : <RequiredMark />}
-        </label><ConfigurationFieldHelp field="team_model_config.providers.*.base_url" label={t("sources.base_url")} /></span>
-          <input
-            id="mset-provider-base-url"
-            name="provider_base_url"
-            className="inp mono"
-            type="url"
-            aria-required={draft.protocol !== "custom_http"}
-            value={draft.baseUrl}
-            placeholder={draft.protocol === "azure_openai"
-              ? "https://api.example.com"
-              : "https://…/v1"}
-            autoComplete="url"
-            spellCheck={false}
-            onChange={(e) => { touch("baseUrl"); onPatch({ baseUrl: e.target.value, test: undefined }); }}
-          />
-          <span className="hint">
-            {draft.protocol === "azure_openai"
-              ? t("connect.azure_endpoint_hint")
-              : draft.protocol === "custom_http"
-                ? t("connect.custom_base_url_hint")
-                : t("connect.base_url_hint")}
-            {/* ★ URL format follows **deployment mode**, never our assumptions: `local` (default for private deployments)
-                allows HTTP / internal networks / bare IPs; `saas` always requires public HTTPS.
-                Say **nothing** when mode is unknown — wrong guesses mislead users. */}
-            {deploymentMode
-              ? ` ${t(`connect.base_url_scope_${deploymentMode}`)}`
-              : null}
-          </span>
-          {/* Whether a vendor prefix like /openai or /v1 belongs in base_url is
-              the single most common setup mistake, and the adapter's appended
-              path is invisible in the form. Show the URL that will actually be
-              called so the answer needs no docs. */}
-          {/* The preview is the chat request: hide it when the declared models serve no chat (walk W4). */}
-          {(
-            draft.protocol === "custom_http"
-              ? Boolean(
-                  draft.customChatUrl.trim()
-                  && customHttpBaseUrlSatisfied(
-                    draft.baseUrl,
-                    [draft.customChatUrl],
-                  ),
-                )
-              : Boolean(draft.baseUrl.trim())
-          ) && (draft.models.length === 0 || chatModel) ? (
-            <span className="hint mono" data-testid="provider-effective-endpoint">
-              {t("connect.effective_endpoint")}
-              {" "}
-              {effectiveEndpoint(
-                draft.protocol,
-                draft.baseUrl,
-                draft.messagesPath,
-                (chatModel || draft.models[0])?.deployment || (chatModel || draft.models[0])?.id,
-                draft.apiVersion,
-                draft.customChatUrl,
-              )}
-            </span>
-          ) : null}</div>
-        {draft.protocol === "azure_openai" ? (
-          <div className="fld">
-            <span className="configuration-field-label"><label htmlFor="mset-provider-api-version">API Version<RequiredMark /></label><ConfigurationFieldHelp field="team_model_config.providers.*.api_version" label="API Version" /></span>
-            <input
-              id="mset-provider-api-version"
-              name="provider_api_version"
-              className="inp mono"
-              value={draft.apiVersion}
-              placeholder={DEFAULT_AZURE_API_VERSION}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => { touch("apiVersion"); onPatch({
-                apiVersion: event.target.value,
-                test: undefined,
-              }); }}
-            />
-            <span className="hint">{t("connect.azure_api_version_hint")}</span>
-          </div>
-        ) : null}
-        {draft.protocol === "azure_openai" || draft.protocol === "custom_http" ? (
-          <div className="fld">
-            <label htmlFor="mset-provider-auth-type">{t("connect.auth_type")}</label>
-            <div className="selbox">
-              <select
-                id="mset-provider-auth-type"
-                name="provider_auth_type"
-                value={draft.authType}
-                onChange={(event) => { touch("auth"); onPatch({
-                  authType: event.target.value as ConnectDraft["authType"],
-                  test: undefined,
-                }); }}
+            >
+              {/* Protocol switches filter model capabilities: arrowing through Anthropic deletes embed/rerank,
+                  so arrows only move focus; space / enter / click switches protocols. */}
+              <RadioGroup
+                className="proto-sel"
+                orientation="both"
+                activation="manual"
+                value={draft.protocol}
+                onValueChange={(protocol) => selectProtocol(protocol as ConnectDraft["protocol"])}
               >
-                <option value="bearer">Authorization: Bearer</option>
-                <option value="api_key">api-key</option>
-                {draft.protocol === "custom_http"
-                  ? <option value="secret_header">{t("connect.secret_header")}</option>
-                  : null}
-                {draft.protocol === "custom_http"
-                  ? <option value="none">{t("connect.no_auth")}</option>
-                  : null}
-              </select>
-              <span className="chev"><ChevronDown size={15} /></span>
-            </div>
-          </div>
-        ) : null}
-        {draft.protocol === "custom_http" && draft.authType === "secret_header" ? (
-          <div className="fld">
-            <label htmlFor="mset-provider-auth-header">{t("connect.secret_header_name")}</label>
-            <input
-              id="mset-provider-auth-header"
-              name="provider_auth_header"
-              className="inp mono"
-              value={draft.authHeaderName}
-              placeholder="X-API-Key"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => onPatch({
-                authHeaderName: event.target.value,
-                test: undefined,
-              })}
-            />
-            <label htmlFor="mset-provider-auth-prefix">{t("connect.secret_header_prefix")}</label>
-            <input
-              id="mset-provider-auth-prefix"
-              name="provider_auth_prefix"
-              className="inp mono"
-              value={draft.authPrefix}
-              placeholder="Bearer "
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => onPatch({
-                authPrefix: event.target.value,
-                test: undefined,
-              })}
-            />
-          </div>
-        ) : null}
-        {draft.protocol !== "custom_http" || draft.authType !== "none" ? (
-          <div className="fld">
-            <label htmlFor="mset-provider-api-key">
-              {draft.protocol === "custom_http" && draft.authType === "secret_header"
-                ? t("connect.secret_value")
-                : t("connect.api_key")}
-            </label>
-            <input
-              id="mset-provider-api-key"
-              name="provider_api_key"
-              className="inp mono"
-              type="password"
-              value={draft.apiKey}
-              autoComplete="new-password"
-              spellCheck={false}
-              placeholder={draft.mode === "edit" ? tKeyField("keep_existing_placeholder") : "sk-…"}
-              onChange={(e) => onPatch({ apiKey: e.target.value, test: undefined })}
-            />
-          </div>
-        ) : null}
-        {draft.protocol === "anthropic_compatible" ? (
-          <div className="fld"><span className="configuration-field-label"><label htmlFor="mset-provider-messages-path">messages_path</label><ConfigurationFieldHelp field="team_model_config.providers.*.messages_path" label="messages_path" /></span>
-            <input id="mset-provider-messages-path" name="provider_messages_path" className="inp mono" value={draft.messagesPath} placeholder="/messages"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => { touch("messagesPath"); onPatch({ messagesPath: e.target.value, test: undefined }); }} />
-            <span className="hint">{t("connect.messages_path_hint")}</span></div>
-        ) : null}
-        {draft.protocol === "custom_http" ? (
-          <div className="fld custom-http-contract">
-            <label htmlFor="mset-custom-chat-url">{t("connect.chat_url_template")}</label>
-            <input
-              id="mset-custom-chat-url"
-              name="custom_chat_url_template"
-              className="inp mono"
-              value={draft.customChatUrl}
-              placeholder="{base_url}/chat/completions"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => onPatch({
-                customChatUrl: event.target.value,
-                test: undefined,
-              })}
-            />
-            <label htmlFor="mset-custom-chat-contract">{t("connect.response_contract")}</label>
-            <div className="selbox">
-              <select
-                id="mset-custom-chat-contract"
-                name="custom_chat_response_contract"
-                value={draft.customChatContract}
-                onChange={(event) => onPatch({
-                  customChatContract: event.target.value as ConnectDraft["customChatContract"],
-                  test: undefined,
-                })}
+                <Radio value="openai_compatible" className={`proto-opt${draft.protocol === "openai_compatible" ? " on" : ""}`}>
+                  <span className="pn">{t("proto.openai")}</span><span className="ps">openai-compat · {t("connect.default")}</span></Radio>
+                <Radio value="anthropic_compatible" className={`proto-opt${draft.protocol === "anthropic_compatible" ? " on" : ""}`}>
+                  <span className="pn">{t("proto.anthropic")}</span><span className="ps">anthropic-compat</span></Radio>
+                {v2 && azureEnabled ? (
+                  <Radio value="azure_openai" className={`proto-opt${draft.protocol === "azure_openai" ? " on" : ""}`}>
+                    <span className="pn">{t("proto.azure")}</span>
+                    <span className="ps">azure-openai</span>
+                  </Radio>
+                ) : null}
+                {v2 && customHttpEnabled ? (
+                  <Radio value="custom_http" className={`proto-opt${draft.protocol === "custom_http" ? " on" : ""}`}>
+                    <span className="pn">{t("proto.custom_http")}</span>
+                    <span className="ps">{t("connect.advanced")}</span>
+                  </Radio>
+                ) : null}
+              </RadioGroup>
+            </Field>
+            <Field
+              id="mset-provider-base-url"
+              label={t("sources.base_url")}
+              // custom_http templates may contain a complete URL, allowing an empty base_url.
+              marker={draft.protocol === "custom_http" ? "optional" : null}
+              help={<ConfigurationFieldHelp field="team_model_config.providers.*.base_url" label={t("sources.base_url")} />}
+              hint={<>
+                {draft.protocol === "azure_openai"
+                  ? t("connect.azure_endpoint_hint")
+                  : draft.protocol === "custom_http"
+                    ? t("connect.custom_base_url_hint")
+                    : t("connect.base_url_hint")}
+                {/* ★ URL format follows **deployment mode**, never our assumptions: `local` (default for private deployments)
+                    allows HTTP / internal networks / bare IPs; `saas` always requires public HTTPS.
+                    Say **nothing** when mode is unknown — wrong guesses mislead users. */}
+                {deploymentMode ? ` ${t(`connect.base_url_scope_${deploymentMode}`)}` : null}
+              </>}
+            >
+              <div className="connect-control">
+                <Input
+                  type="url"
+                  name="provider_base_url"
+                  mono
+                  aria-required={draft.protocol !== "custom_http"}
+                  value={draft.baseUrl}
+                  placeholder={draft.protocol === "azure_openai" ? "https://api.example.com" : "https://…/v1"}
+                  autoComplete="url"
+                  onValueChange={(baseUrl) => { touch("baseUrl"); onPatch({ baseUrl, test: undefined }); }}
+                />
+                {/* Whether a vendor prefix like /openai or /v1 belongs in base_url is the single most common setup
+                    mistake, and the adapter's appended path is invisible in the form. Show the URL that will actually
+                    be called so the answer needs no docs. The preview is the chat request: hide it when the declared
+                    models serve no chat (walk W4). */}
+                {(
+                  draft.protocol === "custom_http"
+                    ? Boolean(draft.customChatUrl.trim() && customHttpBaseUrlSatisfied(draft.baseUrl, [draft.customChatUrl]))
+                    : Boolean(draft.baseUrl.trim())
+                ) && (draft.models.length === 0 || chatModel) ? (
+                  <span className="connect-endpoint" data-testid="provider-effective-endpoint">
+                    {t("connect.effective_endpoint")}
+                    {" "}
+                    <span className="mono" translate="no">{effectiveEndpoint(
+                      draft.protocol,
+                      draft.baseUrl,
+                      draft.messagesPath,
+                      (chatModel || draft.models[0])?.deployment || (chatModel || draft.models[0])?.id,
+                      draft.apiVersion,
+                      draft.customChatUrl,
+                    )}</span>
+                  </span>
+                ) : null}
+              </div>
+            </Field>
+            {draft.protocol === "azure_openai" ? (
+              <Field
+                id="mset-provider-api-version"
+                label="API Version"
+                help={<ConfigurationFieldHelp field="team_model_config.providers.*.api_version" label="API Version" />}
+                hint={t("connect.azure_api_version_hint")}
               >
-                <option value="openai_chat_completions_sse">OpenAI Chat Completions · SSE</option>
-                <option value="openai_chat_completions">OpenAI Chat Completions · JSON</option>
-              </select>
-              <span className="chev"><ChevronDown size={15} /></span>
-            </div>
-            <div className="custom-http-pair">
-              <div>
-                <label htmlFor="mset-custom-chat-query">{t("connect.query_json")}</label>
-                <textarea
-                  id="mset-custom-chat-query"
-                  name="custom_chat_query"
-                  className="inp mono"
-                  value={draft.customChatQuery}
-                  rows={3}
-                  spellCheck={false}
-                  onChange={(event) => onPatch({
-                    customChatQuery: event.target.value,
-                    test: undefined,
-                  })}
+                <Input
+                  name="provider_api_version"
+                  mono
+                  value={draft.apiVersion}
+                  placeholder={DEFAULT_AZURE_API_VERSION}
+                  onValueChange={(apiVersion) => { touch("apiVersion"); onPatch({ apiVersion, test: undefined }); }}
                 />
-              </div>
-              <div>
-                <label htmlFor="mset-custom-chat-headers">{t("connect.headers_json")}</label>
-                <textarea
-                  id="mset-custom-chat-headers"
-                  name="custom_chat_headers"
-                  className="inp mono"
-                  value={draft.customChatHeaders}
-                  rows={3}
-                  spellCheck={false}
-                  onChange={(event) => onPatch({
-                    customChatHeaders: event.target.value,
-                    test: undefined,
-                  })}
+              </Field>
+            ) : null}
+            {draft.protocol === "anthropic_compatible" ? (
+              <Field
+                id="mset-provider-messages-path"
+                label="messages_path"
+                marker="optional"
+                help={<ConfigurationFieldHelp field="team_model_config.providers.*.messages_path" label="messages_path" />}
+                hint={t("connect.messages_path_hint")}
+              >
+                <Input
+                  name="provider_messages_path"
+                  mono
+                  value={draft.messagesPath}
+                  placeholder="/messages"
+                  onValueChange={(messagesPath) => { touch("messagesPath"); onPatch({ messagesPath, test: undefined }); }}
                 />
-              </div>
-            </div>
-            <label htmlFor="mset-custom-chat-body">{t("connect.chat_body_template")}</label>
-            <textarea
-              id="mset-custom-chat-body"
-              name="custom_chat_body_template"
-              className="inp mono custom-http-template"
-              value={draft.customChatBody}
-              rows={9}
-              spellCheck={false}
-              onChange={(event) => onPatch({
-                customChatBody: event.target.value,
-                test: undefined,
-              })}
-            />
-            {parseJsonObject(draft.customChatBody)
-              ? null
-              : <span className="hint field-error">{t("connect.json_object_required")}</span>}
-            {draft.models.some((model) => model.caps.includes("embed")) ? (
+              </Field>
+            ) : null}
+          </div>
+        </section>
+        <section className="ui-group connect-group" aria-labelledby="mset-connect-auth">
+          <div className="ui-group-head"><h4 className="ui-group-title" id="mset-connect-auth">{t("connect.group_auth")}</h4></div>
+          <div className="ui-group-card">
+            {draft.protocol === "azure_openai" || draft.protocol === "custom_http" ? (
+              <Field id="mset-provider-auth-type" label={t("connect.auth_type")}>
+                <Select
+                  name="provider_auth_type"
+                  value={draft.authType}
+                  onValueChange={(authType) => { touch("auth"); onPatch({ authType: authType as ConnectDraft["authType"], test: undefined }); }}
+                  options={[
+                    { value: "bearer", label: "Authorization: Bearer" },
+                    { value: "api_key", label: "api-key" },
+                    ...(draft.protocol === "custom_http"
+                      ? [{ value: "secret_header", label: t("connect.secret_header") }, { value: "none", label: t("connect.no_auth") }]
+                      : []),
+                  ]}
+                />
+              </Field>
+            ) : null}
+            {draft.protocol === "custom_http" && draft.authType === "secret_header" ? (
               <>
-                <label htmlFor="mset-custom-embed-url">{t("connect.embed_url_template")}</label>
-                <input
-                  id="mset-custom-embed-url"
-                  name="custom_embed_url_template"
-                  className="inp mono"
-                  value={draft.customEmbedUrl}
-                  placeholder="{base_url}/embeddings"
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => onPatch({
-                    customEmbedUrl: event.target.value,
-                    test: undefined,
-                  })}
-                />
-                <div className="custom-http-pair">
-                  <div>
-                    <label htmlFor="mset-custom-embed-query">{t("connect.query_json")}</label>
-                    <textarea
-                      id="mset-custom-embed-query"
-                      name="custom_embed_query"
-                      className="inp mono"
-                      value={draft.customEmbedQuery}
-                      rows={3}
-                      spellCheck={false}
-                      onChange={(event) => onPatch({
-                        customEmbedQuery: event.target.value,
-                        test: undefined,
-                      })}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="mset-custom-embed-headers">{t("connect.headers_json")}</label>
-                    <textarea
-                      id="mset-custom-embed-headers"
-                      name="custom_embed_headers"
-                      className="inp mono"
-                      value={draft.customEmbedHeaders}
-                      rows={3}
-                      spellCheck={false}
-                      onChange={(event) => onPatch({
-                        customEmbedHeaders: event.target.value,
-                        test: undefined,
-                      })}
-                    />
-                  </div>
-                </div>
-                <label htmlFor="mset-custom-embed-body">{t("connect.embed_body_template")}</label>
-                <textarea
-                  id="mset-custom-embed-body"
-                  name="custom_embed_body_template"
-                  className="inp mono custom-http-template"
-                  value={draft.customEmbedBody}
-                  rows={5}
-                  spellCheck={false}
-                  onChange={(event) => onPatch({
-                    customEmbedBody: event.target.value,
-                    test: undefined,
-                  })}
-                />
+                <Field id="mset-provider-auth-header" label={t("connect.secret_header_name")}>
+                  <Input
+                    name="provider_auth_header"
+                    mono
+                    value={draft.authHeaderName}
+                    placeholder="X-API-Key"
+                    onValueChange={(authHeaderName) => onPatch({ authHeaderName, test: undefined })}
+                  />
+                </Field>
+                <Field id="mset-provider-auth-prefix" label={t("connect.secret_header_prefix")} marker="optional">
+                  <Input
+                    name="provider_auth_prefix"
+                    mono
+                    value={draft.authPrefix}
+                    placeholder="Bearer "
+                    onValueChange={(authPrefix) => onPatch({ authPrefix, test: undefined })}
+                  />
+                </Field>
               </>
             ) : null}
-            {(
-              parseStringRecord(draft.customChatQuery)
-              && parseStringRecord(draft.customChatHeaders)
-              && (
-                !draft.models.some((model) => model.caps.includes("embed"))
-                || (
-                  parseStringRecord(draft.customEmbedQuery)
-                  && parseStringRecord(draft.customEmbedHeaders)
-                  && parseJsonObject(draft.customEmbedBody)
-                )
-              )
-            )
-              ? null
-              : <span className="hint field-error">{t("connect.json_object_required")}</span>}
-            <span className="hint">{t("connect.custom_http_safety_hint")}</span>
+            {draft.protocol !== "custom_http" || draft.authType !== "none" ? (
+              <Field
+                id="mset-provider-api-key"
+                label={keyLabel}
+                hint={t("connect.api_key_hint")}
+                error={keyError ?? undefined}
+              >
+                <SecretInput
+                  name="provider_api_key"
+                  value={draft.apiKey}
+                  onValueChange={(apiKey) => { setKeyError(null); onPatch({ apiKey, test: undefined }); }}
+                  saved={savedKey ? { hint: savedKey.fingerprint ? <>{t("sources.fingerprint")} <span className="mono" translate="no">{savedKey.fingerprint}</span></> : undefined } : null}
+                  replacing={replacingKey}
+                  onReplacingChange={(next) => { setReplacingKey(next); setKeyError(null); }}
+                  placeholder={savedKey ? undefined : "sk-…"}
+                />
+              </Field>
+            ) : null}
           </div>
+        </section>
+        {draft.protocol === "custom_http" ? (
+          <section className="ui-group connect-group custom-http-contract" aria-labelledby="mset-connect-custom-http">
+            <div className="ui-group-head">
+              <h4 className="ui-group-title" id="mset-connect-custom-http">{t("connect.group_custom_http")}</h4>
+              <p className="ui-group-desc">{t("connect.custom_http_safety_hint")}</p>
+            </div>
+            <div className="ui-group-card">
+              <Field id="mset-custom-chat-url" label={t("connect.chat_url_template")}>
+                <Input
+                  name="custom_chat_url_template"
+                  mono
+                  value={draft.customChatUrl}
+                  placeholder="{base_url}/chat/completions"
+                  onValueChange={(customChatUrl) => onPatch({ customChatUrl, test: undefined })}
+                />
+              </Field>
+              <Field id="mset-custom-chat-contract" label={t("connect.response_contract")}>
+                <Select
+                  name="custom_chat_response_contract"
+                  value={draft.customChatContract}
+                  onValueChange={(customChatContract) => onPatch({ customChatContract: customChatContract as ConnectDraft["customChatContract"], test: undefined })}
+                  options={[
+                    { value: "openai_chat_completions_sse", label: "OpenAI Chat Completions · SSE" },
+                    { value: "openai_chat_completions", label: "OpenAI Chat Completions · JSON" },
+                  ]}
+                />
+              </Field>
+              <StringRecordField
+                id="mset-custom-chat-query"
+                name="custom_chat_query"
+                label={t("connect.fixed_query")}
+                value={draft.customChatQuery}
+                invalidJson={t("connect.json_object_required")}
+                onChange={(customChatQuery) => onPatch({ customChatQuery, test: undefined })}
+              />
+              <StringRecordField
+                id="mset-custom-chat-headers"
+                name="custom_chat_headers"
+                label={t("connect.plain_headers")}
+                value={draft.customChatHeaders}
+                invalidJson={t("connect.json_object_required")}
+                onChange={(customChatHeaders) => onPatch({ customChatHeaders, test: undefined })}
+              />
+              <Field id="mset-custom-chat-body" className="connect-row--top" label={t("connect.chat_body_template")}
+                error={parseJsonObject(draft.customChatBody) ? undefined : t("connect.json_object_required")}>
+                <Textarea
+                  name="custom_chat_body_template"
+                  mono
+                  rows={9}
+                  className="custom-http-template"
+                  value={draft.customChatBody}
+                  onValueChange={(customChatBody) => onPatch({ customChatBody, test: undefined })}
+                />
+              </Field>
+              {draft.models.some((model) => model.caps.includes("embed")) ? (
+                <>
+                  <Field id="mset-custom-embed-url" label={t("connect.embed_url_template")}>
+                    <Input
+                      name="custom_embed_url_template"
+                      mono
+                      value={draft.customEmbedUrl}
+                      placeholder="{base_url}/embeddings"
+                      onValueChange={(customEmbedUrl) => onPatch({ customEmbedUrl, test: undefined })}
+                    />
+                  </Field>
+                  <StringRecordField
+                    id="mset-custom-embed-query"
+                    name="custom_embed_query"
+                    label={t("connect.fixed_query")}
+                    value={draft.customEmbedQuery}
+                    invalidJson={t("connect.json_object_required")}
+                    onChange={(customEmbedQuery) => onPatch({ customEmbedQuery, test: undefined })}
+                  />
+                  <StringRecordField
+                    id="mset-custom-embed-headers"
+                    name="custom_embed_headers"
+                    label={t("connect.plain_headers")}
+                    value={draft.customEmbedHeaders}
+                    invalidJson={t("connect.json_object_required")}
+                    onChange={(customEmbedHeaders) => onPatch({ customEmbedHeaders, test: undefined })}
+                  />
+                  <Field id="mset-custom-embed-body" className="connect-row--top" label={t("connect.embed_body_template")}
+                    error={parseJsonObject(draft.customEmbedBody) ? undefined : t("connect.json_object_required")}>
+                    <Textarea
+                      name="custom_embed_body_template"
+                      mono
+                      rows={5}
+                      className="custom-http-template"
+                      value={draft.customEmbedBody}
+                      onValueChange={(customEmbedBody) => onPatch({ customEmbedBody, test: undefined })}
+                    />
+                  </Field>
+                </>
+              ) : null}
+            </div>
+          </section>
         ) : null}
         {/* Every model must declare capabilities; independent external-service connections may save URL and authentication first. */}
-        <div className="fld"><span className="configuration-field-label"><label>{t("connect.catalog")}{!modelsOptional ? <RequiredMark /> : null}</label><ConfigurationFieldHelp field="team_model_config.providers.*.models" label={t("connect.catalog")} /></span>
+        <section className="ui-group connect-group" aria-labelledby="mset-connect-catalog">
+          <div className="ui-group-head">
+            <h4 className="ui-group-title configuration-field-label" id="mset-connect-catalog">
+              <span>{t("connect.catalog")}{modelsOptional ? <> <span className="settings-field__marker">{tCommon("optional")}</span></> : null}</span>
+              <ConfigurationFieldHelp field="team_model_config.providers.*.models" label={t("connect.catalog")} />
+            </h4>
+            <p className="ui-group-desc">{t("connect.catalog_hint")}</p>
+          </div>
+          <div className="connect-catalog">
           <div className="catalog-tools">
-            <span className="lab">{t("connect.catalog_hint")}</span>
+            {draft.models.length ? <span className="catalog-count">{t("connect.catalog_count", { count: draft.models.length })}</span> : null}
             <button
               type="button"
               className="mini-btn"
@@ -6294,272 +6426,311 @@ export function ConnectPanel(props: {
             </button>
             <button type="button" className="mini-btn" onClick={addRow}><Plus size={12} /> {t("connect.add_row")}</button>
           </div>
-          {draft.models.length === 0 ? (
-            <div className="empty"><span className="ei"><Cpu size={18} /></span><span className="et">{t("connect.catalog_empty_title")}</span><span className="es">{t("connect.catalog_empty_body")}</span></div>
-          ) : (
-            <div className="medit">
-              {draft.models.map((m, idx) => (
-                <div key={idx} className="medit-row">
-                  <div className="medit-id">
-                    <span className="cat-src">{m.source === "manual" ? t("connect.src_manual") : t("connect.src_preset")}</span>
-                    <ConfigurationFieldHelp field="team_model_config.providers.*.models.*.id" label={t("connect.catalog")} />
-                    <input
-                      className="mid"
-                      name={`provider_model_${idx}`}
-                      aria-label={`${t("connect.catalog")} ${idx + 1}`}
-                      value={m.id}
-                      placeholder="model-id"
-                      autoComplete="off"
-                      spellCheck={false}
-                      onChange={(e) => setRowId(idx, e.target.value)}
-                    />
-                  </div>
-                  {draft.protocol === "azure_openai"
-                    || draft.protocol === "custom_http" ? (
-                    <div className="medit-proto">
-                      <span className="configuration-field-label"><span className="mp-lab">Deployment</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.deployment" label="Deployment" /></span>
-                      <input
-                        className="inp mono"
-                        name={`provider_deployment_${idx}`}
-                        aria-label={`Deployment ${idx + 1}`}
-                        value={m.deployment || ""}
-                        placeholder={m.id || t("connect.deployment_default_placeholder")}
-                        autoComplete="off"
-                        spellCheck={false}
-                        onChange={(event) =>
-                          setRowDeployment(idx, event.target.value)}
-                      />
-                      <span className="mp-hint">
-                        <Info size={12} />{" "}
-                        {draft.protocol === "azure_openai"
-                          ? t("connect.azure_deployment_hint")
-                          : t("connect.custom_deployment_hint")}
+          <ListEditor
+            label={t("connect.catalog")}
+            idPrefix="mset-catalog"
+            className="connect-catalog-list"
+            columns={[
+              { key: "model", header: t("connect.catalog_col_model") },
+              { key: "caps", header: t("connect.catalog_col_caps") },
+            ]}
+            rows={draft.models.map((m, idx) => {
+              const enabled = caps.filter((c) => m.caps.includes(c));
+              const missingCaps = Boolean(m.id.trim()) && !isPureSpecialCap(m.caps)
+                && !m.caps.some((capability) => VERIFIABLE_CAPABILITIES.has(capability as ModelCapability));
+              const duplicate = Boolean(m.id.trim()) && draft.models.some((other, otherIdx) => otherIdx !== idx && other.id.trim() === m.id.trim());
+              const needsFix = rowAdvancedInvalid(m) || (v2 && missingCaps) || duplicate;
+              return {
+                id: String(idx),
+                name: m.id.trim() || t("connect.model_id_missing_row", { n: idx + 1 }),
+                cells: {
+                  model: (
+                    <span className="catalog-row-model">
+                      <span className="catalog-row-id">
+                        {m.id.trim()
+                          ? <code translate="no">{m.id.trim()}</code>
+                          : <span className="catalog-row-missing">{t("connect.model_id_missing")}</span>}
+                        <span className="cat-src">{m.source === "manual" ? t("connect.src_manual") : t("connect.src_preset")}</span>
                       </span>
-                    </div>
-                  ) : null}
-                  {/* API surface (Responses API): only openai_compatible consumes it — Azure's
-                      deployment-path logic is the opposite of Responses throughout; other protocols omit it rather than
-                      disable it (design S4 negative control). Default state has no noisy hints; switching to responses shows
-                      the hint (design S1/S3). */}
-                  <div className="medit-caps">
-                    <ConfigurationFieldHelp field="team_model_config.providers.*.models.*.capabilities" label={t("v2.capability_required_title")} />{caps.map((c) => {
-                      const state: CapabilityTestState = v2 && capabilityStates
-                        ? m.caps.includes(c) ? capabilityStates[`${m.id.trim()}:${c}`] ?? "unverified" : "off"
-                        : modelCapabilityTestState(m.id, m.caps, c, draft.testing, testResult?.steps);
-                      const status = state === "verified" ? t("connect.verified")
-                        : state === "degraded" ? t("connect.degraded")
-                        : state === "failed" ? t("connect.verification_failed")
-                          : state === "testing" ? t("connect.verifying")
-                            : state === "stale" ? t("connect.needs_reverify")
-                              : state === "unverified" ? t("connect.unverified")
-                                : "";
-                      return <button type="button" key={c} className={`captoggle ${state}`} onClick={() => { touch("models"); onToggleCap(idx, c); }}><span className="tk" />{capLabel(c)}{status ? ` · ${status}` : ""}</button>;
-                    })}
-                  </div>
-                  <button type="button" className="medit-x" title={t("common.remove")} aria-label={`${t("common.remove")} ${m.id || idx + 1}`} onClick={() => removeRow(idx)}><XSm size={14} /></button>
-                  {/* Placed after the row's three grid cells so it spans its own full-width line. */}
-                  {rowFailures?.[m.id.trim()] ? <div className="verification-row-failures">{rowFailures[m.id.trim()]}</div> : null}
-                  <details className="model-advanced" open={Boolean(m.parameterError || !creditRatesValid(m.creditRates) || !outboundParamsValid(m.outboundParams) || !runtimeParametersValid(m.runtimeParameters) || !contextPolicyValid(m.contextPolicy) || !modelRequestBodyOverridesValid(m.requestBodyOverrides || "{}", m.caps))}>
-                    <summary>{t("sections.advanced_model")}</summary>
-                  {draft.protocol === "openai_compatible" && m.caps.some((c) => ["chat", "tool", "vision"].includes(c)) ? (
-                    <div className="medit-proto medit-setting-row">
-                      <span className="configuration-field-label"><label className="mp-lab" htmlFor={`mset-model-api-surface-${idx}`}>{t("connect.api_surface_label")}</label><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.api_surface" label={t("connect.api_surface_label")} /></span>
-                      <div className="selbox">
-                        <select
-                          id={`mset-model-api-surface-${idx}`}
-                          name={`provider_model_api_surface_${idx}`}
-                          aria-label={`${t("connect.api_surface_label")} ${idx + 1}`}
-                          value={m.apiSurface === "responses" ? "responses" : "chat_completions"}
-                          onChange={(e) => { touch("models"); setRowApiSurface(idx, e.target.value); }}
-                        >
-                          <option value="chat_completions">{t("connect.api_surface_chat")}</option>
-                          <option value="responses">{t("connect.api_surface_responses")}</option>
-                        </select>
-                        <span className="chev"><ChevronDown size={15} /></span>
+                      {needsFix ? <span className="catalog-row-problem"><AlertTriangle size={12} /> {t("connect.row_needs_fix")}</span> : null}
+                    </span>
+                  ),
+                  caps: enabled.length ? (
+                    <span className="catalog-row-caps">
+                      {enabled.map((c) => {
+                        const state = capabilityState(m, c);
+                        const status = capabilityStatus(state);
+                        return <span key={c} className={`capbadge ${state}`}><span className="tk" aria-hidden="true" />{capLabel(c)}{status ? ` · ${status}` : ""}</span>;
+                      })}
+                    </span>
+                  ) : <span className="catalog-row-missing">{t("connect.no_caps")}</span>,
+                },
+                note: rowFailures?.[m.id.trim()] ? <div className="verification-row-failures">{rowFailures[m.id.trim()]}</div> : undefined,
+              };
+            })}
+            openId={openRow}
+            onOpenChange={setOpenRow}
+            editLabel={t("common.edit")}
+            closeLabel={t("connect.row_close")}
+            empty={<div className="empty"><span className="ei"><Cpu size={18} /></span><span className="et">{t("connect.catalog_empty_title")}</span><span className="es">{t("connect.catalog_empty_body")}</span></div>}
+            renderDetail={(id) => {
+              const idx = Number(id);
+              const m = draft.models[idx];
+              if (!m) return null;
+              return (
+                <div className="medit medit--detail">
+                <div className="medit-row">
+                      <div className="medit-id">
+                        <span className="cat-src">{m.source === "manual" ? t("connect.src_manual") : t("connect.src_preset")}</span>
+                        <ConfigurationFieldHelp field="team_model_config.providers.*.models.*.id" label={t("connect.catalog")} />
+                        <input
+                          className="mid"
+                          name={`provider_model_${idx}`}
+                          aria-label={`${t("connect.catalog")} ${idx + 1}`}
+                          value={m.id}
+                          placeholder="model-id"
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(e) => setRowId(idx, e.target.value)}
+                        />
                       </div>
-                      {m.apiSurface === "responses" ? (
-                        <span className="mp-hint">
-                          <Info size={12} /> {t("connect.api_surface_hint_responses")}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {m.caps.some((c) => c === "chat" || c === "tool") ? (
-                    <div className="medit-proto medit-setting-row">
-                      <span className="configuration-field-label"><label className="mp-lab" htmlFor={`mset-model-context-window-${idx}`}>{t("connect.context_window_label")}</label><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.context_window" label={t("connect.context_window_label")} /></span>
-                      <input
-                        id={`mset-model-context-window-${idx}`}
-                        className="inp mono"
-                        type="number"
-                        min={1}
-                        step={1}
-                        name={`provider_model_context_window_${idx}`}
-                        value={m.contextWindow ?? (m.id.trim() ? suggestedContextWindow(windowCatalog, m.id, draft.providerContextWindow)?.value ?? "" : "")}
-                        placeholder={t("connect.context_window_placeholder")}
-                        onChange={(event) => setRowContextWindow(idx, event.target.value)}
-                      />
-                      {(() => {
-                        // The source tag shows only while the prefilled value is unchanged (design §8.2).
-                        const suggestion = m.contextWindow === undefined && m.id.trim() ? suggestedContextWindow(windowCatalog, m.id, draft.providerContextWindow) : null;
-                        return (
-                          <span className="mp-hint">
-                            <span>
-                              {suggestion ? `${suggestion.source === "provider"
-                                ? t("connect.context_window_from_provider")
-                                : suggestion.source === "catalog"
-                                ? t("connect.context_window_from_catalog")
-                                : t("connect.context_window_default_tag", { value: suggestion.value.toLocaleString(locale) })} · ` : ""}
-                              {/* The explanation always shows; an unknown model adds what to do about the default. */}
-                              {t("connect.context_window_hint")}
-                              {suggestion?.source === "default" ? ` ${t("connect.context_window_hint_unknown")}` : ""}
-                            </span>
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  ) : null}
-                  {m.caps.some((capability) => ["chat", "tool", "vision"].includes(capability)) ? (
-                    <ContextPolicyFields index={idx} value={m.contextPolicy} disabled={busy}
-                      onChange={(value) => patchModelRows(draft.models.map((model, index) => index === idx ? { ...model, contextPolicy: value } : model))} />
-                  ) : null}
-                  {m.caps.some((capability) => ["chat", "tool", "vision"].includes(capability)) ? (
-                    <OutputBudgetField
-                      index={idx} modelId={m.id} value={m.maxOutputTokens} inherited={draft.providerMaxOutputTokens}
-                      defaults={windowCatalog?.output_budget_defaults} capabilities={m.caps}
-                      params={{ ...draft.providerOutboundParams, ...m.outboundParams }} runtime={m.runtimeParameters}
-                      raw={parseModelRequestBodyOverrides(m.requestBodyOverrides || "{}")} disabled={busy}
-                      onChange={(value) => patchModelRows(draft.models.map((model, index) => index === idx ? { ...model, maxOutputTokens: value } : model))}
-                    />
-                  ) : null}
-                  {(
-                    <fieldset className="medit-proto medit-rates">
-                      <legend className="mp-lab">{t("connect.credit_rates_label")}</legend>
-                      <div className="mp-rate-fields">
-                        {(["input", "cached_input", "output"] as const).map((kind) => (
-                          <div key={kind} className="mp-rate-row">
-                            <span className="configuration-field-label"><label className="mp-lab" htmlFor={`mset-model-${idx}-credit-${kind}`}>{t(`connect.credit_rate_${kind}`)}</label><ConfigurationFieldHelp field={`team_model_config.providers.*.models.*.credit_rates.${kind}`} label={t(`connect.credit_rate_${kind}`)} /></span>
-                            <input
-                              className="inp mono"
-                              type="number"
-                              min={0}
-                              max={1000}
-                              step="0.000001"
-                              id={`mset-model-${idx}-credit-${kind}`}
-                              name={`provider_model_credit_rate_${kind}_${idx}`}
-                              value={m.creditRates?.[kind] ?? "1"}
-                              onChange={(event) => setRowCreditRate(idx, kind, event.target.value)}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                      {!creditRatesValid(m.creditRates) ? <span className="hint field-error">{t("connect.credit_rates_invalid")}</span> : null}
-                    </fieldset>
-                  )}
-                  {/* These gates differ: **both adapters consume** outbound parameters; only OpenAI-side adapters read raw JSON.
-                      The whole section previously used the overrides gate, leaving Anthropic-compatible sources without any entry
-                      (found during dogfooding on 116; see providerConsumesOutboundParams comments). */}
-                  {props.parameterProfiles && props.onParameterPreview && m.caps.some((capability) => ["chat", "tool", "vision"].includes(capability)) ? (
-                    <RuntimeParametersSection
-                      index={idx} modelId={m.id} protocol={draft.protocol} apiSurface={m.apiSurface} capabilities={m.caps}
-                      runtime={m.runtimeParameters} legacyParams={{ ...draft.providerOutboundParams, ...m.outboundParams }} legacyRaw={m.requestBodyOverrides || "{}"}
-                      profiles={props.parameterProfiles} disabled={busy} previewKey={props.previewKey || ""}
-                      onChange={(patch) => patchModelRows(draft.models.map((model, index) => index === idx ? { ...model, ...patch } : model))}
-                      onPreview={(capability) => props.onParameterPreview!(m.id, capability)}
-                    />
-                  ) : providerConsumesOutboundParams(draft.protocol) ? (
-                    <OutboundParamsSection
-                      index={idx}
-                      providerKey={draft.origKey || draft.name.trim()}
-                      modelId={m.id}
-                      protocol={draft.protocol}
-                      params={m.outboundParams || {}}
-                      onChange={(next) => { touch("models"); setRowOutboundParams(idx, next); }}
-                      rawOverrides={parseModelRequestBodyOverrides(m.requestBodyOverrides || "{}")}
-                      adaptations={adaptations}
-                      rawSlot={providerConsumesBodyOverrides(draft.protocol) ? (
-                        <>
-                          <ConfigurationFieldHelp field="team_model_config.providers.*.models.*.request_body_overrides" label={t("connect.model_body_overrides")} />
-                          <textarea
+                      {draft.protocol === "azure_openai"
+                        || draft.protocol === "custom_http" ? (
+                        <div className="medit-proto">
+                          <span className="configuration-field-label"><span className="mp-lab">Deployment</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.deployment" label="Deployment" /></span>
+                          <input
                             className="inp mono"
-                            name={`provider_model_overrides_${idx}`}
-                            aria-label={`${t("connect.model_body_overrides")} ${idx + 1}`}
-                            value={m.requestBodyOverrides || "{}"}
-                            rows={4}
+                            name={`provider_deployment_${idx}`}
+                            aria-label={`Deployment ${idx + 1}`}
+                            value={m.deployment || ""}
+                            placeholder={m.id || t("connect.deployment_default_placeholder")}
                             autoComplete="off"
                             spellCheck={false}
                             onChange={(event) =>
-                              setRowRequestBodyOverrides(idx, event.target.value)}
+                              setRowDeployment(idx, event.target.value)}
                           />
-                          {modelRequestBodyOverridesValid(
-                            m.requestBodyOverrides || "{}",
-                            m.caps,
-                          )
-                            ? null
-                            : (
-                                <span className="hint field-error">
-                                  {t("connect.model_body_overrides_invalid")}
-                                </span>
-                              )}
-                        </>
+                          <span className="mp-hint">
+                            <Info size={12} />{" "}
+                            {draft.protocol === "azure_openai"
+                              ? t("connect.azure_deployment_hint")
+                              : t("connect.custom_deployment_hint")}
+                          </span>
+                        </div>
                       ) : null}
-                    />
-                  ) : null}
-                  </details>
-                  {m.caps.includes(IMAGE_CAP) ? (
-                    <div className="medit-proto">
-                      <span className="configuration-field-label"><span className="mp-lab">{t("connect.protocol_label")}</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.protocol" label={t("connect.protocol_label")} /></span>
-                      <div className="selbox">
-                        <select
-                          name={`provider_model_protocol_${idx}`}
-                          aria-label={`${t("connect.protocol_label")} ${idx + 1}`}
-                          value={m.protocol || DEFAULT_MEDIA_PROTOCOL}
-                          onChange={(e) => setRowProtocol(idx, e.target.value)}
-                        >
-                          {MEDIA_PROTOCOLS.map((p) => <option key={p} value={p}>{t(`media.proto_${p === "ark_sync" ? "sync" : "async"}`)}</option>)}
-                        </select>
-                        <span className="chev"><ChevronDown size={15} /></span>
+                      {/* API surface (Responses API): only openai_compatible consumes it — Azure's
+                          deployment-path logic is the opposite of Responses throughout; other protocols omit it rather than
+                          disable it (design S4 negative control). Default state has no noisy hints; switching to responses shows
+                          the hint (design S1/S3). */}
+                      <div className="medit-caps">
+                        <ConfigurationFieldHelp field="team_model_config.providers.*.models.*.capabilities" label={t("v2.capability_required_title")} />{caps.map((c) => {
+                          const state = capabilityState(m, c);
+                          const status = capabilityStatus(state);
+                          return <button type="button" key={c} className={`captoggle ${state}`} onClick={() => { touch("models"); onToggleCap(idx, c); }}><span className="tk" />{capLabel(c)}{status ? ` · ${status}` : ""}</button>;
+                        })}
                       </div>
-                      <span className="mp-hint"><Info size={12} /> {t("connect.protocol_hint")}</span>
-                    </div>
-                  ) : m.caps.includes(SEARCH_CAP) ? (
-                    <div className="medit-proto">
-                      <span className="configuration-field-label"><span className="mp-lab">{t("connect.protocol_label")}</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.protocol" label={t("connect.protocol_label")} /></span>
-                      <div className="selbox">
-                        <select
-                          name={`provider_model_protocol_${idx}`}
-                          aria-label={`${t("connect.protocol_label")} ${idx + 1}`}
-                          value={m.protocol || DEFAULT_SEARCH_PROTOCOL}
-                          onChange={(e) => setRowProtocol(idx, e.target.value)}
-                        >
-                          {SEARCH_PROTOCOLS.map((p) => <option key={p} value={p}>{t(`search.proto_${p === "dashscope_native" ? "native" : "compat"}`)}</option>)}
-                        </select>
-                        <span className="chev"><ChevronDown size={15} /></span>
-                      </div>
-                      <span className="mp-hint"><Info size={12} /> {t("connect.protocol_hint_search")}</span>
-                    </div>
-                  ) : m.caps.includes("rerank") ? (
-                    <div className="medit-proto">
-                      <span className="configuration-field-label"><span className="mp-lab">{t("connect.protocol_label")}</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.protocol" label={t("connect.protocol_label")} /></span>
-                      <div className="selbox">
-                        <select
-                          name={`provider_model_protocol_${idx}`}
-                          aria-label={`${t("connect.protocol_label")} ${idx + 1}`}
-                          value={m.protocol || DEFAULT_RERANK_PROTOCOL}
-                          onChange={(e) => setRowProtocol(idx, e.target.value)}
-                        >
-                          {RERANK_PROTOCOLS.map((protocol) => (
-                            <option key={protocol} value={protocol}>{protocol}</option>
-                          ))}
-                        </select>
-                        <span className="chev"><ChevronDown size={15} /></span>
-                      </div>
-                      <span className="mp-hint"><Info size={12} /> {t("connect.protocol_hint_rerank")}</span>
-                    </div>
-                  ) : null}
+                      <button type="button" className="medit-x" title={t("common.remove")} aria-label={`${t("common.remove")} ${m.id || idx + 1}`} onClick={() => removeRow(idx)}><XSm size={14} /></button>
+                      <details className="model-advanced" open={rowAdvancedInvalid(m)}>
+                        <summary>{t("sections.advanced_model")}</summary>
+                      {draft.protocol === "openai_compatible" && m.caps.some((c) => ["chat", "tool", "vision"].includes(c)) ? (
+                        <div className="medit-proto medit-setting-row">
+                          <span className="configuration-field-label"><label className="mp-lab" htmlFor={`mset-model-api-surface-${idx}`}>{t("connect.api_surface_label")}</label><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.api_surface" label={t("connect.api_surface_label")} /></span>
+                          <div className="selbox">
+                            <select
+                              id={`mset-model-api-surface-${idx}`}
+                              name={`provider_model_api_surface_${idx}`}
+                              aria-label={`${t("connect.api_surface_label")} ${idx + 1}`}
+                              value={m.apiSurface === "responses" ? "responses" : "chat_completions"}
+                              onChange={(e) => { touch("models"); setRowApiSurface(idx, e.target.value); }}
+                            >
+                              <option value="chat_completions">{t("connect.api_surface_chat")}</option>
+                              <option value="responses">{t("connect.api_surface_responses")}</option>
+                            </select>
+                            <span className="chev"><ChevronDown size={15} /></span>
+                          </div>
+                          {m.apiSurface === "responses" ? (
+                            <span className="mp-hint">
+                              <Info size={12} /> {t("connect.api_surface_hint_responses")}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {m.caps.some((c) => c === "chat" || c === "tool") ? (
+                        <div className="medit-proto medit-setting-row">
+                          <span className="configuration-field-label"><label className="mp-lab" htmlFor={`mset-model-context-window-${idx}`}>{t("connect.context_window_label")}</label><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.context_window" label={t("connect.context_window_label")} /></span>
+                          <input
+                            id={`mset-model-context-window-${idx}`}
+                            className="inp mono"
+                            type="number"
+                            min={1}
+                            step={1}
+                            name={`provider_model_context_window_${idx}`}
+                            value={m.contextWindow ?? (m.id.trim() ? suggestedContextWindow(windowCatalog, m.id, draft.providerContextWindow)?.value ?? "" : "")}
+                            placeholder={t("connect.context_window_placeholder")}
+                            onChange={(event) => setRowContextWindow(idx, event.target.value)}
+                          />
+                          {(() => {
+                            // The source tag shows only while the prefilled value is unchanged (design §8.2).
+                            const suggestion = m.contextWindow === undefined && m.id.trim() ? suggestedContextWindow(windowCatalog, m.id, draft.providerContextWindow) : null;
+                            return (
+                              <span className="mp-hint">
+                                <span>
+                                  {suggestion ? `${suggestion.source === "provider"
+                                    ? t("connect.context_window_from_provider")
+                                    : suggestion.source === "catalog"
+                                    ? t("connect.context_window_from_catalog")
+                                    : t("connect.context_window_default_tag", { value: suggestion.value.toLocaleString(locale) })} · ` : ""}
+                                  {/* The explanation always shows; an unknown model adds what to do about the default. */}
+                                  {t("connect.context_window_hint")}
+                                  {suggestion?.source === "default" ? ` ${t("connect.context_window_hint_unknown")}` : ""}
+                                </span>
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      ) : null}
+                      {m.caps.some((capability) => ["chat", "tool", "vision"].includes(capability)) ? (
+                        <ContextPolicyFields index={idx} value={m.contextPolicy} disabled={busy}
+                          onChange={(value) => patchModelRows(draft.models.map((model, index) => index === idx ? { ...model, contextPolicy: value } : model))} />
+                      ) : null}
+                      {m.caps.some((capability) => ["chat", "tool", "vision"].includes(capability)) ? (
+                        <OutputBudgetField
+                          index={idx} modelId={m.id} value={m.maxOutputTokens} inherited={draft.providerMaxOutputTokens}
+                          defaults={windowCatalog?.output_budget_defaults} capabilities={m.caps}
+                          params={{ ...draft.providerOutboundParams, ...m.outboundParams }} runtime={m.runtimeParameters}
+                          raw={parseModelRequestBodyOverrides(m.requestBodyOverrides || "{}")} disabled={busy}
+                          onChange={(value) => patchModelRows(draft.models.map((model, index) => index === idx ? { ...model, maxOutputTokens: value } : model))}
+                        />
+                      ) : null}
+                      {(
+                        <fieldset className="medit-proto medit-rates">
+                          <legend className="mp-lab">{t("connect.credit_rates_label")}</legend>
+                          <div className="mp-rate-fields">
+                            {(["input", "cached_input", "output"] as const).map((kind) => (
+                              <div key={kind} className="mp-rate-row">
+                                <span className="configuration-field-label"><label className="mp-lab" htmlFor={`mset-model-${idx}-credit-${kind}`}>{t(`connect.credit_rate_${kind}`)}</label><ConfigurationFieldHelp field={`team_model_config.providers.*.models.*.credit_rates.${kind}`} label={t(`connect.credit_rate_${kind}`)} /></span>
+                                <input
+                                  className="inp mono"
+                                  type="number"
+                                  min={0}
+                                  max={1000}
+                                  step="0.000001"
+                                  id={`mset-model-${idx}-credit-${kind}`}
+                                  name={`provider_model_credit_rate_${kind}_${idx}`}
+                                  value={m.creditRates?.[kind] ?? "1"}
+                                  onChange={(event) => setRowCreditRate(idx, kind, event.target.value)}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                          {!creditRatesValid(m.creditRates) ? <span className="hint field-error">{t("connect.credit_rates_invalid")}</span> : null}
+                        </fieldset>
+                      )}
+                      {/* These gates differ: **both adapters consume** outbound parameters; only OpenAI-side adapters read raw JSON.
+                          The whole section previously used the overrides gate, leaving Anthropic-compatible sources without any entry
+                          (found during dogfooding on 116; see providerConsumesOutboundParams comments). */}
+                      {props.parameterProfiles && props.onParameterPreview && m.caps.some((capability) => ["chat", "tool", "vision"].includes(capability)) ? (
+                        <RuntimeParametersSection
+                          index={idx} modelId={m.id} protocol={draft.protocol} apiSurface={m.apiSurface} capabilities={m.caps}
+                          runtime={m.runtimeParameters} legacyParams={{ ...draft.providerOutboundParams, ...m.outboundParams }} legacyRaw={m.requestBodyOverrides || "{}"}
+                          profiles={props.parameterProfiles} disabled={busy} previewKey={props.previewKey || ""}
+                          onChange={(patch) => patchModelRows(draft.models.map((model, index) => index === idx ? { ...model, ...patch } : model))}
+                          onPreview={(capability) => props.onParameterPreview!(m.id, capability)}
+                        />
+                      ) : providerConsumesOutboundParams(draft.protocol) ? (
+                        <OutboundParamsSection
+                          index={idx}
+                          providerKey={draft.origKey || draft.name.trim()}
+                          modelId={m.id}
+                          protocol={draft.protocol}
+                          params={m.outboundParams || {}}
+                          onChange={(next) => { touch("models"); setRowOutboundParams(idx, next); }}
+                          rawOverrides={parseModelRequestBodyOverrides(m.requestBodyOverrides || "{}")}
+                          adaptations={adaptations}
+                          rawSlot={providerConsumesBodyOverrides(draft.protocol) ? (
+                            <>
+                              <ConfigurationFieldHelp field="team_model_config.providers.*.models.*.request_body_overrides" label={t("connect.model_body_overrides")} />
+                              <textarea
+                                className="inp mono"
+                                name={`provider_model_overrides_${idx}`}
+                                aria-label={`${t("connect.model_body_overrides")} ${idx + 1}`}
+                                value={m.requestBodyOverrides || "{}"}
+                                rows={4}
+                                autoComplete="off"
+                                spellCheck={false}
+                                onChange={(event) =>
+                                  setRowRequestBodyOverrides(idx, event.target.value)}
+                              />
+                              {modelRequestBodyOverridesValid(
+                                m.requestBodyOverrides || "{}",
+                                m.caps,
+                              )
+                                ? null
+                                : (
+                                    <span className="hint field-error">
+                                      {t("connect.model_body_overrides_invalid")}
+                                    </span>
+                                  )}
+                            </>
+                          ) : null}
+                        />
+                      ) : null}
+                      </details>
+                      {m.caps.includes(IMAGE_CAP) ? (
+                        <div className="medit-proto">
+                          <span className="configuration-field-label"><span className="mp-lab">{t("connect.protocol_label")}</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.protocol" label={t("connect.protocol_label")} /></span>
+                          <div className="selbox">
+                            <select
+                              name={`provider_model_protocol_${idx}`}
+                              aria-label={`${t("connect.protocol_label")} ${idx + 1}`}
+                              value={m.protocol || DEFAULT_MEDIA_PROTOCOL}
+                              onChange={(e) => setRowProtocol(idx, e.target.value)}
+                            >
+                              {MEDIA_PROTOCOLS.map((p) => <option key={p} value={p}>{t(`media.proto_${p === "ark_sync" ? "sync" : "async"}`)}</option>)}
+                            </select>
+                            <span className="chev"><ChevronDown size={15} /></span>
+                          </div>
+                          <span className="mp-hint"><Info size={12} /> {t("connect.protocol_hint")}</span>
+                        </div>
+                      ) : m.caps.includes(SEARCH_CAP) ? (
+                        <div className="medit-proto">
+                          <span className="configuration-field-label"><span className="mp-lab">{t("connect.protocol_label")}</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.protocol" label={t("connect.protocol_label")} /></span>
+                          <div className="selbox">
+                            <select
+                              name={`provider_model_protocol_${idx}`}
+                              aria-label={`${t("connect.protocol_label")} ${idx + 1}`}
+                              value={m.protocol || DEFAULT_SEARCH_PROTOCOL}
+                              onChange={(e) => setRowProtocol(idx, e.target.value)}
+                            >
+                              {SEARCH_PROTOCOLS.map((p) => <option key={p} value={p}>{t(`search.proto_${p === "dashscope_native" ? "native" : "compat"}`)}</option>)}
+                            </select>
+                            <span className="chev"><ChevronDown size={15} /></span>
+                          </div>
+                          <span className="mp-hint"><Info size={12} /> {t("connect.protocol_hint_search")}</span>
+                        </div>
+                      ) : m.caps.includes("rerank") ? (
+                        <div className="medit-proto">
+                          <span className="configuration-field-label"><span className="mp-lab">{t("connect.protocol_label")}</span><ConfigurationFieldHelp field="team_model_config.providers.*.models.*.protocol" label={t("connect.protocol_label")} /></span>
+                          <div className="selbox">
+                            <select
+                              name={`provider_model_protocol_${idx}`}
+                              aria-label={`${t("connect.protocol_label")} ${idx + 1}`}
+                              value={m.protocol || DEFAULT_RERANK_PROTOCOL}
+                              onChange={(e) => setRowProtocol(idx, e.target.value)}
+                            >
+                              {RERANK_PROTOCOLS.map((protocol) => (
+                                <option key={protocol} value={protocol}>{protocol}</option>
+                              ))}
+                            </select>
+                            <span className="chev"><ChevronDown size={15} /></span>
+                          </div>
+                          <span className="mp-hint"><Info size={12} /> {t("connect.protocol_hint_rerank")}</span>
+                        </div>
+                      ) : null}
                 </div>
-              ))}
-            </div>
-          )}
+                </div>
+              );
+            }}
+          />
           {modelsOptional && draft.models.length === 0 ? <p className="hint">{t("sections.models_optional")}</p> : null}
           {hasManualCaps && !capabilitySteps.length && !draft.testing ? <div className="unver-note"><AlertTriangle size={12} /> <span><b>{t("connect.unverified")}</b>{t("connect.unverified_note")}</span></div> : null}
           {v2 && hasUnknownCapabilities ? (
@@ -6576,21 +6747,47 @@ export function ConnectPanel(props: {
           ) : null}
           {pureImage ? <div className="unver-note legacy-mset-unver-neutral"><Info size={12} /> <span><b>{t("connect.pure_image_title")}</b>{t("connect.pure_image_note")}</span></div> : null}
           {pureSearch ? <div className="unver-note legacy-mset-unver-neutral"><Info size={12} /> <span><b>{t("connect.pure_search_title")}</b>{t("connect.pure_search_note")}</span></div> : null}
+          </div>
+        </section>
           {uses.length ? (
-            <section className="connect-uses" aria-labelledby="mset-connect-uses">
-              <b id="mset-connect-uses">{t("connect.uses_title")}</b>
-              <p className="hint">{t("connect.uses_body")}</p>
-              <ul>
-                {uses.map((use) => <li key={`${use.role}:${use.modelId}`}><code translate="no">{use.modelId}</code> · {t(`overview.${connectionUseLabelKey(use.role)}`)}</li>)}
-              </ul>
-              {useLinks ? <div className="connect-uses-links">
-                {([["assignments", uses.some((use) => isKnowledgeBaseRole(use.role)), "overview.uses_open_assignments"], ["external", uses.some((use) => !isKnowledgeBaseRole(use.role)), "overview.uses_open_external"]] as const)
-                  .filter(([, shown]) => shown)
-                  .map(([target, , labelKey]) => <a key={target} className="overview-uses-link" href={appPath(useLinks[target].href)} onClick={(event) => { event.preventDefault(); useLinks[target].open(); }}>{t(labelKey)}</a>)}
-              </div> : null}
+            <section className="ui-group connect-group connect-uses" aria-labelledby="mset-connect-uses">
+              <div className="ui-group-head">
+                <h4 className="ui-group-title" id="mset-connect-uses">{t("connect.uses_title")}</h4>
+                <p className="ui-group-desc">{t("connect.uses_body")}</p>
+              </div>
+              {/* One table, headers once (config-form R1); each use links to the page where it is changed. */}
+              <div className="ui-group-card connect-uses-card">
+                <Table label={t("connect.uses_title")} frame={false}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("connect.catalog_col_model")}</th>
+                      <th scope="col">{t("connect.uses_col_use")}</th>
+                      {useLinks ? <th scope="col" className="ui-table-actions"><span className="sr-only">{t("connect.uses_col_change")}</span></th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {uses.map((use) => {
+                      const target = isKnowledgeBaseRole(use.role) ? "assignments" : "external";
+                      return (
+                        <tr key={`${use.role}:${use.modelId}`}>
+                          <td><code translate="no">{use.modelId}</code></td>
+                          <td>{t(`overview.${connectionUseLabelKey(use.role)}`)}</td>
+                          {useLinks ? (
+                            <td className="ui-table-actions">
+                              <a className="overview-uses-link" href={appPath(useLinks[target].href)}
+                                onClick={(event) => { event.preventDefault(); useLinks[target].open(); }}>
+                                {t(target === "assignments" ? "overview.uses_open_assignments" : "overview.uses_open_external")}
+                              </a>
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              </div>
             </section>
           ) : null}
-        </div>
         {/* v2 results live on the capability chips and in the verification panel; this v1 summary would
             repeat them, and during a run it claimed capability checks were not performed. */}
         {!v2 && testResult ? (
@@ -6627,9 +6824,9 @@ export function ConnectPanel(props: {
 {!saveError && !verifyStatus && !saveBlocked && !verifyBlocked ? t("sections.connection_actions") : null}</>}
         saveDisabled={!saveEnabled}
         saveLabel={t("common.save")} discardLabel={t("common.cancel")}
-        onSave={onSave} onDiscard={onCancel}
+        onSave={requestSave} onDiscard={onCancel}
         actions={<Button type="button" disabled={busy || !testEnabled || draft.testing} title={verifyBlocked ? t(`connect.verify_blocked_${verifyBlocked}`) : undefined} onClick={onTest}>
-          <Bolt size={13} /> {v2 ? t("overview.verify_one") : t("connect.test")}
+          <Bolt size={13} /> {v2 ? t("connect.verify_capabilities") : t("connect.test")}
         </Button>}
       />
     </div>

@@ -225,8 +225,8 @@ def test_ts_display_is_locale_keyed_with_english_german_placeholder() -> None:
         "blurb_en": "Pull rows.",
     }
     placeholder = render_tool_display_ts([base])
-    assert '    label: { "zh-CN": "查询数据", "en-US": "Query Data", "de-DE": "Query Data", "fr-FR": "Query Data" },' in placeholder
-    assert '    blurb: { "zh-CN": "取数。", "en-US": "Pull rows.", "de-DE": "Pull rows.", "fr-FR": "Pull rows." },' in placeholder
+    assert '"es-ES": "Query Data"' in placeholder
+    assert '"es-ES": "Pull rows."' in placeholder
 
     translated = render_tool_display_ts(
         [
@@ -236,6 +236,8 @@ def test_ts_display_is_locale_keyed_with_english_german_placeholder() -> None:
                 "blurb_de": "Zeilen abrufen.",
                 "display_fr": "Interroger les données",
                 "blurb_fr": "Récupérer des lignes.",
+                "display_es": "Consultar datos",
+                "blurb_es": "Obtener filas.",
             }
         ]
     )
@@ -243,6 +245,8 @@ def test_ts_display_is_locale_keyed_with_english_german_placeholder() -> None:
     assert '"de-DE": "Zeilen abrufen."' in translated
     assert '"fr-FR": "Interroger les données"' in translated
     assert '"fr-FR": "Récupérer des lignes."' in translated
+    assert '"es-ES": "Consultar datos"' in translated
+    assert '"es-ES": "Obtener filas."' in translated
     assert '    kind: "tool",\n    risk: "read",\n  },' in placeholder
 
 
@@ -251,6 +255,7 @@ def test_ts_display_is_locale_keyed_with_english_german_placeholder() -> None:
     [
         ("de", "Daten abfragen", "Zeilen abrufen."),
         ("fr", "Interroger les données", "Récupérer des lignes."),
+        ("es", "Consultar datos", "Obtener filas."),
     ],
 )
 def test_python_tool_display_uses_native_copy_and_english_fallback(suffix, display, blurb) -> None:

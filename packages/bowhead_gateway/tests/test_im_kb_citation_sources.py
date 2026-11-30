@@ -9,10 +9,16 @@ from typing import Any
 import bowhead_gateway.kb_citation_access as kb_access
 import pytest
 from bowhead_core.kb_citations import kb_citation_identity
-from bowhead_gateway.im.blocks import SourcesBlock, TextBlock, format_source_lines
+from bowhead_gateway.im.blocks import SourceEntry, SourcesBlock, TextBlock, format_source_lines
 from bowhead_gateway.im.turn_render import NeutralTurnState, apply_event, refresh_kb_citation_labels, render_blocks
 
 CHUNK = "chunk_aaaaaaaaaaaaaaaaaaaaaaaa"
+
+
+def test_spanish_source_lines_keep_restricted_labels() -> None:
+    heading, lines = format_source_lines([SourceEntry(n=1, kb=True, label="informe.pdf"), SourceEntry(n=2, kb=True), SourceEntry(n=3)], "es-MX")
+    assert heading == "Fuentes"
+    assert lines == ["[1] informe.pdf · Base de conocimiento", "[2] Fuente restringida", "[3] Fuente"]
 
 
 @dataclass
@@ -94,6 +100,16 @@ async def test_group_chat_never_names_files() -> None:
     state = _turn((2, kb_citation_identity("kbf_mine", CHUNK), "kb_chunk"))
     await refresh_kb_citation_labels(state, _app(), private_chat=False)
     assert _sources(state) == ["[2] 受限来源"]
+
+
+@pytest.mark.anyio
+async def test_spanish_group_chat_sources_keep_access_redaction() -> None:
+    state = _turn((2, kb_citation_identity("kbf_mine", CHUNK), "kb_chunk"))
+    await refresh_kb_citation_labels(state, _app(), private_chat=False)
+    sources = [block for block in render_blocks(state, locale="es-ES") if isinstance(block, SourcesBlock)]
+    assert len(sources) == 1 and sources[0].locale == "es-ES"
+    assert format_source_lines(sources[0].entries, sources[0].locale) == ("Fuentes", ["[2] Fuente restringida"])
+    assert "评测.md" not in repr(sources)
 
 
 @pytest.mark.anyio

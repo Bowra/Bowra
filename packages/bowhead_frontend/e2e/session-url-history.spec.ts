@@ -38,7 +38,8 @@ function recordSessionOpens(page: Page): string[] {
   const opened: string[] = [];
   page.on("request", (request) => {
     const match = /\/api\/v1\/sessions\/([^/?]+)$/.exec(new URL(request.url()).pathname);
-    if (request.method() === "GET" && match) opened.push(match[1]!);
+    // `GET /api/v1/sessions/turn-completions` is the sidebar's completion poll, not a session.
+    if (request.method() === "GET" && match && match[1] !== "turn-completions") opened.push(match[1]!);
   });
   return opened;
 }
@@ -67,6 +68,27 @@ test("initial deep link opens the session exactly once", async ({ page }) => {
   await page.goto("/?session=s2");
   await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
   await page.waitForTimeout(1500);
+  expect(opened).toEqual(["s2"]);
+});
+
+test("choosing another Space in the picker leaves the open session for New Work in that Space", async ({ page }) => {
+  const opened = recordSessionOpens(page);
+  await page.goto("/?session=s2");
+  await expect(rowMain(page, S2)).toHaveAttribute("aria-current", "page");
+  // Opening the session restores its own Space; that is not a Space choice, so the session stays open.
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/\?session=s2$/);
+  expect(opened).toEqual(["s2"]);
+
+  await page.getByRole("button", { name: /^切换空间，当前：/ }).click();
+  await page.getByRole("menuitemradio", { name: /Alice Workspace/ }).click();
+  await expect(page.getByRole("button", { name: "切换空间，当前：Alice Workspace", exact: true })).toBeVisible();
+  // The session belongs to its original Space, so the page leaves it for New Work in the chosen Space instead of
+  // sending from it. (Sidebar highlight follows runner.sessionId, which the mock runner keeps across a reset.)
+  await expect(page).not.toHaveURL(/session=/);
+  await expect(page.locator(".home-work-kicker")).toHaveText("Alice Workspace");
+  await page.waitForTimeout(800);
+  await expect(page).not.toHaveURL(/session=/);
   expect(opened).toEqual(["s2"]);
 });
 

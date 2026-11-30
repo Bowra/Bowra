@@ -367,7 +367,7 @@ class UserLanguageDraftDTO(BaseModel):
     # fallback when the question gives no language (language_context.py).
     # ui_language is not registered because of the NEXT_LOCALE cookie + reload
     # trap (tech design §4.3).
-    output_language: Literal["zh-CN", "en-US", "de-DE", "fr-FR", "auto", "follow_input"] | None = Field(
+    output_language: Literal["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES", "auto", "follow_input"] | None = Field(
         default=None,
         description=(
             "Persistent AI-answer language, independent of interface and source-data language. "
@@ -392,11 +392,7 @@ async def _user_language_current(ctx: FormContext) -> str | None:
 async def _user_language_context(ctx: FormContext) -> str:
     current = await _user_language_current(ctx)
     shown = current if current is not None else "auto (default)"
-    return (
-        f"- 当前输出语言：{shown}\n"
-        "- 可选值：zh-CN|en-US|de-DE|fr-FR|auto|follow_input "
-        "(auto=question language, team default as fallback; follow_input=question language without team fallback)"
-    )
+    return f"- 当前输出语言：{shown}\n- Use the read receipt for available language choices and their deployment restrictions."
 
 
 async def _user_language_materialize(ctx: FormContext, data: dict[str, Any]) -> MaterializeResult:
@@ -412,7 +408,7 @@ async def _user_language_read(ctx: FormContext) -> dict[str, Any]:
     }
 
 
-_OUTPUT_LANGUAGE_VALUES = {"zh-CN", "en-US", "de-DE", "fr-FR", "auto", "follow_input"}
+_OUTPUT_LANGUAGE_VALUES = {"zh-CN", "en-US", "de-DE", "fr-FR", "es-ES", "auto", "follow_input"}
 
 
 async def _user_language_lite_apply(ctx: FormContext, rows: list[dict[str, Any]], op: str) -> list[AppliedChange]:

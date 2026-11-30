@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { ArtifactDocumentPreview } from "@/components/canvas/artifact-document-preview";
-import { KbPreview } from "@/components/knowledge/kb-preview";
+import { KbPreviewContent } from "@/components/knowledge/kb-preview";
 import type { KbFileDTO } from "@/lib/kb-api";
 
 const { getDocument } = vi.hoisted(() => ({ getDocument: vi.fn() }));
@@ -25,9 +25,8 @@ function openPreview(viewer: typeof viewers[number]) {
       cacheRef={{ current: {} }}
     />
   ) : (
-    <KbPreview
+    <KbPreviewContent
       file={{ file_id: "kbf_pdf", filename: "example.pdf", mime_type: "application/pdf" } as KbFileDTO}
-      onClose={() => undefined}
     />
   ));
 }

@@ -149,9 +149,8 @@ def test_folder_limits(runner, tmp_path, monkeypatch) -> None:
     with pytest.raises(runner._DeclaredOutputError, match="more than 2 files"):
         runner._pack_declared_folder(tmp_path, ("many",), tmp_path)
     monkeypatch.setattr(runner, "_MAX_FOLDER_FILES", 2000)
-    monkeypatch.setattr(runner, "_MAX_OUTPUT_BYTES", 2)
     with pytest.raises(runner._DeclaredOutputError, match="holds more than"):
-        runner._pack_declared_folder(tmp_path, ("many",), tmp_path)
+        runner._pack_declared_folder(tmp_path, ("many",), tmp_path, max_output_bytes=2)
 
 
 def test_a_failed_entry_fails_the_call_and_keeps_other_outputs(runner, tmp_path, monkeypatch) -> None:

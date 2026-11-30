@@ -109,7 +109,26 @@ describe("KbDirectory · sections and rows", () => {
   it("opens a knowledge base from its name with in-app navigation", () => {
     renderIntl(<KbDirectory />);
     fireEvent.click(screen.getByRole("link", { name: "供应商合同" }));
+    expect(mocks.push).toHaveBeenCalledTimes(1);
     expect(mocks.push).toHaveBeenCalledWith("/knowledge/base/?id=kb_contracts");
+  });
+
+  it("opens a knowledge base from anywhere on its row, but not from its ⋯ menu or a modified click", async () => {
+    renderIntl(<KbDirectory />);
+    const row = screen.getByTestId("kb-directory-row-kb_contracts");
+    fireEvent.click(row.querySelectorAll("td")[2]);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/base/?id=kb_contracts");
+
+    mocks.push.mockReset();
+    fireEvent.click(row, { metaKey: true });
+    expect(mocks.push).not.toHaveBeenCalled();
+
+    const menu = await openRowMenu("门店运营手册的更多操作");
+    expect(mocks.push).not.toHaveBeenCalled();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "设置" }));
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/base/?id=kb_ops&tab=settings");
   });
 
   it("offers Share, Settings and Delete by permission; My knowledge bases are never shared, defaults never deleted", async () => {
@@ -253,7 +272,8 @@ describe("KbDirectory · search", () => {
     expect(within(second).getByTestId("kb-directory-hit")).toHaveTextContent("章节「附录」");
 
     fireEvent.click(within(first).getByRole("link", { name: "在知识库中打开「生鲜陈列标准.docx」" }));
-    expect(mocks.push).toHaveBeenCalledWith("/knowledge/base/?id=kb_ops&file_id=f_1&chunk_id=c_1");
+    // The link says it came from search, so file details label the chunk as a search hit.
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/base/?id=kb_ops&file_id=f_1&chunk_id=c_1&chunk_from=search");
   });
 
   it("deep search with no hit says so and offers searching by name", async () => {

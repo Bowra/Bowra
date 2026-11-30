@@ -1,0 +1,470 @@
+/*
+ * Results list (results pane redesign §5). Sidebar-style rows like the rest of the Results
+ * pane: hover fill-1, current fill-2 + 600, hairline separators, filled controls, 16 px line icons in a 28 px tile.
+ */
+.root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--c-surface);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 4px;
+}
+
+.search {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+/* The shared chip row sets its own margin and no padding; line it up with the search field above. */
+:global(:root:root) .chips.chips {
+  margin: 6px 12px 0;
+}
+
+.turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: var(--c-accent-soft);
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.turn:hover {
+  background: var(--c-fill-3);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--r-3);
+  box-shadow: 0 0 0 var(--hairline) var(--c-separator-strong);
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+
+.notice > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-accent);
+}
+
+.status {
+  padding: 6px 16px 0;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+
+.scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 8px 16px;
+  outline: none;
+}
+
+.virtual {
+  position: relative;
+  width: 100%;
+}
+
+.virtualRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.heading {
+  padding-top: 6px;
+}
+
+.headingLabel,
+.headingButton {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: start;
+}
+
+.headingLabel {
+  padding-inline-start: 8px;
+}
+
+.headingButton {
+  cursor: pointer;
+}
+
+.headingButton:hover {
+  background: var(--c-fill-1);
+}
+
+.count {
+  margin-inline-start: auto;
+  color: var(--c-ink-4);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.subheading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px 0 46px;
+  color: var(--c-ink-4);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.subheading strong {
+  color: var(--c-ink-3);
+  font-weight: 600;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  text-align: start;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--c-fill-1);
+}
+
+.row.current {
+  background: var(--c-fill-2);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-2);
+  background: var(--c-fill-1);
+  color: var(--c-ink-2);
+}
+
+.row.current .icon {
+  background: var(--c-fill-3);
+}
+
+.text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.title,
+.meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1.125rem;
+}
+
+.row.current .title {
+  font-weight: 600;
+}
+
+.meta {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.row.current .meta {
+  color: var(--c-ink-2);
+}
+
+.tail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px 0 46px;
+  color: var(--c-ink-4);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+
+.page {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 40px 24px;
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+.state p {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.stateActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pageError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px;
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+
+.pageError > span {
+  flex: 1 1 auto;
+}
+
+.paneTitle {
+  margin: 0;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-dialog-title);
+  font-weight: 650;
+  line-height: 1.35;
+  outline: none;
+}
+
+.paneCount {
+  color: var(--c-ink-4);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.back:hover {
+  background: var(--c-fill-1);
+  color: var(--c-ink);
+}
+
+.backCompact {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+/* Maximized view (D5): list column beside the viewer. */
+.paneRow.paneRow {
+  flex-direction: row;
+}
+
+.viewerStack {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.column {
+  display: flex;
+  flex: 0 0 312px;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--c-surface);
+  box-shadow: inset calc(-1 * var(--hairline)) 0 0 var(--c-separator);
+}
+
+.columnHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+  border-bottom: var(--hairline) solid var(--c-separator);
+}
+
+.columnToggle {
+  margin-inline-start: auto;
+}
+
+/* Outranks the unified report toolbar's `flex: none` on its head context. */
+:global(:root:root .v2-ws-right-head) > .headContext.headContext {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.headerTitle {
+  min-width: 96px;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+}
+
+/* An open file's title and actions in the Results header row (results pane redesign §6). The row grows when a
+   narrow pane stacks the file's title over its actions. */
+.fileHeaderHost {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  align-items: center;
+}
+
+.fileHeaderHost:empty {
+  display: none;
+}
+
+:global(:root:root .v2-ws-right-head):has(> .fileHeaderHost:not(:empty)) {
+  height: auto;
+  min-height: 44px;
+}
+
+.fileHeaderHost > :global(:is(.artifact-viewer-head, .artifact-details-head)) {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 0;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+}
+
+.fileHeaderHost :global(:is(.artifact-viewer-title, .artifact-details-head > div:first-child)) {
+  min-width: 96px;
+}
+
+.fileHeaderHost :global(:is(.artifact-viewer-title strong, .artifact-details-head strong)) {
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.fileHeaderHost :global(:is(.artifact-viewer-title span, .artifact-details-head span)) {
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+
+.row:focus-visible,
+.headingButton:focus-visible,
+.back:focus-visible,
+.turn:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .row {
+    min-height: 56px;
+    padding: 8px;
+  }
+
+  .headingButton {
+    min-height: 44px;
+  }
+
+  .back {
+    height: 44px;
+  }
+
+  .backCompact {
+    width: 44px;
+  }
+}

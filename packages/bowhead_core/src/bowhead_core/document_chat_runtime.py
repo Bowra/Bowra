@@ -65,6 +65,16 @@ def outcome_message(ctx, kind: str) -> str:
             "input_unavailable": "Die für diese Dokumentaufgabe benötigte Datei ist nicht mehr verfügbar. Es wurden keine Dateien veröffentlicht. Laden Sie die Vorlage erneut hoch und starten Sie eine neue Anfrage.",
             "incomplete": "Nach Ihrer Antwort fehlen weiterhin Informationen. Die Aufgabe wurde beendet; es wurden keine Dateien veröffentlicht. Hängen Sie die Werte als Datendatei an oder lassen Sie sie im Chat zuerst in den Canvas abrufen, und fordern Sie die Vorlagenaktualisierung dann erneut an.",
         },
+        "es-ES": {
+            "review": "El borrador está listo para revisión. Comprueba las vistas previas y los cambios y confirma la publicación.",
+            "failed": "No se pudo completar la tarea del documento. No se publicaron archivos.",
+            "model_no_reply": "El modelo no respondió, por lo que la tarea del documento se detuvo. No se publicaron archivos y esta llamada al modelo no se cobró. Vuelve a enviar la solicitud.",
+            "document_authoring_script_failed": "Falló el script de edición de la presentación. No se publicaron archivos. Pide en la conversación que se corrijan o simplifiquen los cambios.",
+            "document_candidate_invalid": "La presentación no superó la comprobación de estructura del archivo. No se publicaron archivos. Comprueba la plantilla original o pide en la conversación un borrador corregido.",
+            "history_unavailable": "Las respuestas de aclaración anteriores no se pueden reutilizar de forma segura para este documento. No se publicaron archivos. Inicia una solicitud nueva e indica expresamente las opciones confirmadas.",
+            "input_unavailable": "El archivo necesario para esta tarea de documento ya no está disponible. No se publicaron archivos. Vuelve a subir la plantilla e inicia una solicitud nueva.",
+            "incomplete": "El documento sigue necesitando información después de tu respuesta. La tarea se detuvo y no se publicaron archivos. Adjunta los valores como archivo de datos o pide en la conversación que primero se recuperen en el lienzo; después vuelve a solicitar la actualización de la plantilla.",
+        },
         "fr-FR": {
             "review": "Le brouillon est prêt à être examiné. Vérifiez les aperçus et les modifications, puis confirmez la publication.",
             "failed": "La tâche documentaire n’a pas pu être terminée. Aucun fichier n’a été publié.",

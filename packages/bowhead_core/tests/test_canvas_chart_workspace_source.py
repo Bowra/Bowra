@@ -1,0 +1,30 @@
+"""Charts take provenance and unit lookups from the workspace their rows were read from."""
+
+from __future__ import annotations
+
+import pytest
+from test_canvas_chart_units import _META, _ctx_with_source, _FakeSource, _run
+
+_B = {"tool": "datarc", "context_id": "318", "context_name": "电商销售场景"}
+
+
+@pytest.mark.asyncio
+async def test_chart_of_another_workspace_artifact_uses_that_workspace():
+    source = _FakeSource(_META)
+    ctx, canvas = _ctx_with_source(source)  # Workspace "1" is selected.
+    ctx.datarc_artifact_sources = {"art_333333333333": dict(_B)}
+    out = await _run(ctx)
+    assert "error" not in out, out
+    assert canvas.appended_payload["data_source"] == _B
+    assert source.calls and all(ws == "318" for ws, _ in source.calls)
+
+
+@pytest.mark.asyncio
+async def test_chart_without_a_recorded_source_keeps_the_selected_workspace():
+    source = _FakeSource(_META)
+    ctx, canvas = _ctx_with_source(source)
+    ctx.datarc_artifact_sources = {}
+    out = await _run(ctx)
+    assert "error" not in out, out
+    assert canvas.appended_payload["data_source"]["context_id"] == "1"
+    assert source.calls and all(ws == "1" for ws, _ in source.calls)

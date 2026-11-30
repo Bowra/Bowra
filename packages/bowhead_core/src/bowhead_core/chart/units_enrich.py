@@ -26,11 +26,12 @@ _PATCHABLE = ("percent_scale", "unit", "format", "currency_code", "display")
 
 
 def can_enrich_from_current_datarc_turn(artifact: Any, turn_id: str) -> bool:
-    """Use the turn's selected source only for its own untransformed BI result.
+    """Use Datarc metadata only for the turn's own untransformed BI result.
 
     Artifacts do not persist a Datarc connection/project identity. Earlier-turn files
     therefore cannot safely borrow the current turn's metadata, even by exact name.
-    The Artifact workspace_id identifies a Bowhead Space, not a Datarc project.
+    The Artifact workspace_id identifies a Bowhead Space, not a Datarc project; the
+    turn's ``datarc_artifact_sources`` names the Datarc workspace a result was read from.
     """
     return bool(
         turn_id

@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { DialogShell } from "@/components/ui/dialog";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
+import { useListRowsLayout } from "@/components/ui/list-rows";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import {
   hireAgent,
@@ -29,9 +30,17 @@ import { useAppRouter } from "@/lib/use-app-router";
 import { useAgentListingText } from "./agent-listing-text";
 import { agentArtworkStyle } from "./agent-artwork";
 import { AgentMarksContext, distinctAgentMarks, useAgentMark } from "./agent-mark";
+import {
+  MarketplaceList,
+  MarketplaceListSkeleton,
+  MarketplaceViewToggle,
+  recommendedFirst,
+  StatusPill,
+  useMarketplaceView,
+} from "./agent-marketplace-list";
 import { AgentPageHeader } from "./agent-page-frame";
 import { CapabilityChips } from "./capability-chips";
-import { LimitedNote, ReasonChip, ReasonLine, useAvailabilityReason, useLimitedAvailability } from "./availability-reason";
+import { LimitedNote, ReasonLine, useAvailabilityReason, useLimitedAvailability } from "./availability-reason";
 import { useCapabilityLabel } from "./capability-label";
 import {
   ListFilter as LucideListFilter,
@@ -232,21 +241,6 @@ function AgentArtwork({ item, large = false }: { item: AgentCatalogItem; large?:
   );
 }
 
-function StatusPill({ item }: { item: AgentCatalogItem }) {
-  const t = useTranslations("agents_marketplace");
-  const reason = useAvailabilityReason(item);
-  const status = item.assignment.status;
-  // A hire that cannot run says so; not hired / turned off keep their own labels and buttons.
-  // Not on it yet: the chip only where there is no Hire button next to it to contradict.
-  const onIt = status === "active" || status === "access_revoked";
-  if (reason && reason.code !== "not_hired" && (onIt || ((status === "not_hired" || status === "removed") && !item.actions.hire))) return <ReasonChip view={reason} />;
-  if (status === "system_required") return <span className="am-status am-status-included">{t("included")}</span>;
-  if (status === "active") return <span className="am-status am-status-active">{t("hired")}</span>;
-  if (status === "personal_disabled") return <span className="am-status">{t("paused")}</span>;
-  if (status === "access_revoked") return <span className="am-status am-status-warning">{t("access_changed")}</span>;
-  return null;
-}
-
 function AgentCard({
   item,
   onHire,
@@ -349,6 +343,9 @@ export function AgentMarketplace() {
   const [jobFacets, setJobFacets] = useState<AgentTaxonomyFacet[]>([]);
   const [teamTagFacets, setTeamTagFacets] = useState<AgentTeamTagFacet[]>([]);
   const [featured, setFeatured] = useState<AgentCatalogItem[]>([]);
+  const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
+  const [view, setView] = useMarketplaceView();
+  const phone = useListRowsLayout();
   const [hireSuccess, setHireSuccess] = useState<{ name: string } | null>(null);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [draftSource, setDraftSource] = useState<SourceFilter>("all");
@@ -393,6 +390,7 @@ export function AgentMarketplace() {
       setJobFacets([]);
       setTeamTagFacets([]);
       setFeatured([]);
+      setRecommendedIds([]);
     }
     try {
       const result = await listAgentCatalog({
@@ -456,6 +454,7 @@ export function AgentMarketplace() {
       setFeatured(
         result.collections.find((collection) => collection.id === "recently_updated")?.items?.slice(0, 4) ?? [],
       );
+      setRecommendedIds(result.collections.find((collection) => collection.id === "recommended")?.agent_ids ?? []);
       setLoaded(true);
       loadedRef.current = true;
       setError(null);
@@ -472,6 +471,7 @@ export function AgentMarketplace() {
         setJobFacets([]);
         setTeamTagFacets([]);
         setFeatured([]);
+        setRecommendedIds([]);
         setLoaded(false);
         loadedRef.current = false;
       }
@@ -590,6 +590,10 @@ export function AgentMarketplace() {
     () => distinctAgentMarks([...featured, ...items].map((item) => displayName(item))),
     [displayName, featured, items],
   );
+  const listMode = view === "list";
+  // The list has no 编辑推荐 strip: everything is in one table, recommended Agents first.
+  const listItems = useMemo(() => (listMode ? recommendedFirst(items, recommendedIds) : items), [items, listMode, recommendedIds]);
+  const showFeatured = !loading && featured.length > 0 && !listMode;
 
   return (
     <AgentMarksContext.Provider value={marks}>
@@ -636,6 +640,8 @@ export function AgentMarketplace() {
               ? t("result_count_updating", { count: totalCount })
               : t("result_count", { count: totalCount })}
         </p>
+        {/* Phones keep whichever view was chosen on a wider screen; the switch itself is hidden there. */}
+        {phone ? null : <MarketplaceViewToggle value={view} onChange={setView} />}
       </div>
 
       {error ? <div className="am-notice" role="alert"><strong>{t("temporarily_unavailable")}</strong><span>{error}</span><button onClick={() => void refresh()}>{t("retry")}</button></div> : null}
@@ -651,7 +657,7 @@ export function AgentMarketplace() {
         </div>
       ) : null}
 
-      {!loading && featured.length ? (
+      {showFeatured ? (
         <section className="am-featured">
           <div className="am-section-heading">
             <div><span>{t("editors_choice")}</span><h2>{t("featured_title")}</h2></div>
@@ -680,16 +686,20 @@ export function AgentMarketplace() {
       ) : null}
 
       <section className="am-catalog" aria-label={t("all_agents")}>
-        {!loading && featured.length ? (
+        {showFeatured ? (
           <div className="am-section-heading am-catalog-heading">
             <div><h2>{t("all_agents")}</h2></div>
           </div>
         ) : null}
-        {loading ? <MarketplaceSkeleton /> : items.length ? (
+        {loading ? (listMode ? <MarketplaceListSkeleton /> : <MarketplaceSkeleton />) : items.length ? (
           <>
-            <div className="am-grid" aria-busy={validating || loadingMore}>
-              {items.map((item) => <AgentCard key={item.agent_id} item={item} onHire={onHire} onNavigate={navigate} pending={pendingId === item.agent_id} />)}
-            </div>
+            {listMode ? (
+              <MarketplaceList items={listItems} phone={phone} busy={validating || loadingMore} pendingId={pendingId} onHire={onHire} onNavigate={navigate} />
+            ) : (
+              <div className="am-grid" aria-busy={validating || loadingMore}>
+                {items.map((item) => <AgentCard key={item.agent_id} item={item} onHire={onHire} onNavigate={navigate} pending={pendingId === item.agent_id} />)}
+              </div>
+            )}
             {nextCursor ? <div className="am-load-more"><button type="button" disabled={loadingMore} onClick={() => void refresh({ append: true, cursor: nextCursor })}>{loadingMore ? t("loading_more") : t("load_more")}</button></div> : null}
           </>
         ) : loaded && !error ? (

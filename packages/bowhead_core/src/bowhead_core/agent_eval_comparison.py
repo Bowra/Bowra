@@ -224,7 +224,8 @@ class AgentEvalComparisonStore:
         refresh_behind_plan: bool = False,
     ) -> ComparisonExecution:
         """Start the release comparison. `refresh_behind_plan` is the Owner's own run only: a plan
-        behind the latest saved test cases is recompiled in the same transaction instead of refusing."""
+        behind the latest saved test cases, or compiled for an earlier Space scope, is recompiled in the
+        same transaction instead of refusing."""
         if refresh_behind_plan and (actor_kind != "user" or automation is not None or coach_delegation_id is not None):
             raise AgentVersionAutomationError("agent_automation_origin_mismatch")
         return await self._start(
@@ -463,9 +464,10 @@ class AgentEvalComparisonStore:
                     raise AgentEvalComparisonError("agent_eval_control_version_conflict")
                 if str(control["active_plan_id"] or "") != plan_id or str(plan["plan_hash"]) != plan_hash:
                     raise AgentEvalComparisonError("agent_eval_plan_version_conflict")
-                # A plan compiled before the latest saved test cases would run without them. CI (eval:run) and
-                # Coach are refused; the Owner's own run recompiles the plan here, so the run, the new plan
-                # row and the audit record all show the refresh.
+                # A plan compiled before the latest saved test cases would run without them, and one compiled
+                # for an earlier Space scope is refused below as stale. CI (eval:run) and Coach are refused;
+                # the Owner's own run recompiles the plan here, so the run, the new plan row and the audit
+                # record all show the refresh.
                 replaced_plan_id: str | None = None
                 if refresh_behind_plan:
                     # The Owner's own test is where an older policy adopts the current verdict rules: the

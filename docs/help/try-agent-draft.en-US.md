@@ -12,13 +12,13 @@ As an Agent's owner you can chat with its saved draft before you release it, the
 
 Before the trial starts, unsaved edits are saved. If only **Instructions** changed, they are saved without asking. If other fields changed too, the page names them and asks first: **Save and try** saves them into the draft (they can't be discarded afterwards, and the released version doesn't change), and **Use only the saved draft** tries what you saved earlier.
 
-If the draft can't be tried yet, the page names the failed check, for example the safety check, and a button takes you to the field to fix. If an unsaved edit can't be saved yet, for example **Who can use it** is set to specific members but nobody is picked, the trial doesn't offer to save it: the page names the problem and links to the section that fixes it.
+If the draft can't be tried yet, the page names the failed check, for example the safety check, and a button takes you to the field to fix. If an unsaved edit can't be saved yet, for example **Who can use it** is set to specific members but nobody is picked, the trial doesn't offer to save it: the page names the problem and links to the section that fixes it. If the saved draft is the same as the released version, for example after you changed an edit back, there is nothing to try: the page says so, and a message in a trial chat isn't sent.
 
 ## Chat with the draft
 
 - A violet band at the top says it's a trial: only you can see it, Tools run for real and credits are charged as in any chat.
 - Each answer is labelled with the draft it used and when that draft was taken for the trial, such as **Draft as of 14:32**. When you save the draft between two questions, a line says the answers below use the new draft.
-- Sending saves the editor first by the same rule, so the next message always uses your newest saved draft. A line above the input says when that will happen. If a test of the change is running, the trial keeps using the draft under test and says so.
+- Sending saves the editor first by the same rule, so the next message always uses your newest saved draft. A line above the input says when that will happen. If an edit in the editor can't be saved yet, the line names the problem instead, and the message isn't sent until you fix it. If a test of the change is running, the trial keeps using the draft under test and says so.
 - Under each answer, **Save as case** adds the question to the Agent's **Test cases**; follow **Write its points** to finish it there. Where Agents can be started from their page, **Ask vN the same question** opens an ordinary chat with the released version and the question filled in.
 
 ## What runs for real
@@ -33,6 +33,6 @@ Plan mode, MCP tool and prompt references, optional read-only methods, adding to
 
 Trial chats don't appear in the sidebar. Open **Test cases** on the Agent's page: **Trials** lists your latest ten, with the first question, the time of the last message, the number of turns and how many drafts were used. **Back to the Agent** only leaves the chat; you can reopen it from **Trials**.
 
-A trial ends when its draft is released, at once when you release it from the editor beside the chat. The conversation stays readable. **Start using vN** opens an ordinary chat with the released version; where it isn't offered, mention the Agent with @ in a new chat. To try later changes, start a new trial.
+A trial ends when its draft is released, at once when you release it from the editor beside the chat. The conversation stays readable, text you hadn't sent stays in the input, and a line above it says how to keep asking. **Start using vN** opens an ordinary chat with the released version; where it isn't offered, mention the Agent with @ in a new chat. To try later changes, start a new trial.
 
 A trial also can't continue when the draft it used was withdrawn or replaced and the saved draft is now the same as the released version. Reopening it says so at the top: change the draft in **Configure**, then start a new trial from the Agent's page.

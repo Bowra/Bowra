@@ -622,6 +622,7 @@ def _execution_limits_view(raw: str | None) -> dict[str, Any]:
     from dataclasses import asdict
 
     from bowhead_core.html_preview_policy import MAX_HTML_PREVIEW_BYTES
+    from bowhead_skill.execution_policy import MAX_SANDBOX_OUTPUT_BYTES, MIN_SANDBOX_OUTPUT_BYTES
 
     return {
         **asdict(execution_limits.parse_stored(raw)),
@@ -630,6 +631,14 @@ def _execution_limits_view(raw: str | None) -> dict[str, Any]:
             "sandbox_default_timeout_s": {"min": 5, "max": execution_limits.sandbox_ceiling_s()},
             "sandbox_max_timeout_s": {"min": 5, "max": execution_limits.sandbox_ceiling_s()},
             "html_max_bytes": {"min": 1, "max": MAX_HTML_PREVIEW_BYTES},
+            "sandbox_output_max_bytes": {"min": MIN_SANDBOX_OUTPUT_BYTES, "max": MAX_SANDBOX_OUTPUT_BYTES},
+            **dict.fromkeys(
+                execution_limits.MEMBER_STORAGE_FIELDS.values(),
+                {"min": execution_limits.MIN_MEMBER_STORAGE_GIB, "max": execution_limits.MAX_MEMBER_STORAGE_GIB},
+            ),
+        },
+        "member_storage_defaults_gib": {
+            key: execution_limits.deployment_member_storage_gib(tier) for tier, key in execution_limits.MEMBER_STORAGE_FIELDS.items()
         },
         "is_default": raw in (None, "null"),
         "version": _run_limits_version(raw),
@@ -658,9 +667,16 @@ async def put_execution_limits(
     response.headers["Cache-Control"] = "private, no-store"
     before = await team_store.get(user.team_id, execution_limits.SETTINGS_KEY)
     try:
-        if body.limits is not None and set(body.limits) != {"sandbox_default_timeout_s", "sandbox_max_timeout_s", "html_max_bytes"}:
-            raise HTTPException(422, detail={"error": {"code": "execution_limits_fields_invalid"}})
-        after = "null" if body.limits is None else execution_limits.validate(body.limits).to_json()
+        if body.limits is None:
+            after = "null"
+        else:
+            fields = {"sandbox_default_timeout_s", "sandbox_max_timeout_s", "html_max_bytes"}
+            optional = {"sandbox_output_max_bytes", *execution_limits.MEMBER_STORAGE_FIELDS.values()}
+            if set(body.limits) - optional != fields:
+                raise HTTPException(422, detail={"error": {"code": "execution_limits_fields_invalid"}})
+            previous = execution_limits.parse_stored(before)
+            values = {**{key: getattr(previous, key) for key in optional}, **body.limits}
+            after = execution_limits.validate(values).to_json()
     except execution_limits.ExecutionLimitsInvalid as exc:
         raise HTTPException(
             422, detail={"error": {"code": "execution_limits_invalid", "field": exc.field, "min": exc.minimum, "max": exc.maximum}}

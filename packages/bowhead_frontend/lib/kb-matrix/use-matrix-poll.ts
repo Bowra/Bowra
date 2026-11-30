@@ -8,7 +8,9 @@
  * snapshot, or fails to merge, reloads in full, and so does every run ending. Idle polls send no digest
  * and always get a full projection. 403/404 clears the snapshot.
  * Step 1 S9: the first full load of a matrix in this view tells the server it was opened; a load that fails
- * leaves that to the next one. Polls and later reloads never do. */
+ * leaves that to the next one. Polls and later reloads never do.
+ * A reload's answer is dropped only when the view left the matrix (another matrix or unmounted) or a newer reload
+ * started; the poll loop restarting (a run starting or ending) does not drop it, so the end-of-run reload lands. */
 
 import { useCallback, useEffect, useRef } from "react";
 
@@ -59,6 +61,15 @@ export function useMatrixPolling(
       generation.current += 1;
     };
   }, []);
+  // Bumped when the view leaves this matrix (another matrix or unmount); reload answers from before are dropped.
+  // The poll loop's own `generation` also moves when a run starts or ends, which must not drop a reload.
+  const matrixGeneration = useRef(0);
+  useEffect(
+    () => () => {
+      matrixGeneration.current += 1;
+    },
+    [matrixId],
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seqRef = useRef(0);
   // Step 1 S6: digest of the last full projection (deltas never change it).
@@ -85,7 +96,7 @@ export function useMatrixPolling(
 
   const reload = useCallback(async () => {
     if (!matrixId || !mounted.current) return;
-    const gen = generation.current;
+    const gen = matrixGeneration.current;
     // Per-call token (FE-P2-5): older out-of-order same-matrix reload response must not roll back
     // snapshot/seq cursor (confirmRun can overlap terminal polling reload).
     const token = ++reloadToken.current;
@@ -99,7 +110,7 @@ export function useMatrixPolling(
       if (opened && openedRef.current === matrixId) openedRef.current = null;
       // 404/403 → null snapshot + unavailable callback (never throw; neutral unavailable view, S-P2-4).
       if (isGoneError(e)) {
-        if (gen === generation.current && token === reloadToken.current) {
+        if (gen === matrixGeneration.current && token === reloadToken.current) {
           setMatrixSnapshot(null);
           onUnavailableRef.current?.();
         }
@@ -107,7 +118,7 @@ export function useMatrixPolling(
       }
       throw e;
     }
-    if (gen !== generation.current || token !== reloadToken.current) return; // Already switched away/superseded by newer reload.
+    if (gen !== matrixGeneration.current || token !== reloadToken.current) return; // Already switched away/superseded by newer reload.
     seqRef.current = snap.seq;
     digestRef.current = snap.projectionDigest;
     if (snap.pollMs) pollMsRef.current = snap.pollMs;

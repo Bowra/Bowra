@@ -48,7 +48,7 @@ LEGACY_PIN_ATTR = "_lead_chrome_lang"
 def _normalize(raw: Any) -> str:
     """只认受支持语言；其余（含 None / "auto"）→ ""，交给上层继续回落。"""
     value = str(raw or "").strip()
-    return value if value in SUPPORTED_LANGUAGES else ""
+    return value if value in SUPPORTED_LANGUAGES or value == "es-ES" else ""
 
 
 def pin_turn_output_language(bus: Any, language: Any) -> str:
@@ -406,6 +406,69 @@ _ELISION_FR_RE = re.compile(r"\b(?:l|d|qu|c|n|j|s)['’]\w", re.I)
 _WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?", re.UNICODE)
 _DE_MARKS = set("äöüß")
 _FR_MARKS = set("éèêàçùâîôûëïœ")
+_SPANISH_WORDS = frozenset(
+    {
+        "el",
+        "los",
+        "las",
+        "una",
+        "unos",
+        "unas",
+        "qué",
+        "cuál",
+        "cuáles",
+        "cómo",
+        "cuándo",
+        "dónde",
+        "quién",
+        "quiénes",
+        "cuánto",
+        "cuánta",
+        "cuántos",
+        "cuántas",
+        "para",
+        "con",
+        "sin",
+        "desde",
+        "hacia",
+        "esta",
+        "estos",
+        "estas",
+        "mis",
+        "nuestro",
+        "nuestra",
+        "sus",
+        "muestra",
+        "muéstrame",
+        "muestrame",
+        "dame",
+        "compara",
+        "comparar",
+        "ventas",
+        "ingresos",
+        "ganancias",
+        "crecimiento",
+        "mes",
+        "año",
+        "trimestre",
+        "semana",
+        "pasado",
+        "pasada",
+        "anteriores",
+        "tendencia",
+        "informe",
+        "porcentaje",
+        "resultados",
+        "gracias",
+        "también",
+        "después",
+        "antes",
+        "puedes",
+        "quiero",
+        "necesito",
+    }
+)
+_ES_MARKS = set("ñ")
 _CONFIDENT_MIN = 2.0
 _CONFIDENT_RATIO = 2.0
 
@@ -425,6 +488,7 @@ def _is_mostly_upper(text: str) -> bool:
 
 def _latin_language_scores(text: str) -> dict[str, float]:
     scores = dict.fromkeys(_LATIN_WORDS, 0.0)
+    scores["es-ES"] = 0.0
     if _is_mostly_upper(text):
         text = text.lower()
     for index, match in enumerate(_WORD_RE.finditer(text)):
@@ -435,11 +499,15 @@ def _latin_language_scores(text: str) -> dict[str, float]:
         for lang, words in _LATIN_WORDS.items():
             if word in words:
                 scores[lang] += 1.0
+        if word in _SPANISH_WORDS:
+            scores["es-ES"] += 1.0
         chars = set(word)
         if chars & _DE_MARKS:
             scores["de-DE"] += 0.5
         if chars & _FR_MARKS:
             scores["fr-FR"] += 0.5
+        if chars & _ES_MARKS:
+            scores["es-ES"] += 0.5
     scores["fr-FR"] += 0.5 * len(_ELISION_FR_RE.findall(text))
     return scores
 
@@ -535,7 +603,7 @@ def observed_language(text: str, *, min_ratio: float = _OBSERVED_MIN_RATIO) -> s
     ## ⚠ 只给「定下一轮语言」用，**不给 chrome 回钉用**（2026-09-08 实测反转过一次）
 
     我最初把 chrome 回钉也换成了这把尺子，400 轮真数据复核后退回去了：
-    带内唯一一例真正改变行为的轮次（`t_7722383e74b6`：后端定 en-US、模型交了中文报告、
+    带内唯一一例真正改变行为的轮次（`an observed task`：后端定 en-US、模型交了中文报告、
     比值 1.36×），**旧的灵敏判据才是对的** —— 它把 chrome 跟着中文报告翻过去，
     与用户眼前那份报告一致；保守判据反而留下"英文外壳 + 中文报告"。
 
@@ -604,6 +672,8 @@ def session_follow_language_of_markdown(answer: str) -> str:
         min_score=_FOLLOW_MIN_SCORE,
         min_ratio=_FOLLOW_MIN_RATIO,
     )
+    if refined == "es-ES":
+        return refined
     if refined == "fr-FR" or (refined == "de-DE" and german_ai_output_enabled()):
         return refined
     return observed

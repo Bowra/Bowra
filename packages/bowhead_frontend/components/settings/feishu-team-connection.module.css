@@ -1,0 +1,152 @@
+.back {
+  justify-self: start;
+}
+
+.stack,
+.card {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.stack {
+  container-type: inline-size;
+}
+
+.fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settingsSection,
+.card {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--c-separator);
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+}
+
+.settingsSection {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 20px;
+}
+
+.settingsSection h2,
+.card h2 {
+  margin: 0;
+  font: 650 var(--fs-lg)/1.4 var(--font-control);
+  overflow-wrap: anywhere;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stack label,
+.card label {
+  min-inline-size: 0;
+}
+
+.stack input:not([type="checkbox"]),
+.stack select {
+  min-height: var(--control-h-lg);
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h-lg);
+  color: var(--c-ink-2);
+}
+
+.checkbox input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--c-accent);
+}
+
+.note,
+.receipts {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.receipts {
+  padding-inline-start: 20px;
+}
+
+.actions,
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+.row {
+  justify-content: space-between;
+}
+
+.copyValue {
+  display: grid;
+  gap: 4px;
+}
+
+.copyRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.status {
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: var(--r-2);
+  background: var(--c-bg);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+
+.status[data-enabled="true"] {
+  background: var(--c-pos-soft);
+  color: var(--c-pos);
+}
+
+.bindingList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bindingList li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h-lg);
+  padding-block: 6px;
+  border-top: 1px solid var(--c-separator);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 460px) {
+  .settingsSection,
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

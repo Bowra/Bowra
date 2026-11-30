@@ -32,6 +32,7 @@ import { LucideGlyph } from "@/components/icon-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { useNarrowViewport } from "@/components/ui/sheet";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -51,6 +52,7 @@ import {
   type ShellZoom,
 } from "@/components/canvas/edit-shell/editor-shell";
 import { PhoneSaveBar, PhoneTopBar, type PhoneSaveBarProps } from "@/components/canvas/edit-shell/phone-parts";
+import { useHistoryLeaveGuard } from "@/components/canvas/edit-shell/use-history-leave-guard";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { copyTextWithFallback } from "@/lib/clipboard";
 import {
@@ -147,6 +149,12 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   const measure = useMemo(() => canvasMeasure(), []);
 
   const [base, setBase] = useState<Base | null>(null);
+  // The saved file's name, kept when continuing on it is refused and no base is left to name it.
+  const [savedFilename, setSavedFilename] = useState<string | null>(null);
+  // Where leaving goes when the base can no longer be opened: the newer version a refused save or reload named.
+  const newerRef = useRef<string | null>(null);
+  // The file the inventory was last asked for, so a retry asks for the same one.
+  const inventoryTargetRef = useRef(artifactId);
   const [inventoryError, setInventoryError] = useState<DocumentEditError | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [pending, setPending] = useState<DocumentPendingEdit[]>([]);
@@ -181,6 +189,8 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   const anchorRef = useRef<string | null>(null);
 
   const inventory = base?.inventory ?? null;
+  // The file being edited: after 「另存为新文件」 and 继续修改 it is the new file, not the one opened.
+  const currentFilename = inventory?.file?.filename ?? savedFilename ?? filename;
   const fieldToken = inventory?.field_token ?? "￼";
   const undoKey = isMac() ? "⌘Z" : "Ctrl+Z";
   const redoKey = isMac() ? "⇧⌘Z" : "Ctrl+Y";
@@ -195,10 +205,12 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     };
   }, []);
 
-  const loadInventory = useCallback(async (id: string): Promise<DocumentInventory | null> => {
+  /** Loads a version's inventory as the base; resolves to the failure when it is refused, null when superseded. */
+  const loadInventory = useCallback(async (id: string): Promise<DocumentInventory | DocumentEditError | null> => {
     inventoryAbortRef.current?.abort();
     const controller = new AbortController();
     inventoryAbortRef.current = controller;
+    inventoryTargetRef.current = id;
     setInventoryLoading(true);
     setInventoryError(null);
     try {
@@ -208,8 +220,9 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
       return value;
     } catch (error) {
       if (!aliveRef.current || controller.signal.aborted) return null;
-      setInventoryError(error instanceof DocumentEditError ? error : new DocumentEditError("network"));
-      return null;
+      const failure = error instanceof DocumentEditError ? error : new DocumentEditError("network");
+      setInventoryError(failure);
+      return failure;
     } finally {
       if (aliveRef.current && !controller.signal.aborted) setInventoryLoading(false);
     }
@@ -366,16 +379,17 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   }, []);
 
   const confirmLeave = useCallback(() => confirm({
-    ...canvasCloseGuardOptions(tObject, filename),
+    ...canvasCloseGuardOptions(tObject, currentFilename),
     title: t("leave_guard_title"),
-    description: t("leave_guard_body", { count: Math.max(1, pending.length), filename }),
+    description: t("leave_guard_body", { count: Math.max(1, pending.length), filename: currentFilename }),
     confirmLabel: t("leave_guard_confirm"),
-  }), [confirm, filename, pending.length, t, tObject]);
+  }), [confirm, currentFilename, pending.length, t, tObject]);
 
   const requestExit = useCallback(async (close: boolean, next?: { artifactId: string; edit?: boolean }) => {
     if (dirty && !(await confirmLeave())) return;
     inventoryAbortRef.current?.abort();
-    const current = saved ? saved.result.artifact_id : base?.artifactId ?? artifactId;
+    // A refused save or reload named a newer version: leaving goes there, since the base may no longer be kept.
+    const current = saved ? saved.result.artifact_id : newerRef.current ?? base?.artifactId ?? artifactId;
     const target = next?.artifactId ?? current;
     if (target === artifactId && !next?.edit) {
       onExit({ artifactId, close, page: currentPage });
@@ -410,6 +424,12 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
   }, [dirty]);
+  // Back and Forward ask too, and a confirmed leave drops the edits as the other ways out do.
+  useHistoryLeaveGuard(dirty, async () => {
+    if (!(await leaveRef.current.confirmLeave())) return false;
+    leaveRef.current.resetEditing();
+    return true;
+  });
 
   const startConflict = useCallback(async (latest: LatestVersionFacts, edits: DocumentPendingEdit[]) => {
     setConflict({ latest, rows: null, inventory: null, failed: false });
@@ -431,6 +451,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     try {
       const result = await saveDocumentEdits({ sessionId, artifactId: base.artifactId, edits: toDocumentWireEdits(edits) });
       if (!aliveRef.current) return;
+      newerRef.current = null;
       setSaved({ result, changes: edits, previousVersion: base.versionNo, inventory: base.inventory });
       anchorRef.current = edits[0]?.key ?? null;
       onSaved?.(result.artifact_id);
@@ -444,6 +465,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
       const failure = error instanceof DocumentEditError ? error : new DocumentEditError("network");
       setSaveError(failure);
       if (failure.code === "version_target_not_latest" && failure.latest) {
+        newerRef.current = failure.latest.artifact_id;
         void startConflict(failure.latest, edits);
         // The one case a panel opens by itself (canvas G5).
         setPanelFocus(false);
@@ -499,13 +521,22 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     if (!saved) return;
     const value = await loadInventory(saved.result.artifact_id);
     if (!value || !aliveRef.current) return;
+    if (value instanceof DocumentEditError) {
+      // The saved version cannot be edited on (another window saved a newer one, or it could not be read):
+      // the stage says why and offers the newer version or a retry, instead of leaving the click without effect.
+      newerRef.current = value.code === "version_target_not_latest" && value.latest ? value.latest.artifact_id : saved.result.artifact_id;
+      setSavedFilename(saved.result.filename);
+      setSaved(null);
+      setBase(null);
+      return;
+    }
     setSaved(null);
     requestAnimationFrame(() => stageRef.current?.focus());
   };
 
   const discardAll = async () => {
     if (pending.length > 1) {
-      const ok = await confirm({ ...canvasCloseGuardOptions(tObject, filename), description: t("discard_confirm_body", { count: pending.length }) });
+      const ok = await confirm({ ...canvasCloseGuardOptions(tObject, currentFilename), description: t("discard_confirm_body", { count: pending.length }) });
       if (!ok) return;
     }
     const kept = pending.length === 1 ? { pending, base: base?.artifactId } : null;
@@ -650,10 +681,29 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     return t("save_failed");
   };
   const conflictApplicable = conflict?.rows?.filter((row) => row.applicable || (row.rebased && conflictChoices[row.edit.key] === "mine")).length ?? 0;
+  // Opening an older version (a newer one was saved meanwhile) names the newer version and opens it, as the deck editor does.
+  const inventoryErrorTitle = (error: DocumentEditError) => (error.code === "version_target_not_latest" && error.latest
+    ? t("not_latest_title", { version: error.latest.version_no }) : t("inventory_failed_title"));
+  const inventoryErrorBlock = (error: DocumentEditError) => {
+    if (error.code === "version_target_not_latest" && error.latest) {
+      const latest = error.latest;
+      return (
+        <StateBlock tone="error" title={inventoryErrorTitle(error)} body={t("not_latest_body", { version: latest.version_no })}
+          primaryAction={{ label: t("open_latest", { version: latest.version_no }), onClick: () => { void requestExit(false, { artifactId: latest.artifact_id }); } }} />
+      );
+    }
+    return (
+      <StateBlock tone="error" title={t("inventory_failed_title")}
+        body={error.code === "results_scope_unavailable" || error.code === "document_not_editable" ? t("inventory_not_editable")
+          : error.code === "document_edit_disabled" ? t("inventory_disabled") : t("inventory_failed_body")}
+        primaryAction={{ label: t("retry"), onClick: () => { void loadInventory(inventoryTargetRef.current); } }}
+        secondaryActions={[{ label: t("download_file"), onClick: () => { window.open(downloadHref, "_blank", "noopener"); } }]} />
+    );
+  };
   const status: ShellStatus = saved
     ? { tone: savedPages.state === "failed" ? "danger" : "positive", icon: savedPages.state === "failed" ? "error" : "saved",
       text: saved.result.new_file ? t("saved_new_file", { filename: saved.result.filename }) : t("saved_version", { version: saved.result.version_no }) }
-    : !base ? { tone: inventoryError ? "danger" : "muted", icon: inventoryError ? "error" : undefined, text: inventoryError ? t("inventory_failed_title") : t("loading_inventory") }
+    : !base ? { tone: inventoryError ? "danger" : "muted", icon: inventoryError ? "error" : undefined, text: inventoryError ? inventoryErrorTitle(inventoryError) : t("loading_inventory") }
       : refusal ? { tone: "muted", icon: undefined, text: t("blocked_status") }
         : conflict ? { tone: "danger", icon: "error", text: t("conflict_bar", { version: conflict.latest.version_no }) }
           : saving ? { tone: "muted", icon: "saving", text: t("saving") }
@@ -663,7 +713,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
                   : { tone: "muted", text: `${editingLabel} · ${t("no_changes_yet")}` };
 
   const topBar = (
-    <EditorTopBar kind="document" filename={filename} status={status}
+    <EditorTopBar kind="document" filename={currentFilename} status={status}
       discard={!saved && base && (dirty || conflict) ? { label: conflict ? t("discard_mine") : t("discard"), onClick: () => { void discardAll(); }, disabled: saving } : undefined}
       discardDanger={Boolean(conflict)}
       primary={saved || !base || refusal ? undefined : conflict ? (conflictApplicable > 0 ? {
@@ -768,9 +818,10 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
           </EditorNoticeRow>
         ) : null;
 
-  // The outline: headings with their level and page; the current section is the last heading above the page in view.
-  const headings: OutlineHeading[] = useMemo(() => {
+  // The outline: headings with their level and page, and the section each paragraph belongs to.
+  const { headings, sectionOf } = useMemo(() => {
     const list: OutlineHeading[] = [];
+    const sections = new Map<string, string>();
     let index = -1;
     for (const paragraph of paragraphs) {
       if (paragraph.heading_level) {
@@ -779,10 +830,39 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
       } else if (index >= 0 && pendingByKey.has(paragraph.key)) {
         list[index].dirty = true;
       }
+      if (index >= 0) sections.set(paragraph.key, list[index].key);
     }
-    return list;
+    return { headings: list, sectionOf: sections };
   }, [fieldToken, paragraphs, pendingByKey, shownLayout]);
-  const currentHeading = [...headings].reverse().find((heading) => heading.page !== null && heading.page <= currentPage)?.key ?? headings[0]?.key ?? null;
+  // The current section is the selection's; without one, the last heading above the top quarter of the view.
+  const [viewHeading, setViewHeading] = useState<string | null>(null);
+  useEffect(() => {
+    const stage = stageElement;
+    if (!stage || !shownLayout || !headings.length || phone) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const stageTop = stage.getBoundingClientRect().top;
+      const reading = stage.clientHeight / 4;
+      let current: string | null = null;
+      for (const heading of headings) {
+        const line = shownLayout.paragraphs.get(heading.key)?.lines[0];
+        const page = line ? stage.querySelector<HTMLElement>(`[data-page="${line.page + 1}"]`) : null;
+        if (!line || !page) continue;
+        if (page.getBoundingClientRect().top - stageTop + line.top * scale > reading) break;
+        current = heading.key;
+      }
+      setViewHeading(current);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    stage.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      stage.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [headings, phone, scale, shownLayout, stageElement]);
+  const currentHeading = (selectedKey ? sectionOf.get(selectedKey) : undefined) ?? viewHeading ?? headings[0]?.key ?? null;
   const strip = base ? (
     <DocumentOutline headings={headings} currentKey={currentHeading} pageCount={pageCount}
       onSelect={(key) => goTo(key)} onHide={() => setStripOpen(false)} />
@@ -793,6 +873,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
       key: paragraph.key,
       editable: paragraph.editable && !refusal,
       number: numbers.get(paragraph.key),
+      align: paragraph.align,
       label: [
         names.get(paragraph.key)?.kind,
         excerpt(pendingByKey.get(paragraph.key)?.text ?? paragraph.text, fieldToken, 60),
@@ -858,7 +939,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   };
 
   const pagesNode = (interactive: boolean, before?: ReactNode) => (
-    <DocumentPages pdf={pdf} pageCount={pageCount} pageSizes={pageSizes} scale={scale} filename={filename}
+    <DocumentPages pdf={pdf} pageCount={pageCount} pageSizes={pageSizes} scale={scale} filename={currentFilename}
       layout={showingSaved ? savedLayout : layout} readOnlyLines={(showingSaved ? savedLayout : layout)?.readOnly ?? new Map()}
       hits={showingSaved ? [] : hits} pending={showingSaved ? [] : saved ? saved.changes : pending} decisions={decisions}
       selectedKey={selectedKey} editing={interactive ? editing : null} gutter={gutter} fieldToken={fieldToken} interactive={interactive && !(phone && conflict)}
@@ -907,13 +988,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
         <div className={styles.stage} ref={(element) => { stageRef.current = element; setStageElement(element); }} tabIndex={-1} role="group"
           aria-label={t("stage_label", { page: currentPage, count: pageCount })}>
           {inventoryError && !base ? (
-            <div className={styles.stageState}>
-              <StateBlock tone="error" title={t("inventory_failed_title")}
-                body={inventoryError.code === "results_scope_unavailable" || inventoryError.code === "document_not_editable" ? t("inventory_not_editable")
-                  : inventoryError.code === "document_edit_disabled" ? t("inventory_disabled") : t("inventory_failed_body")}
-                primaryAction={{ label: t("retry"), onClick: () => { void loadInventory(artifactId); } }}
-                secondaryActions={[{ label: t("download_file"), onClick: () => { window.open(downloadHref, "_blank", "noopener"); } }]} />
-            </div>
+            <div className={styles.stageState}>{inventoryErrorBlock(inventoryError)}</div>
           ) : basePages.state === "failed" || basePages.state === "busy" ? (
             <div className={styles.stageState}>
               <StateBlock tone="error" title={t(basePages.state === "busy" ? "pages_busy_title" : "pages_failed_title")} body={t("pages_failed_body")}
@@ -1097,10 +1172,10 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
             ) : null}
             <label>
               <span className="sr-only">{[names.get(key)?.kind, nameOf(key)].filter(Boolean).join(t("label_list_separator"))}</span>
-              <textarea className={`settings-textarea ${styles.sheetArea}`} rows={5} value={textOf(key)}
-                aria-invalid={problem ? true : undefined}
+              <Textarea className={styles.sheetArea} rows={5} value={textOf(key)}
+                invalid={Boolean(problem)}
                 aria-describedby={`document-sheet-hint${problem ? " document-sheet-problem" : ""}${lineAdded ? " document-sheet-note" : ""}`}
-                onChange={(event) => change(key, event.target.value)} />
+                onValueChange={(next) => change(key, next)} />
             </label>
             {problem ? <p id="document-sheet-problem" className="settings-field__error" role="alert">{t(`problem_${problem}`)}</p> : null}
             {lineAdded && number ? <p id="document-sheet-note" className={styles.sheetNote}>{t("phone_pending_field_note", { number })}</p> : null}
@@ -1221,13 +1296,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
             </EditorNoticeRow>
           ) : null;
     const phoneBody = inventoryError && !base ? (
-      <div className={styles.stageState}>
-        <StateBlock tone="error" title={t("inventory_failed_title")}
-          body={inventoryError.code === "results_scope_unavailable" || inventoryError.code === "document_not_editable" ? t("inventory_not_editable")
-            : inventoryError.code === "document_edit_disabled" ? t("inventory_disabled") : t("inventory_failed_body")}
-          primaryAction={{ label: t("retry"), onClick: () => { void loadInventory(artifactId); } }}
-          secondaryActions={[{ label: t("download_file"), onClick: () => { window.open(downloadHref, "_blank", "noopener"); } }]} />
-      </div>
+      <div className={styles.stageState}>{inventoryErrorBlock(inventoryError)}</div>
     ) : basePages.state === "failed" || basePages.state === "busy" ? (
       <div className={styles.stageState}>
         <StateBlock tone="error" title={t(basePages.state === "busy" ? "pages_busy_title" : "pages_failed_title")} body={t("pages_failed_body")}
@@ -1272,7 +1341,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     return (
       <>
         <div className={styles.phoneRoot} data-testid="document-editor" data-layout="phone" ref={rootRef} onKeyDown={onKeyDown}>
-          <PhoneTopBar filename={filename} status={status} onExit={() => { void requestExit(false); }}
+          <PhoneTopBar filename={currentFilename} status={status} onExit={() => { void requestExit(false); }}
             onCloseFullView={fromFullView ? () => { void requestExit(true); } : undefined} />
           {phoneNotice ? <div className={styles.phoneNotice}>{phoneNotice}</div> : null}
           <div className={styles.phoneBody} ref={(element) => { stageRef.current = element; setStageElement(element); }} tabIndex={-1}

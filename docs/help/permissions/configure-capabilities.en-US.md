@@ -58,10 +58,11 @@ An agent that keeps sending exactly the same request to a tool and getting the s
 
 On **Team settings › Agents › Run limits**, Team owners and admins can also configure:
 
-- **Sandbox computation**: default execution time (120 seconds initially) and maximum execution time (600 seconds initially). The default cannot exceed the maximum. The displayed deployment ceiling is a hard boundary; increasing it requires the deployment maintainer.
+- **Sandbox computation**: default execution time (120 seconds initially) and maximum execution time (600 seconds initially). The default cannot exceed the maximum. The displayed deployment ceiling is a hard boundary. The maximum generated file size defaults to 100 MiB per file. Set it up to 2 GiB. Word and PowerPoint also have a 32 MiB package limit.
+- **Personal file storage** sets one quota per member for each Team tier. Enter Pro and Ultra limits in GiB. Leave a tier blank to inherit the deployment default, initially 10 GiB for Pro and 50 GiB for Ultra. Changes apply to subsequent saves. Existing files remain available when the new quota is lower.
 - **HTML reports**: maximum size of each embedded HTML file, including inline images and data. The initial value is 25 MiB; the maximum is 50 MiB. Larger files and complex tables need more browser memory and processing time. Existing saved Team values and deployment defaults still apply: raise this field and save if an older limit blocks a report. This controls the whole file, not the model’s token output.
 
-The page shows the deployment defaults and allowed ranges. Edit the values and choose **Save sandbox and HTML limits**. To inherit the deployment defaults again, choose **Use deployment defaults**, review the values, then save. Task runtime and sandbox/HTML changes are saved separately. If another administrator saved first, your edits stay visible; discard and reload the current settings before editing again.
+The page shows the deployment defaults and allowed ranges. Edit the values and choose **Save limits**. To inherit the deployment defaults again, choose **Use deployment defaults**, review the values, then save. Task runtime has its own save action. If another administrator saved first, your edits stay visible; discard and reload the current settings before editing again.
 
 Sandbox changes apply to new tasks; running tasks keep their initial limits. HTML previews use the report’s Team setting the next time they load. Raising a duration helps slow computations, but does not fix an unavailable executor. An unknown execution result should be checked before retrying.
 

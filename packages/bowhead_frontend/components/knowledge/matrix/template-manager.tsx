@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
+import { sidePanelEscape } from "@/components/knowledge/side-panel-escape";
 import { DialogShell } from "@/components/ui/dialog";
 import { type KbDocTypeDTO, listDocTypesWithStats } from "@/lib/kb-knowledge-tables-api";
 import { kbDocTypeError } from "@/lib/kb-doc-type-error";
@@ -154,6 +155,18 @@ export function TemplateManager({
   const reloadGen = useRef(0);
   const teamGen = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The template panel sits at the page edge without a backdrop to click, so Esc closes it (not while it saves).
+  const drawerOpen = drawer !== null;
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (busy || !sidePanelEscape(event)) return;
+      setDrawer(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen, busy]);
 
   const flashCopy = useCallback((c: { name: string; dt: KbDocTypeDTO }) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);

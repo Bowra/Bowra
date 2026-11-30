@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { KbFileDTO } from "@/lib/kb-api";
 import messagesZh from "@/messages/zh-CN.json";
+import { openRowMenu } from "@/__tests__/row-actions";
 
 vi.mock("@/lib/kb-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/kb-api")>();
@@ -132,9 +133,10 @@ describe("KbFileDrawer", () => {
     expect(first).not.toHaveBeenCalled();
   });
 
-  it("处理中时直接写出预览不可用的原因", () => {
+  it("处理中时打开「详情」，「内容」里直接写出暂时看不了的原因", () => {
     renderDrawer(file());
-    expect(screen.getByTestId("kb-preview-button")).toBeDisabled();
+    expect(screen.getByRole("tab", { name: messagesZh.knowledge_base.drawer.tab_details })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: messagesZh.knowledge_base.drawer.tab_content }));
     expect(screen.getByText(messagesZh.knowledge_base.drawer.preview_disabled_until_done)).toBeInTheDocument();
   });
 
@@ -194,10 +196,13 @@ describe("KbFileDrawer", () => {
     expect(screen.queryByTestId("kb-drawer-use-in-chat")).not.toBeInTheDocument();
   });
 
-  it("删除确认不承诺界面上不存在的回收站", () => {
+  it("删除从 ⋯ 菜单确认，确认里不承诺界面上不存在的回收站", async () => {
     renderDrawer(file({ parse_status: "done" }));
-    fireEvent.click(screen.getByTestId("kb-delete-button"));
-    expect(screen.getByTestId("kb-delete-confirm")).not.toHaveTextContent("回收站");
+    const menu = await openRowMenu("deck-template.pptx的更多操作");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: `${messagesZh.knowledge_base.drawer.delete}…` }));
+    const dialog = await screen.findByRole("dialog", { name: "删除「deck-template.pptx」？" });
+    expect(dialog).toHaveTextContent(messagesZh.knowledge_base.drawer.delete_body);
+    expect(dialog).not.toHaveTextContent("回收站");
   });
 });
 
@@ -279,38 +284,38 @@ describe("KbFileDrawer · 从回答引用打开", () => {
 describe("KbFileDrawer · 叠层的 Esc 与焦点", () => {
   const zh = messagesZh.knowledge_base;
 
-  it("删除确认打开时 Esc 只收起确认，再按一次才关抽屉", () => {
+  it("删除确认打开时 Esc 只收起确认，再按一次才关阅读面板", async () => {
     const onClose = renderDrawer(file({ parse_status: "done" }));
-    fireEvent.click(screen.getByTestId("kb-delete-button"));
-    expect(screen.getByTestId("kb-delete-confirm")).toBeInTheDocument();
-    // Dispatch keys from a focused drawer element (real path): the shell stops bubbling, so document listeners alone are insufficient.
-    const inside = within(screen.getByTestId("kb-delete-confirm")).getAllByRole("button")[0];
-    inside.focus();
-    fireEvent.keyDown(inside, { key: "Escape" });
-    expect(screen.queryByTestId("kb-delete-confirm")).not.toBeInTheDocument();
+    const menu = await openRowMenu("deck-template.pptx的更多操作");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: `${zh.drawer.delete}…` }));
+    const dialog = await screen.findByRole("dialog", { name: "删除「deck-template.pptx」？" });
+    fireEvent.keyDown(within(dialog).getAllByRole("button")[0], { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "删除「deck-template.pptx」？" })).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByTestId("kb-delete-button"), { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("预览打开时 Esc 只关预览（焦点在预览里或不在都一样），抽屉保留", async () => {
-    const onClose = renderDrawer(file({ parse_status: "done" }));
-    fireEvent.click(screen.getByTestId("kb-preview-button"));
-    const dialog = screen.getByRole("dialog", { name: "deck-template.pptx" });
-    expect(dialog).toBe(screen.getByTestId("kb-preview-modal"));
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    // Preview is an independent dialog; focus moves to its close button.
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: zh.preview.close_aria })));
-    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
-    expect(screen.queryByTestId("kb-preview-modal")).not.toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
+  it("is a panel beside the list, not a modal: it does not trap the page and opens on the tab that fits the file", () => {
+    renderDrawer(file({ parse_status: "done", chunks_count: 4 }));
+    const panel = screen.getByTestId("kb-file-drawer");
+    expect(panel).toHaveAttribute("aria-modal", "false");
+    // A deck cannot be drawn as it looks: it opens on its paragraphs, with the count on the tab.
+    expect(screen.getByRole("tab", { name: `${zh.drawer.tab_paragraphs}4` })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: zh.drawer.tab_content }));
+    expect(screen.getByTestId("kb-reader-unsupported")).toHaveTextContent(zh.drawer.content_unsupported);
+    fireEvent.click(screen.getByRole("button", { name: zh.drawer.open_paragraphs }));
+    expect(screen.getByRole("tab", { name: `${zh.drawer.tab_paragraphs}4` })).toHaveAttribute("aria-selected", "true");
+  });
 
-    // Focus outside preview (event reaches document): still close only preview.
-    fireEvent.click(screen.getByTestId("kb-preview-button"));
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByTestId("kb-preview-modal")).not.toBeInTheDocument();
+  it("Esc in a text field stays with the field; elsewhere it closes the panel", () => {
+    const onClose = renderDrawer(file({ parse_status: "done" }));
+    const field = document.createElement("textarea");
+    screen.getByTestId("kb-file-drawer").appendChild(field);
+    fireEvent.keyDown(field, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByTestId("kb-file-drawer")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("tab", { name: zh.drawer.tab_details }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
 
@@ -323,7 +328,7 @@ describe("KbFileDrawer · 叠层的 Esc 与焦点", () => {
       filename: "contract.docx",
       mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }));
-    fireEvent.click(screen.getByTestId("kb-preview-button"));
+    // A Word file opens on its content; a render failure stays in the tab with Download to view.
     const label = messagesZh.knowledge_base.preview.download_to_view;
     const btn = await screen.findByRole("button", { name: (name) => name.startsWith(label) }, { timeout: 5000 });
     expect(btn.tagName).toBe("BUTTON");
@@ -354,5 +359,51 @@ describe("KbFileDrawer · 表格截断", () => {
       </NextIntlClientProvider>,
     );
     expect(screen.queryByTestId("kb-truncated-rows")).toBeNull();
+  });
+});
+
+describe("KbFileDrawer · page markers in the chunk list", () => {
+  const chunks = [
+    { chunk_id: "m1", content: "## Page 1", page: null, section_title: null, role: "body", chunk_index: 1 },
+    { chunk_id: "c2", content: "第一页正文", page: null, section_title: null, role: "body", chunk_index: 2 },
+    { chunk_id: "c3", content: "第一页续", page: null, section_title: null, role: "body", chunk_index: 3 },
+    { chunk_id: "m4", content: "## Page 2", page: null, section_title: null, role: "body", chunk_index: 4 },
+    { chunk_id: "c5", content: "第二页正文", page: null, section_title: null, role: "body", chunk_index: 5 },
+  ];
+
+  async function renderChunks(hitSource?: "search" | "citation") {
+    const api = await import("@/lib/kb-api");
+    vi.mocked(api.fetchKbFileChunks).mockResolvedValueOnce({ chunks, total: chunks.length });
+    render(
+      <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
+        <KbFileDrawer
+          file={file({ parse_status: "done", chunks_count: chunks.length, mime_type: "application/pdf", filename: "a.pdf" })}
+          onClose={() => undefined}
+          onDeleted={() => undefined}
+          hitChunk={hitSource ? { chunk_id: "c5", content: "", file_id: "kbf_adf0788de802", file_name: "a.pdf", page: null, section_title: null, role: "", score: 0, scope: "space" } : null}
+          hitSource={hitSource}
+        />
+      </NextIntlClientProvider>,
+    );
+    if (!hitSource) fireEvent.click(screen.getByRole("tab", { name: /^段落/ }));
+    await screen.findByText("第一页正文");
+    return screen.getAllByTestId("kb-chunk-card");
+  }
+
+  it("folds a chunk that is only a page marker into the next chunk's page instead of showing it as a paragraph", async () => {
+    const cards = await renderChunks();
+    expect(cards.map((c) => c.getAttribute("data-chunk-id"))).toEqual(["c2", "c3", "c5"]);
+    expect(document.body.textContent).not.toContain("## Page");
+    expect(cards[0].querySelector(".loc")?.textContent).toBe("第 1 页");
+    expect(cards[1].querySelector(".loc")?.textContent).toBe("第 3 段");
+    expect(cards[2].querySelector(".loc")?.textContent).toBe("第 2 页");
+  });
+
+  it("labels a pinned search hit 搜索命中 and a pinned citation 回答引用", async () => {
+    let cards = await renderChunks("search");
+    expect(cards[0].querySelector(".loc")?.textContent).toBe("第 2 页 · 搜索命中");
+    cleanup();
+    cards = await renderChunks("citation");
+    expect(cards[0].querySelector(".loc")?.textContent).toBe("第 2 页 · 回答引用");
   });
 });

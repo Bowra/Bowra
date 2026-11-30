@@ -21,6 +21,8 @@ pytestmark = pytest.mark.unit
         "Do not add any KPIs.",
         "Ein Bericht ohne KPI-Karten.",
         "Un rapport sans KPI.",
+        "No añadas tarjetas KPI.",
+        "Prepara un informe sin tarjetas de KPI.",
     ],
 )
 def test_explicit_kpi_exclusion(text: str) -> None:
@@ -36,6 +38,7 @@ def test_explicit_kpi_exclusion(text: str) -> None:
         'Explain the phrase "不要KPI".',
         "```text\n不要KPI\n```\nKeep the current report.",
         "> Do not add KPIs.\nExplain that quoted instruction.",
+        "Explica por qué la empresa no tiene objetivos KPI.",
     ],
 )
 def test_other_requests_do_not_exclude_report_cards(text: str) -> None:
@@ -53,6 +56,9 @@ def test_other_requests_do_not_exclude_report_cards(text: str) -> None:
         ("报告已添加KPI卡片。", 0, "zh-CN", "报告未包含 KPI 卡片。"),
         ("Der Bericht enthält keine KPI-Karten.", 4, "de-DE", "Der Bericht enthält 4 KPI-Karten."),
         ("Le rapport est sans KPI.", 4, "fr-FR", "Le rapport contient 4 cartes KPI."),
+        ("El informe no contiene tarjetas KPI.", 1, "es-ES", "El informe contiene 1 tarjeta KPI."),
+        ("El informe contiene 2 tarjetas KPI.", 4, "es-ES", "El informe contiene 4 tarjetas KPI."),
+        ("El informe incluye tarjetas KPI.", 0, "es-ES", "El informe no contiene tarjetas KPI."),
     ],
 )
 def test_false_structure_claim_uses_saved_report(text: str, count: int, language: str, expected: str) -> None:

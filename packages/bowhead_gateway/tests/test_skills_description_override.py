@@ -181,6 +181,7 @@ def test_builtin_listing_descriptions_are_localized_until_personally_overridden(
             "zh-CN": "对比指标在不同周期的表现。",
             "de-DE": "Vergleicht eine Kennzahl über Zeiträume.",
             "fr-FR": "Compare un indicateur entre périodes.",
+            "es-ES": "Compara una métrica entre periodos.",
         },
         version="1.0",
         source_dir=spec_dir,
@@ -200,8 +201,9 @@ def test_builtin_listing_descriptions_are_localized_until_personally_overridden(
         assert result["description_zh"] == "对比指标在不同周期的表现。"
         assert result["description_de"] == "Vergleicht eine Kennzahl über Zeiträume."
         assert result["description_fr"] == "Compare un indicateur entre périodes."
+        assert result["description_es"] == "Compara una métrica entre periodos."
     personal = skr._spec_to_summary(spec, source_type="user_upload", enabled=True)
-    assert (personal.description_en, personal.description_zh) == ("", "")
+    assert (personal.description_en, personal.description_zh, personal.description_es) == ("", "", "")
 
     # A personal description override is shown as written in every language.
     assert client.patch(f"{_BASE}/update", json={"name": "period-compare", "description": "我的周期对比"}).status_code == 200

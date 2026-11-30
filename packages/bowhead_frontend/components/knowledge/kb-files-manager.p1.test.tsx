@@ -18,6 +18,7 @@ import { catalogText, expectRefreshedGlyph } from "@/__tests__/catalog-glyph";
 import type { KbFileDTO, KbSearchResultChunk } from "@/lib/kb-api";
 import { _clearAllToasts } from "@/lib/use-toast";
 import messagesZh from "@/messages/zh-CN.json";
+import { openRowMenu } from "@/__tests__/row-actions";
 
 const zh = messagesZh.knowledge_base;
 
@@ -232,6 +233,20 @@ describe("内容深搜", () => {
     expect(screen.getByTestId("kb-hit-loc")).toHaveTextContent("第 3 页");
   });
 
+  it("shows the hit's words, not the parser's HTML, in the snippet", async () => {
+    mocks.searchKb.mockResolvedValue({
+      chunks: [hit({ content: "<p>本品包装中</p> <p>【有效期】本品有效期为 36 个月</p> <p>纯度&gt;99%</p>" })],
+      total_candidates: 1,
+      rerank_used: true,
+      latency_ms: 1,
+    });
+    renderManager();
+    await deepSearch("有效期");
+    const snippet = (await screen.findByTestId("kb-hit-loc")).parentElement!;
+    expect(snippet).toHaveTextContent("【有效期】本品有效期为 36 个月");
+    expect(snippet.textContent).not.toMatch(/<\/?p>|&gt;/);
+  });
+
   it("没有页码时用章节，再没有时用第 N 段", async () => {
     mocks.searchKb.mockResolvedValue({
       chunks: [
@@ -304,6 +319,8 @@ describe("内容深搜", () => {
   it("从普通列表打开抽屉时不置顶任何片段（对照）", async () => {
     renderManager();
     fireEvent.click(await screen.findByTestId("kb-files-row"));
+    // A PDF opens on its content; its paragraphs are one tab away.
+    fireEvent.click(await screen.findByRole("tab", { name: /^段落/ }));
     await waitFor(() => expect(screen.getAllByTestId("kb-chunk-card")).toHaveLength(2));
     const cards = screen.getAllByTestId("kb-chunk-card");
     expect(cards[0]).toHaveAttribute("data-chunk-id", "c_1");
@@ -513,8 +530,10 @@ describe("对话来源卡的片段缓存", () => {
 
     fireEvent.click(within(okRow).getByText("ok.pdf"));
     await screen.findByTestId("kb-file-drawer");
-    fireEvent.click(screen.getAllByTestId("kb-delete-button")[0]);
-    fireEvent.click(screen.getByTestId("kb-delete-confirm-button"));
+    const menu = await openRowMenu("ok.pdf的更多操作");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "删除…" }));
+    const dialog = await screen.findByRole("dialog", { name: "删除「ok.pdf」？" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(mocks.evictChunks).toHaveBeenCalledWith("kbf_ok"));
   });
 });

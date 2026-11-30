@@ -105,12 +105,12 @@ describe.each(locales)("email config errors — $locale", (entry) => {
     );
 
     renderLocalized(entry);
-    await screen.findByPlaceholderText("smtp.feishu.cn");
+    fireEvent.change(await screen.findByPlaceholderText("smtp.feishu.cn"), { target: { value: "smtp.internal" } });
     fireEvent.click(screen.getByRole("button", { name: entry.save }));
 
-    expect(await screen.findByText(
-      `${entry.hostBlocked}${entry.locale === "zh-CN" ? "；" : "; "}${entry.passwordRequired}`,
-    )).toBeTruthy();
+    // Each server check that belongs to a field is written under that field.
+    expect((await screen.findByText(entry.hostBlocked)).closest(".settings-field")?.querySelector("#smtp-host")).toBeTruthy();
+    expect(screen.getByText(entry.passwordRequired).closest(".settings-field")?.querySelector("#smtp-pass")).toBeTruthy();
     expect(document.body.textContent).not.toContain("invalid_smtp_config");
     expect(document.body.textContent).not.toContain("RAW_");
   });

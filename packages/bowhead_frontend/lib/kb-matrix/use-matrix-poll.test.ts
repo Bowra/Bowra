@@ -105,6 +105,33 @@ describe("useMatrixPolling liveness (M3 §4.5)", () => {
     expect(mockDelta).toHaveBeenCalledTimes(1);
   });
 
+  it("the end-of-run full reload lands although the merged delta ends the run and restarts the poll loop", async () => {
+    // The view passes the store's snapshot, so merging the terminal delta turns `active` off before the reload answers.
+    const running = grid([makeRun("run_a", "running")], 4, "d1");
+    let answer!: (snapshot: MatrixSnapshot) => void;
+    mockSnap.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    mockDelta.mockResolvedValueOnce(cellDelta({ "f1:c1": cell("delta", 6) }, 6, "d1", [makeRun("run_a", "succeeded")]));
+    act(() => setMatrixSnapshot(running));
+    const view = renderHook(() => {
+      const snapshot = useMatrixSnapshot();
+      useMatrixPolling("mx_1", snapshot);
+      return snapshot;
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS + 500); // the poll, then the store's delta flush
+    });
+    expect(mockSnap).toHaveBeenCalledTimes(1);
+    // The delta merged and ended the run: the loop restarted as idle while the reload is still out.
+    expect(view.result.current?.rows[0].cells.c1?.value).toBe("delta");
+    const final = { ...grid([makeRun("run_a", "succeeded")], 7, "d2"), title: "reloaded" };
+    await act(async () => {
+      answer(final);
+      await Promise.resolve();
+    });
+    expect(view.result.current?.title).toBe("reloaded");
+    expect(view.result.current?.seq).toBe(7);
+  });
+
   it("404 in tick → stop polling + snapshot null + onUnavailable (FE-P2-11)", async () => {
     const initial = makeSnapshot([makeRun("run_a", "running")]);
     const onUnavailable = vi.fn();

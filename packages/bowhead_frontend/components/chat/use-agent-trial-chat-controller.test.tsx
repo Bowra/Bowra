@@ -13,7 +13,7 @@ import {
 import { publishAgentTrialSendResponse } from "@/lib/agent-trial-notice";
 import { publishAgentReleased } from "@/lib/agent-release-events";
 import { handoffAgentToNewChat } from "@/lib/composer-handoff";
-import { reportTrialEditorDirtyFields } from "@/lib/agent-trial-editor-state";
+import { reportTrialEditorDirtyFields, reportTrialEditorSaveBlocked } from "@/lib/agent-trial-editor-state";
 import type { CoachEditorPort } from "@/lib/coach-canvas-target";
 import { useAgentTrialChatController, type AgentTrialChatControllerOptions } from "./use-agent-trial-chat-controller";
 
@@ -284,6 +284,51 @@ describe("useAgentTrialChatController", () => {
     await waitFor(() => expect(fresh.result.current.value).not.toBeNull());
     await waitFor(() => expect(getAgentVersionWorkbench).toHaveBeenCalledTimes(2));
     expect(fresh.result.current.value?.unavailable).toBe(false);
+  });
+
+  it.each([
+    ["no candidate", { candidate_identity: null }],
+    ["a prepared candidate the draft moved past", { draft_ahead_of_candidate: true }],
+  ] as const)("says up front that a reopened trial can send nothing once the saved draft is back to the release, with %s (G2)", async (_label, overrides) => {
+    // 116 pass 2: the bar read 「没有未发布的修改」 while the reopened trial looked live and froze a copy of v4.
+    // Mutation: keep `!next_draft_identity` as the only "nothing" rule → `unavailable` stays false.
+    vi.mocked(getAgentVersionWorkbench).mockResolvedValue({ ...WORKBENCH, ...overrides, draft_changes: [] });
+    const view = renderHook(() => useAgentTrialChatController(options({ handoff: null, activeSessionId: "s_6", sessionTrial: { sessionId: "s_6", agentId: "osa_1" } })), { wrapper });
+    await waitFor(() => expect(view.result.current.value?.unavailable).toBe(true));
+    let sent: unknown = "unset";
+    await act(async () => { sent = await view.result.current.value!.prepareSend(); });
+    expect(sent).toBeNull();
+    expect(publishAgentWorkingCopy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a message on a draft edited back to the release in the open trial, and keeps the chat usable (G2)", async () => {
+    const view = renderHook((props: AgentTrialChatControllerOptions) => useAgentTrialChatController(props), { wrapper, initialProps: options() });
+    await waitFor(() => expect(view.result.current.value).not.toBeNull());
+    await act(async () => { await view.result.current.value!.prepareSend(); });
+    view.rerender(options({ activeSessionId: "s_1" }));
+    await waitFor(() => expect(view.result.current.value?.agentId).toBe("osa_1"));
+    // The Owner edits the draft back to v2 in the editor beside the chat and sends again.
+    vi.mocked(getAgentVersionWorkbench).mockResolvedValue({ ...WORKBENCH, draft_ahead_of_candidate: true, draft_changes: [] });
+    let sent: unknown = "unset";
+    await act(async () => { sent = await view.result.current.value!.prepareSend(); });
+    expect(sent).toBeNull();
+    expect(publishAgentWorkingCopy).not.toHaveBeenCalled();
+    expect(view.result.current.value?.notice).toEqual({ tone: "error", text: "没发出去：草稿和正在用的 v2 一样，没有可以试用的修改。" });
+    // The editor is beside the chat: the next change can still be sent from here.
+    expect(view.result.current.value?.unavailable).toBe(false);
+  });
+
+  it("follows why the Canvas editor's input can't be saved, for the composer hint (G8)", async () => {
+    const view = renderHook(() => useAgentTrialChatController(options()), { wrapper });
+    await waitFor(() => expect(view.result.current.value).not.toBeNull());
+    expect(view.result.current.value?.saveBlockedProblem).toBeNull();
+    act(() => reportTrialEditorSaveBlocked("osa_1", "指定分享至少需要选择一名成员或一个群组。"));
+    expect(view.result.current.value?.saveBlockedProblem).toBe("指定分享至少需要选择一名成员或一个群组。");
+    act(() => reportTrialEditorSaveBlocked("osa_other", "别的智能体"));
+    expect(view.result.current.value?.saveBlockedProblem).toBe("指定分享至少需要选择一名成员或一个群组。");
+    act(() => reportTrialEditorSaveBlocked("osa_1", null));
+    expect(view.result.current.value?.saveBlockedProblem).toBeNull();
+    act(() => reportTrialEditorSaveBlocked("osa_other", null));
   });
 
   it("names why the editor's input can't be saved instead of asking to save it before sending (F8)", async () => {

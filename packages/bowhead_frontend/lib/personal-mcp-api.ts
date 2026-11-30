@@ -19,6 +19,8 @@ export interface PersonalMcpConnection {
   version: number;
   /** Signed-in connections only: where the member signs in. */
   provider_host?: string;
+  /** API key connections only: the header the key is sent in. */
+  api_key_header?: string;
   tools: PersonalMcpTool[];
 }
 export interface PersonalMcpAgent {

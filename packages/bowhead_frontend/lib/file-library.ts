@@ -16,10 +16,18 @@ export interface LibraryFile extends FileDTO {
   retention_reason?: string;
   retention_days?: number | null;
 }
-export type LibraryPage = { items: LibraryFile[]; next_cursor: string | null };
+export type LibraryPage = { items: LibraryFile[]; next_cursor: string | null; previous_cursors?: string[] | null };
+export type MemberStorageUsage = {
+  tier: "pro" | "ultra";
+  used_bytes: number;
+  reserved_bytes: number;
+  limit_bytes: number;
+  remaining_bytes: number;
+};
 export type LibrarySummary = {
   counts: Partial<Record<LibraryView, number>>;
   bytes: Partial<Record<"assets" | "run" | "trash", number>>;
+  storage_quota?: MemberStorageUsage;
 };
 const base = "/api/v1/files/library";
 export function libraryRead<T>(suffix: string, signal?: AbortSignal) {

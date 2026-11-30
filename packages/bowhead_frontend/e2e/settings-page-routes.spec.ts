@@ -157,3 +157,109 @@ for (const width of [412, 1440]) {
     await expect(assignments).toHaveAttribute("aria-selected", "true");
   });
 }
+
+test("Feishu connection setup saves a new app and preserves input after a rejected save", async ({ page }) => {
+  await mockSettings(page);
+  const endpoint = "**/api/v1/integrations/feishu/admin/connection";
+  const empty = { revision: 0, app_id: "", enabled: false, event_ingress: "webhook" };
+  const credentials = {
+    app_id: "cli_test-app",
+    app_secret: "mock-application-secret",
+    verification_token: "mock-verification-token",
+    encrypt_key: "mock-encrypt-key",
+  };
+  const eventUrl = "https://bowhead.example.test/api/v1/integrations/feishu/connections/fcn_test/events";
+  let attempts = 0;
+  await page.route(endpoint, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      await route.fulfill({ json: empty });
+      return;
+    }
+    expect(request.method()).toBe("PATCH");
+    expect(request.headers()["content-type"]).toBe("application/json");
+    expect(request.postDataJSON()).toEqual({
+      ...credentials, revision: 0, event_ingress: "webhook", group_public_answers_enabled: true,
+    });
+    if (++attempts === 1) {
+      await route.fulfill({ status: 422, json: { detail: "Open settings from the Team HTTPS entry reachable by Feishu, then save again." } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        ...empty, revision: 1, app_id: credentials.app_id, event_url: eventUrl,
+        app_secret_configured: true, verification_token_configured: true, encrypt_key_configured: true,
+        group_public_answers_enabled: true,
+      },
+    });
+  });
+
+  await page.goto(routePath("/team/settings/integrations/feishu/"));
+  const save = page.getByRole("button", { name: "保存配置", exact: true });
+  await expect(save).toBeEnabled();
+  const application = page.getByRole("region", { name: "应用凭据" });
+  const reception = page.getByRole("region", { name: "事件接收" });
+  const group = page.getByRole("region", { name: "群聊行为" });
+  await application.getByLabel("App ID").fill(` ${credentials.app_id} `);
+  const secret = application.getByLabel("App Secret");
+  await secret.fill(credentials.app_secret);
+  await reception.getByLabel("Verification Token").fill(credentials.verification_token);
+  await reception.getByLabel("Encrypt Key").fill(credentials.encrypt_key);
+  await group.getByRole("checkbox").check();
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Team HTTPS entry reachable by Feishu" })).toBeVisible();
+  await expect(secret).toHaveValue(credentials.app_secret);
+  await save.click();
+
+  await expect(page.getByRole("tab", { name: "接入验证", selected: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "消息事件地址" })).toHaveValue(eventUrl);
+  await page.getByRole("tab", { name: "连接配置" }).click();
+  await expect(secret).toHaveValue("");
+  await expect(application.getByLabel("App ID")).toHaveValue(credentials.app_id);
+  await expect(save).toBeDisabled();
+});
+
+test("Feishu connection settings show only the selected transport and retain the Team route", async ({ page }) => {
+  await mockSettings(page);
+  let savedMode = "webhook";
+  const connection = "**/api/v1/integrations/feishu/admin/connection";
+  await page.route(connection, async (route) => {
+    if (route.request().method() === "PATCH") {
+      const input = route.request().postDataJSON();
+      expect(input).toEqual({ revision: 1, app_id: "cli_example", event_ingress: "long_connection", group_public_answers_enabled: false });
+      savedMode = input.event_ingress;
+    }
+    await route.fulfill({ json: {
+      revision: savedMode === "webhook" ? 1 : 2,
+      app_id: "cli_example",
+      enabled: true,
+      event_ingress: savedMode,
+      app_secret_configured: true,
+      verification_token_configured: true,
+      encrypt_key_configured: true,
+      api_verified: true,
+      long_connection: savedMode === "long_connection" ? { phase: "connected" } : null,
+    } });
+  });
+  await page.route(connection + "/bindings", (route) => route.fulfill({ json: [
+    { user_id: "u_smoke", name: "Example Owner", version: "2026-11-30T08:00:00Z" },
+  ] }));
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 950 });
+    await page.goto(routePath("/team/settings/integrations/feishu/"));
+    await expect(page.getByRole("tab", { name: "连接配置" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "接入验证" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "成员绑定" })).toBeVisible();
+    await expect(page.getByLabel("Verification Token")).toBeVisible();
+    const form = page.getByRole("tabpanel", { name: "连接配置" }).locator("form");
+    expect(await form.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(await form.evaluate((node) => node.clientWidth));
+  }
+  await page.getByLabel("事件接入方式").selectOption("long_connection");
+  await expect(page.getByLabel("Verification Token")).toHaveCount(0);
+  await page.getByRole("button", { name: "保存配置", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "接入验证" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("已连接", { exact: true })).toBeVisible();
+  await expectSettingsPath(page, "/team/settings/integrations/feishu/");
+  await page.getByRole("tab", { name: "成员绑定" }).click();
+  await expect(page.getByText("Example Owner", { exact: true })).toBeVisible();
+});

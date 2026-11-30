@@ -132,6 +132,8 @@ describe("KbShareDialog", () => {
     expect(await screen.findByText("这个知识库放在空间「门店」里，只在这个空间里使用。")).toBeTruthy();
     expect(await screen.findByRole("radio", { name: /空间所有成员 · 可使用/ })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "添加成员" })).toBeTruthy();
+    // Read-only Space members (viewers) still only use it.
+    expect(screen.getByText("空间成员都能使用和添加文件，只读成员只能使用；名单里的人可以有更高权限")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /空间所有成员 · 可编辑/ }));
     await waitFor(() => expect(updateKnowledgeBase).toHaveBeenCalledWith("kb_space", { revision: 3, audience: "space", audience_level: "edit" }));
   });

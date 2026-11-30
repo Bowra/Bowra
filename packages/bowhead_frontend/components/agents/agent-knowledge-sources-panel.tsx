@@ -48,8 +48,17 @@ export function knowledgeBaseGroupLabel(group: Pick<KnowledgeBaseSourceGroup, "h
   return group.name ? t("knowledge_sources_bases_group_space", { name: group.name }) : t("knowledge_sources_bases_group_space_unnamed");
 }
 
-export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange }: {
-  agentId: string; value: unknown; disabled: boolean; onChange: (value: KnowledgeAccess) => void;
+/** Whether a knowledge base or its group (the Space's name, My, the Team) matches a picker search. */
+function matchesBaseQuery(query: string, ...labels: Array<string | null | undefined>): boolean {
+  return labels.some((label) => Boolean(label) && label!.toLocaleLowerCase().includes(query));
+}
+
+/**
+ * `searchWarning`: shown first when the draft being edited cannot search knowledge (it lacks the knowledge search Tool),
+ * so none of these settings take effect; the caller words where its Plugins are added.
+ */
+export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange, searchWarning }: {
+  agentId: string; value: unknown; disabled: boolean; onChange: (value: KnowledgeAccess) => void; searchWarning?: string | null;
 }) {
   const t = useTranslations("agents_marketplace");
   const tBases = useTranslations("knowledge_bases.common");
@@ -66,6 +75,7 @@ export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange 
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [picking, setPicking] = useState(false);
+  const [baseQuery, setBaseQuery] = useState("");
   // The third mode is offered with the switch on, and shown for a saved selection even when it is off.
   const offerBases = basesSwitch || (policy !== null && policy !== "unsupported" && policy.mode === "selected_knowledge_bases");
   const bases = useKnowledgeBaseSources(agentId, offerBases);
@@ -109,9 +119,17 @@ export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange 
   const baseName = (item: KnowledgeBaseSourceItem) => knowledgeBaseName(item, tBases, spaceName);
   const basesLocked = locked || !basesReady;
   const atLimit = selectedBases.length >= maxBases;
+  // The search narrows what is listed, never the selection: a selected knowledge base it hides stays selected.
+  const normalizedBaseQuery = baseQuery.trim().toLocaleLowerCase();
+  const shownGroups = !normalizedBaseQuery ? catalog?.groups ?? [] : (catalog?.groups ?? []).flatMap((group) => {
+    if (matchesBaseQuery(normalizedBaseQuery, group.name, knowledgeBaseGroupLabel(group, t))) return [group];
+    const matching = group.items.filter((item) => matchesBaseQuery(normalizedBaseQuery, baseName(item)));
+    return matching.length ? [{ ...group, items: matching }] : [];
+  });
 
   return <section className="am-release-section am-knowledge-sources">
     <div className="am-release-subsection-heading"><h3>{t("knowledge_sources_title")}</h3><p>{t("knowledge_sources_body")}</p></div>
+    {searchWarning ? <p role="note" className="am-knowledge-search-warning" data-testid="knowledge-search-warning">{searchWarning}</p> : null}
     {error || page?.available === false ? <p role="alert">{t("knowledge_sources_load_failed")} <button type="button" onClick={() => setReload((n) => n + 1)}>{t("retry")}</button></p> : null}
     {page && !page.enabled ? <p role="status">{t("knowledge_sources_closed")}</p> : null}
     {offerBases ? <>
@@ -133,8 +151,9 @@ export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange 
         {selectedBases.map((id, index) => {
           const known = items.get(id);
           const name = known ? baseName(known.item) : t("knowledge_sources_bases_unavailable_item", { number: index + 1 });
-          return <li className="am-optional-skill-selected" key={id} data-testid={`knowledge-base-selected-${id}`}>
-            <span><strong>{name}</strong>{known ? <small>{knowledgeBaseGroupLabel(known.group, t)}</small> : null}</span>
+          // Only a read catalog can say the editor cannot use it; while loading or unreadable nothing is claimed.
+          return <li className="am-optional-skill-selected" key={id} data-testid={`knowledge-base-selected-${id}`} data-unavailable={!known && basesReady ? "" : undefined}>
+            <span><strong>{name}</strong>{known ? <small>{knowledgeBaseGroupLabel(known.group, t)}</small> : basesReady ? <small>{t("knowledge_sources_bases_unavailable_hint")}</small> : null}</span>
             {known ? <Badge tone="outline" size="sm">{tBases(audienceLabelKey(known.item))}</Badge> : null}
             <button type="button" disabled={locked} aria-label={t("knowledge_sources_remove_named", { name })} onClick={() => changeBases(selectedBases.filter((item) => item !== id))}>{t("knowledge_sources_remove")}</button>
           </li>;
@@ -143,14 +162,19 @@ export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange 
       <Button size="sm" variant="ghost" disabled={basesLocked} aria-expanded={picking} onClick={() => setPicking((open) => !open)}>{t("knowledge_sources_bases_add")}</Button>
       {picking && catalog ? <div className="am-knowledge-bases-picker" data-testid="knowledge-base-picker">
         {atLimit ? <p role="status">{t("knowledge_sources_bases_limit", { max: maxBases })}</p> : null}
-        {catalog.groups.length === 0 ? <p role="status">{t("knowledge_sources_bases_none")}</p> : null}
-        {catalog.groups.map((group) => <fieldset key={`${group.home}:${group.home_id}`} className="am-knowledge-bases-group">
+        {catalog.groups.length === 0 ? <p role="status">{t("knowledge_sources_bases_none")}</p> : <label className="am-knowledge-bases-search">
+          <span>{t("knowledge_sources_bases_search")}</span>
+          <input type="search" value={baseQuery} placeholder={t("knowledge_sources_bases_search_placeholder")} onChange={(event) => setBaseQuery(event.target.value)} />
+        </label>}
+        {catalog.groups.length > 0 && shownGroups.length === 0 ? <p role="status">{t("knowledge_sources_bases_search_empty", { query: baseQuery.trim() })}</p> : null}
+        {shownGroups.map((group) => <fieldset key={`${group.home}:${group.home_id}`} className="am-knowledge-bases-group">
           <legend>{knowledgeBaseGroupLabel(group, t)}</legend>
           {group.items.map((item) => {
             const checked = selectedBases.includes(item.id);
+            const audience = tBases(audienceLabelKey(item));
             return <label key={item.id} className="am-optional-skill-selected">
               <input type="checkbox" checked={checked} disabled={basesLocked || (!checked && atLimit)} onChange={(event) => changeBases(event.target.checked ? [...selectedBases, item.id] : selectedBases.filter((id) => id !== item.id))} />
-              <span><strong>{baseName(item)}</strong>{item.is_default ? <Badge tone="outline" size="sm">{tBases("default_badge")}</Badge> : null}<small>{tBases(audienceLabelKey(item))}</small></span>
+              <span><strong>{baseName(item)}</strong>{item.is_default ? <Badge tone="outline" size="sm">{tBases("default_badge")}</Badge> : null}<small>{typeof item.file_count === "number" ? `${audience}${t("version_list_separator")}${tBases("files_n", { n: item.file_count })}` : audience}</small></span>
             </label>;
           })}
         </fieldset>)}
@@ -161,7 +185,7 @@ export function AgentKnowledgeSourcesPanel({ agentId, value, disabled, onChange 
       <p role="status">{t("knowledge_sources_count", { count: selected.length })}</p>
       {selected.length === 0 ? <p>{t("knowledge_sources_empty")}</p> : null}
       {selected.map((id, index) => <div className="am-optional-skill-selected" key={id}>
-        <span>{names.get(id) ?? t("knowledge_sources_unavailable", { number: index + 1 })}</span>
+        <span>{names.get(id) ?? t("knowledge_sources_unavailable", { number: index + 1 })}{!names.has(id) && page?.available ? <small>{t("knowledge_sources_unavailable_hint")}</small> : null}</span>
         <button type="button" disabled={locked} aria-label={t("knowledge_sources_remove_named", { name: names.get(id) ?? String(index + 1) })} onClick={() => changeSelection(selected.filter((item) => item !== id))}>{t("knowledge_sources_remove")}</button>
       </div>)}
       <label><span>{t("knowledge_sources_search")}</span><input type="search" value={query} disabled={disabled} onChange={(event) => { setQuery(event.target.value); setOffset(0); }} /></label>

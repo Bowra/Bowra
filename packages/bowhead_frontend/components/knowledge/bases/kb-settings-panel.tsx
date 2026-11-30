@@ -17,6 +17,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, fieldDescribedBy } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
@@ -246,15 +247,7 @@ function KbDetailsForm({ kb, onUpdated, onReload }: Pick<KbSettingsPanelProps, "
         />
       </Field>
       <Field id={descriptionId} label={ts("description_label")} hint={ts("description_hint")}>
-        <textarea
-          id={descriptionId}
-          className="settings-textarea"
-          rows={3}
-          value={description}
-          maxLength={DESCRIPTION_MAX}
-          aria-describedby={fieldDescribedBy(descriptionId, { hint: true })}
-          onChange={(event) => setDescription(event.target.value)}
-        />
+        <Textarea rows={3} value={description} maxLength={DESCRIPTION_MAX} onValueChange={setDescription} />
       </Field>
       {error ? (
         <Notice tone="error" className="kbp-settings__notice">

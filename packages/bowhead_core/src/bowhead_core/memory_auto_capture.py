@@ -181,6 +181,17 @@ REASON_MESSAGES: dict[str, dict[str, str]] = {
         "key_too_long": "Le nom du sujet de cet élément est trop long ; il n’a pas été enregistré.",
         "blocked_by_stronger_entry": "Vous avez vous-même écrit un souvenir sur ce sujet ; il n’a pas été remplacé. Modifiez ce souvenir pour le changer.",
     },
+    "es-ES": {
+        "trigger_language_setting": "El idioma de respuesta es una configuración, no una memoria, por lo que esto no se ha guardado en la memoria.",
+        "draft_says_not_lasting": "Esto parece una petición para esta intervención y no una preferencia duradera, por lo que no se ha guardado. Si quieres que se aplique siempre, di «de ahora en adelante…».",
+        "rate_limited": "Se acaba de guardar una memoria, por lo que esta se ha omitido. Repítela más tarde para guardarla.",
+        "tainted_input": "Esta intervención usó contenido externo, por lo que no se guardó nada automáticamente. Puedes confirmarlo manualmente.",
+        "draft_too_long": "Esto es demasiado largo y no se ha guardado. Una frase más corta es más fácil de recordar correctamente.",
+        "kind_not_allowed": "Este tipo de contenido no se guarda en la memoria personal.",
+        "draft_echoed_sanitizer_marker": "Ocurrió un problema al preparar este contenido, por lo que no se guardó.",
+        "key_too_long": "El nombre del tema es demasiado largo, por lo que no se guardó.",
+        "blocked_by_stronger_entry": "Ya escribiste una memoria sobre este tema y no se ha sustituido. Edítala directamente si deseas cambiarla.",
+    },
 }
 
 

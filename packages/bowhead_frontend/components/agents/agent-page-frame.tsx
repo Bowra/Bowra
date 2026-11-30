@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { Suspense, createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 
@@ -8,12 +9,13 @@ import { PageActionLink, PageFrame, PageHeader, PageMobileAction } from "@/compo
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { useAuthSession, useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
+import { agentDetailOrigin, type AgentDetailOrigin } from "@/lib/agent-navigation";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { useAppRouter } from "@/lib/use-app-router";
 
 /** Page whose name titles the phone top bar (P2 batch 6, brand appears once). */
-export type AgentPageName = "marketplace" | "manage" | "create" | "charts" | "dashboard";
+export type AgentPageName = "marketplace" | "manage" | "create" | "charts" | "dashboard" | "detail";
 
 /** Independent Agent pages available from the sidebar. */
 export type AgentMainPage = "marketplace" | "manage" | "charts";
@@ -24,13 +26,30 @@ function isMainPage(page: AgentPageName): page is AgentMainPage {
   return (AGENT_MAIN_PAGES as readonly string[]).includes(page);
 }
 
-const PAGE_TITLE_KEYS: Record<Exclude<AgentPageName, AgentMainPage>, "create_agent" | "dashboard_title"> = {
+const PAGE_TITLE_KEYS: Record<Exclude<AgentPageName, AgentMainPage | "detail">, "create_agent" | "dashboard_title"> = {
   create: "create_agent",
   dashboard: "dashboard_title",
 };
 
 /** The page header reports whether Create Agent is allowed; the frame mirrors it into the phone top bar. */
 const AgentHeaderContext = createContext<((canCreate: boolean) => void) | null>(null);
+
+// Layout effects do nothing during the static prerender; use a passive effect there to avoid React's warning.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/**
+ * Reads the details page's return parameters. It sits in its own Suspense boundary so the static prerender
+ * keeps the frame, and reports before paint so the title never shows another page first.
+ */
+function AgentDetailOriginReader({ onChange }: { onChange: (origin: AgentDetailOrigin) => void }) {
+  const params = useSearchParams();
+  const search = params?.toString() ?? (typeof window === "undefined" ? "" : window.location.search);
+  const origin = agentDetailOrigin(search);
+  useIsomorphicLayoutEffect(() => {
+    onChange(origin);
+  }, [origin, onChange]);
+  return null;
+}
 
 export function AgentPageFrame({
   children,
@@ -55,7 +74,10 @@ export function AgentPageFrame({
   const canManageBuiltins = (role === "owner" || role === "team_admin") && Boolean(session.me?.capabilities?.subagent_creator);
   const [ownerDeepLink, setOwnerDeepLink] = useState(false);
   const [headerCanCreate, setHeaderCanCreate] = useState(false);
+  const [detailOrigin, setDetailOrigin] = useState<AgentDetailOrigin>("marketplace");
   const menuActions = useAgentHeaderMenuActions();
+  // A layout keeps this frame mounted across the My Agents routes; read the owner deep link again per route.
+  const pathname = usePathname();
 
   useEffect(() => {
     if (adminOnly && session.status !== "authenticated") return;
@@ -69,22 +91,27 @@ export function AgentPageFrame({
     if (!marketplaceEnabled && !hasAgentId) {
       router.replace(canManageBuiltins ? "/team/settings/subagents/" : "/capabilities/");
     }
-  }, [adminOnly, adminAllowed, session.status, allowOwnerDeepLink, marketplaceEnabled, canManageBuiltins, router]);
+  }, [adminOnly, adminAllowed, session.status, allowOwnerDeepLink, marketplaceEnabled, canManageBuiltins, router, pathname]);
 
-  // Every independent page names itself in the top bar.
-  const mobileTitle = isMainPage(page) ? page === "charts" ? t("charts_title") : pageT(page === "manage" ? "tab_mine" : "tab_market") : t(PAGE_TITLE_KEYS[page]);
+  // Every independent page names itself in the top bar. A details page is titled by the page it was opened
+  // from, the same one its "‹ Parent" link and the sidebar name (My agents, Top Charts, overview or Marketplace).
+  const titlePage: Exclude<AgentPageName, "detail"> = page === "detail" ? detailOrigin : page;
+  const mobileTitle = isMainPage(titlePage) ? titlePage === "charts" ? t("charts_title") : pageT(titlePage === "manage" ? "tab_mine" : "tab_market") : t(PAGE_TITLE_KEYS[titlePage]);
+  // A details page keeps the header ⋯ of the Agent pages in the phone top bar.
+  const mainActions = isMainPage(page) || page === "detail";
 
   return (
     // Independent Agent pages share the same frame and action placement.
     <PageFrame
       title={mobileTitle}
-      mobileActions={isMainPage(page) && (headerCanCreate || menuActions.length) ? (
+      mobileActions={mainActions && (headerCanCreate || menuActions.length) ? (
         <>
           {menuActions.length ? <RowActionsMenu className="am-mobile-more" label={pageT("more_actions")} actions={menuActions} /> : null}
           {headerCanCreate ? <PageMobileAction href="/agents/new/" label={t("create_agent")} icon={Plus} /> : null}
         </>
       ) : undefined}
     >
+      {page === "detail" ? <Suspense fallback={null}><AgentDetailOriginReader onChange={setDetailOrigin} /></Suspense> : null}
       <AgentHeaderContext.Provider value={setHeaderCanCreate}>
         {adminAllowed && (marketplaceEnabled || ownerDeepLink) ? (
           children

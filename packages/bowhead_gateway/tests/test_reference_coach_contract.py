@@ -91,3 +91,70 @@ def test_configuration_reference_requires_its_original_settings_binding(monkeypa
     expected = "configuration_mention_unsupported" if enabled else "configuration_mention_unavailable"
     assert rejected.value.status_code == 409
     assert rejected.value.detail == {"error": {"code": expected}}
+
+
+_DRAFT_BINDING = {"agent_draft_id": "sad_e944428c26c1", "agent_draft_version": "1"}
+_COACH = {"kind": "agent", "source_kind": "system", "id": "system:agent-coach", "version": "sha256:" + "a" * 64}
+_CONFIGURATION = {**_COACH, "id": "system:configuration-agent"}
+_TEAM_AGENT = {"kind": "agent", "source_kind": "team", "id": "osa_legal", "version": "arv_1", "assignment_id": "asg_1", "release_id": "rel_1"}
+
+
+def _reference_start(*agents: dict, **overrides):
+    from bowhead_core.chat_references import InputDocument
+    from bowhead_gateway.routes.chat import ChatSendRequest
+
+    nodes = [
+        {"type": "reference", "node_id": f"00000000-0000-4000-8000-00000000000{index}", "resource": agent, "label": "Agent", "parameters": {}}
+        for index, agent in enumerate(agents, start=1)
+    ]
+    document = {"schema_version": 1, "nodes": [*nodes, {"type": "text", "text": " 我想创建一个新的智能体，以下是我的要求：审阅合同"}]}
+    payload = {
+        "workspace_id": "ws_1",
+        "client_submission_id": "0da31a6b-2c6e-4fb3-8c80-f034b37d840f",
+        "submission_kind": "start",
+        "submission_contract_version": "chat-references.v1",
+        "model_control_batch": "references",
+        "input_document": document,
+        "message": InputDocument.model_validate(document).display_text(),
+        "client_info": {"composer_surface": "home", **_DRAFT_BINDING},
+        **overrides,
+    }
+    return ChatSendRequest.model_validate(payload)
+
+
+def test_coach_start_keeps_the_open_creation_draft_binding() -> None:
+    from bowhead_core.agent_draft_send_target import agent_draft_target_from_client_info
+
+    request = _reference_start(_COACH)
+    target = agent_draft_target_from_client_info(request.client_info)
+    assert target is not None and (target.id, target.version) == ("sad_e944428c26c1", 1)
+
+
+@pytest.mark.parametrize(
+    "agents",
+    [(_TEAM_AGENT,), (_CONFIGURATION,), ()],
+    ids=["team-agent", "other-system-agent", "no-agent"],
+)
+def test_draft_binding_is_refused_for_an_at_start_that_does_not_name_coach_alone(agents) -> None:
+    from pydantic import ValidationError
+
+    if not agents:
+        skill = {"kind": "skill", "source_kind": "builtin", "id": "sales-sop", "version": "sha256:" + "b" * 64}
+        agents = (skill,)
+    with pytest.raises(ValidationError, match="draft targets require"):
+        _reference_start(*agents)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"planning_mode": "planning"},
+        {"submission_kind": "steer", "session_id": "s_1", "expected_parent_turn_id": "t_1", "expected_execution_generation": 1},
+    ],
+    ids=["plan", "steer"],
+)
+def test_coach_start_with_a_draft_keeps_the_plan_and_steer_refusals(overrides) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="draft targets require"):
+        _reference_start(_COACH, **overrides)

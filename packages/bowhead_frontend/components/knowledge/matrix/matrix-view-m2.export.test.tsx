@@ -108,7 +108,7 @@ describe("export to Excel", () => {
   it("is the viewer's only header action", async () => {
     renderView(snapshot(false));
     await screen.findByRole("button", { name: m.export_excel });
-    expect(headerButtons().filter((id) => id.startsWith("kb-matrix-") && id !== "kb-matrix-crumb-list")).toEqual(["kb-matrix-export-btn"]);
+    expect(headerButtons().filter((id) => id.startsWith("kb-matrix-") && id !== "kb-matrix-crumb-list" && id !== "kb-matrix-back")).toEqual(["kb-matrix-export-btn"]);
     expect(screen.queryByRole("button", { name: m.matrix_more })).toBeNull();
     expect(screen.queryByTestId("kb-matrix-run")).toBeNull();
   });

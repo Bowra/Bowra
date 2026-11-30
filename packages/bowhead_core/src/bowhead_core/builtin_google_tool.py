@@ -525,6 +525,11 @@ _NOTICE = {
         "google_reauth_required": "**Reconnecter Google** : votre autorisation Google a expiré ou a été révoquée. Certains fichiers Google n’ont donc pas pu être lus. Reconnectez Google dans « Mes connexions », puis réessayez.",
         "google_scope_missing": "**Mettre à jour les autorisations Google** : cet échange nécessitait des autorisations Google que vous n’avez pas encore accordées. Mettez à jour votre connexion Google dans « Mes connexions », puis réessayez.",
     },
+    "es-ES": {
+        "google_not_connected": "**Conecta Google**: no se pudieron leer algunos archivos de Google en esta intervención porque tu cuenta no está conectada. Conecta Google en Mis conexiones y vuelve a preguntar.",
+        "google_reauth_required": "**Vuelve a conectar Google**: tu autorización de Google ha caducado o se ha revocado y no se pudieron leer algunos archivos. Vuelve a conectar Google en Mis conexiones y reinténtalo.",
+        "google_scope_missing": "**Actualiza el acceso a Google**: esta intervención necesitaba permisos de Google que aún no has concedido. Actualiza la conexión en Mis conexiones y vuelve a intentarlo.",
+    },
 }
 
 

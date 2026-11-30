@@ -10,26 +10,21 @@ import { appFetch as fetch } from "@/lib/base-path";
  * - DOCX: mammoth.js (~200KB, browser-side .docx → HTML, ~80% docx OK)
  * - Markdown / text/plain: existing MarkdownWithCharts
  *
- * Triggered from KbFileDrawer "preview" toggle button.
+ * Shown in the Content tab of the knowledge base file reader (KbFileDrawer).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
-import { DialogShell } from "@/components/ui/dialog";
 import { readApiError } from "@/lib/api-client";
 import { kbFileError } from "@/lib/kb-file-error";
 import { MarkdownWithCharts } from "@/lib/md";
 import { type KbFileDTO, downloadKbFileBlob } from "@/lib/kb-api";
 import { spaceHeader } from "@/lib/space-storage";
-import { CharIcon, CharIconText } from "@/components/char-icon";
+import { CharIconText } from "@/components/char-icon";
 
 
-interface Props {
-  file: KbFileDTO;
-  onClose: () => void;
-}
 
 
 function isPdfMime(mime: string): boolean {
@@ -48,7 +43,17 @@ function getWorkspaceHeader(): HeadersInit {
 }
 
 
-export function KbPreview({ file, onClose }: Props) {
+/** Whether the reader can show this file as it looks (PDF pages, Word, Markdown or text); other formats read as paragraphs. */
+export function kbPreviewSupported(mime: string | null | undefined): boolean {
+  if (!mime) return false;
+  return isPdfMime(mime) || mime.includes("wordprocessingml.document") || isMarkdownMime(mime);
+}
+
+/**
+ * The file as it looks, rendered in place inside the file reader's Content tab (it was a modal over the details drawer).
+ * A failure stays in the tab with Retry and, when the original was fetched but could not be drawn, Download to view.
+ */
+export function KbPreviewContent({ file }: { file: KbFileDTO }) {
   const t = useTranslations("knowledge_base.preview");
   const tKb = useTranslations("knowledge_base");
   const [failure, setFailure] = useState<{ error: unknown; canDownload: boolean } | null>(null);
@@ -57,58 +62,31 @@ export function KbPreview({ file, onClose }: Props) {
   const onFailure = useCallback((error: unknown, canDownload: boolean) => setFailure({ error, canDownload }), []);
   const failureKey = failure ? kbFileError(failure.error, "preview") : null;
   const inaccessible = failureKey === "errors.access_denied" || failureKey === "errors.file_not_found" || failureKey === "errors.sign_in_again";
-  // Preview overlays file-detail drawer (DialogShell) as nested DialogShell: Esc closes preview only, never its drawer.
   return (
-    <DialogShell
-      presentation="center"
-      onClose={onClose}
-      label={inaccessible ? t("unavailable_title") : file.filename}
-      layer="top"
-      // Former inline styles live in the kb-preview-* classes (styles/ui-controls-legacy.css); the refreshed viewer look is in
-      // styles/ui-refresh-kb.css (P2 batch 5).
-      backdropClassName="kb-preview-overlay"
-      panelProps={{ "data-testid": "kb-preview-modal" } as Record<string, string>}
-      panelClassName={`kb-preview-panel${failure ? " is-compact" : ""}`}
-    >
-        <header className="kb-preview-head">
-          <strong className="kb-preview-title" title={inaccessible ? undefined : file.filename}>{inaccessible ? t("unavailable_title") : file.filename}</strong>
-          <button
-            data-dialog-initial-focus
-            type="button"
-            className="kb-preview-close"
-            onClick={onClose}
-            aria-label={t("close_aria")}
-          >
-            <CharIcon ch="✕" />
-          </button>
-        </header>
-
-        <div className="kb-preview-body">
-          {failure ? (
-            <div data-testid="kb-preview-error" className="kb-preview-error-card">
-              <p role="alert">{inaccessible ? t("unavailable_detail") : failure.canDownload ? t("render_failed") : tKb(failureKey!)}</p>
-              <div className="dr-acts">
-                {!inaccessible && <button type="button" className="kb-btn kb-btn-secondary" onClick={() => { setFailure(null); setAttempt((n) => n + 1); }}>{t("retry")}</button>}
-                {failure.canDownload && !inaccessible && <button type="button" disabled={downloading} className="kb-btn kb-btn-secondary" onClick={async () => {
-                  setDownloading(true);
-                  try { await downloadKbFileBlob(file.file_id, file.filename); }
-                  catch (error) { setFailure({ error, canDownload: false }); }
-                  finally { setDownloading(false); }
-                }}><CharIconText ch="→" at="end">{t("download_to_view")}</CharIconText></button>}
-                <button type="button" className="kb-btn kb-btn-ghost" onClick={onClose}>{t("close_aria")}</button>
-              </div>
-            </div>
-          ) : isPdfMime(file.mime_type) ? (
-            <KbPdfPreview key={`${file.file_id}:${attempt}`} file={file} onFailure={onFailure} />
-          ) : file.mime_type.includes("wordprocessingml.document") ? (
-            <KbDocxPreview key={`${file.file_id}:${attempt}`} file={file} onFailure={onFailure} />
-          ) : isMarkdownMime(file.mime_type) ? (
-            <KbMarkdownPreview key={`${file.file_id}:${attempt}`} file={file} onFailure={onFailure} />
-          ) : (
-            <UnsupportedPreview mime={file.mime_type} />
-          )}
+    <div className="kb-preview-body" data-testid="kb-preview-content">
+      {failure ? (
+        <div data-testid="kb-preview-error" className="kb-preview-error-card">
+          <p role="alert">{inaccessible ? t("unavailable_detail") : failure.canDownload ? t("render_failed") : tKb(failureKey!)}</p>
+          <div className="dr-acts">
+            {!inaccessible && <button type="button" className="kb-btn kb-btn-secondary" onClick={() => { setFailure(null); setAttempt((n) => n + 1); }}>{t("retry")}</button>}
+            {failure.canDownload && !inaccessible && <button type="button" disabled={downloading} className="kb-btn kb-btn-secondary" onClick={async () => {
+              setDownloading(true);
+              try { await downloadKbFileBlob(file.file_id, file.filename); }
+              catch (error) { setFailure({ error, canDownload: false }); }
+              finally { setDownloading(false); }
+            }}><CharIconText ch="→" at="end">{t("download_to_view")}</CharIconText></button>}
+          </div>
         </div>
-    </DialogShell>
+      ) : isPdfMime(file.mime_type) ? (
+        <KbPdfPreview key={`${file.file_id}:${attempt}`} file={file} onFailure={onFailure} />
+      ) : file.mime_type.includes("wordprocessingml.document") ? (
+        <KbDocxPreview key={`${file.file_id}:${attempt}`} file={file} onFailure={onFailure} />
+      ) : isMarkdownMime(file.mime_type) ? (
+        <KbMarkdownPreview key={`${file.file_id}:${attempt}`} file={file} onFailure={onFailure} />
+      ) : (
+        <UnsupportedPreview mime={file.mime_type} />
+      )}
+    </div>
   );
 }
 
@@ -245,6 +223,9 @@ async function renderPdfPages(
     canvas.height = viewport.height;
     canvas.style.display = "block";
     canvas.style.margin = "8px auto";
+    // Drawn at 1.5x for sharpness, shown at the reader's width: pages wider than the panel scrolled sideways.
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto";
     canvas.style.boxShadow = "0 1px 3px color-mix(in srgb, var(--c-ink) 20%, transparent)";
     canvas.dataset.page = String(i);
     container.appendChild(canvas);

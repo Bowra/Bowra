@@ -125,7 +125,6 @@ describe("弹窗与面板（已定取舍 2；Component Spec「弹窗 · 确认�
     ".legacy-share-panel",
     ".legacy-share-sheet",
     ".legacy-share-revoke",
-    ".legacy-datarc-modal",
   ];
   const PANEL = { border: "0", "border-radius": "var(--r-4)", background: "var(--c-surface)", "box-shadow": "var(--shadow-overlay)", "font-family": "var(--font-control)" };
 
@@ -160,7 +159,7 @@ describe("弹窗与面板（已定取舍 2；Component Spec「弹窗 · 确认�
     const d = ruleWith(".am-dialog-backdrop");
     expect(d).toMatchObject({ background: "var(--c-scrim)", "backdrop-filter": "none", "-webkit-backdrop-filter": "none" });
     const scrim = rulesWith(".am-dialog-backdrop")[0].selector;
-    for (const s of [".am-filter-sheet-backdrop", ".am-fork-scrim", ".artifact-viewer-modal-scrim", ".legacy-credits-modal-backdrop", ".legacy-credits-quota-backdrop", ".legacy-share-backdrop", ".legacy-datarc-modal-backdrop", ".legacy-tools-create-backdrop", ".v2-mobile-drawer-scrim", ".unified-sidebar-scrim"]) {
+    for (const s of [".am-filter-sheet-backdrop", ".am-fork-scrim", ".artifact-viewer-modal-scrim", ".legacy-credits-modal-backdrop", ".legacy-credits-quota-backdrop", ".legacy-share-backdrop", ".legacy-tools-create-backdrop", ".v2-mobile-drawer-scrim", ".unified-sidebar-scrim"]) {
       expect(scrim, s).toContain(s);
     }
   });
@@ -169,7 +168,7 @@ describe("弹窗与面板（已定取舍 2；Component Spec「弹窗 · 确认�
     const title = ruleWith(".legacy-credits-quota-title");
     expect(title).toMatchObject({ "font-family": "var(--font-control)", "font-size": "var(--fs-dialog-title)", "font-weight": "650", "letter-spacing": "normal" });
     const titleSel = rulesWith(".legacy-credits-quota-title")[0].selector;
-    for (const s of [".am-dialog h2", ".am-fork-dialog h2", ".am-filter-sheet h2", ".rc-inspect-title", ".discovery-head h2", ".verification-selector-head h2", ".kb-upload .md-hd h3", ".reference-parameter-panel h2", ".legacy-share-title", ".legacy-datarc-modal-title", ".legacy-ctool-title"]) {
+    for (const s of [".am-dialog h2", ".am-fork-dialog h2", ".am-filter-sheet h2", ".rc-inspect-title", ".discovery-head h2", ".verification-selector-head h2", ".kb-upload .md-hd h3", ".reference-parameter-panel h2", ".legacy-share-title", ".legacy-ctool-title"]) {
       expect(titleSel, s).toContain(s);
     }
     expect(ruleWith(".am-dialog > span")).toMatchObject({ "font-size": "0.75rem", "text-transform": "none", "letter-spacing": "normal", color: "var(--c-ink-3)" });
@@ -431,7 +430,7 @@ describe("batch 5 base classes moved from inline styles", () => {
     }
     // Non-class string: Results route type route.type === "legacy-data".
     used.delete("legacy-data");
-    for (const name of ["legacy-share-btn", "legacy-ctool-btn--primary", "legacy-badge-sched-run", "legacy-credits-modal", "legacy-datarc-modal", "legacy-preset-pill"]) {
+    for (const name of ["legacy-share-btn", "legacy-ctool-btn--primary", "legacy-badge-sched-run", "legacy-credits-modal", "legacy-preset-pill"]) {
       expect(used.has(name), name).toBe(true);
     }
     expect([...used].filter((name) => !defined.has(name))).toEqual([]);
@@ -446,7 +445,6 @@ describe("batch 5 base classes moved from inline styles", () => {
       ["components/admin/credits/tier-defaults.tsx", ["legacy-credits-modal legacy-credits-modal--tier", "ui-input legacy-input-tier-default"], [/backdropStyle=|panelStyle=/]],
       ["components/share/share-dialog.tsx", ["legacy-share-panel", "legacy-share-sheet", "legacy-share-revoke"], [/function backdropStyle|borderRadius: 18,/]],
       ["components/share/share-ui.tsx", ["legacy-share-btn legacy-share-btn--", "legacy-share-seg-item"], [/const kinds|boxShadow:/]],
-      ["components/settings/datarc-connections.tsx", ["legacy-datarc-modal", "ui-input legacy-input-datarc"], [/backdropStyle=|panelStyle=/]],
       ["components/settings/tools/tools-manager.tsx", ["legacy-tools-create-backdrop", "legacy-tools-create-panel"], [/panelStyle=\{\{ width: "100%", maxWidth: 560 \}\}/]],
       ["components/canvas/sections/create-tool-card.tsx", ["legacy-ctool-card", "legacy-ctool-btn legacy-ctool-btn--primary", "legacy-ctool-source-kind"], [/function btnPrimary|function btnGhost|const wrap:/]],
       ["components/canvas/sections/preset-directory.tsx", ["legacy-preset-pill legacy-preset-kind", "legacy-preset-pill legacy-preset-auth is-oauth"], [/borderRadius: 6, padding: "2px 7px 2px 5px"/]],
@@ -461,7 +459,7 @@ describe("batch 5 base classes moved from inline styles", () => {
   });
 
   it("moved inputs carry .ui-input over their base-layer class", () => {
-    for (const cls of ["legacy-input-tier-default", "legacy-input-datarc", "legacy-input-kb-upload-template"]) {
+    for (const cls of ["legacy-input-tier-default", "legacy-input-kb-upload-template"]) {
       const hits = [...tsxFiles(join(FRONTEND, "components"))].flatMap((f) => Array.from(readFileSync(f, "utf8").matchAll(new RegExp(`className="([^"]*\\b${cls}\\b[^"]*)"`, "g")), (m) => m[1]));
       expect(hits.length, cls).toBeGreaterThan(0);
       for (const h of hits) expect(h.split(" "), cls).toContain("ui-input");

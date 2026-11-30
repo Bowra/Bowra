@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-LANGUAGE_NAMES = {"zh-CN": "Simplified Chinese", "en-US": "English", "de-DE": "German", "fr-FR": "French"}
+LANGUAGE_NAMES = {"zh-CN": "Simplified Chinese", "en-US": "English", "de-DE": "German", "fr-FR": "French", "es-ES": "Spanish"}
 
 # Citation and figure markers belong to the report renderer, not to facts handed to the model.
 _MARKERS = re.compile(r"\s*\[(?:\d+|cite:\d+|ref:[^\]]*|num:[^\]]*|data:[^\]]*|figure:[^\]]*|chart:[^\]]*)\]", re.IGNORECASE)

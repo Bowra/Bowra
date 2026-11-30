@@ -4,7 +4,7 @@ Runs only inside the bounded parse child (``untrusted_parse_worker``): the docum
 user or model output. Two entry points, shaped like ``presentation_edit``:
 
 - ``build_inventory``: every body and table-cell paragraph of the main document part with its path
-  key, flattened text, heading level and whether it can be edited here (and why not). Headers,
+  key, flattened text, heading level, alignment and whether it can be edited here (and why not). Headers,
   footers, notes and comments are counted, not listed.
 - ``apply_edits``: applies a list of paragraph edits to a copy and returns the new bytes. The writer
   edits each ``w:t`` in place, so unchanged characters keep their run and every container
@@ -820,17 +820,26 @@ def _document_refusal(package: _Package) -> str | None:
     return None
 
 
-class _Headings:
-    """Outline levels of paragraph styles, following ``w:basedOn``."""
+#: ``w:jc`` values whose lines do not start at the paragraph's start; justified text reads as left.
+_ALIGN = {"center": "center", "right": "right", "end": "right"}
+
+
+class _ParagraphStyles:
+    """Outline levels and alignment of paragraph styles, following ``w:basedOn``."""
 
     def __init__(self, package: _Package) -> None:
         target = next((target for kind, target in package.relationships(package.main) if kind == "styles"), "word/styles.xml")
         root = package.parse(target)
         self.styles: dict[str, tuple[int | None, str | None, str]] = {}
+        self.jc: dict[str, str] = {}
         self.default: str | None = None
+        self.default_jc: str | None = None
         self.cache: dict[str, int | None] = {}
+        self.jc_cache: dict[str, str | None] = {}
         if root is None:
             return
+        defaults = root.find(f"{_w('docDefaults')}/{_w('pPrDefault')}/{_w('pPr')}/{_w('jc')}")
+        self.default_jc = defaults.get(_w("val")) if defaults is not None else None
         for style in root.iter(_w("style")):
             if style.get(_w("type")) not in {None, "paragraph"}:
                 continue
@@ -845,6 +854,9 @@ class _Headings:
                 based.get(_w("val")) if based is not None else None,
                 (name.get(_w("val")) or "").strip().lower() if name is not None else "",
             )
+            jc = style.find(f"{_w('pPr')}/{_w('jc')}")
+            if jc is not None and jc.get(_w("val")):
+                self.jc[style_id] = jc.get(_w("val"))
             if _on(style, "default", default=False):
                 self.default = style_id
 
@@ -869,6 +881,25 @@ class _Headings:
             style = ppr.find(_w("pStyle")) if ppr is not None else None
             level = self.style_level(style.get(_w("val")) if style is not None else self.default)
         return level + 1 if level is not None and 0 <= level <= 8 else None
+
+    def style_jc(self, style_id: str | None) -> str | None:
+        if style_id is None:
+            return None
+        if style_id not in self.jc_cache:
+            self.jc_cache[style_id] = None  # cycle guard
+            self.jc_cache[style_id] = self.jc.get(style_id) or self.style_jc(self.styles.get(style_id, (None, None, ""))[1])
+        return self.jc_cache[style_id]
+
+    def alignment(self, p: Any) -> str:
+        """``left``, ``center`` or ``right``: where the editor draws a pending edit's lines (116, 1.8.1)."""
+        ppr = p.find(_w("pPr"))
+        direct = ppr.find(_w("jc")) if ppr is not None else None
+        if direct is not None:
+            value = direct.get(_w("val"))
+        else:
+            style = ppr.find(_w("pStyle")) if ppr is not None else None
+            value = self.style_jc(style.get(_w("val")) if style is not None else self.default) or self.default_jc
+        return _ALIGN.get((value or "").strip(), "left")
 
 
 def _read_only_parts(package: _Package) -> dict[str, int]:
@@ -921,7 +952,7 @@ def build_inventory(data: bytes) -> dict[str, Any]:
     """
     package = _Package(data)
     document = package.stories[0]
-    headings = _Headings(package)
+    styles = _ParagraphStyles(package)
     paragraphs: list[dict[str, Any]] = []
     for para in _walk(document, MAX_PARAGRAPHS):
         text = _text(para)
@@ -935,7 +966,8 @@ def build_inventory(data: bytes) -> dict[str, Any]:
                 "kind": "cell" if cell is not None else "body",
                 "table": dict(cell) if cell is not None else None,
                 "text": text,
-                "heading_level": headings.heading_level(para.el),
+                "heading_level": styles.heading_level(para.el),
+                "align": styles.alignment(para.el),
                 "editable": reason is None,
                 "reason": reason,
             }
@@ -1110,6 +1142,7 @@ _EDITED_MARKERS = {
     "en-US": (" (edited)", "Document"),
     "de-DE": (" (bearbeitet)", "Dokument"),
     "fr-FR": (" (modifié)", "Document"),
+    "es-ES": (" (editado)", "Documento"),
 }
 
 

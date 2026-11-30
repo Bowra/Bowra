@@ -3,7 +3,7 @@
 **为什么需要它**：决议 #6.6 写的是「Lead 用它自己的收尾理解生成标题」，但实现落下来
 是一条**确定性兜底链**（收口章 title → 聚合 primary title → `"计划执行报告"`）。
 确定性链的天花板就在这儿：任何确定性选择都只能是**某一章的标题**。
-116 真机 `t_c9853b490565` 实测后果——封面 h1 与第 8 章 h1 逐字相同
+116 真机 `an observed task` 实测后果——封面 h1 与第 8 章 h1 逐字相同
 （都是「尽调结论与报价建议：估值区间·报价策略·交易结构」），同一句话在一份文档里
 出现两次；而这份文档真正该叫的是「区域商超连锁收购尽调报告」这类名字。
 
@@ -84,7 +84,7 @@ def _is_overlong(text: str, *, lang: str) -> bool:
     「一个超长串算一个词」这种病态输出；中文仍按字符判。
     同族教训：`feedback_default_param_hides_missing_wiring`——只有切语言才看得见。
     """
-    if str(lang).lower().startswith(("en", "de", "fr")):
+    if str(lang).lower().startswith(("en", "de", "fr", "es")):
         return len(text.split()) > _TITLE_WORD_CAP_LATIN or len(text) > _TITLE_CAP_LATIN
     return len(text) > _TITLE_CAP
 
@@ -131,6 +131,7 @@ def build_title_messages(*, chapter_titles: Sequence[str], objective: str, lang:
     en = normalized_lang.startswith("en")
     de = normalized_lang.startswith("de")
     fr = normalized_lang.startswith("fr")
+    es = normalized_lang.startswith("es")
     chapters = [str(t).strip()[:_CHAPTER_CHARS] for t in (chapter_titles or ()) if str(t).strip()][:_CHAPTER_CAP]
     chapter_lines = "\n".join(f"- {c}" for c in chapters)
     obj = str(objective or "").strip()[:_OBJECTIVE_CHARS]
@@ -176,6 +177,19 @@ def build_title_messages(*, chapter_titles: Sequence[str], objective: str, lang:
             f"Titres des chapitres :\n{chapter_lines}\n\nDemande à l'origine du rapport :\n{obj}\n\n"
             "Rédigez le titre en français, même si les titres de chapitres ci-dessus sont dans une autre langue.\n"
             "Titre :"
+        )
+    elif es:
+        system = (
+            "You name documents. Given the chapter headings of a report and the request that produced it, "
+            "return one short title for the entire document.\n"
+            "Rules: output ONLY the title, without quotes, markdown, trailing punctuation or explanation. "
+            "Use fewer than 10 words. Name the whole document; do not copy a chapter heading verbatim "
+            "or repeat or paraphrase the request."
+        )
+        user = (
+            f"Chapter headings:\n{chapter_lines}\n\nThe request that produced it:\n{obj}\n\n"
+            "Write the title in Spanish, even if the chapter headings above are in another language.\n"
+            "Title:"
         )
     else:
         system = (

@@ -2,6 +2,8 @@
 
 Choisissez dans le répertoire un Agent publié partagé avec vous. Le recrutement l’ajoute à vos outils de travail personnels, sans vous rendre auteur ni accorder d’accès supplémentaire aux données.
 
+Dans le Marché, basculez entre **Vignettes** et **Liste** à droite de la barre d’outils ; votre navigateur mémorise ce choix.
+
 ## Recruter
 
 1. Ouvrez le répertoire depuis un espace où vous pouvez travailler.
@@ -14,6 +16,8 @@ La tâche utilise vos propres autorisations d’équipe, d’espace, de ressourc
 ## Mettre en pause ou retirer
 
 Dans **Recrutés par moi**, **Désactiver** empêche son utilisation dans vos sessions. Réactivez-le s’il reste partagé et disponible. **Retirer** ou **Annuler le recrutement** le retire de votre sélection personnelle. Ces actions ne changent ni l’Agent publié ni l’usage des autres membres.
+
+Pour en traiter plusieurs à la fois, sélectionnez-les dans **Recrutés par moi** puis choisissez **Mettre en pause**, **Activer** ou **Retirer…**. Un message indique ensuite combien ont réussi ; les autres sont nommés avec la raison et restent sélectionnés.
 
 ## État « Indisponible »
 

@@ -66,6 +66,7 @@ export interface SkillListingDescriptions {
   description_zh?: string;
   description_de?: string;
   description_fr?: string;
+  description_es?: string;
 }
 
 /**
@@ -79,6 +80,7 @@ function listingDescription(s: SkillListingDescriptions, locale: string): string
     "en-US": s.description_en,
     "de-DE": s.description_de,
     "fr-FR": s.description_fr,
+    "es-ES": s.description_es,
   };
   return byLocale[locale] || s.description_en || s.description;
 }

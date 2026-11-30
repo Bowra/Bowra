@@ -7,14 +7,20 @@ import {
   type PersonalMcpConnection,
   type PersonalMcpAgent,
 } from "@/lib/personal-mcp-api";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogShell } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SourceKindBadge, SourceRow, SourceStatusToggle } from "@/components/settings/tools/source-row";
+import { SourceToolSelectionDialog, type ToolSelectionBackend } from "@/components/settings/tools/source-tool-selection-dialog";
 import { ChevronDown } from "@/components/icons";
 import { appPath } from "@/lib/base-path";
 import { formatDateTime } from "@/lib/locale";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { codedErrorMessage } from "@/lib/user-facing-error";
+import { CreateToolCard } from "@/components/canvas/sections/create-tool-card";
+import { personalCreateToolBackend } from "@/lib/create-tool-backend";
+import { useConnectorPresets } from "@/lib/use-connector-presets";
 
 type PersonalMcpTab = "connections" | "agents" | "history";
 type SlackNotice =
@@ -57,11 +63,6 @@ function oauthNoticeFromQuery(result: string | null, reason: string | null): OAu
 /** Coded personal MCP errors carry catalog copy; anything else keeps the generic message. */
 function personalMcpError(cause: unknown, fallback: string): string {
   return codedErrorMessage(cause, fallback, ["personal_mcp_"]);
-}
-
-function errorCode(cause: unknown): string | undefined {
-  const code = cause && typeof cause === "object" ? (cause as { code?: unknown }).code : undefined;
-  return typeof code === "string" ? code : undefined;
 }
 
 /** Notices that name the service or the connection the member just signed in to. */
@@ -111,6 +112,9 @@ export function PersonalMcpSettings() {
   const [enabled, setEnabled] = useState(false);
   const [slackConnectable, setSlackConnectable] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  // Adding uses the same wizard as the team 「新建工具」; the form below only edits a saved connection.
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const presets = useConnectorPresets(wizardOpen, personalCreateToolBackend.listPresets);
   const [editing, setEditing] = useState<PersonalMcpConnection | null>(null);
   const [name, setName] = useState("");
   const [endpoint, setEndpoint] = useState("");
@@ -127,6 +131,8 @@ export function PersonalMcpSettings() {
   const [oauthNoticeConnection, setOauthNoticeConnection] = useState<string | null>(null);
   const [connectionsLoaded, setConnectionsLoaded] = useState(false);
   const [changes, setChanges] = useState<Record<string, string[]> | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState<PersonalMcpConnection | null>(null);
   const load = useCallback(async () => {
     const data = await personalMcpApi<{ connections: PersonalMcpConnection[] }>(
       "",
@@ -170,15 +176,17 @@ export function PersonalMcpSettings() {
       active = false;
     };
   }, [t]);
-  async function act(action: () => Promise<unknown>) {
+  async function act(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setError(null);
     setNotice("");
     try {
       await action();
       await load();
+      return true;
     } catch (cause) {
       setError(personalMcpError(cause, t("error")));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -198,8 +206,7 @@ export function PersonalMcpSettings() {
   }
   function addConnection() {
     if (busy) return;
-    resetForm();
-    setFormOpen(true);
+    setWizardOpen(true);
   }
   function connectSlack() {
     if (busy) return;
@@ -212,22 +219,20 @@ export function PersonalMcpSettings() {
         setError(t("error"));
       });
   }
-  /** New connection ({name, endpoint}) or an existing signed-in one ({connection_id, version}). */
-  function startSignIn(body: Record<string, unknown>, inForm: boolean) {
+  /** Sign in again, or finish signing in, for a saved connection (a new one signs in from the wizard). */
+  function startSignIn(body: { connection_id: string; version: number }) {
     if (busy) return;
     setBusy(true);
     setError(null);
-    setFormMessage(null);
     void personalMcpApi<{ authorize_url: string }>("/oauth/authorize", "POST", body)
       .then(({ authorize_url }) => window.location.assign(authorize_url))
       .catch((cause) => {
         setBusy(false);
-        const text = personalMcpError(cause, t("error"));
-        if (inForm) setFormMessage({ text, tone: "error" });
-        else setError(text);
+        setError(personalMcpError(cause, t("error")));
       });
   }
   async function submitConnection() {
+    if (!editing) return;
     setBusy(true);
     setError(null);
     setFormMessage(null);
@@ -235,26 +240,21 @@ export function PersonalMcpSettings() {
     try {
       const discovered = await personalMcpApi<{
         changes: Record<string, string[]>;
-      }>(editing ? `/${editing.id}` : "", editing ? "PUT" : "POST", {
+      }>(`/${editing.id}`, "PUT", {
         name,
         endpoint,
         auth_type: authType,
-        ...(value && authType !== "oauth" ? { value, header } : {}),
-        ...(editing ? { version: editing.version } : {}),
+        ...(value && authType !== "oauth" ? { value } : {}),
+        // Sent with or without a new key: a header-only change keeps the saved key.
+        ...(authType === "api_key" ? { header } : {}),
+        version: editing.version,
       });
       setChanges(discovered.changes);
       setNotice(t("discovered"));
       resetForm();
       await load();
     } catch (cause) {
-      if (errorCode(cause) === "personal_mcp_needs_oauth" && !editing) {
-        // The service wants a sign-in: keep the member's input and offer it in place.
-        setAuthType("oauth");
-        setValue("");
-        setFormMessage({ text: personalMcpError(cause, t("signInHint")), tone: "info" });
-      } else {
-        setFormMessage({ text: personalMcpError(cause, t("error")), tone: "error" });
-      }
+      setFormMessage({ text: personalMcpError(cause, t("error")), tone: "error" });
     } finally {
       setBusy(false);
     }
@@ -265,7 +265,7 @@ export function PersonalMcpSettings() {
     setEndpoint(connection.endpoint);
     setAuthType(connection.auth_type);
     setValue("");
-    setHeader("X-API-Key");
+    setHeader(connection.api_key_header ?? "X-API-Key");
     setFormMessage(null);
     setFormOpen(true);
   }
@@ -285,6 +285,7 @@ export function PersonalMcpSettings() {
   }
   if (!enabled) return error ? <p role="alert">{error}</p> : null;
   const hasConnections = connections.length > 0;
+  const selectedCount = connections.reduce((sum, connection) => sum + connection.tools.filter((tool) => tool.selected).length, 0);
   const tabs: Array<[PersonalMcpTab, string]> = [
     ["connections", t("title")],
     ["agents", t("agentBindings")],
@@ -292,11 +293,6 @@ export function PersonalMcpSettings() {
   ];
   return (
     <section className="personal-mcp-panel">
-      <header className="personal-mcp-page-header">
-        {/* The route owns the page H1 (My Connections); this panel is one of its sections. */}
-        <h2 className="personal-mcp-section-title">{t("settingsTitle")}</h2>
-        <p className="ui-page-desc">{t("privacy")}</p>
-      </header>
       <Tabs value={tab} onValueChange={setTab} idBase="personal-mcp">
       <TabList appearance="underline" className="personal-mcp-tabs">
         {tabs.map(([id, label]) => (
@@ -306,10 +302,25 @@ export function PersonalMcpSettings() {
         ))}
       </TabList>
       <TabPanel value="connections" className="personal-mcp-tab-panel">
-          <div className="personal-mcp-risk-notice">
-            <strong>{t("riskTitle")}</strong>
-            <p>{t("riskNotice")}</p>
+          {/* The same row, ⋯ menu and Choose Tools dialog as the team 「管理工具源」 page. */}
+          <div className="personal-mcp-toolbar">
+            <p className="personal-mcp-toolbar-summary">
+              {connectionsLoaded ? t("connectionsSummary", { count: connections.length, selected: selectedCount }) : null}
+            </p>
+            <div className="personal-mcp-toolbar-actions">
+              {slackConnectable ? (
+                <Button size="sm" onClick={connectSlack} disabled={busy}>
+                  {t("connectSlack")}
+                </Button>
+              ) : null}
+              <Button size="sm" variant="primary" onClick={addConnection} disabled={busy}>
+                <span aria-hidden="true">+</span> {t("addConnection")}
+              </Button>
+            </div>
           </div>
+          <p className="personal-mcp-risk-line" role="note">
+            {t("riskLine")}
+          </p>
           {error ? <p role="alert">{error}</p> : null}
           {oauthNotice ? (
             <OAuthReturnNotice
@@ -333,79 +344,83 @@ export function PersonalMcpSettings() {
               ))}
             </ul>
           ) : null}
-          <section className="personal-mcp-connections-list">
-            <header className="personal-mcp-list-heading">
-              <div>
-                <h3>{t("savedConnections")}</h3>
-                <p>{t("savedConnectionsHint")}</p>
-              </div>
-              <div className="personal-mcp-list-actions">
-                {hasConnections ? <span>{connections.length}</span> : null}
-                {slackConnectable ? <button type="button" className="personal-mcp-add-connection" onClick={connectSlack} disabled={busy}>{t("connectSlack")}</button> : null}
-                {hasConnections ? (
-                  <button
-                    type="button"
-                    className="personal-mcp-add-connection"
-                    onClick={addConnection}
-                    disabled={busy}
-                  >
-                    <span aria-hidden="true">+</span>
-                    {t("addConnection")}
-                  </button>
-                ) : null}
-              </div>
-            </header>
-            <div className="personal-mcp-connection-stack">
+          {!connectionsLoaded ? (
+            <LoadingSkeleton rows={2} />
+          ) : hasConnections ? (
+            <div className="legacy-ai-ds-list ai-card-list personal-mcp-connection-stack" aria-label={t("savedConnections")} role="list">
               {connections.map((connection) => (
-                <ConnectionEditor
-                  key={`${connection.id}:${connection.version}`}
-                  connection={connection}
-                  busy={busy}
-                  onSignIn={() => startSignIn({ connection_id: connection.id, version: connection.version }, false)}
-                  onEdit={() => edit(connection)}
-                  onRefresh={() => refresh(connection)}
-                  onSave={(status, selected) =>
-                    void act(() =>
-                      personalMcpApi(`/${connection.id}`, "PATCH", {
-                        version: connection.version,
-                        status,
-                        selected_tool_ids: selected,
-                      }),
-                    )
-                  }
-                />
-              ))}
-              {!hasConnections ? (
-                <div className="personal-mcp-connections-empty">
-                  <p>{t("noConnections")}</p>
-                  {slackConnectable ? <button type="button" className="personal-mcp-add-connection" onClick={connectSlack} disabled={busy}>{t("connectSlack")}</button> : null}
-                  <button
-                    type="button"
-                    className="personal-mcp-add-connection"
-                    onClick={addConnection}
-                    disabled={busy}
-                  >
-                    <span aria-hidden="true">+</span>
-                    {t("addConnection")}
-                  </button>
+                <div role="listitem" key={`${connection.id}:${connection.version}`}>
+                  <PersonalConnectionRow
+                    connection={connection}
+                    busy={busy}
+                    expanded={expanded === connection.id}
+                    onToggleExpand={() => setExpanded((current) => (current === connection.id ? null : connection.id))}
+                    onSignIn={() => startSignIn({ connection_id: connection.id, version: connection.version })}
+                    onEdit={() => edit(connection)}
+                    onRefresh={() => refresh(connection)}
+                    onChooseTools={() => setChoosing(connection)}
+                    onSave={(status, selected) =>
+                      act(() =>
+                        personalMcpApi(`/${connection.id}`, "PATCH", {
+                          version: connection.version,
+                          status,
+                          selected_tool_ids: selected,
+                        }),
+                      )
+                    }
+                  />
                 </div>
-              ) : null}
+              ))}
             </div>
-          </section>
-          {formOpen ? (
-            <Dialog
-              title={editing ? t("editConnection") : t("addConnection")}
-              onClose={closeForm}
-              busy={busy}
+          ) : (
+            <div className="personal-mcp-connections-empty">
+              <p>{t("noConnections")}</p>
+            </div>
+          )}
+          {choosing ? (
+            <SourceToolSelectionDialog
+              source={{ id: choosing.id, name: choosing.name, base_url: choosing.endpoint }}
+              title={t("chooseToolsTitle", { name: choosing.name })}
+              lead={t("chooseToolsLead")}
+              categories={choosing.tools.some((tool) => tool.risk !== "unknown")}
+              backend={personalToolSelection(choosing, t("unavailable"), (selected) =>
+                personalMcpApi(`/${choosing.id}`, "PATCH", {
+                  version: choosing.version,
+                  status: choosing.status === "disabled" ? "disabled" : "ready",
+                  selected_tool_ids: selected,
+                }),
+              )}
+              onClose={() => setChoosing(null)}
+              onSaved={() => {
+                setChoosing(null);
+                void load().catch(() => setError(t("error")));
+              }}
+            />
+          ) : null}
+          {wizardOpen ? (
+            <DialogShell
+              onClose={() => setWizardOpen(false)}
+              label={t("addConnection")}
+              mount="inline"
+              backdropClassName="legacy-tools-create-backdrop"
+              panelClassName="legacy-tools-create-panel"
             >
+              <CreateToolCard
+                backend={personalCreateToolBackend}
+                presets={presets}
+                manageStepFocus
+                onClose={() => setWizardOpen(false)}
+                // The success step stays open: it says whether the chosen Tools were saved.
+                onCreated={() => void load().catch(() => setError(t("error")))}
+              />
+            </DialogShell>
+          ) : null}
+          {formOpen && editing ? (
+            <Dialog title={t("editConnection")} onClose={closeForm} busy={busy}>
               <form
                 className="personal-mcp-dialog-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (authType === "oauth" && !editing) {
-                    startSignIn({ name, endpoint }, true);
-                    return;
-                  }
                   void submitConnection();
                 }}
               >
@@ -439,11 +454,11 @@ export function PersonalMcpSettings() {
                       spellCheck={false}
                       value={endpoint}
                       // A signed-in connection keeps its address; another address is a new connection.
-                      readOnly={editing?.auth_type === "oauth"}
-                      aria-describedby={editing?.auth_type === "oauth" ? "personal-mcp-address-locked" : undefined}
+                      readOnly={editing.auth_type === "oauth"}
+                      aria-describedby={editing.auth_type === "oauth" ? "personal-mcp-address-locked" : undefined}
                       onChange={(event) => setEndpoint(event.target.value)}
                     />
-                    {editing?.auth_type === "oauth" ? (
+                    {editing.auth_type === "oauth" ? (
                       <small id="personal-mcp-address-locked">{t("addressLocked")}</small>
                     ) : null}
                   </label>
@@ -452,7 +467,7 @@ export function PersonalMcpSettings() {
                     <select
                       name="authType"
                       value={authType}
-                      disabled={editing?.auth_type === "oauth"}
+                      disabled={editing.auth_type === "oauth"}
                       onChange={(event) => {
                         setAuthType(event.target.value as typeof authType);
                         setFormMessage(null);
@@ -461,7 +476,8 @@ export function PersonalMcpSettings() {
                       <option value="none">{t("none")}</option>
                       <option value="bearer">Bearer Token</option>
                       <option value="api_key">API Key</option>
-                      <option value="oauth">{t("authSignIn")}</option>
+                      {/* Signing in is chosen when adding; here it only shows a signed-in connection's method. */}
+                      {editing.auth_type === "oauth" ? <option value="oauth">{t("authSignIn")}</option> : null}
                     </select>
                   </label>
                   {authType === "api_key" ? (
@@ -484,11 +500,11 @@ export function PersonalMcpSettings() {
                         type="password"
                         name="credential"
                         autoComplete="new-password"
-                        required={!editing || authType !== editing.auth_type}
+                        required={authType !== editing.auth_type}
                         value={value}
                         onChange={(event) => setValue(event.target.value)}
                         placeholder={
-                          editing && authType === editing.auth_type
+                          authType === editing.auth_type
                             ? t("keepCredential")
                             : ""
                         }
@@ -500,13 +516,7 @@ export function PersonalMcpSettings() {
                       {t("cancel")}
                     </button>
                     <button type="submit" disabled={busy}>
-                      {busy
-                        ? t("working")
-                        : editing
-                          ? t("refreshSave")
-                          : authType === "oauth"
-                            ? t("continueSignIn")
-                            : t("connect")}
+                      {busy ? t("working") : t("refreshSave")}
                     </button>
                   </div>
                 </fieldset>
@@ -543,169 +553,184 @@ function connectionStatusText(t: ReturnType<typeof useTranslations>, connection:
   return t("disabled");
 }
 
-function ConnectionEditor({
+/** The Choose Tools dialog's view of a personal connection: its Tools by name, saved as tool ids. */
+function personalToolSelection(
+  connection: PersonalMcpConnection,
+  unavailable: string,
+  save: (selectedIds: string[]) => Promise<unknown>,
+): ToolSelectionBackend {
+  const idOf = new Map(connection.tools.map((tool) => [tool.remote_name, tool.id]));
+  return {
+    list: async () => ({
+      kind: "mcp",
+      imports_all: false,
+      updated_at: "",
+      items: connection.tools.map((tool) => ({
+        operation_id: tool.remote_name,
+        method: "MCP",
+        path: "",
+        summary: tool.description,
+        is_write: false,
+        tags: [],
+        imported: Boolean(tool.selected),
+        category: tool.risk === "write" ? ("external_write" as const) : tool.risk === "read" ? ("read" as const) : ("unknown" as const),
+        ...(tool.schema_digest ? {} : { unavailable_reason: unavailable }),
+      })),
+    }),
+    save: async (selection) => {
+      const ids = selection.map((name) => idOf.get(name)).filter((id): id is string => Boolean(id));
+      await save(ids);
+      return { imported: ids.length };
+    },
+  };
+}
+
+/** One personal connection on the shared source row. */
+function PersonalConnectionRow({
   connection,
   busy,
+  expanded,
+  onToggleExpand,
   onSignIn,
   onEdit,
   onRefresh,
+  onChooseTools,
   onSave,
 }: {
   connection: PersonalMcpConnection;
   busy: boolean;
+  expanded: boolean;
+  onToggleExpand: () => void;
   onSignIn: () => void;
   onEdit: () => void;
   onRefresh: () => void;
-  onSave: (status: string, selected: string[]) => void;
+  onChooseTools: () => void;
+  /** Resolves true once saved. */
+  onSave: (status: string, selected: string[]) => Promise<boolean>;
 }) {
   const t = useTranslations("personalMcp");
-  const [selected, setSelected] = useState(
-    () =>
-      new Set(
-        connection.tools.filter((tool) => tool.selected).map((tool) => tool.id),
-      ),
-  );
-  const [deleting, setDeleting] = useState(false);
-  const [affectedAgents, setAffectedAgents] = useState<string[]>([]);
-  useEffect(() => {
-    if (!deleting) return;
-    let active = true;
-    const toolIds = new Set(connection.tools.map((tool) => tool.id));
-    void personalMcpApi<{ agents: PersonalMcpAgent[] }>("/agents/bindings")
-      .then(({ agents }) => {
-        if (!active) return;
-        setAffectedAgents(
-          agents
-            .filter((agent) =>
-              [...selectedIds(agent.tool_ids_json)].some((id) =>
-                toolIds.has(id),
-              ),
-            )
-            .map(personalMcpAgentName),
-        );
-      })
-      // Bound-agent list is supplementary guidance; failure retains the generic deletion explanation.
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      setAffectedAgents([]);
-    };
-  }, [deleting, connection.tools]);
+  const tools = useTranslations("settings.tools");
+  const { confirm, dialog } = useConfirmDialog();
+  const selected = connection.tools.filter((tool) => tool.selected);
+  const chosenIds = selected.map((tool) => tool.id);
   const signedIn = connection.auth_type === "oauth";
   const authorizing = signedIn && connection.status === "authorizing";
   // A signed-in connection whose sign-in ended, or that never finished signing in, waits for the owner.
   const waitingForSignIn = authorizing || (signedIn && connection.status === "needs_reauth");
-  // Enabling cannot stand in for signing in again: a connection waiting for sign-in can only be turned off.
-  const canEnable = connection.status !== "ready" && !waitingForSignIn;
-  return (
-    <fieldset disabled={busy} className="personal-mcp-connection">
-      <legend>{connection.name}</legend>
-      <p>{connection.endpoint}</p>
-      <p className={`personal-mcp-connection-status is-${connection.status}`}>
-        {connectionStatusText(t, connection)}
-      </p>
-      {connection.tools.map((tool) => (
-        <label key={tool.id}>
-          <input
-            type="checkbox"
-            disabled={!tool.schema_digest}
-            checked={selected.has(tool.id)}
-            onChange={() =>
-              setSelected((old) => {
-                const next = new Set(old);
-                if (next.has(tool.id)) next.delete(tool.id);
-                else next.add(tool.id);
-                return next;
-              })
-            }
-          />
-          <span>
-            {tool.remote_name} ·{" "}
-            {tool.schema_digest ? t("confirmationRequired") : t("unavailable")}
-            <small>{tool.description}</small>
-          </span>
-        </label>
-      ))}
-      {waitingForSignIn ? null : (
-        <div className="personal-mcp-tool-selection-actions">
-          <button
-            className="personal-mcp-connection-save"
-            type="button"
-            onClick={() => onSave("ready", [...selected])}
-          >
-            {t("saveTools")}
-          </button>
-        </div>
-      )}
-      <div className="personal-mcp-connection-actions">
-        {waitingForSignIn ? (
-          <button className="personal-mcp-connection-sign-in" type="button" onClick={onSignIn}>
-            {authorizing ? t("continueSignInAction") : t("signInAgain")}
-          </button>
-        ) : null}
-        {waitingForSignIn ? null : (
-          <button type="button" onClick={onRefresh}>
-            {t("refreshTools")}
-          </button>
-        )}
-        {signedIn && !waitingForSignIn ? (
-          <button type="button" onClick={onSignIn}>
-            {t("signInAgain")}
-          </button>
-        ) : null}
-        {authorizing ? null : (
-          <>
-            <button
-              type="button"
-              className={
-                canEnable
-                  ? "personal-mcp-connection-enable"
-                  : "personal-mcp-connection-disable"
-              }
-              onClick={() =>
-                onSave(canEnable ? "ready" : "disabled", [...selected])
-              }
-            >
-              {canEnable ? t("enable") : t("disable")}
-            </button>
-            <button
-              className="personal-mcp-connection-edit"
-              type="button"
-              onClick={onEdit}
-            >
-              {t("editConnectionAction")}
-            </button>
-          </>
-        )}
-        <button
-          className="personal-mcp-connection-delete"
-          type="button"
-          onClick={() => setDeleting(true)}
-        >
-          {t("delete")}
-        </button>
-      </div>
-      {deleting ? (
-        <div>
+  const off = connection.status === "disabled";
+  const canChoose = !waitingForSignIn && connection.tools.length > 0;
+  const statusBadge = authorizing
+    ? t("signInNotFinished")
+    : waitingForSignIn
+      ? t("signInExpired")
+      : connection.status === "needs_reauth"
+        ? t("credentialsExpired")
+        : connection.status === "unreachable"
+          ? t("unreachableBadge")
+          : null;
+  const remove = async () => {
+    // Bound-agent list is supplementary guidance; failure keeps the generic explanation.
+    const toolIds = new Set(connection.tools.map((tool) => tool.id));
+    const agents = await personalMcpApi<{ agents: PersonalMcpAgent[] }>("/agents/bindings")
+      .then(({ agents }) => agents.filter((agent) => [...selectedIds(agent.tool_ids_json)].some((id) => toolIds.has(id))).map(personalMcpAgentName))
+      .catch(() => [] as string[]);
+    const ok = await confirm({
+      title: t("deleteTitle", { name: connection.name }),
+      description: (
+        <>
           <p>{t("deleteNotice")}</p>
           {signedIn ? <p>{t("deleteSignInNotice")}</p> : null}
-          {affectedAgents.length ? (
-            <p>
-              {t("deleteAffectsAgents", {
-                count: affectedAgents.length,
-                names: affectedAgents.join(t("agentNameSeparator")),
-              })}
-            </p>
-          ) : null}
-          <button type="button" onClick={() => onSave("deleted", [])}>
-            {t("confirmDelete")}
-          </button>
-          <button type="button" onClick={() => setDeleting(false)}>
-            {t("cancel")}
-          </button>
-        </div>
-      ) : null}
-    </fieldset>
+          {agents.length ? <p>{t("deleteAffectsAgents", { count: agents.length, names: agents.join(t("agentNameSeparator")) })}</p> : null}
+        </>
+      ),
+      confirmLabel: t("confirmDelete"),
+      tone: "danger",
+    });
+    if (ok) await onSave("deleted", []);
+  };
+  return (
+    <>
+      <SourceRow
+        name={connection.name}
+        off={off}
+        badges={
+          <>
+            <SourceKindBadge kind="mcp" />
+            {statusBadge ? <span className="legacy-ai-tools-pill is-accent ai-tools-pill">{statusBadge}</span> : null}
+          </>
+        }
+        note={signedIn && connection.status === "ready" ? <p className="legacy-ai-tools-card-meta">{t("signedInAt", { host: connection.provider_host ?? "" })}</p> : null}
+        meta={[
+          <span key="url" className="legacy-ai-tools-card-url ai-tools-card-url">
+            {connection.endpoint}
+          </span>,
+          <span key="count">
+            {waitingForSignIn ? t("toolsAfterSignIn") : t("selectedOfTotal", { selected: selected.length, total: connection.tools.length })}
+          </span>,
+        ]}
+        primaryAction={
+          waitingForSignIn ? (
+            <Button className="tool-source-card-action" size="sm" variant="primary" onClick={onSignIn} disabled={busy}>
+              {authorizing ? t("continueSignInAction") : t("signInAgain")}
+            </Button>
+          ) : canChoose && selected.length === 0 ? (
+            <Button className="tool-source-card-action" size="sm" variant="primary" onClick={onChooseTools} disabled={busy}>
+              {t("chooseTools")}
+            </Button>
+          ) : null
+        }
+        menu={{
+          label: t("moreActionsFor", { name: connection.name }),
+          pending: busy,
+          actions: [
+            ...(canChoose && selected.length > 0 ? [{ id: "choose-tools", label: t("chooseTools"), disabled: busy, onSelect: onChooseTools }] : []),
+            ...(waitingForSignIn ? [] : [{ id: "refresh", label: t("refreshTools"), disabled: busy, onSelect: onRefresh }]),
+            ...(signedIn && !waitingForSignIn ? [{ id: "sign-in", label: t("signInAgain"), disabled: busy, onSelect: onSignIn }] : []),
+            ...(authorizing ? [] : [{ id: "edit", label: t("editConnectionAction"), disabled: busy, onSelect: onEdit }]),
+            { id: "delete", label: t("deleteConnection"), danger: true, disabled: busy, onSelect: () => void remove() },
+          ],
+        }}
+        availability={{
+          label: authorizing ? t("notEnabled") : off ? t("disabled") : t("enabledState"),
+          // Turning a connection on cannot stand in for signing in: one waiting for sign-in can only be turned off.
+          control: (
+            <SourceStatusToggle
+              on={!off && !authorizing}
+              busy={busy}
+              disabled={authorizing || (off && waitingForSignIn)}
+              label={t("toggleConnection", { name: connection.name })}
+              onToggle={() => void onSave(off ? "ready" : "disabled", chosenIds)}
+            />
+          ),
+        }}
+        expand={{
+          expanded,
+          controlsId: `personal-connection-tools-${connection.id}`,
+          expandLabel: tools("expand"),
+          collapseLabel: tools("collapse"),
+          onToggle: onToggleExpand,
+        }}
+        detail={
+          expanded ? (
+            <>
+              <div className="legacy-ai-tools-ops-label ai-tools-ops-label">{t("selectedTools", { count: selected.length })}</div>
+              {selected.length ? (
+                <div className="legacy-ai-chip-row">
+                  {selected.map((tool) => (
+                    <span key={tool.id} className="legacy-ai-tools-op ai-tools-op" translate="no">
+                      {tool.remote_name}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="legacy-ai-tools-ops-empty">{t("noToolsSelected")}</div>
+              )}
+            </>
+          ) : null
+        }
+      />
+      {dialog}
+    </>
   );
 }
 

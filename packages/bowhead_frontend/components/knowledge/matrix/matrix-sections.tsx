@@ -9,7 +9,7 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { ListTime } from "@/components/ui/list-time";
-import { TableFrame } from "@/components/ui/table-frame";
+import { Table, TableRow } from "@/components/ui/table";
 import { appPath } from "@/lib/base-path";
 import { formatShortDateTime } from "@/lib/locale";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
@@ -100,8 +100,7 @@ export function MatrixSection({
       ) : matrices.length === 0 ? (
         <div className="emptyline">{t("empty_body_m2")}</div>
       ) : (
-        <TableFrame className="mx-list-frame">
-          <table className="ui-table mx-list-table" data-testid="kb-matrix-table">
+        <Table label={t("crumb_matrices")} className="mx-list-table" frameClassName="mx-list-frame" data-testid="kb-matrix-table">
             <thead>
               <tr>
                 <th scope="col">{t("list_col_name")}</th>
@@ -113,13 +112,12 @@ export function MatrixSection({
             </thead>
             <tbody>
               {matrices.map((m) => (
-                <tr key={m.matrixId} className="mx-list-row" data-testid={`kb-matrix-mx-${m.matrixId}`} onClick={() => onOpen(m.matrixId)}>
+                <TableRow key={m.matrixId} className="mx-list-row" data-testid={`kb-matrix-mx-${m.matrixId}`} onOpen={() => onOpen(m.matrixId)}>
                   <td>
                     <a
                       className="mx-list-name"
                       href={appPath(matrixHref(m.matrixId))}
                       onClick={(e) => {
-                        e.stopPropagation();
                         if (!shouldHandleAppLinkClick(e)) return;
                         e.preventDefault();
                         onOpen(m.matrixId);
@@ -140,11 +138,10 @@ export function MatrixSection({
                     <ListTime className="mx-list-muted" value={m.lastRunAt} empty={t("list_never_run")} />
                   </td>
                   <td>{m.createdByName ?? "—"}</td>
-                </tr>
+                </TableRow>
               ))}
             </tbody>
-          </table>
-        </TableFrame>
+        </Table>
       )}
     </div>
   );

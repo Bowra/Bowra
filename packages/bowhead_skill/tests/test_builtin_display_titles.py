@@ -119,16 +119,19 @@ def test_builtin_symlink_to_user_bundle_does_not_adapt_user_title(tmp_path: Path
     assert spec.title_zh == ""
 
 
-_LOCALES = ("en-US", "zh-CN", "de-DE", "fr-FR")
+_LOCALES = ("en-US", "zh-CN", "de-DE", "fr-FR", "es-ES")
 # Model-facing vocabulary that must not leak into user-facing listing text.
 _INTERNAL_TERMS = ("subagent", "payload", "skill_read", "bi_query", "datarc", "sop", "json", "reportsection", "python-docx", "openpyxl", "reportlab")
 
 
 def test_every_builtin_skill_has_reviewed_listing_descriptions() -> None:
+    from bowhead_skill.builtin_listings_es import BUILTIN_SPANISH_DESCRIPTIONS
+
     specs = SkillCatalog(roots=[builtin_catalog_dir()]).list_specs()
 
     assert specs
     assert {spec.name for spec in specs} <= set(BUILTIN_LISTING_DESCRIPTIONS)
+    assert set(BUILTIN_SPANISH_DESCRIPTIONS) == set(BUILTIN_LISTING_DESCRIPTIONS)
     for spec in specs:
         # Display copy never lives in the hashed bundle.
         assert "listing" not in spec.frontmatter, spec.name
@@ -150,11 +153,20 @@ def test_listing_text_comes_only_from_display_metadata_for_installed_builtins(tm
 
     assert spec.description == "Model routing text."
     assert spec.listing_descriptions == {}
-    assert listing_description_fields(spec) == {"description_en": "", "description_zh": "", "description_de": "", "description_fr": ""}
+    assert listing_description_fields(spec) == {
+        "description_en": "",
+        "description_zh": "",
+        "description_de": "",
+        "description_fr": "",
+        "description_es": "",
+    }
 
     installed = SkillCatalog(roots=[builtin_catalog_dir()]).get("analyst-sop-compute")
     assert installed is not None
-    assert installed.listing_descriptions == BUILTIN_LISTING_DESCRIPTIONS["analyst-sop-compute"]
+    assert {key: value for key, value in installed.listing_descriptions.items() if key != "es-ES"} == BUILTIN_LISTING_DESCRIPTIONS[
+        "analyst-sop-compute"
+    ]
+    assert installed.listing_descriptions["es-ES"].startswith("Realiza cálculos")
 
 
 def test_installed_document_listing_preserves_source_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

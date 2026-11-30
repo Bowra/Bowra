@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import tempfile
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -105,8 +106,77 @@ async def test_delivered_files_carry_their_identifiers_and_data_files_do_not(sto
     await store.put_bytes(content=b"y", filename="rows.csv", mime="text/csv", kind="sandbox_output", created_by="u_1", created_by_turn="t_1")
     led = await build_deliverable_ledger(turn_id="t_1", artifact_store=store)
     # Only what was delivered is named with its identifier; a data or work file is counted and found by lookup.
-    assert led.delivered == ((report.id, "report.html"),)
+    assert led.delivered == ((report.id, "report.html", 1),)
     assert led.files >= 1
+
+
+@pytest.fixture
+async def versioned_store(store: ArtifactStore) -> ArtifactStore:
+    """The content domain after migration 0228, with the session/Turn rows a version target is checked against."""
+    from importlib import import_module
+
+    import aiosqlite
+
+    contract = import_module("bowhead_core.migrations.versions.0228_artifact_versions")
+    async with aiosqlite.connect(store.db_path) as db:
+        for column, declaration in contract.COLUMNS:
+            await db.execute(f"ALTER TABLE artifacts ADD COLUMN {column} {declaration}")
+        for statement in (contract.LINEAGE_INDEX, contract.VERSION_OF_UNIQUE, contract.VERSION_IMMUTABLE):
+            await db.execute(statement)
+        # Minimal shapes of tables owned by other stores (turns and attachments: session_store; purge claims: migration 0046).
+        await db.executescript(
+            "CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT, status TEXT NOT NULL DEFAULT 'completed', ended_at TEXT);"
+            "CREATE TABLE IF NOT EXISTS artifact_purge_claims (artifact_id TEXT PRIMARY KEY);"
+            "CREATE TABLE IF NOT EXISTS session_attachments (session_id TEXT, artifact_id TEXT, pinned_at TEXT, detached_at TEXT, "
+            "PRIMARY KEY (session_id, artifact_id));"
+        )
+        await db.executemany("INSERT INTO turns(id, session_id) VALUES (?, ?)", [("t_0", "s_1"), ("t_1", "s_1")])
+        await db.commit()
+    store._version_cols_present = None
+    return store
+
+
+async def _save(store: ArtifactStore, name: str, *, turn: str = "t_1", kind: str = "deliverable", version_of: str | None = None):
+    fields = {"filename": name, "mime": "text/html" if name.endswith(".html") else "application/json", "source": "python_sandbox"}
+    return await store.put_bytes(
+        # Distinct bytes per save: the store returns the existing row for identical content.
+        content=uuid.uuid4().hex.encode(),
+        **fields,
+        kind=kind,
+        created_by="u_1",
+        created_by_turn=turn,
+        session_id="s_1",
+        workspace_id="w_1",
+        version_of_target=version_of,
+    )
+
+
+async def test_a_file_saved_in_several_versions_is_listed_once_at_its_newest_version(versioned_store: ArtifactStore) -> None:
+    """On 116 the list named every version under one name, newest first; Lead opened the last, the oldest, and
+    reviewed a page the user never saw (docs/sprints/delivered-file-versions-2026-11-28)."""
+    v1 = await _save(versioned_store, "report.html")
+    work = await _save(versioned_store, "data.json", kind="sandbox_output")
+    v2 = await _save(versioned_store, "report.html", version_of=v1.id)
+    v3 = await _save(versioned_store, "report.html", version_of=v2.id)
+    assert v3.version_no == 3
+    single = await _save(versioned_store, "notes.html")
+
+    led = await build_deliverable_ledger(turn_id="t_1", artifact_store=versioned_store)
+    facts = produced_facts(led)
+
+    assert facts["delivered_files"] == [{"artifact_id": single.id, "name": "notes.html"}, {"artifact_id": v3.id, "name": "report.html", "version": 3}]
+    assert facts["undelivered_files"] == [{"artifact_id": work.id, "name": "data.json"}]
+    assert facts["files"] == 3 and sorted(facts["file_names"]) == ["data.json", "notes.html", "report.html"]
+
+
+async def test_a_file_revised_from_an_earlier_turn_is_listed_at_the_version_this_turn_saved(versioned_store: ArtifactStore) -> None:
+    original = await _save(versioned_store, "report.html", turn="t_0")
+    v2 = await _save(versioned_store, "report.html", version_of=original.id)
+    v3 = await _save(versioned_store, "report.html", version_of=v2.id)
+
+    facts = produced_facts(await build_deliverable_ledger(turn_id="t_1", artifact_store=versioned_store))
+
+    assert facts["delivered_files"] == [{"artifact_id": v3.id, "name": "report.html", "version": 3}]
 
 
 async def test_work_files_are_not_delivered_and_canvas_exports_are(store: ArtifactStore) -> None:
@@ -461,9 +531,9 @@ def test_produced_facts_name_the_files_and_keep_unknown_items_unknown() -> None:
         "delivered_files": [],
     }
     # A later Turn revises a file by identifier, so delivered files are named with theirs.
-    delivered = produced_facts(DeliverableLedger(files=3, file_names=("r.pdf", "rows.csv"), delivered=(("art_1", "r.pdf"),)))
+    delivered = produced_facts(DeliverableLedger(files=3, file_names=("r.pdf", "rows.csv"), delivered=(("art_1", "r.pdf", 1),)))
     assert delivered["delivered_files"] == [{"artifact_id": "art_1", "name": "r.pdf"}]
-    unread = produced_facts(DeliverableLedger(files=1, files_verified=False, delivered=(("art_1", "r.pdf"),)))
+    unread = produced_facts(DeliverableLedger(files=1, files_verified=False, delivered=(("art_1", "r.pdf", 1),)))
     assert unread["files"] is None and unread["verified"]["files"] is False and "delivered_files" not in unread
 
 
@@ -474,6 +544,7 @@ def test_produced_facts_name_the_files_and_keep_unknown_items_unknown() -> None:
         ("en-US", "the user cannot get it"),
         ("de-DE", "nicht erhalten"),
         ("fr-FR", "n’a pas été livré"),
+        ("es-ES", "no se ha entregado"),
         ("ja-JP", "the user cannot get it"),
     ],
 )
@@ -487,4 +558,6 @@ def test_files_note_is_stated_in_the_answer_language_whatever_the_helper_wrote(l
 def test_files_note_names_reused_files_only_when_files_were_reused_and_is_absent_when_unread() -> None:
     reused = DeliverableLedger(files=1, file_names=("output.pdf",), reused_files=1, reused_file_names=("output.pptx",))
     assert "produced.reused_file_names" in produced_files_note(reused, "en-US")
+    assert "no se generaron en esta intervención" in produced_files_note(reused, "es-ES")
+    assert produced_files_note(DeliverableLedger(files_verified=False), "es-ES") == ""
     assert produced_files_note(DeliverableLedger(files_verified=False), "zh-CN") == ""

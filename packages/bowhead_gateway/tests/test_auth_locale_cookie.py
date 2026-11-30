@@ -173,6 +173,14 @@ async def test_stored_french_is_synced_to_the_cookie(app_ctx) -> None:
 
 
 @pytest.mark.integration
+async def test_stored_spanish_cookie_is_synced(app_ctx) -> None:
+    app, store, settings = app_ctx
+    await _seed(store)
+    await settings.set("u_locale", "ui_language", "es-ES")
+    assert (await _me(app)).cookies.get("NEXT_LOCALE") == "es-ES"
+
+
+@pytest.mark.integration
 async def test_already_consistent_does_not_resend(app_ctx) -> None:
     """负对照：cookie 已经一致时不重发 —— `/me` 每次开页都调，别每次都写一遍。"""
 

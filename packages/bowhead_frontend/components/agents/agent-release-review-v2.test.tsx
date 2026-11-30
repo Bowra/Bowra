@@ -195,4 +195,32 @@ describe("AgentReleaseReview with the release bar switch on", () => {
     expect(within(what).getByText(/指定成员 1 人，名单有变化/)).toBeTruthy();
     expect(within(what).queryByText(/指定成员 1 人 → 指定成员 1 人/)).toBeNull();
   });
+
+  it("names how many joined and left a swapped list, and tags new people instead of a wider scope", async () => {
+    // 116 acceptance pass 3, H3: counts only, never who.
+    vi.mocked(getAgentReleaseCandidate).mockResolvedValue(candidate({}, {
+      audience: {
+        before: ONE_MEMBER,
+        after: ONE_MEMBER,
+        changed: true,
+        expanded: true,
+        roster: { added_users: 1, removed_users: 1, added_groups: 0, removed_groups: 0 },
+      },
+    }));
+    renderIntl(<AgentReleaseReview agentId="osa_1" candidateId="arc_1" />);
+    const what = await screen.findByRole("region", { name: "这次改了什么" });
+    expect(within(what).getByText(/指定成员 1 人，名单有变化：加入 1 人、移出 1 人/)).toBeTruthy();
+    expect(within(what).getByText("有新成员能用")).toBeTruthy();
+    expect(within(what).queryByText("范围扩大")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "你的决定" })).getByText("有新成员能用")).toBeTruthy();
+  });
+
+  it("keeps 范围扩大 when the audience mode widens", async () => {
+    vi.mocked(getAgentReleaseCandidate).mockResolvedValue(candidate({}, {
+      audience: { before: ONE_MEMBER, after: { mode: "teamwide", user_count: 0, group_count: 0 }, changed: true, expanded: true, roster: null },
+    }));
+    renderIntl(<AgentReleaseReview agentId="osa_1" candidateId="arc_1" />);
+    const what = await screen.findByRole("region", { name: "这次改了什么" });
+    expect(within(what).getByText("范围扩大")).toBeTruthy();
+  });
 });

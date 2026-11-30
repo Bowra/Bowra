@@ -24,7 +24,10 @@ export interface KnowledgeSourceCatalog {
   top_k_max: number;
 }
 
-/** One knowledge base the editor can use; a default has no name and is named after its home (`knowledgeBaseName`). */
+/**
+ * One knowledge base the editor can use; a default has no name and is named after its home (`knowledgeBaseName`).
+ * `file_count`: its active files, counted as the knowledge base directory counts them (absent from older servers).
+ */
 export interface KnowledgeBaseSourceItem {
   id: string;
   is_default: boolean;
@@ -33,6 +36,7 @@ export interface KnowledgeBaseSourceItem {
   name: string | null;
   audience: KnowledgeBaseAudience;
   audience_level: "use" | "edit";
+  file_count?: number;
 }
 /** My, each Space the editor is a member of (with its name), and the Team. */
 export interface KnowledgeBaseSourceGroup {
@@ -55,6 +59,12 @@ export interface KnowledgeBaseSourceCatalog {
 }
 
 export const MAX_SELECTED_KNOWLEDGE_BASES = 32;
+
+/**
+ * The Tool that searches knowledge (the built-in Knowledge base Plugin carries it). An Agent whose Tools, its own and
+ * its Plugins', lack it never searches, whatever its knowledge sources say.
+ */
+export const KNOWLEDGE_SEARCH_TOOL = "kb_search";
 
 const POLICY_KEYS = ["schema_version", "mode", "file_ids", "knowledge_base_ids", "defaults"];
 const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.every((id) => typeof id === "string");

@@ -13,6 +13,7 @@ import {
   TrialConfirmationLine,
   TrialDraftDivider,
   TrialFirstQuestions,
+  useTrialClosedHint,
   useTrialSendHint,
   type AgentTrialChatValue,
 } from "./agent-trial-chat";
@@ -209,15 +210,47 @@ describe("answer actions", () => {
 
 describe("hint, confirmation line and first questions", () => {
   function Hint() {
-    return <p data-testid="hint">{useTrialSendHint() ?? "none"}</p>;
+    const hint = useTrialSendHint();
+    return <p data-testid="hint" data-saves={hint ? String(hint.savesFirst) : undefined}>{hint?.text ?? "none"}</p>;
+  }
+
+  function ClosedHint() {
+    return <p data-testid="closed">{useTrialClosedHint() ?? "none"}</p>;
   }
 
   it("says that unsaved 工作说明 is saved on send, and names other fields that will ask first", () => {
     const view = withTrial(trial({ unsavedFields: ["instructions"] }), <Hint />);
     expect(screen.getByTestId("hint").textContent).toBe("右边「工作说明」有 1 处修改没保存。发送时会先保存，这条消息就用新草稿。");
+    expect(screen.getByTestId("hint").dataset.saves).toBe("true");
     view.unmount();
     withTrial(trial({ unsavedFields: ["description", "audience"] }), <Hint />);
     expect(screen.getByTestId("hint").textContent).toBe("右边「一句话介绍」和「谁能用」有修改没保存。发送前会先问你要不要保存这些修改。");
+  });
+
+  it("names why the unsaved edits can't be saved instead of promising a save prompt (116 pass 2, G8)", () => {
+    // Mutation: ignore `saveBlockedProblem` → the line says 「发送前会先问你要不要保存」 although sending is refused.
+    withTrial(trial({ unsavedFields: ["audience"], saveBlockedProblem: "指定分享至少需要选择一名成员或一个群组。" }), <Hint />);
+    expect(screen.getByTestId("hint").textContent).toBe("右边「谁能用」有修改，但草稿还不能保存：指定分享至少需要选择一名成员或一个群组。改好后才能发送。");
+    expect(screen.getByTestId("hint").dataset.saves).toBe("false");
+  });
+
+  it("has no blocked line while everything is saved, whatever the editor's input", () => {
+    withTrial(trial({ saveBlockedProblem: "指定分享至少需要选择一名成员或一个群组。" }), <Hint />);
+    expect(screen.getByTestId("hint").textContent).toBe("none");
+  });
+
+  it("says what to do once the trial can send nothing, and nothing while it can (G9)", () => {
+    const view = withTrial(trial(), <ClosedHint />);
+    expect(screen.getByTestId("closed").textContent).toBe("none");
+    view.unmount();
+    const ended = withTrial(trial({ endedVersion: 3 }), <ClosedHint />);
+    expect(screen.getByTestId("closed").textContent).toBe("试用已结束。要接着问，用「开始使用 v3」。");
+    ended.unmount();
+    const mention = withTrial(trial({ endedVersion: 3, startReleased: null }), <ClosedHint />);
+    expect(screen.getByTestId("closed").textContent).toBe("试用已结束。要接着问，在新对话里 @门店周报。");
+    mention.unmount();
+    withTrial(trial({ unavailable: true }), <ClosedHint />);
+    expect(screen.getByTestId("closed").textContent).toBe("这段试用不能再发消息。改草稿后从智能体页开始新的试用。");
   });
 
   it("has no hint when everything is saved or the trial ended", () => {

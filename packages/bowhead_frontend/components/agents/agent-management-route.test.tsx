@@ -1,8 +1,11 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api-client";
 
+// Stable like the real memoized router, so effects rerun only for their own dependencies.
+const appRouter = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const { push: routerPush, replace: routerReplace } = appRouter;
 const getAgentWorkingCopyMock = vi.fn();
 const getSubagentManagerMock = vi.fn();
 const managementReadyMock = vi.fn(() => true);
@@ -16,7 +19,12 @@ vi.mock("./agent-release-manager", () => ({
 }));
 vi.mock("./agent-management", () => ({ AgentManagement: () => <div>hub</div> }));
 vi.mock("./agent-release-review", () => ({ AgentReleaseReview: () => <div>review</div> }));
-vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => appRouter }));
+// The manage layout keeps the route mounted; its path changes on each navigation, as Next reports it.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/navigation")>(),
+  usePathname: () => window.location.pathname,
+}));
 vi.mock("@/lib/auth/auth-session-context", () => ({
   useAuthSession: () => ({ me: { capabilities: { subagent_management_v2: managementReadyMock() } } }),
 }));
@@ -77,6 +85,41 @@ describe("AgentManagementRoute", () => {
     expect(getAgentWorkingCopyMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["missing or invisible (404)", new ApiError(404, "subagent not found")],
+    // TeamSubagentApiError carries the response status the same way.
+    ["visible but not managed (403)", Object.assign(new Error("only the current active Owner can manage this subagent"), { status: 403 })],
+  ])("points a viewer who is not the Owner to the details page instead of Retry: %s", async (_case, cause) => {
+    // 116 H4: a non-owner opened the Owner's workbench link and was offered only 重试.
+    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&return_view=shared");
+    getSubagentManagerMock.mockRejectedValue(cause);
+    renderIntl(<AgentManagementRoute />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("只有智能体的所有者能打开它的发布工作台，或者这个智能体不存在。");
+    expect(within(alert).getByRole("link", { name: "查看智能体详情" }).getAttribute("href")).toBe("/agents/detail/?id=osa_1");
+    expect(within(alert).getByRole("link", { name: "返回我的智能体" }).getAttribute("href")).toBe("/agents/manage/shared/");
+    expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(within(alert).getByRole("link", { name: "查看智能体详情" }));
+    expect(routerPush).toHaveBeenCalledWith("/agents/detail/?id=osa_1");
+  });
+
+  it("keeps Retry with the failure reason when the workbench read itself failed", async () => {
+    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    getSubagentManagerMock
+      .mockRejectedValueOnce(new ApiError(503, "unavailable"))
+      .mockResolvedValueOnce({ id: "osa_1", definition_mode: "revisioned" });
+    renderIntl(<AgentManagementRoute />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("暂时无法打开这个智能体的发布工作台。");
+    expect(alert.textContent).toContain("服务暂时不可用，可能正在重启或维护");
+    expect(within(alert).queryByRole("link", { name: "查看智能体详情" })).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+
+    expect(await screen.findByTestId("release-editor")).toHaveProperty("textContent", "osa_1");
+  });
+
   it("does not open the release editor before marketplace readiness", async () => {
     window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
     managementReadyMock.mockReturnValue(false);
@@ -105,4 +148,16 @@ it("resolves a different object and returns to the list without remounting the r
   window.history.pushState(null, "", "/agents/manage/archived/");
   rendered.rerender(surface());
   expect(screen.getByText("hub")).toBeTruthy();
+});
+
+it("sends the bare management path to Hired again after a navigation inside the layout", async () => {
+  const { NextIntlClientProvider } = await import("next-intl");
+  const messages = (await import("@/messages/en-US.json")).default;
+  const surface = () => <NextIntlClientProvider locale="en-US" messages={messages}><AgentManagementRoute /></NextIntlClientProvider>;
+  window.history.replaceState(null, "", "/agents/manage/created/");
+  const rendered = render(surface());
+  expect(routerReplace).not.toHaveBeenCalled();
+  window.history.pushState(null, "", "/agents/manage/");
+  rendered.rerender(surface());
+  await waitFor(() => expect(routerReplace).toHaveBeenCalledWith("/agents/manage/hired/"));
 });

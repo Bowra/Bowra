@@ -36,6 +36,7 @@ from bowhead_router.types import ToolSchema
 
 from bowhead_core.concept_recall import TokenRecall, recall_tokens
 from bowhead_core.concept_resolver import detect_dim_suffix
+from bowhead_core.datarc_workspace_reads import DATARC_WORKSPACE_ARG_SCHEMA, with_datarc_workspace
 from bowhead_core.env_utils import env_float
 from bowhead_core.tool_registry import ToolSpec
 
@@ -95,7 +96,7 @@ def register_bi_concept_resolve_tool(registry: ToolRegistry) -> None:
     registry.register(
         ToolSpec(
             schema=_bi_concept_resolve_schema(),
-            handler=_bi_concept_resolve_handler,
+            handler=with_datarc_workspace(_bi_concept_resolve_handler),
         )
     )
 
@@ -173,6 +174,7 @@ def _bi_concept_resolve_schema() -> ToolSchema:
                     "maxItems": 8,  # soft cap (per feedback_design_no_hard_caps)
                     "description": "Tokens to look up: words from the user's query, or values/metric names you expanded yourself. Pass ALL in one call.",
                 },
+                "workspace": DATARC_WORKSPACE_ARG_SCHEMA,
             },
             "required": ["tokens"],
         },

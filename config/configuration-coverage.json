@@ -10,9 +10,7 @@
     },
     "/settings/appearance/": {
       "status": "partial",
-      "forms": [
-        "personal_appearance"
-      ],
+      "forms": ["personal_appearance"],
       "reason": "Scalar choices, the run view and scalar resets are supported; colors, chart styles and whole-theme reset remain manual."
     },
     "/settings/export/": {
@@ -29,9 +27,7 @@
     },
     "/settings/profile/": {
       "status": "partial",
-      "forms": [
-        "user_language"
-      ],
+      "forms": ["user_language"],
       "reason": "Answer language is supported; account name, interface language, style, Coach and reminder-email preferences remain manual."
     },
     "/settings/security/": {
@@ -60,17 +56,12 @@
     },
     "/space/settings/general/": {
       "status": "partial",
-      "forms": [
-        "workspace_i18n",
-        "workspace_metadata"
-      ],
+      "forms": ["workspace_i18n", "workspace_metadata"],
       "reason": "Name, description, week start and data language are supported; interface defaults and the internationalization switch remain manual."
     },
     "/space/settings/instructions/": {
       "status": "partial",
-      "forms": [
-        "space_instructions"
-      ],
+      "forms": ["space_instructions"],
       "reason": "Current instructions are supported; version history and restoration use the original page."
     },
     "/space/settings/members/": {
@@ -111,7 +102,7 @@
     },
     "/team/settings/integrations/feishu/": {
       "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "reason": "Team administrators save Feishu application credentials, event reception and group chat behavior from the connection form, verify the selected transport, enable or disable the connection, and manage member bindings. No Configuration Agent adapter is admitted."
     },
     "/team/settings/integrations/slack/": {
       "status": "manual",
@@ -127,24 +118,17 @@
     },
     "/team/settings/models/": {
       "status": "partial",
-      "forms": [
-        "team_model_config",
-        "team_model_retry"
-      ],
+      "forms": ["team_model_config", "team_model_retry"],
       "reason": "Non-secret existing connection/model settings, assignments and retries use original validation and Review/Apply. Credentials and connection lifecycle remain manual."
     },
     "/team/settings/models/assignments/": {
       "status": "partial",
-      "forms": [
-        "team_model_config"
-      ],
+      "forms": ["team_model_config"],
       "reason": "Non-secret model settings and assignments share the Team model adapter; original validation and review remain authoritative."
     },
     "/team/settings/models/connections/edit/": {
       "status": "partial",
-      "forms": [
-        "team_model_config"
-      ],
+      "forms": ["team_model_config"],
       "reason": "Non-secret model settings and assignments share the Team model adapter; original validation and review remain authoritative."
     },
     "/team/settings/models/connections/new/": {
@@ -154,23 +138,17 @@
     },
     "/team/settings/models/external/": {
       "status": "partial",
-      "forms": [
-        "team_model_config"
-      ],
+      "forms": ["team_model_config"],
       "reason": "Non-secret model settings and assignments share the Team model adapter; original validation and review remain authoritative."
     },
     "/team/settings/models/external/image/": {
       "status": "partial",
-      "forms": [
-        "team_model_config"
-      ],
+      "forms": ["team_model_config"],
       "reason": "Non-secret model settings and assignments share the Team model adapter; original validation and review remain authoritative."
     },
     "/team/settings/models/external/search/": {
       "status": "partial",
-      "forms": [
-        "team_model_config"
-      ],
+      "forms": ["team_model_config"],
       "reason": "Non-secret model settings and assignments share the Team model adapter; original validation and review remain authoritative."
     },
     "/team/settings/openapi/": {
@@ -179,7 +157,7 @@
     },
     "/team/settings/people/": {
       "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "reason": "Team member administration, including organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. No Configuration Agent adapter is admitted."
     },
     "/team/settings/plugins/": {
       "status": "workflow",
@@ -207,11 +185,8 @@
     },
     "/team/settings/subagents/": {
       "status": "partial",
-      "forms": [
-        "team_run_limits",
-        "team_execution_limits"
-      ],
-      "reason": "Team agent loop limits, sandbox durations and HTML size limits are supported; Agent authoring and individual Agent overrides retain the Coach workflow."
+      "forms": ["team_run_limits", "team_execution_limits"],
+      "reason": "Team agent loop limits, sandbox durations and generated file sizes, HTML report size, and member storage by tier are supported. Agent authoring and individual Agent overrides use the Coach workflow."
     },
     "/team/settings/team-operations/": {
       "status": "manual",
@@ -265,6 +240,9 @@
     "execution_limits": {
       "sandbox_default_timeout_s": "agent",
       "sandbox_max_timeout_s": "agent",
+      "sandbox_output_max_bytes": "agent",
+      "member_storage_pro_gib": "agent",
+      "member_storage_ultra_gib": "agent",
       "html_max_bytes": "agent"
     }
   },

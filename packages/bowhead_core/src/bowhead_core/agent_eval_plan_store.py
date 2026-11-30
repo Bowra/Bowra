@@ -142,19 +142,33 @@ class AgentEvalPlanStore:
         actor_user_id: str,
         created_at: str,
     ) -> tuple[AgentEvalPlan, int] | None:
-        """Recompile a prepared candidate's plan from the current policy when it is behind, else None.
+        """Recompile a prepared candidate's plan when it is behind or its Space scope moved, else None.
 
         The policy follows the latest saved test cases while a plan keeps the policy it was compiled
-        from. The Owner's comparison start calls this in its own transaction, so a behind plan is never
-        used: the run gets a new plan row (next `sequence`, `created_by` the Owner) in the same Space,
-        the control row moves to it, and the comparison audit names the plan it replaced. Returns the
-        new plan and the control row version after the switch.
+        from. A plan also pins the Space scope it was compiled in (Space revision, the actor's Space
+        role, the team access-policy epoch); a comparison refuses a plan whose scope no longer matches
+        with `agent_eval_plan_stale`. A candidate frozen for a trial can wait a long time before its
+        test, so both happen in ordinary use. The Owner's comparison start calls this in its own
+        transaction, so neither plan is used: the run gets a new plan row (next `sequence`, `created_by`
+        the Owner) in the same Space, compiled from the current policy and scope, the control row moves
+        to it, and the comparison audit names the plan it replaced. Returns the new plan and the control
+        row version after the switch. A Space the Owner can no longer run in is left to the comparison,
+        which refuses it with `agent_eval_workspace_execute_denied`.
         """
         candidate_id = str(candidate["id"])
         team_id = str(candidate["team_id"])
         agent_id = str(candidate["subagent_id"])
+        planned_policy = str(plan["policy_revision_id"])
         current_policy = await _current_policy_id(db, team_id=team_id, agent_id=agent_id)
-        if current_policy is None or current_policy == str(plan["policy_revision_id"]):
+        policy_behind = current_policy is not None and current_policy != planned_policy
+        scope = await _workspace_scope(
+            db,
+            team_id=team_id,
+            workspace_id=str(plan["execution_workspace_id"]),
+            actor_user_id=actor_user_id,
+        )
+        scope_moved = scope is not None and _hash_document(scope) != str(plan["execution_workspace_scope_hash"])
+        if not policy_behind and not scope_moved:
             return None
         if str(candidate["state"]) != "prepared":
             code = "agent_eval_plan_frozen_for_review" if str(candidate["state"]) in {"pending", "approved"} else "agent_eval_candidate_not_prepared"
@@ -162,7 +176,9 @@ class AgentEvalPlanStore:
         if await _has_active_execution(db, candidate_id=candidate_id):
             raise AgentEvalPlanError("agent_eval_comparison_active")
         try:
-            policy = await self._policy_store.get_conn(db, team_id=team_id, agent_id=agent_id, revision_id=current_policy)
+            policy = await self._policy_store.get_conn(
+                db, team_id=team_id, agent_id=agent_id, revision_id=current_policy if policy_behind else planned_policy
+            )
         except AgentEvalPolicyError as exc:
             raise AgentEvalPlanError(exc.code) from exc
         refreshed = await self.create_plan_conn(

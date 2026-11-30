@@ -10,6 +10,9 @@
  * first previews the impact (Agents, running tasks, schedules) inside this dialog and needs an
  * explicit danger confirmation; the save then carries the impact token and one idempotency key
  * per preview. A stale token (409 / 422) re-runs the preview and asks for review again.
+ *
+ * My Connections reuses the same dialog through `backend`: its list and save, no impact preview, and an empty
+ * selection is allowed (a connection may expose no Tools to the member's Agents).
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
@@ -74,6 +77,12 @@ function isStaleSave(error: unknown): boolean {
   return error instanceof TeamToolApiError && (error.status === 409 || error.status === 422);
 }
 
+/** Another source of Tools to choose from (My Connections); the team API is the default. */
+export interface ToolSelectionBackend {
+  list: () => Promise<SourceToolCatalog>;
+  save: (selection: string[]) => Promise<{ imported: number }>;
+}
+
 export interface ToolSelectionSaved {
   imported: number;
   paused_schedule_ids: string[];
@@ -85,13 +94,24 @@ export function SourceToolSelectionDialog({
   onClose,
   onSaved,
   returnFocusRef,
+  backend,
+  lead,
+  title,
+  categories = true,
 }: {
-  source: TeamToolSourcePublic;
+  source: Pick<TeamToolSourcePublic, "id" | "name" | "base_url"> & { impact_guard_enabled?: boolean };
   /** Tool names to mark as new (for example the tools a refresh just added). */
   highlight?: string[];
   onClose: () => void;
   onSaved: (result: ToolSelectionSaved) => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  backend?: ToolSelectionBackend;
+  /** The sentence above the list; the team wording by default. */
+  lead?: string;
+  /** The dialog title; the team wording by default. */
+  title?: string;
+  /** Risk categories (filter and badges); off where the source reports none, so every row would say "unknown". */
+  categories?: boolean;
 }) {
   const t = useTranslations("settings.tools");
   const tCommon = useTranslations("common");
@@ -111,14 +131,14 @@ export function SourceToolSelectionDialog({
   const loadCatalog = useCallback(async () => {
     setLoad({ kind: "loading" });
     try {
-      const catalog = await listSourceTools(source.id);
+      const catalog = backend ? await backend.list() : await listSourceTools(source.id);
       if (!alive.current) return;
       setSelected(new Set(catalog.items.filter((item) => item.imported).map((item) => item.operation_id)));
       setLoad({ kind: "ready", catalog });
     } catch (error) {
       if (alive.current) setLoad({ kind: "error", error: errorKey(error, "choose_tools_error_load") });
     }
-  }, [source.id]);
+  }, [backend, source.id]);
 
   useEffect(() => {
     alive.current = true;
@@ -161,6 +181,7 @@ export function SourceToolSelectionDialog({
     setSelected((current) => {
       const next = new Set(current);
       for (const item of visible) {
+        if (item.unavailable_reason) continue;
         if (include) next.add(item.operation_id);
         else next.delete(item.operation_id);
       }
@@ -194,13 +215,18 @@ export function SourceToolSelectionDialog({
   };
 
   const save = async () => {
-    if (!catalog || selection.length === 0 || unchanged) return;
+    if (!catalog || (selection.length === 0 && !backend) || unchanged) return;
     setSaving(true);
     setSaveError(null);
     setStaleNotice(false);
     try {
       if (removed.length > 0 && source.impact_guard_enabled) {
         await previewImpact(selection);
+        return;
+      }
+      if (backend) {
+        const result = await backend.save(selection);
+        if (alive.current) onSaved({ imported: result.imported, paused_schedule_ids: [] });
         return;
       }
       const result = await patchSource(source.id, { selected_op_ids: selection });
@@ -266,7 +292,7 @@ export function SourceToolSelectionDialog({
         <Button
           variant="primary"
           onClick={() => void save()}
-          disabled={!catalog || saving || unchanged || selection.length === 0}
+          disabled={!catalog || saving || unchanged || (selection.length === 0 && !backend)}
         >
           {saving ? t("choose_tools_saving") : t("save")}
         </Button>
@@ -276,7 +302,7 @@ export function SourceToolSelectionDialog({
 
   return (
     <Dialog
-      title={t("choose_tools_title", { name: source.name })}
+      title={title ?? t("choose_tools_title", { name: source.name })}
       onClose={onClose}
       busy={saving}
       width={600}
@@ -326,7 +352,7 @@ export function SourceToolSelectionDialog({
         </section>
       ) : (
         <div className="legacy-tools-refresh">
-          <p className="legacy-tools-dialog-lead">{t("choose_tools_lead")}</p>
+          <p className="legacy-tools-dialog-lead">{lead ?? t("choose_tools_lead")}</p>
           {load.catalog.items.length > SEARCH_THRESHOLD ? (
             <div className="legacy-tools-choose-search">
               <Search size={14} aria-hidden="true" />
@@ -344,6 +370,7 @@ export function SourceToolSelectionDialog({
           ) : null}
           {isMcp ? (
             <div className="legacy-tools-choose-controls">
+              {categories ? (
               <select
                 className="ui-input"
                 aria-label={t("choose_tools_filter_category")}
@@ -354,6 +381,7 @@ export function SourceToolSelectionDialog({
                 <option value="all">{t("choose_tools_all_categories")}</option>
                 {CATEGORIES.map((value) => <option key={value} value={value}>{t(`category_${value}`)}</option>)}
               </select>
+              ) : null}
               <Button size="sm" disabled={saving || !visible.some((item) => selected.has(item.operation_id))} onClick={() => chooseVisible(false)}>
                 {t("choose_tools_clear_shown")}
               </Button>
@@ -385,7 +413,7 @@ export function SourceToolSelectionDialog({
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggle(item.operation_id)}
-                    disabled={saving}
+                    disabled={saving || Boolean(item.unavailable_reason)}
                   />
                   <div className="legacy-tools-choose-label">
                     <label htmlFor={inputId} className="legacy-tools-choose-name">
@@ -393,7 +421,7 @@ export function SourceToolSelectionDialog({
                       {highlighted.has(item.operation_id) ? (
                         <span className="legacy-tools-choose-badge is-new">{t("choose_tools_new_badge")}</span>
                       ) : null}
-                      {isMcp ? (
+                      {isMcp && categories ? (
                         <span className={`legacy-tools-choose-badge${item.category === "destructive" || item.category === "external_write" ? " is-write" : ""}`}>
                           {t(`category_${item.category ?? "unknown"}`)}
                         </span>
@@ -404,6 +432,7 @@ export function SourceToolSelectionDialog({
                         </span>
                       ) : null}
                     </label>
+                    {item.unavailable_reason ? <p className="legacy-tools-refresh-note is-warn">{item.unavailable_reason}</p> : null}
                     {item.summary || reviewedLabel ? (
                       <details className="legacy-tools-choose-desc">
                         <summary>{t("choose_tools_provider_details")}</summary>
@@ -417,7 +446,7 @@ export function SourceToolSelectionDialog({
             })}
           </ul>
           {visible.length === 0 ? <p className="legacy-tools-refresh-note">{t("choose_tools_no_match")}</p> : null}
-          {selection.length === 0 ? (
+          {selection.length === 0 && !backend ? (
             <p className="legacy-tools-refresh-note is-warn">{t("choose_tools_empty_note")}</p>
           ) : removed.length > 0 && source.impact_guard_enabled ? (
             <p className="legacy-tools-refresh-note">{t("choose_tools_review_note", { n: removed.length })}</p>

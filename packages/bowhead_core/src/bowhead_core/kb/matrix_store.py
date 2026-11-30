@@ -116,12 +116,13 @@ MATRIX_VISIBILITY_VALUES = ("space", "private")
 
 
 def private_matrices_enabled() -> bool:
-    """``FEATURE_KB_MATRIX_PRIVATE`` (default off): new matrices may be created "only me" and the creator may change it.
+    """``FEATURE_KB_MATRIX_PRIVATE`` (default on): new matrices may be created "only me" and the creator may change it.
 
-    Off, creation ignores the requested visibility (``space``) and the visibility change is refused. Matrices that are
-    already private stay visible to their creator only, with their personal files; nothing becomes visible to others.
+    An explicit ``0`` (or ``false``, ``no``, ``off``) turns it off: creation ignores the requested visibility (``space``)
+    and the visibility change is refused. Matrices that are already private stay visible to their creator only, with
+    their personal files; nothing becomes visible to others.
     """
-    return os.environ.get("FEATURE_KB_MATRIX_PRIVATE", "0").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("FEATURE_KB_MATRIX_PRIVATE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 RUN_STATUS_VALUES = ("running", "paused", "succeeded", "failed", "cancelling", "cancelled")

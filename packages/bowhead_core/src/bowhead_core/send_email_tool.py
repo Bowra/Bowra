@@ -315,7 +315,12 @@ async def _handler(arguments: dict[str, Any], ctx: ToolExecutionContext) -> dict
             result["message"] = _email_failure_copy(str(result["error"]), str(arguments.get("to") or ""), lang)
         return result
     if result.get("ok") is True:
-        result["message"] = {"en-US": "The email was sent.", "de-DE": "Die E-Mail wurde gesendet.", "fr-FR": "L’e-mail a été envoyé."}[lang]
+        result["message"] = {
+            "en-US": "The email was sent.",
+            "de-DE": "Die E-Mail wurde gesendet.",
+            "fr-FR": "L’e-mail a été envoyé.",
+            "es-ES": "El correo se ha enviado.",
+        }[lang]
         return result
     # Keep the number-check and disclosure instructions in the actual tool result.
     result["message"] = _email_failure_copy(str(result.get("error") or ""), str(arguments.get("to") or ""), lang)
@@ -325,6 +330,7 @@ async def _handler(arguments: dict[str, Any], ctx: ToolExecutionContext) -> dict
             "en-US": "Unverified numbers: {numbers}. Check each against data returned by tools in this turn and use those values. Calculate totals and differences with a calculation tool first; remove numbers that cannot be verified. If numbers came from an earlier turn, retrieve or calculate them again in this turn. After correcting the content, call this tool again to send the email.",
             "de-DE": "Nicht verifizierte Zahlen: {numbers}. Gleichen Sie jede Zahl mit den Tooldaten dieser Gesprächsrunde ab und verwenden Sie die dort enthaltenen Werte. Berechnen Sie Summen und Differenzen zunächst mit einem Berechnungstool; entfernen Sie nicht verifizierbare Zahlen. Stammen Zahlen aus einer früheren Gesprächsrunde, rufen Sie sie in dieser Runde erneut ab oder berechnen Sie sie neu. Rufen Sie dieses Tool nach der Korrektur erneut auf, um die E-Mail zu senden.",
             "fr-FR": "Nombres non vérifiés : {numbers}. Vérifiez chacun dans les données renvoyées par les outils pendant cet échange et utilisez ces valeurs. Calculez d’abord les totaux et différences avec un outil de calcul ; supprimez les nombres invérifiables. Si les nombres proviennent d’un échange précédent, récupérez-les ou calculez-les à nouveau pendant cet échange. Après correction, appelez à nouveau cet outil pour envoyer l’e-mail.",
+            "es-ES": "Cifras no verificadas: {numbers}. Comprueba cada una con los datos devueltos por las herramientas en esta intervención y usa esos valores. Calcula primero los totales y las diferencias con una herramienta de cálculo; elimina las cifras que no se puedan verificar. Si proceden de una intervención anterior, recupéralas o calcúlalas de nuevo en esta. Después de corregir el contenido, vuelve a llamar a esta herramienta para enviar el correo.",
         }
         result["message"] += " " + instructions[lang].format(numbers=listed)
     result["message"] += (
@@ -333,6 +339,7 @@ async def _handler(arguments: dict[str, Any], ctx: ToolExecutionContext) -> dict
             "en-US": "Only ok=true means the email was sent. Otherwise explicitly tell the user it was not sent and why.",
             "de-DE": "Nur ok=true bedeutet, dass die E-Mail gesendet wurde. Teilen Sie dem Nutzer andernfalls ausdrücklich mit, dass sie nicht gesendet wurde, und nennen Sie den Grund.",
             "fr-FR": "Seul ok=true signifie que l’e-mail a été envoyé. Sinon, indiquez explicitement à l’utilisateur qu’il n’a pas été envoyé et pourquoi.",
+            "es-ES": "Solo ok=true significa que se ha enviado el correo. En caso contrario, indica explícitamente al usuario que no se ha enviado y por qué.",
         }[lang]
     )
     return result
@@ -507,6 +514,60 @@ _UNSENT_REASON: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "invalid_body": ("the email body is empty or too long", "Shorten it, then ask me again."),
         "": ("something went wrong while sending", "Please ask me to send it again later."),
     },
+    "es-ES": {
+        "invalid_attachments": (
+            "la lista de archivos adjuntos no es válida",
+            "Selecciona hasta 5 archivos de resultados distintos, sin rutas ni URL.",
+        ),
+        "email_attachment_unavailable": (
+            "un archivo adjunto no está disponible en este chat o espacio",
+            "Sube o genera tu propio archivo en este chat antes de enviarlo.",
+        ),
+        "email_attachment_unsupported": (
+            "el tipo o el nombre de un archivo adjunto no es compatible",
+            "Usa PPTX, DOCX, XLSX, PDF, CSV, TXT, PNG o JPEG con un nombre sin rutas ni caracteres de control.",
+        ),
+        "email_attachments_too_large": (
+            "los archivos adjuntos superan el límite total de 10 MiB",
+            "Reduce el tamaño de los archivos o envíalos por separado.",
+        ),
+        "email_attachment_read_failed": (
+            "no se pudo leer por completo un archivo adjunto",
+            "Vuelve a generar o subir el archivo en este chat antes de enviarlo.",
+        ),
+        "email_numbers_unverified": (
+            "algunas cifras del correo no se pudieron cotejar con los datos obtenidos en esta intervención",
+            "Para enviarlo, pídeme en un solo mensaje que vuelva a obtener y enviar los datos; por ejemplo: «Vuelve a ejecutar esta consulta y envía el resultado por correo a {to}».",
+        ),
+        "email_send_rejected": (
+            "rechazaste este correo al solicitarse la confirmación",
+            "Indícame qué cambiar si quieres enviar una versión revisada.",
+        ),
+        "email_confirmation_expired": (
+            "la solicitud de confirmación no recibió respuesta a tiempo",
+            "Pídeme que vuelva a enviarlo y confirma cuando se te solicite.",
+        ),
+        "email_confirmation_unavailable": (
+            "no se te pudo mostrar el correo para confirmarlo aquí",
+            "Pídeme que vuelva a enviarlo desde el chat web.",
+        ),
+        "email_service_not_configured": (
+            "tu equipo aún no ha configurado un servicio de correo",
+            "Pide a un administrador del equipo que lo configure en los ajustes del equipo y vuelve a pedírmelo.",
+        ),
+        "email_service_unavailable": (
+            "el servicio de correo del equipo no está disponible temporalmente",
+            "Vuelve a pedírmelo más tarde o pide a un administrador del equipo que compruebe el servicio.",
+        ),
+        "email_delivery_failed": (
+            "el servicio de correo no pudo entregar el mensaje",
+            "Vuelve a pedírmelo más tarde o pide a un administrador del equipo que revise la configuración del servicio.",
+        ),
+        "invalid_recipient": ("la dirección del destinatario no es válida", "Comprueba la dirección y vuelve a pedírmelo."),
+        "invalid_subject": ("el asunto no es válido", "Indícame un asunto adecuado y vuelve a pedírmelo."),
+        "invalid_body": ("el cuerpo del correo está vacío o es demasiado largo", "Acórtalo y vuelve a pedírmelo."),
+        "": ("ocurrió un problema durante el envío", "Pídeme que vuelva a enviarlo más tarde."),
+    },
     "de-DE": {
         "invalid_attachments": ("die Anhangsliste ist ungültig", "Wählen Sie höchstens 5 unterschiedliche Ergebnisdateien, keine Pfade oder URLs."),
         "email_attachment_unavailable": (
@@ -627,7 +688,7 @@ def unsent_email_notice(invocations: Any, lang: str = "en-US") -> str:
 
     Owed iff the turn's last ``send_email`` call did not succeed — some call failed and
     no later call went through. The model's closing prose is not trusted to say this
-    (116 t_4eabdf899529: blocked by the number check, recomputed, then answered without
+    (an observed execution: blocked by the number check, recomputed, then answered without
     a word about the email), so the Lead's final text gets this appended deterministically.
     """
     last: tuple[bool, str, str] | None = None
@@ -664,6 +725,10 @@ def _email_failure_copy(code: str, to: str, lang: str) -> str:
         next_step = next_step.replace("{to}", to or "l’adresse du destinataire")
         target = f" à {to}" if to else ""
         return f"**L’e-mail{target} n’a pas été envoyé** : {reason}. {next_step}"
+    if lang == "es-ES":
+        next_step = next_step.replace("{to}", to or "el destinatario")
+        target = f" a {to}" if to else ""
+        return f"**El correo{target} no se ha enviado**: {reason}. {next_step}"
     next_step = next_step.replace("{to}", to or "收件人")
     target = f"（收件人 {to}）" if to else ""
     return f"**邮件未发送**{target}：{reason}。{next_step}"

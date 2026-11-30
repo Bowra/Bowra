@@ -43,7 +43,7 @@ def tool_and_skill_changes(base: Mapping[str, Any], definition: Mapping[str, Any
 
 
 def _builtin_item(ref: str) -> dict[str, Any]:
-    from bowhead_core.system_plugins import latest_builtin_plugin
+    from bowhead_core.system_plugins import builtin_plugin_listing, latest_builtin_plugin
 
     name = ref.removeprefix("builtin:")
     plugin = latest_builtin_plugin(name)
@@ -53,7 +53,7 @@ def _builtin_item(ref: str) -> dict[str, Any]:
         "kind": "builtin",
         "id": ref,
         "name": name,
-        "listing": {locale: item.model_dump() for locale, item in (plugin.listing or {}).items()},
+        "listing": builtin_plugin_listing(plugin),
         "version": plugin.version,
         "tools": list(plugin.tools),
     }

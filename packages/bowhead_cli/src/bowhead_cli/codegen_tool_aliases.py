@@ -290,7 +290,7 @@ def render_legacy_trace_names_py(tools: list[dict[str, Any]]) -> str:
 def render_tool_display_py(tools: list[dict[str, Any]]) -> str:
     """Generate user-facing tool names and descriptions from the shared manifest.
 
-    German and French use their translations when present, with English fallback
+    German, French and Spanish use their translations when present, with English fallback
     for untranslated entries. This display map never changes tool dispatch or roles.
     """
     lines = [
@@ -309,10 +309,12 @@ def render_tool_display_py(tools: list[dict[str, Any]]) -> str:
         "    display_en: str",
         "    display_de: str",
         "    display_fr: str",
+        "    display_es: str",
         "    blurb_zh: str",
         "    blurb_en: str",
         "    blurb_de: str",
         "    blurb_fr: str",
+        "    blurb_es: str",
         "    sigil: str",
         "    category: str",
         "",
@@ -327,7 +329,7 @@ def render_tool_display_py(tools: list[dict[str, Any]]) -> str:
             "blurb_zh": (t.get("blurb_zh") or "").strip(),
             "blurb_en": (t.get("blurb_en") or "").strip(),
         }
-        for suffix in ("de", "fr"):
+        for suffix in ("de", "fr", "es"):
             fields[f"display_{suffix}"] = (t.get(f"display_{suffix}") or "").strip() or fields["display_en"]
             fields[f"blurb_{suffix}"] = (t.get(f"blurb_{suffix}") or "").strip() or fields["blurb_en"]
         for key, value in fields.items():
@@ -457,7 +459,9 @@ def render_tool_display_ts(tools: list[dict[str, Any]]) -> str:
         # French placeholder: likewise, fall back to English when untranslated.
         label_fr = (t.get("display_fr") or "").strip() or label_en
         blurb_fr = (t.get("blurb_fr") or "").strip() or blurb_en
-        for value in (label, label_en, label_de, label_fr, blurb, blurb_en, blurb_de, blurb_fr):
+        label_es = (t.get("display_es") or "").strip() or label_en
+        blurb_es = (t.get("blurb_es") or "").strip() or blurb_en
+        for value in (label, label_en, label_de, label_fr, label_es, blurb, blurb_en, blurb_de, blurb_fr, blurb_es):
             if '"' in value:
                 raise ValueError(f"tool `{name}` 的用户面文案含双引号，codegen 不做转义")
         sigil = t.get("sigil") or "·"
@@ -465,8 +469,12 @@ def render_tool_display_ts(tools: list[dict[str, Any]]) -> str:
         if t.get("kind") not in TOOL_KIND_VALUES:
             raise ValueError(f"tool `{name}` has no valid kind; run validate_kinds for details")
         lines.append(f"  {name}: {{")
-        lines.append(f'    label: {{ "zh-CN": "{label}", "en-US": "{label_en}", "de-DE": "{label_de}", "fr-FR": "{label_fr}" }},')
-        lines.append(f'    blurb: {{ "zh-CN": "{blurb}", "en-US": "{blurb_en}", "de-DE": "{blurb_de}", "fr-FR": "{blurb_fr}" }},')
+        lines.append(
+            f'    label: {{ "zh-CN": "{label}", "en-US": "{label_en}", "de-DE": "{label_de}", "fr-FR": "{label_fr}", "es-ES": "{label_es}" }},'
+        )
+        lines.append(
+            f'    blurb: {{ "zh-CN": "{blurb}", "en-US": "{blurb_en}", "de-DE": "{blurb_de}", "fr-FR": "{blurb_fr}", "es-ES": "{blurb_es}" }},'
+        )
         lines.append(f'    sigil: "{sigil}",')
         lines.append(f'    category: "{category}",')
         lines.append(f'    kind: "{t["kind"]}",')

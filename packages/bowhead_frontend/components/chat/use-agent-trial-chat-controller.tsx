@@ -16,11 +16,11 @@ import {
   publishAgentWorkingCopy,
   type AgentVersionWorkbench,
 } from "@/lib/agents-api";
-import { startDraftTrial, trialCandidatePlan, trialEndedRelease, type TrialReference } from "@/lib/agent-trial";
+import { savedDraftUnchanged, startDraftTrial, trialCandidatePlan, trialEndedRelease, type TrialReference } from "@/lib/agent-trial";
 import { saveTrialTurnAsCase } from "@/lib/agent-trial-case";
 import { subscribeAgentTrialSend } from "@/lib/agent-trial-notice";
 import { subscribeAgentReleased } from "@/lib/agent-release-events";
-import { useTrialEditorDirtyFields } from "@/lib/agent-trial-editor-state";
+import { useTrialEditorDirtyFields, useTrialEditorSaveBlocked } from "@/lib/agent-trial-editor-state";
 import type { CoachEditorPort } from "@/lib/coach-canvas-target";
 import { handoffAgentToNewChat } from "@/lib/composer-handoff";
 import { randomUuid } from "@/lib/random-id";
@@ -66,6 +66,8 @@ export interface AgentTrialChatController {
   scopeKey: string | null;
   /** "handoff": a new trial opened from the Agent page; "session": a trial session reopened or reloaded. */
   origin: "handoff" | "session" | null;
+  /** The trial's session; null outside a trial and before the first message creates it. */
+  sessionId: string | null;
 }
 
 interface AgentFacts {
@@ -179,10 +181,10 @@ export function useAgentTrialChatController(options: AgentTrialChatControllerOpt
 
   const agentName = facts?.agentId === agentId ? facts.name : fromHandoff ? handoff?.label ?? "" : "";
   const trialKey = fromHandoff && handoff ? `handoff:${handoff.instance}` : sessionId ? `session:${sessionId}` : null;
-  const latest = useRef({ agentId, agentName, facts, reference, workspaceId, sessionId, trialKey, options });
-  latest.current = { agentId, agentName, facts, reference, workspaceId, sessionId, trialKey, options };
-
   const currentWorkbench = workbench && workbench.agentId === agentId ? workbench.value : null;
+  const latest = useRef({ agentId, agentName, facts, reference, workspaceId, sessionId, trialKey, options, currentWorkbench });
+  latest.current = { agentId, agentName, facts, reference, workspaceId, sessionId, trialKey, options, currentWorkbench };
+
   const endedVersion = trialEndedRelease(currentWorkbench, sessionId);
   const nextPlan = currentWorkbench ? trialCandidatePlan(currentWorkbench) : null;
   // What the band and the chip name from the first screen on (F27): the last message's candidate, else the
@@ -191,9 +193,11 @@ export function useAgentTrialChatController(options: AgentTrialChatControllerOpt
     ?? (fromHandoff ? handoff?.candidateKind : null)
     ?? (nextPlan?.kind === "reuse" ? nextPlan.candidateKind : null)
     ?? "draft";
-  // F34: a trial whose draft was withdrawn or replaced, with the saved draft now equal to the release, can send
-  // nothing; it says so up front instead of after a refused send. The first screen of a new trial never is.
-  const unavailable = endedVersion === null && sessionId !== null && nextPlan?.kind === "nothing";
+  // F34: a reopened trial whose draft was withdrawn or replaced, with the saved draft now equal to the release, can
+  // send nothing; it says so up front instead of after a refused send. A trial opened from the Agent page on this
+  // page never is, before or after its first message: its editor is beside the chat, so a send refused because the
+  // draft went back to the release (G2) says so and the next change can be sent from the same chat.
+  const unavailable = !fromHandoff && endedVersion === null && sessionId !== null && nextPlan?.kind === "nothing";
 
   // TD1 notice and refusals that may mean the draft was released.
   useEffect(() => {
@@ -208,7 +212,7 @@ export function useAgentTrialChatController(options: AgentTrialChatControllerOpt
   }, [agentId, loadWorkbench, t]);
 
   const prepareSend = useCallback(async (): Promise<TrialReference | null> => {
-    const { agentId: id, facts: known, workspaceId: space, options: current } = latest.current;
+    const { agentId: id, facts: known, workspaceId: space, options: current, currentWorkbench: knownWorkbench } = latest.current;
     if (!id) return null;
     if (!space) {
       setNotice({ tone: "error", text: tm("version_workspace_required") });
@@ -227,7 +231,8 @@ export function useAgentTrialChatController(options: AgentTrialChatControllerOpt
       let workbenchRead: AgentVersionWorkbench | null = null;
       const result = await startDraftTrial({
         dirtyFields,
-        savedDraftEqualsRelease: !known?.hasDraft,
+        // The same rule as the bar: a saved draft with no change against the release has nothing to try either.
+        savedDraftEqualsRelease: !known?.hasDraft || Boolean(knownWorkbench && savedDraftUnchanged(knownWorkbench)),
         saveBlocked: Boolean(blockedProblem),
         confirmSave: (fields, { offerSavedOnly, withInstructions }) => ask(saveCopy(fields, { live, action: "send", withInstructions }), { offerSavedOnly }),
         save: async () => Boolean(await port?.save?.()),
@@ -260,6 +265,7 @@ export function useAgentTrialChatController(options: AgentTrialChatControllerOpt
 
   const liveVersion = facts?.agentId === agentId ? facts.liveVersion : null;
   const unsavedFields = useTrialEditorDirtyFields(agentId);
+  const saveBlockedProblem = useTrialEditorSaveBlocked(agentId);
   const openEditor = options.openEditor;
   const navigate = options.navigate;
   const startUse = options.startUseAvailable;
@@ -283,10 +289,11 @@ export function useAgentTrialChatController(options: AgentTrialChatControllerOpt
       saveAsCase: async (turnId) => { await saveTrialTurnAsCase(agentId, turnId, tm("eval_owner_suite_default_name")); },
       dismissNotice: () => setNotice(null),
       unsavedFields,
+      saveBlockedProblem,
     };
-  }, [agentId, agentName, candidateKind, endedVersion, liveVersion, navigate, notice, openEditor, preparing, prepareSend, reference, startUse, tm, unavailable, unsavedFields]);
+  }, [agentId, agentName, candidateKind, endedVersion, liveVersion, navigate, notice, openEditor, preparing, prepareSend, reference, saveBlockedProblem, startUse, tm, unavailable, unsavedFields]);
 
   // One Canvas scope for the whole trial, so the editor opened before the first message survives the session it creates.
   const scopeKey = !value ? null : fromHandoff && handoff ? `agent_trial:${handoff.instance}` : sessionId ? `agent_trial_session:${sessionId}` : null;
-  return { value, dialogs: dialog, scopeKey, origin: !value ? null : fromHandoff ? "handoff" : "session" };
+  return { value, dialogs: dialog, scopeKey, origin: !value ? null : fromHandoff ? "handoff" : "session", sessionId: value ? sessionId : null };
 }

@@ -19,8 +19,8 @@ export interface ActiveFilter {
 }
 
 /**
- * Active-filter chip row (appearance decision 20; Misc Spec Filter Bar): appears below the toolbar when at least two conditions
- * are active; remove chips individually, with Clear All last. Render nothing with fewer than two conditions.
+ * Active-filter chip row (appearance decision 20; Misc Spec Filter Bar): appears once the minimum number of conditions
+ * is active (two by default). Remove chips individually, with Clear All last.
  * Filter controls remain the sole source of truth: chips are another presentation of selected values; removing one clears its control.
  *
  * Focus: after a chip is removed, focus moves to the chip that took its place (or Clear All); when the row disappears,
@@ -29,10 +29,12 @@ export interface ActiveFilter {
 export function ActiveFilterChips({
   filters,
   onClearAll,
+  minimum = 2,
   label,
   className,
 }: {
   filters: readonly ActiveFilter[];
+  minimum?: number;
   onClearAll: () => void;
   /** Accessible row name, default “已选筛选”. */
   label?: string;
@@ -51,7 +53,7 @@ export function ActiveFilterChips({
     const removes = list.querySelectorAll<HTMLButtonElement>(".ui-filter-chip-remove");
     (removes[Math.min(next.index, removes.length - 1)] ?? list.querySelector<HTMLButtonElement>(".ui-filter-chips-clear"))?.focus();
   });
-  if (filters.length < 2) return null;
+  if (filters.length < minimum) return null;
   return (
     <ul ref={listRef} className={`ui-filter-chips${className ? ` ${className}` : ""}`} aria-label={label ?? t("active_filters")}>
       {filters.map((filter, index) => (

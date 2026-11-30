@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { ErrorDiagnosticsInline } from "@/components/error-notice";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -15,7 +16,6 @@ import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { TeamSettingsRoute } from "@/components/settings/team-settings-route";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { appPath, publicBaseUrl, unprefixAppPath } from "@/lib/base-path";
-import { copyTextWithFallback } from "@/lib/clipboard";
 import { responseRequestId } from "@/lib/error-presentation";
 import { keepFocusAfterRemoval } from "@/lib/focus-after-removal";
 import { formatDateTime } from "@/lib/locale";
@@ -157,7 +157,6 @@ function KeysPanel({ t }: { t: T }) {
   const [expiresAt, setExpiresAt] = useState("");
   const [permanent, setPermanent] = useState(false);
   const [token, setToken] = useState<string | null>(null);
-  const [tokenCopied, setTokenCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ error: unknown } | null>(null);
   // Confirm Revoke/Regenerate: both invalidate the old key immediately and disconnect integrations using it.
@@ -195,7 +194,6 @@ function KeysPanel({ t }: { t: T }) {
       const result = await api(path, init);
       if (result.token) {
         setToken(result.token);
-        setTokenCopied(false);
       }
       await load();
       return true;
@@ -270,16 +268,13 @@ function KeysPanel({ t }: { t: T }) {
           <br />
           {t("token_once_hint")}
           <code className="team-openapi-token">{token}</code>
-          <Button
-            onClick={() => {
-              void copyTextWithFallback(token, t("token_copy_prompt")).then((copied) => {
-                if (copied) setTokenCopied(true);
-              });
-            }}
+          <CopyButton
+            text={token}
+            fallbackPrompt={t("token_copy_prompt")}
+            label={t("token_copy")}
+            copiedLabel={t("token_copied")}
             size="sm"
-          >
-            {tokenCopied ? t("token_copied") : t("token_copy")}
-          </Button>
+          />
         </Notice>
       ) : null}
       <section className="team-openapi-card">
@@ -546,7 +541,6 @@ function DocsPanel({ t }: { t: T }) {
     notes?: string[];
   }>>([]);
   const [referenceMarkdownUrl, setReferenceMarkdownUrl] = useState("");
-  const [referenceUrlCopied, setReferenceUrlCopied] = useState(false);
   useEffect(() => {
     void api("/documentation").then((result) => setItems(result.endpoints));
     const path = appPath("/api/openapi/v1/reference.md");
@@ -555,11 +549,6 @@ function DocsPanel({ t }: { t: T }) {
   }, []);
   const downloadMarkdown = () => {
     window.location.assign(appPath("/api/openapi/v1/reference.md"));
-  };
-  const copyReferenceMarkdownUrl = () => {
-    void copyTextWithFallback(referenceMarkdownUrl, t("reference_markdown_copy_prompt")).then((copied) => {
-      if (copied) setReferenceUrlCopied(true);
-    });
   };
   return (
     <>
@@ -580,9 +569,14 @@ function DocsPanel({ t }: { t: T }) {
           <p>{t("reference_markdown_hint")}</p>
           <div className="team-openapi-reference__download-url">
             <code>{referenceMarkdownUrl}</code>
-            <Button disabled={!referenceMarkdownUrl} onClick={copyReferenceMarkdownUrl} size="sm">
-              {referenceUrlCopied ? t("reference_markdown_copied") : t("reference_markdown_copy")}
-            </Button>
+            <CopyButton
+              text={referenceMarkdownUrl}
+              fallbackPrompt={t("reference_markdown_copy_prompt")}
+              label={t("reference_markdown_copy")}
+              copiedLabel={t("reference_markdown_copied")}
+              size="sm"
+              disabled={!referenceMarkdownUrl}
+            />
           </div>
         </section>
         <div className="team-openapi-auth">

@@ -221,6 +221,19 @@ async def test_coded_error_renders_en_via_accept_language(
         assert "missing" in body["error"]["message"].lower()
 
 
+@pytest.mark.asyncio
+async def test_spanish_error_uses_runtime_catalog(app_with_handler: FastAPI) -> None:
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app_with_handler),
+        base_url="http://gw",
+        cookies={"NEXT_LOCALE": "es-ES"},
+        headers={"accept-language": "es-MX,en;q=0.8"},
+    ) as client:
+        response = await client.post("/raise/coded?code=E_SKILL_MISSING_MANIFEST")
+    assert response.status_code == 400
+    assert "falta" in response.json()["error"]["message"].lower()
+
+
 @pytest.mark.parametrize(
     ("ui_language", "browser_language", "expected"),
     [

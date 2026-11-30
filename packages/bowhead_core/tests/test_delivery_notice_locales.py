@@ -45,6 +45,25 @@ def _inv(name: str, code: str, **extra: object) -> ToolInvocation:
     return ToolInvocation(tool_name=name, arguments={"to": "recipient@example.com"}, result={"ok": False, "error": code, **extra})
 
 
+def test_spanish_google_notices_preserve_unknown_outcomes() -> None:
+    assert set(delivery._REASONS["es-ES"]) == set(delivery._REASONS["en-US"])
+    assert set(google._NOTICE["es-ES"]) == set(google._NOTICE["en-US"])
+    notice = delivery.undelivered_google_notice([_inv(delivery.DOC_TOOL, "google_outcome_unknown")], "es-ES")
+    assert "se desconoce su resultado" in notice and "no se volverá a intentar automáticamente" in notice
+    failure = _inv(
+        "teammcp.connection." + google.READ_OPERATION, "google_reauth_required", error_kind="google_reauth_required", provider="google_workspace"
+    )
+    assert "Vuelve a conectar Google" in google.google_connection_notice([failure], "es-ES")
+    recovered = ToolInvocation(tool_name=failure.tool_name, arguments={}, result={"ok": True, "provider": "google_workspace"})
+    assert google.google_connection_notice([failure, recovered], "es-ES") == ""
+    assert set(delivery._LOCALIZED_MESSAGES["es-ES"]) == set(delivery._LOCALIZED_MESSAGES["en-US"])
+    context = SimpleNamespace(language_context=SimpleNamespace(output_language="es-ES", ui_language="en-US"))
+    result = delivery._localized_result({"ok": False, "error": "google_outcome_unknown"}, context)
+    assert "se desconoce su resultado" in result["message"] and "no se volverá a intentar" in result["message"].lower()
+    result = delivery._localized_result({"ok": False, "error": "google_unsourced_numbers", "unverified_numbers": ["99.33%"]}, context)
+    assert "99.33%" in result["message"] and "Solo ok=true" in result["message"]
+
+
 @pytest.mark.parametrize(("code", "de", "fr"), _EMAIL_REASONS)
 @pytest.mark.parametrize("lang", ["de-DE", "fr-FR"])
 def test_email_reason_and_next_action_are_native(code: str, de: str, fr: str, lang: str) -> None:

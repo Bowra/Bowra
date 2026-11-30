@@ -26,6 +26,11 @@ SCREEN_HEIGHT = 800
 MIN_BLOCK_SCREEN = 100
 # Inside a block taller than a screen, a screen ends at a free row at least this far below its top.
 MIN_SCREEN = 200
+# A screen a block boundary would end shorter than this is filled from the next block when that block is taller
+# than a screen and is split anyway (a page whose sections share one block would otherwise open on its header alone).
+SHORT_SCREEN = 400
+# Inside a block, the free rows up to this far above a heading are the gap a screen may end in.
+HEADING_GAP = 48
 ELEMENT_MARGIN = 16
 MAX_VIEW_IMAGES = 4
 FINDINGS_IN_MESSAGE = 12
@@ -216,12 +221,49 @@ def _inside(guards: Sequence[tuple[int, int]], y: int) -> bool:
     return any(a < y < b for a, b in guards)
 
 
+def _heading_gaps(layout: PageLayout, low: int, high: int) -> list[int]:
+    """The middle row of the free gap right above each heading, where it lies within ``low``-``high``."""
+    rows = []
+    for e in layout.elements:
+        if e.kind != "heading":
+            continue
+        gap: list[int] = []
+        for y in range(e.box.y, max(e.box.y - HEADING_GAP, low - 1), -1):
+            if _inside(layout.guards, y):
+                if gap:
+                    break
+                continue
+            gap.append(y)
+        gap = [y for y in gap if low <= y <= high]
+        if gap:
+            rows.append((min(gap) + max(gap)) // 2)
+    return rows
+
+
+def _row_inside_block(layout: PageLayout, low: int, high: int, target: int) -> int | None:
+    """Where a screen ends inside a block taller than a screen: in the gap above a heading nearest ``target``, else at
+    the free row nearest it; ``None`` when ``low``-``high`` has no free row."""
+    rows = _heading_gaps(layout, low, high) or [y for y in range(low, high + 1) if not _inside(layout.guards, y)]
+    return min(rows, key=lambda v: (abs(v - target), -v)) if rows else None
+
+
+def _target(top: int, block_end: int, high: int) -> int:
+    # The middle of what remains of the block, so the next screen reaches its end; else as low as a screen allows.
+    return (top + block_end) // 2 if block_end - top <= 2 * SCREEN_HEIGHT else high
+
+
+def _shows_content(layout: PageLayout, cut: Cut) -> bool:
+    return any(a < cut.bottom and b > cut.top for a, b in layout.guards) or any(b.y < cut.bottom and b.bottom > cut.top for b in layout.blocks)
+
+
 def screen_cuts(layout: PageLayout, capture_height: int) -> list[Cut]:
     """Screens of at most ``SCREEN_HEIGHT`` px over ``capture_height`` px of the page (§5).
 
     A screen ends at the lowest block boundary ``MIN_BLOCK_SCREEN``-800 px below its top, even when content
-    overflowing its block crosses it. Inside a block taller than a screen it ends at the free row nearest the
-    middle of what remains of the block, so the next screen reaches the block's end. Otherwise at 800 px.
+    overflowing its block crosses it, unless that leaves it shorter than ``SHORT_SCREEN`` while the next block is
+    taller than a screen: then it is filled from that block. Inside a block taller than a screen it ends in the gap
+    above a heading, else at a free row, nearest the middle of what remains of the block, so the next screen reaches
+    the block's end. Otherwise at 800 px. A last screen without text, pictures or blocks is left out.
     """
     bounds = sorted({b.y for b in layout.blocks} | {b.bottom for b in layout.blocks})
     cuts: list[Cut] = []
@@ -234,19 +276,25 @@ def screen_cuts(layout: PageLayout, capture_height: int) -> list[Cut]:
         at_blocks = [y for y in bounds if top + MIN_BLOCK_SCREEN <= y <= high]
         if at_blocks:
             y = max(at_blocks)
+            split = [b.bottom for b in layout.blocks if y <= b.y < high < b.bottom and b.h > SCREEN_HEIGHT]
+            row = _row_inside_block(layout, top + SHORT_SCREEN, high, _target(top, min(split), high)) if y - top < SHORT_SCREEN and split else None
+            if row is not None:
+                cuts.append(Cut(top, row))
+                top = row
+                continue
             cuts.append(Cut(top, y, y if _inside(layout.guards, y) else None))
             top = y
             continue
         end = min((b.bottom for b in layout.blocks if b.y < high < b.bottom), default=high)
-        target = (top + end) // 2 if end - top <= 2 * SCREEN_HEIGHT else high
-        free = [y for y in range(top + MIN_SCREEN, high + 1) if not _inside(layout.guards, y)]
-        if free:
-            y = min(free, key=lambda v: (abs(v - target), -v))
-            cuts.append(Cut(top, y))
-            top = y
+        row = _row_inside_block(layout, top + MIN_SCREEN, high, _target(top, end, high))
+        if row is not None:
+            cuts.append(Cut(top, row))
+            top = row
             continue
         cuts.append(Cut(top, high, high))
         top = high
+    while len(cuts) > 1 and not _shows_content(layout, cuts[-1]):
+        cuts.pop()
     return cuts
 
 
@@ -277,7 +325,7 @@ def screen_line(layout: PageLayout, cuts: Sequence[Cut], index: int, capture_hei
             name = f"block {b.ref} of {len(layout.blocks)} ('{_label(b.label)}', {_range(b.y, b.bottom)})"
             if b.y < cut.top:
                 name += f", continued from screen {index}"
-            if b.bottom > cut.bottom and cut.bottom < capture_height:
+            if b.bottom > cut.bottom and index + 1 < len(cuts):
                 name += f", continues on screen {index + 2}"
             parts.append(name)
     line = f"Screen {index + 1}: {_range(cut.top, cut.bottom)} of {layout.height:,} px; " + ("; ".join(parts) if parts else "between blocks")
@@ -291,9 +339,16 @@ def screen_line(layout: PageLayout, cuts: Sequence[Cut], index: int, capture_hei
             items.append(f"{e.ref} {e.kind}{text} ({_range(e.box.y, e.box.bottom)})")
         more = f", and {len(named) - ELEMENTS_PER_SCREEN} more" if len(named) > ELEMENTS_PER_SCREEN else ""
         line += "; named elements: " + ", ".join(items) + more
-    if cut.bottom == capture_height and capture_height < layout.height:
-        line += f"; the capture stops here at page y {capture_height:,}, so the rest of the page is not shown"
+    if index + 1 == len(cuts):
+        line += _left_out(cut.bottom, capture_height)
+        if capture_height < layout.height:
+            line += f"; the capture stops here at page y {capture_height:,}, so the rest of the page is not shown"
     return line + "."
+
+
+def _left_out(last_bottom: int, capture_height: int) -> str:
+    # The part below the last screen that ``screen_cuts`` left out because it shows nothing.
+    return f"; {_range(last_bottom, capture_height)} holds no text or pictures and is not shown as a screen" if last_bottom < capture_height else ""
 
 
 def screen_map(layout: PageLayout, cuts: Sequence[Cut], indices: Sequence[int], capture_height: int) -> str:
@@ -304,6 +359,8 @@ def screen_map(layout: PageLayout, cuts: Sequence[Cut], indices: Sequence[int], 
         refs = [b.ref for b in layout.blocks if b.y < cut.bottom and b.bottom > cut.top]
         items.append(f"{i + 1} = {_range(cut.top, cut.bottom)}" + (f" ({', '.join(refs)})" if refs else ""))
     line = "Screens: " + ", ".join(items)
+    if cuts:
+        line += _left_out(cuts[-1].bottom, capture_height)
     if capture_height < layout.height:
         line += f"; the capture stops at page y {capture_height:,} of {layout.height:,} px, so the rest of the page is not shown"
     return line + "."

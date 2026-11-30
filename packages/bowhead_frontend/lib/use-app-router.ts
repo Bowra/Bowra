@@ -4,20 +4,11 @@ import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
-import { appPath, unprefixAppPath } from "@/lib/base-path";
+import { appNavigationHref } from "@/lib/app-href";
 
-export const BEFORE_APP_NAVIGATION_EVENT = "bowhead:before-app-navigation";
+import { BEFORE_APP_NAVIGATION_EVENT, type AppNavigationDetail } from "@/lib/app-navigation-event";
 
-/**
- * Detail of {@link BEFORE_APP_NAVIGATION_EVENT}. A guard that needs to ask the
- * user first cancels the event synchronously, then calls `proceed()` once the
- * in-app confirmation resolves; `proceed` performs the original navigation
- * without dispatching the guard event again.
- */
-export interface AppNavigationDetail {
-  href: string | null;
-  proceed: () => void;
-}
+export { BEFORE_APP_NAVIGATION_EVENT, type AppNavigationDetail };
 
 /**
  * Router wrapper for static exports deployed below a runtime public-entry prefix.
@@ -67,33 +58,4 @@ export function appNavigationAllowed(href: string | null, proceed: () => void): 
   );
 }
 
-export function appNavigationHref(href: string): string {
-  const canonicalHref = canonicalizeInternalRoute(href);
-  return unprefixAppPath(canonicalHref);
-}
-
-/**
- * Build a browser-visible URL for a full-document transition.
- *
- * Public routes and authenticated routes use separate root layouts. Next must
- * hard-navigate when crossing that boundary, so callers cannot rely on the
- * history patch that normally restores the runtime public-entry prefix after
- * client navigation. Keep the prefix dynamic and canonicalize the target here.
- */
-export function appDocumentHref(href: string): string {
-  return appPath(appNavigationHref(href));
-}
-
-/** Navigate the current document while preserving the runtime public entry. */
-export function navigateAppDocument(href: string): void {
-  window.location.assign(appDocumentHref(href));
-}
-
-function canonicalizeInternalRoute(href: string): string {
-  if (!href.startsWith("/") || href.startsWith("//")) return href;
-  const boundary = href.search(/[?#]/);
-  const pathname = boundary === -1 ? href : href.slice(0, boundary);
-  if (pathname === "/" || pathname.endsWith("/")) return href;
-  const suffix = boundary === -1 ? "" : href.slice(boundary);
-  return `${pathname}/${suffix}`;
-}
+export { appDocumentHref, appNavigationHref, navigateAppDocument } from "@/lib/app-href";

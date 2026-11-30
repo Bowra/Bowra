@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -45,22 +46,62 @@ _VALIDATION_SCOPE_GUIDANCE = (
 )
 
 
+_SAFE_CODE = re.compile(r"^[a-z][a-z0-9_]{0,95}$")
+
+
+class UnsupportedPatchFieldsError(ValueError):
+    """A candidate patch names definition fields that a Coach patch cannot set."""
+
+    def __init__(self, fields: list[str]) -> None:
+        super().__init__("unsupported_fields")
+        self.fields = fields
+
+
+def _unsupported_fields(cause: UnsupportedPatchFieldsError, *, proposing: bool) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "error": "unsupported_fields",
+        "fields": cause.fields,
+        "editable_fields": sorted(_FIELDS),
+        "message": (
+            ("No suggestion was saved" if proposing else "Nothing was validated") + ": the patch names fields that a Coach patch cannot set. "
+            "A patch may contain only editable_fields, the properties of agent_authoring_inspect's patch_schema. "
+            "Coach cannot change read-only definition fields such as max_iterations and visibility; they keep their saved values. "
+            "Remove the listed fields and send the patch again" + (" with a new request_id." if proposing else ".")
+        ),
+    }
+
+
+def _failure_code(cause: Exception) -> str | None:
+    """The refusal's own safe code, from an HTTP error or a domain error code; never free text."""
+    if isinstance(cause, HTTPException):
+        error = cause.detail.get("error") if isinstance(cause.detail, dict) else None
+        code = error.get("code") if isinstance(error, dict) else None
+    elif isinstance(cause, ValueError | PermissionError) and not isinstance(cause, ValidationError):
+        code = str(cause)
+    else:
+        code = None
+    return code if isinstance(code, str) and _SAFE_CODE.fullmatch(code) else None
+
+
 def _draft_failure(error: str, cause: Exception) -> dict[str, Any]:
-    result: dict[str, Any] = {"ok": False, "error": error}
-    if isinstance(cause, SubagentDraftVersionConflictError):
-        result.update(
-            retry="new_user_turn",
-            message=(
-                "The saved draft changed after this Turn was admitted. Stop authoring this draft in this Turn. "
-                "Its server-bound baseline cannot be refreshed by inspecting again or supplying another target/version. "
-                "Preserve the user's newer work and ask them to review the original draft, save any local edits if present and send a new request. "
-                "If there are no local edits, review and send again without an extra save. "
-                "A changed saved version does not prove that local edits are unsaved. A new Turn refreshes admission but does not waive validation. "
-                "Offer to recheck whether the requested suggestion can be saved in a new Turn; do not promise a submission or save. "
-                "Do not repeat inspect, validate or propose in this Turn."
-            ),
-        )
-    return result
+    """A refusal with its specific safe code; the generic ``error`` applies only when none is known."""
+    if not isinstance(cause, SubagentDraftVersionConflictError):
+        return {"ok": False, "error": _failure_code(cause) or error}
+    return {
+        "ok": False,
+        "error": error,
+        "retry": "new_user_turn",
+        "message": (
+            "The saved draft changed after this Turn was admitted. Stop authoring this draft in this Turn. "
+            "Its server-bound baseline cannot be refreshed by inspecting again or supplying another target/version. "
+            "Preserve the user's newer work and ask them to review the original draft, save any local edits if present and send a new request. "
+            "If there are no local edits, review and send again without an extra save. "
+            "A changed saved version does not prove that local edits are unsaved. A new Turn refreshes admission but does not waive validation. "
+            "Offer to recheck whether the requested suggestion can be saved in a new Turn; do not promise a submission or save. "
+            "Do not repeat inspect, validate or propose in this Turn."
+        ),
+    }
 
 
 @dataclass
@@ -159,8 +200,10 @@ class AgentCoachDraftAdapter:
         }
 
     async def _review(self, patch: dict[str, Any], *, allow_empty: bool = False) -> tuple[SubagentDraft, dict[str, Any]]:
-        if not patch and not allow_empty or set(patch) - _FIELDS:
-            raise ValueError("invalid_fields")
+        if unsupported := sorted(set(patch) - _FIELDS):
+            raise UnsupportedPatchFieldsError(unsupported)
+        if not patch and not allow_empty:
+            raise ValueError("empty_patch")
         draft = await self._current()
         original = draft.definition or {}
         merged = {key: value for key, value in {**original, **patch}.items() if key != "skills"}
@@ -185,6 +228,8 @@ class AgentCoachDraftAdapter:
     async def validate(self, patch: dict[str, Any]) -> dict[str, Any]:
         try:
             draft, review = await self._review(patch, allow_empty=True)
+        except UnsupportedPatchFieldsError as exc:
+            return _unsupported_fields(exc, proposing=False)
         except ValidationError as exc:
             return {"ok": False, "error": "invalid_patch", "issues": exc.errors(include_input=False, include_context=False)}
         except (HTTPException, ValueError, PermissionError, SubagentDraftVersionConflictError) as exc:
@@ -311,16 +356,22 @@ class AgentCoachDraftAdapter:
                     },
                 )
             except (HTTPException, ValueError, PermissionError, SubagentDraftVersionConflictError) as exc:
+                if isinstance(exc, UnsupportedPatchFieldsError):
+                    rejection = _unsupported_fields(exc, proposing=True)
+                elif isinstance(exc, ValidationError):
+                    rejection = {"ok": False, "error": "invalid_patch", "issues": exc.errors(include_input=False, include_context=False)}
+                else:
+                    rejection = _draft_failure("proposal_rejected", exc)
                 await store.complete_request(
                     team_id=editor.user.team_id,
                     owner_user_id=editor.user.id,
                     idempotency_key_hash=claim.idempotency_key_hash,
                     lease_token=claim.lease_token,
-                    outcome_code="proposal_rejected",
+                    outcome_code=rejection["error"],
                     result_draft_id=None,
                     failed=True,
                 )
-                return _draft_failure("proposal_rejected", exc)
+                return rejection
         except (HTTPException, ValueError, PermissionError, SubagentDraftVersionConflictError) as exc:
             return _draft_failure("draft_unavailable_or_changed", exc)
         return self._receipt(saved, replayed=False)

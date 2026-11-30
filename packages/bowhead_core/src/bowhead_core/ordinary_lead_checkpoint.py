@@ -122,6 +122,12 @@ class OrdinaryLeadCheckpoint(BaseModel):
     next_iteration: int = Field(ge=1, le=UNBOUNDED_STEPS)
     loop_budget: AgentLoopBudget | None = Field(default=None, exclude_if=lambda value: value is None)
     tool_schema_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # Per-Tool digests of the same schemas, so a refused exact continuation can
+    # name the Tools added, removed or changed. Older checkpoints omit them.
+    tool_schema_digests: dict[str, str] | None = Field(default=None, exclude_if=lambda value: value is None, repr=False)
+    # The paused generation's answer-card eligibility. An exact continuation
+    # restores it, so the resumed Lead advertises the same Tools.
+    answer_card_entry: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     preferred_provider: str | None
     preferred_model: str | None
     model_config_version: int = Field(ge=0)
@@ -891,6 +897,9 @@ class OrdinaryLeadRunState:
     pending_skill_reads: dict[tuple[str, str], tuple] = field(default_factory=dict, repr=False)
     blocked_calls: dict[str, str] = field(default_factory=dict)
     final_bounce_count: dict[str, int] = field(default_factory=lambda: {"n": 0})
+    # Amounts the zero-evidence check named to the model. Run-local: the check runs only while no Tool was invoked,
+    # and a checkpoint exists only at a question, which is a Tool invocation, so it never needs to survive a resume.
+    zero_evidence_returned: list[float] = field(default_factory=list)
     captured: OrdinaryLeadCheckpoint | None = None
     consumed: bool = False
     model_config_version: int = 0

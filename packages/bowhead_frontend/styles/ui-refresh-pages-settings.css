@@ -60,6 +60,20 @@
 :root:root .ui-group-head {
   margin: 0 0 8px;
 }
+/* A group head with something at its end (a status badge, the group's own actions); wraps under the title when narrow. */
+:root:root .ui-group-head--aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+:root:root .ui-group-head__aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 :root:root .ui-group-card {
   margin: 0;
   padding: 0;
@@ -1308,6 +1322,11 @@
 :root:root .ui-integ-page {
   gap: 20px;
 }
+/* ── Integration forms (config-form S6): a step's form is a settings group between the step cards, the step
+ * eyebrow above its title. ── */
+:root:root .ui-integ-form-group .ui-group-head .ui-integ-eyebrow {
+  margin: 0 0 2px;
+}
 :root:root .ui-integ-eyebrow {
   margin: 0;
   color: var(--c-ink-4);
@@ -1820,10 +1839,11 @@
   line-height: 1.45;
   vertical-align: middle;
 }
+/* Header on the table surface, like the shared tables (the --c-surface-2 band read accent-blue in light palettes). */
 :root:root .ui-integ-linkage-table th {
   height: var(--table-head-h);
   padding-block: 0;
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   color: var(--c-ink-3);
   font-size: 0.71875rem;
   font-weight: 600;
@@ -2076,74 +2096,22 @@
   font-size: var(--fs-sm);
 }
 
-/* ═══ Email service (entry form: stacked, max form width 560) ═══ */
-:root:root .ui-email-form-card {
-  padding: 16px 16px 20px;
-  border: 0;
-  border-radius: var(--r-4);
-  background: var(--c-surface);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-}
-:root:root .ui-email-status-row {
-  padding-bottom: 16px;
-  border-bottom: var(--hairline) solid var(--c-separator);
-}
-/* Narrow-screen stacked status rows: badge must not stretch to full row width */
+/* ═══ Email service (config-form S6): the effective-config status group, then settings groups with label-left rows ═══ */
+/* Narrow-screen wrapped head: the badge must not stretch to full row width */
 :root:root .ui-email-badge {
   justify-self: start;
 }
-:root:root .ui-email-status-description {
-  margin-top: 2px;
-  color: var(--c-ink-3);
-  font-size: 0.78125rem;
-  line-height: 1.5;
+:root:root .ui-email-group > :is(.ui-test-status, .ui-group-footnote) {
+  margin: 0 0 8px;
 }
-:root:root .ui-email-form {
-  gap: 32px;
-  max-width: 560px;
+:root:root .ui-email-group > .legacy-notice,
+:root:root .ui-email-group > [role="alert"],
+:root:root .ui-email-group > [role="status"]:not(.ui-test-status) {
+  margin-top: 8px;
 }
-:root:root .ui-email-section {
-  gap: 12px;
-}
-:root:root .ui-email-section-header {
-  gap: 2px;
-}
-:root:root .ui-email-section-header h2 {
-  font-family: var(--font-control);
-  font-size: var(--fs-lg);
-  font-weight: 650;
-  line-height: 1.35;
-}
-:root:root .ui-email-section-header p {
-  color: var(--c-ink-3);
-  font-size: 0.78125rem;
-}
-:root:root .ui-email-two-column {
-  gap: 12px 16px;
-}
-:root:root .ui-email-preset button {
-  min-height: calc(var(--control-h-md) - 4px);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: var(--c-fill-2);
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-:root:root .ui-email-preset button:hover {
-  background: var(--c-fill-3);
-}
-:root:root .ui-email-actions {
-  gap: 8px;
-  margin-top: 0;
-  padding-top: 16px;
-  border-top: var(--hairline) solid var(--c-separator);
-}
-:root:root .ui-email-action-hint {
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
+/* The 不加密 warning sits inside the connection card, under the encryption row. */
+:root:root .ui-email-group .ui-group-card > .ui-email-card-notice {
+  margin: 0 24px 16px;
 }
 :root:root .ui-email-load-failed {
   padding: 16px;
@@ -2457,7 +2425,7 @@
   border-radius: var(--r-2);
   background: var(--c-fill-2);
 }
-:root:root .mset :is(.pcard-field .fl, .connect-head .step) {
+:root:root .mset .pcard-field .fl {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
@@ -2493,10 +2461,6 @@
 }
 
 /* ── Connection form (stacked entry: labels 12/600 ink2, hints beneath controls 11.5 ink4) ── */
-:root:root .mset .connect-head {
-  border-bottom: 0;
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--c-separator);
-}
 :root:root .mset .connect-foot {
   border-top: 0;
   background: transparent;
@@ -2526,19 +2490,59 @@
   font-size: 0.8125rem;
   line-height: 1.55;
 }
-:root:root .mset .model-editor-connection .connect-head {
-  padding: 18px 22px;
-  background: var(--c-surface-2);
-}
-:root:root .mset .model-editor-connection .connect-head .t {
-  font-size: 1.0625rem;
-}
-:root:root .mset .model-editor-connection .connect-head .step {
-  font-size: 0.75rem;
-}
 :root:root .mset .model-editor-connection .connect-body {
   gap: 22px;
   padding: 22px;
+}
+/* Grouped connection form (config-form S5): no outer card; each group carries its own card of label-left rows. */
+:root:root .mset .connect.connect--grouped {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* Beats the phone padding of .model-editor-connection .connect-body. */
+:root:root .mset .connect.connect--grouped .connect-body {
+  gap: 0;
+  padding: 0;
+}
+:root:root .mset .connect--grouped .connect-body > .test-result {
+  margin-top: 12px;
+}
+/* Tall controls (protocol cards, templates): label and hint start at the top of the row. */
+:root:root .mset .connect--grouped .ui-group-card > .settings-field.connect-row--top {
+  grid-template-rows: auto 1fr;
+  align-items: start;
+}
+:root:root .mset .connect--grouped .connect-control {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+:root:root .mset .connect--grouped .connect-endpoint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+:root:root .mset .connect--grouped .connect-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+:root:root .mset .connect--grouped .ui-group-title.configuration-field-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+:root:root .mset .connect--grouped .connect-uses-card > .ui-table {
+  width: 100%;
+}
+:root:root .mset .connect--grouped .connect-uses-card code {
+  font-family: var(--f-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 :root:root .mset .model-editor-connection .fld {
   gap: 8px;
@@ -2546,8 +2550,7 @@
 :root:root .mset .model-editor-connection .fld label {
   font-size: 0.875rem;
 }
-:root:root .mset .model-editor-connection .fld .hint,
-:root:root .mset .model-editor-connection .proto-hint {
+:root:root .mset .model-editor-connection .fld .hint {
   font-size: 0.8125rem;
   line-height: 1.55;
   color: var(--c-ink-3);

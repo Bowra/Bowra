@@ -891,6 +891,7 @@ _INTERACTIVE_FALLBACK_COPY: dict[str, str] = {
     "en-US": "Please view the interactive content in the online report",
     "de-DE": "Bitte öffnen Sie die interaktiven Inhalte im Online-Bericht.",
     "fr-FR": "Consultez le contenu interactif dans le rapport en ligne.",
+    "es-ES": "Consulta el contenido interactivo en el informe en línea.",
 }
 
 

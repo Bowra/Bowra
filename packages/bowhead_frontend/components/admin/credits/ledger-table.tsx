@@ -15,6 +15,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { Table, TableRow } from "@/components/ui/table";
 import { fetchUserLedger, type LedgerEntry } from "@/lib/admin-credits-api";
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import { formatDateTime } from "@/lib/locale";
@@ -98,7 +99,7 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
         </div>
       ) : (
       <div className="ui-table-frame legacy-credits-ledger-frame">
-        <table className="ui-table legacy-credits-ledger-table">
+        <Table frame={false} className="legacy-credits-ledger-table" label={t("ledger_table_title")}>
           <thead>
             <tr>
               <Th>{t("ledger_col_time")}</Th>
@@ -127,7 +128,7 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
               items.map((it) => <LedgerRow key={it.id} entry={it} />)
             )}
           </tbody>
-        </table>
+        </Table>
       </div>
       )}
 
@@ -214,7 +215,7 @@ function LedgerListRow({ entry }: { entry: LedgerEntry }) {
 function LedgerRow({ entry }: { entry: LedgerEntry }) {
   const locale = useLocale();
   return (
-    <tr className="legacy-credits-ledger-row">
+    <TableRow className="legacy-credits-ledger-row">
       <td className="legacy-credits-ledger-td">
         <span className="legacy-credits-ledger-meta legacy-credits-ledger-time">
           {formatDate(entry.created_at, locale)}
@@ -246,7 +247,7 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
       <td className={`legacy-credits-ledger-td legacy-credits-ledger-td--right legacy-credits-ledger-delta ui-num${entry.delta > 0 ? " is-positive" : ""}`}>
         <LedgerDelta delta={entry.delta} />
       </td>
-    </tr>
+    </TableRow>
   );
 }
 

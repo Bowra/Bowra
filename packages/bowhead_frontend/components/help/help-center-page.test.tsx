@@ -95,6 +95,30 @@ describe("HelpCenterPage", () => {
     delete window.__BOWHEAD_BASE_PATH__;
   });
 
+  it("renders distinct Unicode heading targets for Help links", () => {
+    search.article = "overview";
+    const translated = articles.map((article) => article.id === "overview"
+      ? { ...article, content: "# Guía\n\n## Configuración de la conexión\n\n## Configuración de la conexión" }
+      : article);
+    renderIntl(<HelpCenterPage articles={translated} />);
+    const headings = screen.getAllByRole("heading", { name: "Configuración de la conexión" });
+    expect(headings.map((heading) => heading.id)).toEqual(["configuración-de-la-conexión", "configuración-de-la-conexión-1"]);
+  });
+
+  it("scrolls to a heading when a Help article opens with a fragment", () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    window.history.replaceState(null, "", "/help/?article=overview#configuraci%C3%B3n");
+    try {
+      const translated = articles.map((article) => article.id === "overview" ? { ...article, content: "# Configuración" } : article);
+      renderIntl(<HelpCenterPage articles={translated} />);
+      expect(scroll).toHaveBeenCalledOnce();
+    } finally {
+      window.history.replaceState(null, "", "/");
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
   it("renders the overview and turns Mermaid source into a diagram", () => {
     renderIntl(<HelpCenterPage articles={articles} />);
 

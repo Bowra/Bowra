@@ -308,3 +308,28 @@ it("explains an AI drafting timeout instead of asking for a refresh", async () =
   expect(await screen.findByText(/AI 起草超过 2 分半还没完成/)).toBeTruthy();
   expect(screen.queryByText("建议暂时无法读取，请刷新后重试。")).toBeNull();
 });
+
+it("beside a chat composer, Let Coach redraft it hands over to the chat without reading the draft or opening the form", async () => {
+  mocks.list.mockResolvedValue([]);
+  const onDraftWithCoach = vi.fn(async () => true);
+  const onRequestAiDraft = vi.fn();
+  renderIntl(<SubagentCanvasDraftEditor manualDraft={{ ...draft, source_mode: "turn" }} inlineGeneration onDraftWithCoach={onDraftWithCoach}
+    onRequestAiDraft={onRequestAiDraft} onClose={vi.fn()} onCreated={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "让 Coach 重新起草" }));
+  await waitFor(() => expect(onDraftWithCoach).toHaveBeenCalledOnce());
+  await act(async () => {});
+  expect(mocks.get).not.toHaveBeenCalled();
+  expect(onRequestAiDraft).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "生成建议" })).toBeNull();
+});
+
+it("opens the description form when Coach can't be put into the composer", async () => {
+  mocks.list.mockResolvedValue([]);
+  mocks.get.mockResolvedValue({ ...draft, source_mode: "turn" });
+  mocks.flush.mockResolvedValue(undefined);
+  const onDraftWithCoach = vi.fn(async () => false);
+  renderIntl(<SubagentCanvasDraftEditor manualDraft={{ ...draft, source_mode: "turn" }} inlineGeneration onDraftWithCoach={onDraftWithCoach}
+    onRequestAiDraft={vi.fn()} onClose={vi.fn()} onCreated={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "让 Coach 重新起草" }));
+  expect(await screen.findByRole("button", { name: "生成建议" })).toBeTruthy();
+});

@@ -2,8 +2,11 @@
 
 /**
  * kb-matrix M2 — Add-column panel (FR-2/FR-3; design r2 AddColumnPanel verbatim).
- * Question textarea → [让 AI 建议] (draft endpoint, failure 200+fallback never blocks manual input) →
- * name + type segments + collapsed extraction hint → [创建并运行]/[仅创建].
+ * Question textarea → name + type segments + collapsed extraction hint → [创建并运行]/[仅创建].
+ * The question alone is enough: until the person names the column, its name follows the question (its first
+ * DEFAULT_NAME_LENGTH characters, as the server's draft fallback does) and the type is a question column.
+ * [让 AI 建议] (draft endpoint, failure 200+fallback never blocks manual input) fills name, type and options.
+ * While the create buttons are unavailable, the reason shows under them.
  */
 
 import { useState } from "react";
@@ -14,6 +17,9 @@ import { type ColumnDraft, type NewColumnIn, draftColumn } from "@/lib/kb-matrix
 import { IcChevR, IcSpark, IcSpin, IcX } from "./matrix-icons";
 import { OptionsEditor } from "./options-editor";
 import { TypePicker8 } from "./type-picker";
+
+/** The default name takes this many characters of the question (the draft endpoint's fallback does the same). */
+const DEFAULT_NAME_LENGTH = 20;
 
 /** Options only for select/multi_select (hide options editor for other types). */
 function needsOptions(type: string): boolean {
@@ -33,7 +39,8 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
   const t = useTranslations("kbMatrix");
   const [q, setQ] = useState("");
   const [stage, setStage] = useState<Stage>("empty");
-  const [name, setName] = useState("");
+  // null = not named yet: the name follows the question.
+  const [name, setName] = useState<string | null>(null);
   const [type, setType] = useState<string>("question");
   const [hint, setHint] = useState("");
   const [adv, setAdv] = useState(false);
@@ -46,7 +53,8 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
     setStage("drafting");
     try {
       const d: ColumnDraft = await draftColumn(matrixId, q.trim());
-      setName(d.name);
+      // A fallback draft only repeats the question's start, so the name keeps following the question.
+      if (!d.fallback) setName(d.name);
       // wave-2: 8-type picker is live; accept AI-suggested select/multi_select/boolean directly
       // (no longer clamp back to question); returned options prefill editor with “AI 建议” trailing marker.
       setType(d.type);
@@ -57,22 +65,34 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
       if (d.extraction_hint) setHint(d.extraction_hint);
       setStage(d.fallback ? "failed" : "ready");
     } catch {
-      // FR-3: draft failure never blocks manual input.
-      if (!name) setName(q.trim().slice(0, 20));
+      // FR-3: draft failure never blocks manual input (the name keeps following the question).
       setStage("failed");
     }
   };
 
-  const ready = stage === "ready" || stage === "failed";
+  const question = q.trim();
+  const shownName = name ?? Array.from(question).slice(0, DEFAULT_NAME_LENGTH).join("");
+  const showFields = question.length > 0 || stage !== "empty";
   const showOpts = needsOptions(type);
   // Mirror server options_required: select/multi_select without options cannot submit.
   const optionsMissing = showOpts && options.length === 0;
+  // Why the create buttons are unavailable (null: they are available).
+  const blockedReason = !question
+    ? t("addcol_need_question")
+    : stage === "drafting"
+      ? null
+      : !shownName.trim()
+        ? t("addcol_need_name")
+        : optionsMissing
+          ? t("err_options_required")
+          : null;
+  const canCreate = !!question && stage !== "drafting" && !!shownName.trim() && !optionsMissing && !creating;
   const submit = (run: boolean) =>
     onCreate(
       {
-        name: name.trim(),
+        name: shownName.trim(),
         type,
-        question: q.trim(),
+        question,
         extraction_hint: hint.trim() || undefined,
         // Send options only for select/multi_select (server ignores/rejects other types with 422).
         ...(showOpts ? { options } : {}),
@@ -104,7 +124,7 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
             type="button"
             className="kb-btn kb-btn-secondary"
             style={{ marginTop: 10 }}
-            disabled={!q.trim()}
+            disabled={!question}
             onClick={draft}
           >
             <IcSpark s={14} />
@@ -118,17 +138,29 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
           </div>
         )}
         {stage === "failed" && <div className="mx-inlineerr">{t("addcol_draft_failed")}</div>}
-        {ready && (
-          <div className="mx-suggest">
+        {showFields && stage !== "drafting" && (
+          <div className="mx-suggest" data-testid="kb-matrix-addcol-fields">
             <div className="lab">
-              <IcSpark s={12} style={{ color: "var(--c-accent)" }} />
-              {t("addcol_ai_label")}
+              {stage === "ready" ? (
+                <>
+                  <IcSpark s={12} style={{ color: "var(--c-accent)" }} />
+                  {t("addcol_ai_label")}
+                </>
+              ) : (
+                t("addcol_fields_label")
+              )}
             </div>
-            <input className="mx-inp" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("addcol_name_placeholder")} />
+            <input
+              className="mx-inp"
+              value={shownName}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("addcol_name_placeholder")}
+              aria-label={t("addcol_name_placeholder")}
+            />
             <div className="mx-seclabel" style={{ marginTop: 12 }}>{t("type_section")}</div>
             <TypePicker8 value={type} onChange={setType} />
             <div className="hint" style={{ marginTop: 10 }}>
-              {stage === "ready" ? t("addcol_hint_ready") : ""}
+              {stage === "ready" ? t("addcol_hint_ready") : stage === "empty" && name === null ? t("addcol_hint_default") : ""}
               {type === "question" && (
                 <>
                   <br />
@@ -138,10 +170,10 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
             </div>
           </div>
         )}
-        {ready && showOpts && (
+        {showFields && stage !== "drafting" && showOpts && (
           <OptionsEditor value={options} onChange={setOptions} aiValues={aiOptions} />
         )}
-        {stage !== "empty" && (
+        {showFields && (
           <div className={"mx-adv" + (adv ? " open" : "")}>
             <div
               className="mx-adv-head"
@@ -179,7 +211,8 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
         <button
           type="button"
           className="kb-btn kb-btn-primary"
-          disabled={!ready || !name.trim() || optionsMissing || creating}
+          disabled={!canCreate}
+          aria-describedby={blockedReason ? "kb-matrix-addcol-reason" : undefined}
           onClick={() => submit(true)}
         >
           {t("addcol_create_run")}
@@ -187,7 +220,8 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
         <button
           type="button"
           className="kb-btn kb-btn-secondary"
-          disabled={!ready || !name.trim() || optionsMissing || creating}
+          disabled={!canCreate}
+          aria-describedby={blockedReason ? "kb-matrix-addcol-reason" : undefined}
           onClick={() => submit(false)}
         >
           {t("addcol_create_only")}
@@ -195,6 +229,11 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
         <button type="button" className="kb-btn kb-btn-ghost" onClick={onClose}>
           {t("cancel")}
         </button>
+        {blockedReason && (
+          <p className="mx-addcol-reason" id="kb-matrix-addcol-reason" data-testid="kb-matrix-addcol-reason">
+            {blockedReason}
+          </p>
+        )}
       </div>
     </div>
   );

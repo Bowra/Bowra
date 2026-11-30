@@ -157,6 +157,18 @@ describe("知识库引用角标", () => {
     await screen.findByText("知识库 · 空间 · 第 5 段");
   });
 
+  it("shows the words of a PDF chunk the parser left as HTML, not its tags, fence or entities", async () => {
+    const html = '```html\n<p>纯度检测</p>\n<table><tr><td style="text-align:center">纯度</td><td>&gt;99%</td></tr></table>\n```';
+    mockChunks({ chunks: [{ chunk_id: "chunk_a", content: html, page: null, section_title: null, role: "body", chunk_index: 2 }], total: 1 });
+    const { container } = render([KB]);
+    fireEvent.click(container.querySelector(".bh-artifact-chip") as HTMLElement);
+    await screen.findByText("知识库 · 空间 · 第 2 段");
+    const quote = container.querySelector(".bh-kb-source-quote")?.textContent ?? "";
+    expect(quote).toContain("纯度检测");
+    expect(quote).toContain("纯度 >99%");
+    for (const raw of ["```", "<p>", "<td", "&gt;"]) expect(quote).not.toContain(raw);
+  });
+
   it("片段已不在：提示原文已更新，不显示任何原文", async () => {
     mockChunks({ chunks: [{ chunk_id: "chunk_other", content: "重新处理后的另一段", page: null, section_title: null, role: "intro", chunk_index: 1 }], total: 1 });
     const { container } = render([KB]);

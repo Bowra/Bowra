@@ -130,6 +130,12 @@ _MESSAGES: dict[str, dict[str, str]] = {
         REASON_NO_ATTRIBUTION: "L’origine de cet élément n’est pas identifiable : il ne provient ni d’un échange de conversation ni d’une création manuelle de votre part dans « Paramètres › Mémoire ». Il n’a donc pas été enregistré.",
         REASON_CONTAINS_SECRET: "Ce contenu contient des identifiants ou des secrets ; il n’a donc pas été enregistré dans la mémoire à long terme.",
     },
+    "es-ES": {
+        REASON_LANGUAGE_IS_A_SETTING: "El idioma de respuesta es una configuración, no una memoria, por lo que esto no se ha guardado en la memoria.",
+        REASON_ONE_OFF: "Esto parece una petición puntual para esta intervención y no una preferencia duradera, por lo que no se ha guardado en la memoria a largo plazo.",
+        REASON_NO_ATTRIBUTION: "No se conoce el origen de este contenido: no pertenece a una intervención ni lo creaste manualmente en Configuración › Memoria. Por eso no se ha guardado.",
+        REASON_CONTAINS_SECRET: "Este contenido contiene credenciales o secretos, por lo que no se ha guardado en la memoria a largo plazo.",
+    },
 }
 
 

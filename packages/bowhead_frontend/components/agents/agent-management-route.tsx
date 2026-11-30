@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/lib/use-app-router";
 import { agentManagementReturnHref } from "@/lib/agent-navigation";
 import { CapabilityLink } from "@/components/capabilities/capability-link";
@@ -11,6 +11,7 @@ import { CreateSubagentCard } from "@/components/canvas/sections/create-subagent
 import { useAuthSession } from "@/lib/auth/auth-session-context";
 import { getAgentWorkingCopy } from "@/lib/agents-api";
 import { ApiError } from "@/lib/api-client";
+import { httpFailureKind, withHttpFailureReason } from "@/lib/user-facing-error";
 import { getSubagentManager, type TeamSubagentOwnerManagerDetail } from "@/lib/team-subagents-api";
 import { AgentManagement } from "./agent-management";
 import { AgentReleaseManager } from "./agent-release-manager";
@@ -22,7 +23,20 @@ type OwnerEditorState =
   | { kind: "revisioned" }
   | { kind: "legacy"; detail: TeamSubagentOwnerManagerDetail }
   | { kind: "unavailable" }
-  | { kind: "error" };
+  /** The current user may not manage this Agent, or it does not exist (the API does not say which). */
+  | { kind: "no_access" }
+  | { kind: "error"; cause: unknown };
+
+/**
+ * The API answers 404 for a missing Agent and for one the user can't see, and 403 for one they see but can't
+ * manage; retrying changes neither. A proxy's own 404 page is a failed read and keeps Retry.
+ */
+function ownerReadFailure(cause: unknown): OwnerEditorState {
+  const status = cause && typeof cause === "object" ? (cause as { status?: unknown }).status : undefined;
+  return (status === 403 || status === 404) && httpFailureKind(cause) === null
+    ? { kind: "no_access" }
+    : { kind: "error", cause };
+}
 
 function AgentOwnerManager({ agentId, returnHref }: { agentId: string; returnHref: string }) {
   const router = useAppRouter();
@@ -56,10 +70,10 @@ function AgentOwnerManager({ agentId, returnHref }: { agentId: string; returnHre
         if (!cancelled) setState({ kind: managementReady ? "revisioned" : "unavailable" });
       } catch (cause) {
         if (!cancelled) setState(cause instanceof ApiError && cause.code === "agent_release_cutover_required"
-          ? { kind: "legacy", detail } : { kind: "error" });
+          ? { kind: "legacy", detail } : ownerReadFailure(cause));
       }
-    }).catch(() => {
-      if (!cancelled) setState({ kind: "error" });
+    }).catch((cause: unknown) => {
+      if (!cancelled) setState(ownerReadFailure(cause));
     });
     return () => { cancelled = true; };
   }, [agentId, hasSession, managementReady, retryKey]);
@@ -73,11 +87,23 @@ function AgentOwnerManager({ agentId, returnHref }: { agentId: string; returnHre
       <CreateSubagentCard key={agentId} editing={state.detail} onClose={() => router.push(returnHref)} />
     </div>;
   }
+  if (state.kind === "no_access") {
+    // One neutral sentence for both cases, so the page never confirms that a private Agent exists.
+    return <div className="am-page am-release-page">
+      <AgentBreadcrumb href={returnHref} label={t("back_to_manage")} />
+      <div className="am-notice am-notice--links" role="alert">
+        <span>{t("release_workbench_no_access")}</span>
+        <CapabilityLink href={`/agents/detail/?${new URLSearchParams({ id: agentId })}`}>{t("release_workbench_open_detail")}</CapabilityLink>
+        <CapabilityLink href={returnHref}>{t("release_workbench_back")}</CapabilityLink>
+      </div>
+    </div>;
+  }
   return <div className="am-page am-release-page">
     <AgentBreadcrumb href={returnHref} label={t("back_to_manage")} />
     <div className="am-notice" role="alert">
-      <span>{state.kind === "legacy" ? t("legacy_editor_unavailable") : state.kind === "unavailable" ? t("release_management_unavailable") : t("release_load_failed")}</span>
-      <button onClick={() => setRetryKey((value) => value + 1)}>{t("retry")}</button>
+      <span>{state.kind === "legacy" ? t("legacy_editor_unavailable") : state.kind === "unavailable" ? t("release_management_unavailable") : withHttpFailureReason(t("release_load_failed"), state.cause, { read: true })}</span>
+      {/* Only a failed read can succeed on retry; license, read-only and rollout states need an administrator. */}
+      {state.kind === "error" ? <button onClick={() => setRetryKey((value) => value + 1)}>{t("retry")}</button> : null}
     </div>
   </div>;
 }
@@ -89,11 +115,13 @@ export function AgentManagementRoute() {
   const agentId = query.get("agent_id");
   const candidateId = query.get("release_candidate");
   const router = useAppRouter();
+  // The management layout stays mounted across its routes, so check again after each navigation.
+  const pathname = usePathname();
   useEffect(() => {
     if (!agentId && window.location.pathname.replace(/\/+$/, "").endsWith("/agents/manage")) {
       router.replace("/agents/manage/hired/");
     }
-  }, [agentId, router]);
+  }, [agentId, pathname, router]);
   if (candidateId && agentId) return <AgentReleaseReview key={`${agentId}:${candidateId}`} agentId={agentId} candidateId={candidateId} />;
   if (agentId) return <AgentOwnerManager key={agentId} agentId={agentId} returnHref={agentManagementReturnHref(search)} />;
   return <AgentManagement />;

@@ -40,6 +40,7 @@ from bowhead_core.datarc_selection import (
     accepted_datarc_selection,
     switch_datarc_selection,
 )
+from bowhead_core.datarc_workspace_reads import DATARC_WORKSPACE_ARG_SCHEMA, connection_datarc_roster, with_datarc_workspace
 from bowhead_core.document_revision_target import DocumentRevisionTarget
 from bowhead_core.resource_access import (
     resource_grant_targets_for_tool as _shared_resource_grant_targets_for_tool,
@@ -1040,6 +1041,10 @@ class ToolExecutionContext:
     # have distinct contexts. Concurrent sibling calls can already be in flight before
     # either sets the latch; this is not an in-flight synchronization mechanism.
     bi_outage: BIOutageLatch = field(default_factory=BIOutageLatch)
+    # Artifact ID -> the `data_source` of the bi_query that wrote it in this Turn. Shallow copies
+    # (helpers, per-call workspace reads) share it, so a chart finds the workspace its rows came
+    # from even when another workspace is selected.
+    datarc_artifact_sources: dict[str, dict[str, str]] = field(default_factory=dict, repr=False, compare=False)
     # P0-SEC-1: project_id for cross-project scope filtering. Sprint θ propagates
     # this from sctx (set by gateway from request) so KB / fact-store calls in
     # tool handlers can apply project-scoped filters. None = workspace-global
@@ -2595,11 +2600,11 @@ def build_default_registry() -> ToolRegistry:
                     ". "
                     "没有 `display` 键才用 names[0] 称呼."
                 ),
-                # No arguments: fetch all measures + dimensions concurrently. A former `kind` switch
-                # was removed for falsely reporting "0 测度" to users (see handler comments).
-                input_schema={"type": "object", "properties": {}},
+                # Only the optional per-call workspace: fetch all measures + dimensions concurrently. A former
+                # `kind` switch was removed for falsely reporting "0 测度" to users (see handler comments).
+                input_schema={"type": "object", "properties": {"workspace": DATARC_WORKSPACE_ARG_SCHEMA}},
             ),
-            handler=_schema,
+            handler=with_datarc_workspace(_schema),
         )
     )
 
@@ -2846,6 +2851,8 @@ def build_default_registry() -> ToolRegistry:
                     row_count=len(csv_rows),
                 )
                 out["artifact_id"] = art.id
+                if isinstance(out.get("data_source"), dict):
+                    ctx.datarc_artifact_sources[art.id] = dict(out["data_source"])
                 out["artifact_filename"] = art.filename
                 from bowhead_core.canvas_tools import _parse_csv_with_types
                 from bowhead_core.chart.binding_catalog import build_binding_catalog
@@ -3515,37 +3522,39 @@ def build_default_registry() -> ToolRegistry:
                             "enum": ["display", "analyze", "compute"],
                             "description": "(single-value path 时) ask_question 的 mode hint.",
                         },
+                        "workspace": DATARC_WORKSPACE_ARG_SCHEMA,
                     },
                     "required": ["queries"],
                     # λ-F2/F3: remove `text` and `fast`. Internal callers use _normalize_bi_query_args (text→queries=[text]).
                     # `fast` fully removed: backend auto-detect + group_by hard override.
                 },
             ),
-            handler=_query,
+            handler=with_datarc_workspace(_query),
         )
     )
 
-    # bi-workspace-list direction ① (2026-09-03): soft cap for inspection within one turn, not a hard cap;
-    # only switch hint variants; server rejects no calls. Value comes from actual iteration budget: Lead
-    # max_iterations=12; each workspace inspection takes two iterations (switch+bi_schema), minus one each for list
-    # and closing ⇒ ~5 workspaces per turn (live an observed execution: forcing 32 workspaces exhausted the cap).
+    # bi-workspace-list direction ① (2026-09-03), revised for per-call reads (2026-11-30): reading every
+    # workspace's schema is one call each, and each result is long. Above this many workspaces the hint
+    # states that one Turn's step and context budget may not hold them all; the server rejects nothing.
     _WORKSPACE_TOUR_SOFT_LIMIT = 5
 
     # ─── tool_list_workspaces（bi-workspace-list，2026-09-02）────────
     # Production s_a233883d468a: Lead is structurally blind to "我有哪些工作区"; accessible lists exist on ctx every turn
     # but appear only in three patches: switch failure / did_you_mean / catalog after skipping picker.
-    # Model truthfully answers "我没有工具能列出工作区". This tool provides a direct read-only
-    # list entry. Compared live (deepseek-v4-flash × 4 variants × 3 trials):
-    # tool-only, unchanged Lead prompt yielded discovery 6/6; prompt injection added no value and cost ~200 tok per turn,
-    # so ship only the tool, without a prompt block. Routing discipline goes in result hints (models obeyed in tests,
-    # including switching back after inspection); "不要连环重复切换" guards the inspection loops seen in two of four deep runs
-    # (hop cap truncates them, but burns the whole turn).
+    # Model truthfully answers "我没有工具能列出工作区". This tool provides a direct read-only list entry.
+    # The hint states mechanism facts only (per-call `workspace` reads, switching for later Turns); whether
+    # another workspace fits a question is the model's judgment (cross-workspace design D1, 2026-11-29).
     async def _list_workspaces(args: dict[str, Any], ctx: ToolExecutionContext) -> Any:
         tool = str(args.get("tool") or "datarc")
         binding = CONNECTOR_CONTEXT_BINDINGS.get(tool)
         if binding is None:
             return {"ok": False, "error": "unsupported_tool", "tool": tool}
         accessible, names = _connector_accessible_roster(ctx, binding)
+        if not accessible and binding.connector == "datarc":
+            # Pinned runs (scheduled, IM, approvals) carry no roster snapshot: read it from the Team connection
+            # instead of answering that the user has no accessible workspaces.
+            accessible = await connection_datarc_roster(ctx)
+            names = [str(w["name"]) for w in accessible]
         if not accessible:
             # Review c1: an empty accessible list is **the answer itself** ("你没有可访问的工作区"),
             # not a fault; error_kind renders it as an expected outcome (EXPECTED_OUTCOME_
@@ -3570,55 +3579,18 @@ def build_default_registry() -> ToolRegistry:
             active_id = str(getattr(ctx, binding.active_id_attr, "") or "")
             if active_id:
                 current = next((n for w, n in zip(accessible, names) if str(w["id"]) == active_id), "")
-        # Delegation wording (_LEAD_TOOL_DENY permanently excludes bi_query): inspect capabilities with bi_schema
-        # (Lead has it), but fetch data through spawn; hints must not direct Lead to tools it lacks.
-        # bi-answer-correctness B2 (2026-09-15, user decision): original "明显属于另一个工作区才切换，不确定就先问"
-        # permits silent switches after model judgment, contradicting tool_switch_context description (only explicit user requests, review c4). Unify on asking first.
-        base_hint = (
-            "这就是完整列表。普通数据问题不要逐个工作区查询——默认在当前数据源工作区查。"
-            "问题看起来属于另一个数据源工作区时，先用 clarification_ask 问用户要不要切换，"
-            "用户同意后再调 tool_switch_context；不要自己切换。"
+        hint = (
+            "This is the complete list. `current` is the Chat's selected workspace. Data Tools read it unless their `workspace` argument "
+            "names another listed workspace for that call; tool_switch_context changes the selection for later Turns."
         )
         if len(names) > _WORKSPACE_TOUR_SOFT_LIMIT:
-            # Live 116 evidence (1.2.17, an observed task): full inspection of 32 workspaces cannot structurally fit
-            # one turn; first blindly switch 31 in parallel, then inspect correctly, iter=12 reaches Lead cap and user receives
-            # "本次分析未能完成". Scale guidance changes only plan shape, not a hard limit: server rejects nothing;
-            # model chooses based on user intent (focus / batch / plan_propose).
-            tour_hint = (
-                f"注意：工作区较多（{len(names)} 个），不要在本轮逐个盘点——单轮迭代预算装不下，"
-                "中途会失败。用户要求盘点全部时：先把名单给用户，建议挑重点或分批，"
-                "或调 plan_propose 出分步计划让用户确认；选定范围后再逐个切换"
-                f"（一次只发起一个切换调用，并行切换互相覆盖没有意义；切完立即用 {binding.inspect_tool} 盘点，"
-                "要取数则 spawn 取数 peer），完成后切回原来的工作区。"
-            )
-        else:
-            tour_hint = (
-                "仅当用户明确要求盘点全部时才逐个切换（一次只发起一个切换调用，并行切换互相"
-                f"覆盖没有意义；每切换一个立即用 {binding.inspect_tool} 盘点该工作区，要取数则 spawn 取数 peer），"
-                "全部完成后切回原来的工作区。"
-            )
-        if ctx.role != "lead" and ctx.role is not None:
-            # Analyst profiles have different grants; never require Lead-only
-            # question, delegation or Plan Tools to use this read-only list.
-            return {
-                "ok": True,
-                "total": len(names),
-                "current": current,
-                "workspaces": names,
-                "hint": (
-                    "This is the complete workspace list. Normally use the selected workspace. "
-                    "If the user explicitly requested another source and tool_switch_context is available, "
-                    "call it separately before dependent reads. Remember a source only on an explicit request. "
-                    "A topic mismatch alone does not authorize switching; return the needed choice through "
-                    "your existing question handoff. Use only Tools actually available to you."
-                ),
-            }
+            hint += f" There are {len(names)} workspaces; reading every workspace's schema in one Turn may exceed its step and context budget."
         return {
             "ok": True,
             "total": len(names),
             "current": current,
             "workspaces": names,
-            "hint": base_hint + tour_hint,
+            "hint": hint,
         }
 
     reg.register(
@@ -3626,8 +3598,8 @@ def build_default_registry() -> ToolRegistry:
             schema=ToolSchema(
                 name="tool_list_workspaces",
                 description=(
-                    "List all source workspaces accessible to the current user, including the currently connected one. "
-                    "Use this to answer which source workspaces are available or to discover them before switching or inspection."
+                    "List all source workspaces accessible to the current user; `current` is the Chat's selected workspace. "
+                    "Datarc data Tools can read any listed workspace for one call through their `workspace` argument."
                 ),
                 input_schema={
                     "type": "object",
@@ -3800,13 +3772,12 @@ def build_default_registry() -> ToolRegistry:
                 name="tool_switch_context",
                 # T2#9 deliberately does not parameterize ②: description stays literal (single-tenant equivalent);
                 # change to a generic template when the second binding arrives (e.g. switch connector context).
-                # bi-workspace-list: original "仅当用户明确要求更换工作区时使用" blocks inspection requests
-                # such as "每个工作区都看看" (not naming each workspace ≠ no authorization to switch).
-                # Review c4: inspection branch must retain the explicit-request constraint; removing it lets the model
-                # decide a question needs another workspace and silently switch session context.
+                # Switching changes the Chat's selection and preference, so it stays tied to a user request.
+                # Reading another workspace (including inspecting several) uses the data Tools' per-call
+                # `workspace` argument, which changes no selection (cross-workspace design, 2026-11-29).
                 description=(
-                    "Switch the current source workspace. Use only when the user explicitly requests a switch or explicitly requests "
-                    "inspecting multiple source workspaces one by one. Pass the target workspace name in name; "
+                    "Change this Chat's selected source workspace; later calls and Turns read it. Reading another workspace for some calls needs no "
+                    "switch: pass `workspace` to the data Tool. Use when the user asks to change the source. Pass the target workspace name in name; "
                     "call tool_list_workspaces first if the available names are unknown."
                 ),
                 input_schema={

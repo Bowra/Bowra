@@ -171,7 +171,19 @@ def test_r9_all_invalid_insights_drop_triggers_r7_hard_reject() -> None:
     ]
     res = auto_fix_payload(p)
     assert res.hard_reject
-    assert "R7" in res.hard_reject_reason
+    assert res.hard_reject_reason.startswith("R7: all 2 insights were dropped during auto-fix; each needs title, thesis, narrative and evidence.")
+
+
+def test_r7_says_a_payload_without_insights_has_none_rather_than_that_they_were_dropped() -> None:
+    """Spike helper-return-shape-2026-11-29: 'all insights dropped' for an empty list sent helpers to invent insights."""
+    p = _base_valid_payload()
+    p["insights"] = []
+    res = auto_fix_payload(p)
+    assert res.hard_reject
+    assert res.hard_reject_reason == (
+        "R7: payload has no insights. A report needs at least one insight with evidence. "
+        "With no data to report, return payload.error with kind and message instead."
+    )
 
 
 # ─────────────────────────────────────────────────────────────
@@ -594,7 +606,7 @@ def test_auto_fix_is_idempotent_when_rerun() -> None:
 def test_chat_declaration_is_not_downgraded_by_length(monkeypatch: pytest.MonkeyPatch) -> None:
     """批 5ⓐ（用户拍板 2026-08-20）：写了 chat 就是 chat——**不再**因为「超出短答边界」
     （长摘要 / 多 KPI）被降级成 report。长文在聊天里难读是 agent 的判断依据，不是后端的判据。
-    116 t_0f77a0a0bd3b 那个形状（多 KPI 无 insights）现在原样通过。"""
+    an observed execution 那个形状（多 KPI 无 insights）现在原样通过。"""
     p = {
         "delivery_surface": "chat",
         "exec_summary": "近3月各品牌销售额与利润率对比…" * 50,

@@ -26,7 +26,8 @@ import { AlertCircle, Check, ChevronDown } from "@/components/icons";
 import { MenuFloating, useMenu, useMenuItem } from "@/components/ui/menu";
 import { appPath } from "@/lib/base-path";
 import type { Locale } from "@/lib/locale";
-import { LOCALE_NATIVE_NAME, LOCALE_ORDER, writeLocaleCookie } from "@/lib/locale-names";
+import { LOCALE_NATIVE_NAME, writeLocaleCookie } from "@/lib/locale-names";
+import { useAvailableLocales } from "@/lib/use-available-locales";
 import {
   isCanonicalBrandBundle,
   type BrandRenderable,
@@ -238,13 +239,14 @@ export function usePublicEmailDraft(restore: (email: string) => void): void {
 
 function PublicLocaleMenu() {
   const locale = useLocale() as Locale;
+  const locales = useAvailableLocales();
   const t = useTranslations("topbar");
   const [open, setOpen] = useState(false);
   const menu = useMenu({
     open,
     onOpenChange: setOpen,
     placement: "top",
-    selectedIndex: LOCALE_ORDER.indexOf(locale),
+    selectedIndex: locales.indexOf(locale),
   });
   return (
     <>
@@ -266,7 +268,7 @@ function PublicLocaleMenu() {
           ref={menu.refs.setFloating}
           {...menu.getFloatingProps({ className: "pub-menu" })}
         >
-          {LOCALE_ORDER.map((option) => (
+          {locales.map((option) => (
             <LocaleOption
               key={option}
               locale={option}

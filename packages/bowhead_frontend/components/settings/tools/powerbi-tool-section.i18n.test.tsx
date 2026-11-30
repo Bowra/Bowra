@@ -6,7 +6,8 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
-import type { Locale } from "@/lib/locale";
+import type { Locale as AppLocale } from "@/lib/locale";
+type Locale = Exclude<AppLocale, "es-ES">;
 
 vi.mock("@/lib/team-builtin-tools-api", () => ({
   createPowerBiTemplate: vi.fn(),
@@ -23,7 +24,7 @@ import deMessages from "@/messages/de-DE.json";
 import enMessages from "@/messages/en-US.json";
 import frMessages from "@/messages/fr-FR.json";
 
-type PowerBiCopy = { edit: string; dax_templates: string; delete: string; disable: string; edit_title: string; intro: string; secret_keep_placeholder: string };
+type PowerBiCopy = { edit: string; dax_templates: string; delete: string; disable: string; edit_title: string; intro: string; secret_note: string };
 
 /** Expected row actions (menu items, then the enable toggle) and dialog copy straight from a translated catalog. */
 function fromCatalog(copy: PowerBiCopy) {
@@ -31,7 +32,7 @@ function fromCatalog(copy: PowerBiCopy) {
     buttons: [copy.edit, copy.dax_templates, copy.delete, copy.disable],
     title: copy.edit_title,
     intro: copy.intro,
-    secret: copy.secret_keep_placeholder,
+    secret: copy.secret_note,
   };
 }
 
@@ -67,10 +68,11 @@ describe("Power BI 连接设置：按界面语言渲染", () => {
     const moreLabel = more.getAttribute("aria-label") ?? "";
     fireEvent.click(items[0]);
     const dialog = document.body.textContent ?? "";
-    const secret = (document.getElementById("powerbi-tool-secret") as HTMLInputElement).placeholder;
+    // The saved secret is a state with a hint, never a placeholder in an input.
+    const secret = document.getElementById("powerbi-tool-secret-hint")?.textContent ?? "";
     const want = {
-      "zh-CN": { buttons: ["编辑", "DAX 模板", "删除", "停用"], title: "编辑 Power BI", intro: "使用 Microsoft Entra 服务主体连接 Power BI 语义模型。", secret: "留空则保留现有密钥" },
-      "en-US": { buttons: ["Edit", "DAX Templates", "Delete", "Disable"], title: "Edit Power BI", intro: "Connect a Power BI semantic model with a Microsoft Entra service principal.", secret: "Leave blank to keep current secret" },
+      "zh-CN": { buttons: ["编辑", "DAX 模板", "删除", "停用"], title: "编辑 Power BI", intro: "使用 Microsoft Entra 服务主体连接 Power BI 语义模型。", secret: "保存时会先测试能否查询。密钥保存后只显示尾号，不会发给智能体。" },
+      "en-US": { buttons: ["Edit", "DAX Templates", "Delete", "Disable"], title: "Edit Power BI", intro: "Connect a Power BI semantic model with a Microsoft Entra service principal.", secret: "Save tests a query first. After saving, only the last 4 characters of the secret are shown, and it is never sent to agents." },
       "de-DE": fromCatalog(deMessages.powerbi_tool),
       "fr-FR": fromCatalog(frMessages.powerbi_tool),
     }[locale];

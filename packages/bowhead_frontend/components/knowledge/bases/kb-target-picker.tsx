@@ -64,20 +64,26 @@ export function knowledgeBaseTargetOptions(
 
 /**
  * The default "Add to" target (PRD §4.7): the preferred knowledge base (the one you are in, or `?add_to_kb=`) when you can
- * add to it, else the current Space's default when you can add to it, else My knowledge, else the first one you can add to.
+ * add to it, else the default of `fallbackHome` when you can add to it, else the other default (the current Space's or
+ * My knowledge), else the first one you can add to.
+ *
+ * `fallbackHome`: the upload dialog uses the current Space's default; the Files page "加入知识库" uses My knowledge,
+ * as it did before knowledge bases, so a file is never shared with the Space unless the person picks that.
  */
 export function defaultKnowledgeBaseTarget(
   directory: KnowledgeBaseDirectory | null | undefined,
   preferredId?: string | null,
+  fallbackHome: "space" | "personal" = "space",
 ): string | null {
   const all = directoryKnowledgeBases(directory);
   const editable = (kb: KnowledgeBaseDTO | undefined): kb is KnowledgeBaseDTO => Boolean(kb && canAddToKnowledgeBase(kb));
   const preferred = preferredId ? all.find((kb) => kb.id === preferredId) : undefined;
   if (editable(preferred)) return preferred.id;
-  const spaceDefault = directory?.sections.space.find((kb) => kb.is_default);
-  if (editable(spaceDefault)) return spaceDefault.id;
-  const myDefault = directory?.sections.personal.find((kb) => kb.is_default);
-  if (editable(myDefault)) return myDefault.id;
+  const homes: ("space" | "personal")[] = fallbackHome === "personal" ? ["personal", "space"] : ["space", "personal"];
+  for (const home of homes) {
+    const homeDefault = directory?.sections[home].find((kb) => kb.is_default);
+    if (editable(homeDefault)) return homeDefault.id;
+  }
   return all.find((kb) => canAddToKnowledgeBase(kb))?.id ?? null;
 }
 

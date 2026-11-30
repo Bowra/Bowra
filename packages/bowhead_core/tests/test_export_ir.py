@@ -620,6 +620,7 @@ def test_required_visual_asset_and_surface_mismatch_fail_closed() -> None:
     [
         ("de-DE", "Bitte öffnen Sie die interaktiven Inhalte im Online-Bericht."),
         ("fr-FR", "Consultez le contenu interactif dans le rapport en ligne."),
+        ("es-MX", "Consulta el contenido interactivo en el informe en línea."),
     ],
 )
 def test_interactive_export_fallback_uses_snapshot_locale(locale: str, message: str) -> None:

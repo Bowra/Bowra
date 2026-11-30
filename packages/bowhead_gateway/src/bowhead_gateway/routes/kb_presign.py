@@ -24,6 +24,7 @@ from bowhead_core.kb.parse_recovery import heartbeat_iso
 from bowhead_core.kb.permission import KbPermission
 from bowhead_core.kb.schemas import KbFileDTO, KbScopeIn
 from bowhead_core.kb.telemetry import emit_audit
+from bowhead_core.member_storage import MemberStorageError, reconcile_presigned_storage_size
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.sqlite_domains import domain_database_path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -230,6 +231,7 @@ async def kb_presign_single(
 
     # Atomic: count pending + INSERT artifacts + INSERT kb_files in one txn.
     # mirrors files_presign._atomic_insert_pending but adds the kb_files write.
+    quota = await artifact_store.storage_quota(user.id, attribution.artifact_workspace_id)
     async with _open_db(artifact_store.db_path) as db:
         await db.execute("BEGIN IMMEDIATE")
         try:
@@ -242,6 +244,8 @@ async def kb_presign_single(
             if count >= _PRESIGN_PENDING_CAP:
                 await db.execute("ROLLBACK")
                 raise _kb_error(429, "file_presign_pending_limit")
+            if quota is not None:
+                await quota.require_capacity(db, body.size_bytes)
             await db.execute(
                 "INSERT INTO artifacts(id, filename, mime, size, source, path, "
                 "canvas_id, created_by, created_at, status, expires_at, "
@@ -404,7 +408,7 @@ async def kb_presign_confirm(
     async with _open_db(artifact_store.db_path) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
-            "SELECT id, status, path, expires_at, created_by FROM artifacts WHERE id=?",
+            "SELECT id, status, path, expires_at, created_by, workspace_id, size FROM artifacts WHERE id=?",
             (artifact_id,),
         ) as cur:
             art_row = await cur.fetchone()
@@ -436,6 +440,7 @@ async def kb_presign_confirm(
 
     # 3. CAS UPDATE on artifacts (skip if already ready)
     if art_row["status"] == "pending_upload":
+        quota = await artifact_store.storage_quota(user.id, art_row["workspace_id"])
         async with _open_db(artifact_store.db_path) as db:
             cur = await db.execute(
                 "UPDATE artifacts SET status='confirming' WHERE id=? AND status='pending_upload' AND created_by=?",
@@ -477,6 +482,7 @@ async def kb_presign_confirm(
                 )
                 await db.commit()
             raise _kb_error(415, "kb_file_type_unsupported")
+        await reconcile_presigned_storage_size(artifact_store.db_path, quota, artifact_id, art_row["size"], head.size, _MAX_UPLOAD_BYTES)
 
     # Phase 1.4b review P1 #4 + #9: resolve worker availability BEFORE
     # flipping any state (so a missing worker doesn't leave the row stuck);
@@ -645,6 +651,7 @@ async def kb_presign_bundle(
     now_iso = datetime.now(tz=UTC).isoformat(timespec="seconds")
 
     # Atomic INSERT (review P1-1 pattern from 1.4a) — count pending + INSERT artifact
+    quota = await artifact_store.storage_quota(user.id, attribution.artifact_workspace_id)
     async with _open_db(artifact_store.db_path) as db:
         await db.execute("BEGIN IMMEDIATE")
         try:
@@ -657,6 +664,8 @@ async def kb_presign_bundle(
             if count >= _PRESIGN_PENDING_CAP:
                 await db.execute("ROLLBACK")
                 raise _kb_error(429, "file_presign_pending_limit")
+            if quota is not None:
+                await quota.require_capacity(db, body.size_bytes)
             await db.execute(
                 "INSERT INTO artifacts(id, filename, mime, size, source, path, "
                 "canvas_id, created_by, created_at, status, expires_at, "
@@ -818,7 +827,7 @@ async def kb_presign_bundle_confirm(
     async with _open_db(artifact_store.db_path) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
-            "SELECT id, status, path, expires_at, created_by FROM artifacts WHERE id=?",
+            "SELECT id, status, path, expires_at, created_by, workspace_id, size FROM artifacts WHERE id=?",
             (artifact_id,),
         ) as cur:
             art_row = await cur.fetchone()
@@ -845,6 +854,7 @@ async def kb_presign_bundle_confirm(
     if art_row["status"] != "pending_upload":
         raise _kb_error(409, "file_confirm_in_progress")
 
+    quota = await artifact_store.storage_quota(user.id, art_row["workspace_id"])
     async with _open_db(artifact_store.db_path) as db:
         cur = await db.execute(
             "UPDATE artifacts SET status='confirming' WHERE id=? AND status='pending_upload' AND created_by=?",
@@ -875,6 +885,7 @@ async def kb_presign_bundle_confirm(
             )
             await db.commit()
         raise _kb_error(404, "file_upload_not_received")
+    await reconcile_presigned_storage_size(artifact_store.db_path, quota, artifact_id, art_row["size"], head.size, _BUNDLE_MAX_SIZE)
 
     # Phase 1.4c review P0-1 + P1-4: resolve worker BEFORE the read_stream
     # block. Same Phase 1.4a/b pattern — don't flip state then discover the
@@ -1100,6 +1111,8 @@ async def kb_presign_bundle_confirm(
                     child_dto = await files_store.get(child_id)
                     if child_dto:
                         uploaded.append(_enrich_dto(child_dto, ctx))
+                except MemberStorageError as exc:
+                    skipped.append(_bundle_skip(name, exc.code))
                 except Exception:
                     skipped.append(_bundle_skip(name, "kb_bundle_entry_ingest_failed"))
             # skill-import batch 1b: still inside the stream scope; save skill components + inventory under the root artifact (itself fail-open).

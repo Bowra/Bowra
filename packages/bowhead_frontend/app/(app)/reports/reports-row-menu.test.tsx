@@ -26,6 +26,10 @@ vi.mock("@/lib/report-share", () => ({
   reportHrefForSession: () => "/",
 }));
 vi.mock("@/components/shell/AppShell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock("@/lib/use-app-router", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useAppRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+}));
 vi.mock("@/components/canvas/export-ui", () => ({ ExportToast: () => null, ExportsDrawer: () => null }));
 vi.mock("@/components/canvas/report-status", () => ({ ReportStatusControl: () => null }));
 vi.mock("@/components/share/share-dialog", () => ({ ShareDialog: () => null }));

@@ -242,6 +242,13 @@ export interface RunMenuCounts {
   failed: number;
   /** Rows a trial would run: the first TRIAL_FILE_COUNT rows with pending cells. */
   trialFiles: number;
+  /**
+   * Rows with pending cells (the files all_pending runs). A trial is worth offering only when it runs fewer rows than
+   * this, as the run confirmation does (`trialOffer`).
+   */
+  unfinishedRows: number;
+  /** Cells queued or running now (not pending: the current run is doing them). */
+  activeCells: number;
   /** Rerun all keeps these: verified cells that hold a value, and edited cells. */
   keptVerified: number;
   keptEdited: number;
@@ -249,7 +256,16 @@ export interface RunMenuCounts {
 
 /** Mirrors the server's scope selection (engine `select_targets`) over the snapshot. */
 export function runMenuCounts(rows: MatrixRowVM[], columns: MatrixColumnVM[]): RunMenuCounts {
-  const counts: RunMenuCounts = { pending: 0, stale: 0, failed: 0, trialFiles: 0, keptVerified: 0, keptEdited: 0 };
+  const counts: RunMenuCounts = {
+    pending: 0,
+    stale: 0,
+    failed: 0,
+    trialFiles: 0,
+    unfinishedRows: 0,
+    activeCells: 0,
+    keptVerified: 0,
+    keptEdited: 0,
+  };
   let pendingRows = 0;
   for (const row of rows) {
     let rowPending = false;
@@ -264,6 +280,7 @@ export function runMenuCounts(rows: MatrixRowVM[], columns: MatrixColumnVM[]): R
         counts.keptEdited++;
         continue;
       }
+      if (cell.status === "queued" || cell.status === "running") counts.activeCells++;
       if (cell.status === "failed") {
         counts.pending++;
         counts.failed++;
@@ -275,6 +292,7 @@ export function runMenuCounts(rows: MatrixRowVM[], columns: MatrixColumnVM[]): R
     }
     if (rowPending) pendingRows++;
   }
+  counts.unfinishedRows = pendingRows;
   counts.trialFiles = Math.min(TRIAL_FILE_COUNT, pendingRows);
   return counts;
 }

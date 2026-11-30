@@ -203,3 +203,18 @@ describe("模板视图 · 平铺分组（左栏导航）", () => {
     await waitFor(() => expect(team.querySelector(".emptyline")).toBeInTheDocument());
   });
 });
+
+describe("the template side panel", () => {
+  it("opens at the page edge and closes with Esc, but not while a field has focus", async () => {
+    mocks.listDocTypes.mockResolvedValue({ items: [seed, columnGroup], stats: {} });
+    renderNav();
+    fireEvent.click(await screen.findByTestId("kb-matrix-tpl-dt_group"));
+    const panel = await screen.findByTestId("kb-matrix-tpl-drawer");
+    const field = panel.querySelector("input");
+    expect(field).not.toBeNull();
+    fireEvent.keyDown(field!, { key: "Escape" });
+    expect(screen.getByTestId("kb-matrix-tpl-drawer")).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("kb-matrix-tpl-drawer")).toBeNull());
+  });
+});

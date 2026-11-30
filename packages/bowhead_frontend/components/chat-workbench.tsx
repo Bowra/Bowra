@@ -30,6 +30,7 @@ import type {
   ComposerDraftControl,
   ComposerDraftSubmissionContext,
   ComposerDraftWriteProtocol,
+  ComposerSubmissionShape,
 } from "./chat/v2-composer";
 
 import type { DocumentCanvasScope } from "@/lib/document-canvas-navigation";
@@ -39,7 +40,18 @@ import {
   resultsSelectionTitle,
   type ResultsSelection,
 } from "./canvas/results-navigator";
-import { ResultsQuickSwitcher } from "./canvas/results-quick-switcher";
+import {
+  ResultsBackButton,
+  ResultsFileHeaderHost,
+  ResultsHeaderTitle,
+  ResultsListColumn,
+  ResultsListColumnShowButton,
+  ResultsListHeading,
+  resultsHeadContextClass,
+  resultsPaneRowClass,
+  resultsViewerStackClass,
+  type ResultsBackOrigin,
+} from "./canvas/results-list-header";
 import resultsNavigatorStyles from "./canvas/results-navigator.module.css";
 import { ReportView, type ReportViewHandle } from "./canvas/report-view";
 import { SteerMessage, formatSteerTime } from "./chat/step-list/SteerMessage";
@@ -114,8 +126,8 @@ import {
   type ResultsCapabilities,
 } from "@/lib/use-results-capabilities";
 import { useResultsQuery } from "@/lib/use-results-query";
-import { useResultsQuickQuery } from "@/lib/use-results-quick-query";
-import type { ResultItemDTO } from "@/lib/results-api";
+import { resultItemMatchesKey, type ResultItemDTO } from "@/lib/results-api";
+import { resultsListConditionsActive } from "@/lib/results-list-model";
 import {
   isEarlierFileVersion,
   loadEarlierFileVersion,
@@ -144,7 +156,6 @@ import {
   type ResultsHistoryStateV1,
 } from "@/lib/results-navigation-state";
 import {
-  clearRecentResults,
   readRecentResults,
   recordRecentResult,
   removeRecentResult,
@@ -232,9 +243,12 @@ function reportToolbarModeRow(bar: HTMLElement): FitStep[] {
 const WORK_AREA_KEY = "work-area";
 
 type RightTab = "report" | "data" | "sql";
+/** Results pane redesign D5: the maximized view keeps its list column at this pane width and wider. */
+const RESULTS_LIST_COLUMN_MIN_PANE = 960;
+const RESULTS_LIST_COLUMN_STORAGE_KEY = "bowhead.results_list_column.v1";
 const RESULTS_NAV_PIN_MIN_WIDTH = 860;
-const ResultsExplorer = dynamic(
-  () => import("./canvas/results-explorer").then((module) => module.ResultsExplorer),
+const ResultsList = dynamic(
+  () => import("./canvas/results-list").then((module) => module.ResultsList),
   { ssr: false },
 );
 
@@ -286,6 +300,39 @@ function openingContextMatchesPoppedSource(
   return context.type === "chat";
 }
 
+/** The list's conditions kept while an object is open (results pane redesign §5, D5). */
+type ResultsListMemory = {
+  sessionId: string | null;
+  query: string;
+  filters: ResultsFiltersDTO;
+  expandedGroups: string[];
+};
+
+function emptyResultsListMemory(sessionId: string | null): ResultsListMemory {
+  return { sessionId, query: "", filters: DEFAULT_RESULTS_FILTERS, expandedGroups: [] };
+}
+
+function sameResultsListMemory(a: ResultsListMemory, b: ResultsListMemory): boolean {
+  return a.sessionId === b.sessionId
+    && a.query === b.query
+    && JSON.stringify(a.filters) === JSON.stringify(b.filters)
+    && a.expandedGroups.join("\n") === b.expandedGroups.join("\n");
+}
+
+/** The object a closed Results pane showed, reopened with the pane. The list and the default view are not remembered:
+ * reopening after closing them shows the default view. */
+export function closedResultTarget(
+  route: ResultsRoute,
+  sessionId: string,
+): { sessionId: string; target: ResultsRouteTarget } | null {
+  if (route.type === "artifact") {
+    return { sessionId, target: { type: "artifact", artifactId: route.artifactId, mode: route.mode } };
+  }
+  if (route.type === "code") return { sessionId, target: { type: "code" } };
+  if (route.type === "report" && route.explicit) return { sessionId, target: { type: "report" } };
+  return null;
+}
+
 export function canPinResultsNavigator(
   containerWidth: number,
   mobile: boolean,
@@ -298,25 +345,6 @@ export function canProjectResultsExplorerRoute({
   scaleNav,
 }: Pick<ResultsCapabilities, "resolved" | "scaleNav">): boolean {
   return scaleNav || !resolved;
-}
-
-export function explorerOwnsArtifactSelection({
-  artifactId,
-  scaleNav,
-  selectionKey,
-  surface,
-}: {
-  artifactId: string | null;
-  scaleNav: boolean;
-  selectionKey: string | null | undefined;
-  surface: "viewer" | "explorer";
-}): boolean {
-  return Boolean(
-    artifactId
-    && scaleNav
-    && surface === "explorer"
-    && selectionKey === `artifact:${artifactId}`
-  );
 }
 
 export interface ResultsWorkbenchRouteState {
@@ -510,7 +538,7 @@ interface Props {
     attachments: AttachmentRef[],
     hasReferenceInput?: boolean,
   ) => Promise<ComposerDraftWriteProtocol | null>;
-  onCaptureSubmissionWireSnapshot?: (actionKind: "start" | "steer", hasReferenceInput: boolean, documentRevisionTarget?: DocumentRevisionTarget) => ComposerSubmissionWireSnapshot | null;
+  onCaptureSubmissionWireSnapshot?: (actionKind: "start" | "steer", referenceInput: InputDocument | null, documentRevisionTarget?: DocumentRevisionTarget) => ComposerSubmissionWireSnapshot | null;
   /** Stop: parent persists a stable cancel request and awaits the terminal SSE frame. */
   onCancel?: () => void | boolean | Promise<void | boolean>;
   stopRequested?: boolean;
@@ -568,11 +596,15 @@ interface Props {
   draftPersistenceFailureMode?: "block" | "warn";
   onRetryRecoveredSubmission?: () => Promise<boolean>;
   onAbandonRecoveredSubmission?: () => Promise<boolean>;
+  /** One line directly above the composer (e.g. which draft the next send edits). */
+  composerNotice?: React.ReactNode;
+  /** See the composer's `onSubmissionShapeChange`. */
+  onComposerSubmissionShapeChange?: (shape: ComposerSubmissionShape) => void;
 }
 
 // Batch3/c3 (discovery C15): rename FE shell Workspace→ChatWorkbench to avoid a name collision;
 // this chat/canvas split shell is unrelated to tenant Space, the fourth of five meanings of the overloaded term.
-export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmissionProtocol, onCaptureSubmissionWireSnapshot, onCancel, stopRequested = false, onSteer, onReplay, replayRestoresDraft = false, lastReferenceDocument = null, readOnly, reportOnly = false, startMaximized = false, onSolidify, onSolidifySession, prefillAttachments = null, prefillText = null, onPrefillConsumed, composerSubmitRequest, prefillInputDocument = null, onPrefillInputDocumentConsumed, submissionRecoveryPending = false, submissionRecoveryVariant = "submission", submissionRecoveryAllowAbandon = true, submissionRecoveryLocked = false, draftControlRef, composerRevealRequest = null, onComposerRevealConsumed, draftPersistenceScope = null, onPendingActionHydrated, draftReconcileEpoch = 0, draftPersistenceFailureMode = "block", onRetryRecoveredSubmission, onAbandonRecoveredSubmission, configDrawer, configDrawerOpen = false, creationPanel, creationPanelOpen = false, creationPanelRevealRequest = 0, creationPanelTitle, creationPanelCount, onShowCreationPanel, homePane, canvasObjectOpener, canvasObjectTabs, canvasObjectList, resultsRevealRequest = 0, onCanvasInteraction, documentResultsRefresh = null, documentTitle = null }: Props) {
+export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmissionProtocol, onCaptureSubmissionWireSnapshot, onCancel, stopRequested = false, onSteer, onReplay, replayRestoresDraft = false, lastReferenceDocument = null, readOnly, reportOnly = false, startMaximized = false, onSolidify, onSolidifySession, prefillAttachments = null, prefillText = null, onPrefillConsumed, composerSubmitRequest, prefillInputDocument = null, onPrefillInputDocumentConsumed, submissionRecoveryPending = false, submissionRecoveryVariant = "submission", submissionRecoveryAllowAbandon = true, submissionRecoveryLocked = false, draftControlRef, composerRevealRequest = null, onComposerRevealConsumed, draftPersistenceScope = null, onPendingActionHydrated, draftReconcileEpoch = 0, draftPersistenceFailureMode = "block", onRetryRecoveredSubmission, onAbandonRecoveredSubmission, composerNotice = null, onComposerSubmissionShapeChange, configDrawer, configDrawerOpen = false, creationPanel, creationPanelOpen = false, creationPanelRevealRequest = 0, creationPanelTitle, creationPanelCount, onShowCreationPanel, homePane, canvasObjectOpener, canvasObjectTabs, canvasObjectList, resultsRevealRequest = 0, onCanvasInteraction, documentResultsRefresh = null, documentTitle = null }: Props) {
   const t = useTranslations("canvas");
   const copyDiagnosticsAction = useCopyDiagnosticsToastAction();
   const tCreateAgent = useTranslations("create_subagent");
@@ -639,11 +671,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const reportPinActions = useResultPinActions("results", { enabled: hasCanvas && Boolean(canvas.canvasId) });
   const reportSessionId = runner.sessionId ?? canvas.sessionId ?? null;
   const [resultsNavigatorQuery, setResultsNavigatorQuery] = useState("");
-  const [resultsQuickQuery, setResultsQuickQuery] = useState("");
-  const [resultsQuickOpeningContext, setResultsQuickOpeningContext] =
-    useState<ResultsOpeningContext>({ type: "external" });
-  const [resultsQuickHistory, setResultsQuickHistory] =
-    useState<"push" | "replace">("push");
   const [resultsSurface, setResultsSurface] =
     useState<"viewer" | "explorer">("viewer");
   const [resultsExplorerState, setResultsExplorerState] =
@@ -673,18 +700,52 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       resultsRecentScope ? readRecentResults(resultsRecentScope) : [],
     );
   }, [resultsRecentScope]);
+  const [tab, setTab] = useState<RightTab>("report");
+  const selectedTab: RightTab = reportOnly && tab === "sql" ? "report" : tab;
+  const [resultsRouteUnavailable, setResultsRouteUnavailable] = useState(false);
+  // Results pane (results pane redesign): one list is the pane's home, with the viewer one level below. The list
+  // shows at `results=all` and, in a conversation without a report, in place of the landing (D3). Without the
+  // complete list (no cursor key) the pane keeps the landing and the navigator.
+  const resultsListPane = resultsCapabilities.scaleNav;
+  const resultsLandingListShown = resultsListPane
+    && !hasCanvas
+    && !reportOnly
+    && selectedTab === "report"
+    && !resultsRouteUnavailable
+    && resultsSurface === "viewer";
+  const resultsListShown = resultsListPane && (resultsSurface === "explorer" || resultsLandingListShown);
+  // One query serves the list and the viewer: the list's search, filters and open sections stay applied while an
+  // object is open, so going back to the list neither reloads it nor drops the pages already shown. The list
+  // column of the maximized view (D5) shows and edits the same conditions.
+  const [resultsListMemory, setResultsListMemory] = useState<ResultsListMemory>(() => emptyResultsListMemory(null));
+  useEffect(() => {
+    if (!resultsListShown) return;
+    setResultsListMemory((current) => {
+      const next: ResultsListMemory = {
+        sessionId: resultsArtifactSessionId,
+        query: resultsExplorerState?.query ?? "",
+        filters: resultsExplorerState?.filters ?? DEFAULT_RESULTS_FILTERS,
+        expandedGroups: resultsExplorerState?.expanded_groups ?? [],
+      };
+      return sameResultsListMemory(current, next) ? current : next;
+    });
+  }, [resultsArtifactSessionId, resultsExplorerState, resultsListShown]);
+  const resultsListRemembered = useMemo(() => (
+    resultsListMemory.sessionId === resultsArtifactSessionId
+      ? resultsListMemory
+      : emptyResultsListMemory(resultsArtifactSessionId)
+  ), [resultsArtifactSessionId, resultsListMemory]);
+  const resultsListConditions = resultsListShown
+    ? {
+        query: resultsExplorerState?.query ?? "",
+        filters: resultsExplorerState?.filters ?? DEFAULT_RESULTS_FILTERS,
+      }
+    : resultsListRemembered;
   const completeResults = useResultsQuery({
     enabled: resultsCapabilities.completeList,
-    entryId: resultsSurface === "explorer" ? resultsExplorerState?.entry_id : null,
-    selectionKey: resultsSurface === "explorer"
-      ? resultsExplorerState?.selected_key ?? resultsExplorerState?.anchor?.key ?? null
-      : null,
-    filters: resultsCapabilities.scaleNav && resultsSurface === "explorer"
-      ? resultsExplorerState?.filters ?? DEFAULT_RESULTS_FILTERS
-      : DEFAULT_RESULTS_FILTERS,
-    query: resultsCapabilities.scaleNav && resultsSurface === "explorer"
-      ? resultsExplorerState?.query ?? ""
-      : resultsNavigatorQuery,
+    selectionKey: null,
+    filters: resultsListPane ? resultsListConditions.filters : DEFAULT_RESULTS_FILTERS,
+    query: resultsListPane ? resultsListConditions.query : resultsNavigatorQuery,
     scope: resultsArtifactScope,
     sessionId: resultsArtifactSessionId,
   });
@@ -711,8 +772,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     canvas.canvasId,
     useLegacyResults && !reportOnly,
   );
-  const [tab, setTab] = useState<RightTab>("report");
-  const selectedTab: RightTab = reportOnly && tab === "sql" ? "report" : tab;
   const [dataFocusArtifactId, setDataFocusArtifactId] = useState<string | null>(null);
   const [artifactViewerMode, setArtifactViewerMode] =
     useState<ResultsViewerMode>("preview");
@@ -720,7 +779,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     useState<ResultsOpeningContext>({ type: "external" });
   const resultsOpeningContextRef = useRef<ResultsOpeningContext>(resultsOpeningContext);
   resultsOpeningContextRef.current = resultsOpeningContext;
-  const [resultsRouteUnavailable, setResultsRouteUnavailable] = useState(false);
   const [resultsNavigatorOpen, setResultsNavigatorOpen] = useState(false);
   const [resultsMobileListOpen, setResultsMobileListOpen] = useState(false);
   const [resultsPinPreferred, setResultsPinPreferred] = useState(false);
@@ -753,6 +811,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const baselineTurnIdRef = useRef<string | null>(null);
   const terminalPaneClosedAtStartRef = useRef(false);
   const resultsClosedDuringTurnRef = useRef(false);
+  const lastClosedResultRef = useRef<{ sessionId: string; target: ResultsRouteTarget } | null>(null);
   const resultsInteractionEpochRef = useRef(0);
   const handledTerminalTurnIdRef = useRef<string | null>(null);
   const activeResultsSessionRef = useRef(resultsArtifactSessionId);
@@ -781,6 +840,36 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   // Appearance refresh batch 4b: toolbar status group mount point (writing progress / status badge) and share-dialog toggle.
   const [reportStatusHost, setReportStatusHost] = useState<HTMLDivElement | null>(null);
   const [reportSourceLinkageHost, setReportSourceLinkageHost] = useState<HTMLDivElement | null>(null);
+  // Redesigned pane: an open file's title and actions render in the Results header row.
+  const [resultsFileHeaderHost, setResultsFileHeaderHost] = useState<HTMLDivElement | null>(null);
+  // Maximized view (D5): the whole pane's width decides whether the list column fits; hiding it is kept.
+  const [resultsPaneElement, setResultsPaneElement] = useState<HTMLDivElement | null>(null);
+  const [resultsPaneOuterWidth, setResultsPaneOuterWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!resultsPaneElement) return;
+    const update = () => setResultsPaneOuterWidth(resultsPaneElement.getBoundingClientRect().width);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(resultsPaneElement);
+    return () => observer.disconnect();
+  }, [resultsPaneElement]);
+  const [resultsListColumnHidden, setResultsListColumnHiddenState] = useState(false);
+  useEffect(() => {
+    try {
+      setResultsListColumnHiddenState(window.localStorage.getItem(RESULTS_LIST_COLUMN_STORAGE_KEY) === "hidden");
+    } catch {
+      // Storage is an optional device preference.
+    }
+  }, []);
+  const setResultsListColumnHidden = useCallback((hidden: boolean) => {
+    setResultsListColumnHiddenState(hidden);
+    try {
+      window.localStorage.setItem(RESULTS_LIST_COLUMN_STORAGE_KEY, hidden ? "hidden" : "shown");
+    } catch {
+      // Storage is an optional device preference.
+    }
+  }, []);
   const [reportShareOpen, setReportShareOpen] = useState(false);
   const reportShareButtonRef = useRef<HTMLButtonElement | null>(null);
   // ReportView reports editing state; mobile reading toolbar applies only outside editing.
@@ -1002,13 +1091,14 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     setTab(next.tab);
     if (next.revealPane) {
       writeResultsOpen(resultsOpenSessionRef.current, "open");
-      // Explicit object navigation is user intent. Without a report surface,
-      // open Results directly rather than leaving an empty split column.
+      // Explicit object navigation is user intent. On desktop it opens the split and keeps a maximized pane
+      // maximized; it never maximizes by itself, so the chat stays visible with or without a report. Compact
+      // layouts show one pane at a time.
       setPanelMode((mode) => (
-        hasCanvas && window.matchMedia?.(DESKTOP_SPLIT_QUERY).matches ? (mode === "chat" ? "split" : mode) : "canvas"
+        window.matchMedia?.(DESKTOP_SPLIT_QUERY).matches ? (mode === "chat" ? "split" : mode) : "canvas"
       ));
     }
-  }, [hasCanvas, reportOnly, resultsExplorerRouteSupported]);
+  }, [reportOnly, resultsExplorerRouteSupported]);
   const navigateToResult = useCallback((
     target: ResultsRouteTarget,
     history: "push" | "replace" = "push",
@@ -1044,66 +1134,34 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       return;
     }
     const currentNavigation = ensureCurrentResultsNavigation();
-    const currentRoute = parseResultsRoute(
-      new URL(window.location.href).searchParams,
-    );
-    const explorerActive = Boolean(
-      resultsCapabilities.scaleNav
-      && currentRoute.surface === "explorer",
-    );
     const expected = reportSessionId
       ? { sessionId: reportSessionId, scope: resultsArtifactScope } as const
       : null;
-    let explorer = explorerActive && expected
-      ? readResultsExplorerState(window.history.state, expected)
-      : null;
-    if (explorerActive && expected && !explorer) {
-      explorer = createResultsExplorerState(expected);
-    }
+    // An object opens one level below the list, never as list+detail.
     let nextUrl: URL;
     try {
-      nextUrl = explorerActive
-        ? writeResultsExplorerRoute(
-            new URL(window.location.href),
-            target,
-            reportSessionId,
-          )
-        : writeResultsRoute(
-            new URL(window.location.href),
-            target,
-            reportSessionId,
-          );
+      nextUrl = writeResultsRoute(
+        new URL(window.location.href),
+        target,
+        reportSessionId,
+      );
     } catch {
       applyResultsRoute({
         type: "invalid",
         explicit: true,
         source: "canonical",
-        surface: explorerActive ? "explorer" : "viewer",
+        surface: "viewer",
       });
       return;
-    }
-    if (explorer) {
-      explorer = {
-        ...explorer,
-        selected_key: target.type === "artifact"
-          ? `artifact:${target.artifactId}`
-          : target.type,
-      };
     }
     const nextUrlString = nextUrl.toString();
     const effectiveHistory = nextUrlString === window.location.href && !preserveSourceEntry
       ? "replace"
       : history;
     const resolvedOpeningContext = openingContext
-      ?? (explorer
-        ? {
-            type: "explorer" as const,
-            explorerEntryId: explorer.entry_id,
-            focusKey: explorer.focus_key,
-          }
-        : effectiveHistory === "replace" && currentNavigation
-          ? currentNavigation.opening_context
-          : { type: "external" as const });
+      ?? (effectiveHistory === "replace" && currentNavigation
+        ? currentNavigation.opening_context
+        : { type: "external" as const });
     const navigation = expected
       ? createResultsNavigationState({
           ...expected,
@@ -1113,13 +1171,13 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           openingContext: resolvedOpeningContext,
         })
       : null;
-    const nextState = withResultsHistoryState(window.history.state, navigation, explorer);
+    const nextState = withResultsHistoryState(window.history.state, navigation, null);
     if (effectiveHistory === "push") {
       window.history.pushState(withoutNextRouterHistoryMarkers(nextState), "", nextUrlString);
     } else {
       window.history.replaceState(withoutNextRouterHistoryMarkers(nextState), "", nextUrlString);
     }
-    setResultsExplorerState(explorer);
+    setResultsExplorerState(null);
     applyResultsRoute(
       parseResultsRoute(nextUrl.searchParams),
       navigation,
@@ -1129,7 +1187,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     ensureCurrentResultsNavigation,
     reportSessionId,
     resultsArtifactScope,
-    resultsCapabilities.scaleNav,
     resultsWorkspaceEnabled,
   ]);
   const clearResultsLocation = useCallback((
@@ -1269,6 +1326,14 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       const normalizedUrl = resultsWorkspaceEnabled
         ? normalizeCanonicalResultsUrl(currentUrl)
         : currentUrl;
+      // The pane has no list+detail: an old `results=all&result=<x>` link opens the viewer for <x>.
+      if (
+        resultsListPane
+        && normalizedUrl.searchParams.get("results") === "all"
+        && normalizedUrl.searchParams.has("result")
+      ) {
+        normalizedUrl.searchParams.delete("results");
+      }
       const expected = reportSessionId
         ? { sessionId: reportSessionId, scope: resultsArtifactScope } as const
         : null;
@@ -1276,7 +1341,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         ? readResultsNavigationState(window.history.state, expected)
         : null;
       const route = parseResultsRoute(normalizedUrl.searchParams);
-      let explorer = expected && resultsExplorerRouteSupported && route.surface === "explorer"
+      // The list's state lives in this entry's history state: at `results=all`, and in the redesigned pane also
+      // on the default location, where a conversation without a report shows the list.
+      const listRoute = route.surface === "explorer"
+        || (resultsListPane && route.type === "report" && !route.explicit);
+      let explorer = expected && resultsExplorerRouteSupported && listRoute
         ? readResultsExplorerState(window.history.state, expected)
         : null;
       if (resultsWorkspaceEnabled && expected && !navigation) {
@@ -1286,22 +1355,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         resultsWorkspaceEnabled
         && expected
         && resultsExplorerRouteSupported
-        && route.surface === "explorer"
+        && listRoute
         && !explorer
       ) {
         explorer = createResultsExplorerState(expected);
-      }
-      if (
-        explorer && expected
-        && (route.type === "artifact" || route.type === "report" || route.type === "code")
-      ) {
-        explorer = {
-          ...explorer,
-          selected_key: route.type === "artifact"
-            ? `artifact:${route.artifactId}`
-            : route.type === "code" ? `code:${expected.sessionId}`
-            : canvas.canvasId ? `report:${canvas.canvasId}` : null,
-        };
       }
       if (
         expectedReportEntryId
@@ -1354,9 +1411,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           normalizedUrl.toString(),
         );
       }
-      setResultsExplorerState(
-        route.surface === "explorer" ? explorer : null,
-      );
+      setResultsExplorerState(listRoute ? explorer : null);
       applyResultsRoute(route, navigation);
       if (route.type === "report") setReportReturnContext(null);
     };
@@ -1402,6 +1457,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     reportSessionId,
     resultsArtifactScope,
     resultsExplorerRouteSupported,
+    resultsListPane,
     resultsWorkspaceEnabled,
   ]);
   useLayoutEffect(() => {
@@ -1665,8 +1721,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       setConsumedComposerPrefillKeys([]);
       setResultsMobileListOpen(false);
       setResultsNavigatorQuery("");
-      setResultsQuickQuery("");
-      setResultsQuickOpeningContext({ type: "external" });
       setResultsOpeningContext({ type: "external" });
       setResultsExplorerState(null);
       setReportReturnContext(null);
@@ -1913,24 +1967,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [completeResults.locateResult, resultsArtifactScope, resultsArtifactSessionId]);
   const selectedArtifactKnown = !dataFocusArtifactId
     || Boolean(resultArtifactsForViewer?.some((item) => item.id === dataFocusArtifactId));
-  const explorerOwnsSelectedArtifact = explorerOwnsArtifactSelection({
-    artifactId: dataFocusArtifactId,
-    scaleNav: resultsCapabilities.scaleNav,
-    selectionKey: resultsExplorerState?.selected_key ?? resultsExplorerState?.anchor?.key,
-    surface: resultsSurface,
-  });
-  const explorerSelectedArtifactUnavailable = Boolean(
-    explorerOwnsSelectedArtifact
-    && dataFocusArtifactId
-    && !completeResults.loading
-    && completeResults.errorAnchorKey === `artifact:${dataFocusArtifactId}`
-  );
   useEffect(() => {
     if (
       !completeResultsActive
       || !dataFocusArtifactId
       || selectedArtifactKnown
-      || explorerOwnsSelectedArtifact
     ) {
       setFailedResultLocateKey(null);
       return;
@@ -1942,14 +1983,12 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [
     completeResultsActive,
     dataFocusArtifactId,
-    explorerOwnsSelectedArtifact,
     locateFocusedArtifact,
     selectedArtifactKnown,
   ]);
   const locatingSelectedArtifact = completeResultsActive
     && Boolean(dataFocusArtifactId)
     && !selectedArtifactKnown
-    && !explorerSelectedArtifactUnavailable
     && failedResultLocateKey !== dataFocusArtifactId;
   const viewerArtifactItems = locatingSelectedArtifact
     ? null
@@ -2003,11 +2042,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     reason: Parameters<typeof refreshResultArtifacts>[0],
   ): Promise<ArtifactItem[]> => {
     if (!completeResultsActive) return refreshResultArtifacts(reason);
-    if (
-      resultsCapabilities.scaleNav
-      && resultsSurface === "explorer"
-      && panelMode !== "chat"
-    ) {
+    if (resultsListShown && panelMode !== "chat") {
       await completeResults.checkChanges();
       return resultArtifactsForViewer ?? [];
     }
@@ -2023,8 +2058,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     refreshResultArtifacts,
     resultArtifactsForViewer,
     resultModelLabels,
-    resultsCapabilities.scaleNav,
-    resultsSurface,
+    resultsListShown,
   ]);
   // A deck saved in the editor: put the new version in the Results catalog while the person is still
   // editing, so leaving the editor opens it without a locate round trip that can be lost (116, 1.7.76).
@@ -2083,15 +2117,42 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     reportReturnFocusRef.current = null;
     pendingReportReturnRef.current = false;
     pendingReportReturnFocusRef.current = null;
+    if (resultsWorkspaceEnabled) {
+      // Closing leaves Results entirely: the URL and history state lose the Results location (the list
+      // included), so reopening and reloading do not bring back what was closed. The object being read is
+      // remembered for this conversation and reopens with the pane; the list is not.
+      const currentUrl = new URL(window.location.href);
+      const route = parseResultsRoute(currentUrl.searchParams);
+      lastClosedResultRef.current = reportSessionId && route.explicit
+        ? closedResultTarget(route, reportSessionId)
+        : null;
+      if (route.explicit) {
+        const nextUrl = clearResultsRoute(currentUrl, reportSessionId);
+        window.history.replaceState(
+          withoutNextRouterHistoryMarkers(withoutResultsHistoryState(window.history.state)),
+          "",
+          nextUrl.toString(),
+        );
+        setResultsExplorerState(null);
+        applyResultsRoute(parseResultsRoute(nextUrl.searchParams));
+        // Closing is not un-opening: the strip stays as it was before the Results location was cleared.
+        setResultsOpenedByUser(resultsOpenedByUser);
+      }
+    }
     setPanelMode("chat");
-  }, [runner.running, onCanvasInteraction]);
+  }, [runner.running, onCanvasInteraction, resultsWorkspaceEnabled, reportSessionId, applyResultsRoute, resultsOpenedByUser]);
   const reopenResultsPane = useCallback(() => {
     resultsInteractionEpochRef.current += 1;
     writeResultsOpen(resultsOpenSessionRef.current, "open");
     setResultsOpenedByUser(true);
+    const remembered = lastClosedResultRef.current;
+    lastClosedResultRef.current = null;
+    if (resultsWorkspaceEnabled && remembered && remembered.sessionId === reportSessionId) {
+      navigateToResult(remembered.target, "replace");
+    }
     setPanelMode("split");
     if (resultsWorkspaceEnabled) trackResultsWorkspace({ action: "pane_opened", entryPoint: "header" });
-  }, [resultsWorkspaceEnabled]);
+  }, [navigateToResult, reportSessionId, resultsWorkspaceEnabled]);
   // Workbench Spec §10: new results while results are hidden show a dot on the mobile `成果` switch and desktop restore strip;
   // clear after viewing (opening results / switching to `成果`).
   // Chat running state R2.6: the strip counts new results the way Results lists them, the report as one item.
@@ -2194,16 +2255,9 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     resultsSelection.type === "artifact" && earlierVersionEntry?.route.type === "artifact"
       ? { type: "artifact", artifactId: earlierVersionEntry.route.artifactId }
       : resultsSelection;
-  const resultsExplorerDetailOpen = Boolean(
-    resultsCapabilities.scaleNav
-    && resultsSurface === "explorer"
-    && resultsExplorerState?.selected_key,
-  );
   const resultsCurrentTitle = resultsSurface === "explorer"
-    && !resultsExplorerDetailOpen
-    ? resultsT("explorer_title")
-    : resultsChooserAvailable && selectedTab === "report" && !resultsRouteUnavailable
-      ? resultsT("title")
+    || (resultsChooserAvailable && selectedTab === "report" && !resultsRouteUnavailable)
+    ? resultsT("title")
     : resultsSelectionTitle(
         resultsLookupSelection,
         resultItems,
@@ -2218,24 +2272,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
               : resultsT("missing_object"),
         },
       );
-  const selectedResult = resultsSurface === "explorer" && !resultsExplorerDetailOpen
+  const selectedResult = resultsSurface === "explorer"
     ? undefined
     : resolveSelectedResult(resultItems, resultsLookupSelection);
   const selectedResultKey = selectedResult?.key ?? null;
-  const purgeResultsRecent = useCallback(() => {
-    if (resultsRecentScope) clearRecentResults(resultsRecentScope);
-    setResultsRecentKeys([]);
-  }, [resultsRecentScope]);
-  const quickResults = useResultsQuickQuery({
-    currentKey: selectedResultKey,
-    enabled: resultsCapabilities.scaleNav,
-    onScopePurged: purgeResultsRecent,
-    open: resultsNavigatorOpen,
-    query: resultsQuickQuery,
-    recentKeys: resultsRecentKeys,
-    scope: resultsArtifactScope,
-    sessionId: resultsArtifactSessionId,
-  });
   useEffect(() => {
     if (
       !resultsCapabilities.scaleNav
@@ -2250,6 +2290,17 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     resultsRecentScope,
     selectedResultKey,
   ]);
+  // Recently viewed in the list: the recorded keys resolved to the entries already loaded.
+  const resultsRecentItems = useMemo(() => {
+    if (!resultsListPane) return [];
+    const seen = new Set<string>();
+    return resultsRecentKeys.flatMap((key) => {
+      const item = completeResults.catalogItems.find((candidate) => resultItemMatchesKey(candidate, key));
+      if (!item || seen.has(item.key)) return [];
+      seen.add(item.key);
+      return [item];
+    });
+  }, [completeResults.catalogItems, resultsListPane, resultsRecentKeys]);
   const selectedArtifactRole: ArtifactResultRole | undefined =
     selectedResult?.objectType !== "artifact"
       ? undefined
@@ -2717,65 +2768,13 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   // is open (WAI-ARIA menu pattern; the scrim already handles click-away).
   const closeResultsNavigator = useCallback(() => {
     setResultsNavigatorOpen(false);
-    setResultsQuickQuery("");
     requestAnimationFrame(() => resultsTriggerRef.current?.focus());
   }, []);
-  const openResultsQuick = useCallback(() => {
-    let openingContext: ResultsOpeningContext = resultsOpeningContext;
-    let history: "push" | "replace" = "replace";
-    const route = parseResultsRoute(
-      new URL(window.location.href).searchParams,
-    );
-    const expected = reportSessionId
-      ? { sessionId: reportSessionId, scope: resultsArtifactScope } as const
-      : null;
-    if (route.surface === "explorer" && expected) {
-      const explorer = readResultsExplorerState(window.history.state, expected)
-        ?? createResultsExplorerState(expected);
-      const navigation = readResultsNavigationState(window.history.state, expected)
-        ?? createResultsNavigationState(expected);
-      openingContext = {
-        type: "explorer",
-        explorerEntryId: explorer.entry_id,
-        focusKey: explorer.focus_key,
-      };
-      window.history.replaceState(
-        withoutNextRouterHistoryMarkers(withResultsHistoryState(window.history.state, navigation, explorer)),
-        "",
-        window.location.href,
-      );
-    } else if (
-      selectedResult?.objectType === "report"
-      && !resultsRouteUnavailable
-    ) {
-      const reportEntry = ensureCurrentResultsNavigation();
-      if (reportEntry) {
-        openingContext = {
-          type: "report-inspection",
-          reportEntryId: reportEntry.entry_id,
-          anchor: null,
-          focusToken: null,
-        };
-        history = "push";
-      }
-    }
-    setResultsQuickOpeningContext(openingContext);
-    setResultsQuickHistory(history);
-    setResultsQuickQuery("");
-    setResultsNavigatorOpen(true);
-    trackResultsWorkspace({
-      action: "navigator_opened",
-      entryPoint: "header",
-    });
-  }, [
-    ensureCurrentResultsNavigation,
-    reportSessionId,
-    resultsArtifactScope,
-    resultsOpeningContext,
-    resultsRouteUnavailable,
-    selectedResult?.objectType,
-  ]);
-  const browseAllResults = useCallback((query: string, filters?: Partial<ResultsFiltersDTO>) => {
+  const browseAllResults = useCallback((
+    query: string,
+    filters?: Partial<ResultsFiltersDTO>,
+    history: "push" | "replace" = "push",
+  ) => {
     if (!reportSessionId) {
       closeResultsNavigator();
       return;
@@ -2799,19 +2798,24 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       window.history.state,
       expected,
     );
+    // Entering the list adds a history entry, so Back returns to what was shown before it; ‹ Results replaces
+    // the object it leaves.
     const effectiveHistory = nextUrl.toString() === currentUrl.toString()
       ? "replace"
-      : resultsQuickHistory;
+      : history;
     const baseExplorer = createResultsExplorerState({
       ...expected,
       entryId: effectiveHistory === "replace"
         ? existingExplorer?.entry_id
         : undefined,
     });
+    // The list opens as it was left (also by the maximized view's column), unless asked for a filter.
+    const remembered = !filters && !normalizedQuery ? resultsListRemembered : null;
     const explorer = {
       ...baseExplorer,
-      query: normalizedQuery,
+      query: remembered?.query ?? normalizedQuery,
       focus_key: selectedResultKey,
+      ...(remembered ? { filters: remembered.filters, expanded_groups: remembered.expandedGroups } : {}),
       ...(filters ? { filters: { ...baseExplorer.filters, ...filters } } : {}),
     };
     const navigation = createResultsNavigationState({
@@ -2819,7 +2823,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       entryId: effectiveHistory === "replace"
         ? existingNavigation?.entry_id
         : undefined,
-      openingContext: resultsQuickOpeningContext,
+      openingContext: { type: "external" },
     });
     const nextState = withResultsHistoryState(window.history.state, navigation, explorer);
     if (effectiveHistory === "push") {
@@ -2828,7 +2832,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       window.history.replaceState(withoutNextRouterHistoryMarkers(nextState), "", nextUrl.toString());
     }
     setResultsExplorerState(explorer);
-    setResultsQuickQuery("");
     setReportReturnContext(null);
     reportReturnFocusRef.current = null;
     applyResultsRoute(parseResultsRoute(nextUrl.searchParams), navigation);
@@ -2837,8 +2840,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     closeResultsNavigator,
     reportSessionId,
     resultsArtifactScope,
-    resultsQuickHistory,
-    resultsQuickOpeningContext,
+    resultsListRemembered,
     selectedResultKey,
   ]);
   // Chat running state R2.3: a Turn's work-file line opens Results listing only that Turn's files. Without the
@@ -2859,8 +2861,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [browseAllResults, isDesktop, reportSessionId, resultsCapabilities.scaleNav, resultsWorkspaceEnabled]);
   const replaceResultsExplorerState = useCallback((
     update: (current: ResultsHistoryStateV1) => ResultsHistoryStateV1,
-  ) => {
-    if (!reportSessionId || !resultsCapabilities.scaleNav) return;
+  ): ResultsHistoryStateV1 | null => {
+    if (!reportSessionId || !resultsCapabilities.scaleNav) return null;
     const expected = {
       sessionId: reportSessionId,
       scope: resultsArtifactScope,
@@ -2877,104 +2879,79 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       window.location.href,
     );
     setResultsExplorerState(next);
+    return next;
   }, [
     reportSessionId,
     resultsArtifactScope,
     resultsCapabilities.scaleNav,
     resultsExplorerState,
   ]);
-  const selectExplorerResult = useCallback((dto: ResultItemDTO) => {
+  // The list opens an object one level below it: a new history entry that remembers the row, so ‹ Results and
+  // browser Back return to the list where it was left.
+  const selectListResult = useCallback((dto: ResultItemDTO, rowKey?: string) => {
     const item = projectResultsDTO([dto], resultModelLabels)[0];
     if (!item) return;
-    const route = parseResultsRoute(new URL(window.location.href).searchParams);
-    replaceResultsExplorerState((current) => ({
-      ...current,
-      focus_key: dto.key,
-    }));
+    const focusKey = rowKey ?? dto.key;
+    const explorer = replaceResultsExplorerState((current) => ({ ...current, focus_key: focusKey }));
+    setReportReturnContext(null);
+    reportReturnFocusRef.current = null;
+    pendingReportReturnRef.current = false;
+    pendingReportReturnFocusRef.current = null;
+    trackResultsWorkspace({
+      action: "result_selected",
+      resultType: item.objectType,
+      group: item.primaryGroup,
+      entryPoint: "navigator",
+      mode: item.objectType === "artifact" ? "preview" : "none",
+    });
     navigateToResult(
       item.route,
-      route.type === "explorer" ? "push" : "replace",
+      "push",
+      explorer ? { type: "explorer", explorerEntryId: explorer.entry_id, focusKey } : undefined,
     );
+    requestAnimationFrame(() => (resultsCurrentTitleRef.current ?? resultsTriggerRef.current)?.focus());
   }, [navigateToResult, replaceResultsExplorerState, resultModelLabels]);
-  const returnToExplorer = useCallback(() => {
-    if (!reportSessionId) return;
-    if (
-      resultsOpeningContext.type === "explorer"
-      && resultsExplorerState
-      && resultsOpeningContext.explorerEntryId === resultsExplorerState.entry_id
-    ) {
+  // ‹ Results: back to the list entry the object was opened from, which is the previous
+  // history entry; otherwise the list replaces the object, so Back still leaves where the object was opened.
+  const openResultsList = useCallback(() => {
+    resultsInteractionEpochRef.current += 1;
+    setReportReturnContext(null);
+    reportReturnFocusRef.current = null;
+    pendingReportReturnRef.current = false;
+    pendingReportReturnFocusRef.current = null;
+    trackResultsWorkspace({ action: "navigator_opened", entryPoint: "header" });
+    if (resultsOpeningContext.type === "explorer") {
       window.history.back();
       return;
     }
-    const expected = {
-      sessionId: reportSessionId,
-      scope: resultsArtifactScope,
-    } as const;
-    const explorer = {
-      ...(resultsExplorerState ?? createResultsExplorerState(expected)),
-      selected_key: null,
-    };
-    const currentNavigation = readResultsNavigationState(
-      window.history.state,
-      expected,
-    );
-    const navigation = createResultsNavigationState({
-      ...expected,
-      entryId: currentNavigation?.entry_id,
-      openingContext: currentNavigation?.opening_context ?? { type: "external" },
+    browseAllResults("", undefined, "replace");
+  }, [browseAllResults, resultsOpeningContext.type]);
+  // A row in the maximized view's list column opens its object beside the column. ‹ (once the column is hidden)
+  // then leads to the list, which replaces the object.
+  const selectColumnResult = useCallback((dto: ResultItemDTO) => {
+    const item = projectResultsDTO([dto], resultModelLabels)[0];
+    if (!item || item.key === selectedResultKey) return;
+    setReportReturnContext(null);
+    reportReturnFocusRef.current = null;
+    pendingReportReturnRef.current = false;
+    pendingReportReturnFocusRef.current = null;
+    trackResultsWorkspace({
+      action: "result_selected",
+      resultType: item.objectType,
+      group: item.primaryGroup,
+      entryPoint: "navigator",
+      mode: item.objectType === "artifact" ? "preview" : "none",
     });
-    const nextUrl = writeResultsExplorerRoute(
-      new URL(window.location.href),
-      null,
-      reportSessionId,
-    );
-    window.history.replaceState(
-      withoutNextRouterHistoryMarkers(withResultsHistoryState(window.history.state, navigation, explorer)),
-      "",
-      nextUrl.toString(),
-    );
-    setResultsExplorerState(explorer);
-    applyResultsRoute(parseResultsRoute(nextUrl.searchParams), navigation);
-  }, [
-    applyResultsRoute,
-    reportSessionId,
-    resultsArtifactScope,
-    resultsExplorerState,
-    resultsOpeningContext,
-  ]);
-  const acceptExplorerChanges = useCallback(async () => {
+    navigateToResult(item.route, "push", { type: "external" });
+  }, [navigateToResult, resultModelLabels, selectedResultKey]);
+  const acceptListChanges = useCallback(async () => {
     await completeResults.acceptChanges();
     // The effect below locates the current selection after commit, never the
     // selection captured before the refresh (which the user may have changed).
   }, [completeResults.acceptChanges]);
   useEffect(() => {
     if (
-      resultsSurface !== "explorer"
-      || !resultsCapabilities.scaleNav
-      || !completeResultsActive
-      || completeResults.loading
-      || completeResults.error !== null
-    ) return;
-    const targetKey = resultsExplorerState?.selected_key
-      ?? resultsExplorerState?.anchor?.key
-      ?? null;
-    if (!targetKey || completeResults.items.some((item) => item.key === targetKey)) return;
-    void completeResults.locatePage(targetKey);
-  }, [
-    completeResults.error,
-    completeResults.items,
-    completeResults.loading,
-    completeResults.locatePage,
-    completeResultsActive,
-    resultsCapabilities.scaleNav,
-    resultsExplorerState?.anchor?.key,
-    resultsExplorerState?.selected_key,
-    resultsSurface,
-  ]);
-  useEffect(() => {
-    if (
-      resultsSurface !== "explorer"
-      || !resultsCapabilities.scaleNav
+      !resultsListShown
       || !completeResultsActive
       || completeResults.error !== "results_filter_unavailable"
       || !resultsExplorerState
@@ -2996,14 +2973,13 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     completeResults.error,
     completeResultsActive,
     replaceResultsExplorerState,
-    resultsCapabilities.scaleNav,
     resultsExplorerState,
-    resultsSurface,
+    resultsListShown,
     resultsT,
   ]);
   useEffect(() => {
     if (
-      resultsSurface !== "explorer"
+      !resultsListShown
       || !completeResults.unavailable
       || !reportSessionId
     ) return;
@@ -3038,41 +3014,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     reportOnly,
     reportSessionId,
     resultsArtifactScope,
-    resultsSurface,
+    resultsListShown,
     resultsT,
-  ]);
-  const selectQuickResult = useCallback((dto: ResultItemDTO) => {
-    const item = projectResultsDTO([dto], resultModelLabels)[0];
-    if (!item) return;
-    if (item.key === selectedResultKey) {
-      closeResultsNavigator();
-      return;
-    }
-    setResultsQuickQuery("");
-    setReportReturnContext(null);
-    reportReturnFocusRef.current = null;
-    pendingReportReturnRef.current = false;
-    pendingReportReturnFocusRef.current = null;
-    trackResultsWorkspace({
-      action: "result_selected",
-      resultType: item.objectType,
-      group: item.primaryGroup,
-      entryPoint: "navigator",
-      mode: item.objectType === "artifact" ? "preview" : "none",
-    });
-    navigateToResult(
-      item.route,
-      resultsQuickHistory,
-      resultsQuickOpeningContext,
-    );
-    requestAnimationFrame(() => resultsCurrentTitleRef.current?.focus());
-  }, [
-    navigateToResult,
-    closeResultsNavigator,
-    resultModelLabels,
-    resultsQuickHistory,
-    resultsQuickOpeningContext,
-    selectedResultKey,
   ]);
   const selectResultsObject = useCallback((item: ResultItem) => {
     setResultsMobileListOpen(false);
@@ -3345,8 +3288,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         {/* Waiting tool confirmations elsewhere dock here, above the composer, instead of
             floating over its Send/Stop button. Inactive while this column is hidden. */}
         <ToolConfirmationNoticeSlot active={!(hasRightPane && canvasMaximized)} />
+        {composerNotice}
         <V2Composer
           onInputInteraction={onCanvasInteraction}
+          onSubmissionShapeChange={onComposerSubmissionShapeChange}
           surface="workbench"
           draftControlRef={composerControlRef}
           hidden={planAwaitingApproval}
@@ -3658,7 +3603,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       {reportPhoneReading ? null : (
         <div ref={setReportEditControlsHost} className="results-report-edit-controls" />
       )}
-      {reportToolbarNarrow ? null : reportExportAction}
+      {/* A shared read-only report has no ⋯ menu to take Export, so Export stays in its toolbar. */}
+      {reportToolbarNarrow && !reportOnly ? null : reportExportAction}
       {reportShareAction}
       {reportMoreAction}
     </div>
@@ -3708,7 +3654,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                 className="results-mobile-back results-report-phone-back"
                 aria-label={resultsT("back_to_results")}
                 title={resultsT("back_to_results")}
-                onClick={resultsCapabilities.scaleNav ? openResultsQuick : openResultsMobileList}
+                onClick={resultsListPane ? openResultsList : openResultsMobileList}
               >
                 <span aria-hidden><CharIcon ch="←" aria-hidden /></span>
               </button>
@@ -3800,10 +3746,122 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     && !resultsRouteUnavailable
     && !resultsMobileListOpen
     && !viewerArtifactError
-    && (resultsSurface === "viewer" || resultsExplorerDetailOpen)
+    && resultsSurface === "viewer"
     ? viewerArtifactItems?.find((item) => item.id === dataFocusArtifactId)
     : undefined;
-  const resultsHeadContext = resultsWorkspaceShellEnabled ? (
+  // Redesigned pane header (results pane redesign §3): "Results" and its count over the list; ‹ Results and the
+  // object's title over a viewer. The phone report toolbar brings its own back button.
+  // Maximized view (D5): the list column shows beside an open object, unless the reader hid it. Not in a shared
+  // read-only report, which always opens maximized.
+  const resultsListColumnAvailable = resultsListPane
+    && !reportOnly
+    && isDesktop
+    && canvasMaximized
+    && !resultsListShown
+    && Boolean(reportSessionId)
+    && resultsPaneOuterWidth >= RESULTS_LIST_COLUMN_MIN_PANE;
+  const resultsListColumnShown = resultsListColumnAvailable && !resultsListColumnHidden;
+  const resultsListColumn = resultsListColumnShown ? (
+    <ResultsListColumn
+      filtered={resultsListConditionsActive(resultsListRemembered.query, resultsListRemembered.filters)}
+      matchedTotal={completeResults.matchedTotal}
+      total={completeResults.authorizedTotal}
+      onHide={() => setResultsListColumnHidden(true)}
+    >
+      <ResultsList
+        anchor={null}
+        checkingChanges={completeResults.checkingChanges}
+        completedView={completeResults.completedView}
+        currentKey={selectedResultKey}
+        documentDrafts={canvasObjectList}
+        entryId="results-list-column"
+        error={completeResults.error}
+        errorDirection={completeResults.errorDirection}
+        expandedGroups={resultsListRemembered.expandedGroups}
+        filters={resultsListRemembered.filters}
+        focusKey={null}
+        groupCounts={completeResults.groupCounts}
+        hasMore={completeResults.hasMore}
+        hasPrevious={completeResults.hasPrevious}
+        hasReport={hasCanvas}
+        items={completeResults.items}
+        loading={completeResults.loading}
+        loadingMore={completeResults.loadingMore}
+        loadingPrevious={completeResults.loadingPrevious}
+        newResultsCount={completeResults.newResultsCount}
+        projectionChanged={completeResults.projectionChanged}
+        projectionStatus={completeResults.projectionStatus}
+        query={resultsListRemembered.query}
+        recentItems={resultsRecentItems}
+        onAcceptChanges={() => { void acceptListChanges(); }}
+        onAnchorChange={() => {}}
+        onExpandedGroupsChange={(expandedGroups) => setResultsListMemory({ ...resultsListRemembered, expandedGroups })}
+        onFiltersChange={(filters) => setResultsListMemory({ ...resultsListRemembered, filters })}
+        onFocusKeyChange={() => {}}
+        onLoadNext={() => { void completeResults.loadNext(); }}
+        onLoadPrevious={() => { void completeResults.loadPrevious(); }}
+        onQueryChange={(query) => setResultsListMemory({ ...resultsListRemembered, query })}
+        onRetry={() => { void completeResults.retry(); }}
+        onSelect={selectColumnResult}
+      />
+    </ResultsListColumn>
+  ) : null;
+  // ‹ leads where the object was opened from: the report or the code, otherwise the list (§3).
+  const resultsBackOrigin: ResultsBackOrigin = activeReportReturnContext
+    || resultsOpeningContext.type === "report-inspection"
+    ? "report"
+    : resultsOpeningContext.type === "code" ? "code" : "list";
+  const resultsFileHeaderShown = resultsListPane
+    && selectedTab === "data"
+    && Boolean(dataFocusArtifactId)
+    && !compactArtifact
+    && !resultsRouteUnavailable;
+  const resultsListPaneHeadContext = resultsListShown ? (
+    <div className={clsx("results-head-context", resultsHeadContextClass)}>
+      <ResultsListHeading
+        headingRef={(node) => { resultsCurrentTitleRef.current = node; }}
+        matchedTotal={completeResults.matchedTotal}
+        total={completeResults.authorizedTotal}
+        filtered={resultsListConditionsActive(
+          resultsExplorerState?.query ?? "",
+          resultsExplorerState?.filters ?? DEFAULT_RESULTS_FILTERS,
+        )}
+      />
+    </div>
+  ) : (
+    <div className={clsx("results-head-context", resultsHeadContextClass)}>
+      {resultsListColumnAvailable && !resultsListColumnShown ? (
+        <ResultsListColumnShowButton onShow={() => setResultsListColumnHidden(false)} />
+      ) : null}
+      {reportPhoneBar || (resultsListColumnShown && resultsBackOrigin === "list") ? null : (
+        <ResultsBackButton
+          compact={Boolean(compactArtifact)}
+          origin={resultsBackOrigin}
+          buttonRef={(node) => {
+            resultsTriggerRef.current = node;
+            if (resultsFileHeaderShown) resultsCurrentTitleRef.current = node;
+          }}
+          onClick={resultsBackOrigin === "list" ? openResultsList : returnToOpeningSource}
+        />
+      )}
+      {reportPhoneBar || resultsFileHeaderShown ? null : compactArtifact ? (
+        <strong
+          ref={resultsCurrentTitleRef}
+          className="results-current-title result-file-title"
+          title={compactArtifact.filename}
+          tabIndex={-1}
+        >
+          {compactArtifact.filename}
+        </strong>
+      ) : (
+        <ResultsHeaderTitle
+          title={reportUnifiedBar ? currentReportTitle : resultsCurrentTitle}
+          titleRef={(node) => { resultsCurrentTitleRef.current = node; }}
+        />
+      )}
+    </div>
+  );
+  const resultsHeadContext = resultsListPane ? resultsListPaneHeadContext : resultsWorkspaceShellEnabled ? (
     <div className="results-head-context">
       <button
         ref={(node) => {
@@ -3815,17 +3873,9 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         disabled={resultsCapabilityUnresolved}
         title={compactArtifact?.filename ?? (reportUnifiedBar ? resultsCurrentTitle : undefined)}
         aria-label={compactArtifact ? resultsT("artifact_picker_label", { filename: compactArtifact.filename }) : undefined}
-        aria-haspopup={
-          resultsCapabilities.scaleNav
-            ? "dialog"
-            : isResultsMobile || resultsNavigatorPinned
-              ? undefined
-              : "dialog"
-        }
+        aria-haspopup={isResultsMobile || resultsNavigatorPinned ? undefined : "dialog"}
         aria-expanded={
-          resultsCapabilities.scaleNav
-            ? resultsNavigatorOpen
-            : isResultsMobile
+          isResultsMobile
             ? resultsMobileListOpen
             : resultsNavigatorPinned || resultsNavigatorOpen
         }
@@ -3834,11 +3884,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           resultsInteractionEpochRef.current += 1;
           setExportMenuOpen(false);
           setMoreMenuOpen(false);
-          if (resultsCapabilities.scaleNav) {
-            if (resultsNavigatorOpen) closeResultsNavigator();
-            else openResultsQuick();
-            return;
-          }
           if (isResultsMobile) {
             if (!resultsMobileListOpen) {
               trackResultsWorkspace({
@@ -3864,7 +3909,6 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         <Caret aria-hidden />
       </button>
       {!resultsCapabilityUnresolved
-      && !resultsCapabilities.scaleNav
       && isResultsMobile
       && !resultsMobileListOpen
       && !reportPhoneBar
@@ -3896,31 +3940,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           {resultsCurrentTitle}
         </strong>
       )}
-      {resultsCapabilities.scaleNav ? (
-        <ResultsQuickSwitcher
-          activeKey={selectedResultKey}
-          authorizedTotal={quickResults.authorizedTotal}
-          compact={
-            isResultsMobile
-            || (resultsPaneWidth > 0 && resultsPaneWidth < 640)
-          }
-          currentKey={selectedResultKey}
-          error={quickResults.error}
-          hasMore={quickResults.hasMore}
-          items={quickResults.items}
-          loading={quickResults.loading}
-          matchedTotal={quickResults.matchedTotal}
-          open={resultsNavigatorOpen}
-          query={resultsQuickQuery}
-          recentKeys={resultsRecentKeys}
-          triggerRef={resultsTriggerRef}
-          onBrowseAll={browseAllResults}
-          onClose={closeResultsNavigator}
-          onQueryChange={setResultsQuickQuery}
-          onRetry={() => { void quickResults.retry(); }}
-          onSelect={selectQuickResult}
-        />
-      ) : !resultsCapabilityUnresolved
+      {!resultsCapabilityUnresolved
         && !isResultsMobile
         && !resultsNavigatorPinned ? (
         <ResultsNavigator
@@ -3959,12 +3979,14 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                 entryPoint: "navigator",
                 mode,
               });
+              // A view mode is not a place to go back to in the redesigned pane (§4).
               navigateToResult({
                 type: "artifact",
                 artifactId: dataFocusArtifactId,
                 mode,
               }, (
-                activeSourceReturn
+                resultsListPane
+                || activeSourceReturn
                 || resultsOpeningContext.type === "explorer"
               ) ? "replace" : history);
             }
@@ -3999,13 +4021,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       viewerOnly={resultsWorkspaceEnabled && Boolean(dataFocusArtifactId)}
       artifactItems={resultsWorkspaceEnabled ? viewerArtifactItems : undefined}
       artifactItemsError={resultsWorkspaceEnabled ? viewerArtifactError : undefined}
+      headerHost={resultsFileHeaderShown ? resultsFileHeaderHost : undefined}
       compactToolbar={compactArtifact ? {
         title: resultsHeadContext,
-        returnActions: [
-          ...(resultsSurface === "explorer" ? [{
-            label: resultsT("explorer_back"),
-            onSelect: returnToExplorer,
-          }] : []),
+        // The redesigned header's ‹ already leads back where the file was opened from.
+        returnActions: resultsListPane ? [] : [
           ...(activeSourceReturn ? [{
             label: activeSourceReturn.label,
             ariaLabel: activeSourceReturn.ariaLabel,
@@ -4072,7 +4092,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       </div>
       {!resultsRouteUnavailable && selectedTab === "data" ? (
         <div className="results-object-surface results-object-surface--artifact">
-          {activeSourceReturn && !compactArtifact ? (
+          {activeSourceReturn && !compactArtifact && !resultsListPane ? (
             <div className="results-return-context">
               <button
                 type="button"
@@ -4121,12 +4141,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   };
 
   // RIGHT — canvas tabs + ReportView (collapsed when no sections in the grid path)
-  const canvasPane = (
-      <div
-        className="v2-ws-right"
-        style={!hasResultsPane && !canvasMaximized ? { display: "none" } : undefined}
-        {...(reportPhoneBar ? { "data-phone-reading-bar": "true" } : null)}
-      >
+  const canvasPaneContent = (
+      <>
         {/* layout-redesign v10 — single clean header bar (canvas-panel.jsx HeaderBar):
             segmented tabs · export dropdown (folds PDF/PPT/XLS) · fullscreen toggle ·
             collapse-to-chat (desktop) · "更多" menu (history / clear / delete).
@@ -4146,6 +4162,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                </TabList>
              </Tabs>
            )}
+          {resultsFileHeaderShown ? <ResultsFileHeaderHost hostRef={setResultsFileHeaderHost} /> : null}
           {reportUnifiedBar ? <>{reportSourceSummary}{reportDocumentActions}</> : null}
           <div className="r-actions">
             {/* Export — one button folds PDF / PPT / XLS (triggerExport unchanged). */}
@@ -4156,7 +4173,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             {/* Fullscreen — maximize / restore. Feishu 07.06 #26 review[8]: shared read-only reports
                 have no conversation to return to, so omit fullscreen-exit / return-to-conversation controls
                 (otherwise clicking exits fullscreen canvas into a broken split/chat layout). */}
-            {!reportOnly ? (
+            {/* A phone shows one pane at a time: the redesigned pane has no maximize there (§3). */}
+            {!reportOnly && !(resultsListPane && isResultsMobile) ? (
               <button
                 type="button"
                 className="v2-icon-btn"
@@ -4291,98 +4309,61 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
               ) : null}
             </div>
           </div>
-        ) : resultsWorkspaceEnabled
-        && resultsCapabilities.scaleNav
-        && resultsSurface === "explorer"
-        && resultsExplorerState ? (
-          <div className={clsx("results-explorer-shell", {
-            "detail-open": resultsExplorerDetailOpen,
-          })}>
-            <ResultsExplorer
-              anchor={resultsExplorerState.anchor}
-              authorizedTotal={completeResults.authorizedTotal}
-              checkingChanges={completeResults.checkingChanges}
-              completedView={completeResults.completedView}
-              compactFilters={
-                isResultsMobile
-                || resultsExplorerDetailOpen
-                || (resultsPaneWidth > 0 && resultsPaneWidth < 640)
-              }
-              entryId={resultsExplorerState.entry_id}
-              error={completeResults.error}
-              errorDirection={completeResults.errorDirection}
-              errorAnchorKey={completeResults.errorAnchorKey}
-              expandedGroups={resultsExplorerState.expanded_groups}
-              filters={resultsExplorerState.filters}
-              focusKey={resultsExplorerState.focus_key}
-              groupCounts={completeResults.groupCounts}
-              hasMore={completeResults.hasMore}
-              hasPrevious={completeResults.hasPrevious}
-              items={completeResults.items}
-              loadedCount={completeResults.loadedCount}
-              loading={completeResults.loading}
-              loadingMore={completeResults.loadingMore}
-              loadingPrevious={completeResults.loadingPrevious}
-              matchedTotal={completeResults.matchedTotal}
-              newResultsCount={completeResults.newResultsCount}
-              projectionChanged={completeResults.projectionChanged}
-              projectionStatus={completeResults.projectionStatus}
-              query={resultsExplorerState.query}
-              selectedKey={resultsExplorerState.selected_key}
-              onAcceptChanges={() => { void acceptExplorerChanges(); }}
-              onAnchorChange={(anchor) => replaceResultsExplorerState((current) => (
-                current.anchor?.key === anchor?.key
-                && current.anchor?.offset_px === anchor?.offset_px
-                  ? current
-                  : { ...current, anchor }
-              ))}
-              onExpandedGroupsChange={(expandedGroups) => (
-                replaceResultsExplorerState((current) => ({
-                  ...current,
-                  expanded_groups: expandedGroups,
-                }))
-              )}
-              onFiltersChange={(filters) => replaceResultsExplorerState((current) => ({
-                ...current,
-                filters: {
-                  ...filters,
-                  primary: filters.secondary === "all"
-                    ? filters.primary
-                    : "evidence",
-                  secondary: filters.primary === "deliverables"
-                    ? "all"
-                    : filters.secondary,
-                },
-                anchor: null,
-              }))}
-              onFocusKeyChange={(focusKey) => replaceResultsExplorerState((current) => (
-                current.focus_key === focusKey
-                  ? current
-                  : { ...current, focus_key: focusKey }
-              ))}
-              onLoadNext={() => { void completeResults.loadNext(); }}
-              onLoadPrevious={() => { void completeResults.loadPrevious(); }}
-              onQueryChange={(query) => replaceResultsExplorerState((current) => ({
-                ...current,
-                query,
-                anchor: null,
-              }))}
-              onRetry={() => { void completeResults.retry(); }}
-              onSelect={selectExplorerResult}
-            />
-            <div className="results-explorer-detail" aria-hidden={!resultsExplorerDetailOpen}>
-              {compactArtifact ? null : <button type="button" className="results-explorer-back" onClick={returnToExplorer}>
-                <CharIcon ch="←" /> {resultsT("explorer_back")}
-              </button>}
-              <div
-                className={resultsViewerBodyClass}
-                ref={reportBodyRef}
-                onScroll={(event) => onResultsViewerScroll(event.currentTarget)}
-              >
-                {resultsWorkspaceViewer}
-              </div>
-            </div>
-          </div>
+        ) : resultsListShown && reportSessionId ? (
+          <ResultsList
+            anchor={resultsExplorerState?.anchor ?? null}
+            checkingChanges={completeResults.checkingChanges}
+            completedView={completeResults.completedView}
+            currentKey={resultsRecentKeys[0] ?? null}
+            documentDrafts={canvasObjectList}
+            entryId={resultsExplorerState?.entry_id ?? "results-list"}
+            error={completeResults.error}
+            errorDirection={completeResults.errorDirection}
+            expandedGroups={resultsExplorerState?.expanded_groups ?? []}
+            filters={resultsExplorerState?.filters ?? DEFAULT_RESULTS_FILTERS}
+            focusKey={resultsExplorerState?.focus_key ?? null}
+            groupCounts={completeResults.groupCounts}
+            hasMore={completeResults.hasMore}
+            hasPrevious={completeResults.hasPrevious}
+            hasReport={hasCanvas}
+            items={completeResults.items}
+            loading={completeResults.loading}
+            loadingMore={completeResults.loadingMore}
+            loadingPrevious={completeResults.loadingPrevious}
+            newResultsCount={completeResults.newResultsCount}
+            projectionChanged={completeResults.projectionChanged}
+            projectionStatus={completeResults.projectionStatus}
+            query={resultsExplorerState?.query ?? ""}
+            recentItems={resultsRecentItems}
+            onAcceptChanges={() => { void acceptListChanges(); }}
+            onAnchorChange={(anchor) => replaceResultsExplorerState((current) => (
+              current.anchor?.key === anchor?.key
+              && current.anchor?.offset_px === anchor?.offset_px
+                ? current
+                : { ...current, anchor }
+            ))}
+            onExpandedGroupsChange={(expandedGroups) => replaceResultsExplorerState((current) => ({
+              ...current,
+              expanded_groups: expandedGroups,
+            }))}
+            onFiltersChange={(filters) => replaceResultsExplorerState((current) => ({
+              ...current,
+              filters,
+              anchor: null,
+            }))}
+            onFocusKeyChange={(focusKey) => replaceResultsExplorerState((current) => (
+              current.focus_key === focusKey ? current : { ...current, focus_key: focusKey }
+            ))}
+            onLoadNext={() => { void completeResults.loadNext(); }}
+            onLoadPrevious={() => { void completeResults.loadPrevious(); }}
+            onQueryChange={(query) => replaceResultsExplorerState((current) => ({
+              ...current,
+              query,
+              anchor: null,
+            }))}
+            onRetry={() => { void completeResults.retry(); }}
+            onSelect={selectListResult}
+          />
         ) : (
           <div
             className={resultsViewerBodyClass}
@@ -4413,6 +4394,23 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           </div>
         )}
         </div>
+      </>
+  );
+  const canvasPane = (
+      <div
+        ref={setResultsPaneElement}
+        className={clsx("v2-ws-right", { [resultsPaneRowClass]: resultsListPane })}
+        style={!hasResultsPane && !canvasMaximized ? { display: "none" } : undefined}
+        {...(reportPhoneBar ? { "data-phone-reading-bar": "true" } : null)}
+      >
+        {/* Redesigned pane: the maximized view's list column sits beside the viewer; the structure stays the same
+            whether the column shows, so the viewer is never remounted by it (D5). */}
+        {resultsListPane ? (
+          <>
+            {resultsListColumn}
+            <div className={resultsViewerStackClass}>{canvasPaneContent}</div>
+          </>
+        ) : canvasPaneContent}
         {/* Config copilot batch 1-b: overlay drawer mounts inside the canvas column (.v2-ws-right has position:relative),
             scrim covers only canvas, never the conversation area (design screen 11). */}
         {configDrawerOverlaysResults ? configDrawer?.("overlay") : null}

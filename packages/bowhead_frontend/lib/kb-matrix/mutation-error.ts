@@ -4,6 +4,8 @@ import { MatrixApiError } from "./api-error";
 
 export type KbMatrixMutationErrorKey =
   | "err_create_personal_files"
+  /** Shown instead of err_create_personal_files where only-me matrices can be chosen. */
+  | "err_create_personal_files_private"
   | "err_create_source_file"
   | "err_create_template_missing"
   | "err_create_template_flow"

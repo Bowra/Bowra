@@ -32,6 +32,7 @@ import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
+import { ButtonLink } from "@/components/ui/button-link";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -156,7 +157,7 @@ function pageActionClass(variant: PageActionVariant, className?: string) {
     .join(" ");
 }
 
-/** Header action that navigates (28 high, r2, 13px; create/upload actions lead with a 14px icon). */
+/** Header action that navigates (28 high, r2, 13px; create/upload actions lead with a 14px icon): a `ButtonLink`. */
 export function PageActionLink({
   href,
   variant = "primary",
@@ -164,23 +165,11 @@ export function PageActionLink({
   className,
   children,
   ...props
-}: Omit<ComponentProps<"a">, "href"> & { href: string; variant?: PageActionVariant; icon?: LucideIcon }) {
-  const router = useAppRouter();
+}: Omit<ComponentProps<"a">, "href" | "children"> & { href: string; variant?: PageActionVariant; icon?: LucideIcon; children?: ReactNode }) {
   return (
-    <a
-      {...props}
-      href={appPath(href)}
-      className={pageActionClass(variant, className)}
-      onClick={(event) => {
-        props.onClick?.(event);
-        if (event.defaultPrevented || !shouldHandleAppLinkClick(event)) return;
-        event.preventDefault();
-        router.push(href);
-      }}
-    >
-      {icon ? <LucideGlyph icon={icon} size={14} aria-hidden="true" /> : null}
+    <ButtonLink {...props} href={href} variant={variant} size="md" icon={icon} className={["ui-page-action", className].filter(Boolean).join(" ")}>
       <span>{children}</span>
-    </a>
+    </ButtonLink>
   );
 }
 

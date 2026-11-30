@@ -2,6 +2,7 @@ from pathlib import Path
 
 """Request transport, team links and optional registry failures stay independent."""
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import urljoin
 
 import httpx2
@@ -10,6 +11,7 @@ from bowhead_core.artifact_store import LocalBackend
 from bowhead_core.public_entries import PublicEntryStore
 from bowhead_gateway._scheduled_runner import _deep_link, _deliver_run_result
 from bowhead_gateway.auth_mutation_security import require_same_origin_json
+from bowhead_gateway.feishu.connections import FeishuConnection
 from bowhead_gateway.identity_email import render_identity_email
 from bowhead_gateway.public_entry_context import (
     PublicAccessContext,
@@ -31,7 +33,7 @@ from bowhead_gateway.public_url import (
     restore_oauth_public_access_context,
     team_public_app_url,
 )
-from bowhead_gateway.routes import feishu, google_workspace, members, slack, team_tool_sources
+from bowhead_gateway.routes import feishu_connections, google_workspace, members, slack, team_tool_sources
 from bowhead_gateway.routes.auth import _refresh_cookie_path
 from bowhead_gateway.slack.store import SlackOAuthState
 from fastapi import FastAPI, HTTPException
@@ -235,31 +237,37 @@ async def test_host_matched_direct_request_preserves_signed_browser_address(tmp_
 
 
 @pytest.mark.integration
-async def test_unknown_address_keeps_diagnostics_readable_and_link_actions_actionable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from unittest.mock import AsyncMock
-
+async def test_unknown_address_keeps_diagnostics_readable_and_link_actions_actionable(tmp_path: Path) -> None:
     from bowhead_gateway.public_entry_context import _unbound_request_context
 
     entries = BrokenEntries(tmp_path / "entries.db")
     request = request_for(entries)
     request.scope["headers"] = [(b"host", b"internal.example:8000")]
     token = set_public_access_context(_unbound_request_context(request.scope))
-    monkeypatch.setattr(feishu, "_diagnostics_payload", lambda _: {"ok": True})
+    request.app.state.feishu_channel = SimpleNamespace(
+        connections=SimpleNamespace(get=AsyncMock(return_value=None), legacy_config=AsyncMock(return_value=None)),
+    )
     user = SimpleNamespace(team_id="team_a")
     source = SimpleNamespace(kind="mcp", auth_type="none")
     store = SimpleNamespace(get_team_tool_source=AsyncMock(return_value=source))
     try:
-        diagnostics = await feishu.admin_diagnostics(request, user)
-        assert diagnostics == {"ok": True, "event_subscription_url": "", "card_callback_url": ""}
+        assert (await feishu_connections.read_connection(request, user))["revision"] == 0
         with pytest.raises(HTTPException) as setup_error:
-            await feishu._setup_session_url(request, SimpleNamespace(id="setup_a", team_id="team_a"))
+            await feishu_connections.save_connection(
+                feishu_connections.ConnectionUpdate(app_id="cli_a", app_secret="app-secret", verification_token="token", encrypt_key="key"),
+                request,
+                user,
+            )
+        assert setup_error.value.status_code == 422
+        assert "HTTPS" in setup_error.value.detail
+        assert "internal.example" not in setup_error.value.detail
         with pytest.raises(HTTPException) as authorization_error:
             await team_tool_sources.oauth_authorize("source_a", request, user, store, None)
-        for error in [setup_error.value, authorization_error.value]:
-            assert error.status_code == 409
-            assert error.detail["code"] == "public_entry_required"
-            assert "application URL" in error.detail["message"]
-            assert "internal.example" not in str(error.detail)
+        error = authorization_error.value
+        assert error.status_code == 409
+        assert error.detail["code"] == "public_entry_required"
+        assert "application URL" in error.detail["message"]
+        assert "internal.example" not in str(error.detail)
     finally:
         reset_public_access_context(token)
 
@@ -372,16 +380,33 @@ async def test_invitation_response_and_email_use_identical_fixed_entry(tmp_path:
         reset_public_access_context(token)
 
 
-async def test_feishu_setup_selects_its_team_even_when_transport_belongs_to_another(tmp_path: Path) -> None:
+async def test_feishu_setup_selects_its_team_even_when_transport_belongs_to_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entries = PublicEntryStore(tmp_path / "entries.db")
     await entries.initialize()
     await active(entries, "team_a", "https://team-a.example/bowhead")
     other = await active(entries, "team_b", "https://team-b.example/other")
     token = set_public_access_context(public_access_context_for_entry(other))
     try:
-        url = await feishu._setup_session_url(request_for(entries), SimpleNamespace(id="setup_a", team_id="team_a"))
-        assert url == "https://team-a.example/bowhead/team/settings/integrations/feishu/?stage=02&setup=setup_a"
-        from bowhead_gateway.routes import team_tool_sources
+        request = request_for(entries)
+        runtime = SimpleNamespace(
+            connections=SimpleNamespace(get=AsyncMock(return_value=None), legacy_config=AsyncMock(return_value=None)),
+            runtime=SimpleNamespace(workers={}),
+            has_receipt=lambda *_: False,
+        )
+        request.app.state.feishu_channel = runtime
+
+        async def persist(_runtime, team_id, config, base, existing):
+            assert team_id == "team_a" and existing is None
+            return FeishuConnection("fsc_a", team_id, config, 1, False, False, False, base)
+
+        monkeypatch.setattr(feishu_connections, "persist", persist)
+        result = await feishu_connections.save_connection(
+            feishu_connections.ConnectionUpdate(app_id="cli_a", app_secret="app-secret", verification_token="token", encrypt_key="key"),
+            request,
+            SimpleNamespace(team_id="team_a"),
+        )
+        assert result["event_url"] == "https://team-a.example/bowhead/api/v1/integrations/feishu/connections/fsc_a/events"
+        assert result["card_url"].endswith("/connections/fsc_a/card-callback")
 
         assert (
             await team_tool_sources._oauth_redirect_uri(request_for(entries), "team_a")

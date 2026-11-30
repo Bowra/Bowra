@@ -96,7 +96,7 @@ import type { CiMerge } from "@/lib/agent-ci-merges";
 import { ciRunTimeline, type CiTimelineStep } from "@/lib/agent-ci-timeline";
 import { AgentReleaseBar, type ReleaseBarActionView } from "./agent-release-bar";
 import { releaseBarState, type ReleaseBarAction } from "./release-bar-state";
-import type { DraftFieldKey } from "@/lib/agent-trial";
+import { savedDraftUnchanged, type DraftFieldKey } from "@/lib/agent-trial";
 import { useAgentTrialStart, useDraftSaveConfirm } from "./agent-trial-start";
 import { AgentTrialList } from "./agent-trial-list";
 import { useAgentTrialLayout } from "./agent-trial-layout";
@@ -250,6 +250,10 @@ export function testChangeState(
   if (kind === "preparing" || kind === "comparing") return "testing";
   if (options.startFailed) return "could_not_run";
   const candidate = workbench.candidate_identity;
+  // The saved draft equals the release: nothing to test or release, even with a prepared candidate left from before
+  // the draft went back (a trial's freeze, then an edit back to the release text) or one equal to the release
+  // (116 acceptance pass 3, H2). The next saved change replaces that candidate.
+  if (candidate?.state === "prepared" && workbench.draft_changes?.length === 0) return "nothing";
   const stale = Boolean(candidate) && (
     Boolean(workbench.draft_ahead_of_candidate)
     || candidateIsOutdated(workbench)
@@ -961,7 +965,8 @@ export function AgentVersionValidation({
     live: sequenceLabel(live),
     workspaceId: workspaceId ?? null,
     dirtyFields: trialHost?.dirtyFields ?? [],
-    savedDraftEqualsRelease: trialHost?.savedDraftEqualsRelease ?? true,
+    // A saved draft without changes against the release has nothing to try either (the bar's F17 rule, G2).
+    savedDraftEqualsRelease: (trialHost?.savedDraftEqualsRelease ?? true) || savedDraftUnchanged(workbench),
     save: trialHost?.saveDraft ?? (async () => false),
     // The bar's 「还不能保存：…」 reason: trying names it instead of offering 保存并试用 (F8).
     saveBlocked: releaseBar?.saveBlocked && releaseBar.saveBlockedLink
@@ -1028,6 +1033,7 @@ export function AgentVersionValidation({
       return t(releaseBar.saveBlocked ? "release_bar_meta_unsaved_blocked" : releaseBar.shared ? "release_bar_meta_unsaved_shared" : "release_bar_meta_unsaved", barValues);
     }
     if (barState.id === "testing") return t(releaseBar.shared ? "release_bar_meta_testing_shared" : "release_bar_meta_testing");
+    if (barState.id === "declined" && workbench.latest_decision?.draft_changed_since === true) return t("release_bar_meta_declined_changed", barValues);
     return t(`release_bar_meta_${barState.id}` as never, barValues as never);
   })();
   const testDisabled = busy !== null || workspaceLoading || !workspaceId || readOnly;
@@ -1605,6 +1611,8 @@ const TEST_ERROR_COPY: Record<string, string> = {
   agent_eval_unavailable: "version_test_error_eval_unavailable",
   team_model_unconfigured: "version_test_error_team_model",
   agent_eval_comparison_active: "version_test_error_running",
+  // The Owner's test recompiles a plan made for an earlier Space scope; this only reaches the page on a race.
+  agent_eval_plan_stale: "version_test_error_space_changed",
   agent_eval_workspace_required: "version_workspace_required",
 };
 

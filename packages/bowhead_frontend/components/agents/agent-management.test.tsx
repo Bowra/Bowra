@@ -26,10 +26,10 @@ import { AgentManagement } from "./agent-management";
 import { listManualSubagentDrafts, listSubagentDrafts, SubagentDraftApiError } from "@/lib/subagent-drafts-api";
 
 const push = vi.fn();
-const directUse = vi.hoisted(() => ({ enabled: false, drafting: false, manualDrafting: false, handoff: vi.fn() }));
+const directUse = vi.hoisted(() => ({ enabled: false, drafting: false, manualDrafting: false, teamAdmin: false, creator: false, handoff: vi.fn() }));
 const spaceState = vi.hoisted(() => ({ activeId: "ws_current" as string | null, loading: false, error: null as string | null }));
 vi.mock("@/lib/use-space", () => ({ useSpaceSelection: () => spaceState }));
-vi.mock("@/lib/auth/auth-session-context", () => ({ useOptionalAuthSession: () => ({ me: { team_id: "team_current", capabilities: { composer: { agent_start_use: directUse.enabled }, subagent_authoring: { authoring: directUse.drafting, unified_draft: directUse.manualDrafting } } } }) }));
+vi.mock("@/lib/auth/auth-session-context", () => ({ useOptionalAuthSession: () => ({ me: { id: "usr_current", team_id: "team_current", is_team_admin: directUse.teamAdmin, capabilities: { subagent_creator: directUse.creator, composer: { agent_start_use: directUse.enabled }, subagent_authoring: { authoring: directUse.drafting, unified_draft: directUse.manualDrafting } } } }) }));
 vi.mock("@/lib/subagent-drafts-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/subagent-drafts-api")>();
   return { SubagentDraftApiError: actual.SubagentDraftApiError, listSubagentDrafts: vi.fn(), listManualSubagentDrafts: vi.fn() };
@@ -175,8 +175,20 @@ describe("AgentManagement", () => {
     directUse.enabled = false;
     directUse.drafting = false;
     directUse.manualDrafting = false;
+    directUse.teamAdmin = false;
+    directUse.creator = false;
+    push.mockReset();
     Object.assign(spaceState, { activeId: "ws_current", loading: false, error: null });
   });
+
+  /** The manage layout keeps this page mounted: a tab click pushes the route and the same instance re-renders. */
+  function navigateWithinLayout(view: ReturnType<typeof renderIntl>) {
+    push.mockImplementation((href: string) => window.history.pushState({}, "", href));
+    return (tab: string) => {
+      fireEvent.click(screen.getByRole("link", { name: tab }));
+      view.rerender(<NextIntlClientProvider locale="zh-CN" messages={messages}><AgentManagement /></NextIntlClientProvider>);
+    };
+  }
 
   it("shows Continue creating only after resumable drafts have loaded", async () => {
     directUse.drafting = true;
@@ -301,6 +313,86 @@ describe("AgentManagement", () => {
       expect(window.location.search).toBe("");
     });
     expect(screen.queryByRole("link", { name: "团队治理" })).toBeNull();
+  });
+
+  it("shows the team tab and Create Agent from the session, then follows the list answer", async () => {
+    directUse.teamAdmin = true;
+    directUse.creator = true;
+    window.history.replaceState({}, "", "/agents/manage/hired/");
+    let answer!: (value: ReturnType<typeof collection>) => void;
+    vi.mocked(listManagedAgents).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderIntl(<AgentManagement />);
+
+    // Before the list answers, the tab bar and the header already match what the server will say.
+    expect(screen.getByRole("link", { name: "团队治理" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "创建智能体" })).toBeTruthy();
+
+    await act(async () => { answer({ ...collection("hired", [ITEM], false), actions: { create: false, manage_team_defaults: false } }); });
+    expect(screen.queryByRole("link", { name: "团队治理" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "创建智能体" })).toBeNull();
+  });
+
+  it("keeps the tab bar and header while switching tabs, and shows a revisited view's rows at once", async () => {
+    directUse.teamAdmin = true;
+    directUse.creator = true;
+    window.history.replaceState({}, "", "/agents/manage/hired/");
+    const created = { ...ITEM, agent_id: "osa_2", display_name: "Sales Partner" };
+    let revalidate!: (value: ReturnType<typeof collection>) => void;
+    vi.mocked(listManagedAgents)
+      .mockResolvedValueOnce(collection("hired", [ITEM]))
+      .mockResolvedValueOnce(collection("created", [created]))
+      .mockReturnValueOnce(new Promise((resolve) => { revalidate = resolve; }));
+    const view = renderIntl(<AgentManagement />);
+    const openTab = navigateWithinLayout(view);
+    expect(await screen.findByText("Finance Partner")).toBeTruthy();
+
+    openTab("我创建的");
+    expect(push).toHaveBeenCalledWith("/agents/manage/created/");
+    expect(screen.getByRole("link", { name: "我创建的" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "团队治理" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "创建智能体" })).toBeTruthy();
+    // The hired rows never show under the created tab.
+    expect(screen.queryByText("Finance Partner")).toBeNull();
+    expect(await screen.findByText("Sales Partner")).toBeTruthy();
+
+    openTab("我聘用的");
+    // The last hired rows are back before the quiet revalidation answers.
+    expect(screen.getByText("Finance Partner")).toBeTruthy();
+    expect(screen.queryByText("Sales Partner")).toBeNull();
+    expect(document.querySelector(".am-management-list")?.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("link", { name: "团队治理" })).toBeTruthy();
+    expect(listManagedAgents).toHaveBeenLastCalledWith("hired", { cursor: undefined, limit: 48 });
+
+    await act(async () => { revalidate(collection("hired", [{ ...ITEM, display_name: "Finance Partner Plus" }])); });
+    expect(screen.getByText("Finance Partner Plus")).toBeTruthy();
+    expect(document.querySelector(".am-management-list")?.getAttribute("aria-busy")).toBe("false");
+    expect(listManagedAgents).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the created view's drafts on a revisit while they reload", async () => {
+    directUse.drafting = true;
+    window.history.replaceState({}, "", "/agents/manage/created/");
+    vi.mocked(listManagedAgents).mockImplementation(async (requested) => collection(requested, []));
+    const draft = {
+      draft_id: "sad_my_draft",
+      draft_status: "ready" as const,
+      source_mode: "intent" as const,
+      title: "核对网页内容",
+      updated_at: "2026-09-26T00:00:00Z",
+      expires_at: "2026-09-27T00:00:00Z",
+    };
+    vi.mocked(listSubagentDrafts)
+      .mockResolvedValueOnce([draft])
+      .mockReturnValueOnce(new Promise(() => {}));
+    const view = renderIntl(<AgentManagement />);
+    const openTab = navigateWithinLayout(view);
+    expect(await screen.findByRole("link", { name: "核对网页内容 · 继续编辑" })).toBeTruthy();
+
+    openTab("我聘用的");
+    expect(screen.queryByRole("link", { name: "核对网页内容 · 继续编辑" })).toBeNull();
+    openTab("我创建的");
+    expect(screen.getByRole("link", { name: "核对网页内容 · 继续编辑" })).toBeTruthy();
+    expect(listSubagentDrafts).toHaveBeenCalledTimes(2);
   });
 
   it("uses one accessible destructive dialog and restores focus on Escape", async () => {

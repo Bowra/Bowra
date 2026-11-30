@@ -35,13 +35,23 @@
 
 .am-search input::placeholder { color: var(--c-ink-4); }
 
-/* ⌘K hint previously used --c-ink-4 (contrast 4.1–4.3:1); switch to --c-ink-3 for 4.5:1 */
-
 .am-notice { width: min(1240px, 100%); margin: 0 auto 24px; padding: 14px 16px; display: flex; align-items: center; gap: 10px; color: var(--c-err-ink); background: var(--c-err-soft); border: var(--border-w, 1px) solid var(--c-err-line); border-radius: var(--radius-xl); font-size: 0.8125rem; }
 
 .am-notice span { flex: 1; }
 
+/* The base notice is the error palette; an informational notice (plugin updates) reads as neutral, like the shared Notice. */
+.am-notice[data-tone="info"] { color: var(--c-ink-2); background: var(--c-surface); border-color: var(--c-line); }
+
 .am-notice button { border: 0; background: transparent; color: var(--c-accent); font-weight: 750; cursor: pointer; }
+
+/* A notice whose way forward is navigation (no retry): the links wrap under the sentence on narrow screens. */
+.am-notice--links { flex-wrap: wrap; }
+
+.am-notice--links span { flex: 1 1 280px; }
+
+.am-notice a { color: var(--c-accent-text); font-weight: 750; text-decoration: none; white-space: nowrap; }
+
+.am-notice a:hover { text-decoration: underline; }
 
 .am-hire-success { width: min(1240px, 100%); margin: 0 auto 24px; padding: 15px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; color: var(--c-pos-ink); background: var(--c-pos-soft); border: var(--border-w, 1px) solid color-mix(in srgb, var(--c-pos) 20%, transparent); border-radius: var(--radius-2xl); }
 
@@ -251,6 +261,50 @@
 .am-load-more button { padding: 10px 18px; color: var(--c-ink); background: var(--c-surface); border: var(--border-w, 1px) solid var(--c-line); border-radius: 999px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 
 .am-load-more button:disabled { opacity: 0.58; cursor: wait; }
+
+/* Marketplace 平铺 / 列表 (components/agents/agent-marketplace-list.tsx): the switch ends the toolbar; the list is the
+   shared table, one row per Agent, and ListRows below 640, where the switch is hidden. */
+.am-view-toggle { flex: none; display: inline-flex; }
+
+.am-view-toggle svg { flex: none; }
+
+.am-market-list-table { min-width: 56rem; }
+
+.am-market-list-identity { min-width: 0; display: flex; align-items: center; gap: 10px; }
+
+.am-market-list-mark { width: 28px; height: 28px; flex: none; display: grid; place-items: center; color: var(--c-accent-text); background: var(--c-accent-soft); border-radius: var(--r-2); font-family: var(--font-control); font-size: 0.6875rem; font-weight: 600; line-height: 1; }
+
+.am-market-list-copy { min-width: 0; }
+
+.am-market-list-title, .am-market-list-summary { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.am-market-list-name { color: var(--c-ink); font-weight: 600; }
+
+.am-market-list-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.am-market-list-by { color: var(--c-ink-3); font-size: var(--fs-sm); }
+
+.am-market-list-summary { margin-top: 2px; color: var(--c-ink-3); font-size: var(--fs-sm); line-height: 1.4; }
+
+.am-market-list-caps { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+.am-market-list-caps .am-capability-chip { height: 20px; padding: 0 6px; }
+
+.am-market-list-caps small { margin-left: 4px; color: var(--c-warn-ink); font-size: 0.625rem; font-weight: 750; }
+
+.am-market-list-more, .am-market-list-meta { color: var(--c-ink-3); font-size: var(--fs-sm); }
+
+.am-market-list-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.am-market-list-status { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+.am-market-list-skeleton { display: grid; gap: 8px; }
+
+.am-market-list-skeleton .am-skeleton { min-height: 44px; border-radius: var(--r-2); }
+
+@media (max-width: 639.98px) {
+  .am-view-toggle { display: none; }
+}
 
 .am-detail-page { padding-bottom: 90px; }
 
@@ -1247,7 +1301,7 @@
 
 .am-taxonomy-options > button:not(:disabled):hover { color: var(--c-ink); border-color: color-mix(in srgb, var(--c-accent) 38%, transparent); }
 
-.am-taxonomy-options > button[aria-pressed="true"] { color: var(--c-err-ink); background: var(--c-accent-soft); border-color: color-mix(in srgb, var(--c-accent) 35%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 6%, transparent); }
+.am-taxonomy-options > button[aria-pressed="true"] { color: var(--c-accent-text); background: var(--c-accent-soft); border-color: color-mix(in srgb, var(--c-accent) 35%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 6%, transparent); }
 
 .am-taxonomy-options > button:disabled { cursor: not-allowed; opacity: 0.52; }
 
@@ -2093,6 +2147,22 @@
 .am-knowledge-sources label.am-optional-skill-selected { flex-direction: row; align-items: center; }
 .am-knowledge-sources input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--c-accent); }
 .am-knowledge-sources p { font-size: 0.75rem; line-height: 1.55; color: var(--c-ink-2); }
+/* Selected knowledge bases picker (FEATURE_KNOWLEDGE_BASES): spaced groups and cards; the 默认 badge keeps its own width
+   (as a grid child it stretched across the card). */
+.am-knowledge-bases-picker { display: grid; gap: 14px; min-width: 0; }
+.am-knowledge-bases-group { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.am-knowledge-bases-group > legend { padding: 0 0 4px; font-size: 0.75rem; font-weight: 600; color: var(--c-ink-3); }
+.am-knowledge-bases-group .am-optional-skill-selected > span > .ui-badge { justify-self: start; }
+/* The draft cannot search knowledge (no knowledge search Tool): said first, in the warning tone of the Configure rows. */
+.am-knowledge-sources .am-knowledge-search-warning { margin: 0; padding: 10px 12px; color: var(--c-warn-ink); background: var(--c-warn-soft); border-radius: var(--radius-xl); }
+/* A saved knowledge base the editor can no longer use: kept, marked, removable. */
+.am-knowledge-bases-selected > [data-unavailable] { background: var(--c-warn-soft); }
+/* Knowledge source modes (RadioGroup cards): one full-width card per row with the name above its explanation; as inline
+   text in a content-width button the two ran together with no break. */
+.am-knowledge-modes { display: grid; gap: 8px; min-width: 0; }
+.am-knowledge-modes [role="radio"] { display: grid; gap: 2px; width: 100%; padding: 10px 12px; color: var(--c-ink); font: inherit; text-align: left; }
+.am-knowledge-modes [role="radio"] > strong { font-weight: 600; }
+.am-knowledge-modes [role="radio"] > small { color: var(--c-ink-3); font-size: var(--fs-sm); line-height: 1.5; }
 
 /* Redesigned Configure (design §4, FEATURE_AGENT_RELEASE_BAR): the selection as rows, panels on demand, AI 优化. */
 .am-cfg2-coach-slot:empty { display: none; }
@@ -2211,4 +2281,23 @@ html:has(.am-rb[data-sticky]),
   .am-rb-actions > .settings-button { min-block-size: 44px; }
   .am-rb-steps-toggle { display: inline-flex; align-items: center; justify-self: start; min-block-size: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 0.8125rem; color: var(--c-accent-text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .am-rb-steps:not([data-open]) { display: none; }
+}
+/* Below 1024px the body scrolls and the 44px mobile top bar sticks (globals.css mobile block), so the page frame never
+   scrolls; with its overflow: auto it would still be the bar's sticky container and the bar scrolled away (116
+   acceptance pass 2, G3). `clip` keeps the horizontal clipping without making the frame a scroll container. */
+/* Completion toasts appear under the top bar, where the sticky bar sits once the page scrolls; while the page's bar
+   is mounted they start below it so they never cover its actions (116 acceptance pass 2, G10). The bar publishes
+   --release-bar-sticky-height (agent-release-bar.tsx). */
+:root:root:has(.am-rb[data-sticky]:not([data-variant="canvas"])) .legacy-toast-container {
+  top: calc(var(--theme-topbar-height, 52px) + var(--release-bar-sticky-height, 0px) + 8px);
+}
+@media (max-width: 639px) {
+  :root:root:has(.am-rb[data-sticky]:not([data-variant="canvas"])) .legacy-toast-container {
+    top: calc(env(safe-area-inset-top, 0px) + 44px + var(--release-bar-sticky-height, 0px) + 8px);
+  }
+}
+@media (max-width: 1023.98px) {
+  :root:root .ui-page-frame-scroll:has(.am-rb[data-sticky]) { overflow: visible; overflow-x: clip; }
+  .am-rb-slot:has(> .am-rb[data-sticky]) { top: 44px; }
+  html:has(.am-rb[data-sticky]) { scroll-padding-top: 204px; }
 }

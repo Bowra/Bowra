@@ -162,6 +162,7 @@ def _renderer(
     tmp_path: Path,
     *,
     theme: dict | None = None,
+    locale: str = "zh-CN",
 ) -> PlaywrightVisualRenderer:
     frontend_dir = tmp_path / "frontend"
     frontend_dir.mkdir()
@@ -173,7 +174,7 @@ def _renderer(
         attempt_dir=tmp_path / "attempt",
         frontend_dir=frontend_dir,
         frontend_base_url="http://127.0.0.1:3000",
-        locale="zh-CN",
+        locale=locale,
         timezone="Asia/Singapore",
         theme=theme or _theme(),
         node_binary=node,
@@ -182,11 +183,13 @@ def _renderer(
     )
 
 
+@pytest.mark.parametrize("locale", ["zh-CN", "es-ES"])
 async def test_browser_backend_accepts_only_matching_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    locale: str,
 ) -> None:
-    renderer = _renderer(tmp_path)
+    renderer = _renderer(tmp_path, locale=locale)
 
     async def fake_run_process(
         *,
@@ -196,7 +199,8 @@ async def test_browser_backend_accepts_only_matching_receipt(
         del kwargs
         request = json.loads(Path(command[2]).read_text(encoding="utf-8"))
         assert request["payload"]["visualInputSha256"] == f"sha256:{'a' * 64}"
-        assert request["payload"]["locale"] == "zh-CN"
+        assert request["locale"] == locale
+        assert request["payload"]["locale"] == locale
         assert request["payload"]["theme"] == _theme()
         output = io.BytesIO()
         Image.new("RGBA", (1600, 900), (10, 20, 30, 255)).save(
@@ -415,9 +419,8 @@ def _process_exists(pid: int) -> bool:
     return True
 
 
-@pytest.mark.parametrize("locale", ["de-DE", "fr-FR"])
-def test_chart_export_context_accepts_german_and_french(locale: str) -> None:
-    """导出视觉渲染支持四种界面语言（德语此前在渲染脚本里被拒成 visual_request_invalid）。"""
+@pytest.mark.parametrize("locale", ["de-DE", "fr-FR", "es-ES"])
+def test_chart_export_context_accepts_localized_rendering(locale: str) -> None:
     from bowhead_core.chart_style_export import ChartStyleExportError, export_chart_render_context_v2
 
     assert export_chart_render_context_v2(locale=locale)["locale"] == locale

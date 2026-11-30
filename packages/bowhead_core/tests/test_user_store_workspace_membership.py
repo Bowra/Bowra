@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import aiosqlite
 import pytest
+from bowhead_core.access_control import AccessControlStore
 from bowhead_core.space_governance import SpaceGovernanceError
 from bowhead_core.user_store import UserStore
 
@@ -32,6 +33,44 @@ async def test_authorization_reads_observe_external_revocation_and_space_archive
     assert await store.get_user_team_id(member.id) is None
     assert (await store.get_workspace(workspace))["status"] == "archived"
     assert await store.get_workspace_team_id(workspace) == team.id
+
+
+async def test_member_list_reads_observe_external_changes(tmp_path) -> None:
+    """Knowledge base member lists read these on pooled connections; each read sees the latest commit."""
+    store = UserStore(tmp_path / "member-list-freshness.db")
+    await store.initialize()
+    access = AccessControlStore(store.db_path)
+    await access.initialize()
+    team = await store.create_team(name="Team", max_seats=10)
+    owner = await store.create_user(team_id=team.id, email="owner@example.com", password="Passw0rd!")
+    member = await store.create_user(team_id=team.id, email="member@example.com", password="Passw0rd!", display_name="Member")
+    leaver = await store.create_user(team_id=team.id, email="leaver@example.com", password="Passw0rd!")
+    workspace = await store.create_local_workspace(team_id=team.id, name="Knowledge", creator_user_id=owner.id)
+    await store.add_member(workspace_id=workspace, user_id=member.id, role="member")
+    group = await access.create_group(team_id=team.id, name="Analysts")
+    await access.add_group_member(team_id=team.id, group_id=group.id, user_id=member.id)
+    assert member.id in {row["user_id"] for row in await store.list_members(workspace)}
+    assert leaver.id in {row["user_id"] for row in await store.list_active_team_members_for_governance(team.id)}
+    assert await store.get_team_member_labels(team.id, [member.id]) == {member.id: "Member"}
+    assert await store.list_team_users_by_roles(team.id, {"team_admin"}) == []
+    assert (await access.get_group(team.id, group.id)).status == "active"
+    assert [item.principal_id for item in await access.list_group_members(team.id, group.id)] == [member.id]
+
+    async with aiosqlite.connect(store.db_path) as external:
+        await external.execute("UPDATE workspace_members SET status='removed' WHERE user_id=? AND workspace_id=?", (member.id, workspace))
+        await external.execute("UPDATE team_members SET status='removed' WHERE user_id=? AND team_id=?", (leaver.id, team.id))
+        await external.execute("UPDATE team_members SET role='team_admin' WHERE user_id=? AND team_id=?", (member.id, team.id))
+        await external.execute("UPDATE users SET display_name='Renamed' WHERE id=?", (member.id,))
+        await external.execute("UPDATE groups SET status='removed' WHERE id=?", (group.id,))
+        await external.execute("UPDATE group_memberships SET status='removed' WHERE group_id=?", (group.id,))
+        await external.commit()
+
+    assert member.id not in {row["user_id"] for row in await store.list_members(workspace)}
+    assert leaver.id not in {row["user_id"] for row in await store.list_active_team_members_for_governance(team.id)}
+    assert await store.get_team_member_labels(team.id, [member.id]) == {member.id: "Renamed"}
+    assert await store.list_team_users_by_roles(team.id, {"team_admin"}) == [member.id]
+    assert (await access.get_group(team.id, group.id)).status == "removed"
+    assert await access.list_group_members(team.id, group.id) == []
 
 
 async def test_add_member_rejects_cross_team_canonical_workspace(tmp_path) -> None:

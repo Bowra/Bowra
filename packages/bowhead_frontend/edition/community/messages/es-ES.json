@@ -1,0 +1,89 @@
+{
+  "team_onboarding": {
+    "items": {
+      "license_active": {
+        "title": "La instalación está lista",
+        "action": "Revisar la configuración",
+        "impact": "Complete la configuración del primer propietario antes de utilizar el equipo."
+      }
+    },
+    "reasons": {
+      "license_active": "Esta instalación de Community está inicializada. No se requiere una licencia comercial ni un cupo de usuarios.",
+      "suspended": "Este equipo está suspendido.",
+      "license_state_unavailable": "No se ha podido determinar el estado de la instalación.",
+      "kb_not_licensed": "La base de conocimientos no está disponible para este equipo."
+    }
+  },
+  "settings": {
+    "appearance": {
+      "viewTeamAppearance": "Administrar los estilos de gráficos del equipo"
+    },
+    "members": {
+      "err_seat_full": "Esta acción no está disponible. Compruebe sus permisos en el equipo o póngase en contacto con un administrador.",
+      "err_over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+      "err_needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+      "err_license_invalid": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema.",
+      "err_entitlement_unavailable": "Este servicio no está disponible. Vuelva a intentarlo más tarde o póngase en contacto con el administrador del sistema."
+    },
+    "people": {
+      "err_seat_full": "Esta acción no está disponible. Compruebe sus permisos en el equipo o póngase en contacto con un administrador.",
+      "err_over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+      "err_needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+      "err_license_invalid": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema."
+    },
+    "datarc": {
+      "errors": {
+        "entitlement_unavailable": "Este servicio no está disponible. Vuelva a intentarlo más tarde o póngase en contacto con el administrador del sistema.",
+        "over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+        "needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+        "tamper": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema."
+      }
+    },
+    "scheduled": {
+      "errors": {
+        "feature_unlicensed": "Esta función no está disponible para este equipo. Póngase en contacto con el administrador del sistema.",
+        "over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+        "needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+        "tamper": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema."
+      }
+    },
+    "integrations": {
+      "email_err_readonly": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+      "email_err_entitlement_unavailable": "Este servicio no está disponible. Vuelva a intentarlo más tarde o póngase en contacto con el administrador del sistema."
+    },
+    "models": {
+      "errors": {
+        "err_readonly": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios."
+      }
+    },
+    "subagents": {
+      "draft_locked_mcp": "Esta función no está disponible para este equipo. Póngase en contacto con el administrador del sistema."
+    },
+    "tabs": {
+      "team-appearance": "Estilos de gráficos"
+    }
+  },
+  "auth": {
+    "error": {
+      "oauth_over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+      "oauth_needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+      "oauth_tamper": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema."
+    }
+  },
+  "admin": {
+    "credits": {
+      "err_over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+      "err_needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+      "err_license_invalid": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema.",
+      "err_entitlement_unavailable": "Este servicio no está disponible. Vuelva a intentarlo más tarde o póngase en contacto con el administrador del sistema.",
+      "err_feature_unlicensed": "Esta función no está disponible para este equipo. Póngase en contacto con el administrador del sistema.",
+      "err_managed_by_license": "Esta acción no está disponible. Compruebe sus permisos en el equipo o póngase en contacto con un administrador."
+    },
+    "members_promote": {
+      "err_over_grace": "Este equipo está suspendido o es de solo lectura. Póngase en contacto con el administrador del sistema antes de realizar cambios.",
+      "err_needs_license": "Complete la configuración de la instalación antes de continuar. Póngase en contacto con el administrador del sistema.",
+      "err_license_invalid": "No se ha podido verificar el estado de la instalación. Póngase en contacto con el administrador del sistema.",
+      "err_entitlement_unavailable": "Este servicio no está disponible. Vuelva a intentarlo más tarde o póngase en contacto con el administrador del sistema."
+    }
+  }
+}

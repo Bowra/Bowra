@@ -84,6 +84,27 @@ describe("resource usage visibility", () => {
     expect(screen.queryByText("当前未被智能体使用")).toBeNull();
   });
 
+  it("states built-in helper use of a Tool source instead of calling it unused", () => {
+    const summary = {
+      current_agent_count: 0,
+      running_task_count: 0,
+      draft_agent_count: 0,
+      historical_agent_count: 0,
+      scheduled_binding_count: 0,
+      restricted_count: 0,
+      completeness: "complete" as const,
+      reason_codes: [],
+      builtin_helpers: "can_use" as const,
+    };
+    renderIntl(<UsageSummaryInline summary={summary} />);
+    expect(screen.getByText("内置助手可直接使用")).toBeTruthy();
+    expect(screen.queryByText("当前未被智能体使用")).toBeNull();
+    cleanup();
+
+    renderIntl(<ResourceUsageDetails data={{ ...USAGE, summary, completeness: "complete", groups: { current: [], running: [], draft: [], history: [] } }} loading={false} error={null} />);
+    expect(screen.getByText(/内置助手在对话中可以直接调用这个工具源的工具/)).toBeTruthy();
+  });
+
   it("discloses partial and restricted results and deep-links only visible items", () => {
     const onNavigate = vi.fn();
     renderIntl(

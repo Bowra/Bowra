@@ -32,6 +32,16 @@ export function withAgentReturnView(href: string, view: AgentManagementView): st
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** The Agent page a details page was opened from, read from its return parameters in the order its back link uses. */
+export type AgentDetailOrigin = "manage" | "charts" | "dashboard" | "marketplace";
+
+export function agentDetailOrigin(search: string): AgentDetailOrigin {
+  const query = new URLSearchParams(search);
+  if (agentManagementView(query.get("return_view"))) return "manage";
+  const returnPage = query.get("return_page");
+  return returnPage === "charts" || returnPage === "dashboard" ? returnPage : "marketplace";
+}
+
 export function agentManagementReturnHref(search: string, fallback: AgentManagementView = "created"): string {
   const view = agentManagementView(new URLSearchParams(search).get("return_view")) ?? fallback;
   return agentManagementHref(view);

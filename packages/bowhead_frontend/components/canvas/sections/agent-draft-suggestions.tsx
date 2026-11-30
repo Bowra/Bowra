@@ -24,6 +24,8 @@ export interface AgentDraftGenerationModel {
   initial: boolean;
   onPurpose: (value: string) => void;
   onOpen: () => void;
+  /** Beside a chat composer that edits this draft: drafting goes through "@Coach" in the composer, not the form. */
+  onCoach?: () => void;
   onGenerate: () => void;
   onStop: () => void;
   onCancel: () => void;
@@ -174,13 +176,20 @@ export function AgentDraftSuggestions({ model, idBase, label, current, format }:
   });
 
   const generation = model.generation;
+  // The same button names Coach when it hands over to the chat, and keeps the description form's wording otherwise.
+  const draftAction = generation ? {
+    onClick: generation.onCoach ?? generation.onOpen,
+    label: (again: boolean) => t(generation.onCoach
+      ? again ? "suggestion_generate_again" : "suggestion_generate_first"
+      : again ? "suggestion_generate_form_again" : "suggestion_generate_form_first"),
+  } : null;
   const hasContent = definitions.length > 0 || clarifications.length > 0 || Boolean(generation?.open) || Boolean(generation?.generating)
     || summary !== null || model.error !== null;
   if (!hasContent) {
     // A draft without a description was never generated, so offer a first draft, not "generate again".
-    return generation ? (
-      <Button size="sm" variant="ghost" className={styles.alignStart} onClick={generation.onOpen}>
-        <WandSparkles size={14} aria-hidden />{t(generation.purpose.trim() ? "suggestion_generate_again" : "suggestion_generate_first")}
+    return generation && draftAction ? (
+      <Button size="sm" variant="ghost" className={styles.alignStart} onClick={draftAction.onClick}>
+        <WandSparkles size={14} aria-hidden />{draftAction.label(Boolean(generation.purpose.trim()))}
       </Button>
     ) : null;
   }
@@ -284,9 +293,9 @@ export function AgentDraftSuggestions({ model, idBase, label, current, format }:
               </span>
               {generation.initial ? <p className={styles.hint}>{t("canvas_generation_manual_hint")}</p> : null}
             </div>
-          ) : generation && !generation.generating ? (
-            <Button size="sm" variant="ghost" className={styles.alignStart} onClick={generation.onOpen}>
-              <WandSparkles size={14} aria-hidden />{t("suggestion_generate_again")}
+          ) : generation && draftAction && !generation.generating ? (
+            <Button size="sm" variant="ghost" className={styles.alignStart} onClick={draftAction.onClick}>
+              <WandSparkles size={14} aria-hidden />{draftAction.label(true)}
             </Button>
           ) : null}
         </div>

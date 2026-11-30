@@ -39,13 +39,15 @@ async def wecom_notification_available(user_store: Any, team_id: str) -> bool:
         return False
 
 
-async def resolve_unconfigured_capability_tools(runtime: Any, team_id: str) -> frozenset[str]:
+async def resolve_unconfigured_capability_tools(runtime: Any, team_id: str, *, failures: set[str] | None = None) -> frozenset[str]:
     """Use the same team credential readiness for Turn and discovery projections.
 
     Runtime is the orchestrator dependency container. Missing resolvers or a
     transient lookup failure keep the existing execution-time fallback.
     Google delivery tools count as unconfigured unless the team connection is enabled;
     the per-turn "is anyone present" rule is applied by the turn adapter.
+    ``failures`` collects the Tools whose lookup failed, so readiness can say "unknown"
+    instead of "ready" while the model keeps today's behaviour.
     """
     if not team_id:
         # Without a team there is no Google connection: never advertise what would always be refused.
@@ -67,6 +69,8 @@ async def resolve_unconfigured_capability_tools(runtime: Any, team_id: str) -> f
                 unavailable.add(tool_name)
         except Exception:
             logger.warning("capability_visibility.resolve_failed cap=%s team=%s", capability, team_id, exc_info=True)
+            if failures is not None:
+                failures.add(tool_name)
     # Tavily web tools differ from search/media registry shape: hide the entire group if the team's Tavily row is disabled or keyless.
     tavily_resolver = getattr(runtime, "team_tavily_resolver", None)
     if tavily_resolver is not None:
@@ -77,6 +81,8 @@ async def resolve_unconfigured_capability_tools(runtime: Any, team_id: str) -> f
                 unavailable.update(TAVILY_TOOL_NAMES)
         except Exception:
             logger.warning("capability_visibility.resolve_failed cap=tavily team=%s", team_id, exc_info=True)
+            if failures is not None:
+                failures.update(TAVILY_TOOL_NAMES)
     from bowhead_core.google_delivery_tool import delivery_tools_unavailable
 
     user_store = getattr(runtime, "user_store", None)
@@ -84,6 +90,120 @@ async def resolve_unconfigured_capability_tools(runtime: Any, team_id: str) -> f
     if wecom_notification_registered(runtime) and not await wecom_notification_available(user_store, team_id):
         unavailable.add(WECOM_NOTIFY)
     return frozenset(unavailable)
+
+
+ReadinessState = Literal["ready", "needs_team_setup", "needs_my_setup", "not_in_deployment", "unknown"]
+
+
+@dataclass(frozen=True)
+class ToolReadiness:
+    """Whether a built-in Tool can run for this team (and, with a user, for this person), and why not."""
+
+    state: ReadinessState
+    reason: str | None = None
+
+    def to_dict(self) -> dict[str, str | None]:
+        return {"state": self.state, "reason": self.reason}
+
+
+_READY = ToolReadiness("ready")
+# Team-setup reasons, by the Tool the shared resolver reports unconfigured.
+_TEAM_SETUP_REASONS = {"web_search": "search_not_configured", "image_generate": "image_model_not_configured", WECOM_NOTIFY: "wecom_not_ready"}
+
+
+def deployment_switched_off_tools() -> frozenset[str]:
+    """Built-in Tools a deployment switch leaves out, known without a runtime (the Google Workspace switch).
+
+    The Tools page, the Plugins page and every editor read this one rule; registry-dependent absences
+    (``tool_registry.has``) are added by ``resolve_capability_readiness`` where a runtime exists.
+    """
+    from bowhead_core.google_delivery_tool import TOOL_NAMES as GOOGLE_TOOLS
+    from bowhead_core.google_delivery_tool import feature_enabled as google_feature_enabled
+
+    return frozenset() if google_feature_enabled() else frozenset(GOOGLE_TOOLS)
+
+
+def deployment_absent_tools(readiness: dict[str, ToolReadiness]) -> frozenset[str]:
+    """Tools this deployment does not provide at all; nobody can set them up, so pickers hide them."""
+    return frozenset(name for name, item in readiness.items() if item.state == "not_in_deployment")
+
+
+async def resolve_capability_readiness(runtime: Any, team_id: str, *, user_id: str | None = None, user_store: Any = None) -> dict[str, ToolReadiness]:
+    """Readiness of every user-visible built-in Tool, for the Tools page, the Plugins page and the editors.
+
+    Team services come from ``resolve_unconfigured_capability_tools``, the decider the Turn uses, so the
+    page never disagrees with what the model is offered; this adds the reason, the team email service,
+    deployment switches and, with ``user_id``, the person's own Google sign-in. A failed lookup reads
+    ``unknown``. It never returns provider, model or credential details. Knowledge-base runtime
+    readiness is not covered yet.
+    """
+    from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
+    from bowhead_core.google_delivery_tool import TOOL_NAMES as GOOGLE_TOOLS
+    from bowhead_core.kb.management_tools import TOOLS as KB_MANAGEMENT_TOOLS
+    from bowhead_core.web_tavily_tools import TAVILY_TOOL_NAMES
+
+    states: dict[str, ToolReadiness] = dict.fromkeys(USER_VISIBLE_TOOLS, _READY)
+    registry = getattr(runtime, "tool_registry", None)
+    if isinstance(registry, ToolRegistry):
+        # Tools registered only when a deployment switch or edition module provides them.
+        for name in {*TAVILY_TOOL_NAMES, *KB_MANAGEMENT_TOOLS, WECOM_NOTIFY, "web_fetch"} & set(states):
+            if not registry.has(name):
+                states[name] = ToolReadiness("not_in_deployment", "tool_not_registered")
+    for name in deployment_switched_off_tools():
+        states[name] = ToolReadiness("not_in_deployment", "feature_off")
+
+    failures: set[str] = set()
+    for name in await resolve_unconfigured_capability_tools(runtime, team_id, failures=failures):
+        if name not in states or states[name].state == "not_in_deployment":
+            continue
+        reason = (
+            "tavily_not_configured"
+            if name in TAVILY_TOOL_NAMES
+            else "google_connection_off"
+            if name in GOOGLE_TOOLS
+            else _TEAM_SETUP_REASONS.get(name, "team_service_not_configured")
+        )
+        states[name] = ToolReadiness("needs_team_setup", reason)
+    for name in failures:
+        if states.get(name) == _READY:
+            states[name] = ToolReadiness("unknown", "readiness_lookup_failed")
+
+    store = user_store if user_store is not None else getattr(runtime, "user_store", None)
+    if "send_email" in states and team_id:
+        from bowhead_core.email_config import resolve_team_smtp_config
+
+        try:
+            if await resolve_team_smtp_config(team_id, store) is None:
+                states["send_email"] = ToolReadiness("needs_team_setup", "email_service_not_configured")
+        except Exception:
+            logger.warning("capability_readiness.email_failed team=%s", team_id, exc_info=True)
+            states["send_email"] = ToolReadiness("unknown", "readiness_lookup_failed")
+
+    google_ready = [name for name in GOOGLE_TOOLS if states.get(name) == _READY]
+    if user_id and google_ready and store is not None:
+        from bowhead_core.builtin_tool_grants import BuiltinToolGrantStore
+        from bowhead_core.google_workspace import PROVIDER as GOOGLE_PROVIDER
+
+        try:
+            connection = await store.get_team_builtin_tool(team_id, GOOGLE_PROVIDER)
+            grant = await BuiltinToolGrantStore(store.db_path).get(connection.id, user_id) if connection is not None else None
+            mine = (
+                None
+                if grant is not None and grant.status == "active"
+                else ToolReadiness("needs_my_setup", "google_not_connected" if grant is None else "google_reauth_required")
+            )
+        except Exception:
+            logger.warning("capability_readiness.google_grant_failed team=%s", team_id, exc_info=True)
+            mine = ToolReadiness("unknown", "readiness_lookup_failed")
+        if mine is not None:
+            for name in google_ready:
+                states[name] = mine
+    return states
+
+
+def team_unavailable_tools(readiness: dict[str, ToolReadiness]) -> frozenset[str]:
+    """Tools a team cannot use at all (team setup or deployment), as the Plugins page and editors count them."""
+    return frozenset(name for name, item in readiness.items() if item.state in {"needs_team_setup", "not_in_deployment"})
 
 
 def bi_visibility_gate_enabled() -> bool:

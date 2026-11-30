@@ -299,19 +299,24 @@ async def test_member_entries_follow_the_picker_rules(env):
     assert refused("group", other_space_group.id) == "group_not_applicable"
     assert refused("group", gone.id) == "group_inactive"
     assert refused("space", env.ws2) == "space_entries_team_only"
+    # The resolver caps Space viewers at use, so an entry above it is refused with what does apply.
+    for level in ("edit", "manage"):
+        viewer = members(env, finance["id"], [{"principal_type": "user", "principal_id": env.ids["view"], "level": level}], space=env.ws1)
+        assert (viewer.status_code, error(viewer)["reason"], error(viewer)["allowed_level"]) == (422, "space_viewer", "use"), viewer.text
     added = members(
         env,
         finance["id"],
         [
-            {"principal_type": "user", "principal_id": env.ids["view"], "level": "edit"},
+            {"principal_type": "user", "principal_id": env.ids["view"], "level": "use"},
             {"principal_type": "group", "principal_id": team_group.id, "level": "use"},
         ],
         space=env.ws1,
     ).json()
-    # Owner and Space admin manage; mem2 uses through the group (out is not a Space member); the viewer is capped at use.
+    # Owner and Space admin manage; mem2 uses through the group (out is not a Space member); the viewer uses.
     assert added["summary"] == {"use": 2, "edit": 0, "manage": 2, "people": 4}
     assert {item["user_id"] for item in added["automatic_managers"]} == {env.ids["sadmin"]}
     assert {(item["principal_type"], item["state"]) for item in added["entries"]} == {("user", "active"), ("group", "active")}
+    assert {(item["level"], item["effective_level"], item["limited_by"]) for item in added["entries"]} == {("use", "use", None)}
     read_only = call(env, "GET", f"{finance['id']}/members", user="view", space=env.ws1).json()
     assert read_only["can_manage"] is False and read_only["summary"] == added["summary"]
     removed = members(env, finance["id"], [{"principal_type": "group", "principal_id": team_group.id, "level": None}], space=env.ws1).json()
@@ -335,6 +340,156 @@ async def test_member_entries_follow_the_picker_rules(env):
     mine = create(env, home="personal", audience="owner")
     shared_mine = members(env, mine["id"], [{"principal_type": "user", "principal_id": env.ids["mem2"], "level": "use"}])
     assert (shared_mine.status_code, error(shared_mine)["code"]) == (422, "knowledge_base_not_shareable")
+
+
+async def test_an_entry_above_a_space_viewers_cap_shows_what_applies(env):
+    finance = create(env, space=env.ws1, audience="space", level="edit")
+    added = members(env, finance["id"], [{"principal_type": "user", "principal_id": env.ids["mem2"], "level": "manage"}], space=env.ws1)
+    assert added.status_code == 200, added.text
+    # mem2 becomes a viewer later (or the entry predates the check): it applies again once they are a member.
+    assert await env.users.update_member_role(env.ws1, env.ids["mem2"], "viewer")
+    listed = call(env, "GET", f"{finance['id']}/members", space=env.ws1).json()
+    entry = next(item for item in listed["entries"] if item["principal_id"] == env.ids["mem2"])
+    assert (entry["level"], entry["effective_level"], entry["limited_by"], entry["state"]) == ("manage", "use", "space_viewer", "active")
+    # The summary counts what applies: mem2 and the viewer use, tadmin and owner edit through the audience.
+    assert listed["summary"] == {"use": 2, "edit": 2, "manage": 2, "people": 6}
+    assert call(env, "GET", finance["id"], user="mem2", space=env.ws1).json()["level"] == "use"
+    # Changing the entry to a level the viewer can't get is refused; lowering it to use works.
+    raised = members(env, finance["id"], [{"principal_type": "user", "principal_id": env.ids["mem2"], "level": "edit"}], space=env.ws1)
+    assert (raised.status_code, error(raised)["reason"]) == (422, "space_viewer")
+    lowered = members(env, finance["id"], [{"principal_type": "user", "principal_id": env.ids["mem2"], "level": "use"}], space=env.ws1).json()
+    assert [(item["level"], item["limited_by"]) for item in lowered["entries"]] == [("use", None)]
+    # A Team admin who is a viewer still manages the Space default (C2), so the cap doesn't refuse that entry.
+    assert await env.users.update_member_role(env.ws1, env.ids["tadmin"], "viewer")
+    default = default_knowledge_base_id(env.team, "space", env.ws1)
+    kept = members(env, default, [{"principal_type": "user", "principal_id": env.ids["tadmin"], "level": "edit"}], user="sadmin", space=env.ws1)
+    assert kept.status_code == 200, kept.text
+    assert [(item["effective_level"], item["limited_by"]) for item in kept.json()["entries"]] == [("edit", None)]
+
+
+async def test_members_report_how_many_resource_grants_narrow_the_knowledge_base(env, monkeypatch):
+    finance = create(env, space=env.ws1)
+    legal = create(env, user="tadmin", home="team", audience="members", name="Legal")
+    inside = upload(env, space=env.ws1, knowledge_base_id=finance["id"], name="inside.md").json()["file_id"]
+    outside = upload(env, space=env.ws1, name="outside.md").json()["file_id"]
+    default = default_knowledge_base_id(env.team, "space", env.ws1)
+
+    async def grant(kind, resource_id, *, effect="allow", expires_at=None):
+        return await env.access.create_or_update_resource_grant(
+            team_id=env.team,
+            resource_kind=kind,
+            resource_id=resource_id,
+            principal_type="user",
+            principal_id=env.ids["mem2"],
+            permission="read",
+            effect=effect,
+            created_by=env.ids["owner"],
+            expires_at=expires_at,
+        )
+
+    def report(knowledge_base_id, *, user="mem"):
+        return call(env, "GET", f"{knowledge_base_id}/members", user=user, space=env.ws1).json()["resource_grants"]
+
+    monkeypatch.setenv("BOWHEAD_RESOURCE_GRANTS_ENFORCE", "0")
+    assert report(finance["id"]) == {"count": 0, "enforced": False}
+    await grant("kb_scope", f"workspace:{env.ws1}")
+    await grant("kb_scope", f"workspace:{env.ws2}")
+    await grant("kb_file", inside, effect="deny")
+    await grant("kb_file", outside)
+    await grant("kb_file", "kbf_missing")
+    await grant("kb_scope", "team:" + env.team)
+    await grant("kb_file", inside, expires_at="2000-01-01T00:00:00+00:00")
+    revoked = await env.access.create_or_update_resource_grant(
+        team_id=env.team,
+        resource_kind="kb_file",
+        resource_id=inside,
+        principal_type="team",
+        principal_id=env.team,
+        permission="read",
+        created_by=env.ids["owner"],
+    )
+    assert await env.access.revoke_resource_grant(env.team, revoked.id)
+    # The Space scope grant and the deny on its file; another Space, the Team scope, expired and revoked grants don't count.
+    assert report(finance["id"]) == {"count": 2, "enforced": False}
+    assert report(default, user="sadmin") == {"count": 2, "enforced": False}
+    monkeypatch.setenv("BOWHEAD_RESOURCE_GRANTS_ENFORCE", "1")
+    assert report(finance["id"])["enforced"] is True
+    # The Team scope grant: an allow list that now keeps even the Team admin out of the files, but not the member list.
+    assert call(env, "GET", f"{legal['id']}/files", user="tadmin").status_code == 403
+    assert call(env, "GET", f"{legal['id']}/members", user="tadmin").json()["resource_grants"] == {"count": 1, "enforced": True}
+    # A failed read leaves the member list as it is and reports nothing.
+    monkeypatch.setattr(env.access, "active_grant_targets", AsyncMock(side_effect=RuntimeError("down")))
+    failed = call(env, "GET", f"{finance['id']}/members", space=env.ws1)
+    assert failed.status_code == 200 and failed.json()["resource_grants"] is None
+
+
+async def test_a_member_list_reads_each_input_once(env, monkeypatch):
+    """The member list reads each Team list, Space, group and Space entry once per request (pooled reads)."""
+    group = await env.access.create_group(team_id=env.team, name="Analysts")
+    await env.access.add_group_member(team_id=env.team, group_id=group.id, user_id=env.ids["mem2"])
+    other = await env.access.create_group(team_id=env.team, name="Reviewers")
+    await env.access.add_group_member(team_id=env.team, group_id=other.id, user_id=env.ids["view"])
+    finance = create(env, space=env.ws1)
+    members(
+        env,
+        finance["id"],
+        [
+            {"principal_type": "user", "principal_id": env.ids["mem2"], "level": "edit"},
+            {"principal_type": "group", "principal_id": group.id, "level": "use"},
+            {"principal_type": "group", "principal_id": other.id, "level": "edit"},
+        ],
+        space=env.ws1,
+    )
+    legal = create(env, user="tadmin", home="team", audience="members", name="Legal")
+    members(
+        env,
+        legal["id"],
+        [
+            {"principal_type": "user", "principal_id": env.ids["mem"], "level": "use"},
+            {"principal_type": "group", "principal_id": group.id, "level": "edit"},
+            {"principal_type": "group", "principal_id": other.id, "level": "use"},
+            {"principal_type": "space", "principal_id": env.ws1, "level": "use"},
+            {"principal_type": "space", "principal_id": env.ws2, "level": "edit"},
+        ],
+        user="tadmin",
+    )
+    calls: list[tuple[str, tuple]] = []
+
+    def spy(store, name):
+        original = getattr(store, name)
+
+        async def wrapper(*args, **kwargs):
+            calls.append((name, args))
+            return await original(*args, **kwargs)
+
+        monkeypatch.setattr(store, name, wrapper)
+
+    for name in ("list_active_team_members_for_governance", "list_team_users_by_roles", "list_members", "get_team_member_labels", "get_workspace"):
+        spy(env.users, name)
+    for name in ("get_group", "list_group_members", "active_grant_targets"):
+        spy(env.access, name)
+
+    def count(name, *args):
+        return sum(1 for called, called_args in calls if called == name and called_args[: len(args)] == args)
+
+    calls.clear()
+    space_list = call(env, "GET", f"{finance['id']}/members", space=env.ws1)
+    assert space_list.status_code == 200, space_list.text
+    assert space_list.json()["summary"] == {"use": 1, "edit": 1, "manage": 2, "people": 4}
+    assert count("list_active_team_members_for_governance") == count("list_team_users_by_roles") == 1
+    assert count("get_team_member_labels") == count("active_grant_targets") == 1
+    assert count("list_members") == count("list_members", env.ws1) == 1
+    assert [count(name, env.team, item.id) for name in ("get_group", "list_group_members") for item in (group, other)] == [1, 1, 1, 1]
+
+    calls.clear()
+    team_list = call(env, "GET", f"{legal['id']}/members", user="tadmin")
+    assert team_list.status_code == 200, team_list.text
+    assert team_list.json()["summary"]["people"] == 7
+    assert count("list_active_team_members_for_governance") == count("list_team_users_by_roles") == 1
+    assert count("get_team_member_labels") == count("active_grant_targets") == 1
+    assert count("list_members") == 2 and count("list_members", env.ws1) == count("list_members", env.ws2) == 1
+    assert count("get_workspace", env.ws1) == count("get_workspace", env.ws2) == 1
+    assert [count(name, env.team, item.id) for name in ("get_group", "list_group_members") for item in (group, other)] == [1, 1, 1, 1]
 
 
 async def test_settings_need_the_current_revision_and_defaults_stay_fixed(env):

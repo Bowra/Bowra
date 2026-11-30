@@ -57,7 +57,7 @@ import { listMatrices } from "@/lib/kb-matrix/snapshot-api";
 import { listTeamTemplates } from "@/lib/kb-matrix/team-template-api";
 import { templateViewsFrom, templatesListedCount } from "@/lib/kb-matrix/template-view";
 import type { KbFileDTO, KbListScope, KbScope } from "@/lib/kb-api";
-import { knowledgeBaseFileHref, knowledgeBaseHref } from "@/lib/knowledge-base-display";
+import { chunkLinkOrigin, knowledgeBaseFileHref, knowledgeBaseHref } from "@/lib/knowledge-base-display";
 import { directoryKnowledgeBases, knowledgeBaseOfFile, notifyKnowledgeBasesChanged } from "@/lib/knowledge-bases-api";
 import { useSpaceSelection } from "@/lib/use-space";
 import { appPath } from "@/lib/base-path";
@@ -131,7 +131,7 @@ function KnowledgePageInner() {
   // Legacy file links (citations "Open in knowledge base", global search, the Files column) open the file's
   // knowledge base page, which resolves the knowledge base and switches to the named Space first.
   const legacyFileRedirect = kbEnabled && section === "bases" && fileIdParam
-    ? knowledgeBaseFileHref(fileIdParam, chunkIdParam) + (spaceParam ? `&space=${encodeURIComponent(spaceParam)}` : "")
+    ? knowledgeBaseFileHref(fileIdParam, chunkIdParam, chunkLinkOrigin(searchParams?.toString())) + (spaceParam ? `&space=${encodeURIComponent(spaceParam)}` : "")
     : null;
   const redirectedRef = useRef<string | null>(null);
   useEffect(() => {

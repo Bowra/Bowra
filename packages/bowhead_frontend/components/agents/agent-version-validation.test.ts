@@ -99,6 +99,18 @@ describe("testChangeState (Test this change, §4)", () => {
     expect(stateOf({ ...BASE, candidate_identity: null, primary_action: action("prepare_candidate") })).toBe("not_tested");
   });
 
+  it("a draft edited back to the release has nothing to test, even with a prepared candidate left behind", () => {
+    // A trial froze the draft, then the Owner edited it back to the release text (116 acceptance pass 3, H2).
+    expect(stateOf({ ...BASE, draft_ahead_of_candidate: true, draft_changes: [], readiness: "missing" })).toBe("nothing");
+    // A candidate equal to the release, even one that passed, has nothing to submit or release.
+    expect(stateOf({ ...BASE, draft_changes: [], readiness: "ready", primary_action: action("submit_for_review") })).toBe("nothing");
+    // A test running on it, or a submission in review, still shows as such.
+    expect(stateOf({ ...BASE, draft_changes: [], primary_action: action("view_comparison"), active_execution_summary: running } as AgentVersionWorkbench)).toBe("testing");
+    expect(stateOf({ ...BASE, draft_changes: [], candidate_identity: { ...BASE.candidate_identity!, state: "pending" }, primary_action: action("wait_for_review") })).toBe("review");
+    // Servers that don't send draft_changes keep the earlier reading.
+    expect(stateOf({ ...BASE, draft_ahead_of_candidate: true, readiness: "ready", primary_action: action("activate_candidate") })).toBe("stale");
+  });
+
   it("testing covers the request in flight and the running comparison, Coach's included", () => {
     expect(stateOf({ ...BASE, candidate_identity: null, primary_action: action("prepare_candidate") }, { preparing: true })).toBe("testing");
     expect(stateOf({ ...BASE, primary_action: action("view_comparison"), active_execution_summary: running } as AgentVersionWorkbench)).toBe("testing");

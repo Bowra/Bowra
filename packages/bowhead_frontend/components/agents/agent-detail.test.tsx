@@ -383,6 +383,45 @@ describe("AgentDetail", () => {
     expect(screen.queryByText("已检查", { exact: true })).toBeNull();
   });
 
+  it("does not call a released version untested when no suite was run on its own", async () => {
+    // 116 H5: the Owner's test passed before release, but that test never projects into team-visible evidence.
+    vi.mocked(getAgentDetail).mockResolvedValueOnce({
+      ...ITEM,
+      quality_evidence: {
+        kind: "agent_quality_evidence",
+        schema_version: 1,
+        status: "missing",
+        suites: [{ suite_kind: "platform_contract", name: "Safe execution contract", state: "missing", stale_reason: null, sample_size: 0, attempts: 0, passed_cases: 0, flaky_cases: 0, evaluated_at: null }],
+      },
+    });
+    renderIntl(<AgentDetail />);
+
+    const panel = (await screen.findByRole("heading", { name: "信任与权限" })).closest("aside") as HTMLElement;
+    const row = within(panel).getByText("效果证据").closest("div") as HTMLElement;
+    expect(within(row).getByText("还没单独运行").closest("dd")?.getAttribute("data-state")).toBe("missing");
+    expect(within(row).getByText("这里只统计单独运行的评测；发布前的「测试这次修改」不计入。")).toBeTruthy();
+    const suite = screen.getByText("安全执行契约").closest("article") as HTMLElement;
+    expect(within(suite).getByText("还没单独运行")).toBeTruthy();
+    expect(screen.queryByText("尚未测试")).toBeNull();
+  });
+
+  it("keeps a recorded evidence state without the run-on-its-own note", async () => {
+    vi.mocked(getAgentDetail).mockResolvedValueOnce({
+      ...ITEM,
+      quality_evidence: {
+        kind: "agent_quality_evidence",
+        schema_version: 1,
+        status: "valid",
+        suites: [{ suite_kind: "platform_contract", name: "Safe execution contract", state: "valid", stale_reason: null, sample_size: 3, attempts: 9, passed_cases: 3, flaky_cases: 0, evaluated_at: "2026-11-28T04:17:00Z" }],
+      },
+    });
+    renderIntl(<AgentDetail />);
+
+    const panel = (await screen.findByRole("heading", { name: "信任与权限" })).closest("aside") as HTMLElement;
+    expect(within(panel).getByText("当前有效")).toBeTruthy();
+    expect(screen.queryByText(/发布前的「测试这次修改」不计入/)).toBeNull();
+  });
+
   it("labels team listing copy as the creator's original", async () => {
     renderIntl(<AgentDetail />);
 

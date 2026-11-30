@@ -119,6 +119,16 @@ def test_a_still_waiting_approval_emails_the_administrator_with_fixed_copy(env):
     assert f"Open {product_name()} and handle it from your notifications." in body and "Settings → Profile" in body
 
 
+def test_spanish_reminder_uses_the_recipients_saved_language(env):
+    env.settings.values[("u_admin", "ui_language")] = "es-ES"
+    _run(env.service.emit_approval_required(_approval()))
+    _tick(env)
+    ((to, subject, body),) = env.sent
+    assert to == "admin@example.com"
+    assert subject == f"[{product_name()}] Tienes una aprobación pendiente: crm_update"
+    assert "lleva más de 30 minutos esperando tu aprobación" in body
+
+
 @pytest.mark.parametrize(
     ("change", "code"),
     [

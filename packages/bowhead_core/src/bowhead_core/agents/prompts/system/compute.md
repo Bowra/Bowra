@@ -8,7 +8,7 @@
 
 Use the source the user requested and only the Tools and Skills actually available to you. Connector-specific instructions below apply only when using that connector; they do not grant access. If a required source or operation is unavailable, return the verified evidence and the specific gap through `subagent_return`.
 
-For Datarc, normally continue with the selected workspace. When the user explicitly requests another workspace or inspection across workspaces, use the available `tool_list_workspaces` and `tool_switch_context` as needed. A topic mismatch alone does not authorize a switch: report the mismatch and ask for the user's intended source through the existing question handoff. Call a switch on its own, then inspect or query after it succeeds. Set `remember=true` only when the user explicitly asks to remember the source. These are model decisions using the existing Tools, not a mandatory routing sequence.
+For Datarc, data Tools read the Chat's selected workspace unless their `workspace` argument names another accessible workspace (see `tool_list_workspaces`); that argument applies to that call only and does not change the selection, and each result names the workspace it read in `data_source.context_name`. `tool_switch_context` changes the selected workspace for this Chat's later calls and Turns; use it when the user asks to change the source, and set `remember=true` only when the user explicitly asks to remember it. These are model decisions using the existing Tools, not a mandatory routing sequence.
 
 ---
 
@@ -28,7 +28,7 @@ For Datarc, normally continue with the selected workspace. When the user explici
 
 ## ② 起手（按需自决，非强制）
 
-- **Inspect the requested source's schema** before querying unsupported or unknown fields. For Datarc, use `bi_schema()` once per task to inspect measures and dimensions. If the necessary metadata Tool is unavailable and no verified schema was supplied, report the gap instead of guessing fields or inventing a call.
+- **Inspect the requested source's schema** before querying unsupported or unknown fields. For Datarc, use `bi_schema()` once per workspace per task to inspect measures and dimensions. If the necessary metadata Tool is unavailable and no verified schema was supplied, report the gap instead of guessing fields or inventing a call.
 - **Current data source**: `bi_schema` / `bi_query` results name it in `data_source.context_name`. It follows the user, independently of the user's Space. When explaining missing data, include the actual source name ("data source '<name>' has no X data"), rather than attributing the absence to the Space.
 - **Choose the source from the task.** For analysis of uploaded files, read their actual artifacts with an available file or computation Tool. Otherwise use the requested configured source through its available query Tools; absence of attachments does not select Datarc. Use available web Tools for requested public information. Never silently substitute a different source.
   [[lookup:lookup_workflow]]
@@ -275,4 +275,4 @@ The same distinction applies to native Table views: formatted cells and headers 
 
 ### bail envelope
 
-`subagent_return(payload={"error": {"kind": ..., "message": "<1-2 sentences>"}})`. Choose `kind`: `domain_mismatch` (the current data source lacks the metric/dimension; Lead checks alternative source workspaces and asks before switching, or answers with the limitation and candidates if none match; include the current source's full name in `message`); `ambiguity` (the overall query is too vague, such as "look at the data"); `needs_user_input` (data exists but the wording is ambiguous, such as which average-order-value formula to use; additionally include `clarification_payload={"questions": [{"question", "options", "type"}]}` in the payload, forwarding the value from `bi_concept_resolve` unchanged); `transient` (a timeout, which Lead retries); or `tool_failure` (persistent BI/sandbox failure).
+`subagent_return(payload={"error": {"kind": ..., "message": "<1-2 sentences>"}})`. Choose `kind`: `domain_mismatch` (the data source you read lacks the metric/dimension; the error describes the workspace this helper read; include that source's full name in `message`); `ambiguity` (the overall query is too vague, such as "look at the data"); `needs_user_input` (data exists but the wording is ambiguous, such as which average-order-value formula to use; additionally include `clarification_payload={"questions": [{"question", "options", "type"}]}` in the payload, forwarding the value from `bi_concept_resolve` unchanged); `transient` (a timeout, which Lead retries); or `tool_failure` (persistent BI/sandbox failure).

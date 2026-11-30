@@ -155,6 +155,7 @@ async def test_copy_locale_uses_the_shared_channel_resolver_and_card_snapshot_fi
     assert await resolve_channel_copy_locale(app, user_id="u_2") == "en-US"
     # A card button carries its turn's snapshot, which wins over later settings.
     assert await resolve_channel_copy_locale(app, user_id="u_1", rendered_locale="de-DE") == "de-DE"
+    assert await resolve_channel_copy_locale(app, user_id="u_1", rendered_locale="es-MX") == "es-ES"
     assert await resolve_channel_copy_locale(app, user_id="u_1", rendered_locale="xx") == "fr-FR"
     app.state.user_settings_store = _Settings({}, fail=True)
     assert await resolve_channel_copy_locale(app, user_id="u_1", message_text="看一下上个月的 GMV") == "zh-CN"
@@ -596,6 +597,11 @@ async def test_previous_answer_outranks_the_teams_client_locale() -> None:
     assert await resolve_channel_copy_locale(app, user_id=None, message_text="1", client_language="de-DE") == "de-DE"
 
 
+async def test_spanish_teams_client_language() -> None:
+    app = SimpleNamespace(state=SimpleNamespace())
+    assert await resolve_channel_copy_locale(app, user_id=None, message_text="1", client_language="es-MX") == "es-ES"
+
+
 async def test_teams_turn_language_uses_the_client_locale(monkeypatch: pytest.MonkeyPatch) -> None:
     from bowhead_gateway.im.error_messages import im_error_message
 
@@ -629,6 +635,7 @@ async def test_delivery_locale_uses_the_run_snapshot_then_policy_fallback() -> N
     job = SimpleNamespace(user_id="u_1", query="看 GMV")
     app = SimpleNamespace(state=SimpleNamespace(user_settings_store=_Settings({})))
     assert await _scheduled_runner._delivery_locale(app, job, LanguageContext(ui_language="de-DE")) == "de-DE"
+    assert await _scheduled_runner._delivery_locale(app, job, LanguageContext(ui_language="es-ES")) == "es-ES"
     assert await _scheduled_runner._delivery_locale(app, job) == "zh-CN"
     assert await _scheduled_runner._delivery_locale(app, SimpleNamespace(user_id="u_1", query="weekly GMV")) == "en-US"
     app.state.user_settings_store = _Settings({"u_1": {"ui_language": "fr-FR"}})
@@ -903,6 +910,8 @@ async def test_reconcile_delivery_prefers_the_persisted_turn_locale() -> None:
     app = SimpleNamespace(state=SimpleNamespace(user_settings_store=_Settings({}), terminal_protocol_store=store))
     assert await _scheduled_runner._delivery_locale(app, job, team_id="team_1", turn_id="t_1") == "fr-FR"
     assert store.calls == [("team_1", "t_1")]
+    app.state.terminal_protocol_store = _TerminalStore("es-MX")
+    assert await _scheduled_runner._delivery_locale(app, job, team_id="team_1", turn_id="t_1") == "es-ES"
     app.state.terminal_protocol_store = _TerminalStore(None)
     assert await _scheduled_runner._delivery_locale(app, job, team_id="team_1", turn_id="t_1") == "zh-CN"
     # The run's in-memory snapshot still wins over the persisted value.

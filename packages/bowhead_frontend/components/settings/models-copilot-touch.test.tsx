@@ -39,7 +39,11 @@ const DRAFT = {
   testing: false,
 };
 
-function renderPanel(overrides: Record<string, unknown> = {}, panelProps: Record<string, unknown> = {}) {
+function renderPanel(
+  overrides: Record<string, unknown> = {},
+  panelProps: Record<string, unknown> = {},
+  { openFirstRow = true }: { openFirstRow?: boolean } = {},
+) {
   const onTouch = vi.fn();
   const onPatch = vi.fn();
   render(
@@ -68,6 +72,9 @@ function renderPanel(overrides: Record<string, unknown> = {}, panelProps: Record
       />
     </NextIntlClientProvider>,
   );
+  // Catalog rows open one at a time (config-form R4); most cases here edit the first row.
+  const edit = screen.queryAllByRole("button", { name: /^common\.edit / })[0];
+  if (openFirstRow && edit) fireEvent.click(edit);
   return { onTouch, onPatch };
 }
 
@@ -208,39 +215,34 @@ describe("保存键为灰时，理由长在按钮旁边", () => {
   });
 });
 
-describe("必填星号", () => {
-  /** Asterisks must correspond one-to-one with actual blocking: marking without blocking or blocking without marking misleads. */
-  const starOn = (labelFor: string) =>
-    !!document.querySelector(`label[for="${labelFor}"] .star`);
+describe("可选标记（配置表单 D1：只标可选，不标星号）", () => {
+  /** Required fields carry no marker; Save explains what is missing. Only fields the save gate lets stay empty say 可选. */
+  const optionalOn = (fieldId: string) =>
+    !!document.querySelector(`label[for="${fieldId}"] .settings-field__marker`);
 
-  it("★ 来源标识必填 —— 用户就是把它留空、页面一个字不说才卡住的", () => {
+  it("★ 来源标识必填：不标可选，输入框仍声明 aria-required", () => {
     renderPanel();
 
-    expect(starOn("mset-provider-name")).toBe(true);
+    expect(document.querySelector('label[for="mset-provider-name"]')).not.toBeNull();
+    expect(optionalOn("mset-provider-name")).toBe(false);
     expect(document.querySelector('input[name="provider_name"]')?.getAttribute("aria-required"))
       .toBe("true");
+    expect(document.querySelector(".star")).toBeNull();
   });
 
-  it("base_url 必填", () => {
+  it("base_url 必填：不标可选", () => {
     renderPanel();
 
-    expect(starOn("mset-provider-base-url")).toBe(true);
+    expect(document.querySelector('label[for="mset-provider-base-url"]')).not.toBeNull();
+    expect(optionalOn("mset-provider-base-url")).toBe(false);
   });
 
-  it("★ 负对照：custom_http 的 base_url 可留空（模板可写全 URL），就不许标星", () => {
+  it("★ custom_http 的 base_url 可留空（模板可写全 URL），标「可选」", () => {
     renderPanel({ protocol: "custom_http" });
 
-    // First prove label still exists; otherwise missing asterisk merely means entire field absent, assertion vacuous.
-    expect(document.querySelector('label[for="mset-provider-base-url"]')).not.toBeNull();
-    expect(starOn("mset-provider-base-url")).toBe(false);
-  });
-
-  it("负对照：密钥不标星 —— 保存闸不要求它（只有「验证计划」要）", () => {
-    renderPanel();
-
-    // Likewise: prove key field actually present first.
-    expect(document.querySelector('label[for="mset-provider-api-key"]')).not.toBeNull();
-    expect(starOn("mset-provider-api-key")).toBe(false);
+    expect(optionalOn("mset-provider-base-url")).toBe(true);
+    expect(document.querySelector('input[name="provider_base_url"]')?.getAttribute("aria-required"))
+      .toBe("false");
   });
 });
 
@@ -248,9 +250,7 @@ describe("地址提示跟着部署模式走", () => {
   // Harness `t` echoes keys, so assertion checks **which key is used** (wiring),
   // while cross-language assertion below guarantees actual wording exists; both needed:
   // key alone renders missing wording as key itself; wording alone may coincidentally pass despite wrong wiring.
-  const hint = () =>
-    document.querySelector('label[for="mset-provider-base-url"]')
-      ?.closest(".fld")?.querySelector(".hint")?.textContent ?? "";
+  const hint = () => document.getElementById("mset-provider-base-url-hint")?.textContent ?? "";
 
   it("★ local（私有化部署的默认）用 local 那句", () => {
     renderPanel({}, { deploymentMode: "local" });
@@ -280,5 +280,72 @@ describe("地址提示跟着部署模式走", () => {
       // saas sentence must clearly attribute decision to deployment rather than user error.
       expect(`${connect.base_url_scope_saas}`.length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe("连接密钥用 SecretInput（配置表单 S5）", () => {
+  const savedPanel = (onSave = vi.fn()) => {
+    const result = renderPanel(
+      { mode: "edit", origKey: "corp", name: "corp", baseUrl: "https://models.example.test/v1" },
+      { savedKey: { fingerprint: "7a1eb2dc" }, onSave },
+    );
+    return { ...result, onSave };
+  };
+
+  it("已保存的密钥不放进输入框：显示已保存和识别码，点「更换」才出现新输入框", () => {
+    savedPanel();
+
+    expect(document.querySelector('input[name="provider_api_key"]')).toBeNull();
+    expect(screen.getByText("已保存")).toBeTruthy();
+    expect(screen.getByText("7a1eb2dc")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "更换 connect.api_key" }));
+    const input = document.querySelector('input[name="provider_api_key"]') as HTMLInputElement;
+    expect(input.type).toBe("password");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("更换时留空不能保存：密钥下写明，焦点回到输入框；取消更换后保存保留原密钥", async () => {
+    const { onSave } = savedPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "更换 connect.api_key" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(document.getElementById("mset-provider-api-key-error")?.textContent).toContain("connect.api_key_replace_required");
+
+    fireEvent.click(screen.getByRole("button", { name: "取消更换" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("新连接没有已保存的密钥：直接是密码输入框", () => {
+    renderPanel();
+
+    const input = document.querySelector('input[name="provider_api_key"]') as HTMLInputElement;
+    expect(input.type).toBe("password");
+    expect(input.autocomplete).toBe("new-password");
+    expect(screen.queryByRole("button", { name: /更换/ })).toBeNull();
+  });
+});
+
+describe("自定义 HTTP 的 Query 和 Header 用键值表（配置表单 S5）", () => {
+  const custom = { protocol: "custom_http", customChatQuery: '{"api-version":"2024-10"}', customChatHeaders: "{}", customChatBody: "{}" };
+
+  it("逐行显示已保存的 JSON 对象，改一行就写回同样的 JSON 对象", () => {
+    const { onPatch } = renderPanel(custom);
+
+    const name = document.querySelector("input[name='custom_chat_query-name-0']") as HTMLInputElement;
+    expect(name.value).toBe("api-version");
+    fireEvent.change(document.querySelector("input[name='custom_chat_query-value-0']")!, { target: { value: "2025-01" } });
+    expect(JSON.parse(onPatch.mock.calls.at(-1)![0].customChatQuery)).toEqual({ "api-version": "2025-01" });
+  });
+
+  it("有值没名称时在字段下说明，并让草稿过不了对象检查（保存仍被挡住）", () => {
+    const { onPatch } = renderPanel(custom);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "添加一行" })[0]);
+    fireEvent.change(document.querySelector("input[name='custom_chat_query-value-1']")!, { target: { value: "x" } });
+    expect(document.getElementById("mset-custom-chat-query-error")?.textContent).toBe("第 2 行有值但没有名称。");
+    const text = onPatch.mock.calls.at(-1)![0].customChatQuery as string;
+    expect(Array.isArray(JSON.parse(text))).toBe(true);
   });
 });

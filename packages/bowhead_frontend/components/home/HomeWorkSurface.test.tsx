@@ -626,16 +626,49 @@ describe("HomeWorkSurface", () => {
       expect(sections).toEqual(["home-work-proposals", "home-work-brief"]);
     });
 
-    it("an Owner draft trial's first screen keeps the composer and drops the generic cards (F24)", async () => {
+    it("an Owner draft trial's first screen keeps the composer and drops the generic cards and header (F24, G5)", async () => {
       vi.mocked(fetchHomeProposals).mockResolvedValue(proposals);
-      const { container } = renderHome({ composerSlot: <textarea data-testid="slot-composer" aria-label="Composer" />, composerOnly: true });
+      const { container } = renderHome({
+        composerSlot: <textarea data-testid="slot-composer" aria-label="Composer" />,
+        composerOnly: true,
+        composerOnlyTitle: "试用草稿 · 门店周报",
+      });
       await waitFor(() => expect(fetchHomeSnapshot).toHaveBeenCalled());
       expect(screen.getByTestId("slot-composer")).toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
       expect(container.querySelector(".home-work-layout")).toBeNull();
       expect(container.querySelector(".home-work-proposal")).toBeNull();
       expect(container.querySelector(".home-work-footer")).toBeNull();
       expect(screen.queryByText("Create an editable board deck")).not.toBeInTheDocument();
+      // 116 pass 2, G5: no Space kicker, 你的工作进展, attention summary or updated time; the heading names the trial for
+      // screen readers only, because the band above the composer shows it.
+      // Mutation: keep the home header in composerOnly → 「你的工作进展 · 有 1 件事需要你处理」 above the trial.
+      expect(container.querySelector(".home-work-header")).toBeNull();
+      expect(container.querySelector(".home-work-brand")).toBeNull();
+      expect(screen.queryByText(messages.home.title)).not.toBeInTheDocument();
+      const heading = screen.getByRole("heading", { level: 1 });
+      expect(heading).toHaveTextContent("试用草稿 · 门店周报");
+      expect(heading).toHaveClass("sr-only");
+    });
+
+    it("Create Agent names the task above the composer and hides the new-work cards, brief and footer", async () => {
+      vi.mocked(fetchHomeProposals).mockResolvedValue(proposals);
+      const { container } = renderHome({
+        composerSlot: <textarea data-testid="slot-composer" aria-label="Composer" />,
+        creationHeading: { title: "Create Agent", detail: "Tell Coach what you need." },
+      });
+      await waitFor(() => expect(fetchHomeSnapshot).toHaveBeenCalled());
+      await waitFor(() => expect(fetchHomeProposals).toHaveBeenCalled());
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Create Agent");
+      expect(screen.getByTestId("home-creation-header")).toHaveTextContent("Tell Coach what you need.");
+      expect(screen.getByTestId("slot-composer")).toBeInTheDocument();
+      // Mutation: render the ordinary layout in creation mode → the proposal and work groups show again.
+      expect(container.querySelector(".home-work-layout")).toBeNull();
+      expect(container.querySelector(".home-work-footer")).toBeNull();
+      expect(container.querySelector(".home-work-brand")).toBeNull();
+      expect(screen.queryByText("Create an editable board deck")).not.toBeInTheDocument();
+      expect(screen.queryByText(messages.home.title)).not.toBeInTheDocument();
+      // Cards that aren't shown aren't counted as seen.
+      expect(vi.mocked(track).mock.calls.filter(([name]) => name === "bowhead_home_proposal_ui_total")).toEqual([]);
     });
 
     it("brand appears once: the home page has no watermark or wordmark, only the updated time", async () => {

@@ -238,13 +238,16 @@ function baseReleaseBarState(
     decision?.state === "rejected" &&
     !workbench.candidate_identity
   ) {
+    const fix: ReleaseBarAction =
+      decision.reason_code === EVIDENCE_REASON ? "add_cases" : "edit_config";
+    // The state lasts until a new candidate exists, and only a test creates one: without 测试这次修改 here
+    // the Owner could never resubmit after a decline (116 acceptance pass 1, F32). Once a change is saved
+    // after the decline, that test is the next step (116 acceptance pass 2, G4).
+    const fixed = decision.draft_changed_since === true;
     return make("declined", "bad", shared, {
       steps: steps(shared, ["done", "now", "bad", "todo"], "test"),
-      primary:
-        decision.reason_code === EVIDENCE_REASON ? "add_cases" : "edit_config",
-      // The state lasts until a new candidate exists, and only a test creates one: without 测试这次修改 here
-      // the Owner could never resubmit after a decline (116 acceptance pass 1, F32).
-      secondary: ["test", "view_decision"],
+      primary: fixed ? "test" : fix,
+      secondary: fixed ? [fix, "view_decision"] : ["test", "view_decision"],
     });
   }
   if (test === "nothing")

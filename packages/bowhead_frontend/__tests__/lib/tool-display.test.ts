@@ -139,6 +139,12 @@ describe("localizedToolText（后端工具目录条目）", () => {
   const builtin = { display_name: "查询数据", description: "取数。", display_name_en: "Query Data", description_en: "Pull rows." };
   const teamTool = { display_name: "list_orders", description: "Orders API", display_name_en: "", description_en: "" };
 
+  it("uses Spanish authoring copy while retaining authored external labels", () => {
+    const translated = { ...builtin, display_name_es: "Consultar datos", description_es: "Obtiene filas." };
+    expect(localizedToolText(translated, "es-ES")).toEqual({ name: "Consultar datos", description: "Obtiene filas." });
+    expect(localizedToolText(teamTool, "es-ES")).toEqual({ name: "list_orders", description: "Orders API" });
+  });
+
   it.each([
     ["zh-CN", { name: "查询数据", description: "取数。" }],
     ["en-US", { name: "Query Data", description: "Pull rows." }],

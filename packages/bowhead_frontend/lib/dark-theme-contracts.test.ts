@@ -99,9 +99,13 @@ describe("dark theme semantic color contracts", () => {
     expect(globals).toMatch(
       /\.citation-chart-thumbnail\s*\{[\s\S]*?background:\s*var\(--c-info-soft\)/,
     );
-    // Native chart tables are excluded from the Markdown grid rule (cfaff399c).
+    // Native chart tables are excluded from the Markdown grid rule (cfaff399c). The header sits on the report
+    // surface and every cell draws the one table line, so both follow the theme.
     expect(globals).toMatch(
-      /\.ProseMirror table:not\(\.v2-chart-table-el\) th,[\s\S]*?background:\s*var\(--c-surface-2\)/,
+      /\.ProseMirror table:not\(\.v2-chart-table-el\) th,\s*\.v2-body table:not\(\.v2-chart-table-el\) th\s*\{[^}]*background:\s*transparent;[^}]*border:\s*var\(--hairline\) solid var\(--c-separator\);/,
+    );
+    expect(globals).toMatch(
+      /\.ProseMirror table:not\(\.v2-chart-table-el\) td,\s*\.v2-body table:not\(\.v2-chart-table-el\) td\s*\{[^}]*border:\s*var\(--hairline\) solid var\(--c-separator\);/,
     );
   });
 });

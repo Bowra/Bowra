@@ -3,6 +3,8 @@
 import { ConfigurationFieldHelp } from "@/components/settings/configuration-field-help";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+
+import { KeyValueTable } from "@/components/ui/key-value-table";
 import { ApiError } from "@/lib/api-client";
 import type { OutboundParams } from "@/lib/outbound-params";
 import {
@@ -599,126 +601,44 @@ export function RuntimeParametersSection(props: Props) {
                     {t("advanced")} · {scopeLabel}
                   </summary>
                   <p className="mset-runtime__help">{t("advanced_help")}<ConfigurationFieldHelp field={`${policyPath}.advanced`} label={t("advanced")} /></p>
-                  <div
-                    className="mset-runtime__scopes"
-                    role="group"
-                    aria-label={t("advanced_view")}
-                  >
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      aria-pressed={advancedView === "fields"}
-                      onClick={() => {
-                        if (!invalidScopes[scope]) {
-                          setAdvancedView("fields");
-                          const next = { ...rowDrafts };
-                          delete next[scope];
-                          setRowDrafts(next);
-                        }
-                      }}
-                    >
-                      {t("fields")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      aria-pressed={advancedView === "json"}
-                      onClick={() => {
-                        if (!invalidScopes[scope]) setAdvancedView("json");
-                      }}
-                    >
-                      {t("json")}
-                    </button>
-                  </div>
-                  {advancedView === "json" ? (
-                    <textarea
-                      className="inp mono mset-runtime__json"
-                      aria-label={t("advanced_json")}
-                      rows={5}
-                      disabled={props.disabled}
-                      spellCheck={false}
-                      value={
-                        jsonDrafts[scope] ??
-                        JSON.stringify(policy.advanced || {}, null, 2)
+                  {/* Name/value rows with the header once (config-form R1); the same fields as JSON on request. */}
+                  <KeyValueTable
+                    idPrefix={`${id}-advanced-${scope}`}
+                    label={`${t("advanced")} · ${scopeLabel}`}
+                    labels={{
+                      name: t("field_name_header"),
+                      value: t("field_value_header"),
+                      nameRow: (index) => t("field_name", { index }),
+                      valueRow: (index) => t("field_value", { index }),
+                      removeRow: (index) => t("remove_field", { index }),
+                      remove: t("remove"),
+                      add: t("add_field"),
+                      view: t("advanced_view"),
+                      fields: t("fields"),
+                      json: t("json"),
+                      jsonInput: t("advanced_json"),
+                    }}
+                    rows={rows}
+                    onRowsChange={changeRows}
+                    view={advancedView === "json" ? "json" : "fields"}
+                    onViewChange={(next) => {
+                      // Switching waits until the current view is valid, so nothing typed is lost.
+                      if (invalidScopes[scope]) return;
+                      setAdvancedView(next);
+                      if (next === "fields") {
+                        const nextRows = { ...rowDrafts };
+                        delete nextRows[scope];
+                        setRowDrafts(nextRows);
                       }
-                      onChange={(event) =>
-                        commitAdvanced(
-                          parseAdvancedJson(event.target.value),
-                          undefined,
-                          event.target.value,
-                        )
-                      }
-                    />
-                  ) : (
-                    <div className="mset-runtime__fields">
-                      {rows.map((row, index) => (
-                        <div className="mset-runtime__advanced-row" key={index}>
-                          <input
-                            className="inp mono"
-                            aria-label={t("field_name", { index: index + 1 })}
-                            placeholder={t("field_name_placeholder")}
-                            value={row.key}
-                            disabled={props.disabled}
-                            onChange={(event) =>
-                              changeRows(
-                                rows.map((item, rowIndex) =>
-                                  rowIndex === index
-                                    ? { ...item, key: event.target.value }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <input
-                            className="inp mono"
-                            aria-label={t("field_value", { index: index + 1 })}
-                            placeholder={t("field_value_placeholder")}
-                            value={row.value}
-                            disabled={props.disabled}
-                            onChange={(event) =>
-                              changeRows(
-                                rows.map((item, rowIndex) =>
-                                  rowIndex === index
-                                    ? { ...item, value: event.target.value }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            aria-label={t("remove_field", { index: index + 1 })}
-                            disabled={props.disabled}
-                            onClick={() =>
-                              changeRows(
-                                rows.filter(
-                                  (_, rowIndex) => rowIndex !== index,
-                                ),
-                              )
-                            }
-                          >
-                            {t("remove")}
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={props.disabled}
-                        onClick={() =>
-                          changeRows([...rows, { key: "", value: "" }])
-                        }
-                      >
-                        {t("add_field")}
-                      </button>
-                    </div>
-                  )}
-                  {invalidScopes[scope] ? (
-                    <p className="mset-runtime__error" role="alert">
-                      {t("advanced_invalid")}
-                    </p>
-                  ) : null}
+                    }}
+                    json={jsonDrafts[scope] ?? JSON.stringify(policy.advanced || {}, null, 2)}
+                    onJsonChange={(text) => commitAdvanced(parseAdvancedJson(text), undefined, text)}
+                    fieldsUnavailable={advancedView === "json" && Boolean(invalidScopes[scope])}
+                    error={invalidScopes[scope] ? t("advanced_invalid") : null}
+                    namePlaceholder={t("field_name_placeholder")}
+                    valuePlaceholder={t("field_value_placeholder")}
+                    disabled={props.disabled}
+                  />
                   <p className="mset-runtime__help">{t("unverified")}</p>
                 </details>
               ) : (

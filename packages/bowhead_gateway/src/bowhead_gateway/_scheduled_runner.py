@@ -18,12 +18,13 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from bowhead_core.entitlements import EntitlementDenied
+from bowhead_core.presentation_locale import resolve_presentation_locale
 from bowhead_core.published_diagnostics import (
     normalize_scheduled_failure_code,
 )
 from bowhead_core.scheduler_loop import RunOutcome
 
-from bowhead_gateway.im.error_messages import im_interface_message, normalize_im_locale
+from bowhead_gateway.im.error_messages import im_interface_message
 from bowhead_gateway.public_url import public_app_url_for_base
 
 if TYPE_CHECKING:
@@ -91,7 +92,7 @@ async def _delivery_locale(
     """
     ui_language = getattr(language_context, "ui_language", None)
     if ui_language:
-        return normalize_im_locale(ui_language)
+        return resolve_presentation_locale(ui_language)
     persisted = await _persisted_presentation_locale(app, team_id=team_id, turn_id=turn_id)
     if persisted:
         return persisted
@@ -120,6 +121,8 @@ async def _persisted_presentation_locale(app: FastAPI, *, team_id: str | None, t
     except Exception as exc:  # noqa: BLE001 - A missing snapshot falls back to re-resolution.
         logger.info("scheduler.delivery_locale_snapshot_unavailable turn=%s err=%s", turn_id, type(exc).__name__)
         return None
+    if resolve_presentation_locale(locale) == "es-ES":
+        return "es-ES"
     return canonicalize_supported_locale(locale)
 
 

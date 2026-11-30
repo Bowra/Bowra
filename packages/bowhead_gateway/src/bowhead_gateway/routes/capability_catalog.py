@@ -29,6 +29,8 @@ _TOOL_FIELDS = (
     "description_de",
     "display_name_fr",
     "description_fr",
+    "display_name_es",
+    "description_es",
     "source_kind",
     "source_display_name",
     "risk",

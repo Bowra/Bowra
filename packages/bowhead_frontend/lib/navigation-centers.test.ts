@@ -6,7 +6,6 @@ import {
   administrationDestinationsForUser,
   centerActiveForRoute,
   centerNavigationGroups,
-  capabilityOverviewGroups,
   navigationContextForRoute,
   capabilityReturnDestination,
   withCapabilityReturn,
@@ -44,9 +43,7 @@ describe("navigation ownership and authorization", () => {
       user("member", { subagent_creator: true, subagent_management_v2: true, personal_mcp: true }),
     );
     expect(groups.map((group) => group.key)).toEqual(["capability_resources"]);
-    expect(groups[0].items.map((item) => item.route)).toEqual(["/skills/", "/capabilities/?type=tools", "/capabilities/?type=plugins", "/connections/", "/team/settings/scheduled/"]);
-    const personal = capabilityOverviewGroups(user("member", { subagent_management_v2: true })).find((group) => group.key === "capability_personal");
-    expect(personal?.items.map((item) => item.route)).toContain("/agents/manage/created/");
+    expect(groups[0].items.map((item) => item.route)).toEqual(["/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/", "/team/settings/scheduled/"]);
     expect(
       groups.flatMap((group) => group.items).some((item) => item.route === "/team/settings/tools/"),
     ).toBe(false);
@@ -60,11 +57,6 @@ describe("navigation ownership and authorization", () => {
     expect(destinations.map((item) => item.id)).toEqual(
       EXTRA_ADMIN_DESTINATIONS.filter((item) => item.id === "audit").map((item) => item.id),
     );
-    expect(
-      capabilityOverviewGroups(auditUser).some(
-        (group) => group.key === "capability_team",
-      ),
-    ).toBe(false);
     expect(administrationDestinationsForUser(user("member"))).toEqual([]);
   });
 
@@ -87,6 +79,8 @@ describe("navigation ownership and authorization", () => {
     }
     expect(centerActiveForRoute("/capabilities/", "type=tools")).toBe("tools_catalog");
     expect(centerActiveForRoute("/capabilities/", "type=plugins")).toBe("capabilities_catalog");
+    expect(centerActiveForRoute("/capabilities/tools/", "")).toBe("tools_catalog");
+    expect(centerActiveForRoute("/bowhead/capabilities/plugins/", "", "/bowhead")).toBe("capabilities_catalog");
     for (const [path, expected] of [["/team/settings/tools/", "tools_catalog"], ["/team/settings/plugins/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"], ["/team/settings/scheduled/", "scheduled"]]) {
       expect(centerActiveForRoute(`/bowhead${path}`, "", "/bowhead")).toBe(expected);
     }

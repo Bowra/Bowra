@@ -6,6 +6,7 @@
 import { getActiveSpaceId } from "@/lib/space-storage";
 import { useEffect, useRef, useState } from "react";
 import { fetchKbFileChunk, fetchKbFileChunks, type KbChunkSummary } from "@/lib/kb-api";
+import { readableChunkText } from "@/lib/kb-snippet";
 
 
 
@@ -96,6 +97,7 @@ function loadSingleChunk(fileId: string, chunkId: string, spaceId?: string): Pro
 export type KbChunkState =
   | { status: "idle" }
   | { status: "loading" }
+  /** `content`: the chunk text for display (parser HTML tags, entities and code fences removed); `chunk` is as stored. */
   | { status: "ready"; content: string; chunk: KbChunkSummary }
   | { status: "empty" }
   | { status: "error" };
@@ -108,12 +110,14 @@ export type KbChunkState =
  * should degrade to metadata, not show a broken-looking note.
  *
  * `single`: fetch only this chunk (chat source cards). By default fetch the full file list (matrix and other callers needing multiple chunks per file).
+ * `reload`: a change reads the chunk again (a Retry after `error`, or a newer version of the cell that cites it);
+ * settled reads are never cached, so reopening a view reads again too.
  */
 export function useKbChunkContent(
   fileId: string | undefined,
   chunkId: string | undefined,
   spaceId?: string,
-  { single = false }: { single?: boolean } = {},
+  { single = false, reload }: { single?: boolean; reload?: string | number } = {},
 ): KbChunkState {
   spaceId = spaceId ?? getActiveSpaceId() ?? undefined;
   const key = fileId && chunkId ? `${spaceId ?? ""}\0${fileId}\0${chunkId}` : null;
@@ -139,7 +143,9 @@ export function useKbChunkContent(
     load
       .then((chunk) => {
         if (cancelled) return;
-        const content = (chunk?.content ?? "").trim();
+        const raw = (chunk?.content ?? "").trim();
+        // Display only: citation previews and matrix quotes show the words, not parser markup.
+        const content = readableChunkText(raw) || raw;
         setState(chunk && content ? { status: "ready", content, chunk } : { status: "empty" });
       })
       .catch(() => {
@@ -148,7 +154,7 @@ export function useKbChunkContent(
     return () => {
       cancelled = true;
     };
-  }, [key, fileId, chunkId, spaceId, single]);
+  }, [key, fileId, chunkId, spaceId, single, reload]);
 
   if (stateKey.current !== key) return key ? { status: "loading" } : { status: "idle" };
   return state;

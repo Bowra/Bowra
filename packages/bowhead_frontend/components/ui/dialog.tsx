@@ -32,6 +32,7 @@ import {
 import { useTranslations } from "next-intl";
 
 import { X } from "@/components/icons";
+import { IconButton } from "@/components/ui/icon-button";
 import { useNarrowViewport, useSheetDrag, useSheetViewport, type SheetDragHandlers } from "@/components/ui/sheet";
 import { lockBodyScroll } from "@/lib/body-scroll-lock";
 import { liftedZIndex } from "@/lib/layer";
@@ -181,8 +182,7 @@ export interface DialogShellProps {
   mount?: "body" | "inline";
   /**
    * "fixed" (default) wraps in a fixed full-screen `FloatingOverlay`. "none" omits the wrapper; caller
-   * classes position the panel (e.g. absolute relative to the workbench with container-unit width in `.results-quick`, or cards
-   * whose pages supply backdrop containers). `useDismiss` outsidePress handles outside-panel clicks (still respecting
+   * classes position the panel (e.g. cards whose pages supply backdrop containers). `useDismiss` outsidePress handles outside-panel clicks (still respecting
    * closeOnBackdrop and busy), without scroll locking; Tab cycling, Esc, background inert and focus restoration remain.
    */
   overlay?: "fixed" | "none";
@@ -609,23 +609,22 @@ function DialogFrame({
     head = (
       <div className="ui-dialog-sheet-head" {...dragHandlers}>
         <h3 id={titleId} className="settings-dialog__title">{title}</h3>
-        <button
-          type="button"
+        <IconButton
           className="ui-dialog-sheet-close"
-          aria-label={closeName}
+          label={closeName}
+          icon={<X size={16} />}
+          filled
           disabled={busy}
           onClick={onClose}
           onPointerDown={(event) => event.stopPropagation()}
-        >
-          <X size={16} aria-hidden />
-        </button>
+        />
       </div>
     );
   } else if (variant === "drawer") {
     head = (
       <div className="settings-dialog__drawer-head">
         <h3 id={titleId} className="settings-dialog__title">{title}</h3>
-        <button type="button" aria-label={closeName} disabled={busy} onClick={onClose}><X size={16} aria-hidden /></button>
+        <IconButton label={closeName} icon={<X size={16} />} disabled={busy} onClick={onClose} />
       </div>
     );
   } else {

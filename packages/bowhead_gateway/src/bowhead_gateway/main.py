@@ -66,6 +66,9 @@ from bowhead_gateway.routes import (
     feishu as feishu_routes,
 )
 from bowhead_gateway.routes import (
+    feishu_connections as feishu_connection_routes,
+)
+from bowhead_gateway.routes import (
     home as home_routes,
 )
 from bowhead_gateway.routes import (
@@ -1732,29 +1735,17 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     orchestrator._gateway_turn_tasks = {}
     orchestrator._gateway_turns_stopping = False
     orchestrator.plan_store = plan_store  # type: ignore[attr-defined]  # planning-mode M1 (block 4)
-    from bowhead_gateway.feishu.bridge import FeishuTurnBridge
-    from bowhead_gateway.feishu.client import FeishuClient
-    from bowhead_gateway.feishu.config import (
-        DbBackedFeishuAppConfigResolver,
-        long_connection_restart_signature,
-    )
-    from bowhead_gateway.feishu.long_connection import FeishuLongConnectionWorker
-    from bowhead_gateway.feishu.security import FeishuSecurityConfig
+    from bowhead_gateway.feishu.channel import FeishuChannel
     from bowhead_gateway.feishu.store import FeishuEventStore
 
     feishu_event_store = FeishuEventStore(db_path)
     await feishu_event_store.initialize()
-    feishu_app_config_resolver = DbBackedFeishuAppConfigResolver(settings, str(db_path))
-    _feishu_hygiene_task: asyncio.Task[None] | None = None
     feishu_hygiene_interval_sec = max(300, settings.feishu_sweep_interval_sec)
 
     async def _feishu_hygiene_loop() -> None:
         await asyncio.sleep(60)
         while True:
             try:
-                if not feishu_app_config_resolver.resolve("").enabled:
-                    await asyncio.sleep(feishu_hygiene_interval_sec)
-                    continue
                 stats = await feishu_event_store.sweep_hygiene(
                     dedup_retention_days=settings.feishu_dedup_retention_days,
                     turn_link_retention_days=settings.feishu_turn_link_retention_days,
@@ -1770,50 +1761,11 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await asyncio.sleep(feishu_hygiene_interval_sec)
 
     _feishu_hygiene_task = asyncio.create_task(_feishu_hygiene_loop())
-    feishu_app_config = feishu_app_config_resolver.resolve("")
-    feishu_config = FeishuSecurityConfig(
-        verification_token=feishu_app_config.verification_token,
-        encrypt_key=feishu_app_config.encrypt_key,
-        bot_open_id=feishu_app_config.bot_open_id,
-        group_public_answers_enabled=feishu_app_config.group_public_answers_enabled,
-    )
-    feishu_client = FeishuClient(
-        feishu_app_config_resolver,
-        base_url=settings.feishu_openapi_base_url,
-    )
-    app.state.feishu_app_config_resolver = feishu_app_config_resolver
-    app.state.feishu_security_config = feishu_config
-    app.state.feishu_config = feishu_config
     app.state.feishu_event_store = feishu_event_store
-    app.state.feishu_client = feishu_client
     app.state.feishu_accepting_dispatch = True
-    app.state.feishu_long_connection_runtime = {
-        "worker_signature": None,
-        "restart_required": False,
-        "message": None,
-        "changed_fields": [],
-    }
-    feishu_bridge = FeishuTurnBridge(
-        app=app,
-        client=feishu_client,
-        store=feishu_event_store,
-        config=feishu_config,
-        app_config_resolver=feishu_app_config_resolver,
-    )
-    app.state.feishu_bridge = feishu_bridge
-    app.state.feishu_long_connection_worker = None
-    if feishu_app_config.enabled and feishu_app_config.event_ingress == "long_connection":
-        feishu_long_connection_worker = FeishuLongConnectionWorker(
-            bridge=feishu_bridge,
-            store=feishu_event_store,
-            app_config_resolver=feishu_app_config_resolver,
-            base_url=settings.feishu_openapi_base_url,
-        )
-        app.state.feishu_long_connection_worker = feishu_long_connection_worker
-        app.state.feishu_long_connection_runtime["worker_signature"] = long_connection_restart_signature(feishu_app_config)
+    feishu_channel = FeishuChannel(app, str(db_path), settings.feishu_openapi_base_url)
+    app.state.feishu_channel = feishu_channel
 
-    # Teams P0 configuration is team-scoped and persisted by Alembic.  Unlike
-    # Feishu's historical adapter it intentionally has no process-env fallback.
     from bowhead_gateway.teams.store import TeamsStore
 
     app.state.teams_store = TeamsStore(db_path)
@@ -3244,9 +3196,7 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             name="terminal-authorization-revoke",
         )
 
-    feishu_long_connection_worker = getattr(app.state, "feishu_long_connection_worker", None)
-    if feishu_long_connection_worker is not None:
-        feishu_long_connection_worker.start()
+    feishu_channel_task = asyncio.create_task(feishu_channel.run(), name="feishu-channel")
 
     from bowhead_core.export_retention import run_export_retention
 
@@ -3776,10 +3726,9 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             _memory_gc_task.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await _memory_gc_task
-        if _feishu_hygiene_task is not None:
-            _feishu_hygiene_task.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await _feishu_hygiene_task
+        _feishu_hygiene_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _feishu_hygiene_task
         # Sprint α G3 (CTO P0-O-1 fix): cancel SMTP outbox worker
         _smtp_task = getattr(app.state, "_smtp_outbox_task", None)
         if _smtp_task is not None:
@@ -3838,9 +3787,10 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         if _embed_factory is not None:
             await _embed_factory.aclose()
         app.state.feishu_accepting_dispatch = False
-        _feishu_client = getattr(app.state, "feishu_client", None)
-        if _feishu_client is not None and hasattr(_feishu_client, "aclose"):
-            await _feishu_client.aclose()
+        feishu_channel_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await feishu_channel_task
+        await feishu_channel.close()
         if vector_client is not None:
             await vector_client.aclose()
         await provider_registry.close_all()
@@ -3888,6 +3838,9 @@ async def _require_agent_marketplace_ready(request: Request) -> None:
 
 
 def create_app() -> FastAPI:
+    from bowhead_core.member_storage import MemberStorageError
+    from fastapi.responses import JSONResponse
+
     app = FastAPI(
         title=f"{product_name()} Gateway",
         description="北极九章 Data Agent — HTTP Gateway",
@@ -3897,6 +3850,10 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+
+    @app.exception_handler(MemberStorageError)
+    async def member_storage_error(_request: Request, exc: MemberStorageError) -> JSONResponse:
+        return JSONResponse({"detail": {"error": {"code": exc.code, **exc.details}}}, status_code=exc.status)
 
     # Starlette inserts each new user middleware at the front. Register from
     # inner to outer so the effective stack is:
@@ -4247,6 +4204,11 @@ def create_app() -> FastAPI:
     app.include_router(home_routes.router, prefix="/api/v1/home", tags=["home"])
     app.include_router(home_proposal_routes.router, prefix="/api/v1/home", tags=["home"])
     app.include_router(
+        feishu_connection_routes.router,
+        prefix="/api/v1/integrations/feishu",
+        tags=["feishu"],
+    )
+    app.include_router(
         feishu_routes.router,
         prefix="/api/v1/integrations/feishu",
         tags=["feishu"],
@@ -4419,6 +4381,7 @@ def create_app() -> FastAPI:
         en_dir = Path(_static_dir) / "en-US"
         de_dir = Path(_static_dir) / "de-DE"
         fr_dir = Path(_static_dir) / "fr-FR"
+        es_dir = Path(_static_dir) / "es-ES"
         if zh_dir.is_dir() and en_dir.is_dir():
             from bowhead_gateway.static_localized import LocalizedStaticFiles
 
@@ -4430,17 +4393,19 @@ def create_app() -> FastAPI:
                         en_dir=en_dir,
                         de_dir=de_dir if de_dir.is_dir() else None,
                         fr_dir=fr_dir if fr_dir.is_dir() else None,
+                        es_dir=es_dir if es_dir.is_dir() else None,
                         public_brand_provider=_public_brand_provider,
                     ),
                 ),
                 name="frontend",
             )
             logging.getLogger("bowhead_gateway.main").info(
-                "frontend.static_mounted_localized zh=%s en=%s de=%s fr=%s",
+                "frontend.static_mounted_localized zh=%s en=%s de=%s fr=%s es=%s",
                 zh_dir,
                 en_dir,
                 de_dir if de_dir.is_dir() else "fallback-to-en",
                 fr_dir if fr_dir.is_dir() else "fallback-to-en",
+                es_dir if es_dir.is_dir() else "fallback-to-en",
             )
         else:
             # Compatibility with old single-locale builds (CI / old images).

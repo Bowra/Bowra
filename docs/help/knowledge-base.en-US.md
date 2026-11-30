@@ -8,7 +8,7 @@ When you reopen a chat, document references are checked against your current acc
 
 ## Source discovery descriptions and categories
 
-Open a ready file's details to see its source discovery description and categories. These help the assistant decide where to search; they are not evidence that the whole file has been reviewed. A permitted file maintainer can write a manual description, assign up to eight categories, or maintain categories and aliases in the file's original scope. Categories have at most two levels. Use category search when the initial list does not include the category you need.
+Open a ready file and go to the **Details** tab of its reader to see its source discovery description and categories. These help the assistant decide where to search; they are not evidence that the whole file has been reviewed. A permitted file maintainer can give a file up to eight categories: type a name in the category field, then click a matching category or press Enter; when no category has that name, choose **Create category “…”**. Adding or removing a category saves at once. Categories have at most two levels; rename them and maintain aliases and parents in **Manage Categories…** at the bottom of the list. Personal, Space and team categories are edited only from a file in their own knowledge base; elsewhere they can only be picked, and **Manage Categories…** lists them and says where to edit them. The manual description saves when you leave the field. Use category search when the initial list does not include the category you need.
 
 A manual description takes priority. Clearing it and saving restores any still-valid automatic description. When the source changes, review and re-enter an outdated manual description; previous text is not republished automatically. Unsaved drafts remain intact while generation status updates.
 
@@ -33,7 +33,7 @@ When knowledge bases are enabled, the four tabs become **Knowledge bases / Docum
 
 ## Organize and share material in knowledge bases
 
-Administrators are rolling this feature out gradually. When knowledge bases are enabled, the first tab on the Knowledge page is **Knowledge bases**. Without that tab, the page works as the other sections of this article describe.
+The first tab on the Knowledge page is **Knowledge bases**. If an administrator has turned this feature off for your deployment, that tab is missing and the page works as the other sections of this article describe.
 
 When it is enabled, material is organized in named knowledge bases. Each knowledge base has a name, a description, a place where it lives, who can use it and a member list; except for the Space and Team default knowledge bases, it also has an owner. A file belongs to exactly one knowledge base; to put it somewhere else, move it to another knowledge base.
 
@@ -45,7 +45,7 @@ When it is enabled, material is organized in named knowledge bases. Each knowled
 
 My knowledge, the knowledge base named after the Space and the Team knowledge base are default knowledge bases created by the system and marked **Default**. They can't be renamed, given another description, deleted or transferred, and who can use them is fixed: Space members can edit a Space's default knowledge base (viewers can only use it), and everyone in the Team can use the Team knowledge base. People who can manage them can still give individual people more rights on the member list, for example to let a member add files to the Team knowledge base.
 
-As before, document matrices accept files from Space and Team knowledge bases only, not from My knowledge bases. Once your administrator enables matrices visible to only you, your own such matrices also accept files from your My knowledge bases; see “Matrices visible to only you”.
+As before, document matrices accept files from Space and Team knowledge bases only, not from My knowledge bases. Your own matrices visible to only you also accept files from your My knowledge bases; see “Matrices visible to only you”.
 
 ### Who can use it, and the three access levels
 
@@ -61,7 +61,7 @@ The three access levels:
 - **Can edit**: also add files, remove or delete the files they added, maintain those files' descriptions and categories, and retry their parsing.
 - **Can manage**: also manage all files, the member list, who can use it, and the name and description.
 
-The owner is the one manager accountable for the knowledge base and can't be removed from the list; Space and Team default knowledge bases have no owner and are managed by their automatic managers. Only the owner and automatic managers can transfer ownership or delete the knowledge base. Space viewers can at most use Space knowledge bases: they can search, view and download, but not add or delete files.
+The owner is the one manager accountable for the knowledge base and can't be removed from the list; Space and Team default knowledge bases have no owner and are managed by their automatic managers. Only the owner and automatic managers can transfer ownership or delete the knowledge base. Space viewers can at most use Space knowledge bases: they can search, view and download, but not add or delete files. This also holds when a group they are in, or **All Space members**, can edit. When you add a viewer to a Space knowledge base, only **Can use** is offered; to give them more, a Space admin first changes their Space role to member. If the list already gives a viewer more, for example because they became a viewer later, their row shows **Can use · viewer** and the listed level applies again once their Space role is member.
 
 ### Find knowledge bases and files
 
@@ -84,14 +84,14 @@ The new, empty knowledge base opens, and you can add files right away or choose 
 
 ### A knowledge base's page
 
-Click a knowledge base's name to open its page. The header shows where it lives, its name and description, who can use it, your level and the last update. If you can edit it, you see **Add files**; if you can manage it, you see **Share**, and everyone else sees **Who has access**.
+Click anywhere on a knowledge base's row to open its page; the back button left of its name returns to the list. The header shows where it lives, its name and description, who can use it, your level and the last update. If you can edit it, you see **Add files**; if you can manage it, you see **Share**, and everyone else sees **Who has access**.
 
 The page has its own address, which you can bookmark or send to colleagues. Opening the address grants no access: people without access see "This knowledge base can't be found", exactly as for a knowledge base that doesn't exist.
 
 The page has three tabs:
 
 - **Files**: the files in this knowledge base. They work as described under "Find files" and "File details" below: search by name, deep search, filter by status, type and date, sort, page through, and select several files for bulk actions. There is no Scope filter or Scope column, and there is an **Added by** column.
-- **Members**: the "Who can use it" group shows who can use it, the Space members' default level and where it can be used. The list below shows each member's level and source (owner, automatic, added directly, group or Space). The three levels are explained at the bottom.
+- **Members**: the "Who can use it" group shows who can use it, the Space members' default level and where it can be used. The list below shows each member's level and source (owner, automatic, added directly, group or Space). The three levels are explained at the bottom. When resource grants in the Team's **Access** settings apply to this knowledge base or its files, a note above the list says how many. They apply after the list and only ever narrow access: someone the list allows can still be blocked by them. Only the Team owner and Team admins can change them, under **Access**, and the note links there for them; grants that are only logged, not yet enforced, are pointed out to them only. When a grant blocks you, the message says to contact the Team owner or a Team admin.
 - **Settings**: the name, the description, the owner (**Transfer ownership…**) and **Delete knowledge base…**.
 
 When a knowledge base has no files yet, people who can edit it see ways to add files or choose them from Files, and others see whom they can ask. If you can only use it, **Add files** and **Share** are not shown, and the page says whom to contact when material needs to be added or changed.
@@ -120,7 +120,7 @@ When you click **Add files** on a knowledge base's page, **Add to** in the uploa
 
 ### Move files to another knowledge base
 
-1. In a file's details, click **Move to another knowledge base…**, or select files on the **Files** tab and choose **Move to another knowledge base…**.
+1. In a file reader's **⋯** menu, click **Move to another knowledge base…**, or select files on the **Files** tab and choose **Move to another knowledge base…**.
 2. Choose the target. The list is grouped under My, Space and Team and shows who can use each one; you can only choose knowledge bases you can edit.
 3. The window then says how many people gain access and how many lose it after the move. Click **Move** to confirm.
 
@@ -128,7 +128,7 @@ To move a file you added, you need to be able to edit the knowledge base it is i
 
 ### Add from Files or from a conversation
 
-On **Library → Files**, **Add to knowledge base** now asks for a knowledge base (with the same rules as **Add to** above) instead of a scope. **View in knowledge base** opens the knowledge base the file is in, with the file selected.
+On **Library → Files**, **Add to knowledge base** now asks for a knowledge base instead of a scope. My knowledge is selected by default, so only you can search the file once it's added; to let Space or Team members search it, pick their knowledge base instead. When you come to Files from a knowledge base to add files, that knowledge base is selected if you can add files to it. Knowledge bases you can't add files to are listed but can't be picked, with the reason. **View in knowledge base** opens the knowledge base the file is in, with the file selected.
 
 When you ask the assistant in a conversation to add a file to knowledge, say which knowledge base. If you don't, or if you can't edit that knowledge base, the assistant asks you before adding anything.
 
@@ -232,15 +232,15 @@ When the page remembers the address this way, the list also supports full keyboa
 
 When knowledge bases are enabled, see "File details and citations" above for what changes in the details.
 
-Click a file in the list to open its details: status, visibility, uploader, upload time, and size.
+Click a file in the list to open it in a reader panel at the right of the page. The list beside it stays usable: click another file to switch, and the open file is highlighted. The reader has three tabs: **Content** shows the file as it looks (PDF, Word, Markdown and plain text; other formats open on **Paragraphs**), **Paragraphs** lists its indexed text, and **Details** shows status, visibility, uploader, upload time, size, description and categories. Press Esc or × to close it.
 
 - To add a shared document to the conversation you are writing, choose **+ → Choose from Library → Team materials** or **Current Space**. The selected version is copied to your draft as an attachment. You can also ask the assistant to search the knowledge base. In a file's details, **Use in chat** starts a new chat for files you uploaded in the current Space.
 - If a file has been cited in chats, the number of citations appears under its name.
 - When you open a file from deep search results, the matching passage is shown first and highlighted.
-- In a document matrix, **View source** on a cell opens the file details right on the page with the cited passage shown first; close it to return to the matrix.
+- In a document matrix, **View source** on a cell shows the file in the same side panel with the cited passage first and highlighted; **Back to cell** returns to the answer. Clicking a file name in a matrix row also opens the file in the side panel.
 - A file that is still processing shows its progress; you can close the details and processing continues. If processing failed, the details explain why and you can **Retry** right there.
-- If you have permission, you can also change visibility, extract the file to a table, or delete the file from the details. Changing the visibility of a file someone else added asks for a reason of at least 10 characters.
-- If the preview can't be opened, the details explain why. When **Retry Preview** is shown, you can retry without closing the details. If the file content can be read but can't be displayed right now, you can download the original instead. If you don't have access or the file is no longer reachable, check your access or contact the person who manages the file.
+- If you have permission, you can also change visibility, extract the file to a table, or delete the file from the **⋯** menu at the top of the reader. Changing the visibility of a file someone else added asks for a reason of at least 10 characters.
+- If **Content** can't be shown, the tab explains why. When **Retry Preview** is shown, you can retry without closing the reader. If the file content can be read but can't be displayed right now, you can download the original instead. If you don't have access or the file is no longer reachable, check your access or contact the person who manages the file.
 
 ## Check a file's source and restore the original
 
@@ -271,8 +271,8 @@ Earlier matrix values and citations are not recalculated automatically when a so
 ## Ask the same questions across many files with a document matrix
 
 1. Click **Document matrix**, then **New matrix**, and pick the files to include. You can also select several files under Files and click **Open as matrix**.
-2. Add a question column (for example "What is the contract amount?"), choose the answer type, and run it. Each row is a file, and each cell is that file's answer to the question.
-3. Click a cell to see the answer and its source. You can edit the answer or mark it as checked; **View source** opens the file details on the same page with that passage first. The source line also says where the passage is: the page for PDFs and presentations, and the paragraph for Word, Excel, Markdown and other files without fixed pages. No location is shown when the quoted text is not found in the file. Cells from earlier runs may still show a page estimated by AI; rerun them to locate the page in the source.
+2. Add a question column (for example "What is the contract amount?"), choose the answer type, and run it. The question alone is enough to create the column: its name starts from the question and its type is a question column; you can change both, or click **Ask AI to suggest**. While the buttons are unavailable, the reason is shown below them. Each row is a file, and each cell is that file's answer to the question.
+3. Click a cell to see the answer and its source. You can edit the answer or mark it as checked; **View source** shows the file in the same side panel with that passage first. The source line also says where the passage is: the page for PDFs and presentations, and the paragraph for Word, Excel, Markdown and other files without fixed pages. No location is shown when the quoted text is not found in the file. While the source passage is loading, the panel says so; if it can't be loaded, the panel says that too and offers **Retry**. Cells from earlier runs may still show a page estimated by AI; rerun them to locate the page in the source.
 4. Runs use credits based on document length; you see an estimate before a run starts.
 
 By default, a matrix can have up to 20 columns and 500 files; if you go over, the message shows the actual limit and the current count. A column name cannot be empty or repeat another column's name in the same matrix; names that differ only in leading or trailing spaces, or in full-width and half-width characters, count as the same name.
@@ -283,7 +283,7 @@ The **Document matrix** list shows one matrix per row, with where its rows come 
 
 Do this on a computer; on a phone you can only view a matrix.
 
-- **Add files**: click **Add files** below the table and search by file name. Files are grouped under "This Space" and "Team". Files already in the matrix, personal files and files still being processed are listed with the reason they can't be added; personal files can only go into matrices visible to only you (your administrator enables them; see “Matrices visible to only you” below), where you can check them like any other file. You can add up to 100 files at a time. New files appear at the end of the table as "Not run"; **Run** then processes only cells that haven't run or have failed, and existing results are kept.
+- **Add files**: click **Add files** below the table and search by file name. Files are grouped under "This Space" and "Team". Files already in the matrix, personal files and files still being processed are listed with the reason they can't be added; personal files can only go into matrices visible to only you (see “Matrices visible to only you” below), where you can check them like any other file. You can add up to 100 files at a time. New files appear at the end of the table as "Not run"; **Run** then processes only cells that haven't run or have failed, and existing results are kept.
 - **Remove files**: point at a file's row and choose **⋯** → **Remove from Matrix…**, or select several rows and click **Remove from matrix**, up to 100 at a time. The confirmation says how many cells are deleted and how many of them were edited by hand or verified. The files stay in the knowledge base and can be added again later; runs in progress skip removed files.
 - **Rename**: click the matrix name at the top, or choose **⋯** → **Rename**. Type the new name and press Enter to save, or press Esc to keep the current name. The name can't be empty.
 - **Delete the matrix**: choose **⋯** → **Delete Matrix…**. The confirmation says how many cells' results are deleted; runs in progress stop, and credits already used are not refunded. The files themselves aren't affected.
@@ -292,10 +292,12 @@ Space members can add files, rename the matrix and remove files with no edited o
 
 ### Matrices visible to only you
 
-Your administrator turns this feature on step by step. Once it's on, the step where you click **Create** for a new matrix asks **Who can see it**:
+The step where you click **Create** for a new matrix asks **Who can see it**:
 
 - **Space members** (the default): as before, members of the current Space see the matrix in the list and on Home and can open it; each row still follows their own access to the file.
 - **Only me**: only you can see and use the matrix, not even Space or Team admins. Your personal files are added to the files you can choose, and the list and the top of the matrix page show **Only me**.
+
+When you select files that include your personal files (for example in My knowledge) and click **Open as matrix**, **Who can see it** starts at **Only me** and says why: personal files only go into matrices that only you can see. Switching to **Space members** shows a warning; creating it that way fails, and the message asks you to switch back to **Only me** or to move those files into the current Space first.
 
 For an existing matrix, its creator chooses **⋯** → **Make Visible to Only Me** or **Make Visible to Space Members** on a computer and confirms.
 
@@ -312,7 +314,7 @@ For an existing matrix, its creator chooses **⋯** → **Make Visible to Only M
 - **Run Unfinished Only**: the same as clicking **Run**.
 - **Rerun Stale Only**: cells whose result is out of date because the column's question changed or the file has a new version.
 - **Rerun Failed Only**: only the failed cells.
-- **Try on 3 Files First…**: only the first 3 files that still have unfinished cells. Check the results and adjust the questions if needed before you run the rest. The task summary marks this run as a trial.
+- **Try on 3 Files First…**: only the first 3 files that still have unfinished cells. Check the results and adjust the questions if needed before you run the rest. The task summary marks this run as a trial. When 3 or fewer files have unfinished cells, a trial would do the same as **Run Unfinished Only**, so the item is unavailable and says why; it is also unavailable while cells are running or when every cell is finished.
 - **Rerun All…**: extracts every cell again but keeps verified and hand-edited cells; the menu says how many it keeps. To rerun a verified cell, undo the verification first, or open the cell and click **Rerun cell**.
 
 **Run This Column** and **Rerun Whole Column…** in a column header's menu work the same way for that column.
@@ -404,7 +406,7 @@ When an answer or report carries a notice that some originals are temporarily un
 
 ## Delete files
 
-Deleting from the file details takes effect as soon as you confirm and cannot be undone. When you delete selected files from the list, or use the row menu, a message with **Undo** appears at the top of the screen after you confirm and stays for at least 8 seconds; choose **Undo** and the files are not deleted and stay in the list. Deleted material is no longer searched in chats.
+Deleting from the **⋯** menu of the file reader takes effect as soon as you confirm and cannot be undone. When you delete selected files from the list, or use the row menu, a message with **Undo** appears at the top of the screen after you confirm and stays for at least 8 seconds; choose **Undo** and the files are not deleted and stay in the list. Deleted material is no longer searched in chats.
 
 ## Problems when uploading
 

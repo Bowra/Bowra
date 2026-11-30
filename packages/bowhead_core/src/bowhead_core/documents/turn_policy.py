@@ -182,6 +182,7 @@ def pending_source_action_message(ctx: Any) -> str:
         "zh-CN": "本次未创建草稿，因为这项任务明确选中的工具尚未完成。请先完成所选工具的操作，再请求生成文档草稿。",
         "de-DE": "Es wurde kein Entwurf erstellt, weil ein ausdrücklich für diese Aufgabe ausgewähltes Werkzeug noch nicht abgeschlossen wurde. Führen Sie zuerst dieses Werkzeug aus und fordern Sie dann den Dokumententwurf an.",
         "fr-FR": "Aucun brouillon n’a été créé, car un outil explicitement sélectionné pour cette tâche n’a pas terminé son opération. Exécutez d’abord cet outil, puis demandez le brouillon du document.",
+        "es-ES": "No se creó ningún borrador porque una herramienta seleccionada explícitamente para esta tarea aún no ha terminado. Ejecuta primero esa herramienta y después solicita el borrador del documento.",
     }
     return messages.get(language, messages["en-US"])
 
@@ -213,6 +214,12 @@ def terminal_message(ctx: Any, *, accepted: bool | None, conflict: bool = False)
             "Le statut de la demande n’a pas pu être confirmé. Ne renvoyez pas la demande uniquement parce que son statut est incertain ; cette réponse ne permet pas de savoir si des fichiers ont été publiés.",
             "Cet envoi est en conflit avec la demande de modèle existante, qui n’a pas été remplacée. Ne lancez pas une autre demande uniquement pour résoudre ce conflit.",
         ),
+        "es-ES": (
+            "Se aceptó tu solicitud de plantilla. Este recibo no significa que el borrador o los archivos estén listos. Para publicarlos debes revisar las vistas previas y los cambios y después confirmar expresamente.",
+            "No se pudo aceptar la solicitud de plantilla, por lo que no se creó ningún borrador. Comprueba la solicitud y vuelve a intentarlo.",
+            "No se pudo confirmar el estado de la solicitud de plantilla. No la vuelvas a enviar solo porque el estado sea incierto; esta respuesta no confirma si se publicaron archivos.",
+            "Este envío entra en conflicto con la solicitud de plantilla existente, que no se sustituyó. No inicies otra solicitud solo para resolver este conflicto.",
+        ),
     }
     return messages.get(language, messages["en-US"])[3 if conflict else 2 if accepted is None else 0 if accepted else 1]
 
@@ -225,30 +232,35 @@ def task_source_failure_message(ctx: Any, code: str) -> str | None:
             "zh-CN": "无法在当前对话读取所引用的旧任务消息。请在这里重新发送完整要求；本次尝试没有新建草稿。",
             "de-DE": "Die frühere Aufgabennachricht ist in diesem Chat nicht lesbar. Senden Sie hier die vollständige Anfrage; dieser Versuch hat keinen neuen Entwurf erstellt.",
             "fr-FR": "Le message de tâche précédent n’est pas lisible dans ce Chat. Envoyez ici la demande complète ; cette tentative n’a créé aucun nouveau brouillon.",
+            "es-ES": "No se puede leer el mensaje de la tarea anterior en esta conversación. Envía aquí la solicitud completa; este intento no creó ningún borrador nuevo.",
         },
         "document_task_source_ambiguous": {
             "en-US": "Several earlier task messages match this reference. Identify one specific request or send the complete request again; no new draft was created.",
             "zh-CN": "这段引用匹配了多条旧任务消息。请指明具体哪次要求，或重新发送完整要求；没有新建草稿。",
             "de-DE": "Diese Referenz passt zu mehreren früheren Aufgaben. Benennen Sie eine bestimmte Anfrage oder senden Sie die vollständige Anfrage erneut; es wurde kein neuer Entwurf erstellt.",
             "fr-FR": "Cette référence correspond à plusieurs tâches précédentes. Précisez la demande concernée ou renvoyez la demande complète ; aucun nouveau brouillon n’a été créé.",
+            "es-ES": "Esta referencia coincide con varias tareas anteriores. Indica una solicitud concreta o vuelve a enviar la solicitud completa; no se creó ningún borrador nuevo.",
         },
         "document_task_source_disabled": {
             "en-US": "Continuing from an earlier task message is not enabled here. Send the complete request in a new message; no new draft was created.",
             "zh-CN": "当前尚未启用引用旧任务消息继续处理的能力。请在新消息中发送完整要求；没有新建草稿。",
             "de-DE": "Das Fortsetzen anhand einer früheren Aufgabennachricht ist hier nicht aktiviert. Senden Sie die vollständige Anfrage in einer neuen Nachricht; es wurde kein neuer Entwurf erstellt.",
             "fr-FR": "La reprise à partir d’un ancien message de tâche n’est pas activée ici. Envoyez la demande complète dans un nouveau message ; aucun nouveau brouillon n’a été créé.",
+            "es-ES": "Aquí no está activado continuar desde un mensaje de tarea anterior. Envía la solicitud completa en un mensaje nuevo; no se creó ningún borrador nuevo.",
         },
         "document_task_source_limit": {
             "en-US": "The original request and supplement exceed the 8,000-character document limit. Send a shorter complete request; no new draft was created.",
             "zh-CN": "原要求与本轮补充合计超过文档任务的 8,000 字符限制。请发送更简短的完整要求；没有新建草稿。",
             "de-DE": "Die ursprüngliche Anfrage und die Ergänzung überschreiten die Dokumentgrenze von 8.000 Zeichen. Senden Sie eine kürzere vollständige Anfrage; es wurde kein neuer Entwurf erstellt.",
             "fr-FR": "La demande initiale et son complément dépassent la limite de 8 000 caractères. Envoyez une demande complète plus courte ; aucun nouveau brouillon n’a été créé.",
+            "es-ES": "La solicitud original y el complemento superan el límite de 8000 caracteres del documento. Envía una solicitud completa más breve; no se creó ningún borrador nuevo.",
         },
         "document_task_source_changed": {
             "en-US": "The saved earlier task no longer matches its source. Check existing results, then send the complete requirements to start a new task.",
             "zh-CN": "保存的旧任务与其来源已不一致。请先检查已有结果，再发送完整要求以新建任务。",
             "de-DE": "Die gespeicherte frühere Aufgabe stimmt nicht mehr mit ihrer Quelle überein. Prüfen Sie vorhandene Ergebnisse und senden Sie dann die vollständigen Anforderungen für eine neue Aufgabe.",
             "fr-FR": "La tâche précédente enregistrée ne correspond plus à sa source. Vérifiez les résultats existants, puis envoyez les exigences complètes pour créer une nouvelle tâche.",
+            "es-ES": "La tarea anterior guardada ya no coincide con su fuente. Revisa los resultados existentes y envía los requisitos completos para iniciar una tarea nueva.",
         },
     }
     localized = messages.get(code)

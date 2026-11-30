@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 
 import { Check, Search } from "@/components/icons";
 import { Tab, TabList, Tabs } from "@/components/ui/tabs";
+import { SearchField } from "@/components/ui/search-field";
 import { Markdown } from "@/lib/md";
 import type { ArtifactViewerProfile } from "@/lib/artifact-viewer-profile";
 import { copyTextWithFallback } from "@/lib/clipboard";
@@ -149,7 +150,17 @@ export function ArtifactImagePreview({
   );
 }
 
+export function readablePreviewText(text: string, profile: ArtifactViewerProfile, raw: boolean) {
+  if (raw || profile !== "json") return text;
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
 export function ArtifactTextPreview({
+  reader,
   text,
   profile,
   raw,
@@ -160,6 +171,7 @@ export function ArtifactTextPreview({
 }: {
   text: string;
   profile: ArtifactViewerProfile;
+  reader?: { findOpen: boolean; plainText: boolean };
   /** Syntax grammar for the stored file (from its name/MIME); null keeps the text plain. */
   language?: string | null;
   raw: boolean;
@@ -169,16 +181,9 @@ export function ArtifactTextPreview({
 }) {
   const t = useTranslations("artifact_viewer");
   const [copied, setCopied] = useState(false);
-  const readableText = useMemo(() => {
-    if (!raw && profile === "json") {
-      try {
-        return JSON.stringify(JSON.parse(text), null, 2);
-      } catch {
-        return text;
-      }
-    }
-    return text;
-  }, [profile, raw, text]);
+  const readableText = useMemo(() => readablePreviewText(text, profile, raw), [profile, raw, text]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (reader?.findOpen) searchRef.current?.focus(); }, [reader?.findOpen]);
   const codeLanguage = profile === "json" ? "json" : language ?? null;
   const matchCount = view.query
     ? readableText.toLocaleLowerCase().split(view.query.toLocaleLowerCase()).length - 1
@@ -194,8 +199,11 @@ export function ArtifactTextPreview({
   };
 
   return (
-    <div className="artifact-text-preview">
-      <div className="artifact-content-toolbar artifact-text-toolbar">
+    <div className={reader ? "artifact-text-preview artifact-reader-text" : "artifact-text-preview"}>
+      {reader ? reader.findOpen && <div className="artifact-reader-find">
+        <SearchField ref={searchRef} label={t("text_find")} value={view.query} onChange={query => onViewChange(current => ({ ...current, query }))} />
+        {view.query && <output>{t("text_matches", { count: matchCount })}</output>}
+      </div> : <div className="artifact-content-toolbar artifact-text-toolbar">
         <label>
           <Search size={13} aria-hidden="true" />
           <span className="sr-only">{t("text_find")}</span>
@@ -224,13 +232,13 @@ export function ArtifactTextPreview({
           {copied ? <Check size={12} aria-hidden="true" /> : null}
           {copied ? t("text_copied") : t("text_copy")}
         </button>
-      </div>
+      </div>}
       {!raw && profile === "markdown" ? (
         <article className="artifact-markdown-preview">
           <Markdown markdown={readableText} />
         </article>
       ) : (
-        <pre className={view.wrap ? "wrap" : "nowrap"}>
+        <pre data-prose={reader?.plainText || undefined} className={view.wrap ? "wrap" : "nowrap"}>
           {/* Find marks take over while searching; syntax colors return when the query is cleared. */}
           {view.query || !codeLanguage ? (
             <HighlightedText text={readableText} query={view.query} />

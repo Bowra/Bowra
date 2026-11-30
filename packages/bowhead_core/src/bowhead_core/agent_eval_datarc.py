@@ -222,6 +222,10 @@ class ResolvedDatarcIdentity:
     member_uid: str = field(repr=False)
     workspace_id: str = ""
     workspace_name: str = ""
+    # Per-call reads of the Owner's other workspaces (``datarc_workspace_reads.DatarcWorkspaceReader``)
+    # and the vector client resolver for them. The Tools reach Datarc only through the proxies.
+    workspace_reader: Any | None = field(default=None, repr=False)
+    vector_resolver: Any | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         # An empty member turns Datarc's term permission filter off (datarc_permissions.check_tokens).
@@ -247,6 +251,9 @@ class EvalDatarcBinding:
     workspace_id: str
     reader: EvalDatarcReader = field(repr=False)
     vector_reader: EvalVectorReader | None = field(repr=False)
+    # Per-call `workspace` reads authorize the Owner here; their vector clients come wrapped.
+    workspace_reader: Any = field(default=None, repr=False)
+    vector_resolver: Callable[[Any], Awaitable[Any]] | None = field(default=None, repr=False)
 
 
 def derive_evidence_key(root_secret: str | bytes | None) -> bytes | None:
@@ -609,8 +616,19 @@ class EvalDatarcLiveRoute:
                 workspace_id=identity.workspace_id,
                 reader=EvalDatarcReader(identity.client, self),
                 vector_reader=EvalVectorReader(identity.vector_client, self) if identity.vector_client is not None else None,
+                workspace_reader=identity.workspace_reader,
+                vector_resolver=self._vector_resolver(identity) if identity.vector_resolver is not None else None,
             )
             return self._binding
+
+    def _vector_resolver(self, identity: ResolvedDatarcIdentity) -> Callable[[Any], Awaitable[Any]]:
+        """Vector clients for another workspace of the Owner, behind the same read-only proxy."""
+
+        async def resolve(workspace_ids: Any) -> Any:
+            client = await identity.vector_resolver(workspace_ids)
+            return EvalVectorReader(client, self) if client is not None else None
+
+        return resolve
 
     def _call_context(self, ctx: ToolExecutionContext, binding: EvalDatarcBinding) -> ToolExecutionContext:
         """A copy of the evaluation context carrying the binding (§5.1); never the pooled client."""
@@ -646,6 +664,7 @@ class EvalDatarcLiveRoute:
         tool = scope.tool if scope is not None else "unknown"
         operation = op or DATARC_READER_OPERATIONS[method]
         query_key = _query_key(args, kwargs) if method == "download_data" else None
+        query_workspace = _query_workspace(args, kwargs) if method == "download_data" else ""
         # The Tool's own throttle retries are not extra operations (§4.3).
         counted = not (query_key is not None and query_key in self._throttled_queries)
         if counted:
@@ -704,7 +723,7 @@ class EvalDatarcLiveRoute:
                 entry.completed_at = _now()
                 if query_key is not None:
                     self._throttled_queries.discard(query_key)
-                    self._record_query_result(entry, result)
+                    self._record_query_result(entry, result, workspace_id=query_workspace)
                 else:
                     entry.outcome = "ok"
                 return result
@@ -742,7 +761,7 @@ class EvalDatarcLiveRoute:
     def _time_left_s(self) -> float:
         return self.remaining_ms() / 1000 - DEADLINE_RESERVE_S
 
-    def _record_query_result(self, entry: _LedgerEntry, result: Any) -> None:
+    def _record_query_result(self, entry: _LedgerEntry, result: Any, *, workspace_id: str = "") -> None:
         rows = list(getattr(result, "rows", None) or [])
         columns = list(getattr(result, "columns", None) or [])
         total = getattr(result, "total_rows", None)
@@ -755,8 +774,9 @@ class EvalDatarcLiveRoute:
         key = self.run_scope.digest_key
         if key is not None and self._identity is not None:
             explain = getattr(result, "explain_json", None)
+            # The workspace this query ran in: a per-call `workspace` read differs from the identity's.
             entry.semantics_digest = semantics_digest(
-                key, workspace_id=self._identity.workspace_id, explain_json=explain if isinstance(explain, Mapping) else None
+                key, workspace_id=workspace_id or self._identity.workspace_id, explain_json=explain if isinstance(explain, Mapping) else None
             )
             entry.result_digest = result_digest(key, columns=columns, rows=[row for row in rows if isinstance(row, Mapping)])
 
@@ -899,6 +919,13 @@ def _query_key(args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> str:
     if text is None and len(args) >= 3:
         text = args[2]
     return _text_key(str(text or ""))
+
+
+def _query_workspace(args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> str:
+    workspace = kwargs.get("datarc_workspace_id")
+    if workspace is None and args:
+        workspace = args[0]
+    return str(workspace or "")
 
 
 def _outer_timeout(method: str) -> float:

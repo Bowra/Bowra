@@ -214,7 +214,11 @@ function Timeline({ props, t }: { props: RunStyleViewProps; t: BandT }) {
   const words = useWords(t);
   const nowMs = props.nowMs ?? Date.now();
   const { startMs, spanMs } = timelineSpan(props.groups, nowMs, props.running, props.turnStartMs);
-  const tracks = props.groups.map((group) => ({ group, segments: segmentsOf(group, words, startMs, spanMs, nowMs) }));
+  const tracks = props.groups
+    .map((group) => ({ group, segments: segmentsOf(group, words, startMs, spanMs, nowMs) }))
+    // Notes carry no duration: a finished Lead run of notes alone has nothing on the clock. A running one keeps
+    // its row for the now marker; chips and lanes still show the note.
+    .filter((track) => track.segments.length > 0 || track.group.kind !== "lead" || track.group.status === "run");
   const longest = props.expanded && !props.running ? longestSegment(tracks.flatMap((track) => track.segments)) : null;
   const now = props.running ? nowSentence(props.groups, t, words) : null;
   return (
@@ -270,10 +274,19 @@ function Timeline({ props, t }: { props: RunStyleViewProps; t: BandT }) {
   );
 }
 
+/**
+ * A finished Lead run whose steps are all hidden (a delivery review, a return) has no mark to draw, so the marks
+ * views leave it out instead of showing a bare name. The list keeps its groups: Lead's prose belongs to its latest run.
+ */
+function withMarks(groups: RunGroup[]): RunGroup[] {
+  return groups.filter((group) => group.kind !== "lead" || group.status === "run" || group.items.length > 0);
+}
+
 export function RunStyleView(props: RunStyleViewProps) {
   const t = useTranslations("step_list");
-  if (props.style === "chips") return <Chips props={props} t={t} />;
-  if (props.style === "lanes") return <Lanes props={props} t={t} />;
-  if (props.style === "timeline") return <Timeline props={props} t={t} />;
-  return <RunGroups {...props} />;
+  if (props.style === "list") return <RunGroups {...props} />;
+  const drawn = { ...props, groups: withMarks(props.groups) };
+  if (props.style === "chips") return <Chips props={drawn} t={t} />;
+  if (props.style === "lanes") return <Lanes props={drawn} t={t} />;
+  return <Timeline props={drawn} t={t} />;
 }

@@ -361,7 +361,8 @@ async def test_auth_me_reports_knowledge_bases_from_their_switch(app_ctx, monkey
         client.cookies.set("bowhead_jwt", _jwt("u_credit_admin"))
         response = await client.get("/api/v1/auth/me")
     assert response.status_code == 200, response.text
-    assert response.json()["capabilities"]["knowledge_bases"] is (flag == "1")
+    # On by default; an explicit 0 is the kill switch.
+    assert response.json()["capabilities"]["knowledge_bases"] is (flag != "0")
 
 
 @pytest.mark.parametrize("flag", [None, "0", "1"])
@@ -376,7 +377,8 @@ async def test_auth_me_reports_only_me_matrices_from_their_switch(app_ctx, monke
         client.cookies.set("bowhead_jwt", _jwt("u_credit_admin"))
         response = await client.get("/api/v1/auth/me")
     assert response.status_code == 200, response.text
-    assert response.json()["capabilities"]["kb_matrix_private"] is (flag == "1")
+    # On by default; an explicit 0 turns the option off.
+    assert response.json()["capabilities"]["kb_matrix_private"] is (flag != "0")
 
 
 @pytest.mark.parametrize("flag", [None, "0", "1"])

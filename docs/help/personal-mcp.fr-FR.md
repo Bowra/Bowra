@@ -4,19 +4,21 @@ Un service MCP distant permet à votre Agent privé d’utiliser des outils exte
 
 ## Ajouter une connexion et choisir les outils
 
-1. Ouvrez **Centre des capacités → Mes connexions** (`/connections/`).
-2. Saisissez un nom et l’adresse MCP distante. Choisissez sans authentification, jeton Bearer ou clé API ; vous pouvez préciser le nom d’en-tête exigé par le service pour la clé.
-3. Choisissez **Connecter et découvrir les outils**, sélectionnez les outils nécessaires et enregistrez.
+1. Ouvrez **Centre des capacités → Mes connexions** (`/connections/`) et choisissez **Ajouter une connexion MCP**. Le même assistant que **Nouvel outil** de l’équipe s’ouvre.
+2. Choisissez un connecteur prédéfini en haut (GitHub, DeepWiki, Context7 ; aussi Notion, Linear et Stripe lorsque l’adresse du déploiement est en HTTPS) ou saisissez une adresse MCP distante. Si le service demande un jeton, saisissez-le dans **Jeton d’accès** et choisissez **Bearer** ou **API Key** ; pour une clé API, indiquez le nom d’en-tête exigé par le service.
+3. Choisissez **Analyser**. Bowhead lit la liste des outils du service ; rien n’est enregistré à cette étape.
+4. Cochez les outils à utiliser (tous sont cochés s’il y en a 12 ou moins), saisissez un nom et choisissez **Ajouter la connexion**. La liste des outils est relue à l’enregistrement ; si un outil coché a disparu du service entre-temps, la dernière étape indique combien n’ont pas été choisis.
+5. Si la connexion est enregistrée mais pas le choix des outils, la dernière étape en donne la raison. Choisissez alors **Choisir les outils** sur la ligne de la connexion.
 
-Les identifiants enregistrés ne sont pas relisibles. Laissez les champs vides pour les conserver lors d’une modification ; fournissez de nouveaux identifiants si vous changez la méthode. Bowra prend en charge MCP distant en HTTP(S), pas les commandes locales. Le cloud exige HTTPS public ; les déploiements internes acceptent les adresses internes. Utilisez des services de confiance et des identifiants aux droits minimaux.
+Les identifiants enregistrés ne sont pas relisibles. Laissez les champs vides pour les conserver lors d’une modification ; le nom d’en-tête enregistré d’une clé API est affiché et peut être modifié seul ; fournissez de nouveaux identifiants si vous changez la méthode. Bowra prend en charge MCP distant en HTTP(S), pas les commandes locales. Le cloud exige HTTPS public ; les déploiements internes acceptent les adresses internes. Utilisez des services de confiance et des identifiants aux droits minimaux.
 
 ## Vous authentifier sur un service avec votre propre compte
 
-Certains services MCP ne fournissent pas de jeton et demandent de vous authentifier avec votre propre compte, par exemple Notion, Linear, Sentry ou n8n. Choisissez **Se connecter au service** sous **Authentification**. Si vous laissez **Aucune authentification** et que le service demande une authentification, la boîte de dialogue bascule sur cette option et indique où vous vous authentifierez.
+Certains services MCP ne fournissent pas de jeton et demandent de vous authentifier avec votre propre compte, par exemple Notion, Linear, Sentry ou n8n. Lorsque l’assistant constate en lisant les outils que le service demande une authentification, il l’indique et précise où vous vous authentifierez.
 
-1. Saisissez un nom et l’adresse MCP distante, puis choisissez **Continuer vers la connexion**.
+1. Saisissez l’adresse MCP distante, choisissez **Analyser** puis **Continuer**. Vérifiez le nom et choisissez **Enregistrer et se connecter**.
 2. Authentifiez-vous sur le service et approuvez l’accès demandé. Certains services permettent de restreindre ce que Bowhead peut faire (par exemple en lecture seule) ; les outils disponibles ensuite suivent ce choix.
-3. De retour dans **Mes connexions**, sélectionnez les outils nécessaires et enregistrez. La connexion indique où vous vous êtes authentifié.
+3. De retour dans **Mes connexions**, choisissez **Choisir les outils** sur la ligne de la connexion et enregistrez. La connexion indique où vous vous êtes authentifié.
 
 Bowhead conserve votre authentification pour cette seule connexion et la renouvelle si nécessaire ; elle survit aux redémarrages et n’est montrée à personne. Si le service met fin à l’authentification (par exemple après une longue inactivité, ou parce que l’accès de Bowhead y a été retiré), la connexion indique que votre authentification a pris fin : choisissez **S’authentifier de nouveau**. Vos sélections d’outils et associations d’Agents sont conservées ; les outils dont la définition a changé doivent être sélectionnés de nouveau. D’ici là, vos Agents continuent avec leurs autres outils, et un appel aux outils de cette connexion n’est pas envoyé : l’Agent vous demande de vous authentifier de nouveau.
 

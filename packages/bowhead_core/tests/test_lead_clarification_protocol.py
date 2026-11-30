@@ -286,6 +286,20 @@ async def test_named_tool_text_corrects_to_one_native_call(http_start: SimpleNam
     assert done[0]["narrative_superseded"] is True
     final_events = [json.loads(row["payload_json"]) for row in events if row["event_type"] == "final_answer"]
     assert final_events and "DSML" not in json.dumps(final_events)
+    # The returned reply is withdrawn, not folded into a note: replaying the persisted
+    # narrative with its withdrawals (the browser's rule) leaves only the final answer.
+    shown = ""
+    withdrawals = []
+    for row in events:
+        payload = json.loads(row["payload_json"])
+        if row["event_type"] == "narrative.delta":
+            shown += payload["delta"]
+        elif row["event_type"] == "llm.stream_restarted":
+            withdrawals.append(payload)
+            shown = shown[: max(0, len(shown) - payload["discarded_narrative_chars"])]
+    assert [(item["reason"], item["cause"], item["profile"]) for item in withdrawals] == [("answer_returned", "clarification_protocol_text", "lead")]
+    assert withdrawals[0]["discarded_narrative_chars"] > 0
+    assert shown.strip() == answer
 
 
 @pytest.mark.parametrize("text", [MALFORMED_CALL, NAMED_TOOL_CALL], ids=["clarification", "named-tool"])

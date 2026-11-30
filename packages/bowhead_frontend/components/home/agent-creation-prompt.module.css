@@ -1,0 +1,80 @@
+/* Create Agent through Coach: quiet lines around the new-work composer (CreateCoach board, states ① and ③). */
+.hint {
+  margin: 8px 0 0;
+  padding: 0 4px;
+  color: var(--c-ink-3);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.hint[data-tone="warning"] {
+  color: var(--c-ink-2);
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-top: 8px;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.drafts {
+  min-width: 0;
+  color: var(--c-ink-3);
+}
+.firstDraft {
+  margin-inline-start: 0.25em;
+}
+.manual {
+  margin-inline-start: auto;
+}
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-accent-text);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.link:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--c-ink-2);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.connection[data-placement="home"] {
+  margin-bottom: 8px;
+  padding: 0 4px;
+}
+.connection[data-placement="workbench"] {
+  width: 100%;
+  /* The composer's own column: 840 wide inside the composer wrap's side padding. */
+  max-width: calc(840px + 2 * var(--theme-composer-wrap-x, 20px));
+  box-sizing: border-box;
+  margin: 8px auto -4px;
+  padding: 0 var(--theme-composer-wrap-x, 20px);
+}
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--c-accent);
+}
+.connectionText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

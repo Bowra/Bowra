@@ -80,6 +80,8 @@ async function openEditor(page: Page, locale: string, colorScheme: string) {
   });
   await page.goto("/team/settings/models/", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /(?:Edit|编辑).*demo/ }).click();
+  // Catalog rows open one at a time (config-form R4).
+  await page.getByRole("button", { name: /^(?:Edit|编辑) demo-model$/ }).click();
   await expect(page.locator("input[name='provider_model_output_capacity_0']")).toHaveValue("32000");
   await expect(page.locator(".mset-output-budget__policy")).toContainText("32,000");
   const section = page.getByTestId("runtime-parameters-0");

@@ -4,7 +4,7 @@ Les propriétaires et administrateurs d’équipe peuvent connecter les services
 
 ## Tavily
 
-Choisissez **＋ Ajouter un service intégré**, sélectionnez Tavily, collez la clé API, puis **Vérifier et enregistrer**. Bowra vérifie la clé avant de la conserver chiffrée. Vous pouvez ensuite la modifier ou activer et désactiver l’outil.
+Choisissez **＋ Ajouter un service intégré**, sélectionnez Tavily, collez la clé API, puis **Tester et enregistrer**. Bowra teste la clé avant de la conserver chiffrée. Vous pouvez ensuite la modifier ou activer et désactiver l’outil.
 
 Les Agents d’équipe disposant de la recherche web peuvent utiliser Tavily lorsqu’il est activé. Sa désactivation empêche les nouvelles recherches de l’utiliser. La clé API n’est jamais affichée aux membres ni aux Agents.
 

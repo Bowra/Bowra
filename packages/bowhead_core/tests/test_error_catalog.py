@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from string import Formatter
 from typing import TYPE_CHECKING
 
 import pytest
@@ -242,3 +243,18 @@ class TestFrenchCatalog:
         assert cat.render("E_X", "fr-FR") == "English"
         assert cat.render("E_X", "de-DE") == "English"
         assert cat.render("E_X", "ja-JP") == "English"
+
+
+def test_spanish_catalog_matches_runtime_codes_and_parameters() -> None:
+    catalog = load_error_catalog(default_error_catalog_dir())
+    english = catalog.by_lang["en-US"]
+    spanish = catalog.by_lang["es-ES"]
+    assert set(spanish) == set(english)
+    formatter = Formatter()
+    for code, message in spanish.items():
+        fields = {(name, spec, conversion) for _, name, spec, conversion in formatter.parse(message) if name}
+        expected = {(name, spec, conversion) for _, name, spec, conversion in formatter.parse(english[code]) if name}
+        assert fields == expected, code
+        assert not re.search(r"[\u3400-\u9fff]", message), code
+    assert catalog.render("E_SKILL_TOO_LARGE", "es-ES", max_mb=32) == "El tamaño total del Skill supera los 32 MB."
+    assert catalog.render("E_INTERNAL", "es-ES", trace_id="ref-123").endswith("(referencia: ref-123).")

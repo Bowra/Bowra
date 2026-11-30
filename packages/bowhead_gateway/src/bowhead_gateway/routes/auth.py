@@ -30,6 +30,7 @@ import jwt
 from bowhead_core.file_library import enabled as file_library_enabled
 from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
 from bowhead_core.kb.matrix_store import private_matrices_enabled
+from bowhead_core.local_directory import local_directory_enabled
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 
@@ -305,7 +306,7 @@ def _cookie_secure() -> bool:
 
 
 # Supported UI locales only; unknown values count as unset, without guessing for users.
-_UI_LOCALES: Final = ("zh-CN", "en-US", "de-DE", "fr-FR")
+_UI_LOCALES: Final = ("zh-CN", "en-US", "de-DE", "fr-FR", "es-ES")
 _LOCALE_COOKIE = "NEXT_LOCALE"
 _LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # Same lifetime as frontend LocaleSwitcher.
 
@@ -2724,6 +2725,7 @@ async def me(
             "custom_branding": False,
             "team_onboarding": False,
             "space_admin_v2": False,
+            "local_directory": False,
             "subagent_management_v2": False,
             "agent_release_bar": False,
             "agent_draft_trial": False,
@@ -2852,8 +2854,9 @@ async def me(
         "agent_release_bar": _agent_release_bar_feature_on(),
         # Deployment switch for the Owner draft trial: try the saved draft in a chat (trial-tech-design §8).
         "agent_draft_trial": _agent_draft_trial_feature_on(),
-        # Deployment switch for Word page previews and in-browser Word editing (docx inline edit design §7).
+        "local_directory": local_directory_enabled(),
         "file_library": file_library_enabled(),
+        # Deployment switch for Word page previews and in-browser Word editing (docx inline edit design §7).
         "docx_inline_edit": _docx_inline_edit_feature_on(),
         # Deployment switch for named knowledge bases, their members and moves (knowledge base phase 1 §7).
         "knowledge_bases": knowledge_bases_enabled(),
@@ -2910,6 +2913,7 @@ async def me(
         # Settings › Account offers "Deutsch" as an answer language only while German model output is admitted;
         # PUT /user-settings/output_language keeps rejecting de-DE when it is not.
         "german_ai_output": german_ai_output_enabled(),
+        "spanish_ai_output": True,
         "account_deletion": getattr(request.app.state, "account_deletion_service", None) is not None,
     }
     background_tasks.add_task(record_team_presence, store.db_path, team_id=user.team_id, user_id=user.id, observed_at=datetime.now(UTC))

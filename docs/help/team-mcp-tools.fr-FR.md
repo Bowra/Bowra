@@ -9,7 +9,7 @@ Si chaque membre doit utiliser son propre compte sur le service plutôt qu’un 
 1. Ouvrez **Centre de capacités → Outils → Gérer les sources d’outils**, onglet **Sources d’outils externes**, puis **Ajouter un outil MCP**.
 2. Choisissez **Serveur MCP** et saisissez son adresse. Si nécessaire, fournissez les identifiants ou terminez l’autorisation demandée.
 3. Attendez le chargement des outils, puis sélectionnez ceux nécessaires aux Agents.
-4. Saisissez un nom de source et confirmez. La liste permet ensuite de la consulter, vérifier, désactiver ou modifier.
+4. Saisissez un nom de source et confirmez. La liste permet ensuite de la consulter, de tester sa connexion, de la désactiver ou de la modifier.
 
 Les identifiants enregistrés ne peuvent pas être relus ou affichés. Utilisez uniquement des services de confiance et les droits minimaux. Le cloud exige des adresses HTTPS publiques ; les déploiements internes acceptent les adresses internes.
 Si le service utilise OAuth, connectez un compte dont les contenus accessibles peuvent être partagés avec l’équipe. Les agents des membres autorisés utilisent les droits de ce compte. Après l’autorisation, choisissez les outils de la source, enregistrez la sélection, puis activez la source. Pour parcourir une longue liste, filtrez par catégorie et sélectionnez ou désélectionnez les résultats affichés. Si le service refuse l’adresse de retour, ouvrez Bowhead via une adresse publique HTTPS vérifiée, puis relancez l’autorisation.

@@ -18,7 +18,6 @@ from pydantic import BaseModel, Field
 from bowhead_gateway.feishu.bridge import FeishuTurnBridge, parse_message_event
 from bowhead_gateway.feishu.client import FeishuClient
 from bowhead_gateway.feishu.config import (
-    LONG_CONNECTION_RESTART_FIELDS,
     DbBackedFeishuAppConfigResolver,
     EnvFeishuAppConfigResolver,
     FeishuAppConfig,
@@ -87,6 +86,7 @@ async def admin_diagnostics(
     request: Request,
     _admin: Any = TEAM_ADMIN_DEP,
 ) -> dict[str, Any]:
+    _require_legacy_settings(request)
     from bowhead_gateway.public_url import PublicEntryRequiredError, team_public_app_url
 
     payload = _diagnostics_payload(request)
@@ -105,6 +105,7 @@ async def admin_config(
     request: Request,
     _admin: Any = TEAM_ADMIN_DEP,
 ) -> dict[str, Any]:
+    _require_legacy_settings(request)
     store = _store(request)
     stored = await store.get_app_config()
     return _admin_config_payload(request, stored=stored, tenant_key="")
@@ -116,6 +117,7 @@ async def update_admin_config(
     body: UpdateFeishuConfigBody,
     admin: Any = TEAM_ADMIN_DEP,
 ) -> dict[str, Any]:
+    _require_legacy_settings(request)
     store = _store(request)
     tenant_key = body.tenant_key or ""
     existing = await store.get_app_config(tenant_key=tenant_key, app_type=body.app_type)
@@ -182,12 +184,6 @@ async def update_admin_config(
     )
     _invalidate_feishu_config_cache(request, tenant_key=tenant_key)
     _refresh_runtime_feishu_config(request, tenant_key=tenant_key)
-    _mark_long_connection_restart_requirement(
-        request,
-        before_config=fallback,
-        after_config=_app_config_resolver(request).resolve(tenant_key),
-        changed_fields=sorted(set(changed_fields)),
-    )
     await _audit_feishu_config_write(
         request=request,
         admin=admin,
@@ -210,6 +206,17 @@ async def get_binding_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="binding session not found")
     if _is_expired(session.expires_at):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="binding session expired")
+    if ":" in session.tenant_key:
+        channel = getattr(request.app.state, "feishu_channel", None)
+        connection_id, app_id, _ = session.tenant_key.split(":", 2)
+        connection = await channel.connections.get(connection_id=connection_id) if channel else None
+        if (
+            connection is None
+            or not connection.config.enabled
+            or connection.config.app_id != app_id
+            or not await request.app.state.user_store.user_has_active_team_membership(user.id, connection.team_id)
+        ):
+            raise HTTPException(403, "Sign in as an active member of the Team connected to this Feishu app.")
     existing = await store.get_binding(tenant_key=session.tenant_key, open_id=session.open_id)
     return _binding_session_payload(session, user=user, existing=existing)
 
@@ -226,6 +233,8 @@ async def complete_binding_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="binding session not found")
     if _is_expired(session.expires_at):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="binding session expired")
+    if ":" in session.tenant_key:
+        raise HTTPException(409, "Verify your Feishu identity before completing this binding.")
     existing = await store.get_binding(tenant_key=session.tenant_key, open_id=session.open_id)
     if existing is not None and existing.bowhead_user_id != str(getattr(user, "id", "") or ""):
         raise HTTPException(
@@ -260,6 +269,7 @@ async def create_setup_session(
     body: CreateSetupSessionBody | None = None,
     admin: Any = TEAM_ADMIN_DEP,
 ) -> dict[str, Any]:
+    _require_legacy_settings(request)
     team_id = str(getattr(admin, "team_id", "") or "")
     created_by_user_id = str(getattr(admin, "id", "") or "")
     if not (team_id and created_by_user_id):
@@ -289,6 +299,7 @@ async def get_setup_session(
     request: Request,
     admin: Any = TEAM_ADMIN_DEP,
 ) -> dict[str, Any]:
+    _require_legacy_settings(request)
     session = await _store(request).get_setup_session(session_id)
     if session is None or session.team_id != str(getattr(admin, "team_id", "") or ""):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="setup session not found")
@@ -301,6 +312,7 @@ async def get_setup_session_qr(
     request: Request,
     admin: Any = TEAM_ADMIN_DEP,
 ) -> Response:
+    _require_legacy_settings(request)
     session = await _store(request).get_setup_session(session_id)
     if session is None or session.team_id != str(getattr(admin, "team_id", "") or ""):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="setup session not found")
@@ -584,7 +596,8 @@ def _binding_session_payload(
     return {
         "id": session.id,
         "state": session.state,
-        "tenant_key": session.tenant_key,
+        "tenant_key": session.tenant_key if ":" not in session.tenant_key else "",
+        "requires_feishu_proof": ":" in session.tenant_key,
         "feishu_email": session.email,
         "expires_at": session.expires_at,
         "created_at": session.created_at,
@@ -1040,6 +1053,9 @@ def _long_connection_missing(worker: Any) -> list[str]:
     status_payload = getattr(worker, "status", None)
     if not isinstance(status_payload, dict):
         return ["long_connection_status"]
+    phase = status_payload.get("phase")
+    if phase and phase != "connected":
+        return [f"long_connection_{phase}"]
     if status_payload.get("start_error"):
         return ["long_connection_start_error"]
     if not status_payload.get("running") and not status_payload.get("thread_alive"):
@@ -1073,54 +1089,14 @@ def _long_connection_restart_state(
     }
 
 
-def _mark_long_connection_restart_requirement(
-    request: Request,
-    *,
-    before_config: FeishuAppConfig,
-    after_config: FeishuAppConfig,
-    changed_fields: list[str],
-) -> None:
-    runtime = getattr(request.app.state, "feishu_long_connection_runtime", None)
-    if not isinstance(runtime, dict):
-        runtime = {}
-    changed = sorted(set(changed_fields))
-    restart_sensitive = bool(set(changed) & LONG_CONNECTION_RESTART_FIELDS)
-    long_connection_involved = before_config.event_ingress == "long_connection" or after_config.event_ingress == "long_connection"
-    after_signature = long_connection_restart_signature(after_config)
-    worker_signature = runtime.get("worker_signature")
-    if worker_signature and worker_signature == after_signature and after_config.event_ingress == "long_connection":
-        runtime.update(
-            {
-                "restart_required": False,
-                "message": None,
-                "changed_fields": [],
-            }
-        )
-        request.app.state.feishu_long_connection_runtime = runtime
-        return
-    if after_config.event_ingress != "long_connection" and not worker_signature:
-        runtime.update(
-            {
-                "restart_required": False,
-                "message": None,
-                "changed_fields": [],
-            }
-        )
-        request.app.state.feishu_long_connection_runtime = runtime
-        return
-    if restart_sensitive and long_connection_involved:
-        runtime.update(
-            {
-                "restart_required": True,
-                "message": ("Long-connection settings changed. Restart the gateway/worker before claiming production readiness."),
-                "changed_fields": changed,
-                "required_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
-            }
-        )
-        request.app.state.feishu_long_connection_runtime = runtime
+def _require_legacy_settings(request: Request) -> None:
+    if getattr(request.app.state, "feishu_channel", None) is not None:
+        raise HTTPException(404, "Manage this application from the Team Feishu connection settings.")
 
 
 def _callback_config_error(request: Request) -> str | None:
+    if getattr(request.app.state, "feishu_channel", None) is not None:
+        return "Copy the new Team callback URL from Feishu settings."
     settings = _settings_from_app(request)
     config = _config_from_app(request)
     app_config = _app_config_resolver(request).resolve("")

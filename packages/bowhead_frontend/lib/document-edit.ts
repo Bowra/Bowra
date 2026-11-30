@@ -39,6 +39,8 @@ export interface DocumentParagraph {
   /** Flattened text: characters, tabs, soft breaks (`\n`) and one field token per atomic object. */
   text: string;
   heading_level: number | null;
+  /** Where the file puts the paragraph's lines (`w:jc`; justified reads as left). Older servers omit it. */
+  align?: "left" | "center" | "right";
   editable: boolean;
   reason: DocumentReadOnlyReason | string | null;
 }
@@ -255,6 +257,7 @@ export function parseDocumentInventory(value: unknown): DocumentInventory {
         table: parseTableCell(item.table),
         text: item.text,
         heading_level: typeof item.heading_level === "number" ? item.heading_level : null,
+        align: item.align === "center" || item.align === "right" ? item.align : "left",
         editable: item.editable === true,
         reason: typeof item.reason === "string" ? item.reason : null,
       }];

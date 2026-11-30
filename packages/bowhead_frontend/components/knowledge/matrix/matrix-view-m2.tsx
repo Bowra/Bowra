@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
@@ -73,6 +74,7 @@ import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 
 import type { GraduateResult } from "@/lib/kb-matrix/graduate-api";
 
+import { KbSourceDrawer } from "../kb-source-drawer";
 import { type CiteHoverInfo, type MatrixGridHandle, type MatrixRowControls, MatrixGrid } from "./matrix-grid";
 import { AddColumnPanel } from "./add-column-panel";
 import { AddFilesDialog } from "./add-files-dialog";
@@ -150,6 +152,8 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
   const { reload } = useMatrixPolling(matrixId, snapshot, onUnavailable);
   const [focus, setFocus] = useState<Focus>(null);
   const [panel, setPanel] = useState<Focus>(null);
+  // A row's file opened from its name (no cell): shown in the same side panel as a cell's View source.
+  const [fileView, setFileView] = useState<string | null>(null);
   // S4 review view (search, filters, sort): read from the URL query on load, written back as it changes, so back
   // and reload restore it. wave-2 [查看失败] is the status filter "failed".
   const [view, setViewState] = useState<MatrixView>(() => (typeof window === "undefined" ? EMPTY_VIEW : readMatrixView(window.location.search)));
@@ -341,6 +345,7 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
 
   const onCellOpen = useCallback((fileId: string, columnId: string) => {
     setFocus({ fileId, columnId });
+    setFileView(null);
     setPanel({ fileId, columnId });
   }, []);
 
@@ -734,6 +739,13 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
     [selected],
   );
 
+  const openFileView = useCallback((fileId: string) => {
+    setPanel(null);
+    setAddcol(false);
+    setEditCol(null);
+    setFileView(fileId);
+  }, []);
+
   // ── Keyboard (retain M1 semantics) ──
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -741,8 +753,9 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
         // §4.8: never blindly close while focus is inside an input (side-panel edit input handles Escape to exit editing).
         if (escTargetIsEditable(e.target)) return;
         // Priority (brief A6): close side panel/panel → clear filter → no action.
-        if (panel || addcol || editCol || pendingRun) {
+        if (panel || fileView || addcol || editCol || pendingRun) {
           setPanel(null);
+          setFileView(null);
           setAddcol(false);
           setEditCol(null);
           setPendingRun(null);
@@ -754,7 +767,7 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
         }
         return;
       }
-      if (panel || addcol || editCol || pendingRun) return;
+      if (panel || fileView || addcol || editCol || pendingRun) return;
       if (!snapshot || !focus) return;
       // Arrows move within the rows shown, in their shown order (brief A6); columns are not clipped.
       const navRows = visibleRows;
@@ -774,24 +787,27 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
       e.preventDefault();
       setFocus({ fileId: navRows[nr].fileId, columnId: snapshot.columns[nc].columnId });
     },
-    [snapshot, focus, panel, addcol, editCol, pendingRun, filtered, clearFilters, visibleRows],
+    [snapshot, focus, panel, fileView, addcol, editCol, pendingRun, filtered, clearFilters, visibleRows],
   );
 
   // Document-level Esc (container onKeyDown misses events with focus inside panels; M1 dogfood lesson).
   useEffect(() => {
-    if (!panel && !addcol && !editCol) return;
+    if (!panel && !fileView && !addcol && !editCol) return;
     const onDocKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         // §4.8 lost-input fix: do not blindly close panels when focus is in input/textarea etc.
         if (escTargetIsEditable(e.target)) return;
+        // A dialog or menu above the panel (a confirmation, the ⋯ menu) owns its Esc.
+        if (e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
         setPanel(null);
+        setFileView(null);
         setAddcol(false);
         setEditCol(null);
       }
     };
     document.addEventListener("keydown", onDocKey);
     return () => document.removeEventListener("keydown", onDocKey);
-  }, [panel, addcol, editCol]);
+  }, [panel, fileView, addcol, editCol]);
 
   const panelColumn = panel && snapshot ? snapshot.columns.find((c) => c.columnId === panel.columnId) : undefined;
   const rerunCredits = useCellRerunCredits(canEdit && panel ? matrixId : null, panel?.fileId, panel?.columnId, panelColumn?.promptVersion, panelColumn?.crossVerify);
@@ -1073,6 +1089,7 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
           onColMenu={canEdit ? onColMenuStable : undefined}
           failFilter={view.status === "failed"}
           rowControls={editRows ? rowControls : undefined}
+          onOpenFile={openFileView}
         />
       )}
 
@@ -1110,15 +1127,17 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
         onPick={(a) => void onColMenuPick(a)}
       />
 
+      {/* Every side panel (cell, View source, a row's file, add or edit column) opens at the page edge, outside the
+          matrix card, without a scrim: the table beside it stays usable (KB reader design B, 2026-11-29). */}
+      {typeof document !== "undefined" && createPortal(
       <div
-        className={"mx-panelwrap" + ((panel && panelCell) || addcol || editCol ? " open" : "")}
-        onClick={() => {
-          setPanel(null);
-          setAddcol(false);
-          setEditCol(null);
-        }}
+        className={"mx-panelwrap" + ((panel && panelCell) || fileView || addcol || editCol ? " open" : "")}
       >
-        <div className="mx-panel-scrim" />
+        {fileView && !panel && !addcol && !editCol && (
+          <div className="mx-panel is-source" data-testid="kb-matrix-panel-file" onClick={(e) => e.stopPropagation()}>
+            <KbSourceDrawer fileId={fileView} onClose={() => setFileView(null)} embedded={{ backLabel: t("close_source") }} />
+          </div>
+        )}
         {addcol && !panel && (
           <AddColumnPanel matrixId={matrixId} creating={busy} onClose={() => setAddcol(false)} onCreate={(c, run) => void onCreateColumn(c, run)} />
         )}
@@ -1176,7 +1195,9 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
             loadHistory={loadHistory}
           />
         )}
-      </div>
+      </div>,
+      document.body,
+      )}
 
       {pendingRun && (
         <RunConfirmModal

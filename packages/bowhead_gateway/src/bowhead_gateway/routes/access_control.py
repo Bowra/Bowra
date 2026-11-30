@@ -20,9 +20,9 @@ from bowhead_core.subagent_write_boundary import (
     reject_obsolete_team_subagent_write,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from bowhead_core import share_service
+from bowhead_core import local_directory, share_service
 from bowhead_gateway._entitlement_gate import require_not_readonly
 from bowhead_gateway.access_context import (
     access_context_to_dict,
@@ -75,7 +75,43 @@ def _reject_obsolete_team_subagent_write(resource_kind: str) -> None:
         ) from None
 
 
+class RuleConditions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    department: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=200)
+
+    def to_rule(self, revision: int) -> local_directory.GroupRule:
+        rule = local_directory.GroupRule(self.department.strip(), self.title.strip(), revision)
+        if not (rule.department or rule.title):
+            raise HTTPException(422, {"code": "empty_rule"})
+        return rule
+
+
+class RuleUpdate(RuleConditions):
+    revision: int = Field(ge=1)
+
+
+class ProfileUpdate(BaseModel):
+    department: str = Field(max_length=200)
+    title: str = Field(max_length=200)
+    manager_id: str | None = Field(max_length=80)
+    revision: int = Field(ge=0)
+
+
+def _require_local_directory() -> None:
+    if not local_directory.local_directory_enabled():
+        raise HTTPException(404, {"code": "local_directory_disabled"})
+
+
+def _directory_error(exc: KeyError | ValueError) -> HTTPException:
+    code = str(exc.args[0])
+    status_code = 404 if isinstance(exc, KeyError) else 409 if code == "stale_revision" else 422
+    return HTTPException(status_code, {"code": code})
+
+
 class GroupCreateDTO(BaseModel):
+    membership_rule: RuleConditions | None = None
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=500)
     workspace_id: str | None = Field(default=None, max_length=80)
@@ -90,6 +126,7 @@ class GroupDTO(BaseModel):
     status: str
     member_count: int
     directory_managed: bool = False
+    membership_rule: RuleUpdate | None = None
     created_by: str | None
     created_at: str
     updated_at: str
@@ -179,6 +216,7 @@ def _group_to_dto(g: Any) -> GroupDTO:
         status=g.status,
         member_count=g.member_count,
         directory_managed=g.directory_managed,
+        membership_rule=RuleUpdate.model_validate(g.membership_rule, from_attributes=True) if g.membership_rule else None,
         created_by=g.created_by,
         created_at=g.created_at,
         updated_at=g.updated_at,
@@ -474,12 +512,19 @@ async def create_group(
     access_store: AccessControlStore = Depends(_access_store),
     user_store: UserStore = Depends(_store),
 ) -> GroupDTO:
+    rule = None
+    if body.membership_rule is not None:
+        _require_local_directory()
+        rule = body.membership_rule.to_rule(1)
+        if body.workspace_id:
+            raise HTTPException(422, {"code": "rule_requires_team_scope"})
     try:
         group = await access_store.create_group(
             team_id=user.team_id,
             name=body.name,
             workspace_id=body.workspace_id,
             description=body.description,
+            membership_rule=rule,
             created_by=user.id,
         )
     except aiosqlite.IntegrityError as exc:
@@ -509,6 +554,86 @@ async def list_groups(
 ) -> GroupListDTO:
     groups = await access_store.list_groups(user.team_id, workspace_id=workspace_id)
     return GroupListDTO(items=[_group_to_dto(g) for g in groups])
+
+
+@router.post("/group-rules/preview", dependencies=[Depends(_require_local_directory)])
+async def preview_group_rule(
+    body: RuleConditions, user: User = Depends(_REQUIRE_ACCESS_ADMIN), access: AccessControlStore = Depends(_access_store)
+) -> local_directory.RulePreview:
+    return await local_directory.preview_rule(access.db_path, user.team_id, body.to_rule(1))
+
+
+@router.put("/groups/{group_id}/rule", dependencies=[Depends(_require_local_directory), Depends(require_not_readonly)])
+async def update_group_rule(
+    group_id: str,
+    body: RuleUpdate,
+    request: Request,
+    user: User = Depends(_REQUIRE_ACCESS_ADMIN),
+    access: AccessControlStore = Depends(_access_store),
+    store: UserStore = Depends(_store),
+) -> local_directory.GroupRule:
+    try:
+        rule = await local_directory.update_rule(access.db_path, user.team_id, group_id, body.to_rule(body.revision))
+    except (KeyError, ValueError) as exc:
+        raise _directory_error(exc) from exc
+    await _audit(
+        request=request,
+        store=store,
+        user=user,
+        action=AuditAction.ACCESS_GROUP_RULE_UPDATED,
+        target_kind="group",
+        target_id=group_id,
+        payload={"revision": rule.revision},
+    )
+    return rule
+
+
+@router.get("/teams/{team_id}/members/{member_id}/organization", dependencies=[Depends(_require_local_directory)])
+async def get_member_organization(
+    team_id: str, member_id: str, user: User = Depends(_REQUIRE_ACCESS_ADMIN), access: AccessControlStore = Depends(_access_store)
+) -> local_directory.MemberProfile:
+    if team_id != user.team_id:
+        raise HTTPException(404, {"code": "member_not_found"})
+    try:
+        return await local_directory.read_profile(access.db_path, team_id, member_id)
+    except KeyError as exc:
+        raise _directory_error(exc) from exc
+
+
+@router.put("/teams/{team_id}/members/{member_id}/organization", dependencies=[Depends(_require_local_directory), Depends(require_not_readonly)])
+async def update_member_organization(
+    team_id: str,
+    member_id: str,
+    body: ProfileUpdate,
+    request: Request,
+    user: User = Depends(_REQUIRE_ACCESS_ADMIN),
+    access: AccessControlStore = Depends(_access_store),
+    store: UserStore = Depends(_store),
+) -> local_directory.MemberProfile:
+    if team_id != user.team_id:
+        raise HTTPException(404, {"code": "member_not_found"})
+    try:
+        profile = await local_directory.save_profile(
+            access.db_path,
+            team_id,
+            member_id,
+            department=body.department.strip(),
+            title=body.title.strip(),
+            manager_id=body.manager_id or None,
+            revision=body.revision,
+        )
+    except (KeyError, ValueError) as exc:
+        raise _directory_error(exc) from exc
+    await _audit(
+        request=request,
+        store=store,
+        user=user,
+        action=AuditAction.MEMBER_ORGANIZATION_UPDATED,
+        target_kind="user",
+        target_id=member_id,
+        payload={"revision": profile.revision},
+    )
+    return profile
 
 
 @router.get("/groups/{group_id}", response_model=GroupDTO)

@@ -11,6 +11,19 @@ export type ButtonSize = "sm" | "md" | "lg";
  * - `loading`: writes `aria-busy`; the new appearance shows a spinner before the text. The button remains focusable,
  *   with disabling determined by the caller's `disabled`.
  */
+/** Class list shared by `Button` and `ButtonLink`, so both draw the same variants and sizes. */
+export function buttonClassName(
+  { variant = "secondary", size = "md" }: { variant?: ButtonVariant; size?: ButtonSize },
+  className?: string,
+): string {
+  return [
+    "settings-button",
+    `settings-button--${variant}`,
+    size === "lg" ? "settings-button--md settings-button--lg" : `settings-button--${size}`,
+    className,
+  ].filter(Boolean).join(" ");
+}
+
 export function Button({
   variant = "secondary",
   size = "md",
@@ -29,12 +42,7 @@ export function Button({
       {...props}
       type={type}
       aria-busy={loading ? true : props["aria-busy"]}
-      className={[
-        "settings-button",
-        `settings-button--${variant}`,
-        size === "lg" ? "settings-button--md settings-button--lg" : `settings-button--${size}`,
-        className,
-      ].filter(Boolean).join(" ")}
+      className={buttonClassName({ variant, size }, className)}
       style={style}
     />
   );

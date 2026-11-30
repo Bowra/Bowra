@@ -255,6 +255,9 @@ def test_document_runtime_snapshot_takes_the_bound_zone_and_keeps_old_digests() 
         bound = snapshot(base.with_time_zone(turn_time_zone_name()).to_dict())
     assert bound.language.language_context().time_zone == WEST
     assert _digest(_json(bound.model_dump())) != _digest(_json(legacy.model_dump()))
+    spanish = snapshot(LanguageContext(ui_language="es-ES", output_language="es-ES").to_dict())
+    restored = DocumentRuntimeSnapshot.model_validate_json(spanish.model_dump_json())
+    assert restored.language.language_context().output_language == "es-ES"
 
 
 def test_resume_snapshot_keeps_the_zone_without_a_language_snapshot() -> None:

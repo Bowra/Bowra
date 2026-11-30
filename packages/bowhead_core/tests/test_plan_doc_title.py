@@ -2,7 +2,7 @@
 
 背景：决议 #6.6 写的是「标题由 Lead 生成」，但实现落下来是一条**确定性兜底链**
 （收口章 title → 聚合 primary title → `"计划执行报告"`）。后果是封面标题必然是
-**某一章的标题**——116 真机 `t_c9853b490565` 实测：封面 h1 与第 8 章 h1 逐字相同
+**某一章的标题**——116 真机 `an observed task` 实测：封面 h1 与第 8 章 h1 逐字相同
 （都是「尽调结论与报价建议：估值区间·报价策略·交易结构」），同一句话在一份文档里
 出现两次。
 
@@ -101,6 +101,8 @@ def test_prompt_switches_language_explicitly() -> None:
     assert "English" in en
     _, fr = build_title_messages(chapter_titles=["A"], objective="x", lang="fr-FR")
     assert "en français" in fr and fr != en
+    _, es = build_title_messages(chapter_titles=["A"], objective="x", lang="es-ES")
+    assert "Write the title in Spanish" in es
     with pytest.raises(TypeError):
         build_title_messages(chapter_titles=["A"], objective="x")  # type: ignore[call-arg]
 
@@ -194,6 +196,13 @@ def test_sanitize_still_rejects_a_runaway_english_title() -> None:
     assert sanitize_title(runaway, objective=_EN_OBJ, lang="en-US") == ""
     # Pathology: one enormous string counts as one word; hard character cap catches it.
     assert sanitize_title("x" * 200, objective=_EN_OBJ, lang="en-US") == ""
+
+
+def test_spanish_titles_use_the_latin_word_limit() -> None:
+    title = "Evaluación de la adquisición de una cadena regional de supermercados"
+    assert len(title) > 60
+    assert sanitize_title(title, objective="Otro objetivo", lang="es-ES") == title
+    assert sanitize_title(" ".join(["palabra"] * 30), objective="Otro objetivo", lang="es-ES") == ""
 
 
 def test_sanitize_chinese_cap_unchanged() -> None:

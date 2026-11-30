@@ -1,13 +1,11 @@
 "use client";
 
 /**
- * Built-in Tools on the Tools page, in the groups the Agent editor uses (`toolGroups`). Administrators get one
- * Team switch per Tool; members see a state only when the Team turned a Tool off. Turning on a Tool that writes
- * externally asks the administrator to acknowledge the risk; turning a Tool off previews who is affected.
- * Without the Team state (request failed) the list is read-only and states nothing about on or off.
+ * Built-in Tool pieces of the Tools page: its rows (Team state, or the declared Tools when that state cannot be
+ * read), the Team switch, readiness notes, risk tags and the details drawer.
  */
 import { useEffect, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
@@ -16,18 +14,17 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   fetchDisableImpact,
   setBuiltinToolTeamState,
-  type BuiltinPluginState,
   type BuiltinToolState,
   type DisableImpact,
 } from "@/lib/builtin-resources-api";
 import type { Locale } from "@/lib/locale";
 import { TOOL_DISPLAY_TABLE, toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
 import { toast } from "@/lib/use-toast";
-import { TOOL_GROUP_ORDER, toolGroups } from "@/components/ui/resource-picker";
-import { ImpactBody } from "./plugin-state-list";
+import { CapabilityLink } from "./capability-link";
+import { ImpactBody } from "./impact-body";
 import styles from "./capability-center.module.css";
 
-type ToolRow = BuiltinToolState & { label: string; blurb: string };
+export type ToolRow = BuiltinToolState & { label: string; blurb: string };
 
 /** Every user-visible built-in Tool with its declared risk, for the read-only list shown without the Team state. */
 function declaredTools(): BuiltinToolState[] {
@@ -56,33 +53,14 @@ export function useHeadingCount() {
   return (shown: number, total: number, filtering: boolean) => (filtering ? r("filtered_count", { shown, total }) : String(total));
 }
 
-export function ToolStateList({
-  tools,
-  plugins,
-  admin,
-  googleWorkspace,
-  needle,
-  onChanged,
-}: {
-  /** Team state of the built-in Tools; null when it could not be loaded. */
-  tools: BuiltinToolState[] | null;
-  plugins: BuiltinPluginState[] | null;
-  admin: boolean;
-  googleWorkspace: boolean;
-  needle: string;
-  onChanged: () => void;
-}) {
+/**
+ * The Team switch of a built-in Tool: turning on a Tool that writes externally asks the administrator to acknowledge
+ * the risk; turning one off previews who is affected first.
+ */
+export function useBuiltinToolToggle(onChanged: () => void) {
   const r = useTranslations("sidebar.centers.resources");
-  const locale = useLocale() as Locale;
-  const headingCount = useHeadingCount();
   const { confirm, dialog } = useConfirmDialog();
   const [busy, setBusy] = useState<string | null>(null);
-  const [detailsFor, setDetailsFor] = useState<string | null>(null);
-  const stateKnown = tools !== null;
-  const canSwitch = admin && stateKnown;
-
-  const groupOf = toolGroups((plugins ?? []).map((plugin) => ({ kind: "builtin" as const, id: plugin.name, tools: plugin.tools })));
-  const { all, rows } = builtinToolRows(tools, googleWorkspace, locale, needle);
 
   const save = async (tool: BuiltinToolState, enabled: boolean, acknowledgeRisk: boolean) => {
     setBusy(tool.name);
@@ -126,69 +104,52 @@ export function ToolStateList({
     await save(tool, enabled, false);
   };
 
-  const detailsTool = detailsFor ? (rows.find((row) => row.name === detailsFor) ?? null) : null;
-  const groups = TOOL_GROUP_ORDER.map((key) => ({ key, rows: rows.filter((row) => groupOf(row.name) === key) })).filter(
-    (group) => group.rows.length > 0,
-  );
-  if (needle && rows.length === 0) return null;
+  return { busy, toggle, dialog };
+}
+
+// Where the reason can be fixed; team setup links are for administrators, a person's own setup is for everyone.
+const READINESS_LINKS: Record<string, { href: string; mine?: boolean }> = {
+  search_not_configured: { href: "/team/settings/models/external/" },
+  image_model_not_configured: { href: "/team/settings/models/external/" },
+  tavily_not_configured: { href: "/team/settings/tools/" },
+  google_connection_off: { href: "/team/settings/tools/" },
+  email_service_not_configured: { href: "/team/settings/email-service/" },
+  wecom_not_ready: { href: "/team/settings/integrations/wecom/" },
+  google_not_connected: { href: "/connections/", mine: true },
+  google_reauth_required: { href: "/connections/", mine: true },
+};
+const READINESS_REASONS = new Set([...Object.keys(READINESS_LINKS), "team_service_not_configured", "readiness_lookup_failed"]);
+
+/**
+ * Why a built-in Tool cannot run yet (a `readiness.*` message key) and, when this viewer can fix it, where;
+ * null when it is ready or left out by the deployment.
+ */
+export function readinessFix(
+  readiness: BuiltinToolState["readiness"] | undefined,
+  admin: boolean,
+): { reason: string; href?: string; actionKey?: "connect" | "set_up" } | null {
+  if (!readiness || readiness.state === "ready" || readiness.state === "not_in_deployment") return null;
+  const reason = readiness.reason && READINESS_REASONS.has(readiness.reason) ? readiness.reason : readiness.state === "unknown" ? "readiness_lookup_failed" : "team_service_not_configured";
+  const link = READINESS_LINKS[reason];
+  return link && (link.mine || admin) ? { reason, href: link.href, actionKey: link.mine ? "connect" : "set_up" } : { reason };
+}
+
+/** What a built-in Tool still needs before it can run, from the server's readiness; nothing when it is ready. */
+export function ReadinessNote({ readiness, admin }: { readiness?: BuiltinToolState["readiness"]; admin: boolean }) {
+  const r = useTranslations("sidebar.centers.resources.readiness");
+  const fix = readinessFix(readiness, admin);
+  if (!fix || !readiness) return null;
   return (
-    <section aria-label={r("builtin_tools")} className={styles.catalogSection}>
-      <h2 className="ui-section-title">
-        {r("builtin_tools")} <span className={styles.headingCount}>{headingCount(rows.length, all.length, Boolean(needle))}</span>
-      </h2>
-      {groups.map((group) => (
-        <section key={group.key} aria-label={r(`groups.${group.key}`)} className={styles.toolGroup}>
-          <h3 className={styles.groupTitle}>
-            {r(`groups.${group.key}`)} <span className={styles.headingCount}>{group.rows.length}</span>
-          </h3>
-          <ul className={styles.list}>
-            {group.rows.map((tool) => (
-              <li key={tool.name} className={tool.enabled ? undefined : styles.rowOff}>
-                <div>
-                  <h4>
-                    {tool.label}
-                    <RiskTag risk={tool.risk} />
-                  </h4>
-                  <p>{tool.blurb}</p>
-                </div>
-                <div className={styles.rowState}>
-                  {stateKnown ? (
-                    <button
-                      type="button"
-                      className={styles.detailsButton}
-                      aria-label={r("details_label", { name: tool.label })}
-                      onClick={() => setDetailsFor(tool.name)}
-                    >
-                      {r("details")}
-                    </button>
-                  ) : null}
-                  {canSwitch ? (
-                    <Switch
-                      checked={tool.enabled}
-                      busy={busy === tool.name}
-                      aria-label={r("tool_switch", { name: tool.label })}
-                      onCheckedChange={(enabled) => void toggle(tool, enabled)}
-                    />
-                  ) : stateKnown && !tool.enabled ? (
-                    <small>{r("team_off")}</small>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {detailsTool ? (
-        <ToolDetails
-          tool={detailsTool}
-          admin={admin}
-          busy={busy === detailsTool.name}
-          onToggle={(enabled) => void toggle(detailsTool, enabled)}
-          onClose={() => setDetailsFor(null)}
-        />
+    <p className={styles.readiness}>
+      {r(fix.reason as never)}
+      {readiness.state === "needs_team_setup" && !admin ? ` ${r("ask_admin")}` : null}
+      {fix.href ? (
+        <>
+          {" "}
+          <CapabilityLink href={fix.href}>{r(fix.actionKey ?? "set_up")}</CapabilityLink>
+        </>
       ) : null}
-      {dialog}
-    </section>
+    </p>
   );
 }
 
@@ -204,7 +165,7 @@ export function RiskTag({ risk }: { risk: string | null | undefined }) {
 }
 
 /** Tool details: what it does, its risk, and for administrators the Team switch and who uses it. */
-function ToolDetails({
+export function ToolDetails({
   tool,
   admin,
   busy,

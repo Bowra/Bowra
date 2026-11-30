@@ -18,13 +18,13 @@
  * time ("18:39"). Machine formats (ISO strings, file names, logs, form input values) stay outside it.
  */
 
-export type Locale = "zh-CN" | "en-US" | "de-DE" | "fr-FR";
+export type Locale = "zh-CN" | "en-US" | "de-DE" | "fr-FR" | "es-ES";
 
 /** Default language for product copy and builds without an explicit locale. */
 export const DEFAULT_LOCALE: Locale = "en-US";
 
 /** Currently supported locales. */
-export const SUPPORTED_LOCALES: readonly Locale[] = ["zh-CN", "en-US", "de-DE", "fr-FR"] as const;
+export const SUPPORTED_LOCALES: readonly Locale[] = ["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"] as const;
 
 /** Locale baked into a static build; unknown or unset values use the product default. */
 export function buildLocale(): Locale {
@@ -40,7 +40,8 @@ export function browserLocale(): Locale {
   if (typeof navigator === "undefined") return DEFAULT_LOCALE;
   for (const language of [navigator.language, ...(navigator.languages ?? [])]) {
     const primary = language.toLowerCase().replace("_", "-").split("-", 1)[0];
-    const locale = SUPPORTED_LOCALES.find((candidate) => candidate.split("-", 1)[0] === primary);
+    if (primary === "es" && isSpanishInterfaceEnabled()) return "es-ES";
+    const locale = SUPPORTED_LOCALES.find((candidate) => candidate.split("-", 1)[0] === primary && isAvailableLocale(candidate));
     if (locale) return locale;
   }
   return DEFAULT_LOCALE;
@@ -51,7 +52,19 @@ const BUILD_LOCALE_DESCRIPTIONS: Record<Locale, string> = {
   "en-US": "Verified Intelligence for enterprise data decisions",
   "de-DE": "Verified Intelligence für fundierte datenbasierte Entscheidungen in Unternehmen",
   "fr-FR": "Verified Intelligence pour les décisions fondées sur les données en entreprise",
+  "es-ES": "Verified Intelligence para decisiones empresariales basadas en datos",
 };
+
+/** The Gateway reports whether this installation contains the Spanish static build. */
+export function isSpanishInterfaceEnabled(): boolean {
+  if (typeof window === "undefined") return buildLocale() === "es-ES";
+  return (window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean }).__BOWHEAD_SPANISH_ENABLED__ === true;
+}
+
+/** Accept Spanish only when its static build is available and admitted. */
+export function isAvailableLocale(value: string): value is Locale {
+  return value === "es-ES" ? isSpanishInterfaceEnabled() : (SUPPORTED_LOCALES as readonly string[]).includes(value);
+}
 
 /** Localized metadata shared by the public and authenticated root layouts. */
 export function buildLocaleDescription(locale: Locale = buildLocale()): string {
@@ -343,14 +356,14 @@ export function getCurrentLocale(): Locale {
   // 1. <html lang>: written by Gateway+ClientLocaleProvider, consistent with next-intl useLocale().
   if (typeof document !== "undefined" && document.documentElement) {
     const htmlLang = document.documentElement.lang;
-    if (htmlLang && (SUPPORTED_LOCALES as readonly string[]).includes(htmlLang)) {
+    if (htmlLang && isAvailableLocale(htmlLang)) {
       return htmlLang as Locale;
     }
   }
   // 2. NEXT_LOCALE cookie (LocaleSwitcher transition state).
   if (typeof document !== "undefined" && document.cookie) {
     const m = document.cookie.match(/(?:^|;\s*)NEXT_LOCALE=([^;]+)/);
-    if (m && (SUPPORTED_LOCALES as readonly string[]).includes(m[1])) {
+    if (m && isAvailableLocale(m[1])) {
       return m[1] as Locale;
     }
   }
@@ -360,7 +373,7 @@ export function getCurrentLocale(): Locale {
     if (raw) {
       const profile = JSON.parse(raw) as { language?: string };
       const lang = profile?.language;
-      if (lang && (SUPPORTED_LOCALES as readonly string[]).includes(lang)) {
+      if (lang && isAvailableLocale(lang)) {
         return lang as Locale;
       }
       if (lang === "auto") return browserLocale();

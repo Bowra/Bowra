@@ -10,7 +10,7 @@ Dieser Artikel beschreibt Ziehen und Ablegen, Tastenkürzel und Hinweise auf der
 
 ## Dateien in die Unterhaltung ziehen
 
-- Um ein kopiertes Bild oder einen Screenshot anzuhängen, klicken Sie in das Nachrichtenfeld und drücken Sie **⌘V** auf dem Mac oder **Strg+V** unter Windows oder Linux. Warten Sie vor dem Senden, bis das Bild hochgeladen ist.
+- Kopieren Sie eine oder mehrere Dateien oder einen Screenshot. Klicken Sie in das Nachrichtenfeld und drücken Sie **⌘V** auf dem Mac oder **Strg+V** unter Windows oder Linux. Senden Sie die Nachricht, sobald die Anhänge hochgeladen sind. Erscheint nur ein Pfad oder Link, wählen Sie die Datei über **+** aus.
 - Ziehen Sie Dateien von Ihrem Computer in den Unterhaltungsbereich, also in die Spalte mit Nachrichten und Composer. Ein gestrichelter Rahmen erscheint. Sobald **Zum Hinzufügen zu dieser Nachricht hier ablegen** angezeigt wird, lassen Sie die Maustaste los. Die Dateien werden wie bei der Auswahl von **+** unten links im Composer als Anhänge hinzugefügt und hochgeladen.
 - Können die Dateien nicht hinzugefügt werden, wird der Rahmen rot und zeigt den Grund an. Beispielsweise sind alle gezogenen Dateien Videos, Audiodateien oder andere nicht unterstützte Formate, die Nachricht enthält bereits zu viele Anhänge oder Anhänge können derzeit nicht hinzugefügt werden. Beim Loslassen wird dann nichts hinzugefügt.
 - Wenn Sie mehrere Dateien gleichzeitig ziehen, können Sie sie ablegen, sofern wenigstens einige hinzugefügt werden können. Diese werden wie gewohnt hochgeladen. Nicht unterstützte Dateien erscheinen mit dem Grund als Anhänge im Composer und können dort entfernt werden.

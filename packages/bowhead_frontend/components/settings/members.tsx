@@ -17,7 +17,7 @@ import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
-import { TableFrame } from "@/components/ui/table-frame";
+import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
 type Role = "admin" | "member" | "viewer";
@@ -186,11 +186,11 @@ export function SettingsMembers() {
                 actions={<RowActionsMenu label={t("more_actions_for", { name })} pending={busy} actions={[{ id: "remove", label: t("remove"), danger: true, disabled: busy || locked, disabledReason: locked ? t("remove_last_admin_reason") : undefined, onSelect: () => setRemoveTarget(member.user_id) }]} />} />;
             })}
           </ListRows>
-        ) : <TableFrame><table className="ui-table legacy-members-table"><thead><tr><th className="legacy-members-cell">{t("table.member")}</th><th className="legacy-members-cell">{t("table.role")}</th><th className="legacy-members-cell">{t("table.joined")}</th><th className="legacy-members-cell ui-table-actions" /></tr></thead><tbody>{members.map((member) => {
+        ) : <Table className="legacy-members-table" label={t("active_members_title", { count: members.length })}><thead><tr><th className="legacy-members-cell">{t("table.member")}</th><th className="legacy-members-cell">{t("table.role")}</th><th className="legacy-members-cell">{t("table.joined")}</th><th className="legacy-members-cell ui-table-actions" /></tr></thead><tbody>{members.map((member) => {
           const lastAdmin = member.role === "admin" && members.filter((item) => item.role === "admin").length === 1;
           const locked = member.user_id === meId && lastAdmin;
-          return <tr key={member.user_id}><td className="legacy-members-cell">{member.display_name || member.email || member.user_id}</td><td className="legacy-members-cell"><select aria-label={t("role_for", { userId: member.email || member.user_id })} value={member.role} disabled={busy || locked} onChange={(event) => void updateRole(member.user_id, event.target.value as Role)} className="ui-input legacy-input-members"><RoleOptions t={t} /></select></td><td className="legacy-members-cell ui-tabular">{formatJoinedDate(member.joined_at, locale)}</td><td className="legacy-members-cell ui-table-actions"><RowActionsMenu label={t("more_actions_for", { name: member.display_name || member.email || member.user_id })} pending={busy} actions={[{ id: "remove", label: t("remove"), danger: true, disabled: busy || locked, disabledReason: locked ? t("remove_last_admin_reason") : undefined, onSelect: () => setRemoveTarget(member.user_id) }]} /></td></tr>;
-        })}</tbody></table></TableFrame>}
+          return <TableRow key={member.user_id}><td className="legacy-members-cell">{member.display_name || member.email || member.user_id}</td><td className="legacy-members-cell"><select aria-label={t("role_for", { userId: member.email || member.user_id })} value={member.role} disabled={busy || locked} onChange={(event) => void updateRole(member.user_id, event.target.value as Role)} className="ui-input legacy-input-members"><RoleOptions t={t} /></select></td><td className="legacy-members-cell ui-tabular">{formatJoinedDate(member.joined_at, locale)}</td><TableActionsCell className="legacy-members-cell"><RowActionsMenu label={t("more_actions_for", { name: member.display_name || member.email || member.user_id })} pending={busy} actions={[{ id: "remove", label: t("remove"), danger: true, disabled: busy || locked, disabledReason: locked ? t("remove_last_admin_reason") : undefined, onSelect: () => setRemoveTarget(member.user_id) }]} /></TableActionsCell></TableRow>;
+        })}</tbody></Table>}
       </section>
     </> : null}
     {removeTarget ? <ConfirmDialog title={t("confirm_remove_title")} description={t("confirm_remove_desc", { userId: removeTarget })} confirmLabel={t("remove")} cancelLabel={t("cancel")} busy={busy} onCancel={() => setRemoveTarget(null)} onConfirm={() => void removeMember()}>{error ? <><Notice tone="error">{error}</Notice><ErrorDiagnosticsInline error={errorCause} surface="settings" /></> : null}</ConfirmDialog> : null}

@@ -59,7 +59,13 @@ def test_colliding_keys_never_overwrite_each_other(tmp_path) -> None:
 def test_manifest_path_points_at_the_new_layout(tmp_path, monkeypatch) -> None:
     """端到端：INPUTS[key]['path'] 必须指向 inputs/<key>.csv 且文件真的在那。"""
     r = _runner()
-    monkeypatch.setattr(r, "_fetch_artifact", lambda *_a, **_kw: b"col\n1\n")
+
+    def download(_aid, _gateway, target, **_options):
+        content = b"col\n1\n"
+        target.write_bytes(content)
+        return len(content), r.hashlib.sha256(content).hexdigest()
+
+    monkeypatch.setattr(r, "_fetch_artifact", download)
     resolved, errors = r._materialize_inputs(
         {"sales": {"artifact_id": "art_x", "filename": "很长的原始名字_abc123.csv"}},
         tmp_path,

@@ -717,6 +717,7 @@ _EDITED_MARKERS = {
     "en-US": (" (edited)", "Presentation"),
     "de-DE": (" (bearbeitet)", "Präsentation"),
     "fr-FR": (" (modifié)", "Présentation"),
+    "es-ES": (" (editado)", "Presentación"),
 }
 
 

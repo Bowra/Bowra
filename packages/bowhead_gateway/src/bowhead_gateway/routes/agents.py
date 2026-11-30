@@ -2478,30 +2478,19 @@ async def release_inbox_count(
     }
 
 
-async def _team_email_service_configured(store: UserStore, team_id: str) -> bool:
-    """Whether send_email can reach the team's mail service; an unreadable setting counts as configured."""
-    from bowhead_core.email_config import resolve_team_smtp_config
-
-    try:
-        return await resolve_team_smtp_config(team_id, store) is not None
-    except Exception:
-        # Display guidance only: a run still fails closed with its own actionable error.
-        log.warning("authoring_catalog.email_readiness_failed", team_id=team_id, exc_info=True)
-        return True
-
-
 async def _authoring_plugin_section(request: Request, store: UserStore, user: User) -> dict[str, Any] | None:
     """Built-in and team Plugins for the resource picker (tech design §6); None while the switch is off."""
     from bowhead_core.authoring_plugin_catalog import builtin_plugin_entries, team_plugin_entries
-    from bowhead_core.capability_resolver import resolve_unconfigured_capability_tools
+    from bowhead_core.capability_resolver import deployment_absent_tools, resolve_capability_readiness, team_unavailable_tools
     from bowhead_core.resource_disable import KEY_BUILTIN_PLUGINS_DISABLED, KEY_TEAM_PLUGINS_DISABLED, disabled_names
+    from bowhead_core.subagent_authoring_catalog import team_turned_off_tools
     from bowhead_core.team_plugin_store import TeamPluginStore
 
-    unconfigured = await resolve_unconfigured_capability_tools(getattr(request.app.state, "orchestrator", None), user.team_id)
-    # The Email Plugin can't send until the team sets up its mail service (send_email fails with
-    # email_service_not_configured), so the picker marks it not ready, as it does for Google and images.
-    if not await _team_email_service_configured(store, user.team_id):
-        unconfigured = unconfigured | {"send_email"}
+    # The same readiness rule as the Plugins and Tools pages: team services (the email service included)
+    # and deployment switches.
+    readiness = await resolve_capability_readiness(getattr(request.app.state, "orchestrator", None), user.team_id, user_store=store)
+    unconfigured = team_unavailable_tools(readiness)
+    team_off = await team_turned_off_tools(store, user.team_id)
     team_settings = getattr(request.app.state, "team_settings_store", None)
     user_settings = getattr(request.app.state, "user_settings_store", None)
     team_raw = await team_settings.get(user.team_id, KEY_BUILTIN_PLUGINS_DISABLED) if team_settings is not None else None
@@ -2511,10 +2500,14 @@ async def _authoring_plugin_section(request: Request, store: UserStore, user: Us
     return {
         "builtin": builtin_plugin_entries(
             unconfigured=unconfigured,
+            absent=deployment_absent_tools(readiness),
+            team_off=team_off,
             team_disabled=disabled_names(team_raw, KEY_BUILTIN_PLUGINS_DISABLED),
             my_disabled=disabled_names(builtin_mine, KEY_BUILTIN_PLUGINS_DISABLED),
         ),
-        "team": team_plugin_entries(team_plugins, unconfigured=unconfigured, my_disabled=disabled_names(team_mine, KEY_TEAM_PLUGINS_DISABLED)),
+        "team": team_plugin_entries(
+            team_plugins, unconfigured=unconfigured, my_disabled=disabled_names(team_mine, KEY_TEAM_PLUGINS_DISABLED), team_off=team_off
+        ),
         # Only people who can turn a Plugin on see the ones the team disabled or has not set up yet.
         "viewer_can_manage": await store.is_team_admin(user.id, user.team_id),
     }
@@ -2653,6 +2646,8 @@ async def agent_authoring_catalog(
         # Built-in Tools the team turned off: not offered above, but kept unchanged where an Agent or
         # Plugin already selected them (pickers must neither list nor drop them).
         "team_disabled_tools": list(tool_catalog.team_disabled_refs),
+        # Built-in Tools this deployment does not provide: hidden like team-off ones, kept where already selected.
+        "deployment_unavailable_tools": list(tool_catalog.deployment_absent_refs),
         "skills": skills,
     }
 
@@ -3186,6 +3181,17 @@ async def manage(
         {str(candidate["agent_id"]): candidate["fallback"] for candidate in page_candidates if candidate["fallback"] is not None},
     )
     selected = [items_by_id[str(candidate["agent_id"])] for candidate in page_candidates if str(candidate["agent_id"]) in items_by_id]
+    if view == "created" and selected:
+        # Owner-only release facts for the 我创建的 table, one query for the page; other rows omit the field.
+        summaries = await _read_store(store).owner_release_summaries(
+            team_id=user.team_id,
+            actor_user_id=user.id,
+            agent_ids=[str(item["agent_id"]) for item in selected],
+        )
+        for item in selected:
+            summary = summaries.get(str(item["agent_id"]))
+            if summary is not None:
+                item["release_summary"] = summary
     next_cursor = _catalog_cursor(str(page_candidates[-1]["agent_id"]), filter_key=filter_key) if has_more and page_candidates else None
     return {
         "kind": "agent_management_collection",

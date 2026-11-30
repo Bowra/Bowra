@@ -294,8 +294,8 @@ def default_prompt_peers() -> tuple[PeerEntry, ...]:
 # contradicting explicit user requests (three divergent language signals). Correct the rationale; keep the rule.
 SPAWN_LANGUAGE_RULE = (
     "**Set `language` when spawning** (applies to every profile): the user's message explicitly names the answer language"
-    ' ("Answer in English" / 「用中文回答」 / "Antworte auf Deutsch" / "Réponds en français") → **pass** `language` **on every spawn**'
-    " ('en-US' / 'zh-CN' / 'de-DE' / 'fr-FR'). If you do not, the \"output language and terminology\" section at the end of the peer prompt is rendered from the account setting, "
+    ' ("Answer in English" / 「用中文回答」 / "Antworte auf Deutsch" / "Réponds en français" / "Responde en español") → **pass** `language` **on every spawn**'
+    " ('en-US' / 'zh-CN' / 'de-DE' / 'fr-FR' / 'es-ES'). If you do not, the \"output language and terminology\" section at the end of the peer prompt is rendered from the account setting, "
     "contradicting the user's explicit request, and the report title / KPIs / insights come out in the wrong language. "
     "The user did not name a language → omit it (the backend injects the user's language setting)."
 )

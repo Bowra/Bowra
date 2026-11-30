@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import aiosqlite
 
-from bowhead_core._db import open_shared_ctx, repeat_when_authority_busy
+from bowhead_core._db import open_pooled_read_ctx, open_shared_ctx, repeat_when_authority_busy
 from bowhead_core.access_control import AccessControlStore
 from bowhead_core.agent_automation_context import (
     AutomationPreparation,
@@ -52,6 +52,8 @@ from bowhead_core.agent_eval_plan_store import AgentEvalPlanError, AgentEvalPlan
 from bowhead_core.agent_eval_policy_store import AgentEvalPolicyError, AgentEvalPolicyStore
 from bowhead_core.agent_knowledge_policy import (
     KnowledgeAccessError,
+    KnowledgeSelectionChecks,
+    knowledge_selection_checks,
     require_policy_preserved,
     require_supported_knowledge_access,
     source_bindings_enabled,
@@ -67,13 +69,18 @@ from bowhead_core.catalog_localization import (
 )
 from bowhead_core.resource_dependency_projection import (
     edges_from_compilation,
-    invalidate_working_copy_projection_conn,
+    refresh_working_copy_projection_conn,
     replace_subject_projection_conn,
+    warm_team_tool_source_maps,
 )
 from bowhead_core.scrubber import scrub_with_count
 from bowhead_core.secret_redaction import extract_secrets
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active
-from bowhead_core.subagent_authoring_catalog import APPROVAL_EXECUTOR_UNAVAILABLE, TOOL_DISABLED_BY_TEAM, SubagentAuthoringCatalogService
+from bowhead_core.subagent_authoring_catalog import (
+    APPROVAL_EXECUTOR_UNAVAILABLE,
+    SubagentAuthoringCatalogService,
+    SubagentAuthoringCatalogSnapshot,
+)
 from bowhead_core.subagent_write_boundary import _issue_team_subagent_transaction_token
 from bowhead_core.team_plugin_store import TeamPluginError, expand_plugins_conn, selected_plugin_ids
 from bowhead_core.user_store import UserStore
@@ -975,6 +982,7 @@ class AgentRevisionStore:
             definition=definition_value,
             listing=listing_value,
             audience=private_audience,
+            knowledge_baseline=None,
         )
         definition_json = _canonical_json(definition_value)
         self._require_publishable(private_validation, audience=private_audience)
@@ -1138,6 +1146,8 @@ class AgentRevisionStore:
                 timestamp,
             ),
         )
+        # Every working copy carries its dependency projection; one without it marks the whole team's usage incomplete.
+        await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id=working_id)
         row = await self._working_copy_conn(db, team_id=team_id, agent_id=agent_id)
         if row is None or str(row["id"]) != working_id:
             raise AgentRevisionConflictError("agent_working_copy_create_failed")
@@ -1159,6 +1169,7 @@ class AgentRevisionStore:
         """
         from bowhead_core.agent_release_read_store import _live_snapshot
 
+        await warm_team_tool_source_maps(self.db_path, team_id)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -1193,6 +1204,46 @@ class AgentRevisionStore:
         return _working_copy_from_row(row), created
 
     @repeat_when_authority_busy()
+    async def _selection_catalog(self, *, team_id: str, actor_user_id: str) -> SubagentAuthoringCatalogSnapshot:
+        return await SubagentAuthoringCatalogService().build(
+            store=UserStore(self.db_path),
+            team_id=team_id,
+            actor_user_id=actor_user_id,
+            actor_active=True,
+            # Licenses remain checked by publication/runtime;
+            # only approval availability is inspected here.
+            mcp_entitled=True,
+        )
+
+    async def _catalog_for_new_selections(
+        self,
+        *,
+        team_id: str,
+        agent_id: str,
+        actor_user_id: str,
+        definition: Mapping[str, Any],
+    ) -> SubagentAuthoringCatalogSnapshot | None:
+        """The authoring catalog, built outside the writer lock, when the save adds Tools to the current draft."""
+        async with open_shared_ctx(self.db_path) as db:
+            async with db.execute(
+                "SELECT definition_json FROM team_subagent_working_copy WHERE team_id=? AND subagent_id=?",
+                (team_id, agent_id),
+            ) as cursor:
+                working = await cursor.fetchone()
+            if working is None:
+                async with db.execute("SELECT tool_refs_json FROM team_subagent WHERE team_id=? AND id=?", (team_id, agent_id)) as cursor:
+                    aggregate = await cursor.fetchone()
+                previous: Mapping[str, Any] = {"tool_refs_json": aggregate[0] if aggregate is not None else None}
+            else:
+                try:
+                    decoded = json.loads(str(working[0]))
+                except (TypeError, ValueError):
+                    decoded = {}
+                previous = decoded if isinstance(decoded, dict) else {}
+        if not _selection_tool_refs(definition) - _selection_tool_refs(previous):
+            return None
+        return await self._selection_catalog(team_id=team_id, actor_user_id=actor_user_id)
+
     async def save_working_copy(
         self,
         *,
@@ -1213,8 +1264,17 @@ class AgentRevisionStore:
         _names_from_listing(listing_value)
         audience_json = _canonical_json(audience.to_dict())
         timestamp = self._now()
-        # Selected knowledge bases are checked before the writer lock (they read other stores).
-        knowledge_bases_checked = await self._validate_knowledge_bases(definition_value, team_id=team_id, actor_user_id=actor_user_id)
+        # Selected knowledge bases are checked before the writer lock (they read other stores); only
+        # those the saved draft (or the live release) lacks are checked, so a stale one blocks nothing.
+        knowledge_bases_checked = await self._validate_knowledge_bases(
+            definition_value, team_id=team_id, agent_id=agent_id, actor_user_id=actor_user_id
+        )
+        # Reads and parsing happen before the writer lock: the Tool source map the projection refresh uses, and
+        # the authoring catalog when this save probably adds Tools (the transaction re-checks the additions).
+        await warm_team_tool_source_maps(self.db_path, team_id)
+        prebuilt_catalog = await self._catalog_for_new_selections(
+            team_id=team_id, agent_id=agent_id, actor_user_id=actor_user_id, definition=definition_value
+        )
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -1230,8 +1290,15 @@ class AgentRevisionStore:
                 behavior_intent = self._behavior_authoring.validate_definition_intent(
                     definition_value,
                 )
+                existing = await self._working_copy_conn(db, team_id=team_id, agent_id=agent_id)
+                live_definition = await self._live_definition_conn(db, aggregate=aggregate)
                 await self._validate_knowledge_write(
-                    db, definition_value, team_id=team_id, actor_user_id=actor_user_id, knowledge_bases_checked=knowledge_bases_checked
+                    db,
+                    definition_value,
+                    team_id=team_id,
+                    actor_user_id=actor_user_id,
+                    previous=_definition_or_none(existing["definition_json"]) if existing is not None else live_definition,
+                    knowledge_bases_checked=knowledge_bases_checked,
                 )
                 await require_extension_policy_write(db, definition_value, audience_mode=audience.mode)
                 validation_json = _canonical_json(
@@ -1242,16 +1309,10 @@ class AgentRevisionStore:
                     raise AgentRevisionConflictError("agent_live_release_missing")
                 if expected_base_release_id is not None and base_release_id != expected_base_release_id:
                     raise AgentRevisionConflictError("agent_working_copy_base_stale")
-                existing = await self._working_copy_conn(db, team_id=team_id, agent_id=agent_id)
                 if existing is not None:
                     require_policy_preserved(json.loads(str(existing["definition_json"])), definition_value)
-                async with db.execute(
-                    "SELECT definition_json FROM team_subagent_revision WHERE id=? AND team_id=? AND subagent_id=?",
-                    (aggregate["live_revision_id"], team_id, agent_id),
-                ) as cursor:
-                    knowledge_preimage = await cursor.fetchone()
-                if knowledge_preimage is not None:
-                    require_policy_preserved(json.loads(str(knowledge_preimage[0])), definition_value)
+                if live_definition is not None:
+                    require_policy_preserved(live_definition, definition_value)
                 if "runtime_extensions" not in definition_value:
                     if existing is not None:
                         had_extensions = json.loads(str(existing["definition_json"])).get("runtime_extensions") is not None
@@ -1272,25 +1333,9 @@ class AgentRevisionStore:
                 )
                 additions = _selection_tool_refs(definition_value) - _selection_tool_refs(previous_definition)
                 if additions:
-                    catalog = await SubagentAuthoringCatalogService().build(
-                        store=UserStore(self.db_path),
-                        team_id=team_id,
-                        actor_user_id=actor_user_id,
-                        actor_active=True,
-                        # Licenses remain checked by publication/runtime;
-                        # only approval availability is inspected here.
-                        mcp_entitled=True,
-                    )
-                    turned_off = sorted(ref for ref, tool in catalog.tools_by_ref.items() if ref in additions and tool.team_disabled)
-                    if turned_off:
-                        # Saved selections of a Tool the team turned off stay; adding one is refused.
-                        raise AgentPublicationBlockedError(TOOL_DISABLED_BY_TEAM, details={"tool_ref": turned_off[0]})
-                    if any(
-                        tool.for_selection().locked_reason == APPROVAL_EXECUTOR_UNAVAILABLE
-                        for ref, tool in catalog.tools_by_ref.items()
-                        if ref in additions
-                    ):
-                        raise AgentPublicationBlockedError(APPROVAL_EXECUTOR_UNAVAILABLE)
+                    # Built inside the lock only when the pre-lock read missed these additions (a concurrent save).
+                    catalog = prebuilt_catalog or await self._selection_catalog(team_id=team_id, actor_user_id=actor_user_id)
+                    refuse_new_hidden_selections(catalog, additions)
                 if existing is None:
                     if expected_row_version is not None:
                         raise AgentRevisionConflictError("agent_working_copy_version_conflict")
@@ -1354,11 +1399,12 @@ class AgentRevisionStore:
                     )
                     if updated.rowcount != 1:
                         raise AgentRevisionConflictError("agent_working_copy_version_conflict")
-                    await invalidate_working_copy_projection_conn(
-                        db,
-                        team_id=team_id,
-                        working_copy_id=working_copy_id,
-                    )
+                # New and edited drafts are projected in the same transaction, so their usage counts at once.
+                await refresh_working_copy_projection_conn(
+                    db,
+                    team_id=team_id,
+                    working_copy_id=working_copy_id,
+                )
                 await db.commit()
             except BaseException:
                 await db.rollback()
@@ -1423,7 +1469,7 @@ class AgentRevisionStore:
                     (expected_working_copy_id, team_id, agent_id, expected_row_version),
                 )
                 if deleted.rowcount == 1:
-                    await invalidate_working_copy_projection_conn(db, team_id=team_id, working_copy_id=expected_working_copy_id)
+                    await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id=expected_working_copy_id)
                 await db.commit()
             except BaseException:
                 await db.rollback()
@@ -1642,6 +1688,7 @@ class AgentRevisionStore:
                     definition=definition,
                     listing=listing,
                     audience=audience,
+                    knowledge_baseline=await self._live_definition_conn(db, aggregate=aggregate),
                 )
                 self._require_publishable(validation, audience=audience)
                 source_working_copy_hash = _working_copy_hash(
@@ -2188,6 +2235,7 @@ class AgentRevisionStore:
         """
 
         timestamp = self._now()
+        await warm_team_tool_source_maps(self.db_path, team_id)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -2272,6 +2320,7 @@ class AgentRevisionStore:
                             timestamp,
                         ),
                     )
+                    await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id=working_copy_id)
                 else:
                     current_version = int(existing["row_version"])
                     if expected_working_copy_version != current_version:
@@ -2317,7 +2366,7 @@ class AgentRevisionStore:
                         raise AgentRevisionConflictError(
                             "agent_working_copy_version_conflict",
                         )
-                    await invalidate_working_copy_projection_conn(
+                    await refresh_working_copy_projection_conn(
                         db,
                         team_id=team_id,
                         working_copy_id=working_copy_id,
@@ -3109,7 +3158,9 @@ class AgentRevisionStore:
         candidate_id = str(candidate["id"])
         team_id = str(candidate["team_id"])
         agent_id = str(candidate["subagent_id"])
-        await self._validate_knowledge_write(db, definition, team_id=team_id, actor_user_id=actor_user_id)
+        await self._validate_knowledge_write(
+            db, definition, team_id=team_id, actor_user_id=actor_user_id, previous=await self._live_definition_conn(db, aggregate=aggregate)
+        )
         current_candidate_version = int(candidate["row_version"])
         eval_evidence = (
             await self._eval_gate.evidence_for_activation(db, candidate=candidate, audience=audience)
@@ -4060,24 +4111,19 @@ class AgentRevisionStore:
             and comparable_working_listing == comparable_activated_listing
             and str(working["audience_json"]) == audience_json
         ):
-            await invalidate_working_copy_projection_conn(
-                db,
-                team_id=team_id,
-                working_copy_id=str(working["id"]),
-            )
             await db.execute(
                 "DELETE FROM team_subagent_working_copy WHERE id=? AND row_version=?",
                 (working["id"], working["row_version"]),
+            )
+            await refresh_working_copy_projection_conn(
+                db,
+                team_id=team_id,
+                working_copy_id=str(working["id"]),
             )
             return
         working_base = str(working["base_release_id"]) if working["base_release_id"] is not None else None
         if working_base != previous_release_id:
             return
-        await invalidate_working_copy_projection_conn(
-            db,
-            team_id=team_id,
-            working_copy_id=str(working["id"]),
-        )
         await db.execute(
             """
             UPDATE team_subagent_working_copy
@@ -4091,6 +4137,11 @@ class AgentRevisionStore:
                 working["id"],
                 working["row_version"],
             ),
+        )
+        await refresh_working_copy_projection_conn(
+            db,
+            team_id=team_id,
+            working_copy_id=str(working["id"]),
         )
 
     async def _insert_event_conn(
@@ -4462,27 +4513,78 @@ class AgentRevisionStore:
             ),
         )
 
-    async def _validate_knowledge_bases(self, definition, *, team_id, actor_user_id) -> bool:
-        """Check a selected-knowledge-bases policy against the actor's current access, outside this store's transaction.
+    async def _validate_knowledge_bases(self, definition, *, team_id, agent_id, actor_user_id) -> KnowledgeSelectionChecks | None:
+        """Check a draft's newly selected knowledge bases against the actor's current access, outside this store's transaction.
 
-        The validator reads other stores (knowledge bases, Spaces, grants), so callers that know the
-        definition before ``BEGIN IMMEDIATE`` run it first and pass ``knowledge_bases_checked=True`` to
-        :meth:`_validate_knowledge_write`. Returns whether a check ran. Only runs when the mode can be admitted
-        (bindings and the switch on), so a closed admission keeps its own error inside the transaction.
-        Every execution re-resolves the selection at call time, so a check before the write is enough.
+        The validator reads other stores (knowledge bases, Spaces, grants), so a draft save runs it
+        before ``BEGIN IMMEDIATE`` and passes the result to :meth:`_validate_knowledge_write`. Only the
+        knowledge bases its saved baseline (the working copy, else the live release) lacks are checked
+        (:func:`knowledge_selection_checks`). Returns what was checked, or None when no check could run
+        here. Only runs when the mode can be admitted (bindings and the switch on), so a closed admission
+        keeps its own error inside the transaction. Every execution re-resolves the selection at call
+        time, so a check before the write is enough.
         """
         policy = require_supported_knowledge_access(definition)
         if policy is None or policy.knowledge_base_ids is None or not source_bindings_enabled():
-            return False
+            return None
         from bowhead_core.agent_knowledge_policy import require_knowledge_base_mode
 
         require_knowledge_base_mode(policy)
-        if self._knowledge_base_validator is None:
-            raise KnowledgeAccessError("agent_knowledge_base_unavailable")
-        await self._knowledge_base_validator(policy.knowledge_base_ids, team_id, actor_user_id)
-        return True
+        async with open_pooled_read_ctx(self.db_path) as db:
+            previous = await self._saved_definition_conn(db, team_id=team_id, agent_id=agent_id)
+        checks = knowledge_selection_checks(previous, policy)
+        if checks.knowledge_base_ids is not None:
+            if self._knowledge_base_validator is None:
+                raise KnowledgeAccessError("agent_knowledge_base_unavailable")
+            await self._knowledge_base_validator(checks.knowledge_base_ids, team_id, actor_user_id)
+        return checks
 
-    async def _validate_knowledge_write(self, db, definition, *, team_id, actor_user_id, knowledge_bases_checked: bool = False) -> None:
+    async def _saved_definition_conn(self, db, *, team_id: str, agent_id: str) -> dict[str, Any] | None:
+        """The definition a draft save is compared with: the working copy's, else the live release's."""
+        async with db.execute(
+            "SELECT definition_json FROM team_subagent_working_copy WHERE team_id=? AND subagent_id=?",
+            (team_id, agent_id),
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row is not None:
+            return _definition_or_none(row[0])
+        async with db.execute(
+            "SELECT revision.definition_json FROM team_subagent agent JOIN team_subagent_revision revision "
+            "ON revision.id=agent.live_revision_id AND revision.team_id=agent.team_id AND revision.subagent_id=agent.id "
+            "WHERE agent.team_id=? AND agent.id=?",
+            (team_id, agent_id),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return _definition_or_none(row[0]) if row is not None else None
+
+    async def _live_definition_conn(self, db, *, aggregate) -> dict[str, Any] | None:
+        """The live release's definition (the baseline of release writes); None before the first release."""
+        if aggregate["live_revision_id"] is None:
+            return None
+        async with db.execute(
+            "SELECT definition_json FROM team_subagent_revision WHERE id=? AND team_id=? AND subagent_id=?",
+            (aggregate["live_revision_id"], aggregate["team_id"], aggregate["id"]),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return _definition_or_none(row[0]) if row is not None else None
+
+    async def _validate_knowledge_write(
+        self,
+        db,
+        definition,
+        *,
+        team_id,
+        actor_user_id,
+        previous: Mapping[str, Any] | None = None,
+        knowledge_bases_checked: KnowledgeSelectionChecks | None = None,
+    ) -> None:
+        """Admit a knowledge policy for a write, checking the selections ``previous`` (the saved baseline) lacks.
+
+        Selections the baseline already saved are kept without a new check (:func:`knowledge_selection_checks`);
+        without a baseline everything is checked. ``knowledge_bases_checked`` is what a draft save checked
+        before the writer lock (:meth:`_validate_knowledge_bases`); a baseline that changed since then is a
+        version conflict.
+        """
         policy = require_supported_knowledge_access(definition)
         if policy is None:
             return
@@ -4491,16 +4593,23 @@ class AgentRevisionStore:
         from bowhead_core.agent_knowledge_policy import require_knowledge_admission
 
         await require_knowledge_admission(db, policy)
-        if policy.file_ids:
-            if self._knowledge_source_validator is None or not await self._knowledge_source_validator(policy.file_ids, team_id, actor_user_id):
+        checks = knowledge_selection_checks(previous, policy)
+        if checks.file_ids:
+            if self._knowledge_source_validator is None or not await self._knowledge_source_validator(checks.file_ids, team_id, actor_user_id):
                 raise KnowledgeAccessError("agent_knowledge_source_unavailable")
-        if policy.knowledge_base_ids is not None and not knowledge_bases_checked:
-            # Also for an empty selection: the mode itself waits for the Team's chunk key backfill (C7).
-            # Release, publication and proposal writes read their definition inside the transaction, so
-            # they still check here (like the selected-files validator above).
-            if self._knowledge_base_validator is None:
-                raise KnowledgeAccessError("agent_knowledge_base_unavailable")
-            await self._knowledge_base_validator(policy.knowledge_base_ids, team_id, actor_user_id)
+        if checks.knowledge_base_ids is None:
+            return
+        if knowledge_bases_checked is not None:
+            prechecked = knowledge_bases_checked.knowledge_base_ids
+            if prechecked is None or not set(checks.knowledge_base_ids).issubset(prechecked):
+                raise AgentRevisionConflictError("agent_working_copy_version_conflict")
+            return
+        # Also for an empty selection when the mode is newly chosen: it waits for the Team's chunk key
+        # backfill (C7). Release, publication and proposal writes read their definition inside the
+        # transaction, so they still check here (like the selected-files validator above).
+        if self._knowledge_base_validator is None:
+            raise KnowledgeAccessError("agent_knowledge_base_unavailable")
+        await self._knowledge_base_validator(checks.knowledge_base_ids, team_id, actor_user_id)
 
     async def _validate_with_current_skills(
         self,
@@ -4513,8 +4622,12 @@ class AgentRevisionStore:
         definition: dict[str, Any],
         listing: dict[str, Any],
         audience: AgentAudience,
+        knowledge_baseline: Mapping[str, Any] | None,
     ) -> tuple[dict[str, Any], AgentPublicationValidation]:
         """Validate, rebasing the definition's Skill grants to their current approved revision.
+
+        ``knowledge_baseline`` is the live release's definition (None for a first release): knowledge
+        selections it already has are kept without a new access check.
 
         Skills follow their latest approved revision (agent-skill-gates D2). The
         compiler rebases a stale grant instead of blocking it; this writes the
@@ -4523,7 +4636,7 @@ class AgentRevisionStore:
         the semantic scan does not read them, so the Safety check stored for the
         Owner's definition remains the semantic evidence for the rebased one.
         """
-        await self._validate_knowledge_write(db, definition, team_id=team_id, actor_user_id=owner_user_id)
+        await self._validate_knowledge_write(db, definition, team_id=team_id, actor_user_id=owner_user_id, previous=knowledge_baseline)
         arguments = {
             "team_id": team_id,
             "agent_id": agent_id,
@@ -4782,6 +4895,25 @@ def _prompt_data_safety_reason_codes(prompt: str) -> tuple[str, ...]:
     return tuple(sorted(reasons))
 
 
+def refuse_new_hidden_selections(catalog: SubagentAuthoringCatalogSnapshot, additions: set[str]) -> None:
+    """The new-selection guard every draft write shares (editor saves and Coach proposals).
+
+    Saved selections of a Tool the team turned off, or one this deployment lacks, stay; adding one is
+    refused, as is a write Tool whose confirmation this deployment cannot run.
+    """
+    hidden = sorted((ref, tool.kept_only_reason) for ref, tool in catalog.tools_by_ref.items() if ref in additions and tool.kept_only_reason)
+    if hidden:
+        ref, reason = hidden[0]
+        raise AgentPublicationBlockedError(reason, details={"tool_ref": ref})
+    if any(tool.for_selection().locked_reason == APPROVAL_EXECUTOR_UNAVAILABLE for ref, tool in catalog.tools_by_ref.items() if ref in additions):
+        raise AgentPublicationBlockedError(APPROVAL_EXECUTOR_UNAVAILABLE)
+
+
+def selection_tool_refs(definition: Mapping[str, Any]) -> set[str]:
+    """Direct Tool selections of a definition, in either stored format."""
+    return _selection_tool_refs(definition)
+
+
 def _selection_tool_refs(definition: Mapping[str, Any]) -> set[str]:
     """Read direct bindings in both supported formats; incomplete drafts stay editable."""
     refs = definition.get("tool_refs")
@@ -4837,6 +4969,17 @@ def _decode_object(value: Any, *, name: str) -> dict[str, Any]:
     if not isinstance(decoded, dict):
         raise AgentPublicationBlockedError(f"agent_{name}_malformed")
     return decoded
+
+
+def _definition_or_none(value: Any) -> dict[str, Any] | None:
+    """A stored ``definition_json`` as a knowledge baseline; None when absent or not an object."""
+    if value is None:
+        return None
+    try:
+        decoded = json.loads(str(value))
+    except (TypeError, ValueError):
+        return None
+    return decoded if isinstance(decoded, dict) else None
 
 
 def _hash_text(value: str) -> str:

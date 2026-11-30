@@ -108,6 +108,17 @@ describe("PublicShell brand row", () => {
 // Header, Language & Paging Spec §1c (D1): public pages use the same native-name table as the in-app menu,
 // without "Automatic", and only write the NEXT_LOCALE cookie before one reload — no authenticated API calls.
 describe("PublicShell language menu", () => {
+  it("offers Spanish when the gateway admits its static build", () => {
+    const runtime = window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean };
+    runtime.__BOWHEAD_SPANISH_ENABLED__ = true;
+    try {
+      withBrand(undefined, <PublicShell title="登录" />);
+      fireEvent.click(screen.getByRole("button", { name: "切换语言（当前 中文）" }));
+      expect(screen.getByRole("menuitemradio", { name: "Español" })).toHaveAttribute("lang", "es-ES");
+    } finally {
+      delete runtime.__BOWHEAD_SPANISH_ENABLED__;
+    }
+  });
   it("lists the four languages in their own names, checks the current one, and switches by cookie only", () => {
     const reload = vi.fn();
     const fetchSpy = vi.spyOn(globalThis, "fetch");

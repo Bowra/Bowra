@@ -88,7 +88,7 @@ def test_zh_and_en_output_is_byte_identical_to_pre_table_golden(locale: str) -> 
     assert json.dumps(rendered, ensure_ascii=False, sort_keys=True) == json.dumps(golden[locale], ensure_ascii=False, sort_keys=True)
 
 
-@pytest.mark.parametrize("locale", ["zh-CN", "en-US", "de-DE", "fr-FR"])
+@pytest.mark.parametrize("locale", ["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"])
 def test_every_locale_renders_every_proposal_kind_from_its_own_locale(locale: str) -> None:
     english = _render_all("en-US")
     rendered = _render_all(locale)
@@ -113,10 +113,19 @@ def test_locale_tables_share_keys_and_format_placeholders() -> None:
 
 
 def test_normalize_locale_keeps_supported_locales_and_defaults_to_english() -> None:
-    for locale in ("zh-CN", "en-US", "de-DE", "fr-FR"):
+    for locale in ("zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"):
         assert home_proposals.normalize_locale(locale) == locale
     for unsupported in ("ja-JP", "de", "", "zh"):
         assert home_proposals.normalize_locale(unsupported) == "en-US"
+
+
+def test_spanish_proposals_use_localized_platform_and_instructions() -> None:
+    rendered = _render("es-ES", _with_platforms(_PPTX_SKILL, _KB_TOOL), 4)
+    analyze = next(item for item in rendered if item["kind"] == "analyze")
+    assert "Conocimiento del espacio" in str(analyze["reason"])
+    assert "referencias a las fuentes" in str(analyze["prompt"])
+    email = next(item for item in _render("es-ES", _with_platforms(_EMAIL_TOOL), 3) if item["kind"] == "act")
+    assert "Enviar correo electrónico" in str(email["title"])
 
 
 @pytest.mark.parametrize(

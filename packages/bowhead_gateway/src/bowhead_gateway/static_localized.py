@@ -1,8 +1,8 @@
 """Serve static locale builds without changing the user's language choice.
 
-NEXT_LOCALE selects a supported locale. With no valid cookie, serve English,
-regardless of the browser's Accept-Language header. Localized builds preserve
-first-render/hydration consistency; changing language writes the cookie and reloads.
+NEXT_LOCALE selects a supported locale. With no valid cookie, use the browser's
+supported language or English. Localized builds preserve first-render/hydration
+consistency; changing language writes the cookie and reloads.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     from bowhead_gateway.public_entry_context import PublicAccessContext
 
-_SUPPORTED = ("zh-CN", "en-US", "de-DE", "fr-FR")
+_SUPPORTED = ("zh-CN", "en-US", "de-DE", "fr-FR", "es-ES")
 _HTML_START_TAG_RE = re.compile(r"<[A-Za-z][^<>]*>")
 _ROOT_PATH_ATTRIBUTE_RE = re.compile(
     r"(?P<prefix>\b(?:action|href|poster|src)\s*=\s*[\"'])/(?!/)",
@@ -91,6 +91,7 @@ def _rewrite_html_for_base_path(
     *,
     internal_path: str = "/",
     public_brand: dict[str, Any] | None = None,
+    spanish_available: bool = False,
 ) -> str:
     """Keep browser-facing static markup relative to the current document."""
     context = current_public_access_context()
@@ -107,6 +108,7 @@ def _rewrite_html_for_base_path(
         browser_context,
         public_brand,
         internal_path=internal_path,
+        spanish_available=spanish_available,
     )
     return rewritten.replace("<head>", f"<head>{config}", 1)
 
@@ -227,6 +229,7 @@ def _runtime_base_path_script(
     public_brand: dict[str, Any] | None = None,
     *,
     internal_path: str = "/",
+    spanish_available: bool = False,
 ) -> str:
     """Install the public path before Next hydrates client-side navigation.
 
@@ -258,7 +261,7 @@ def _runtime_base_path_script(
         brand_title = brand_title.replace(raw, escaped)
     meta_path = escape(base_path, quote=True)
     meta_route = escape(internal_path, quote=True)
-    return f"""<meta name="bowhead-base-path" content="{meta_path}"><meta name="bowhead-internal-path" content="{meta_route}"><script>window.__BOWHEAD_PUBLIC_CONTEXT__={context};window.__BOWHEAD_PUBLIC_BRAND__={brand};window.__BOWHEAD_BASE_PATH__={prefix};window.__BOWHEAD_BASE_URL__={public_url};(()=>{{
+    return f"""<meta name="bowhead-base-path" content="{meta_path}"><meta name="bowhead-internal-path" content="{meta_route}"><script>window.__BOWHEAD_SPANISH_ENABLED__={json.dumps(spanish_available)};window.__BOWHEAD_PUBLIC_CONTEXT__={context};window.__BOWHEAD_PUBLIC_BRAND__={brand};window.__BOWHEAD_BASE_PATH__={prefix};window.__BOWHEAD_BASE_URL__={public_url};(()=>{{
 const c=window.__BOWHEAD_PUBLIC_CONTEXT__,r={route},q=location.pathname,d=r===\"/\"?(q.endsWith(\"/\")?q.slice(0,-1):null):(q.endsWith(r)?q.slice(0,-r.length):null),p=d!==null?d:(c?.basePath??{prefix}),b=location.origin+p,same=!!c&&c.basePath===p&&c.baseUrl===b;window.__BOWHEAD_PUBLIC_CONTEXT__=same?c:{{entryId:null,teamId:null,baseUrl:b,basePath:p,matchSource:\"browser_hint\"}};window.__BOWHEAD_BASE_PATH__=p;window.__BOWHEAD_BASE_URL__=b;
 const toPublic=(u)=>{{if(typeof u!==\"string\"||!u.startsWith(\"/\")||u.startsWith(\"//\"))return u;if(p&&(u===p||u.startsWith(p+\"?\")||u.startsWith(p+\"#\")))return p+\"/\"+u.slice(p.length);if(u.startsWith(p+\"/\"))return u;return u===\"/\"?p+\"/\":p+u;}};
 const toPublicUrl=(u)=>{{if(u instanceof URL&&u.origin===location.origin)return new URL(toPublic(u.pathname+u.search+u.hash),u.origin);return typeof u===\"string\"?toPublic(u):u;}};
@@ -290,9 +293,11 @@ class RuntimeBasePathStaticFiles(StaticFiles):
             Awaitable[dict[str, Any] | None],
         ]
         | None = None,
+        spanish_available: bool = False,
     ) -> None:
         super().__init__(directory=directory, html=html)
         self._public_brand_provider = public_brand_provider
+        self._spanish_available = spanish_available
 
     def _flight_payload_page_redirect(self, path: str, scope: Scope) -> Response | None:
         """Send a browser that opened a page's Flight payload back to that page.
@@ -404,6 +409,7 @@ class RuntimeBasePathStaticFiles(StaticFiles):
                 base_path,
                 internal_path=internal_path,
                 public_brand=public_brand,
+                spanish_available=self._spanish_available,
             ),
             status_code=response.status_code,
             headers={"cache-control": "no-cache", **callback_headers},
@@ -423,18 +429,20 @@ def _detect_locale(scope: Scope) -> str:
         elif k == b"accept-language":
             accept_language_b = v
 
+    supported = _SUPPORTED
     # The cookie records an explicit interface-language preference.
     cookie_str = cookie_b.decode("latin-1", errors="replace")
     for part in cookie_str.split(";"):
         kv = part.strip().split("=", 1)
-        if len(kv) == 2 and kv[0] == "NEXT_LOCALE" and kv[1] in _SUPPORTED:
+        if len(kv) == 2 and kv[0] == "NEXT_LOCALE" and kv[1] in supported:
             return kv[1]
 
-    return _normalize_accept_language(accept_language_b.decode("latin-1")) or "en-US"
+    browser_locale = _normalize_accept_language(accept_language_b.decode("latin-1"))
+    return browser_locale if browser_locale in supported else "en-US"
 
 
 class LocalizedStaticFiles:
-    """ASGI 应用: 按 locale 选 zh / en / de / fr 的 StaticFiles 实例 dispatch（de、fr 目录缺失时用 en）."""
+    """Dispatch to the selected locale build, falling back to English if unavailable."""
 
     def __init__(
         self,
@@ -443,6 +451,7 @@ class LocalizedStaticFiles:
         en_dir: str,
         de_dir: str | None = None,
         fr_dir: str | None = None,
+        es_dir: str | None = None,
         public_brand_provider: Callable[
             [PublicAccessContext | None],
             Awaitable[dict[str, Any] | None],
@@ -454,17 +463,20 @@ class LocalizedStaticFiles:
             directory=zh_dir,
             html=True,
             public_brand_provider=public_brand_provider,
+            spanish_available=es_dir is not None,
         )
         self._en = RuntimeBasePathStaticFiles(
             directory=en_dir,
             html=True,
             public_brand_provider=public_brand_provider,
+            spanish_available=es_dir is not None,
         )
         self._de = (
             RuntimeBasePathStaticFiles(
                 directory=de_dir,
                 html=True,
                 public_brand_provider=public_brand_provider,
+                spanish_available=es_dir is not None,
             )
             if de_dir is not None
             else self._en  # Missing German directory (old images): use English output, never Chinese.
@@ -475,8 +487,19 @@ class LocalizedStaticFiles:
                 directory=fr_dir,
                 html=True,
                 public_brand_provider=public_brand_provider,
+                spanish_available=es_dir is not None,
             )
             if fr_dir is not None
+            else self._en
+        )
+        self._es = (
+            RuntimeBasePathStaticFiles(
+                directory=es_dir,
+                html=True,
+                public_brand_provider=public_brand_provider,
+                spanish_available=True,
+            )
+            if es_dir is not None
             else self._en
         )
 
@@ -486,5 +509,5 @@ class LocalizedStaticFiles:
             await self._en(scope, receive, send)
             return
         locale = _detect_locale(scope)
-        target = {"en-US": self._en, "de-DE": self._de, "fr-FR": self._fr}.get(locale, self._zh)
+        target = {"zh-CN": self._zh, "en-US": self._en, "de-DE": self._de, "fr-FR": self._fr, "es-ES": self._es}.get(locale, self._en)
         await target(scope, receive, send)

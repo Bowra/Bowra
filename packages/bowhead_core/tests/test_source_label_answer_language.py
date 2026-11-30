@@ -23,8 +23,8 @@ from bowhead_core.sources_resolver import (
     source_label_language,
 )
 
-_DISPLAY_KEY = {"zh-CN": "display_zh", "en-US": "display_en", "de-DE": "display_de", "fr-FR": "display_fr"}
-_OTHER_UI = {"zh-CN": "en-US", "en-US": "zh-CN", "de-DE": "zh-CN", "fr-FR": "en-US"}
+_DISPLAY_KEY = {"zh-CN": "display_zh", "en-US": "display_en", "de-DE": "display_de", "fr-FR": "display_fr", "es-ES": "display_es"}
+_OTHER_UI = {"zh-CN": "en-US", "en-US": "zh-CN", "de-DE": "zh-CN", "fr-FR": "en-US", "es-ES": "en-US"}
 
 
 @contextmanager
@@ -38,7 +38,7 @@ def _languages(*, answer: str, ui: str) -> Iterator[None]:
         reset_current_output_language(out_token)
 
 
-@pytest.mark.parametrize("lang", ["zh-CN", "en-US", "de-DE", "fr-FR"])
+@pytest.mark.parametrize("lang", ["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"])
 def test_sandbox_labels_use_the_answer_language_for_prefix_and_suffix(lang: str) -> None:
     with _languages(answer=lang, ui=_OTHER_UI[lang]):
         assert source_label_language() == lang
@@ -55,7 +55,7 @@ def test_sandbox_labels_use_the_answer_language_for_prefix_and_suffix(lang: str)
     ]
 
 
-@pytest.mark.parametrize("lang", ["zh-CN", "en-US", "de-DE", "fr-FR"])
+@pytest.mark.parametrize("lang", ["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"])
 def test_run_ordinal_numbering_is_idempotent_in_every_language(lang: str) -> None:
     entries = [
         {"label": "Run Code: q", "tool": "python_sandbox", "artifact_id": "art_a"},

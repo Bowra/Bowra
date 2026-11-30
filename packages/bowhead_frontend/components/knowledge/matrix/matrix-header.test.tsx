@@ -48,6 +48,13 @@ describe("matrix header", () => {
     expect(props.onBack).toHaveBeenCalledTimes(1);
   });
 
+  it("puts a back button to the matrix list before the breadcrumb and name", () => {
+    const props = renderHeader();
+    fireEvent.click(screen.getByRole("button", { name: m.back }));
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+    expect(props.onHome).not.toHaveBeenCalled();
+  });
+
   it("renames inline: Enter saves the trimmed name, Esc keeps the current one", async () => {
     const props = renderHeader();
     fireEvent.click(screen.getByRole("button", { name: "Rename Supplier contracts" }));

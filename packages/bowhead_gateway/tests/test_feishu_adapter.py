@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx2 as httpx
 import lark_oapi.ws.client as lark_ws_client
 import pytest
 from bowhead_core._db import open_shared_ctx
@@ -22,6 +23,7 @@ from bowhead_core.public_entries import PublicEntryStore, normalize_public_base_
 from bowhead_core.session_lifecycle import SessionLifecycleError
 from bowhead_core.types import IntentType, TurnRequest, TurnResult, TurnStatus
 from bowhead_core.user_store import UserStore
+from bowhead_gateway.feishu import long_connection as feishu_long_connection_module
 from bowhead_gateway.feishu import renderer
 from bowhead_gateway.feishu.bridge import FeishuTurnBridge, extract_text, parse_message_event
 from bowhead_gateway.feishu.config import (
@@ -30,9 +32,8 @@ from bowhead_gateway.feishu.config import (
 )
 from bowhead_gateway.feishu.long_connection import (
     FeishuCardAwareWSClient,
+    FeishuConnectionRuntime,
     FeishuLongConnectionWorker,
-    _install_sdk_thread_event_loop,
-    _restore_sdk_event_loop,
 )
 from bowhead_gateway.feishu.qr import QrPayloadTooLongError, render_setup_qr_svg
 from bowhead_gateway.feishu.security import (
@@ -521,7 +522,7 @@ def test_feishu_admin_diagnostics_reports_missing_llm_provider_secret(
 
 def test_feishu_long_connection_starts_after_runtime_dependencies() -> None:
     source = (Path(__file__).resolve().parents[1] / "src/bowhead_gateway/main.py").read_text(encoding="utf-8")
-    start_idx = source.index("feishu_long_connection_worker.start()")
+    start_idx = source.index("feishu_channel_task = asyncio.create_task(feishu_channel.run()")
 
     for marker in (
         "app.state.user_store = user_store",
@@ -534,32 +535,115 @@ def test_feishu_long_connection_starts_after_runtime_dependencies() -> None:
         assert source.index(marker) < start_idx
 
 
-def test_feishu_sdk_loop_is_installed_in_worker_thread() -> None:
-    result: dict[str, bool] = {}
+@pytest.mark.asyncio
+async def test_feishu_reconcile_closes_socket_and_joins_thread_without_stopping_gateway(monkeypatch) -> None:
+    from dataclasses import replace
 
-    def _run() -> None:
-        previous = lark_ws_client.loop
-        sdk_loop, restored_previous = _install_sdk_thread_event_loop()
+    from fastapi.responses import StreamingResponse
+    from websockets.asyncio.server import serve
+
+    app = FastAPI()
+    stream_started = asyncio.Event()
+    finish_stream = asyncio.Event()
+    schedule_ticks = 0
+
+    @app.get("/events")
+    async def stream():
+        async def events():
+            stream_started.set()
+            yield "data: before\n\n"
+            await finish_stream.wait()
+            yield "data: after\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream")
+
+    @app.get("/existing-request")
+    async def request():
+        return {"ok": True}
+
+    async def scheduled_work():
+        nonlocal schedule_ticks
+        while True:
+            schedule_ticks += 1
+            await asyncio.sleep(0.01)
+
+    gateway_loop = asyncio.get_running_loop()
+    accepted = asyncio.Queue()
+    disconnected = asyncio.Queue()
+
+    async def handle_socket(socket):
+        await accepted.put(socket)
+        await socket.wait_closed()
+        await disconnected.put(socket)
+
+    async def wait_until_connected(worker):
+        async with asyncio.timeout(5):
+            while worker.status["phase"] != "connected":
+                await asyncio.sleep(0.01)
+
+    async with serve(handle_socket, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+
+        async def discover(self, *args, **kwargs):
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", "https://example.test"),
+                json={"code": 0, "data": {"URL": f"ws://127.0.0.1:{port}/?device_id=client&service_id=1"}},
+            )
+
+        monkeypatch.setattr(feishu_long_connection_module.httpx2.AsyncClient, "post", discover)
+        http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://example.test")
+        schedule = asyncio.create_task(scheduled_work())
+        stream_request = asyncio.create_task(http.get("/events"))
+        await asyncio.wait_for(stream_started.wait(), 5)
+        before = schedule_ticks
+        runtime = FeishuConnectionRuntime()
+        config = EnvFeishuAppConfigResolver(
+            Settings(feishu_enabled=True, feishu_app_id="cli_test", feishu_app_secret="one", feishu_event_ingress="long_connection")
+        ).resolve("")
+        original_sdk_loop = lark_ws_client.loop
+
+        def make_worker(config):
+            return FeishuLongConnectionWorker(
+                bridge=_FakeLongConnectionBridge(),
+                store=object(),
+                app_config_resolver=None,
+                connection_config=config,
+            )
+
         try:
-            result["installed"] = sdk_loop is not None and lark_ws_client.loop is sdk_loop
-            result["previous_returned"] = restored_previous is previous
-            result["thread_loop"] = sdk_loop is asyncio.get_event_loop()
+            first = await runtime.reconcile("team", lambda: config, make_worker)
+            assert first is not None
+            first_socket = await asyncio.wait_for(accepted.get(), 5)
+            await wait_until_connected(first)
+            config = replace(config, app_secret="two")
+            second = await runtime.reconcile("team", lambda: config, make_worker)
+            assert second is not None and second is not first
+            assert not first.status["thread_alive"]
+            assert await asyncio.wait_for(disconnected.get(), 5) is first_socket
+            assert first_socket.close_code == 1000
+            second_socket = await asyncio.wait_for(accepted.get(), 5)
+            await wait_until_connected(second)
+            config = replace(config, event_ingress="webhook")
+            assert await runtime.reconcile("team", lambda: config, make_worker) is None
+            assert await asyncio.wait_for(disconnected.get(), 5) is second_socket
+            assert second_socket.close_code == 1000
+            assert not second.status["thread_alive"]
+            assert not runtime.workers
+            assert asyncio.get_running_loop() is gateway_loop
+            assert lark_ws_client.loop is original_sdk_loop
+            assert (await http.get("/existing-request")).json() == {"ok": True}
+            assert not stream_request.done()
+            finish_stream.set()
+            assert (await asyncio.wait_for(stream_request, 5)).text == "data: before\n\ndata: after\n\n"
+            assert schedule_ticks > before
         finally:
-            _restore_sdk_event_loop(sdk_loop, restored_previous)
-        result["restored"] = lark_ws_client.loop is previous
-        result["closed"] = bool(sdk_loop and sdk_loop.is_closed())
-
-    thread = threading.Thread(target=_run)
-    thread.start()
-    thread.join(timeout=2)
-
-    assert result == {
-        "installed": True,
-        "previous_returned": True,
-        "thread_loop": True,
-        "restored": True,
-        "closed": True,
-    }
+            schedule.cancel()
+            await asyncio.gather(schedule, return_exceptions=True)
+            finish_stream.set()
+            await asyncio.gather(stream_request, return_exceptions=True)
+            await http.aclose()
+            await runtime.close()
 
 
 def test_feishu_admin_diagnostics_exposes_setup_details() -> None:
@@ -867,51 +951,6 @@ def test_feishu_admin_config_patch_is_write_only_and_refreshes_runtime(
     assert resolved.group_public_answers_enabled is True
     assert app.state.feishu_security_config.bot_open_id == "ou_bot_db"
     assert app.state.feishu_security_config.verification_token == "db_token"
-
-
-def test_feishu_admin_config_patch_marks_long_connection_restart_required(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("BOWHEAD_FERNET_KEY", Fernet.generate_key().decode())
-    store = FeishuEventStore(tmp_path / "feishu.db")
-    asyncio.run(store.initialize())
-    app = _feishu_route_app(
-        Settings(
-            feishu_enabled=True,
-            feishu_app_id="cli_app",
-            feishu_app_secret="cli_secret",
-            feishu_bot_open_id="ou_bot",
-            feishu_event_ingress="long_connection",
-        )
-    )
-    app.state.feishu_event_store = store
-    app.state.feishu_client = _ClearableFeishuClient()
-    app.state.feishu_long_connection_worker = _FakeRunningLongConnectionWorker()
-    app.state.feishu_long_connection_runtime = {
-        "worker_signature": ("1|long_connection|cli_app|" + hashlib.sha256(b"cli_secret").hexdigest()[:12]),
-        "restart_required": False,
-        "message": None,
-        "changed_fields": [],
-    }
-    app.dependency_overrides[feishu_routes.require_team_admin] = _test_team_admin_with_identity
-    client = TestClient(app)
-
-    resp = client.patch(
-        "/api/v1/integrations/feishu/admin/config",
-        json={"app_secret": "rotated_secret"},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["long_connection_restart_required"] is True
-
-    diag = client.get("/api/v1/integrations/feishu/admin/diagnostics").json()
-    assert diag["degraded"] is True
-    assert diag["long_connection_restart_required"] is True
-    assert diag["long_connection_restart_changed_fields"] == ["app_secret"]
-    assert "long_connection_restart_required" in diag["missing_config"]
-    checklist = {item["key"]: item for item in diag["setup_checklist"]}
-    assert checklist["long_connection_restart"]["status"] == "degraded"
 
 
 def test_feishu_restart_flag_clears_when_not_on_long_connection_and_no_worker_signature() -> None:
@@ -1412,6 +1451,18 @@ def test_workspace_picker_card_has_owner_scoped_action() -> None:
     assert action["value"]["bowhead_action"] == "workspace_select"
     assert action["value"]["allowed_open_id"] == "ou_user"
     assert action["value"]["workspace_id"] == "ws_1"
+
+
+def test_spanish_workspace_picker_retains_locale_in_callback() -> None:
+    card = renderer.workspace_picker_card(
+        [{"workspace_id": "ws_1", "name": "Demo", "role": "admin"}],
+        allowed_open_id="ou_user",
+        tenant_key="tenant_1",
+        chat_id="oc_chat",
+        locale="es-MX",
+    )
+    assert card["header"]["title"]["content"] == "Elige un espacio"
+    assert card["elements"][1]["actions"][0]["value"]["locale"] == "es-ES"
 
 
 def test_completed_status_card_hides_narrative_when_final_answer_is_separate() -> None:
@@ -4077,6 +4128,7 @@ def test_feishu_step_headers_localize_generated_names_and_preserve_custom_titles
         ("en-US", "Save to memory", "Recall memory"),
         ("de-DE", "Im Gedächtnis speichern", "Erinnerungen abrufen"),
         ("fr-FR", "Enregistrer en mémoire", "Retrouver en mémoire"),
+        ("es-MX", "Guardar en memoria", "Consultar memoria"),
     ],
 )
 def test_feishu_step_titles_name_memory_tools(locale: str, remember: str, recall: str) -> None:
@@ -4237,3 +4289,152 @@ async def test_continuation_that_never_starts_reports_its_persisted_failure(
     assert patch["message_id"] == "card_1"
     assert im_error_message("user_credit_exhausted", "en-US") in json.dumps(patch["card"], ensure_ascii=False)
     assert _answer_cards(fixture.fake_client) == []
+
+
+def test_streaming_card_includes_current_and_completed_tool_steps() -> None:
+    state = renderer.FeishuTurnCardState(
+        locale="zh-CN",
+        narrative="正在比较趋势",
+        steps={
+            "one": renderer.FeishuStepView("one", "读取数据", state="success"),
+            "two": renderer.FeishuStepView("two", "分析趋势"),
+        },
+    )
+    text = renderer.answer_progress(state)
+    assert "✓ **读取数据**" in text
+    assert "• **分析趋势**" in text
+    assert "正在比较趋势" in text
+
+
+async def test_team_messages_reuse_the_localized_feishu_session(tmp_path, monkeypatch, initialize_migrated_core_database):
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    card_updates = []
+
+    async def create_card(card, **kwargs):
+        assert card["config"]["streaming_mode"]
+        return "card_entity"
+
+    async def reject_stream(*args, **kwargs):
+        raise RuntimeError("The card stream is unavailable")
+
+    async def replace_card(card_id, card, sequence, **kwargs):
+        assert card_id == "card_entity"
+        card_updates.append((sequence, card))
+
+    monkeypatch.setattr(fixture.fake_client, "create_card_entity", create_card, raising=False)
+    monkeypatch.setattr(fixture.fake_client, "stream_card_text", reject_stream, raising=False)
+    monkeypatch.setattr(fixture.fake_client, "replace_card_entity", replace_card, raising=False)
+    await fixture.feishu_store.upsert_binding(
+        tenant_key="tenant_1",
+        open_id="ou_user",
+        union_id=None,
+        email=None,
+        bowhead_user_id=fixture.user.id,
+        binding_method="verified",
+    )
+    binding = await fixture.feishu_store.get_binding(tenant_key="tenant_1", open_id="ou_user")
+    assert binding is not None
+
+    first = _message_event(content={"text": "本月的销售额是多少"})
+    first["_binding_version"] = binding.created_at
+    result = await bridge.handle_message_event(first)
+    assert result["status"] == "started", result
+    await asyncio.gather(*bridge._mirror_tasks)
+    session = await fixture.orchestrator.session_store.get_session(result["session_id"])
+    assert session is not None and session.title == "飞书会话"
+    assert len(card_updates) >= 2
+    assert all(next_sequence > sequence + 1 for (sequence, _), (next_sequence, _) in zip(card_updates, card_updates[1:], strict=False))
+    assert "这是最终答案" in json.dumps(card_updates[-1][1], ensure_ascii=False)
+    second = _message_event(content={"text": "再看看上个月"})
+    second["_binding_version"] = binding.created_at
+    second["header"]["event_id"] = "evt_2"
+    second["event"]["message"]["message_id"] = "om_msg_2"
+    followup = await bridge.handle_message_event(second)
+    assert followup == {"status": "buffered", "turn_id": result["turn_id"]}
+    await fixture.orchestrator.event_registry.close(result["turn_id"])
+
+
+@pytest.mark.parametrize("data_state", ["authorized", "member_unavailable", "transient", "unselected"])
+async def test_team_feishu_admits_a_turn_independently_of_datarc_permissions(tmp_path, monkeypatch, initialize_migrated_core_database, data_state):
+    from bowhead_core.datarc_selection import DatarcConnectionBinding
+    from bowhead_gateway.datarc_context import DatarcTurnContext
+    from bowhead_gateway.feishu import bridge as bridge_module
+    from bowhead_gateway.member_resolver import MemberNotFoundError
+
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    await fixture.feishu_store.upsert_binding(
+        tenant_key="tenant_1", open_id="ou_user", union_id=None, email=None, bowhead_user_id=fixture.user.id, binding_method="verified"
+    )
+    binding = await fixture.feishu_store.get_binding(tenant_key="tenant_1", open_id="ou_user")
+    assert binding is not None
+    project = None if data_state == "unselected" else "my_current_datarc_project"
+    client = object()
+    roster = (
+        {"id": "my_current_datarc_project", "name": "Current data workspace"},
+        {"id": "other_datarc_project", "name": "Other data workspace"},
+    )
+    context = DatarcTurnContext(
+        active_datarc_project=project,
+        datarc_project_for_calls=project or "",
+        active_datarc_workspace_name="Current data workspace" if project else "",
+        accessible_datarc_workspaces=roster,
+        datarc_client=client,
+        connection_binding=DatarcConnectionBinding(fixture.user.team_id, "datarc_test_connection", "1", client),
+    )
+    resolutions = []
+    lookups = []
+
+    async def resolve_context(app, **kwargs):
+        resolutions.append(kwargs)
+        return context
+
+    async def resolve_member(email, datarc_project, *, datarc):
+        lookups.append((email, datarc_project, datarc))
+        if data_state == "member_unavailable":
+            raise MemberNotFoundError(email, datarc_project)
+        if data_state == "transient":
+            raise ConnectionError("Datarc is unavailable")
+        return "member_current"
+
+    monkeypatch.setattr(bridge_module, "resolve_datarc_turn_context", resolve_context)
+    monkeypatch.setattr(bridge.app.state.member_resolver, "resolve", resolve_member)
+    event = _message_event(content={"text": "上个月销售情况"})
+    event["_binding_version"] = binding.created_at
+    result = await bridge.handle_message_event(event)
+    assert result["status"] == "started", result
+    await asyncio.gather(*bridge._mirror_tasks)
+    (req,) = fixture.orchestrator.requests
+    assert resolutions == [
+        {
+            "team_id": fixture.user.team_id,
+            "workspace_id": fixture.workspace_ids[0],
+            "user_id": fixture.user.id,
+            "session_id": result["session_id"],
+        }
+    ]
+    assert lookups == ([(fixture.user.email, project, client)] if project else [])
+    assert req.text == "上个月销售情况"
+    assert req.access_context is not None
+    assert req.active_datarc_project == (project if data_state == "authorized" else None)
+    assert req.member_uid == ("member_current" if data_state == "authorized" else "")
+    blocked = data_state in {"member_unavailable", "transient"}
+    assert req.datarc_unavailable == blocked
+    assert req.datarc_absence_reason == (data_state if blocked else "")
+    assert req.datarc_client is (None if blocked else client)
+    if blocked:
+        assert req.datarc_binding is None and not req.accessible_datarc_workspaces
+        assert req.datarc_source_evidence["state"] == "unavailable"
+    else:
+        assert req.accessible_datarc_workspaces == roster
+        assert req.datarc_source_evidence["state"] == ("selected" if project else "unselected")
+
+    store = fixture.orchestrator.session_store
+    saved = await store.get_turn(result["turn_id"])
+    assert saved is not None and saved.session_id == result["session_id"]
+    assert saved.status == "completed" and saved.final_answer
+    assert saved.final_answer in json.dumps(fixture.fake_client.patches, ensure_ascii=False)
+    await fixture.orchestrator.event_registry.close(result["turn_id"])

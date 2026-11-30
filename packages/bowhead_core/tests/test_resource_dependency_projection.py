@@ -15,6 +15,7 @@ from bowhead_core.resource_dependency_projection import (
     ResourceDependencyEdge,
     ResourceDependencyProjection,
     edges_from_compilation,
+    refresh_working_copy_projection_conn,
     replace_subject_projection_conn,
     stable_edges_from_definition,
 )
@@ -515,3 +516,323 @@ async def test_usage_reads_on_the_read_only_pool(tmp_path: Path, monkeypatch: py
     view = await _tool_source_usage(db_path, team, owner)
     assert view.summary.completeness in {"complete", "partial"}
     assert len(borrowed) == 1
+
+
+def test_imported_baselines_project_their_legacy_tool_columns() -> None:
+    """Imported release baselines keep ``tool_refs_json``; reading only ``tool_refs`` projected them as using nothing."""
+    common = {"team_id": "team_1", "subject_kind": "agent_revision", "subject_ref": "arv_1", "agent_id": "osa_1", "subject_fingerprint": "sha256:x"}
+    projection, edges = stable_edges_from_definition(
+        **common, definition={"tool_refs_json": json.dumps(["bi_query", "web_search"]), "skills_json": "[]"}
+    )
+    assert sorted(edge.resource_ref for edge in edges if edge.resource_kind == "tool_operation") == ["bi_query", "web_search"]
+    # The Tool revision a baseline ran with is unknown (stable_only evidence), but which Tools it uses is not:
+    # that alone never makes the projection partial.
+    assert (projection.status, projection.reason_code) == ("complete", None)
+    assert {edge.evidence_level for edge in edges} == {"stable_only"}
+    malformed, _ = stable_edges_from_definition(**common, definition={"tool_refs_json": "not json"})
+    assert "tool_dependency_shape_unrecoverable" in str(malformed.reason_code)
+
+
+@pytest.mark.asyncio
+async def test_a_saved_working_copy_is_projected_and_a_deleted_one_is_not(tmp_path: Path) -> None:
+    db_path = _migrated_db(tmp_path)
+    _seed_working_copy(db_path)
+
+    async def projection_rows() -> list[tuple]:
+        async with (
+            open_shared_ctx(str(db_path)) as db,
+            db.execute(
+                "SELECT status FROM resource_dependency_subject_projection WHERE subject_kind='agent_working_copy' AND subject_ref='awc_1'"
+            ) as cursor,
+        ):
+            return list(await cursor.fetchall())
+
+    async with open_shared_ctx(str(db_path)) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute("UPDATE team_subagent_working_copy SET definition_json=? WHERE id='awc_1'", (json.dumps({"tool_refs": ["bi_query"]}),))
+        await refresh_working_copy_projection_conn(db, team_id="team_1", working_copy_id="awc_1")
+        await db.commit()
+    assert [tuple(row) for row in await projection_rows()] == [("complete",)]
+    # The start-up repair sees it as current: nothing missing or stale.
+    assert (await ResourceDependencyBackfillService(str(db_path)).verify())["missing_or_stale"] == 0
+
+    async with open_shared_ctx(str(db_path)) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute("DELETE FROM team_subagent_working_copy WHERE id='awc_1'")
+        await refresh_working_copy_projection_conn(db, team_id="team_1", working_copy_id="awc_1")
+        await db.commit()
+    assert await projection_rows() == []
+
+
+@pytest.mark.asyncio
+async def test_only_current_revisions_decide_whether_usage_is_complete(tmp_path: Path) -> None:
+    """An unprojected old revision no longer marks every resource of the team as "may be incomplete"."""
+    db_path, team, owner = await _team_with_one_agent(tmp_path, definition_mode="revisioned")
+    async with open_shared_ctx(str(db_path)) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            """
+            INSERT INTO team_subagent_revision(
+              id,team_id,subagent_id,sequence,revision_kind,definition_json,listing_json,
+              definition_hash,dependency_fingerprint,capability_fingerprint,
+              risk_compiler_version,risk_json,created_by,created_at
+            ) VALUES ('arv_old',?,'osa_legacy',1,'authored','{}','{}','sha256:old','sha256:dep','sha256:cap','risk-v1','{}',?,
+                      '2026-09-05T00:00:00+00:00')
+            """,
+            (team.id, owner.id),
+        )
+        await db.commit()
+
+    history_only = await _tool_source_usage(db_path, team, owner)
+    assert "resource_dependency_projection_incomplete" not in history_only.summary.reason_codes
+
+    async with open_shared_ctx(str(db_path)) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute("UPDATE team_subagent SET live_revision_id='arv_old' WHERE id='osa_legacy'")
+        await db.commit()
+    live = await _tool_source_usage(db_path, team, owner)
+    assert "resource_dependency_projection_incomplete" in live.summary.reason_codes
+    await ResourceDependencyBackfillService(str(db_path)).run_page(apply=True)
+    repaired = await _tool_source_usage(db_path, team, owner)
+    assert repaired.summary.completeness == "complete"
+
+
+_METRICS_SPEC = {
+    "openapi": "3.0.0",
+    "info": {"title": "Metrics", "version": "1"},
+    "paths": {
+        "/metrics": {"get": {"operationId": "query_metrics", "responses": {"200": {"description": "ok"}}}},
+        "/events": {"get": {"operationId": "list_events", "responses": {"200": {"description": "ok"}}}},
+    },
+}
+
+
+async def _team_with_draft(tmp_path: Path) -> tuple[Path, str, str]:
+    """A team with one Tool source and an Agent whose draft starts empty."""
+    db_path = _migrated_db(tmp_path)
+    users = UserStore(db_path)
+    await users.initialize()
+    team = await users.create_team(name="Plugins", max_seats=2)
+    owner = await users.create_user(team_id=team.id, email="plugins@example.com")
+    timestamp = "2026-11-28T00:00:00+00:00"
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "INSERT INTO team_tool_source(id,team_id,name,kind,openapi_spec_json,base_url,created_at,updated_at) "
+            "VALUES ('ots_metrics',?,'Metrics','openapi',?,'https://example.com',?,?)",
+            (team.id, json.dumps(_METRICS_SPEC), timestamp, timestamp),
+        )
+        db.execute(
+            "INSERT INTO team_subagent(id,team_id,name,created_at,updated_at,definition_mode) VALUES ('osa_1',?,'agent-one',?,?,'revisioned')",
+            (team.id, timestamp, timestamp),
+        )
+        db.execute(
+            "INSERT INTO team_subagent_working_copy(id,team_id,subagent_id,definition_json,listing_json,audience_json,"
+            "validation_json,updated_by,created_at,updated_at) VALUES ('awc_1',?,'osa_1','{}','{}','{\"mode\":\"private\"}',"
+            '\'{"status":"not_validated"}\',?,?,?)',
+            (team.id, owner.id, timestamp, timestamp),
+        )
+        db.commit()
+    return db_path, team.id, owner.id
+
+
+async def _set_draft(db_path: Path, team_id: str, definition: dict) -> None:
+    async with open_shared_ctx(str(db_path)) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute("UPDATE team_subagent_working_copy SET definition_json=? WHERE id='awc_1'", (json.dumps(definition),))
+        await refresh_working_copy_projection_conn(db, team_id=team_id, working_copy_id="awc_1")
+        await db.commit()
+
+
+def _draft_edges(db_path: Path) -> dict[str, str | None]:
+    with sqlite3.connect(db_path) as db:
+        rows = db.execute(
+            "SELECT resource_ref,resource_parent_ref FROM resource_dependency_edge "
+            "WHERE subject_kind='agent_working_copy' AND subject_ref='awc_1' AND resource_kind='tool_operation'"
+        ).fetchall()
+    return dict(rows)
+
+
+@pytest.mark.asyncio
+async def test_a_draft_records_the_tools_its_plugins_bring(tmp_path: Path) -> None:
+    """Disabling a Tool source must list a draft that uses it only through a Team or built-in Plugin."""
+    from bowhead_core.system_plugins import latest_builtin_plugin
+    from bowhead_core.team_plugin_store import TeamPluginStore
+
+    db_path, team_id, owner_id = await _team_with_draft(tmp_path)
+    plugins = TeamPluginStore(str(db_path))
+    plugin = await plugins.create(
+        team_id=team_id,
+        actor_user_id=owner_id,
+        name="Metrics",
+        description="Metrics tools",
+        tool_refs=["teammcp.ots_metrics.query_metrics"],
+        skill_grants=[],
+    )
+    builtin = latest_builtin_plugin("image-generation")
+    assert builtin is not None
+    await _set_draft(db_path, team_id, {"tool_refs": [], "capability_ids": [plugin["id"]], "builtin_plugin_ids": ["builtin:image-generation"]})
+    edges = _draft_edges(db_path)
+    assert edges["teammcp.ots_metrics.query_metrics"] == "ots_metrics"
+    assert set(builtin.tools) <= set(edges)
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT status FROM resource_dependency_subject_projection WHERE subject_ref='awc_1'").fetchone() == ("complete",)
+
+    # Drafts follow a Plugin's latest revision: editing the Plugin re-projects the drafts that select it.
+    await plugins.update(
+        team_id=team_id,
+        plugin_id=plugin["id"],
+        actor_user_id=owner_id,
+        expected_row_version=plugin["row_version"],
+        name="Metrics",
+        description="Metrics tools",
+        tool_refs=["teammcp.ots_metrics.list_events"],
+        skill_grants=[],
+    )
+    edges = _draft_edges(db_path)
+    assert "teammcp.ots_metrics.list_events" in edges and "teammcp.ots_metrics.query_metrics" not in edges
+
+
+@pytest.mark.asyncio
+async def test_backfill_moves_past_an_unreadable_draft_and_relabels_old_drafts(tmp_path: Path) -> None:
+    db_path, team_id, _owner_id = await _team_with_draft(tmp_path)
+    timestamp = "2026-11-28T00:00:00+00:00"
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE team_subagent_working_copy SET definition_json='not json' WHERE id='awc_1'")
+        db.execute(
+            "INSERT INTO team_subagent(id,team_id,name,created_at,updated_at,definition_mode) VALUES ('osa_2',?,'agent-two',?,?,'revisioned')",
+            (team_id, timestamp, timestamp),
+        )
+        db.execute(
+            "INSERT INTO team_subagent_working_copy(id,team_id,subagent_id,definition_json,listing_json,audience_json,"
+            "validation_json,updated_by,created_at,updated_at) VALUES ('awc_2',?,'osa_2',?,'{}','{\"mode\":\"private\"}',"
+            "'{\"status\":\"not_validated\"}','usr_1',?,?)",
+            (team_id, json.dumps({"tool_refs": ["bi_query"]}), timestamp, timestamp),
+        )
+        db.commit()
+    service = ResourceDependencyBackfillService(str(db_path))
+
+    first = await service.run_page(apply=True)
+    assert (first.projected_count, first.failed_count) == (2, 0)
+    with sqlite3.connect(db_path) as db:
+        rows = dict(db.execute("SELECT subject_ref,status||':'||COALESCE(reason_code,'') FROM resource_dependency_subject_projection").fetchall())
+    # The unreadable draft is recorded once as partial; the draft after it is still projected, with current revisions.
+    assert rows == {"awc_1": "partial:resource_definition_malformed", "awc_2": "complete:"}
+    assert (await service.verify())["missing_or_stale"] == 0
+    assert (await service.run_page(apply=True)).projected_count == 0
+
+    # A draft an earlier repair labelled with a historical Tool revision is projected again with current ones.
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "UPDATE resource_dependency_subject_projection SET status='partial',reason_code='tool_revision_unrecoverable' WHERE subject_ref='awc_2'"
+        )
+        db.commit()
+    assert (await service.run_page(apply=True)).projected_count == 1
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT status FROM resource_dependency_subject_projection WHERE subject_ref='awc_2'").fetchone() == ("complete",)
+
+
+@pytest.mark.asyncio
+async def test_tool_source_specs_are_parsed_once_per_registry_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The working-copy refresh runs under the writer lock; it must not parse every spec on every save."""
+    import bowhead_core.resource_dependency_projection as projection_module
+
+    db_path, team_id, _owner_id = await _team_with_draft(tmp_path)
+    parsed: list[set[str]] = []
+    original = projection_module._parse_team_tool_source_maps
+
+    async def counting(db, *, team_ids):
+        parsed.append(set(team_ids))
+        return await original(db, team_ids=team_ids)
+
+    monkeypatch.setattr(projection_module, "_parse_team_tool_source_maps", counting)
+    await projection_module.warm_team_tool_source_maps(str(db_path), team_id)
+    await _set_draft(db_path, team_id, {"tool_refs": ["teammcp.ots_metrics.query_metrics"]})
+    await _set_draft(db_path, team_id, {"tool_refs": ["teammcp.ots_metrics.list_events"]})
+    assert parsed == [{team_id}]
+    assert _draft_edges(db_path) == {"teammcp.ots_metrics.list_events": "ots_metrics"}
+
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE team_tool_source SET updated_at='2026-11-29T00:00:00+00:00' WHERE id='ots_metrics'")
+        db.commit()
+    await _set_draft(db_path, team_id, {"tool_refs": ["teammcp.ots_metrics.query_metrics"]})
+    assert len(parsed) == 2
+
+
+async def _add_revision(db_path: Path, team_id: str, owner_id: str, agent_id: str, revision_id: str, sequence: int, tools: list[str]) -> None:
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            """
+            INSERT INTO team_subagent_revision(
+              id,team_id,subagent_id,sequence,revision_kind,definition_json,listing_json,
+              definition_hash,dependency_fingerprint,capability_fingerprint,
+              risk_compiler_version,risk_json,created_by,created_at
+            ) VALUES (?,?,?,?,'authored',?,'{}',?,'sha256:dep','sha256:cap','risk-v1','{}',?,'2026-09-05T00:00:00+00:00')
+            """,
+            (revision_id, team_id, agent_id, sequence, json.dumps({"tool_refs": tools}), f"sha256:{revision_id}", owner_id),
+        )
+        db.commit()
+
+
+@pytest.mark.asyncio
+async def test_usage_lists_each_agent_once_and_history_only_for_agents_no_longer_using_it(tmp_path: Path) -> None:
+    db_path, team, owner = await _team_with_one_agent(tmp_path, definition_mode="revisioned")
+    users = UserStore(db_path)
+    await users.create_team_subagent(
+        TeamSubagent(
+            id="osa_old",
+            team_id=team.id,
+            name="old-agent",
+            display_name="Old Agent",
+            visibility="team_wide",
+            created_by=owner.id,
+            created_at="2026-09-06T00:00:00+00:00",
+            updated_at="2026-09-06T00:00:00+00:00",
+        )
+    )
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "INSERT INTO team_tool_source(id,team_id,name,kind,openapi_spec_json,base_url,created_at,updated_at) "
+            "VALUES ('ots_metrics',?,'Metrics','openapi',?,'https://example.com','2026-09-05T00:00:00+00:00','2026-09-05T00:00:00+00:00')",
+            (team.id, json.dumps(_METRICS_SPEC)),
+        )
+        db.commit()
+    tool = "teammcp.ots_metrics.query_metrics"
+    # Legacy Agent: two old revisions and the live one use the source. Old Agent: two old revisions did, the live one does not.
+    for agent_id, revisions in {
+        "osa_legacy": [("arv_l1", [tool]), ("arv_l2", [tool]), ("arv_l3", [tool])],
+        "osa_old": [("arv_o1", [tool]), ("arv_o2", [tool]), ("arv_o3", [])],
+    }.items():
+        for sequence, (revision_id, tools) in enumerate(revisions, start=1):
+            await _add_revision(db_path, team.id, owner.id, agent_id, revision_id, sequence, tools)
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE team_subagent SET definition_mode='revisioned',live_revision_id='arv_l3' WHERE id='osa_legacy'")
+        db.execute("UPDATE team_subagent SET definition_mode='revisioned',live_revision_id='arv_o3' WHERE id='osa_old'")
+        # An earlier repair marked this live revision partial only for its unknown Tool revision.
+        db.commit()
+    service = ResourceDependencyBackfillService(str(db_path))
+    await service.run_page(apply=True)
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "UPDATE resource_dependency_subject_projection SET status='partial',reason_code='tool_revision_unrecoverable' WHERE subject_ref='arv_l3'"
+        )
+        db.commit()
+    selector = ResourceUsageSelector(
+        key="ots_metrics",
+        kind="tool_source",
+        resource_id="ots_metrics",
+        display_name="Metrics",
+        resource_ref="team_tool_source:ots_metrics",
+        parent_ref="ots_metrics",
+    )
+    usage = ResourceUsageProjectionService(str(db_path))
+    before = await usage.usage(team_id=team.id, actor_user_id=owner.id, selector=selector)
+    assert before.summary.completeness == "partial"
+
+    # The start-up repair relabels it in place: same definition and edges, the unknown revision no longer counts.
+    assert (await service.run_page(apply=True)).projected_count == 1
+    after = await usage.usage(team_id=team.id, actor_user_id=owner.id, selector=selector)
+    assert after.summary.completeness == "complete"
+    assert [item.agent_id for item in after.groups["current"]] == ["osa_legacy"]
+    # History only: one row for the Agent whose live version dropped the source, none for the one still using it.
+    assert [item.agent_id for item in after.groups["history"]] == ["osa_old"]
+    assert (after.summary.current_agent_count, after.summary.historical_agent_count) == (1, 1)

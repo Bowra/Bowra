@@ -85,6 +85,6 @@ describe("SettingsShell section navigation", () => {
     vi.mocked(fetchMe).mockResolvedValue({ id: "u1", team_role: "owner" } as MeUser);
     renderIntl(<SettingsShell active="tools"><div>content</div></SettingsShell>);
     await screen.findByText("content");
-    expect(screen.getByRole("link", { name: "返回工具" }).getAttribute("href")).toBe("/capabilities/?type=tools");
+    expect(screen.getByRole("link", { name: "返回工具" }).getAttribute("href")).toBe("/capabilities/tools/");
   });
 });

@@ -169,6 +169,38 @@ async def test_an_older_base_is_refused_with_who_saved_the_newer_version(stores,
     ) == 2
 
 
+async def test_a_pruned_base_is_a_newer_version_conflict_until_the_file_is_deleted(stores, client):
+    """One window keeps version 1 open while another saves three more, so pruning removes version 1 (116 acceptance)."""
+    store, _ = stores
+    http, _, _ = client
+    inventory_path, edits_path = "/api/v1/sessions/s_e/results/presentation-edit/inventory", "/api/v1/sessions/s_e/results/presentation-edits"
+    deck = await _agent_deck(store)
+    stale = http.post(inventory_path, json={"artifact_id": deck.id}).json()
+    latest, before = deck.id, "2025 年 Q1 季度销售表现"
+    for after in ("2026 年 Q1 季度销售表现", "2026 年 Q2 季度销售表现", "2026 年 Q3 季度销售表现"):
+        current = http.post(inventory_path, json={"artifact_id": latest}).json()
+        saved = http.post(edits_path, json={"artifact_id": latest, "edits": [_title_edit(current, before, after)]})
+        assert saved.status_code == 201, saved.text
+        latest, before = saved.json()["artifact_id"], after
+    assert await store.prune_versions(await store.prune_version_candidates([deck.id]), kb_protected=set()) == 1
+    assert await store.get(deck.id) is None, "Only the newest three versions stay live"
+    requests = (
+        (inventory_path, {"artifact_id": deck.id}),
+        (edits_path, {"artifact_id": deck.id, "edits": [_title_edit(stale, "2025 年 Q1 季度销售表现", "人改的标题")]}),
+    )
+    for path, body in requests:
+        response = http.post(path, json=body)
+        assert response.status_code == 409, f"{path}: {response.text}"
+        error = response.json()["detail"]["error"]
+        assert error["code"] == "version_target_not_latest" and error["latest"]["artifact_id"] == latest
+        assert error["latest"]["version_no"] == 4 and error["latest"]["produced_by"] == "user", "As for any older base"
+
+    assert await store.soft_delete(latest, user_id="u_owner")
+    for path, body in (*requests, (inventory_path, {"artifact_id": latest})):
+        response = http.post(path, json=body)
+        assert response.status_code == 404 and response.json()["detail"]["error"]["code"] == "results_scope_unavailable", path
+
+
 async def test_an_edit_on_changed_text_is_refused_by_index(stores, client):
     store, _ = stores
     http, _, _ = client

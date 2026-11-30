@@ -13,7 +13,6 @@ from bowhead_core.sqlite_domain_runtime import connect_sync
 
 FeishuAppType = Literal["internal", "store"]
 FeishuEventIngress = Literal["webhook", "long_connection", "disabled"]
-LONG_CONNECTION_RESTART_FIELDS = frozenset({"enabled", "event_ingress", "app_id", "app_secret"})
 
 logger = logging.getLogger(__name__)
 

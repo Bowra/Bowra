@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { fetchWorkspaces, setLastWorkspace, type WorkspaceDTO } from "./api";
 import { useLocale } from "next-intl";
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from "./locale";
+import { DEFAULT_LOCALE, isAvailableLocale } from "./locale";
 import { staticTranslator } from "./locale-messages";
 import { createSharedResource, useSharedResource } from "./shared-resource";
 import { TEAM_CHANGED_EVENT } from "./team-storage";
@@ -25,6 +25,12 @@ import { TEAM_CHANGED_EVENT } from "./team-storage";
 import { getActiveSpaceId as _getLS, setActiveSpaceId as _setLS, setTabSpaceId } from "@/lib/space-storage";
 const EVT_CHANGED = "bowhead:workspace-changed";
 const EVT_INVALIDATED = "bowhead:workspaces-invalidated";
+/**
+ * Fired only when this tab explicitly chooses a Space (switchActiveSpace), never when a Session's
+ * own Space is restored. A conversation stays in the Space it belongs to, so the chat page leaves
+ * an open conversation when this fires; `detail` is the chosen Space id.
+ */
+export const SPACE_SWITCHED_EVENT = "bowhead:space-switched";
 
 interface SpaceListResult {
   items: WorkspaceDTO[];
@@ -89,6 +95,9 @@ export function restoreActiveSpace(id: string) {
 export function switchActiveSpace(id: string) {
   writeLS(id);
   restoreActiveSpace(id);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SPACE_SWITCHED_EVENT, { detail: id }));
+  }
   // B1: persist to server (preferences.last_workspace_id) so /me/workspaces active_id —
   // read by Overview / Workspaces-list / Members / Glossary / turn-runner — reflects the
   // choice and survives reload / new device. Non-fatal on failure (localStorage cache).
@@ -204,7 +213,7 @@ export function useSpace(): SpaceState {
   const locale = useLocale();
   const t = staticTranslator(
     "space_label",
-    (SUPPORTED_LOCALES as readonly string[]).includes(locale) ? (locale as Locale) : DEFAULT_LOCALE,
+    isAvailableLocale(locale) ? locale : DEFAULT_LOCALE,
   );
   const activeName =
     items.find((w) => w.id === activeId)?.name ||

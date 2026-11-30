@@ -172,7 +172,7 @@ def test_no_hint_when_the_failure_is_unrelated() -> None:
 # ─── ③ Artifact fetch failures must point to base-path misconfiguration ───
 
 
-def test_artifact_404_points_at_the_gateway_base_path() -> None:
+def test_artifact_404_points_at_the_gateway_base_path(tmp_path) -> None:
     """★ 实测：同一个 artifact id 少了部署前缀 404、带上前缀 200。裸的「HTTP Error 404」
     看不出这一层，ops 会去查 artifact 存不存在（存在），白绕一圈。"""
     import urllib.error
@@ -187,7 +187,7 @@ def test_artifact_404_points_at_the_gateway_base_path() -> None:
     r.urllib.request.build_opener = lambda *_a, **_kw: _Opener()
     try:
         try:
-            r._fetch_artifact("art_x", "https://host.example")
+            r._fetch_artifact("art_x", "https://host.example", tmp_path / "file", max_bytes=1024)
         except RuntimeError as e:
             msg = str(e)
         else:
@@ -201,7 +201,7 @@ def test_artifact_404_points_at_the_gateway_base_path() -> None:
     assert "https://host.example" in msg  # Include the actual base so operations can immediately spot the missing part.
 
 
-def test_non_404_http_error_is_not_reinterpreted() -> None:
+def test_non_404_http_error_is_not_reinterpreted(tmp_path) -> None:
     """负对照：401/500 不是前缀问题，别硬套这套说辞。"""
     import urllib.error
 
@@ -215,7 +215,7 @@ def test_non_404_http_error_is_not_reinterpreted() -> None:
     r.urllib.request.build_opener = lambda *_a, **_kw: _Opener()
     try:
         try:
-            r._fetch_artifact("art_x", "https://host.example")
+            r._fetch_artifact("art_x", "https://host.example", tmp_path / "file", max_bytes=1024)
         except urllib.error.HTTPError as e:
             assert e.code == 401
         else:

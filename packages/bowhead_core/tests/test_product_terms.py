@@ -26,6 +26,15 @@ def _write_yaml(tmp_path: Path, content: str) -> Path:
     return p
 
 
+def test_spanish_glossary_uses_translations_and_legacy_fallback(tmp_path: Path) -> None:
+    catalog = load_catalog(default_catalog_path())
+    assert catalog.terms["report"].label("es-ES") == "informe"
+    assert catalog.terms["agent"].label("es-ES") == "Agent"
+    assert "- report → informe" in catalog.render_prompt_section(AGENT_ANALYST, output_language="es-ES")
+    legacy = load_catalog(_write_yaml(tmp_path, "terms:\n  report:\n    en: Report\n    zh: 报告\n    agents: [all]\n"))
+    assert legacy.terms["report"].label("es-ES") == "Report"
+
+
 class TestLoadCatalog:
     def test_load_basic(self, tmp_path: Path) -> None:
         path = _write_yaml(

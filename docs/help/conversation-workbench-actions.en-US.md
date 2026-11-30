@@ -35,7 +35,7 @@ If the connection is interrupted, Bowra checks the original request when you reo
 
 ## Drag files into the conversation
 
-- To attach a copied image or screenshot, click the message box and press **⌘V** on Mac or **Ctrl+V** on Windows or Linux. Wait for the image to finish uploading before sending.
+- Copy one or more files or a screenshot, click the message box, and press **⌘V** on Mac or **Ctrl+V** on Windows or Linux. Wait for the attachments to finish uploading, then send. If only a path or link appears, use **+** to select the file.
 - Drag files from your computer onto the conversation area (the column with the messages and the composer) and a dashed frame appears. When it says **Drop to add to this message**, release the mouse: the files are added to the composer as attachments and start uploading, just as if you had selected **+** at the bottom left of the composer.
 - If the files can't be added, the frame turns red and says why, for example everything you're dragging is a video, audio, or another unsupported type, the message already has too many attachments, or attachments can't be added right now. Releasing then adds nothing.
 - When you drag several files at once, you can drop as long as some of them can be added: those upload as usual, and any unsupported file shows up in the composer as an attachment with the reason, which you can remove.

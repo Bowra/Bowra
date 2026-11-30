@@ -3,6 +3,7 @@
 import { appFetch as fetch, appPath } from "@/lib/base-path";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { useTranslations } from "next-intl";
 import { formatDateTime, getCurrentLocale } from "@/lib/locale";
@@ -246,6 +247,7 @@ export function DataTabFiles({
   onViewerModeChange,
   viewerOnly = false,
   compactToolbar,
+  headerHost,
   artifactItems,
   artifactItemsError = null,
   onArtifactItemsRetry,
@@ -270,6 +272,8 @@ export function DataTabFiles({
   ) => void;
   viewerOnly?: boolean;
   compactToolbar?: CompactResultToolbar;
+  /** Results pane redesign §6: the file's title and actions render here, in the Results header row. */
+  headerHost?: HTMLElement | null;
   artifactItems?: ArtifactItem[] | null;
   artifactItemsError?: ResultsWorkspaceErrorClass | null;
   onArtifactItemsRetry?: () => void;
@@ -385,6 +389,7 @@ export function DataTabFiles({
         scope={scope}
         standalone
         compactToolbar={compactToolbar}
+        headerHost={headerHost}
         viewerMode={viewerMode}
         onViewerModeChange={onViewerModeChange}
         onRegenerateExport={onRegenerateExport}
@@ -572,6 +577,7 @@ export function FilePreviewer({
   onClose,
   standalone = false,
   compactToolbar,
+  headerHost,
   viewerMode,
   onViewerModeChange,
   onRegenerateExport,
@@ -590,6 +596,7 @@ export function FilePreviewer({
   onClose?: () => void;
   standalone?: boolean;
   compactToolbar?: CompactResultToolbar;
+  headerHost?: HTMLElement | null;
   viewerMode?: ResultsViewerMode;
   onViewerModeChange?: (
     mode: ResultsViewerMode,
@@ -623,6 +630,14 @@ export function FilePreviewer({
   const representation = useArtifactRepresentation({ sessionId, artifactId: item.id, scope, mode, profile });
   const preview = representation.data;
   const err = representation.error;
+  // An open editor keeps its viewer: a revalidation that finds this version gone (pruned while it was
+  // open, or deleted) must not remount the viewer and drop unsaved edits; the editor's save names the
+  // newer version instead. The viewer takes the new scope once the editor closes.
+  const [editorOpen, setEditorOpen] = useState(false);
+  const liveScope = representation.scopeUnavailable ? "unavailable" : "authorized";
+  const heldScopeRef = useRef(liveScope);
+  useEffect(() => { if (!editorOpen) heldScopeRef.current = liveScope; }, [editorOpen, liveScope]);
+  const viewerScope = editorOpen ? heldScopeRef.current : liveScope;
   const failureRef = useRef(onOpenFailed);
   failureRef.current = onOpenFailed;
   useEffect(() => { if (err) failureRef.current?.(err); }, [err]);
@@ -716,6 +731,7 @@ export function FilePreviewer({
           capabilities={capabilities}
           resultRole={resultRole}
           compactToolbar={compactToolbar}
+          headerHost={headerHost}
           viewerModes={viewerModes}
           mode={mode}
           downloadLabel={downloadLabel}
@@ -727,10 +743,12 @@ export function FilePreviewer({
         />
       ) : (
         <ArtifactPreview
-          key={`${representation.contextKey}:${representation.scopeUnavailable ? "unavailable" : "authorized"}`}
+          key={`${representation.contextKey}:${viewerScope}`}
+          onEditingChange={setEditorOpen}
           fileId={item.id}
           filename={item.filename}
           compactToolbar={compactToolbar}
+          headerHost={headerHost}
           mime={item.mime}
           sizeLabel={fmtArtifactSize(item.size)}
           preview={preview}
@@ -772,6 +790,7 @@ function ArtifactDetails({
   capabilities,
   resultRole,
   compactToolbar,
+  headerHost,
   viewerModes,
   mode,
   downloadLabel,
@@ -788,6 +807,7 @@ function ArtifactDetails({
   capabilities: ReadonlySet<ResultCapability>;
   resultRole: ArtifactResultRole;
   compactToolbar?: CompactResultToolbar;
+  headerHost?: HTMLElement | null;
   viewerModes: readonly ResultsViewerMode[];
   mode: ResultsViewerMode;
   downloadLabel?: string;
@@ -816,8 +836,7 @@ function ArtifactDetails({
     ],
     [t("detail_id"), item.id],
   ];
-  return (
-    <div className="artifact-details">
+  const head = (
       <div className={clsx("artifact-details-head", { "result-file-toolbar": compactToolbar })}>
         {compactToolbar?.title ?? <div>
           <strong title={item.filename}>{item.filename}</strong>
@@ -847,6 +866,10 @@ function ArtifactDetails({
           ) : null}
         </div>
       </div>
+  );
+  return (
+    <div className="artifact-details">
+      {headerHost && !compactToolbar ? createPortal(head, headerHost) : head}
       {compactToolbar ? <p className="result-file-details-note">{t("details_exact_object")}</p> : null}
       <dl>
         {rows.map(([label, value]) => (

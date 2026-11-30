@@ -28,6 +28,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, SecretStr
 
 from bowhead_gateway._entitlement_gate import feature_license_checker
+from bowhead_gateway.connector_presets import presets_for
 from bowhead_gateway.public_url import PublicEntryRequiredError, restore_oauth_public_access_context, team_public_app_url
 from bowhead_gateway.routes.auth import _current_user, _store
 from bowhead_gateway.slack.store import SlackStore
@@ -82,7 +83,9 @@ class ConnectionInput(BaseModel):
     # "oauth" only renames or refreshes a signed-in connection; signing in uses /oauth/authorize.
     auth_type: Literal["none", "bearer", "api_key", "oauth"] = "none"
     value: SecretStr | None = None
-    header: str = Field(default="X-API-Key", max_length=64)
+    # API key header name. Omitted on an edit, the stored one is kept; given without a new value,
+    # only the header changes and the saved key stays.
+    header: str | None = Field(default=None, max_length=64)
     version: int | None = None
 
 
@@ -200,6 +203,17 @@ class OAuthAuthorizeInput(BaseModel):
     version: int | None = Field(default=None, ge=1)
 
 
+async def _sign_in_callback(request: Request, team_id: str) -> tuple[Any, str]:
+    """The public-entry context and the exact callback address a sign-in started by this request registers.
+
+    The presets catalog judges HTTPS from the same address, so it never offers a sign-in the
+    authorize route cannot complete."""
+    from bowhead_gateway.public_url import public_app_url_for_base, team_public_access_context
+
+    public_context = await team_public_access_context(request, team_id=team_id)
+    return public_context, public_app_url_for_base(public_context.base_url, _OAUTH_CALLBACK_PATH)
+
+
 @router.post("/oauth/authorize", dependencies=[Depends(_enabled)])
 async def authorize_oauth(
     body: OAuthAuthorizeInput,
@@ -216,13 +230,10 @@ async def authorize_oauth(
     from bowhead_core.mcp_oauth import FernetTokenStorage, McpOAuthRegistrationRefused, begin_mcp_oauth
     from mcp.client.auth.oauth2 import PKCEParameters
 
-    from bowhead_gateway.public_url import public_app_url_for_base, team_public_access_context
-
     try:
-        public_context = await team_public_access_context(request, team_id=user.team_id)
+        public_context, redirect_uri = await _sign_in_callback(request, user.team_id)
     except PublicEntryRequiredError:
         raise HTTPException(409, detail={"code": "personal_mcp_public_entry_required"}) from None
-    redirect_uri = public_app_url_for_base(public_context.base_url, _OAUTH_CALLBACK_PATH)
     created = False
     try:
         if body.connection_id:
@@ -418,7 +429,9 @@ async def _save(body: ConnectionInput, user: User, registry: PersonalMcpStore, i
             credentials = None
         else:
             if body.value is not None:
-                credentials = {"value": body.value.get_secret_value(), "header": body.header}
+                credentials = {"value": body.value.get_secret_value(), "header": body.header or "X-API-Key"}
+            elif credentials and body.auth_type == "api_key" and body.header is not None:
+                credentials = {**credentials, "header": body.header}
             if body.auth_type == "none":
                 credentials = {}
             headers = auth_headers(body.auth_type, credentials or {})
@@ -456,6 +469,57 @@ async def _offer_sign_in(endpoint: str) -> None:
     if probe.registration_supported is False:
         raise HTTPException(422, detail={"code": "personal_mcp_admin_app_required", "provider_host": host})
     raise HTTPException(409, detail={"code": "personal_mcp_needs_oauth", "provider_host": host})
+
+
+class PreviewInput(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2048)
+    # A sign-in starts at /oauth/authorize; a preview reads with a static credential or none.
+    auth_type: Literal["none", "bearer", "api_key"] = "none"
+    value: SecretStr | None = None
+    header: str = Field(default="X-API-Key", max_length=64)
+
+
+@router.post("/preview", dependencies=[Depends(_enabled)])
+async def preview(body: PreviewInput, response: Response) -> dict[str, Any]:
+    """Read a service's tool list before anything is saved, for the add-connection wizard.
+
+    Runs the same checks as create (address policy, credential rules, bounded reads, the
+    needs-sign-in probe) and returns the same errors. Stores nothing and never returns the
+    credential; create reads the list again itself rather than trusting this one."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        endpoint = normalize_endpoint(body.endpoint)
+        credentials = {} if body.auth_type == "none" or body.value is None else {"value": body.value.get_secret_value(), "header": body.header}
+        headers = auth_headers(body.auth_type, credentials)
+        try:
+            tools = await discover(endpoint, headers)
+        except PersonalMcpError as exc:
+            if str(exc) == "personal_mcp_discovery_failed" and body.auth_type == "none":
+                await _offer_sign_in(endpoint)
+            raise
+    except PersonalMcpError as exc:
+        raise _error(exc) from None
+    return {
+        "endpoint": endpoint,
+        "tools": [{"remote_name": _safe(tool["remote_name"]), "description": tool["description"], "risk": tool["risk"]} for tool in tools],
+    }
+
+
+@router.get("/presets")
+async def presets(request: Request, response: Response, user: User = Depends(_current_user)) -> dict[str, Any]:
+    """The curated one-click connectors a member can add for themselves.
+
+    Empty without the MCP licence. Sign-in presets show only when this request's callback address
+    is HTTPS, judged from the address /oauth/authorize would register; when no address can be
+    worked out they are hidden, because that sign-in could not start either."""
+    response.headers["Cache-Control"] = "private, no-store"
+    licensed = await feature_license_checker(request.app, "mcp")(user.team_id)
+    try:
+        _, callback = await _sign_in_callback(request, user.team_id)
+        callback_https = urlsplit(callback).scheme == "https"
+    except Exception:  # noqa: BLE001 - a read-only catalog fails closed, never 500
+        callback_https = False
+    return {"items": presets_for(mcp_licensed=licensed, oauth_callback_https=callback_https)}
 
 
 @router.post("", dependencies=[Depends(_enabled)])

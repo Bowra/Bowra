@@ -26,6 +26,7 @@ export type FileErrorKey =
   | "errors.file_in_knowledge_base"
   | "errors.file_in_document"
   | "errors.file_too_large"
+  | "errors.storage_quota_exceeded"
   | "errors.file_type_unsupported"
   | "errors.office_type_mismatch"
   | "errors.office_invalid_package"
@@ -48,6 +49,7 @@ export type FileErrorKey =
   | "errors.restore_failed"
   | "errors.purge_failed"
   | "errors.preview_failed"
+  | "errors.preview_size_limit"
   | "errors.category_failed"
   | "errors.usages_failed";
 
@@ -65,6 +67,9 @@ const FILE_ERROR_KEY: Readonly<Record<string, FileErrorKey>> = {
   file_in_knowledge_base: "errors.file_in_knowledge_base",
   file_in_document: "errors.file_in_document",
   file_too_large: "errors.file_too_large",
+  file_storage_quota_exceeded: "errors.storage_quota_exceeded",
+  file_storage_reservation_expired: "errors.upload_expired",
+  file_storage_scope_unavailable: "errors.access_denied",
   file_type_unsupported: "errors.file_type_unsupported",
   file_office_type_mismatch: "errors.office_type_mismatch",
   file_office_invalid_package: "errors.office_invalid_package",
@@ -83,6 +88,7 @@ const FILE_ERROR_KEY: Readonly<Record<string, FileErrorKey>> = {
   file_upload_in_progress: "errors.upload_in_progress",
   file_upload_empty: "errors.invalid_request",
   file_preview_failed: "errors.preview_failed",
+  file_preview_size_limit: "errors.preview_size_limit",
   file_content_missing: "errors.file_content_missing",
   file_service_unavailable: "errors.service_unavailable",
   file_access_service_unavailable: "errors.service_unavailable",

@@ -101,8 +101,8 @@ describe("模型页映射（Page Layout Spec：页头、分组卡片、垂直节
     expect(on(".mset .overview-ledger-header")).toMatchObject({ "min-height": "32px", background: "var(--c-surface-2)", "font-size": "0.71875rem", "font-weight": "600" });
   });
 
-  it("等宽大写小字改为系统字普通字（字段名、步骤、来源标记）", () => {
-    expect(on(".mset :is(.pcard-field .fl, .connect-head .step)")).toMatchObject({
+  it("等宽大写小字改为系统字普通字（字段名、来源标记）", () => {
+    expect(on(".mset .pcard-field .fl")).toMatchObject({
       "font-family": "var(--font-control)",
       "text-transform": "none",
       "letter-spacing": "normal",

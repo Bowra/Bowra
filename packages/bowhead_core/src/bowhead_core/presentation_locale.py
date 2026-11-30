@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-SupportedPresentationLocale = Literal["zh-CN", "en-US", "de-DE", "fr-FR"]
+SupportedPresentationLocale = Literal["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"]
 DEFAULT_PRESENTATION_LOCALE: SupportedPresentationLocale = "en-US"
 _LOCALE_RE = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 
@@ -25,6 +25,8 @@ def canonicalize_supported_locale(value: object) -> SupportedPresentationLocale 
         return "de-DE"
     if primary == "fr":
         return "fr-FR"
+    if primary == "es":
+        return "es-ES"
     return None
 
 

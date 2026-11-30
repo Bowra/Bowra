@@ -586,11 +586,13 @@
   border-top: 1px solid var(--c-line);
 }
 
+/* Article tables: frame, header rule, row rules and column rules all draw the one table line; the header sits on
+   the table surface. */
 .tableScroll {
   overflow-x: auto;
   margin-top: 20px;
   margin-bottom: 28px;
-  border: 1px solid var(--c-line);
+  border: var(--hairline) solid var(--c-separator);
   border-radius: var(--r-lg);
   background: var(--c-surface);
 }
@@ -611,8 +613,8 @@
 .article th,
 .article td {
   padding: 12px 14px;
-  border-right: 1px solid var(--c-line-2);
-  border-bottom: 1px solid var(--c-line-2);
+  border-right: var(--hairline) solid var(--c-separator);
+  border-bottom: var(--hairline) solid var(--c-separator);
   vertical-align: top;
   text-align: left;
 }
@@ -628,7 +630,7 @@
 
 .article th {
   color: var(--c-ink);
-  background: var(--c-surface-2);
+  background: transparent;
   font-weight: 700;
 }
 

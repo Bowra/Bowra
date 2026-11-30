@@ -18,6 +18,7 @@ from bowhead_core.agent_marketplace_search_text import (
     SYSTEM_AGENT_TEXT_LOCALES,
     system_agent_message_keys,
 )
+from bowhead_core.agent_release_read_store import AgentReleaseReadStore
 from bowhead_core.agent_revision_store import AgentSemanticSafetyResult
 from bowhead_core.agent_version_automation import AgentVersionAutomationStore
 from bowhead_core.builtin_subagent_override_store import BuiltinSubagentOverrideStore
@@ -1549,6 +1550,101 @@ async def test_created_by_me_marks_archived_agents(app_client) -> None:
     after = await client.get("/api/v1/agents/manage?view=created")
     assert after.status_code == 200, after.text
     assert [(item["agent_id"], item["lifecycle_state"]) for item in after.json()["items"]] == [("osa_1", "archived")]
+
+
+def _add_pending_candidate(db_path) -> None:
+    with sqlite3.connect(db_path) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute(
+            """
+            INSERT INTO team_subagent_release_candidate(
+              id,team_id,subagent_id,revision_id,base_live_release_id,
+              target_audience_json,target_audience_hash,capability_fingerprint,
+              dependency_fingerprint,risk_compiler_version,risk_json,safety_report_id,
+              candidate_hash,state,row_version,submitted_by,submitted_at,updated_at
+            ) SELECT 'arc_route_pending',team_id,subagent_id,revision_id,id,audience_snapshot_json,
+                     audience_hash,capability_fingerprint,dependency_fingerprint,
+                     'seed',risk_json,safety_report_id,?,'pending',1,activated_by,
+                     activated_at,activated_at
+              FROM team_subagent_release WHERE id='arl_route_initial'
+            """,
+            ("sha256:" + "2" * 64,),
+        )
+        db.commit()
+
+
+@pytest.mark.asyncio
+async def test_created_rows_say_which_version_is_live_and_who_can_use_it(app_client) -> None:
+    """我创建的 table: the live version, nothing awaiting review, and a private audience as counts."""
+    client, db_path = app_client
+    _enable_revisioned_agent(db_path, owner_user_id="user_1")
+    managed = await client.get("/api/v1/agents/manage?view=created")
+    assert managed.status_code == 200, managed.text
+    [item] = managed.json()["items"]
+    assert item["release_summary"] == {
+        "release_sequence": 1,
+        "pending_review_sequence": None,
+        "audience": {"mode": "private", "user_count": 0, "group_count": 0},
+    }
+
+
+@pytest.mark.asyncio
+async def test_created_rows_name_the_version_awaiting_review_and_count_a_named_audience(app_client) -> None:
+    client, db_path = app_client
+    _enable_revisioned_agent(
+        db_path,
+        owner_user_id="user_1",
+        audience_mode="custom",
+        audience_snapshot={"effective_mode": "custom", "group_ids": ["grp_1"], "schema_version": 1, "user_ids": ["owner_1", "user_1"]},
+    )
+    _add_pending_candidate(db_path)
+    managed = await client.get("/api/v1/agents/manage?view=created")
+    assert managed.status_code == 200, managed.text
+    [item] = managed.json()["items"]
+    assert item["release_summary"] == {
+        "release_sequence": 1,
+        "pending_review_sequence": 2,
+        "audience": {"mode": "custom", "user_count": 2, "group_count": 1},
+    }
+    # Counts only: the roster itself never reaches the list.
+    assert "grp_1" not in json.dumps(item["release_summary"])
+
+
+@pytest.mark.asyncio
+async def test_created_rows_mark_an_agent_never_released_and_leave_other_views_unchanged(app_client) -> None:
+    client, db_path = app_client
+    with sqlite3.connect(db_path) as connection:
+        # Owned by the caller and never imported into release history.
+        connection.execute("UPDATE team_subagent SET created_by='user_1',owner_user_id='user_1' WHERE id='osa_1'")
+        connection.commit()
+    created = await client.get("/api/v1/agents/manage?view=created")
+    assert created.status_code == 200, created.text
+    [item] = created.json()["items"]
+    assert item["release_summary"] == {"release_sequence": None, "pending_review_sequence": None, "audience": None}
+
+    # The team view lists the same Agent without the Owner's release facts.
+    team = await client.get("/api/v1/agents/manage?view=team")
+    assert team.status_code == 200, team.text
+    assert team.json()["view"] == "team"
+    assert [row["agent_id"] for row in team.json()["items"]] == ["osa_1"]
+    assert "release_summary" not in team.json()["items"][0]
+
+
+@pytest.mark.asyncio
+async def test_owner_release_summaries_skip_agents_the_caller_does_not_own(app_client) -> None:
+    _client, db_path = app_client
+    _enable_revisioned_agent(db_path, owner_user_id="owner_1", audience_mode="teamwide")
+    store = AgentReleaseReadStore(str(db_path))
+    assert await store.owner_release_summaries(team_id="team_1", actor_user_id="user_1", agent_ids=["osa_1"]) == {}
+    owned = await store.owner_release_summaries(team_id="team_1", actor_user_id="owner_1", agent_ids=["osa_1", "osa_missing"])
+    assert owned == {
+        "osa_1": {
+            "release_sequence": 1,
+            "pending_review_sequence": None,
+            "audience": {"mode": "teamwide", "user_count": 0, "group_count": 0},
+        },
+    }
+    assert await store.owner_release_summaries(team_id="team_1", actor_user_id="owner_1", agent_ids=[]) == {}
 
 
 @pytest.mark.asyncio
@@ -3583,7 +3679,8 @@ async def test_authoring_catalog_lists_selectable_plugins_while_the_switch_is_on
     assert builtin["email"]["unavailable_tools"] == ["send_email"]
     assert builtin["email"]["listing"]["zh-CN"]["use_when"]
     # Google delivery is only waiting for the team's Google connection, not for a confirmation path.
-    assert builtin["google-delivery"]["locked_reason"] == "not_ready"
+    # Google Workspace is switched off in this deployment: nobody can set it up here, so it is not "not ready".
+    assert builtin["google-delivery"]["locked_reason"] == "not_in_deployment"
     # The team owner may see Plugins the team disabled or has not set up (members do not).
     assert plugins["viewer_can_manage"] is True
     assert builtin["settings-space-preferences"] == {
@@ -3805,6 +3902,22 @@ async def test_knowledge_base_picker_waits_for_the_backfill_and_saves_only_usabl
         audience_level="use",
         owner_user_id="owner_1",
     )
+    with sqlite3.connect(files_db) as connection:
+        connection.create_function("bowhead_file_retention_unavailable_v1", 1, lambda _artifact_id: 0)
+        # The Space default holds its files that name no knowledge base; a removed file counts nowhere.
+        for file_id, knowledge_base_id, deleted in (
+            ("kbf_loose_1", None, None),
+            ("kbf_loose_2", None, None),
+            ("kbf_manual", manual.id, None),
+            ("kbf_manual_gone", manual.id, "2026-10-04"),
+        ):
+            connection.execute(
+                "INSERT INTO kb_files(file_id,artifact_id,filename,mime_type,size_bytes,scope,scope_id,workspace_id,team_id,uploaded_by,"
+                "uploaded_at,parse_status,soft_deleted_at,knowledge_base_id) VALUES (?,?,?,'application/pdf',10,'space','ws_kb','ws_kb','team_1','owner_1',"
+                "'2026-10-03','done',?,?)",
+                (file_id, f"art_{file_id}", f"{file_id}.pdf", deleted, knowledge_base_id),
+            )
+        connection.commit()
     client._transport.app.state.kb_files_store = KbFilesStore(files_db)
     monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
     url = "/api/v1/agents/osa_1/knowledge-base-sources"
@@ -3823,16 +3936,12 @@ async def test_knowledge_base_picker_waits_for_the_backfill_and_saves_only_usabl
     monkeypatch.setattr(kb_maintenance, "chunk_key_backfill_state", backfill_state)
     live = (await client.get("/api/v1/agents/osa_1/working-copy")).json()["live"]
 
-    async def save(*identities):
+    async def save(*identities, prompt=None, row_version=None):
         policy = {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": list(identities)}
+        definition = {**live["definition"], "knowledge_access": policy, **({"system_prompt": prompt} if prompt else {})}
         return await client.patch(
             "/api/v1/agents/osa_1/working-copy",
-            json={
-                "definition": {**live["definition"], "knowledge_access": policy},
-                "listing": live["listing"],
-                "audience": live["audience"],
-                "expected_row_version": None,
-            },
+            json={"definition": definition, "listing": live["listing"], "audience": live["audience"], "expected_row_version": row_version},
         )
 
     preparing = await client.get(url)
@@ -3850,7 +3959,9 @@ async def test_knowledge_base_picker_waits_for_the_backfill_and_saves_only_usabl
     assert [(group["home"], group["home_id"]) for group in groups] == [("personal", "user_1"), ("space", "ws_kb"), ("team", "team_1")]
     assert groups[1]["name"] == "Store operations"
     assert [item["id"] for item in groups[1]["items"]] == [default_knowledge_base_id("team_1", "space", "ws_kb"), manual.id]
+    assert [item["file_count"] for item in groups[1]["items"]] == [2, 1]
     assert [item["id"] for item in groups[2]["items"]] == [team_default]
+    assert groups[2]["items"][0]["file_count"] == 0
     assert [item["id"] for item in picker.json()["selected_items"]] == [manual.id]
     for absent in (hidden.id, elsewhere.id, "Payroll", "Minutes"):
         assert absent not in picker.text
@@ -3868,6 +3979,24 @@ async def test_knowledge_base_picker_waits_for_the_backfill_and_saves_only_usabl
     malformed = await client.get(url, params=[("selected", "kbase_short")])
     assert malformed.status_code == 422
 
+    # The editor leaves the Space: the saved Space knowledge base is unavailable to them now, but it never
+    # blocks an unrelated save; adding a knowledge base they cannot use is still refused.
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DELETE FROM workspace_members WHERE workspace_id='ws_kb' AND user_id='user_1'")
+        connection.commit()
+    stale = await client.get(url, params=[("selected", team_default), ("selected", manual.id)])
+    assert [item["id"] for item in stale.json()["selected_items"]] == [team_default]
+    version = reopened["working_copy"]["row_version"]
+    unrelated = await save(team_default, manual.id, prompt="Answer from the store manual.", row_version=version)
+    assert unrelated.status_code == 200, unrelated.text
+    version = (await client.get("/api/v1/agents/osa_1/working-copy")).json()["working_copy"]["row_version"]
+    added = await save(team_default, manual.id, hidden.id, prompt="Answer from the store manual.", row_version=version)
+    assert added.status_code == 422, added.text
+    assert added.json()["detail"]["error"]["code"] == "agent_knowledge_base_unavailable"
+    assert hidden.id not in added.text
+    removed = await save(team_default, prompt="Answer from the store manual.", row_version=version)
+    assert removed.status_code == 200, removed.text
+
 
 @pytest.mark.asyncio
 async def test_authoring_catalog_stops_offering_a_tool_the_team_turned_off(app_client) -> None:
@@ -3883,3 +4012,8 @@ async def test_authoring_catalog_stops_offering_a_tool_the_team_turned_off(app_c
     assert "web_search" not in {tool["stable_ref"] for tool in body["tools"]}
     assert body["team_disabled_tools"] == ["web_search"]
     assert "bi_query" in {tool["stable_ref"] for tool in body["tools"]}
+    # Google Workspace is switched off in this deployment: its write Tools are hidden and named the same way.
+    assert set(body["deployment_unavailable_tools"]) == {"google_doc_write", "google_sheet_write", "google_slides_write"}
+    assert not {"google_doc_write", "google_sheet_write", "google_slides_write"} & {tool["stable_ref"] for tool in body["tools"]}
+    google_plugin = next(item for item in body["plugins"]["builtin"] if item["name"] == "google-delivery")
+    assert google_plugin["locked_reason"] == "not_in_deployment"

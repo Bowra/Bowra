@@ -2,12 +2,13 @@
 // mockup ⑥), plus M7 (chunk text without HTML tags or Markdown code fences). Switch off: today's drawer.
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { KbFileDTO } from "@/lib/kb-api";
 import messagesZh from "@/messages/zh-CN.json";
+import { openRowMenu } from "@/__tests__/row-actions";
 
 import { SPACES_FIXTURE, directoryFixture, knowledgeBase } from "./bases/kb-target-picker.fixtures";
 
@@ -84,6 +85,12 @@ function renderDrawer(f: KbFileDTO, props: { onMove?: () => void; onChangeScope?
   );
 }
 
+/** The reader opens on Content (a PDF): knowledge base rows live in Details, paragraphs in Paragraphs. */
+function openTab(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+}
+const MENU = "开店检查清单 2026.pdf的更多操作";
+
 function summary(people: number, edit: number) {
   return { summary: { use: people - edit, edit, manage: 0, people } };
 }
@@ -101,6 +108,7 @@ afterEach(cleanup);
 describe("KbFileDrawer · knowledge bases on", () => {
   it("shows the knowledge base as a link and who has access, with View members", async () => {
     renderDrawer(file());
+    openTab("详情");
     expect(screen.getByText("所属知识库")).toBeInTheDocument();
     expect(screen.queryByText(messagesZh.knowledge_base.drawer.meta_scope)).toBeNull();
     expect(screen.getByRole("link", { name: "门店运营手册" })).toHaveAttribute("href", "/knowledge/base/?id=kb_ops");
@@ -114,6 +122,7 @@ describe("KbFileDrawer · knowledge bases on", () => {
   it("resolves a file without a named knowledge base to its scope's default", async () => {
     mocks.members.mockResolvedValue(summary(8, 8));
     renderDrawer(file({ knowledge_base_id: null }));
+    openTab("详情");
     expect(screen.getByRole("link", { name: "商超零售场景" })).toHaveAttribute("href", "/knowledge/base/?id=kb_space");
     await waitFor(() => expect(screen.getByTestId("kb-drawer-access")).toHaveTextContent("空间成员可编辑 · 8 人可使用"));
     expect(screen.getByTestId("kb-drawer-access")).not.toHaveTextContent("可编辑，");
@@ -121,6 +130,7 @@ describe("KbFileDrawer · knowledge bases on", () => {
 
   it("My knowledge is only yours: no member lookup and no View members", () => {
     renderDrawer(file({ scope: "personal", scope_id: "u_1", knowledge_base_id: null }));
+    openTab("详情");
     expect(screen.getByRole("link", { name: "我的知识" })).toBeInTheDocument();
     expect(screen.getByTestId("kb-drawer-access")).toHaveTextContent("仅自己");
     expect(screen.queryByRole("link", { name: "查看成员" })).toBeNull();
@@ -130,24 +140,27 @@ describe("KbFileDrawer · knowledge bases on", () => {
   it("reads a named knowledge base outside this Space's directory by its ID", async () => {
     mocks.getKnowledgeBase.mockResolvedValue(knowledgeBase({ id: "kb_other", home_id: "ws_2", name: "华东门店资料" }));
     renderDrawer(file({ scope_id: "ws_2", knowledge_base_id: "kb_other" }));
+    openTab("详情");
     expect(await screen.findByRole("link", { name: "华东门店资料" })).toHaveAttribute("href", "/knowledge/base/?id=kb_other");
     expect(mocks.getKnowledgeBase).toHaveBeenCalledWith("kb_other");
   });
 
-  it("offers 移到其他知识库… instead of 更改可见范围", () => {
+  it("offers 移到其他知识库… in the ⋯ menu instead of 更改可见范围", async () => {
     const onMove = vi.fn();
     const onChangeScope = vi.fn();
     renderDrawer(file(), { onMove, onChangeScope });
-    expect(screen.queryByRole("button", { name: messagesZh.knowledge_base.drawer.change_scope })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "移到其他知识库…" }));
+    const menu = await openRowMenu(MENU);
+    expect(within(menu).queryByRole("menuitem", { name: messagesZh.knowledge_base.drawer.change_scope })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: messagesZh.knowledge_bases.drawer.move }));
     expect(onMove).toHaveBeenCalledOnce();
     expect(onChangeScope).not.toHaveBeenCalled();
   });
 
-  it("keeps the move entry disabled with the reason when the file may not be moved", () => {
+  it("keeps the move entry disabled with the reason when the file may not be moved", async () => {
     renderDrawer(file({ can_change_scope: false }), { onMove: vi.fn() });
-    const move = screen.getByTestId("kb-drawer-move");
-    expect(move).toBeDisabled();
+    const menu = await openRowMenu(MENU);
+    const move = within(menu).getByRole("menuitem", { name: messagesZh.knowledge_bases.drawer.move });
+    expect(move).toHaveAttribute("aria-disabled", "true");
     expect(move).toHaveAccessibleDescription(messagesZh.knowledge_bases.drawer.move_reason);
   });
 
@@ -157,6 +170,7 @@ describe("KbFileDrawer · knowledge bases on", () => {
       { chunk_id: "c2", content: "```markdown\n# 开业前 1 天\n生鲜区补货\n```", page: 2, section_title: null, chunk_index: 2 },
     ];
     renderDrawer(file());
+    openTab("段落");
     const cards = await screen.findAllByTestId("kb-chunk-card");
     expect(cards).toHaveLength(2);
     expect(cards[0]).toHaveTextContent("开店前 7 天：完成货架安装。");
@@ -167,14 +181,16 @@ describe("KbFileDrawer · knowledge bases on", () => {
 });
 
 describe("KbFileDrawer · knowledge bases off", () => {
-  it("keeps 可见范围 and 更改可见范围 and ignores onMove", () => {
+  it("keeps 可见范围 and 更改可见范围 and ignores onMove", async () => {
     mocks.knowledgeBases = false;
     const onChangeScope = vi.fn();
     renderDrawer(file(), { onMove: vi.fn(), onChangeScope });
+    openTab("详情");
     expect(screen.getByText(messagesZh.knowledge_base.drawer.meta_scope)).toBeInTheDocument();
     expect(screen.queryByText("所属知识库")).toBeNull();
-    expect(screen.queryByTestId("kb-drawer-move")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: messagesZh.knowledge_base.drawer.change_scope }));
+    const menu = await openRowMenu(MENU);
+    expect(within(menu).queryByRole("menuitem", { name: messagesZh.knowledge_bases.drawer.move })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: messagesZh.knowledge_base.drawer.change_scope }));
     expect(onChangeScope).toHaveBeenCalledOnce();
     expect(mocks.members).not.toHaveBeenCalled();
   });

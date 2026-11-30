@@ -25,7 +25,9 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from bowhead_gateway.im.error_messages import im_interface_message, normalize_im_locale
+from bowhead_core.presentation_locale import resolve_presentation_locale
+
+from bowhead_gateway.im.error_messages import im_interface_message
 from bowhead_gateway.public_url import public_app_url_for_base
 
 if TYPE_CHECKING:
@@ -89,7 +91,7 @@ async def _locale(app: Any, user_id: str) -> str:
         except Exception:
             value = None
         if value and value != "auto":
-            return normalize_im_locale(value)
+            return resolve_presentation_locale(value)
     return "en-US"
 
 

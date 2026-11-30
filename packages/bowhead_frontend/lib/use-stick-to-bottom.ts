@@ -69,6 +69,14 @@
  *   opening and closing Results, dragging the divider, the sidebar animation and window resizes.
  * - While following owns the view (the bottom is kept), nothing is restored. A hidden column (width 0,
  *   Results maximized) keeps the record until it is shown again.
+ *
+ * ## Following pins the bottom (2026-11-29 dogfood)
+ *
+ * The scroller has CSS `scroll-behavior: smooth`, and a `scrollTo` with `behavior: "auto"` takes the CSS value. Every
+ * growth of a streaming answer therefore started a glide of about 0.2 s: the new line appeared below the edge (up to
+ * 130 px on 116), then the text slid up, again for every line. A reply shorter than the view never scrolls, so the
+ * motion began once the answer outgrew the view. Following now moves to the bottom at once (`instant`); only
+ * “回到最新” glides, because the reader asked for that move.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -205,8 +213,10 @@ export function useStickToBottom(enabled: boolean): StickToBottomApi {
     const el = scrollElRef.current;
     if (!el) return;
     // jsdom lacks scrollTo; assign scrollTop as fallback so tests can verify behavior.
+    // Following is `instant`, never `auto`: the scroller's CSS `scroll-behavior: smooth` turns `auto` into a
+    // glide (see "Following pins the bottom" in the module notes).
     if (typeof el.scrollTo === "function") {
-      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "instant" });
     } else {
       el.scrollTop = el.scrollHeight;
     }

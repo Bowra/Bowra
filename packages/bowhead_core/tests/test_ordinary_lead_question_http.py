@@ -104,6 +104,8 @@ def call(call_id, name, arguments):
         "reused_rejection",
         "protocol_repair",
         "self_closing_protocol_repair",
+        "answer_card",
+        "legacy_card_entry",
     ],
 )
 async def test_original_answer_continues_non_document_tools_without_replaying_helper(http_start, monkeypatch, caplog, mode):
@@ -193,8 +195,27 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
             return type(result)({**result, "error": "A changed result cannot reuse the original rejection evidence."})
 
         monkeypatch.setattr(ordinary_lead_runtime, "note_ordinary_return_rejection", incomplete_evidence)
-    monkeypatch.setitem(PROFILES, "lead", replace(PROFILES["lead"], tool_whitelist=("subagent_spawn", "clarification_ask", "skill_list", own_tool)))
+    lead_tools = ("subagent_spawn", "clarification_ask", "skill_list", own_tool)
     orchestrator = case.app.state.orchestrator
+    if mode in {"answer_card", "legacy_card_entry"}:
+        from bowhead_core.answer_cards import TOOL, break_even_spec
+
+        # A plain first send offers the answer-card Tool; the resumed generation must offer the same Tools.
+        if not orchestrator.tool_registry.has(TOOL):
+            orchestrator.tool_registry.register(break_even_spec())
+        lead_tools = (*lead_tools, TOOL)
+    if mode == "legacy_card_entry":
+        from bowhead_core import ordinary_lead_runtime
+
+        original_capture = ordinary_lead_runtime.capture_ordinary_lead_loop
+
+        async def capture_without_card_entry(**kwargs):
+            # A card saved before the paused generation's answer-card eligibility was retained.
+            captured = await original_capture(**kwargs)
+            return captured.model_copy(update={"answer_card_entry": None})
+
+        monkeypatch.setattr(ordinary_lead_runtime, "capture_ordinary_lead_loop", capture_without_card_entry)
+    monkeypatch.setitem(PROFILES, "lead", replace(PROFILES["lead"], tool_whitelist=lead_tools))
     context_reductions = []
     overflow_raised = False
     if mode in {"legacy_window_guard", "legacy_context_overflow"}:
@@ -544,6 +565,8 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
             monkeypatch.setattr(ordinary_lead_runtime, "validate_ordinary_retained_materials", refuse_retained)
             caplog.set_level("INFO", logger="bowhead_gateway.turn_service")
             caplog.set_level("INFO", logger="bowhead_core.ordinary_lead_runtime")
+        if mode == "legacy_card_entry":
+            caplog.set_level("INFO", logger="bowhead_core.subagent")
         if mode == "race":
             concurrent = await asyncio.gather(*[case.client.post(f"/api/v1/clarifications/{card_id}/resolve", json=answer_payload) for _ in range(2)])
             assert all(result.status_code in {200, 409} for result in concurrent)
@@ -575,6 +598,41 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
             assert any("ordinary_lead.question_restarted" in message for message in messages)
             assert original not in " ".join(message for message in messages if "question_restart" in message)
             return
+        if mode == "legacy_card_entry":
+            # The resumed generation denies the answer-card Tool, so the saved transcript
+            # cannot continue exactly. The worker restarts Lead from the original request
+            # with the saved answer instead of failing the Turn; the card stays used once.
+            turn = next(row for row in rows(case, "turns") if row["id"] == turn_id)
+            assert turn["status"] == "completed", turn["error"]
+            assert len(lead_calls) == 4 and len(helper_calls) == 1
+            restarted = lead_calls[2]["messages"]
+            assert TOOL in {item["function"]["name"] for item in lead_calls[1]["tools"]}
+            assert TOOL not in {item["function"]["name"] for item in lead_calls[2]["tools"]}
+            assert any(original in str(m.get("content")) and '"original_request"' in str(m.get("content")) for m in restarted)
+            responses = [m for m in restarted if m.get("role") == "user" and "clarification_responses" in str(m.get("content"))]
+            assert len(responses) == 1 and "Board members" in responses[0]["content"]
+            assert "clarification_responses from the original answered cards" in json.dumps(restarted[0]["content"])
+            assert not [m for m in restarted if m.get("tool_call_id") in {"helper-native", "question-native"}]
+            card = next(row for row in rows(case, "clarification_requests") if row["request_id"] == card_id)
+            assert card["injected_at"] is not None and card["continuation_generation"] == 2
+            persisted = [
+                json.loads(row["payload_json"]) | {"type": row["event_type"]} for row in rows(case, "turn_events") if row["turn_id"] == turn_id
+            ]
+            assert not [event for event in persisted if event["type"] == "turn_failed"]
+            resumed_at = next(index for index, event in enumerate(persisted) if event["type"] == "turn.resumed")
+            # One Lead agent card for the resumed generation (agent_spawned repeats its ID on completion).
+            assert (
+                len({event["subagent_id"] for event in persisted[resumed_at:] if event["type"] == "agent_spawned" and event.get("profile") == "lead"})
+                == 1
+            )
+            messages = [record.getMessage() for record in caplog.records]
+            refused = [message for message in messages if "ordinary_lead.exact_resume_refused" in message]
+            assert len(refused) == 1
+            assert "conditions=tool_schemas " in refused[0] and "added_tools=- " in refused[0] and f"removed_tools={TOOL} " in refused[0]
+            assert "restart=True" in refused[0]
+            assert any("ordinary_lead.question_restarted" in message and "site=worker" in message for message in messages)
+            assert original not in " ".join(refused) and "Board members" not in " ".join(refused)
+            return
         if mode == "streamed":
             all_sections = [
                 json.loads(row["payload_json"])["section_id"]
@@ -589,6 +647,11 @@ async def test_original_answer_continues_non_document_tools_without_replaying_he
         # Lead's own call before the helper stays in the retained transcript.
         own = 1 if mode == "mixed_prefix" else 0
         assert len(lead_calls) == (3 if refused else 5 if protocol_repair else 4) + own
+        if mode == "answer_card":
+            from bowhead_core.answer_cards import TOOL
+
+            # The paused and the resumed generations advertise the same answer-card Tool.
+            assert all(TOOL in {item["function"]["name"] for item in body.get("tools", [])} for body in lead_calls)
         messages = lead_calls[(3 if protocol_repair else 2) + own]["messages"]
         if own:
             listed = [m for m in lead_calls[1]["messages"] if m.get("tool_call_id") == "list-before-helper"]

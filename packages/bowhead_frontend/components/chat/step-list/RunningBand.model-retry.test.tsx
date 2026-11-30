@@ -57,3 +57,21 @@ describe("RunningBand with a pending retry", () => {
     expect(container.querySelector("[data-model-retry]")).toBeNull();
   });
 });
+
+describe("RunningBand while a withdrawn answer is rewritten", () => {
+  it("says the answer is being rewritten, naming unsourced amounts for the figure check", () => {
+    const { container, rerender } = render(<RunningBand steps={steps} running rewriting={{ cause: "zero_evidence_numbers" }} />);
+    expect(actionText(container)).toBe("band_rewriting_unsourced");
+    rerender(<RunningBand steps={steps} running rewriting={{}} />);
+    expect(actionText(container)).toBe("band_rewriting");
+    rerender(<RunningBand steps={steps} running rewriting={null} />);
+    expect(actionText(container)).not.toContain("band_rewriting");
+  });
+
+  it("a pending retry ranks ahead of the rewriting line", () => {
+    const { container } = render(
+      <RunningBand steps={steps} running rewriting={{}} modelRetry={{ retry: 1, maxRetries: 3, reason: "network" }} />,
+    );
+    expect(actionText(container)).toBe("band_model_retry_network:1,3");
+  });
+});

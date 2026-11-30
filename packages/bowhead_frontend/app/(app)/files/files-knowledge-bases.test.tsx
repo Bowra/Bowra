@@ -82,6 +82,18 @@ describe("Files page · knowledge bases on", () => {
     expect(await screen.findByRole("link", { name: "查看处理进度" })).toHaveAttribute("href", "/knowledge/base/?file_id=kbf_new&space=ws_1");
   });
 
+  it("without ?add_to_kb defaults to My knowledge, not the current Space's default", async () => {
+    window.history.replaceState(null, "", "/files/");
+    api.promoteFileToKb.mockResolvedValue({ file_id: "kbf_new", workspace_id: null });
+    renderIntl(<FilesPage />);
+    await screen.findByText("九月销售.pdf");
+    fireEvent.click(screen.getByTestId("kb-add"));
+    expect(screen.getByTestId("kb-target-kb_my")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("kb-target-kb_space")).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByTestId("kb-add-confirm"));
+    await waitFor(() => expect(api.promoteFileToKb).toHaveBeenCalledWith("f_plain", "personal", "kb_my"));
+  });
+
   it("the Knowledge column opens the knowledge base page with the file selected", async () => {
     renderIntl(<FilesPage />);
     await screen.findByText("经营手册.pdf");

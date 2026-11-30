@@ -64,7 +64,8 @@ import {
   applyModelRetryScheduled,
   applyNarrativeAppend,
   applyNarrativeSuperseded,
-  applyNarrativeWithdrawn,
+  applyNarrativeWithdrawnHeld,
+  releaseHeldReply,
   applyPeerAgentAttribution,
   applyPeerName,
   applyPeerProse,
@@ -308,7 +309,11 @@ export function dispatchToTurnStore(
       // Narrative characters apply whatever the scope: a reference primary streams Lead
       // narrative from a helper-scoped stream; an ordinary helper reports zero.
       if (withdrawal.narrativeChars > 0) {
-        const dropped = applyNarrativeWithdrawn(turnId, withdrawal.narrativeChars);
+        // The withdrawn text stays on screen, dimmed, until the new attempt replaces it (turn-store `HeldReply`).
+        const dropped = applyNarrativeWithdrawnHeld(turnId, withdrawal.narrativeChars, {
+          reason: withdrawal.reason ?? undefined,
+          cause: withdrawal.cause ?? undefined,
+        });
         // The retried attempt's first delta must not reuse the segId of a beat that
         // no longer exists; when the open segment was dropped, start a fresh one.
         const cursor = _narrativeCursor.get(turnId);
@@ -350,6 +355,7 @@ export function dispatchToTurnStore(
       if (!cardId) return false;
       if (shouldSkipAppliedSeq(cardId, payload)) return true;
       const ev = payload as unknown as StepListCardFinalizedEvent;
+      releaseHeldReply(ev.card_id);
       applyCardFinalized({
         turnId: ev.card_id,
         finalState: ev.state,
@@ -1041,6 +1047,8 @@ export function dispatchToTurnStore(
       const turnId = cardId ?? (payload.turn_id != null ? String(payload.turn_id) : null);
       if (turnId && shouldSkipAppliedSeq(turnId, payload)) return false;
       if (turnId) _invalidateNarrativeSeg(turnId);
+      // The Turn ended: whatever replaced held text is shown (canvas_op_failed does not end the Turn).
+      if (turnId && eventName !== "canvas_op_failed") releaseHeldReply(turnId);
       // The backend can mark a narrative as superseded when its numbers disagree with authoritative report values,
       // and evidenced final_answer has replaced it) → store in turn-store, letting the renderer suppress the narrative beat.
       // This path, rather than runner state, keeps live / archived / F5 consistent: this file is the
@@ -1086,7 +1094,10 @@ export function dispatchToTurnStore(
       // A root wire-level error is a failure terminal too (use-turn-runner "error" case).
       const turnId = cardId ?? (payload.turn_id != null ? String(payload.turn_id) : null);
       const parentAgentId = (payload as { parent_agent_id?: unknown }).parent_agent_id;
-      if (turnId && !parentAgentId) dropLegacyFailureAnswer(turnId);
+      if (turnId && !parentAgentId) {
+        releaseHeldReply(turnId);
+        dropLegacyFailureAnswer(turnId);
+      }
       return false;
     }
 

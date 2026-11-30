@@ -82,6 +82,10 @@ def test_metadata_failure_does_not_fail_original_read():
     assert page_field_contract("unregistered-domain") == {}
 
 
+def test_user_language_field_contract_includes_spanish():
+    assert "es-ES" in json.dumps(page_field_contract("user_language"))
+
+
 @pytest.fixture
 def guard(tmp_path):
     spec = importlib.util.spec_from_file_location("field_guidance_guard", ROOT / "scripts/check_configuration_field_guidance.py")
@@ -91,7 +95,7 @@ def guard(tmp_path):
     paths = {
         module.MANIFEST,
         module.BINDINGS,
-        *(module.FRONTEND / f"edition/shared-messages/{locale}.json" for locale in ("en-US", "zh-CN", "de-DE", "fr-FR")),
+        *(module.FRONTEND / f"edition/shared-messages/{locale}.json" for locale in ("en-US", "zh-CN", "de-DE", "fr-FR", "es-ES")),
         *(module.FRONTEND / item["file"] for item in bindings.values() if item["kind"] == "control"),
     }
     for path in paths:
@@ -120,21 +124,23 @@ def test_guard_blocks_unreviewed_nested_fields_and_does_not_auto_approve_transla
     assert any("Translation review is stale" in issue for issue in module.check(root))
 
 
-@pytest.mark.parametrize("mutation", ["binding", "translation", "review"])
+@pytest.mark.parametrize("mutation", ["binding", "translation", "review", "spanish_translation", "spanish_review"])
 def test_guard_rejects_removed_binding_or_translation(guard, mutation):
     module, root = guard
     if mutation == "binding":
         path = root / module.BINDINGS
         data = json.loads(path.read_text())
         data["team_model_retry.max_retries"]["marker"] = "missing-control-binding"
-    elif mutation == "translation":
-        path = root / module.FRONTEND / "edition/shared-messages/zh-CN.json"
+    elif mutation in {"translation", "spanish_translation"}:
+        locale = "es-ES" if mutation == "spanish_translation" else "zh-CN"
+        path = root / module.FRONTEND / f"edition/shared-messages/{locale}.json"
         data = json.loads(path.read_text())
         data["configuration_fields"].clear()
     else:
         path = root / module.MANIFEST
         data = json.loads(path.read_text())
-        data["reviewed"]["zh-CN"]["team_model_retry.max_retries"] = "old-source"
+        locale = "es-ES" if mutation == "spanish_review" else "zh-CN"
+        data["reviewed"][locale]["team_model_retry.max_retries"] = "old-source"
     path.write_text(json.dumps(data))
     assert module.check(root)
 

@@ -1,6 +1,6 @@
 # Spracheinstellungen
 
-Die Oberfläche und KI-Antworten von Bowra unterstützen vereinfachtes Chinesisch, Englisch, Deutsch und Französisch. Oberflächensprache und Antwortsprache lassen sich getrennt wählen.
+Die Oberfläche und KI-Antworten von Bowra unterstützen vereinfachtes Chinesisch, Englisch, Deutsch, Französisch und Spanisch. Oberflächensprache und Antwortsprache lassen sich getrennt wählen.
 
 Beim ersten Besuch folgt Bowra der Browsersprache, die meist der Systemsprache entspricht. Nicht unterstützte Sprachen verwenden Englisch. Neue Konten wählen die Sprache automatisch. Ohne eigene Antwortpräferenz antwortet die KI in der streng erkannten Sprache der Frage, sofern das Team keine Antwortsprache verbindlich vorgibt. Bestehende ausdrückliche Sprachwahlen bleiben erhalten.
 
@@ -11,11 +11,11 @@ Die Oberflächensprache ändert nur die Texte von Schaltflächen, Menüs und Sei
 - **Kontomenü**: Öffnen Sie es über Ihren Avatar unten links, auf dem Smartphone unten in der Seitenleiste. Rechts neben **Sprache** steht die aktuelle Sprache. Am Computer öffnen Sie die Liste durch Zeigen auf **Sprache** oder mit den Pfeiltasten und →; mit ← oder Esc kehren Sie zurück. Auf dem Smartphone tippen Sie auf **Sprache**; **‹ Konto** oben links führt zurück.
 - **Persönliche Einstellungen → Konto → Allgemeine Einstellungen → Sprache der Oberfläche**: Die Schaltfläche öffnet dieselbe Liste.
 
-Die erste Option ist **Automatisch**; ihre zweite Zeile nennt die Sprache, die sie gerade verwendet (die Sprache Ihres Browsers oder Englisch, wenn diese nicht unterstützt wird). Darunter stehen Chinesisch (in eigener Schrift), „English“, „Deutsch“ und „Français“, die aktuelle Auswahl mit einem Häkchen. Nach der Wahl einer bestimmten Sprache können Sie wieder **Automatisch** wählen.
+Die erste Option ist **Automatisch**; ihre zweite Zeile nennt die Sprache, die sie gerade verwendet (die Sprache Ihres Browsers oder Englisch, wenn diese nicht unterstützt wird). Darunter stehen Chinesisch (in eigener Schrift), „English“, „Deutsch“, „Français“ und „Español“; die aktuelle Auswahl ist mit einem Häkchen markiert. Nach der Wahl einer bestimmten Sprache können Sie wieder **Automatisch** wählen.
 
 Nach der Auswahl zeigt die Schaltfläche „Wechsel zu …“; sobald die Auswahl gespeichert ist (spätestens nach etwa 2 Sekunden), wird die Seite einmal in der neuen Sprache geladen. Die bereits markierte Option zu wählen, lädt nichts neu. Gibt es in den persönlichen Einstellungen noch ungespeicherte Änderungen, werden Sie zuerst gefragt, ob Sie diese verwerfen möchten.
 
-Auf den Seiten für Anmeldung, Registrierung, Aktivierung und Einladung listet die Sprachschaltfläche unter der Karte dieselben vier Sprachen (ohne **Automatisch**); nach der Auswahl wird die Seite einmal neu geladen, eine bereits eingegebene E-Mail-Adresse bleibt erhalten.
+Auf den Seiten für Anmeldung, Registrierung, Aktivierung und Einladung listet die Sprachschaltfläche unter der Karte dieselben verfügbaren Sprachen (ohne **Automatisch**); nach der Auswahl wird die Seite einmal neu geladen, eine bereits eingegebene E-Mail-Adresse bleibt erhalten.
 
 Der letzte Eintrag der Liste **Sprache** im Kontomenü, **Antwortsprache einstellen**, öffnet **Antwortsprache** in den persönlichen Einstellungen und zeigt die aktuelle Antwortsprache.
 

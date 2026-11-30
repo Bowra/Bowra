@@ -51,6 +51,9 @@ async function prepare(page: Page, role = "member", marketplaceEnabled = true) {
       }),
     }),
   );
+  // The Plugins page lists its rows only once the Plugin state arrives; the Tools page lists built-in Tools from it.
+  await page.route("**/api/v1/builtin-plugins", (route) => route.fulfill({ json: { plugins: [], team_plugins_my_disabled: [] } }));
+  await page.route("**/api/v1/builtin-tools", (route) => route.fulfill({ json: { tools: [{ name: "web_search", risk: "read", enabled: true }] } }));
   await page.route("**/api/v1/agents/catalog**", (route) => route.fulfill({ json: {
     kind: "agent_catalog_collection", schema_version: 1, items: [], collections: [],
     total_count: 0, facets: { capabilities: [], domains: [], jobs: [], team_tags: [] },
@@ -97,27 +100,114 @@ test("personal tool bindings show a single setup entry on desktop and phone", as
   await expect(page.getByRole("dialog", { name: /添加.*连接/ })).toBeVisible();
 });
 
+test("My Connections adds a connection through the team's add wizard", async ({ page }, testInfo) => {
+  await prepare(page);
+  const saved = {
+    id: "pcm_docs", name: "Docs", endpoint: "https://docs.example/mcp", auth_type: "api_key", status: "ready", version: 1,
+    tools: [
+      { id: "pmt_search", remote_name: "search", description: "", risk: "unknown", selected: 0, schema_digest: "a" },
+      { id: "pmt_fetch", remote_name: "fetch", description: "", risk: "unknown", selected: 0, schema_digest: "b" },
+    ],
+  };
+  const requests: Array<[string, unknown]> = [];
+  let connections: unknown[] = [];
+  await page.route("**/api/v1/personal-mcp/capabilities", (route) => route.fulfill({ json: { enabled: true } }));
+  await page.route("**/api/v1/personal-mcp/agents/bindings", (route) => route.fulfill({ json: { agents: [] } }));
+  await page.route("**/api/v1/personal-mcp/calls/history", (route) => route.fulfill({ json: { calls: [] } }));
+  await page.route("**/api/v1/personal-mcp/presets", (route) => route.fulfill({ json: { items: [
+    { id: "deepwiki", name: "DeepWiki", icon: "search", kind: "mcp", auth: "none", blurb: "GitHub 仓库文档问答", mcp_url: "https://mcp.deepwiki.com/mcp" },
+  ] } }));
+  await page.route("**/api/v1/personal-mcp/preview", (route) => {
+    requests.push(["preview", route.request().postDataJSON()]);
+    return route.fulfill({ json: { endpoint: saved.endpoint, tools: [
+      { remote_name: "search", description: "Search the docs", risk: "unknown" },
+      { remote_name: "fetch", description: "Fetch a page", risk: "unknown" },
+    ] } });
+  });
+  await page.route("**/api/v1/personal-mcp", (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { connections } });
+    requests.push(["create", route.request().postDataJSON()]);
+    connections = [saved];
+    return route.fulfill({ json: { connection_id: saved.id, connections, changes: { added: [], removed: [], changed: [] } } });
+  });
+  await page.route("**/api/v1/personal-mcp/pcm_docs", (route) => {
+    requests.push(["select", route.request().postDataJSON()]);
+    connections = [{ ...saved, tools: saved.tools.map((tool) => ({ ...tool, selected: 1 })) }];
+    return route.fulfill({ json: { connections } });
+  });
+
+  await page.goto("/connections/");
+  await page.getByRole("button", { name: /添加 MCP 连接/ }).click();
+  const wizard = page.getByRole("dialog", { name: "添加 MCP 连接" });
+  await expect(wizard.getByRole("heading", { name: "添加 MCP 连接" })).toBeVisible();
+  await expect(wizard.getByText("DeepWiki")).toBeVisible();
+  await expect(wizard.getByRole("tab")).toHaveCount(0);
+
+  await wizard.getByPlaceholder("https://mcp.example.com/mcp").fill(saved.endpoint);
+  await wizard.getByLabel("访问令牌").fill("docs-key");
+  await wizard.getByRole("radio", { name: "API Key" }).click();
+  await wizard.getByLabel("API Key 请求头名称").fill("X-Docs-Key");
+  for (const width of [1380, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await wizard.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    // On a phone the dialog becomes a bottom sheet that fades in; a mid-fade picture shows the page through it.
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll(".ui-dialog-sheet")].every((sheet) => sheet.getAnimations().every((animation) => animation.playState === "finished")),
+    );
+    await page.screenshot({ path: testInfo.outputPath(`add-wizard-source-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1380, height: 900 });
+  await wizard.getByRole("button", { name: /解析/ }).click();
+
+  await expect(wizard.getByLabel("连接名称")).toBeVisible();
+  await expect(wizard.getByRole("checkbox", { name: /search/ })).toHaveAttribute("aria-checked", "true");
+  await wizard.getByLabel("连接名称").fill("Docs");
+  await page.screenshot({ path: testInfo.outputPath("add-wizard-configure.png") });
+  await wizard.getByRole("button", { name: "添加连接" }).click();
+
+  await expect(wizard.getByText("已添加连接「Docs」· 已选择 2 个工具")).toBeVisible();
+  expect(requests).toEqual([
+    ["preview", { endpoint: saved.endpoint, auth_type: "api_key", value: "docs-key", header: "X-Docs-Key" }],
+    ["create", { name: "Docs", endpoint: saved.endpoint, auth_type: "api_key", value: "docs-key", header: "X-Docs-Key" }],
+    ["select", { version: 1, status: "ready", selected_tool_ids: ["pmt_search", "pmt_fetch"] }],
+  ]);
+  await wizard.getByRole("button", { name: "完成" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "已保存的连接" }).getByText("Docs", { exact: true })).toBeVisible();
+});
+
 test("member discovery and personal resources retain capability context on desktop", async ({
   page,
 }) => {
   await prepare(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/capabilities/?type=plugins");
-  await expect(page.getByRole("heading", { name: "Research" })).toBeVisible();
+  await page.goto("/capabilities/plugins/");
+  await expect(page.getByTestId("plugins-table").getByText("Research", { exact: true })).toBeVisible();
   await expect(page.getByTestId("unified-sidebar").getByRole("navigation", { name: "主导航" })).toBeVisible();
-  const center = page.getByTestId("capability-center");
-  await expect(center.getByRole("link", { name: "团队管理", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "管理团队插件", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("unified-nav-capabilities_catalog")).toHaveAttribute("aria-current", "page");
   await page.getByTestId("unified-nav-capabilities").click();
+  const center = page.getByTestId("capability-center");
   await center.getByRole("link", { name: /打开工具/ }).click();
-  await expect(page).toHaveURL(/type=tools/);
-  await expect(center.getByRole("list").locator("li").first()).toBeVisible();
-  await center.getByRole("link", { name: "我的能力", exact: true }).click();
-  await expect(page).toHaveURL(/view=my/);
-  await expect(page.locator('a[href="/team/settings/tools/"]')).toHaveCount(0);
-  await center.getByRole("link", { name: /打开我的智能体/ }).click();
+  await expect(page).toHaveURL(/capabilities\/tools\/?$/);
+  await expect(page.getByTestId("tools-table").getByText("网络搜索", { exact: true })).toBeVisible();
+  await page.getByTestId("unified-nav-capabilities").click();
+  await expect(page.locator('a[href^="/team/settings/tools/"]')).toHaveCount(0);
+  await center.getByRole("link", { name: "我的智能体", exact: true }).click();
   await expect(page).toHaveURL(/agents\/manage\/created\/?$/);
   await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
+});
+
+test("old catalog links open the catalogs' own pages", async ({ page }) => {
+  await prepare(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/capabilities/?type=plugins");
+  await expect(page).toHaveURL(/capabilities\/plugins\/?$/, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "插件" })).toBeVisible();
+  await expect(page.getByTestId("unified-nav-capabilities_catalog")).toHaveAttribute("aria-current", "page");
+  await page.goto("/capabilities/?type=tools&view=my");
+  await expect(page.getByTestId("capability-center")).toBeVisible();
+  await expect(page).toHaveURL(/type=tools&view=my$/);
 });
 
 test("compact capability directory retains personal destinations", async ({ page }) => {
@@ -132,7 +222,7 @@ test("compact capability directory retains personal destinations", async ({ page
   await expect(page.getByTestId("unified-nav-capabilities")).toBeFocused();
   await page.getByTestId("unified-nav-capabilities").press("Enter");
   await page.getByRole("menuitem", { name: "工具", exact: true }).click();
-  await expect(page).toHaveURL(/type=tools/);
+  await expect(page).toHaveURL(/capabilities\/tools\/?$/);
   await page.getByTestId("unified-nav-capabilities").click();
   await expect(page.getByRole("menuitem", { name: "工具", exact: true })).toHaveAttribute("aria-current", "page");
 });
@@ -246,14 +336,14 @@ test("Agent tabs and detail returns stay under the same sidebar resource", async
 test("Tool source management returns to its catalog under Tools", async ({ page }) => {
   await prepare(page, "owner");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/capabilities/?type=tools");
+  await page.goto("/capabilities/tools/");
   // The header action; administrators may also get it beside the note about sources that are not on.
   await page.getByRole("link", { name: "管理工具源", exact: true }).first().click();
   // `next dev` compiles the Tool sources page on its first visit.
   await expect(page).toHaveURL(/team\/settings\/tools/, { timeout: 30_000 });
   await expect(page.getByTestId("unified-nav-tools_catalog")).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: /返回工具/ }).click();
-  await expect(page).toHaveURL(/capabilities\/?\?type=tools/);
+  await expect(page).toHaveURL(/capabilities\/tools\/?$/);
   await expect(page.getByTestId("unified-nav-tools_catalog")).toHaveAttribute("aria-current", "page");
 });
 
@@ -303,8 +393,8 @@ test("existing Owner deep links keep their primary entry when the market is unav
 for (const [resource, label, selected] of [
   ["tools", "管理工具源", "tools_catalog"],
   ["plugins", "管理团队插件", "capabilities_catalog"],
-  ["workflows", "打开团队流程", "skills"],
-  ["subagents", "打开智能体", "agents"],
+  ["workflows", "管理团队技能与流程", "skills"],
+  ["subagents", "管理内置智能体", "agents"],
 ]) {
   test(`team overview returns from ${resource} management to the overview`, async ({ page }) => {
     await prepare(page, "owner");
@@ -345,24 +435,24 @@ test("Skills management returns to the personal filter selected on the page", as
 
 test("native management links preserve the overview in a new browser tab", async ({ page }) => {
   await prepare(page, "owner");
-  await page.goto("/capabilities/?view=team");
-  const link = page.getByTestId("capability-center").getByRole("link", { name: /打开工具源/ });
+  await page.goto("/capabilities/");
+  const link = page.getByTestId("capability-center").getByRole("link", { name: "管理工具源", exact: true });
   const opened = page.context().waitForEvent("page");
   await link.click({ modifiers: ["ControlOrMeta"] });
   const popup = await opened;
   await expect(popup).toHaveURL(/team\/settings\/tools\/?\?capability_return=team$/);
-  await expect(popup.getByRole("link", { name: "← 返回团队管理", exact: true })).toHaveAttribute("href", "/capabilities/?view=team");
-  await popup.getByRole("link", { name: "← 返回团队管理", exact: true }).click();
-  await expect(popup).toHaveURL(/capabilities\/?\?view=team$/);
+  await expect(popup.getByRole("link", { name: /返回概览/ })).toHaveAttribute("href", "/capabilities/");
+  await popup.getByRole("link", { name: /返回概览/ }).click();
+  await expect(popup).toHaveURL(/capabilities\/?$/);
   await popup.close();
-  await expect(page).toHaveURL(/capabilities\/?\?view=team$/);
+  await expect(page).toHaveURL(/capabilities\/?$/);
 });
 
 for (const width of [900, 390]) {
   test(`capability resource navigation remains reachable at width ${width}`, async ({ page }, testInfo) => {
     await prepare(page);
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/capabilities/?type=tools");
+    await page.goto("/capabilities/tools/");
     await page.getByTestId("mobile-topbar-hamburger").click();
     const surface = width < 768 ? page.getByTestId("sessions-drawer") : page.getByTestId("unified-sidebar");
     const prefix = width < 768 ? "unified-drawer-nav" : "unified-nav";
@@ -370,8 +460,8 @@ for (const width of [900, 390]) {
     await expect(surface.getByTestId(`${prefix}-tools_catalog`)).toHaveAttribute("aria-current", "page");
     await page.screenshot({ path: `/tmp/capability-organize-${width}-${testInfo.project.name}.png` });
     await surface.getByTestId(`${prefix}-capabilities_catalog`).click();
-    await expect(page).toHaveURL(/capabilities\/?\?type=plugins$/);
-    await expect(page.getByRole("heading", { name: "Research", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/capabilities\/plugins\/?$/);
+    await expect(page.getByTestId("plugins-table").getByText("Research", { exact: true })).toBeVisible();
     if (width < 768) await expect(page.getByTestId("sessions-drawer")).toHaveCount(0);
   });
 }

@@ -617,13 +617,15 @@ describe("input event boundary", () => {
     expect(undo(editor.state, editor.view.dispatch)).toBe(false);
   });
   it("reports paste during composition without replacing the unfinished input", () => {
-    const { editor, read, hooks } = setup(inputDocumentFromText("盈利"));
+    const onPasteFiles = vi.fn(() => true);
+    const { editor, read, hooks } = setup(inputDocumentFromText("Draft"), { onPasteFiles });
     editor.view.dom.dispatchEvent(
       new CompositionEvent("compositionstart", { bubbles: true }),
     );
     paste(editor, "pasted");
     expect(hooks.onRejected).toHaveBeenCalledWith("composition_in_progress");
-    expect(read()).toEqual(inputDocumentFromText("盈利"));
+    expect(read()).toEqual(inputDocumentFromText("Draft"));
+    expect(onPasteFiles).not.toHaveBeenCalled();
     expect(hooks.onChange).not.toHaveBeenCalled();
   });
   it("serializes copied selections as display text without private parameters", () => {

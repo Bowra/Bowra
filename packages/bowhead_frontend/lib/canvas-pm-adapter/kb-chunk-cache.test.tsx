@@ -50,6 +50,27 @@ describe("useKbChunkContent · 单片段（对话来源卡）", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("gives the chunk's words for display and keeps the stored chunk as it is", async () => {
+    const raw = "```html\n<p>纯度 &gt;99%</p>\n```";
+    stubFetch({ chunks: [chunk("c2", raw)], total: 1 });
+    const state = await readSingle();
+    expect(state).toMatchObject({ status: "ready", content: "纯度 >99%" });
+    expect(state.status === "ready" && state.chunk.content).toBe(raw);
+  });
+
+  it("reads again when reload changes, so Retry recovers from a failed read", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result, rerender } = renderHook(({ reload }) => useKbChunkContent("kbf_1", "c2", "ws_kb", { single: true, reload }), {
+      initialProps: { reload: 0 },
+    });
+    await waitFor(() => expect(result.current).toEqual({ status: "error" }));
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ chunks: [chunk("c2", "第二段原文")], total: 1 }), { status: 200 }));
+    rerender({ reload: 1 });
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", content: "第二段原文" }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("并发读取同一引用时，不跨空间共享正在进行的请求", async () => {
     const fetchMock = stubFetch({ chunks: [chunk("c2", "内容")], total: 1 });
     const a = renderHook(() => useKbChunkContent("kbf_1", "c2", "ws_a", { single: true }));

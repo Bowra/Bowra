@@ -155,19 +155,32 @@ describe("connection list", () => {
   });
 });
 
+const useRows = (table: HTMLElement) =>
+  [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
+
 describe("connection editor", () => {
   it("lists what the connection also serves and hides the chat request preview when it serves no chat", async () => {
     show("connection", "/team/settings/models/connections/edit/?id=llmp_native");
     const uses = await screen.findByRole("region", { name: "这条连接还用于" });
-    expect([...uses.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["rerank-x · 知识库重排", "image-a · 图片生成", "search-a · 联网搜索"]);
-    expect(within(uses).getByRole("link", { name: "在「外部能力」中修改" }).getAttribute("href")).toBe("/team/settings/models/external/");
+    const table = within(uses).getByRole("table", { name: "这条连接还用于" });
+    // Headers once (config-form R1), one row per use with the page where it is changed.
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["模型", "用途", "去修改"]);
+    expect(useRows(table)).toEqual([
+      ["rerank-x", "知识库重排", "在「模型分工」中修改"],
+      ["image-a", "图片生成", "在「外部能力」中修改"],
+      ["search-a", "联网搜索", "在「外部能力」中修改"],
+    ]);
+    expect(within(uses).getAllByRole("link", { name: "在「外部能力」中修改" })[0].getAttribute("href")).toBe("/team/settings/models/external/");
     expect(screen.queryByTestId("provider-effective-endpoint")).toBeNull();
   });
 
   it("keeps the request preview for a connection with a chat model", async () => {
     show("connection", "/team/settings/models/connections/edit/?id=llmp_corp");
     const uses = await screen.findByRole("region", { name: "这条连接还用于" });
-    expect([...uses.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["embed-x · 知识库向量", "model-a · 行抽取"]);
+    expect(useRows(within(uses).getByRole("table"))).toEqual([
+      ["embed-x", "知识库向量", "在「模型分工」中修改"],
+      ["model-a", "行抽取", "在「模型分工」中修改"],
+    ]);
     expect(screen.getByTestId("provider-effective-endpoint").textContent).toContain("https://corp.example.test/v1/chat/completions");
   });
 });

@@ -26,7 +26,7 @@ import { ListTime } from "@/components/ui/list-time";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
-import { TableFrame } from "@/components/ui/table-frame";
+import { Table, TableActionsCell, TableRow, type TableColumnWidth } from "@/components/ui/table";
 import { kbChunkLocation, kbHighlight } from "@/components/knowledge/kb-file-drawer";
 import { IconMag, IconSliders } from "@/components/knowledge/kb-icons";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
@@ -82,16 +82,22 @@ function matchesKnowledgeBase(kb: KnowledgeBaseDTO, name: string, needle: string
 
 function fileHref(result: Pick<FileResult, "fileId" | "kb" | "hit">): string {
   const chunkId = result.hit?.chunk_id ?? null;
+  // A content search hit says so, so file details label the chunk as a search hit, not an answer citation.
+  const from = chunkId ? "search" : null;
   return result.kb
-    ? knowledgeBaseHref(result.kb.id, { fileId: result.fileId, chunkId })
-    : knowledgeBaseFileHref(result.fileId, chunkId);
+    ? knowledgeBaseHref(result.kb.id, { fileId: result.fileId, chunkId, from })
+    : knowledgeBaseFileHref(result.fileId, chunkId, from);
 }
 
-/** In-app navigation for a link: plain clicks route in place, modified clicks keep the browser's behaviour. */
+/**
+ * In-app navigation for a link: plain clicks route in place, modified clicks keep the browser's behaviour. The click
+ * stops at the link; the row (TableRow) also ignores clicks on its own links, so the page opens once.
+ */
 function useLinkNavigation() {
   const router = useAppRouter();
   return useCallback(
     (href: string) => (event: MouseEvent<HTMLElement>) => {
+      event.stopPropagation();
       if (!shouldHandleAppLinkClick(event)) return;
       event.preventDefault();
       router.push(href);
@@ -99,6 +105,9 @@ function useLinkNavigation() {
     [router],
   );
 }
+
+/** Name takes the rest; audience, level, files, updated and the ⋯ cell keep fixed widths. */
+const DIRECTORY_COLUMNS: readonly TableColumnWidth[] = [null, "184px", "120px", "80px", "112px", "52px"];
 
 export function KbDirectory() {
   const t = useTranslations("knowledge_bases.directory");
@@ -380,8 +389,8 @@ function DirectorySection({
           })}
         </ListRows>
       ) : (
-        <TableFrame className="kbd-table-frame">
-          <table className="ui-table kbd-table">
+        // Fixed widths: the My / Space / Team tables stack on one page and their columns line up.
+        <Table label={title} className="kbd-table" frameClassName="kbd-table-frame" fixed columns={DIRECTORY_COLUMNS}>
             <thead>
               <tr>
                 <th scope="col">{t("col_name")}</th>
@@ -397,7 +406,7 @@ function DirectorySection({
                 const name = namer(kb);
                 const href = knowledgeBaseHref(kb.id);
                 return (
-                  <tr key={kb.id} data-testid={`kb-directory-row-${kb.id}`}>
+                  <TableRow key={kb.id} href={href} data-testid={`kb-directory-row-${kb.id}`}>
                     <td>
                       <div className="kbd-row-title">
                         <span className="kbd-kb-icon" aria-hidden><BookOpen /></span>
@@ -419,15 +428,14 @@ function DirectorySection({
                       </span>
                     </td>
                     <td><ListTime className="kbd-muted" value={kb.updated_at} /></td>
-                    <td className="ui-table-actions">
+                    <TableActionsCell>
                       <RowActionsMenu label={tc("more_actions_for", { name })} actions={actionsFor(kb)} />
-                    </td>
-                  </tr>
+                    </TableActionsCell>
+                  </TableRow>
                 );
               })}
             </tbody>
-          </table>
-        </TableFrame>
+        </Table>
       )}
     </section>
   );
@@ -480,8 +488,7 @@ function FileResultsTable({
     );
   }
   return (
-    <TableFrame className="kbd-table-frame">
-      <table className="ui-table kbd-table kbd-file-table" aria-label={label}>
+    <Table label={label} className="kbd-table kbd-file-table" frameClassName="kbd-table-frame">
         <thead>
           <tr>
             <th scope="col">{t("files_col_name")}</th>
@@ -493,7 +500,7 @@ function FileResultsTable({
           {results.map((result) => {
             const href = fileHref(result);
             return (
-              <tr key={result.fileId} data-testid={`kb-directory-file-${result.fileId}`}>
+              <TableRow key={result.fileId} href={href} data-testid={`kb-directory-file-${result.fileId}`}>
                 <td>
                   <span className="kbd-row-text">
                     <span className="kbd-cell-main">
@@ -511,12 +518,11 @@ function FileResultsTable({
                 </td>
                 <td data-testid="kb-directory-file-kb">{result.kb ? namer(result.kb) : "—"}</td>
                 <td><ListTime className="kbd-muted" value={result.uploadedAt} /></td>
-              </tr>
+              </TableRow>
             );
           })}
         </tbody>
-      </table>
-    </TableFrame>
+    </Table>
   );
 }
 

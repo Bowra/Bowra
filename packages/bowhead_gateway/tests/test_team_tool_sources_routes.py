@@ -1753,13 +1753,34 @@ def test_usage_projection_lists_source_and_operation_dependencies(
         updated_at=_now(),
     )
     _run(store.create_team_tool_source(src))
+    # Enabled, but never authorized: the run-time loader yields no tool, so helpers are offered nothing.
+    unauthorized = TeamToolSource(
+        id="ots_unauthorized",
+        team_id=team.id,
+        name="Never authorized",
+        base_url=_PUB + "/mcp",
+        kind="mcp",
+        auth_type="oauth",
+        created_at=_now(),
+        updated_at=_now(),
+    )
+    _run(store.create_team_tool_source(unauthorized))
     client = _client(store, user)
 
-    listed = client.get("/api/v1/team-tool-sources").json()["items"][0]
+    items = {item["id"]: item for item in client.get("/api/v1/team-tool-sources").json()["items"]}
+    listed = items[src.id]
     assert listed["usage_summary"]["current_agent_count"] == 0
+    # Built-in helpers receive every enabled source's run-time tools; usage states it instead of "unused".
+    assert listed["usage_summary"]["builtin_helpers"] == "can_use"
+    assert items[unauthorized.id]["status"] == "enabled"
+    assert items[unauthorized.id]["usage_summary"]["builtin_helpers"] is None
+    assert client.get(f"/api/v1/team-tool-sources/{unauthorized.id}/usage").json()["summary"]["builtin_helpers"] is None
+    # A team whose Agents are all projected (here: none) reads as complete, not "may be incomplete".
+    assert listed["usage_summary"]["completeness"] == "complete"
     source_usage = client.get(f"/api/v1/team-tool-sources/{src.id}/usage")
     assert source_usage.status_code == 200, source_usage.text
     assert source_usage.json()["resource"]["kind"] == "tool_source"
+    assert source_usage.json()["summary"]["builtin_helpers"] == "can_use"
     operation_usage = client.get(
         f"/api/v1/team-tool-sources/{src.id}/usage",
         params={"operation_id": "ping"},
@@ -1771,6 +1792,11 @@ def test_usage_projection_lists_source_and_operation_dependencies(
         "display_name": "ping",
         "revision": src.updated_at,
     }
+    assert operation_usage.json()["summary"]["builtin_helpers"] == "can_use"
+    disabled = client.patch(f"/api/v1/team-tool-sources/{src.id}", json={"status": "disabled"})
+    assert disabled.status_code == 200, disabled.text
+    items = {item["id"]: item for item in client.get("/api/v1/team-tool-sources").json()["items"]}
+    assert items[src.id]["usage_summary"]["builtin_helpers"] is None
 
 
 def test_impact_guard_replays_disable_after_source_is_already_disabled(

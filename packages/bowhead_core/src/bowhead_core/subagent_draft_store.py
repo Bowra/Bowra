@@ -107,6 +107,8 @@ class CanvasDraftSuggestion:
     payload: dict[str, Any]
     created_at: str
     expires_at: str
+    # Earlier pending definition suggestions this one replaced when it was saved (now dismissed).
+    replaced_suggestion_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -786,7 +788,12 @@ class SubagentDraftStore:
         payload: dict[str, Any],
         require_current_base: bool = False,
     ) -> CanvasDraftSuggestion:
-        """Commit the suggestion and request receipt together; never overwrite edits."""
+        """Commit the suggestion and request receipt together; never overwrite edits.
+
+        A definition suggestion replaces the draft's earlier pending definition suggestions in the same
+        transaction: they become dismissed, so the editor shows one current set of suggested fields instead
+        of conflicting values for the same field. Clarification questions stay pending.
+        """
         encoded = _envelope("subagent_canvas_suggestion", payload)
         if len(encoded) > 131072 or not lease_token:
             raise ValueError("canvas suggestion invalid")
@@ -835,6 +842,17 @@ class SubagentDraftStore:
                         draft["content_scrub_at"],
                     ),
                 )
+                replaced: tuple[str, ...] = ()
+                if kind == "definition":
+                    async with db.execute(
+                        """UPDATE team_subagent_draft_suggestion
+                           SET status='dismissed',updated_at=?
+                           WHERE draft_id=? AND team_id=? AND owner_user_id=? AND kind='definition'
+                             AND status='pending' AND id!=?
+                           RETURNING id""",
+                        (now_s, draft_id, team_id, owner_user_id, suggestion_id),
+                    ) as cursor:
+                        replaced = tuple(sorted(str(row["id"]) for row in await cursor.fetchall()))
                 cursor = await db.execute(
                     """UPDATE team_subagent_draft_request
                        SET state='completed',result_draft_id=?,outcome_code=?,updated_at=?
@@ -858,6 +876,7 @@ class SubagentDraftStore:
             payload=payload,
             created_at=now_s,
             expires_at=str(draft["content_scrub_at"]),
+            replaced_suggestion_ids=replaced,
         )
 
     async def get_canvas_suggestion_for_request(

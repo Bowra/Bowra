@@ -167,6 +167,7 @@ async def test_upload_size_gate_rejects_before_read(monkeypatch) -> None:
             scope_id="u",
             use_llm=False,
             doc_type_id=None,
+            knowledge_base_id=None,  # Called directly: FastAPI would pass None for an omitted form field.
             user=SimpleNamespace(id="u", email="u@x.cn"),
             _feat=None,
         )
@@ -206,6 +207,7 @@ async def test_single_upload_rejects_text_with_unsupported_extension(monkeypatch
             scope_id="u",
             use_llm=False,
             doc_type_id=None,
+            knowledge_base_id=None,  # Called directly: FastAPI would pass None for an omitted form field.
             user=SimpleNamespace(id="u", email="u@x.cn"),
             _feat=None,
         )

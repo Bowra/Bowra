@@ -139,7 +139,7 @@ async def usable_knowledge_bases(
     return found, spaces
 
 
-def _item(row: Any, usable: UsableKnowledgeBase) -> dict[str, Any]:
+def _item(row: Any, usable: UsableKnowledgeBase, file_count: int) -> dict[str, Any]:
     if row is None:
         # Defaults are created lazily; their fixed audience is known without a row.
         audience, audience_level = DEFAULT_AUDIENCE[usable.home]
@@ -151,6 +151,7 @@ def _item(row: Any, usable: UsableKnowledgeBase) -> dict[str, Any]:
             "name": None,
             "audience": audience,
             "audience_level": audience_level,
+            "file_count": file_count,
         }
     return {
         "id": row.id,
@@ -160,6 +161,7 @@ def _item(row: Any, usable: UsableKnowledgeBase) -> dict[str, Any]:
         "name": row.name,
         "audience": row.audience,
         "audience_level": row.audience_level,
+        "file_count": file_count,
     }
 
 
@@ -170,6 +172,8 @@ async def knowledge_base_catalog(request, user_store, *, team_id: str, user_id: 
     backfill has not finished; reading this starts it), ``unavailable`` (no knowledge runtime or the
     knowledge bases cannot be read) or ``ready``. Groups are My, each Space (with its name) and the
     Team; a default knowledge base has no name and is named after its home by the interface.
+    Each item has ``file_count``, its active files counted like the knowledge base directory does (a
+    default also holds its home's files that name no knowledge base), read in one query for all homes.
     Selected IDs the person cannot use are left out of ``selected_items`` without saying why.
     """
     from bowhead_gateway.kb_maintenance import chunk_key_backfill_state
@@ -183,8 +187,10 @@ async def knowledge_base_catalog(request, user_store, *, team_id: str, user_id: 
         return {**base, "enabled": True, "state": "unavailable"}
     found, spaces = resolved
     files = request.app.state.kb_files_store
-    rows = await KnowledgeBaseStore(files._db_path).get_many(found)
-    items = {identity: _item(rows.get(identity), usable) for identity, usable in found.items()}
+    bases = KnowledgeBaseStore(files._db_path)
+    rows = await bases.get_many(found)
+    counts = await bases.file_counts(team_id, sorted({(usable.home, usable.home_id) for usable in found.values()}))
+    items = {identity: _item(rows.get(identity), usable, counts[identity].files if identity in counts else 0) for identity, usable in found.items()}
 
     def ordered(home: str, home_id: str) -> list[dict[str, Any]]:
         chosen = [item for item in items.values() if item["home"] == home and item["home_id"] == home_id]
@@ -210,7 +216,9 @@ def knowledge_base_validator(request, user_store):
 
     Refuses before the Team's chunk key backfill finished (and starts it), and with one generic
     ``agent_knowledge_base_unavailable`` for any ID the actor cannot use, whether it is unknown,
-    deleted, another Team's, in a Space they are not a member of, or members-only.
+    deleted, another Team's, in a Space they are not a member of, or members-only. The revision
+    store passes only the knowledge bases a write adds to its saved baseline (an empty tuple when the
+    mode is newly chosen), so a saved one the actor lost access to never blocks a save.
     """
 
     async def validate(knowledge_base_ids, team_id, actor_user_id):

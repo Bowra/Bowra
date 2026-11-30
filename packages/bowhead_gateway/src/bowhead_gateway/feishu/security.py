@@ -60,6 +60,7 @@ def parse_callback_body(
     raw_body: bytes,
     headers: dict[str, str],
     config: FeishuSecurityConfig,
+    allow_unsigned_challenge: bool = False,
 ) -> dict[str, Any]:
     """Verify/decrypt a Feishu callback body and return the event JSON."""
 
@@ -68,17 +69,23 @@ def parse_callback_body(
     except Exception as exc:
         raise FeishuSecurityError("invalid Feishu JSON body") from exc
 
+    if not isinstance(body, dict):
+        raise FeishuSecurityError("invalid Feishu JSON object")
+
     if "encrypt" in body:
-        verify_signature(
-            timestamp=headers.get("x-lark-request-timestamp"),
-            nonce=headers.get("x-lark-request-nonce"),
-            signature=headers.get("x-lark-signature"),
-            raw_body=raw_body,
-            encrypt_key=config.encrypt_key,
-        )
+        timestamp = headers.get("x-lark-request-timestamp")
+        nonce = headers.get("x-lark-request-nonce")
+        signature = headers.get("x-lark-signature")
+        unsigned_challenge = allow_unsigned_challenge and not any((timestamp, nonce, signature))
+        if not unsigned_challenge:
+            verify_signature(timestamp=timestamp, nonce=nonce, signature=signature, raw_body=raw_body, encrypt_key=config.encrypt_key)
         if not config.encrypt_key:
             raise FeishuSecurityError("encrypted callback received but encrypt key is not set")
         body = _decrypt_event_body(str(body["encrypt"]), config.encrypt_key)
+        if not isinstance(body, dict):
+            raise FeishuSecurityError("invalid decrypted Feishu JSON object")
+        if unsigned_challenge and not (body.get("type") == "url_verification" and extract_challenge(body)):
+            raise FeishuSecurityError("missing Feishu signature headers")
 
     _verify_token(body, config)
     return body

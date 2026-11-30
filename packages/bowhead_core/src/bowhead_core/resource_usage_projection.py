@@ -302,8 +302,12 @@ def _build_view(
             href=(f"/agents/detail/?id={agent_id}" if not agent_id.startswith("system:") else None),
             status=(str(row["agent_status"]) if row["agent_status"] is not None else None),
         )
-        groups[relation][(agent_id, str(row["subject_ref"]))] = item
+        # One row per Agent in each group: several revisions of one Agent are one usage location.
+        groups[relation].setdefault((agent_id, "agent"), item)
         visible_subjects[(str(row["subject_kind"]), str(row["subject_ref"]))] = row
+    # "History only": an Agent whose current version or draft still uses the resource is listed there instead.
+    in_use = {item.agent_id for name in ("current", "draft") for item in groups[name].values()}
+    groups["history"] = {key: item for key, item in groups["history"].items() if item.agent_id not in in_use}
 
     scheduled_count = 0
     scheduled_subjects: set[tuple[str, str]] = set()
@@ -535,6 +539,8 @@ async def _projection_completeness_reasons(
              AND projection.subject_ref=subject.id
             WHERE subject.team_id=? AND projection.subject_ref IS NULL
           ) OR EXISTS(
+            -- Only current subjects decide completeness: the live revision of each Agent and pending
+            -- release candidates. Older history keeps its own per-row reason when a resource matches it.
             SELECT 1 FROM team_subagent_revision subject
             LEFT JOIN resource_dependency_subject_projection projection
               ON projection.team_id=subject.team_id
@@ -542,7 +548,17 @@ async def _projection_completeness_reasons(
              AND projection.subject_ref=subject.id
              AND projection.subject_fingerprint=subject.definition_hash
             WHERE subject.team_id=? AND projection.subject_ref IS NULL
+              AND (
+                EXISTS(
+                  SELECT 1 FROM team_subagent agent
+                  WHERE agent.team_id=subject.team_id AND agent.id=subject.subagent_id AND agent.live_revision_id=subject.id
+                ) OR EXISTS(
+                  SELECT 1 FROM team_subagent_release_candidate candidate
+                  WHERE candidate.team_id=subject.team_id AND candidate.revision_id=subject.id AND candidate.state='pending'
+                )
+              )
           ) OR EXISTS(
+            -- The latest effective revision of each system Agent (the one usage reports as current).
             SELECT 1 FROM system_agent_effective_revision subject
             LEFT JOIN resource_dependency_subject_projection projection
               ON projection.team_id=subject.team_id
@@ -550,6 +566,12 @@ async def _projection_completeness_reasons(
              AND projection.subject_ref=subject.id
              AND projection.subject_fingerprint=subject.definition_hash
             WHERE subject.team_id=? AND projection.subject_ref IS NULL
+              AND subject.id=(
+                SELECT latest.id FROM system_agent_effective_revision latest
+                WHERE latest.team_id=subject.team_id AND latest.agent_id=subject.agent_id
+                ORDER BY latest.created_at DESC,latest.id DESC
+                LIMIT 1
+              )
           ) AS incomplete,
           -- advertise-execute-gap: an ENABLED team Agent that is not `revisioned` cannot be
           -- projected at all — the three subjects above are working copies / revisions / system

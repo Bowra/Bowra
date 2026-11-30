@@ -39,7 +39,7 @@ from bowhead_skill.effective import (
 from bowhead_skill.effective import (
     user_enabled as _effective_user_enabled,
 )
-from bowhead_skill.execution_policy import sandbox_default_timeout_s, sandbox_max_timeout_s
+from bowhead_skill.execution_policy import sandbox_default_timeout_s, sandbox_max_timeout_s, sandbox_output_max_bytes
 from bowhead_skill.export_naming import export_filename, report_title_from_sections
 from bowhead_skill.index import substitute_args
 from bowhead_skill.loader import SkillSpec, decode_skill_markdown
@@ -1359,6 +1359,7 @@ def build_skill_tools(
             # The runner reads this host-side and strips it before the --network=none mount.
             _mint = getattr(ctx, "_mint_artifact_token", None)
             input_data["_artifact_fetch_token"] = _mint() if callable(_mint) else ""
+            input_data["_sandbox_output_max_bytes"] = sandbox_output_max_bytes()
             # pptx-from-template M2 (wheelhouse): thread the skill's declared
             # long-tail deps into the runner via input.json (like _pi_k_* above).
             # Set from the RESOLVED SkillSpec (trusted gateway FS), NOT any
@@ -1395,6 +1396,7 @@ def build_skill_tools(
             # shared-secret token) into another (possibly user-uploaded) skill's input.
             input_data.pop("_sandbox_executor_url", None)
             input_data.pop("_sandbox_executor_token", None)
+            input_data.pop("_sandbox_output_max_bytes", None)
 
         _canvas_export_block_reason = await _inject_current_canvas_sections(name, input_data, ctx)
         if _canvas_export_block_reason is not None:
@@ -1546,7 +1548,13 @@ def build_skill_tools(
             "workdir": None if _is_sandbox else (str(result.workdir) if result.workdir else None),
             "duration_ms": result.duration_ms,
             **(
-                {"execution_policy": {"timeout_sec": input_data["timeout_sec"], "maximum_timeout_sec": sandbox_max_timeout_s()}}
+                {
+                    "execution_policy": {
+                        "timeout_sec": input_data["timeout_sec"],
+                        "maximum_timeout_sec": sandbox_max_timeout_s(),
+                        "maximum_output_bytes": input_data["_sandbox_output_max_bytes"],
+                    }
+                }
                 if _is_sandbox
                 else {}
             ),

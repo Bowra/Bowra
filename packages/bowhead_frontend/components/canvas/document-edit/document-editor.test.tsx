@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocumentInventory } from "@/lib/document-edit";
 import type { DocumentLayout } from "@/lib/document-layout";
+import { FakeNavigation } from "../edit-shell/use-history-leave-guard.fixtures";
 import { DocumentEditor } from "./document-editor";
+import { paintBox } from "./document-pages";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (values ? `${key}:${JSON.stringify(values)}` : key),
@@ -87,6 +89,8 @@ beforeEach(() => {
   layoutRef.current = layout();
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1400 });
   window.localStorage.setItem("bowhead.documentEdit.guideDismissed", "1");
+  // jsdom has no scrolling; the editor scrolls the edited paragraph into view after a save.
+  Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
@@ -97,6 +101,23 @@ afterEach(() => {
 });
 
 describe("DocumentEditor (docx inline edit design §8; canvas W1–W10)", () => {
+  it("keeps a centred paragraph's edit centred, in its field and painted on the page (116, 1.8.1)", async () => {
+    const centred = inventory();
+    centred.paragraphs = centred.paragraphs.map((paragraph) => paragraph.key === "document:b0" ? { ...paragraph, align: "center" } : paragraph);
+    stubServer({ "/document-edit/inventory": [() => ({ status: 200, body: centred })] });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /kind_heading.*一、总体情况/ }));
+    const field = await screen.findByRole("textbox", { name: /一、总体情况/ });
+    expect(field.style.textAlign).toBe("center");
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "一、总览" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    const painted = document.querySelector<HTMLElement>("[data-painted='paragraph']");
+    expect(painted).toHaveTextContent("一、总览");
+    expect(painted?.style.textAlign).toBe("center");
+    expect((painted?.firstElementChild as HTMLElement | null)?.style.transformOrigin).toBe("center center");
+  });
+
   it("edits a paragraph where it is drawn and saves it as the next version from the top bar", async () => {
     const calls = stubServer({
       "/document-edit/inventory": [() => ({ status: 200, body: inventory() })],
@@ -125,6 +146,31 @@ describe("DocumentEditor (docx inline edit design §8; canvas W1–W10)", () => 
       artifact_id: "art_doc_1",
       edits: [{ key: "document:b1", expect: "销售额 2,905 万元。", text: "销售额 3,105 万元。" }],
     });
+  });
+
+  it("asks before Back leaves unsaved edits, and goes there only once leaving is confirmed (116 dogfood on 1.7.100)", async () => {
+    const navigation = new FakeNavigation().install();
+    stubServer({ "/document-edit/inventory": [() => ({ status: 200, body: inventory() })] });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /kind_body.*销售额 2,905 万元/ }));
+    const field = await screen.findByRole("textbox", { name: /kind_body/ });
+    fireEvent.keyDown(field, { key: "Enter" });
+    // Typing counts at once: Back right after it, still in the paragraph, asks too.
+    fireEvent.change(field, { target: { value: "销售额 3,105 万元。" } });
+
+    expect(navigation.move("list").defaultPrevented).toBe(true);
+    let guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
+    expect(guard).toHaveTextContent('leave_guard_body:{"count":1,"filename":"复盘.docx"}');
+    fireEvent.click(within(guard).getByRole("button", { name: "guard_keep" }));
+    await waitFor(() => expect(screen.queryByText("leave_guard_title")).not.toBeInTheDocument());
+    expect(navigation.traverseTo).not.toHaveBeenCalled();
+    expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
+
+    expect(navigation.move("list").defaultPrevented).toBe(true);
+    guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
+    fireEvent.click(within(guard).getByRole("button", { name: "leave_guard_confirm" }));
+    await waitFor(() => expect(navigation.traverseTo).toHaveBeenCalledWith("list"));
+    Reflect.deleteProperty(window, "navigation");
   });
 
   it("keeps an edit that adds a line pending, with its new text in a card in the margin (canvas W2)", async () => {
@@ -211,5 +257,132 @@ describe("DocumentEditor (docx inline edit design §8; canvas W1–W10)", () => 
     await within(panel).findByText("conflict_applicable");
     fireEvent.click(screen.getByRole("button", { name: 'reapply:{"version":4,"count":1}' }));
     expect(await screen.findByText('reapplied:{"version":4,"count":1}')).toBeInTheDocument();
+  });
+
+  it("names the newer version when opened on an older one and opens it", async () => {
+    const latest = { artifact_id: "art_doc_9", version_no: 9, created_at: "2026-11-28T10:12:00Z", produced_by: "user", request_excerpt: null };
+    stubServer({ "/document-edit/inventory": [() => ({ status: 409, body: { detail: { error: { code: "version_target_not_latest", latest } } } })] });
+    const onExit = renderEditor();
+    expect((await screen.findAllByText('not_latest_title:{"version":9}')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: 'open_latest:{"version":9}' }));
+    await waitFor(() => expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ artifactId: "art_doc_9" })));
+  });
+
+  it("names the newer version when 继续修改 is refused after a save, and opens it (116 dogfood on 1.7.97)", async () => {
+    const latest = { artifact_id: "art_doc_9", version_no: 6, created_at: "2026-11-29T02:30:00Z", produced_by: "user", request_excerpt: null };
+    stubServer({
+      "/document-edit/inventory": [
+        () => ({ status: 200, body: inventory() }),
+        () => ({ status: 409, body: { detail: { error: { code: "version_target_not_latest", latest } } } }),
+      ],
+      "/document-edits": [() => ({ status: 201, body: { artifact_id: "art_doc_2", version_no: 4, filename: "复盘.docx", new_file: false, changes: [] } })],
+    });
+    const onExit = renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /销售额 2,905 万元/ }));
+    const field = await screen.findByRole("textbox", { name: /kind_body/ });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "销售额 3,105 万元。" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "save_version" }));
+    // Another window saved versions 5 and 6 meanwhile: the click says so instead of doing nothing.
+    fireEvent.click(await screen.findByRole("button", { name: "edit_again" }));
+    expect((await screen.findAllByText('not_latest_title:{"version":6}')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "edit_again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "exit" }));
+    await waitFor(() => expect(onExit).toHaveBeenCalledWith(expect.objectContaining({ artifactId: "art_doc_9" })));
+  });
+
+  it("retries a refused 继续修改 on the saved file, not on the file the editor opened", async () => {
+    const calls = stubServer({
+      "/document-edit/inventory": [
+        () => ({ status: 200, body: inventory({ edit_mode: "new_file", new_filename: "复盘（已修改）.docx" }) }),
+        () => ({ status: 503, body: { detail: { error: { code: "parse_unavailable" } } } }),
+        () => ({ status: 200, body: inventory({ artifact_id: "art_doc_2", version_no: 1, file: { filename: "复盘（已修改）.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 2048 } }) }),
+      ],
+      "/document-edits": [() => ({ status: 201, body: { artifact_id: "art_doc_2", version_no: 1, filename: "复盘（已修改）.docx", new_file: true, changes: [] } })],
+    });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /销售额 2,905 万元/ }));
+    const field = await screen.findByRole("textbox", { name: /kind_body/ });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "销售额 3,105 万元。" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "save_new_file" }));
+    fireEvent.click(await screen.findByRole("button", { name: "edit_again" }));
+    const retry = await screen.findByRole("button", { name: "retry" });
+    // The top bar still names the saved file while the failure is shown.
+    expect(screen.getByRole("heading", { name: "复盘（已修改）.docx" })).toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(calls.filter((call) => call.path.endsWith("/document-edit/inventory"))).toHaveLength(3));
+    const asked = calls.filter((call) => call.path.endsWith("/document-edit/inventory")).map((call) => call.path + JSON.stringify(call.body));
+    expect(asked[1]).toContain("art_doc_2");
+    expect(asked[2]).toContain("art_doc_2");
+    expect(await screen.findByRole("button", { name: /kind_body.*销售额 2,905 万元/ })).toBeInTheDocument();
+  });
+
+  it("marks the selected paragraph's section in the outline", async () => {
+    stubServer({ "/document-edit/inventory": [() => ({ status: 200, body: inventory({
+      paragraphs: [
+        { key: "document:b0", kind: "body", table: null, text: "一、总体情况", heading_level: 1, editable: true, reason: null },
+        { key: "document:b1", kind: "body", table: null, text: "销售额 2,905 万元。", heading_level: null, editable: true, reason: null },
+        { key: "document:b2", kind: "body", table: null, text: "二、下一步", heading_level: 1, editable: true, reason: null },
+      ],
+    }) })] });
+    layoutRef.current = { ...layout(), paragraphs: new Map([
+      ["document:b0", { status: "exact", lines: [line(0, 100, 200)], room: 300 }],
+      ["document:b1", { status: "exact", lines: [line(0, 130)], room: 100 }],
+      ["document:b2", { status: "exact", lines: [line(0, 160, 200)], room: 300 }],
+    ]), missing: [] };
+    renderEditor();
+    const outline = await screen.findByRole("navigation", { name: "outline" });
+    fireEvent.click(await screen.findByRole("button", { name: /kind_body.*销售额 2,905 万元/ }));
+    await waitFor(() => expect(within(outline).getByRole("button", { name: /^一、总体情况/ })).toHaveAttribute("aria-current", "location"));
+    expect(within(outline).getByRole("button", { name: /^二、下一步/ })).not.toHaveAttribute("aria-current");
+  });
+
+  it("names the new file in the top bar after an upload is saved as a new file and editing goes on", async () => {
+    stubServer({
+      "/document-edit/inventory": [
+        () => ({ status: 200, body: inventory({ edit_mode: "new_file", new_filename: "复盘（已修改）.docx" }) }),
+        () => ({ status: 200, body: inventory({ artifact_id: "art_doc_2", version_no: 1, file: { filename: "复盘（已修改）.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 2048 } }) }),
+      ],
+      "/document-edits": [() => ({ status: 201, body: { artifact_id: "art_doc_2", version_no: 1, filename: "复盘（已修改）.docx", new_file: true, changes: [] } })],
+    });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /销售额 2,905 万元/ }));
+    const field = await screen.findByRole("textbox", { name: /kind_body/ });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "销售额 3,105 万元。" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "save_new_file" }));
+    fireEvent.click(await screen.findByRole("button", { name: "edit_again" }));
+    expect(await screen.findByRole("heading", { name: "复盘（已修改）.docx" })).toBeInTheDocument();
+  });
+});
+
+describe("paintBox", () => {
+  it("gives several lines one line box each at the paragraph's pitch, centred on the old lines", () => {
+    const lines = [line(0, 100), line(0, 123)];
+    const rect = { left: 10, top: 98, width: 300, height: 39 };
+    const { rect: box, lineHeight } = paintBox(lines, rect, 1);
+    expect(lineHeight).toBe(23);
+    expect(box.height).toBe(46);
+    expect(box.top).toBeCloseTo(100 + 6 - 11.5);
+    expect(box.top + box.height).toBeGreaterThanOrEqual(123 + 12);
+  });
+
+  it("keeps one line in the paragraph's box, centred", () => {
+    const rect = { left: 10, top: 98, width: 300, height: 16 };
+    expect(paintBox([line(0, 100)], rect, 1)).toEqual({ rect, lineHeight: 16, inset: 0, indent: 0 });
+  });
+
+  it("keeps a first-line indent and a hanging indent", () => {
+    const rect = { left: 70, top: 98, width: 340, height: 39 };
+    const indented = [{ ...line(0, 100), x0: 93 }, line(0, 123)];
+    expect(paintBox(indented, rect, 2)).toMatchObject({ inset: 0, indent: 42 });
+    const hanging = [line(0, 100), { ...line(0, 123), x0: 90 }];
+    expect(paintBox(hanging, rect, 2)).toMatchObject({ inset: 36, indent: -36 });
+    // Centred lines start wherever their length puts them.
+    expect(paintBox(indented, rect, 2, "center")).toMatchObject({ inset: 0, indent: 0 });
   });
 });

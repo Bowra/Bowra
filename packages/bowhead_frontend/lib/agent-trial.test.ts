@@ -8,6 +8,7 @@ import {
   isTrialDocument,
   parseTrialTime,
   readTrialAttribution,
+  savedDraftUnchanged,
   startDraftTrial,
   trialCandidatePlan,
   trialDraftChanged,
@@ -79,6 +80,36 @@ describe("trialCandidatePlan", () => {
       { kind: "reuse", candidateId: "arc_1", candidateKind: "submitted", underTest: false },
     ],
     ["nothing to try when the draft equals the release", workbench({ next_draft_identity: null }), { kind: "nothing" }],
+    // 116 pass 2, G2: the bar reads a saved draft with no changes as 「没有未发布的修改」 (F17); the trial agrees.
+    // Mutation: drop the `draft_changes` check → a trial freezes a candidate identical to the live version.
+    ["nothing to try when the saved draft was edited back to the release", workbench({ draft_changes: [] }), { kind: "nothing" }],
+    [
+      "nothing to try when the draft moved back to the release after the trial's candidate",
+      workbench({ candidate_identity: CANDIDATE, draft_ahead_of_candidate: true, draft_changes: [] }),
+      { kind: "nothing" },
+    ],
+    [
+      // 116 pass 3, H2: a candidate equal to the release (frozen before the draft went back) is not tried either.
+      "nothing to try with a prepared candidate that covers a draft equal to the release",
+      workbench({ candidate_identity: CANDIDATE, draft_changes: [] }),
+      { kind: "nothing" },
+    ],
+    [
+      "a candidate under test is still kept when the draft moved back to the release (TD1)",
+      workbench({ candidate_identity: CANDIDATE, draft_ahead_of_candidate: true, draft_changes: [], active_execution_summary: RUNNING }),
+      { kind: "reuse", candidateId: "arc_1", underTest: true },
+    ],
+    [
+      "in review the submitted version is still tried when the draft equals the release",
+      workbench({ candidate_identity: { ...CANDIDATE, state: "pending" }, draft_ahead_of_candidate: true, draft_changes: [] }),
+      { kind: "reuse", candidateId: "arc_1", candidateKind: "submitted" },
+    ],
+    [
+      "a saved draft with changes is frozen",
+      workbench({ draft_changes: [{ path: "/definition/system_prompt", live: "a", draft: "b", source: "manual" }] }),
+      { kind: "prepare", replace: null },
+    ],
+    ["a server without draft_changes falls back to the working copy", workbench({ draft_changes: undefined }), { kind: "prepare", replace: null }],
     ["a draft behind a newer release has to be updated first", workbench({ draft_rebase_state: "required" }), { kind: "rebase" }],
     [
       "a stale candidate on a draft behind a newer release is not replaced",
@@ -87,6 +118,17 @@ describe("trialCandidatePlan", () => {
     ],
   ] as const)("%s", (_label, value, expected) => {
     expect(trialCandidatePlan(value)).toMatchObject(expected);
+  });
+});
+
+describe("savedDraftUnchanged", () => {
+  it.each([
+    ["no working copy", { next_draft_identity: null }, true],
+    ["a working copy with no field that differs", { draft_changes: [] }, true],
+    ["a working copy with a changed field", { draft_changes: [{ path: "/listing/description", live: "a", draft: "b", source: "manual" as const }] }, false],
+    ["a working copy on a server without draft_changes", {}, false],
+  ] as const)("%s → %s", (_label, overrides, expected) => {
+    expect(savedDraftUnchanged(workbench(overrides as Partial<AgentVersionWorkbench>))).toBe(expected);
   });
 });
 
@@ -201,6 +243,13 @@ describe("startDraftTrial", () => {
   it("has nothing to try when no draft differs from the release", async () => {
     const value = deps({ loadWorkbench: vi.fn(async () => workbench({ next_draft_identity: null })) });
     await expect(startDraftTrial(value)).resolves.toEqual({ kind: "nothing_to_try" });
+  });
+
+  it("freezes nothing when the saved draft was edited back to the release (G2)", async () => {
+    const value = deps({ dirtyFields: ["instructions"], loadWorkbench: vi.fn(async () => workbench({ draft_changes: [] })) });
+    await expect(startDraftTrial(value)).resolves.toEqual({ kind: "nothing_to_try" });
+    expect(value.save).toHaveBeenCalledOnce();
+    expect(value.prepare).not.toHaveBeenCalled();
   });
 });
 

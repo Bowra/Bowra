@@ -130,6 +130,10 @@ def test_neutral_parts_respect_english_locale_and_hide_source_details() -> None:
     assert lines == ["[1] Source"]
     assert "Private BI" not in json.dumps((source_linkage, lines))
     assert "art_secret" not in json.dumps((source_linkage, lines))
+    source_linkage, _, _, heading, lines = _neutral_trust_parts(neutral, locale="es-MX")
+    assert source_linkage is not None and "1 fuente" in source_linkage
+    assert heading == "Fuentes" and lines == ["[1] Fuente"]
+    assert "art_secret" not in json.dumps((source_linkage, lines))
 
 
 def test_neutral_trust_parts_chat_turn_is_silent() -> None:

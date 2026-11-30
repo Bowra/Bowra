@@ -64,6 +64,22 @@ async def test_native_card_recovery_and_scope():
 
 
 @pytest.mark.asyncio
+async def test_spanish_calculator_renders_results_and_recovers_optional_amounts():
+    ctx = SimpleNamespace(
+        turn_id="t_math",
+        execution_generation=1,
+        answer_card_entry=True,
+        artifact_presentation_entry=True,
+        language_context=SimpleNamespace(output_language="es-ES"),
+    )
+    result = await cards.show_break_even({"unit_price": "100", "unit_variable_cost": "60", "fixed_costs": "12000"}, ctx)
+    assert "Cantidad de equilibrio (unidades): 300." in result["text"]
+    recovered = await cards.show_break_even({"unit_price": "100", "fixed_costs": False}, ctx)
+    assert recovered.ignored == ["fixed_costs"]
+    assert "Coste variable por unidad" in recovered["text"] and "Costes fijos" in recovered["text"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("card_entry", "presentation_entry"), [(False, True), (True, False)])
 async def test_calculator_requires_an_eligible_chat_turn(card_entry, presentation_entry):
     ctx = SimpleNamespace(answer_card_entry=card_entry, artifact_presentation_entry=presentation_entry)

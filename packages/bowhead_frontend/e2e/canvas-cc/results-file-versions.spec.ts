@@ -99,7 +99,7 @@ test("each card of a revised file opens the version it delivered", async ({ page
   }
 });
 
-test("phone history, exact-version download and All Results return use the compact toolbar", async ({ page }) => {
+test("phone history, exact-version download and the way back to the list use the compact toolbar", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 786 });
   await page.route("**/api/v1/chat/sessions/*/reference-queue?*", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/v1/sessions/*/results/versions", (route) => route.fulfill({ json: {
@@ -111,7 +111,7 @@ test("phone history, exact-version download and All Results return use the compa
   const sessionId = await openSession(page);
   await page.goto(`/?session=${sessionId}&result=art_rv_2&mode=preview`);
   const toolbar = page.locator(".result-file-toolbar");
-  const title = toolbar.getByRole("button", { name: "选择成果，当前文件为report.md", exact: true });
+  const back = toolbar.getByRole("button", { name: "返回成果列表", exact: true });
   const more = toolbar.getByRole("button", { name: "更多操作", exact: true });
   const select = async (name: string) => {
     await more.click();
@@ -130,14 +130,16 @@ test("phone history, exact-version download and All Results return use the compa
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
 
-  await title.click();
-  await page.getByRole("button", { name: /浏览全部成果/ }).click();
-  const explorerItem = page.locator('.results-explorer-pane [data-result-key="artifact:art_rv_1"] button');
-  await explorerItem.click();
+  // The file was opened from a link, so ‹ replaces it with the list.
+  await back.click();
+  await expect(page).toHaveURL(/results=all/);
+  const listItem = page.locator('[data-result-key="artifact:art_rv_1"] button').first();
+  await listItem.click();
   await expect(page.getByText("content of art_rv_3")).toBeVisible();
-  await select("返回全部成果");
-  await expect(explorerItem).toBeVisible();
-  await expect(explorerItem).toBeFocused();
+  // Opened from the list, ‹ goes back to the row that opened it.
+  await page.getByRole("button", { name: "返回成果列表", exact: true }).click();
+  await expect(listItem).toBeVisible();
+  await expect(listItem).toBeFocused();
   await expect(page).toHaveURL(/results=all/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

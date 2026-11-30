@@ -15,6 +15,7 @@ import { CanvasSection, FieldRow, SectionHeading } from "@/components/ui/section
 import { getActiveTeamId } from "@/lib/team-storage";
 import { WORKSPACE_SETTINGS_SAVED_EVENT, type WorkspaceSettingsSavedTarget } from "@/lib/workspace-settings-notifications";
 import type { LiteActionReceipt } from "@/lib/config-copilot-lite";
+import { useAvailableLocales } from "@/lib/use-available-locales";
 
 export interface WorkspaceI18nLifecycle {
   workspaceId: string;
@@ -290,6 +291,7 @@ export function WorkspaceI18nFields({
   variant?: "select" | "segmented";
 }) {
   const t = useTranslations("settings.workspace_i18n");
+  const spanishAvailable = useAvailableLocales().includes("es-ES");
   if (variant === "segmented") {
     return (
       <>
@@ -343,6 +345,9 @@ export function WorkspaceI18nFields({
             <option value="en-US">{t("lang_en")}</option>
             <option value="de-DE">{t("lang_de")}</option>
             <option value="fr-FR">{t("lang_fr")}</option>
+            {spanishAvailable || settings.default_ui_language === "es-ES" ? (
+              <option value="es-ES" disabled={!spanishAvailable}>Español</option>
+            ) : null}
           </select>
         </Field>
       ) : null}

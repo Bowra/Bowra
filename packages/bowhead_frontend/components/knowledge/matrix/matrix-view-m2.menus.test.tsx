@@ -85,7 +85,8 @@ describe("matrix run menu", () => {
       m.runmenu_all,
       m.runmenu_stale,
       m.runmenu_failed,
-      "Try on 3 Files First…",
+      // An empty matrix has no rows to try: no number (it used to fall back to 3 exactly while disabled).
+      `${m.runmenu_trial_any}…`,
       `${m.runmenu_force}…`,
     ]);
     await waitFor(() => expect(document.activeElement).toBe(items[0]));
@@ -126,14 +127,48 @@ describe("matrix run menu", () => {
     expect(keeps?.textContent).toBe("Keeps 2 verified cells and 2 edited cells.");
   });
 
-  it("disables the trial with its reason when every cell is finished", async () => {
-    renderView({ ...counted, rows: [counted.rows[0]] });
+  async function openTrial(snap: MatrixSnapshot) {
+    renderView(snap);
     fireEvent.click(await screen.findByRole("button", { name: m.run_options }), { detail: 0 });
     const trial = await screen.findByTestId("kb-matrix-runmenu-trial");
+    const reason = document.getElementById(trial.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+    return { trial, label: trial.querySelector("span")?.textContent, reason };
+  }
+
+  it("disables the trial with its reason when every cell is finished", async () => {
+    const { trial, label, reason } = await openTrial({ ...counted, rows: [counted.rows[0]] });
     expect(trial).toHaveAttribute("aria-disabled", "true");
-    expect(document.getElementById(trial.getAttribute("aria-describedby") ?? "")?.textContent).toBe(m.runmenu_trial_none);
+    expect(label).toBe(`${m.runmenu_trial_any}…`);
+    expect(reason).toBe(m.runmenu_trial_none);
     fireEvent.click(trial);
     expect(mocks.estimateRun).not.toHaveBeenCalled();
+  });
+
+  it("disables the trial on a one-file matrix, naming the file count and the item to use instead", async () => {
+    const { trial, label, reason } = await openTrial({ ...counted, rows: [counted.rows[3]] });
+    expect(trial).toHaveAttribute("aria-disabled", "true");
+    expect(label).toBe("Try on 1 File First…");
+    expect(reason).toBe("Only 1 file has unfinished cells, so a trial would do the same as Run Unfinished Only. Use that instead.");
+  });
+
+  it("disables the trial while every unfinished row fits in it (3 of 3)", async () => {
+    const { trial, reason } = await openTrial({ ...counted, rows: counted.rows.slice(1, 4) });
+    expect(trial).toHaveAttribute("aria-disabled", "true");
+    expect(reason).toBe("Only 3 files have unfinished cells, so a trial would do the same as Run Unfinished Only. Use that instead.");
+  });
+
+  it("gives queued and running cells their own reason", async () => {
+    const busy = row("f9", { a: cell({ status: "running" }), b: cell({ status: "queued" }) });
+    const { trial, reason } = await openTrial({ ...counted, rows: [counted.rows[0], busy] });
+    expect(trial).toHaveAttribute("aria-disabled", "true");
+    expect(reason).toBe(m.runmenu_trial_running);
+  });
+
+  it("offers the trial only when it runs fewer rows than Run Unfinished Only", async () => {
+    const { trial, label, reason } = await openTrial(counted); // 4 unfinished rows, the trial runs 3
+    expect(trial).not.toHaveAttribute("aria-disabled", "true");
+    expect(label).toBe("Try on 3 Files First…");
+    expect(reason).toBeNull();
   });
 
   it("runs a trial on the rows the estimate names", async () => {

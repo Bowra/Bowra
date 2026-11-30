@@ -12,6 +12,7 @@ from bowhead_core.agents._generated.tool_display import TOOL_DISPLAY
 from bowhead_core.agents._generated.tool_renames import canonical_tool_name
 from bowhead_core.chart.types import capped_series, downsampled_points
 from bowhead_core.events import stream_restart_narrative_chars
+from bowhead_core.presentation_locale import resolve_presentation_locale
 
 from bowhead_gateway.feishu.client import _content_string
 from bowhead_gateway.im.blocks import resolve_markers
@@ -103,13 +104,16 @@ def onboarding_card(*, title: str, body: str) -> dict[str, Any]:
     )
 
 
-def binding_required_card(*, bind_url: str, feishu_email: str | None, locale: object = None) -> dict[str, Any]:
+def binding_required_card(*, bind_url: str, feishu_email: str | None, team_owned: bool = False, locale: object = None) -> dict[str, Any]:
     email_line = (
         im_interface_message("binding_email", locale, email=_escape_md(feishu_email))
         if feishu_email
         else im_interface_message("binding_no_email", locale)
     )
-    body = "\n\n".join([im_interface_message("binding_intro", locale), email_line, im_interface_message("binding_scope", locale)])
+    if team_owned:
+        email_line = im_interface_message("binding_team_email_ineligible" if feishu_email else "binding_team_email_unavailable", locale)
+    intro = im_interface_message("binding_manual_intro" if team_owned else "binding_intro", locale)
+    body = "\n\n".join([intro, email_line, im_interface_message("binding_scope", locale)])
     return _card(
         title=im_interface_message("binding_title", locale),
         template="yellow",
@@ -184,6 +188,34 @@ def answer_card(
     return card
 
 
+def answer_progress(state: FeishuTurnCardState) -> str:
+    lines = [_clip(_step_heading(step), 220) for step in list(state.steps.values())[-3:]]
+    if state.narrative and not state.narrative_superseded:
+        lines.append(_clip(resolve_markers(state.narrative, locale=normalize_im_locale(state.locale)), 520 if lines else 1200))
+    return "\n\n".join(lines) if lines else im_interface_message("waiting_step", state.locale)
+
+
+def card_entity(card: dict[str, Any], *, streaming: bool = False) -> dict[str, Any]:
+    elements = []
+    for element in card["elements"]:
+        tag = element["tag"]
+        if tag == "div":
+            elements.append({"tag": "markdown", "content": element["text"]["content"]})
+        elif tag == "note":
+            elements.append({"tag": "markdown", "content": " ".join(item["content"] for item in element["elements"])})
+        elif tag in {"hr", "markdown", "table", "chart"}:
+            elements.append(element)
+    if streaming:
+        initial_text = next((element["content"] for element in elements if element["tag"] == "markdown"), "")
+        elements = [{"tag": "markdown", "element_id": "answer", "content": initial_text}]
+    return {
+        "schema": "2.0",
+        "header": card["header"],
+        "config": {"streaming_mode": streaming, "update_multi": True},
+        "body": {"elements": elements},
+    }
+
+
 def card_request_bytes(card: dict[str, Any]) -> int:
     """这张卡作为消息发出去时请求体有多少字节——与 `client.reply_message` 同一种编码。"""
     body = {"msg_type": "interactive", "content": _content_string(card)}
@@ -225,7 +257,7 @@ def turn_status_card(state: FeishuTurnCardState) -> dict[str, Any]:
     return _card(title=title, template=template, elements=elements)
 
 
-def clarification_card(payload: dict[str, Any], *, allowed_open_id: str, locale: object = None) -> dict[str, Any]:
+def clarification_card(payload: dict[str, Any], *, allowed_open_id: str, locale: object = None, native_selector: bool = False) -> dict[str, Any]:
     candidates = payload.get("candidates")
     actions: list[dict[str, Any]] = []
     if isinstance(candidates, list):
@@ -245,14 +277,14 @@ def clarification_card(payload: dict[str, Any], *, allowed_open_id: str, locale:
                         "turn_id": payload.get("turn_id"),
                         "chosen_value": value,
                         "allowed_open_id": allowed_open_id,
-                        "locale": normalize_im_locale(locale),
+                        "locale": resolve_presentation_locale(locale),
                     },
                 ),
             )
     intro = str(payload.get("rationale") or payload.get("token") or im_interface_message("clarification_intro", locale))
     elements: list[dict[str, Any]] = [_markdown(_clip(intro, 1200))]
     if actions:
-        elements.append({"tag": "action", "actions": actions})
+        elements.append({"tag": "action", "actions": [_selector(actions, "chosen_value", locale)] if native_selector else actions})
     else:
         elements.append(_note(im_interface_message("clarification_no_options", locale)))
     return _card(title=im_interface_message("clarification_title", locale), template="yellow", elements=elements)
@@ -265,6 +297,7 @@ def workspace_picker_card(
     tenant_key: str,
     chat_id: str,
     locale: object = None,
+    native_selector: bool = False,
 ) -> dict[str, Any]:
     actions: list[dict[str, Any]] = []
     for workspace in workspaces[:10]:
@@ -283,7 +316,7 @@ def workspace_picker_card(
                     "tenant_key": tenant_key,
                     "chat_id": chat_id,
                     "workspace_id": workspace_id,
-                    "locale": normalize_im_locale(locale),
+                    "locale": resolve_presentation_locale(locale),
                 },
             ),
         )
@@ -291,11 +324,21 @@ def workspace_picker_card(
         _markdown(im_interface_message("space_picker_intro", locale)),
     ]
     if actions:
-        elements.append({"tag": "action", "actions": actions})
+        elements.append({"tag": "action", "actions": [_selector(actions, "workspace_id", locale)] if native_selector else actions})
         elements.append(_note(im_interface_message("space_picker_selected", locale)))
     else:
         elements.append(_note(im_interface_message("space_picker_none", locale)))
     return _card(title=im_interface_message("space_picker_title", locale), template="yellow", elements=elements)
+
+
+def _selector(actions: list[dict[str, Any]], option_key: str, locale: object) -> dict[str, Any]:
+    common = {key: value for key, value in actions[0]["value"].items() if key != option_key}
+    return {
+        "tag": "select_static",
+        "placeholder": {"tag": "plain_text", "content": im_interface_message("space_picker_selected", locale)[:40]},
+        "value": common,
+        "options": [{"text": action["text"], "value": action["value"][option_key]} for action in actions],
+    }
 
 
 def retry_skip_ack_card(*, action: str, locale: object = None) -> dict[str, Any]:
@@ -441,7 +484,7 @@ def _step_title(payload: dict[str, Any], locale: object) -> str:
         if canonical in writing_headers:
             generated_headers.add(writing_headers[canonical])
         if header in generated_headers:
-            language = normalize_im_locale(locale).split("-", 1)[0]
+            language = resolve_presentation_locale(locale).split("-", 1)[0]
             return str(entry.get(f"display_{language}") or entry["display_en"])
     if tool_name.startswith("teammcp."):
         operation = tool_name.rsplit(".", 1)[-1]
@@ -450,7 +493,7 @@ def _step_title(payload: dict[str, Any], locale: object) -> str:
     return header or tool_name or im_interface_message("step_title", locale)
 
 
-def _step_elements(step: FeishuStepView) -> list[dict[str, Any]]:
+def _step_heading(step: FeishuStepView) -> str:
     icon = "•"
     if step.state in {"success", "done"}:
         icon = "✓"
@@ -458,8 +501,11 @@ def _step_elements(step: FeishuStepView) -> list[dict[str, Any]]:
         icon = "✕"
     elif step.state == "partial":
         icon = "!"
-    title = f"{icon} **{_escape_md(step.title)}**"
-    lines = [title]
+    return f"{icon} **{_escape_md(step.title)}**"
+
+
+def _step_elements(step: FeishuStepView) -> list[dict[str, Any]]:
+    lines = [_step_heading(step)]
     if step.detail:
         lines.append(_clip(_escape_md(step.detail), MAX_STEP_PREVIEW_CHARS))
     if step.output:

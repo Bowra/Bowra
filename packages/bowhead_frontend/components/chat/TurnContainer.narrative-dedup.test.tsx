@@ -24,6 +24,7 @@ import {
   applyFinalAnswer,
   applyNarrativeAppend,
   applyNarrativeSuperseded,
+  applyNarrativeWithdrawnHeld,
 } from "@/lib/turn-store";
 import type { TurnRunnerState } from "@/lib/types";
 import { dispatchToTurnStore } from "@/lib/turn-store-dispatch";
@@ -95,6 +96,53 @@ describe("TurnContainer · narrative-vs-answer dedup (0.39.8 #5)", () => {
     expect(container.querySelectorAll('[data-testid="chat-inline-file"]')).toHaveLength(1);
     expect(container.querySelector('[data-testid="chat-inline-file"]')?.textContent).toContain("18.2 KB");
     expect(container.textContent).toContain("fibonacci.html");
+  });
+
+  it.each([false, true])("shows the answer once between final_answer and done (a step before it=%s)", (withStep) => {
+    // 116, 2026-11-29: `final_answer` arrives 84 ms before `done`. Until `done` the streamed segment and the
+    // answer beat both rendered, and a long answer doubled the column's height for those frames.
+    const turnId = withStep ? "t-final-after-step" : "t-final-plain";
+    const answer = "第一节：先看全年趋势。" + "每家门店按月汇总销售额，再比较同比和环比。".repeat(4);
+    applyCardCreated({ turnId });
+    if (withStep) {
+      dispatchToTurnStore("step_started", {
+        card_id: turnId, step_id: "s1", step_type: "tool_run", tool_name: "python_sandbox", header_zh: "Run code",
+        started_at: "2026-11-29T10:00:00Z",
+      });
+      dispatchToTurnStore("step_done", { card_id: turnId, step_id: "s1", state: "success" });
+    }
+    applyNarrativeAppend({ turnId, text: answer, segId: "seg_answer" });
+    // While Lead writes, the text is the streamed segment; `final_answer` sets the runner's answer.
+    const view = render(<TurnContainer runner={runner({ turnId, user: "写说明", running: true })} />);
+    expect((view.container.textContent ?? "").split("第一节").length - 1).toBe(1);
+    applyFinalAnswer({ turnId, text: answer, payload: { turnId } });
+    view.rerender(<TurnContainer runner={runner({ turnId, user: "写说明", running: true, answer })} />);
+    expect((view.container.textContent ?? "").split("第一节").length - 1).toBe(1);
+  });
+
+  it("holds a returned answer in place, dimmed, until the final answer replaces it", () => {
+    // 2026-11-30 (answer-withdrawal-jump): the figure check sent a 2,573-character answer back and the page dropped
+    // by its height. The returned text stays, dimmed; the running card says the answer is being rewritten.
+    const turnId = "t-held-reply";
+    const first = "第一版：某店季度少了 1,200 万元。" + "按区域拆开看缺口来源。".repeat(4);
+    const second = "第二版：举例而言，某店季度少了 1,200 万元。";
+    applyCardCreated({ turnId });
+    applyNarrativeAppend({ turnId, text: first, segId: "seg_1" });
+    applyNarrativeWithdrawnHeld(turnId, Array.from(first).length, { reason: "answer_returned", cause: "zero_evidence_numbers" });
+    applyNarrativeAppend({ turnId, text: second.slice(0, 5), segId: "seg_2" });
+    const view = render(<TurnContainer runner={runner({ turnId, user: "写复盘", running: true })} />);
+    const held = view.container.querySelector('[data-testid="held-reply"]');
+    expect(held?.classList.contains("bh-narr-held")).toBe(true);
+    expect(held?.getAttribute("aria-busy")).toBe("true");
+    expect(held?.textContent).toContain("第一版");
+    expect(view.container.textContent).not.toContain("第二版");
+    expect(view.container.textContent).toContain("band_rewriting_unsourced");
+    applyNarrativeAppend({ turnId, text: second.slice(5), segId: "seg_2" });
+    applyFinalAnswer({ turnId, text: second, payload: { turnId } });
+    view.rerender(<TurnContainer runner={runner({ turnId, user: "写复盘", running: true, answer: second })} />);
+    expect(view.container.querySelector('[data-testid="held-reply"]')).toBeNull();
+    expect(view.container.textContent).not.toContain("第一版");
+    expect((view.container.textContent ?? "").split("第二版").length - 1).toBe(1);
   });
 
   it("keeps rejected protocol hidden while the original question resumes", () => {
@@ -206,32 +254,26 @@ describe("TurnContainer · narrative-vs-answer dedup (0.39.8 #5)", () => {
     expect(matches.length).toBe(1);  // NOT 2 (was the bug)
   });
 
-  it("live stream: does NOT suppress narrative (user wants to see typing)", () => {
+  it("live stream: does NOT suppress narrative before the final answer (user wants to see typing)", () => {
     applyCardCreated({ turnId: "t-5b" });
     applyNarrativeAppend({
       turnId: "t-5b",
       text: "从数据来看 Tier1 是公司内部综合分级",
       segId: "seg_live",
     });
-    applyFinalAnswer({
-      turnId: "t-5b",
-      text: "从数据来看 Tier1 是公司内部综合分级",
-      payload: { turnId: "t-5b" },
-    });
     const { container } = render(
       <TurnContainer
         runner={runner({
           turnId: "t-5b",
           user: "x",
-          running: true,  // STILL streaming
-          answer: "从数据来看 Tier1 是公司内部综合分级",
+          running: true,  // STILL streaming, no final_answer yet
         })}
       />,
     );
-    // During live stream both narrative + answer render — typing flow preserved
+    // The typing flow stays; once `final_answer` arrives it replaces the segment (test above).
     const text = container.textContent ?? "";
     const matches = text.match(/从数据来看/g) ?? [];
-    expect(matches.length).toBeGreaterThanOrEqual(2);
+    expect(matches.length).toBe(1);
   });
 
   it("post-stream + no answer beat: narrative renders normally", () => {

@@ -23,6 +23,7 @@ import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
 import type { CreditCapabilities } from "@/lib/auth-api";
 import { useAppRouter } from "@/lib/use-app-router";
 
@@ -208,7 +209,7 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
         </div>
       ) : (
       <div className="ui-table-frame legacy-credits-users-frame">
-        <table className="ui-table legacy-credits-users-table">
+        <Table frame={false} className="legacy-credits-users-table" label={t("users_table_title")}>
           <thead>
                 <tr>
                   <Th>{t("col_email")}</Th>
@@ -237,7 +238,7 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
               items.map((u) => <UserRow key={u.user_id} {...rowProps(u)} />)
             )}
           </tbody>
-        </table>
+        </Table>
       </div>
       )}
 
@@ -435,7 +436,7 @@ function UserRow(props: UserRowProps) {
   } = props;
   const isRemoved = user.status === "removed";
   return (
-    <tr className={`legacy-credits-user-row${isRemoved ? " is-removed" : ""}`}>
+    <TableRow className={`legacy-credits-user-row${isRemoved ? " is-removed" : ""}`}>
       <td className="legacy-credits-td">
         <UserIdentity user={user} t={t} />
       </td>
@@ -461,10 +462,10 @@ function UserRow(props: UserRowProps) {
       <td className="legacy-credits-td legacy-credits-td--meta ui-tabular">
         {user.last_activity_at ? formatRelative(user.last_activity_at) : "—"}
       </td>
-      <td className="legacy-credits-td legacy-credits-td--right legacy-credits-td--rel ui-table-actions">
+      <TableActionsCell className="legacy-credits-td legacy-credits-td--right legacy-credits-td--rel">
         <UserRowMenu {...props} />
-      </td>
-    </tr>
+      </TableActionsCell>
+    </TableRow>
   );
 }
 

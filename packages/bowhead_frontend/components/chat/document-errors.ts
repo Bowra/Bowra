@@ -1,5 +1,6 @@
 /** Only reviewed, localized advice crosses the document error boundary. */
 const errors: Record<string, string> = {
+  file_storage_quota_exceeded: "error_storage_quota",
   document_word_unavailable: "error_word_unavailable",
   document_word_method_unavailable: "error_word_method",
   word_candidate_format_changed: "error_word_preservation",

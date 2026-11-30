@@ -7,7 +7,7 @@ from typing import Any
 
 from bowhead_core.config_copilot import get_form
 from bowhead_core.configuration_field_guidance import field_contract, project_schema
-from bowhead_core.language_context import german_ai_output_enabled
+from bowhead_core.language_context import allowed_answer_language_preferences
 
 logger = logging.getLogger(__name__)
 
@@ -18,8 +18,8 @@ def page_field_contract(domain: str, view: dict[str, Any] | None = None) -> dict
         registration = get_form(domain)
         source = registration.schema.model_json_schema()
         choices = None
-        if domain == "user_language" and not german_ai_output_enabled():
-            choices = {"output_language": ["auto", "follow_input", "en-US", "zh-CN", "fr-FR"]}
+        if domain == "user_language":
+            choices = {"output_language": list(allowed_answer_language_preferences())}
         schema = project_schema(source, set(registration.field_policy), choices)
         for key, bounds in (view or {}).get("ranges", {}).items():
             if key in schema["properties"]:

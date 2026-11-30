@@ -4,19 +4,21 @@ Connect a remote MCP service to let an Agent you own use external tools when you
 
 ## Add a connection and select tools
 
-1. Open **Capability Center → My Connections** (`/connections/`).
-2. Enter a name and remote MCP address. Choose no authentication, Bearer token, or API key; an API key can use the header name required by the service.
-3. Select **Connect and discover tools**, select the tools you need, and save.
+1. Open **Capability Center → My Connections** (`/connections/`) and select **Add an MCP connection** at the top right. It opens the same wizard as the team **New Tool**.
+2. Pick a preset at the top (GitHub, DeepWiki, Context7; Notion, Linear and Stripe as well when the deployment address is HTTPS), or enter a remote MCP address. If the service needs a token, enter it under **Access token** and choose **Bearer** or **API Key**; for an API key, enter the header name the service requires.
+3. Select **Parse**. Bowhead reads the service's tool list; nothing is saved in this step.
+4. Check the tools to use (all are checked when there are 12 or fewer), enter a connection name and select **Add connection**. The tool list is read again when it is saved; if a checked tool disappeared from the service in the meantime, the final step says how many were not chosen.
+5. If the connection was saved but the tool choice was not, the final step says why. Select **Choose Tools** on the connection's row to choose them again.
 
-Saved credentials cannot be read back. Leave credentials blank while editing to retain them; enter new credentials when changing the authentication method. Bowra supports remote HTTP(S) MCP services, not local commands. Cloud deployments require public HTTPS; internal deployments may use internal addresses. Use trusted services and least-privilege credentials.
+Saved credentials cannot be read back. Leave credentials blank while editing to retain them; an API key's saved header name is shown and can be changed on its own; enter new credentials when changing the authentication method. Bowra supports remote HTTP(S) MCP services, not local commands. Cloud deployments require public HTTPS; internal deployments may use internal addresses. Use trusted services and least-privilege credentials.
 
 ## Sign in to a service with your own account
 
-Some MCP services ask you to sign in with your own account instead of giving you a token, for example Notion, Linear, Sentry or n8n. Choose **Sign in to the service** under **Authentication**. If you leave **No authentication** and the service asks for a sign-in, the dialog switches to it and names where you will sign in.
+Some MCP services ask you to sign in with your own account instead of giving you a token, for example Notion, Linear, Sentry or n8n. When the wizard finds that a service asks for a sign-in, it says so and names where you will sign in.
 
-1. Enter a name and the remote MCP address, then choose **Continue to Sign In**.
+1. Enter the remote MCP address and select **Parse**, then **Continue**. Check the connection name and select **Save and sign in**.
 2. Sign in at the service and approve the access it asks for. Some services let you narrow what Bowhead may do (for example read only); the tools that work later follow that choice.
-3. Back in **My Connections**, select the tools you need and save. The connection shows where you signed in.
+3. Back in **My Connections**, select **Choose Tools** on the connection's row and save. The connection shows where you signed in.
 
 Bowhead keeps your sign-in for this connection only and renews it when needed; it survives restarts and is never shown to anyone. If the service ends the sign-in (for example after a long time unused, or because Bowhead's access was removed there), the connection shows that your sign-in has ended: choose **Sign In Again**. Your tool selections and Agent bindings are kept; tools whose definition changed need to be selected again. Until then your Agents keep running with their other tools, and a call to this connection's tools is not sent: the Agent tells you to sign in again.
 
@@ -59,5 +61,7 @@ After you decide, the request stays in the conversation as a one-line record of 
 External services can make irreversible changes. Personal ownership does not permit sending team-sensitive data outside the team policy.
 
 ## Repair, disable, or delete
+
+Each connection is one row, laid out like the team's tool sources: its sign-in or connection state follows the name, and the next line shows the address and how many of its tools are selected. When the connection needs you, the row shows **Continue sign-in**, **Sign in again** or **Choose Tools** directly. Other actions (Choose Tools, Refresh tools, Sign in again, Edit connection, Delete connection…) are in the row's **⋯** menu. The switch turns the connection on or off, and the arrow at the end of the row shows the selected tools.
 
 Use **Edit connection / Refresh tools** to repair authentication or rediscover tools. When the service rejects a connection's credential, the connection shows that its authentication expired; your Agents keep running with their other tools, and a call to this connection's tools is not sent: the Agent tells you to update the credential first. Refreshing clears tool selections and requires new confirmation of affected bindings. Disabling or deleting blocks future calls; a started call may finish. Deletion clears credentials but retains minimal call records; before you confirm, the page lists your agents still bound to that connection's tools. Verify an unknown external outcome in the external service before approving the same action again.

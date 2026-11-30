@@ -44,9 +44,18 @@ interface HomeWorkSurfaceProps {
   composerSlot?: ReactNode;
   /**
    * The first screen of an Owner draft trial: the composer (with the trial band and the Owner's case questions)
-   * without the generic proposals, brief and footer, which would start ordinary work instead of a trial question.
+   * without the home header (Space, title, attention summary, updated time), proposals, brief and footer, which
+   * would describe or start ordinary work instead of a trial question (F24, 116 pass 2 G5).
    */
   composerOnly?: boolean;
+  /** With `composerOnly`: the page heading, visually hidden because the band above the composer shows it. */
+  composerOnlyTitle?: string;
+  /**
+   * Create Agent through Coach: the header names the task and says what happens next, and the new-work
+   * proposals, brief, updated time and footer stay hidden, so the page offers only the composer (whose slot
+   * carries its own hint and draft links).
+   */
+  creationHeading?: { title: string; detail: string };
 }
 
 interface LocalWorkProposal {
@@ -277,6 +286,8 @@ export function HomeWorkSurface({
   onWorkspaceInvalidated,
   composerSlot,
   composerOnly = false,
+  composerOnlyTitle,
+  creationHeading,
 }: HomeWorkSurfaceProps) {
   const locale = useLocale();
   const router = useAppRouter();
@@ -544,9 +555,12 @@ export function HomeWorkSurface({
   const showInitialLoading = workspaceLoading || Boolean(workspaceId && !currentSnapshot && !unavailable);
   const showInitialError = Boolean(workspaceId && unavailable && !currentSnapshot);
   const showUpdatedTime = Boolean(currentSnapshot && !showInitialLoading && !noWorkspace && !showInitialError);
+  // Both a trial's first screen and Create Agent show the composer without ordinary new-work content.
+  const workHidden = composerOnly || Boolean(creationHeading);
 
   useEffect(() => {
-    if (!workspaceId || proposalSettledScope !== currentProposalScope || showInitialLoading || noWorkspace) return;
+    // Hidden proposals were not seen.
+    if (!workspaceId || proposalSettledScope !== currentProposalScope || showInitialLoading || noWorkspace || workHidden) return;
     for (const proposal of displayProposals) {
       const key = `${workspaceId}:${displayProposalGeneration}:${proposal.id}`;
       if (proposalImpressionRef.current.has(key)) continue;
@@ -566,6 +580,7 @@ export function HomeWorkSurface({
     noWorkspace,
     proposalSettledScope,
     showInitialLoading,
+    workHidden,
     workspaceId,
   ]);
 
@@ -732,34 +747,51 @@ export function HomeWorkSurface({
     </time>
   ) : null;
 
+  const surfaceLoading = showInitialLoading && !creationHeading;
   return (
     <div
-      className={`home-work-surface${showInitialLoading ? " home-work-surface-loading" : ""}`}
+      className={`home-work-surface${surfaceLoading ? " home-work-surface-loading" : ""}`}
       aria-label={t("ariaLabel")}
-      aria-busy={showInitialLoading}
+      aria-busy={surfaceLoading}
     >
       <div className="home-work-inner">
         {/* P2 batch 6 (brand appears once): the sidebar header is the only brand mark, so the home page has
             no watermark or logo + wordmark row and keeps only the updated time. */}
-        {updatedTime ? <div className="home-work-brand home-work-brand--time-only">{updatedTime}</div> : null}
+        {updatedTime && !workHidden ? <div className="home-work-brand home-work-brand--time-only">{updatedTime}</div> : null}
 
-        <header className="home-work-header">
-          <div>
-            {noWorkspace || workspaceUnavailable ? null : (
-              <p className="home-work-kicker">{displayWorkspaceName}</p>
-            )}
-            <h1>{pageTitle}</h1>
-          </div>
-          <div className="home-work-summary" role="status">
-            {summaryLabel ? <span className="home-work-summary-label">{summaryLabel}</span> : null}
-            <span className="home-work-summary-text">{summary}</span>
-          </div>
-        </header>
+        {composerOnly ? (
+          <h1 className="sr-only">{composerOnlyTitle || pageTitle}</h1>
+        ) : creationHeading ? (
+          <header className="home-work-header" data-testid="home-creation-header">
+            <div>
+              {noWorkspace || workspaceUnavailable ? null : (
+                <p className="home-work-kicker">{displayWorkspaceName}</p>
+              )}
+              <h1>{creationHeading.title}</h1>
+            </div>
+            <div className="home-work-summary">
+              <span className="home-work-summary-text">{creationHeading.detail}</span>
+            </div>
+          </header>
+        ) : (
+          <header className="home-work-header">
+            <div>
+              {noWorkspace || workspaceUnavailable ? null : (
+                <p className="home-work-kicker">{displayWorkspaceName}</p>
+              )}
+              <h1>{pageTitle}</h1>
+            </div>
+            <div className="home-work-summary" role="status">
+              {summaryLabel ? <span className="home-work-summary-label">{summaryLabel}</span> : null}
+              <span className="home-work-summary-text">{summary}</span>
+            </div>
+          </header>
+        )}
 
         {composerSlot ? <div className="home-work-composer-slot">{composerSlot}</div> : null}
 
         {showInitialLoading ? (
-          composerOnly ? null : <HomeSkeleton />
+          workHidden ? null : <HomeSkeleton />
         ) : workspaceUnavailable ? (
           <section className="home-work-state" aria-labelledby="home-space-list-unavailable-title">
             <span className="home-work-state-icon home-work-state-icon-error" aria-hidden="true">
@@ -808,13 +840,13 @@ export function HomeWorkSurface({
               ) : null}
             </div>
           </section>
-        ) : composerOnly ? null : (
+        ) : workHidden ? null : (
           <div className="home-work-layout">
             {[proposalsSection, briefSection]}
           </div>
         )}
 
-        {!composerOnly && !showInitialLoading && !noWorkspace && !showInitialError ? (
+        {!workHidden && !showInitialLoading && !noWorkspace && !showInitialError ? (
           <footer className="home-work-footer">
             <span>{t("footerScope")}</span>
           </footer>

@@ -23,7 +23,8 @@ DOMAINS = {
         "settings-personal-appearance",
         "user",
         "/settings/appearance/",
-        "Personal appearance choices listed by the read contract, including how a running chat is shown, with resets. "
+        "Personal Appearance page choices: color mode, font, text size, density, corners, motion and the run view "
+        "(how a running chat shows its agents' steps: list, chips, lanes or timeline), with resets. "
         "Accent, background and palette colors are manual controls on the original appearance page, not Agent changes.",
     ),
     "user_language": ConfigurationDomain(
@@ -40,7 +41,7 @@ DOMAINS = {
         "settings-team-administration",
         "team",
         "/team/settings/subagents/",
-        "Team sandbox execution durations and HTML size limit; restore deployment defaults.",
+        "Team sandbox execution durations and output sizes, HTML report size, and per-member storage by tier; restore deployment defaults.",
     ),
     "team_model_config": ConfigurationDomain(
         "settings-team-administration",

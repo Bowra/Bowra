@@ -55,7 +55,8 @@ vi.mock("@/lib/use-results-capabilities", async (importOriginal) => ({
   useResultsCapabilities: () => resultsCapabilities,
   useResultsCapabilitiesSnapshot: () => resultsCapabilities,
 }));
-vi.mock("@/lib/use-media-query", () => ({ useMediaQuery: () => desktop }));
+// Phone-width queries (max-width) match only off desktop.
+vi.mock("@/lib/use-media-query", () => ({ useMediaQuery: (query: string) => (query.includes("max-width") ? !desktop : desktop) }));
 vi.mock("./canvas/data-tab-files", () => ({
   DataTabFiles: () => <div data-testid="data-tab-files" />,
   useArtifactItems: () => ({ items: artifacts.items, error: null, loading: false, retry: vi.fn(), refresh }),
@@ -76,7 +77,7 @@ vi.mock("./canvas/report-view", async () => {
 import { NextIntlClientProvider } from "next-intl";
 
 import zhMessages from "@/messages/zh-CN.json";
-import { requestCanvasResultOpen, requestResultsTurnFiles } from "@/lib/canvas-workspace-focus";
+import { requestCanvasDataFocus, requestCanvasResultOpen, requestResultsTurnFiles } from "@/lib/canvas-workspace-focus";
 
 import { ChatWorkbench } from "./chat-workbench";
 
@@ -257,3 +258,59 @@ describe("the strip's count (chat running state R2.6)", () => {
   });
 });
 
+
+describe("closing and reopening Results (results pane redesign slice 1)", () => {
+  // 116, 1.7.97: × kept results=all in the URL, so reopening (or reloading) showed All results again; Back skipped
+  // the list when it replaced the entry before it; a conversation without a report maximized Results and hid the chat.
+  async function withResultsList(run: () => Promise<void>) {
+    resultsCapabilities.scaleNav = true;
+    resultsCapabilities.completeList = true;
+    try {
+      await run();
+    } finally {
+      resultsCapabilities.scaleNav = false;
+      resultsCapabilities.completeList = false;
+    }
+  }
+
+  it("leaves the list on × and stays closed after a reload", () => withResultsList(async () => {
+    const { container, unmount } = render(workbench(runner(false)));
+    await waitFor(() => expect(container.querySelector(".v2-ws-edge--canvas")).not.toBeNull());
+    act(() => {
+      requestResultsTurnFiles("t_ro");
+    });
+    await waitFor(() => expect(window.location.search).toContain("results=all"));
+    fireEvent.click(await screen.findByRole("button", { name: "关闭成果并返回对话独占视图" }));
+    await waitFor(() => expect(window.location.search).not.toContain("results="));
+    expect(JSON.stringify(window.history.state ?? null)).not.toContain("t_ro");
+    expect(JSON.parse(store.get(STORE_KEY) ?? "{}").s_ro?.state).toBe("closed");
+    unmount();
+    render(workbench(runner(false)));
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "关闭成果并返回对话独占视图" })).toBeNull();
+    expect(window.location.search).not.toContain("results=");
+  }));
+
+  it("reopens the file that was open when Results was closed", async () => {
+    const { container } = render(workbench(runner(false)));
+    await waitFor(() => expect(container.querySelector(".v2-ws-edge--canvas")).not.toBeNull());
+    act(() => {
+      requestCanvasDataFocus(DECK.id, { entryPoint: "chat" });
+    });
+    await waitFor(() => expect(window.location.search).toContain(`result=${DECK.id}`));
+    fireEvent.click(await screen.findByRole("button", { name: "关闭成果并返回对话独占视图" }));
+    await waitFor(() => expect(window.location.search).not.toContain("result="));
+    fireEvent.click(container.querySelector<HTMLButtonElement>(".v2-ws-edge--canvas")!);
+    await waitFor(() => expect(window.location.search).toContain(`result=${DECK.id}`));
+  });
+
+  it("keeps the chat visible when a file opens in a conversation without a report", async () => {
+    const { container } = render(workbench(runner(false)));
+    await waitFor(() => expect(container.querySelector(".v2-ws-edge--canvas")).not.toBeNull());
+    act(() => {
+      requestCanvasDataFocus(DECK.id, { entryPoint: "chat" });
+    });
+    await waitFor(() => expect(container.querySelector(".v2-ws-edge--canvas")).toBeNull());
+    expect(container.querySelector(".v2-workspace")).not.toHaveClass("canvas-maxed");
+  });
+});

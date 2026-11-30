@@ -18,7 +18,7 @@ from bowhead_core.config_copilot import POLICY_GENERATED, FormRegistration, Lite
 from bowhead_core.configuration_contracts import DOMAINS
 from bowhead_core.configuration_settings_target import validate_settings_target
 from bowhead_core.events import make_event
-from bowhead_core.language_context import german_ai_output_enabled
+from bowhead_core.language_context import allowed_answer_language_preferences
 from bowhead_core.space_instructions import MAX_CONTENT_CHARS
 from bowhead_core.terminal_effect_contract import TOOL_EFFECT_NONE, TOOL_EFFECT_READ_ONLY
 from bowhead_core.tool_registry import ToolExecutionContext, ToolRegistry, ToolSpec
@@ -250,8 +250,9 @@ async def _read(args: dict[str, Any], ctx: ToolExecutionContext) -> dict[str, An
         if type(value.get("unset")) is bool:
             value["value_source"] = "default" if value["unset"] else "saved"
     choices = {key: value for key, value in _allowed_values(reg).items() if key in fields}
-    if form_id == "user_language" and "output_language" in choices and not german_ai_output_enabled():
-        choices["output_language"] = [value for value in choices.get("output_language", []) if value != "de-DE"]
+    if form_id == "user_language" and "output_language" in choices:
+        admitted = allowed_answer_language_preferences()
+        choices["output_language"] = [value for value in choices["output_language"] if value in admitted]
     schema = _read_schema(reg, fields, choices)
     actions = _actions(form_id, reg, binding, editable)
     return {
@@ -337,8 +338,9 @@ async def _propose(args: dict[str, Any], ctx: ToolExecutionContext) -> dict[str,
     if form_id == "user_language" and not binding.intent_quote:
         return {"ok": False, "error": "persistent_intent_required"}
     choices = _allowed_values(get_form(form_id))
-    if form_id == "user_language" and not german_ai_output_enabled():
-        choices["output_language"] = [value for value in choices.get("output_language", []) if value != "de-DE"]
+    if form_id == "user_language":
+        admitted = allowed_answer_language_preferences()
+        choices["output_language"] = [value for value in choices.get("output_language", []) if value in admitted]
     if any(key in choices and value not in choices[key] for key, value in patch.items()):
         return {"ok": False, "error": "invalid_patch"}
     if form_id == "space_instructions":

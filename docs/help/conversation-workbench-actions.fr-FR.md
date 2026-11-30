@@ -10,7 +10,7 @@ Cet article présente le glisser-déposer, les raccourcis et les indications de 
 
 ## Glisser des fichiers dans la conversation
 
-- Pour joindre une image copiée ou une capture d’écran, cliquez dans le champ de saisie et appuyez sur **⌘V** sur Mac ou **Ctrl+V** sous Windows ou Linux. Attendez la fin de l’importation avant d’envoyer le message.
+- Copiez un ou plusieurs fichiers ou une capture d’écran, cliquez dans le champ du message et appuyez sur **⌘V** sur Mac ou **Ctrl+V** sous Windows ou Linux. Attendez la fin de l’envoi des pièces jointes avant d’envoyer le message. Si seul un chemin ou un lien apparaît, sélectionnez le fichier avec **+**.
 - Faites glisser des fichiers depuis votre ordinateur vers la colonne des messages et du champ de saisie. Un cadre pointillé apparaît. Lorsque **Déposer pour ajouter à ce message** s’affiche, relâchez : les fichiers deviennent des pièces jointes et commencent à être importés, comme avec **+** en bas à gauche du champ.
 - Si l’ajout est impossible, le cadre devient rouge et explique pourquoi : uniquement des vidéos, de l’audio ou des types non compatibles, trop de pièces jointes, ou ajout temporairement indisponible. Relâcher n’ajoute alors rien.
 - Pour plusieurs fichiers, le dépôt est possible si au moins un fichier est accepté. Ceux-ci sont importés ; les fichiers incompatibles apparaissent avec leur raison dans le champ de saisie et peuvent être retirés.

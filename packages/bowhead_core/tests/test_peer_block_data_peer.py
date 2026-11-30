@@ -38,6 +38,10 @@ _ALL_DEFAULT = [_COMPUTE, _KB, _CANVAS, _CONSULTANT, _MARKETING]
 _OUTAGE_WORDS = ("不可用", "未恢复", "稍后重试", "服务故障")
 
 
+def test_spanish_spawn_instruction_is_advertised() -> None:
+    assert "'es-ES'" in render_peer_block([_COMPUTE])
+
+
 # ─────────── Choosing the data-fetching peer ───────────
 
 

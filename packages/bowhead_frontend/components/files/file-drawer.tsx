@@ -11,6 +11,10 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { Dialog } from "@/components/ui/dialog";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
+import { Button } from "@/components/ui/button";
+import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ArtifactPreview } from "@/components/canvas/artifact-preview";
 import { KbColumn } from "@/components/files/kb-column";
 import { keepLibraryVersion, libraryRead, type LibraryFile } from "@/lib/file-library";
@@ -143,9 +147,24 @@ export function FileDrawer({
   };
 
   const cls = assetClassOf(file);
-  const previewSection = (<div className="dr-sec">
-          <h4>{td("preview")}</h4>
+  const readerActions: RowAction[] = [
+    { id: "details", label: lt("details"), onSelect: () => setDetails(true) },
+    ...(pin ? [{ id: "pin", label: pin.label, disabled: pin.busy, onSelect: pin.onToggle }] : []),
+    ...(!file.deleted_at && libraryFile?.kb_known !== false && !file.in_kb ? [{ id: "delete", label: t("ops.delete"), danger: true, confirms: file.has_canvas_ref, onSelect: onDelete }] : []),
+  ];
+  const previewSection = (<div className={libraryFile ? "library-preview" : "dr-sec"}>
+          {!libraryFile && <h4>{td("preview")}</h4>}
           <ArtifactPreview
+            fileReader={libraryFile ? {
+              actions: readerActions,
+              primary: <Button onClick={onUseInChat}>{t("use_in_chat")}</Button>,
+              backLabel: lt("back_to_list"),
+              source: file.session_id && <span className="library-reader-source">{lt.rich("reader_source", {
+                title: file.session_title || t("source_session"),
+                link: chunks => <a href={appPath("/?session=" + encodeURIComponent(file.session_id!))}>{chunks}</a>,
+              })}</span>,
+            } : undefined}
+            onClose={libraryFile ? onClose : undefined}
             fileId={file.file_id}
             filename={file.filename}
             mime={file.mime}
@@ -158,23 +177,23 @@ export function FileDrawer({
           />
         </div>);
 
-  return (
-    <div className="dr" role="complementary">
-      <div className="dr-head">
-        <div className="dr-title">{file.filename}</div>
-        <button type="button" className="iact" onClick={onClose} aria-label={td("close")}><CharIcon ch="✕" aria-hidden /></button>
-      </div>
+  const detailContent = details && (<>
 
-      <div className="dr-scroll">
-        {libraryFile && <>
-          {file.deleted_at ? <p>{libraryFile.recover_until && lt("recover",{date:fmtTime(libraryFile.recover_until)})}</p> : previewSection}
-          {!file.deleted_at && <div className="dr-sec">{libraryFile.kb_known === false ? <p>{lt("reason.unknown_reference")}</p> : <KbColumn file={file} onAdd={onAddToKb}/>}
-            {file.kb && <button type="button" onClick={onRemoveFromKb}>{t("kb.remove")}</button>}
-          </div>}
-          <button className="btn sec" aria-expanded={details} onClick={()=>setDetails(v=>!v)}>{lt("details")}</button>
-        </>}
-        {libraryFile && actionError && <p role="alert">{actionError}</p>}
-        {details && <>
+          {libraryFile && (
+            <div className="dr-sec">
+              {!file.deleted_at && <>
+                {libraryFile.kb_known === false ? <p>{lt("reason.unknown_reference")}</p> : <KbColumn file={file} onAdd={onAddToKb} />}
+                {file.kb && <Button size="sm" onClick={onRemoveFromKb}>{t("kb.remove")}</Button>}
+              </>}
+              {libraryFile.retention_days != null && <p>
+                {lt("period")} · {libraryFile.retention_days ? lt("days", { n: libraryFile.retention_days }) : lt("off")}
+              </p>}
+              {libraryFile.retention_reason && <p>{lt("reason." + libraryFile.retention_reason)}</p>}
+              {!file.deleted_at && libraryFile.views.includes("run") && <Button onClick={() => {
+                void keepLibraryVersion(libraryFile).then(() => onRefresh?.()).catch(() => setActionError(lt("unavailable")));
+              }}>{lt(libraryFile.kept ? "release" : "keep")}</Button>}
+            </div>
+          )}
         {file.trust.startsWith("export_copy_legacy_") ? (
           <div className="dr-sec" role="note">
             <p className="muted">{t(`export_state.${file.trust}`)}</p>
@@ -209,7 +228,18 @@ export function FileDrawer({
               <>
                 <dt>{td("category")}</dt>
                 <dd>
-                  <select
+                  {libraryFile ? <FilterMenuButton
+                    value={file.category ?? ""}
+                    active={false}
+                    options={[
+                      ...(!isFileCategory(file.category ?? "") ? [{ value: file.category ?? "", label: file.category ? fileCategoryLabel(file.category) : td("uncategorized"), disabled: true }] : []),
+                      ...FILE_CATEGORIES.map(value => ({ value, label: fileCategoryLabel(value) })),
+                    ]}
+                    disabled={savingCat || Boolean(file.deleted_at)}
+                    onChange={value => { if (isFileCategory(value)) void onChangeCat(value); }}
+                    menuLabel={td("category")}
+                    format={value => lt("filter_value", { label: td("category"), value })}
+                  /> : <select
                     className="bizsel"
                     value={file.category ?? ""}
                     disabled={savingCat}
@@ -222,7 +252,7 @@ export function FileDrawer({
                       <option value={file.category} disabled>{fileCategoryLabel(file.category)}</option>
                     )}
                     {FILE_CATEGORIES.map((c) => <option key={c} value={c}>{fileCategoryLabel(c)}</option>)}
-                  </select>
+                  </select>}
                 </dd>
               </>
             )}
@@ -266,39 +296,53 @@ export function FileDrawer({
           )}
         </div>
         {versions.length>0 && <section className="dr-sec"><h4>{lt("versions")}</h4>{versions.map(v=><p key={v.file_id}><a href={appPath("/api/v1/files/"+encodeURIComponent(v.file_id))}>{lt("version",{n:v.version_no??1})} · {v.filename}</a></p>)}</section>}
+
+  </>);
+
+  return (
+    <div className="dr" role="complementary">
+      {(!libraryFile || file.deleted_at) && <div className="dr-head">
+        <div className="dr-title">{file.filename}</div>
+        <button type="button" className="iact" onClick={onClose} aria-label={td("close")}><CharIcon ch="✕" aria-hidden /></button>
+      </div>}
+
+      <div className="dr-scroll">
+        {libraryFile && <>
+          {file.deleted_at ? <p>{libraryFile.recover_until && lt("recover",{date:fmtTime(libraryFile.recover_until)})}</p> : previewSection}
+          {file.deleted_at && <RowActionsMenu actions={readerActions} />}
         </>}
+        {libraryFile && actionError && <p role="alert">{actionError}</p>}
+        {details && (libraryFile ? <Dialog title={lt("details")} onClose={() => setDetails(false)}><div className="library-file-details">{detailContent}</div></Dialog> : detailContent)}
       </div>
 
-      <div className="dr-foot">
-        {!file.deleted_at && <a className="btn sec" href={appPath(`/api/v1/files/${encodeURIComponent(file.file_id)}`)} target="_blank" rel="noreferrer">
+      {(!libraryFile || file.deleted_at) && <div className="dr-foot">
+        {!libraryFile && !file.deleted_at && <a className="btn sec" href={appPath(`/api/v1/files/${encodeURIComponent(file.file_id)}`)} target="_blank" rel="noreferrer">
           {td("download_original")}
         </a>}
         {tab === "trash" ? (
-          <button type="button" className="btn pri" onClick={onRestore}>{t("ops.restore")}</button>
+          <Button variant="primary" onClick={onRestore}>{t("ops.restore")}</Button>
         ) : null}
         {tab !== "trash" && (
-          <button type="button" className="btn sec" onClick={onUseInChat}>{t("use_in_chat")}</button>
+          <Button onClick={onUseInChat}>{t("use_in_chat")}</Button>
         )}
-        {pin ? (
-          <button type="button" className="btn sec" disabled={pin.busy} onClick={pin.onToggle}>{pin.label}</button>
+        {!libraryFile && pin ? (
+          <Button disabled={pin.busy} onClick={pin.onToggle}>{pin.label}</Button>
         ) : null}
-        {libraryFile && !file.deleted_at && libraryFile.views.includes("run") && <button className="btn sec"
-          onClick={()=>void keepLibraryVersion(libraryFile).then(()=>onRefresh?.()).catch(()=>setActionError(lt("unavailable")))}>{lt(libraryFile.kept?"release":"keep")}</button>}
-        {tab === "trash" ? null : libraryFile ? (libraryFile.kb_known !== false && !file.in_kb && <button className="btn ghost" onClick={onDelete}>{t("ops.delete")}</button>) : file.in_kb ? (
+        {tab === "trash" || libraryFile ? null : file.in_kb ? (
           <>
-            <button type="button" className="btn pri" onClick={onGotoKb}>{t("kb.manage")} <CharIcon ch="→" /></button>
-            <button type="button" className="btn ghost" onClick={onRemoveFromKb}>{t("kb.remove")}</button>
+            <Button variant="primary" onClick={onGotoKb}>{t("kb.manage")} <CharIcon ch="→" /></Button>
+            <Button variant="ghost" onClick={onRemoveFromKb}>{t("kb.remove")}</Button>
             <span className="kbnote">{t("dialog.kb_hint")}</span>
           </>
         ) : (
           <>
             {tab === "assets" && file.kb_promotable && (
-              <button type="button" className="btn sec" onClick={onAddToKb}>{t("kb.kb_add")}</button>
+              <Button onClick={onAddToKb}>{t("kb.kb_add")}</Button>
             )}
-            <button type="button" className="btn ghost" onClick={onDelete}>{t("ops.delete")}</button>
+            <Button variant="ghost" onClick={onDelete}>{t("ops.delete")}</Button>
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

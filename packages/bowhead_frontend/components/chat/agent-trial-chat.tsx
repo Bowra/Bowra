@@ -59,6 +59,8 @@ export interface AgentTrialChatValue {
   dismissNotice: () => void;
   /** The Canvas editor's unsaved fields: sending saves them first (only 工作说明 without asking). */
   unsavedFields: readonly DraftFieldKey[];
+  /** Why the Canvas editor's input can't be saved yet (its 「还不能保存」 reason); null or absent when it can. */
+  saveBlockedProblem?: string | null;
 }
 
 export const AgentTrialChatContext = createContext<AgentTrialChatValue | null>(null);
@@ -73,6 +75,11 @@ function useTrialTime(): (value: string) => string {
     const date = parseTrialTime(value);
     return date ? formatTime(date, locale) : "";
   };
+}
+
+/** The band's title, also the page title of a trial chat that has no session title yet (116 pass 2, G5). */
+export function trialTitleKey(candidateKind: AgentTrialChatValue["candidateKind"]): "band_title" | "band_title_review" {
+  return candidateKind === "submitted" ? "band_title_review" : "band_title";
 }
 
 /** The sticky band on top of the trial chat; the ended band once the draft was released. */
@@ -113,7 +120,7 @@ function TrialBand({ trial }: { trial: AgentTrialChatValue }) {
       <div className="bh-trial-band" role="region" aria-label={t("band_region")} data-state="open">
         <FlaskConical size={18} aria-hidden className="bh-trial-band-icon" />
         <span className="bh-trial-band-text">
-          <b>{t(review ? "band_title_review" : "band_title", { agent: trial.agentName })}</b>
+          <b>{t(trialTitleKey(trial.candidateKind), { agent: trial.agentName })}</b>
           <span className="bh-trial-band-meta">{t(review ? "band_meta_review" : "band_meta")}</span>
         </span>
         <span className="bh-trial-band-actions">
@@ -219,15 +226,40 @@ function caseFailureText(cause: unknown, t: ReturnType<typeof useTranslations>):
 
 /**
  * The line above the composer while the Canvas editor has unsaved edits (canvas ⑪): only 工作说明 is saved without
- * asking; other fields are named and sending asks first. Null outside a trial and when everything is saved.
+ * asking; other fields are named and sending asks first. When the editor's input can't be saved yet, the line names
+ * why instead (sending is refused until it is fixed, G8), and `savesFirst` is false so Send keeps its plain name.
+ * Null outside a trial and when everything is saved.
  */
-export function useTrialSendHint(): string | null {
+export function useTrialSendHint(): { text: string; savesFirst: boolean } | null {
   const trial = useAgentTrialChat();
   const t = useTranslations("agent_trial");
   const list = useDraftFieldList();
   const fields = trial?.unsavedFields ?? [];
   if (!trial || !fields.length || trial.endedVersion !== null || trial.unavailable) return null;
-  return draftSaveStep(fields) === "silent" ? t("send_hint_instructions") : t("send_hint_fields", { fields: list(fields) });
+  if (trial.saveBlockedProblem) {
+    return { text: t("send_hint_blocked", { fields: list(fields), problem: trial.saveBlockedProblem }), savesFirst: false };
+  }
+  return {
+    text: draftSaveStep(fields) === "silent" ? t("send_hint_instructions") : t("send_hint_fields", { fields: list(fields) }),
+    savesFirst: true,
+  };
+}
+
+/**
+ * What to do once the trial can send nothing: the draft was released (G9: shown as a line in the composer, so text
+ * left in the input can't hide it) or, for a reopened trial, its draft is gone. Null while the trial can send.
+ */
+export function useTrialClosedHint(): string | null {
+  const trial = useAgentTrialChat();
+  const t = useTranslations("agent_trial");
+  if (!trial) return null;
+  if (trial.endedVersion !== null) {
+    // Without 开始使用 vN (no `agent_start_use`) the ended trial points to @ in a new conversation instead.
+    return trial.startReleased
+      ? t("ended_composer", { version: `v${trial.endedVersion}` })
+      : t("ended_composer_mention", { agent: trial.agentName });
+  }
+  return trial.unavailable ? t("unavailable_composer") : null;
 }
 
 /** 「这是试用，但确认后会真的执行。」 on a write-Tool confirmation in a trial (canvas ⑫). */

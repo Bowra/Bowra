@@ -7,6 +7,7 @@ import { teamSettingsPath } from "@/lib/team-settings-paths";
 import { useTranslations } from "next-intl";
 
 import { useEditionMemberDetails } from "@/edition/member-details";
+import { OrganizationProfileDialog } from "@/components/admin/access/local-directory-dialogs";
 import { MembersTable } from "@/components/admin/members/members-table";
 import { Tab, TabList, Tabs } from "@/components/ui/tabs";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
@@ -72,6 +73,9 @@ function parseBatchEmails(raw: string) {
 
 export function SettingsPeople() {
   const t = useTranslations("settings.people");
+  const directoryText = useTranslations("localDirectory");
+  const [localDirectory, setLocalDirectory] = useState(false);
+  const [organization, setOrganization] = useState<{ teamId: string; member: AdminMemberRow } | null>(null);
   const router = useAppRouter();
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams?.get("member") ?? null;
@@ -113,7 +117,6 @@ export function SettingsPeople() {
   const [workspaceTarget, setWorkspaceTarget] = useState<Pick<AdminMemberRow, "user_id" | "display_name" | "email"> | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<AdminMemberRow | null>(null);
   const [recoveryTarget, setRecoveryTarget] = useState<AdminMemberRow | null>(null);
-  const memberDetails = useEditionMemberDetails();
   const [inviteEmail, setInviteEmail] = useState("");
   const [batchInviteMode, setBatchInviteMode] = useState(false);
   const [batchInviteText, setBatchInviteText] = useState("");
@@ -277,9 +280,11 @@ export function SettingsPeople() {
       if (meResult.status === "fulfilled") {
         setCurrentUserId(meResult.value.id);
         setCurrentTeamId(meResult.value.team_id);
+        setLocalDirectory(meResult.value.capabilities?.local_directory === true);
         setSpaceAdminV2(meResult.value.capabilities?.space_admin_v2 === true);
         setCanViewCredits(meResult.value.credit_capabilities?.credits_read === true);
       } else {
+        setLocalDirectory(false);
         setSpaceAdminV2(false);
         setCanViewCredits(false);
         setIdentityError(true);
@@ -327,6 +332,7 @@ export function SettingsPeople() {
   const canTransferOwnership = canEditRoles;
   const canManageMembers =
     Boolean(data) && !error && identityVerified && userRoleCanManageMembers;
+  const memberDetails = useEditionMemberDetails(currentTeamId, canManageMembers);
   const canDeactivateMembers =
     Boolean(data) && Boolean(authCapabilities) && !error && identityVerified && userRoleCanDeactivate;
   const canViewWorkspaceGrants =
@@ -802,7 +808,16 @@ export function SettingsPeople() {
                   canViewWorkspaceGrants={canViewWorkspaceGrants}
                   canDeactivateMembers={canDeactivateMembers}
                   canRecoverCredentials={canManageMembers}
-                  extraActions={(member) => memberDetails.actions(member, canManageMembers && directCreateAvailable)}
+                  extraActions={(member) => [
+                    ...(localDirectory && canManageMembers ? [{
+                      id: "organization-profile",
+                      label: directoryText("profile"),
+                      icon: <Users size={12} />,
+                      opensDialog: true,
+                      onSelect: () => setOrganization({ teamId: currentTeamId, member }),
+                    }] : []),
+                    ...memberDetails.actions(member, canManageMembers && directCreateAvailable),
+                  ]}
                   canViewCredits={canViewCredits}
                   currentUserId={currentUserId}
                   selectedIds={selectedMemberIds}
@@ -1119,6 +1134,15 @@ export function SettingsPeople() {
         />
       ) : null}
 
+      {localDirectory && canManageMembers && organization && organization.teamId === currentTeamId && (
+        <OrganizationProfileDialog
+          key={organization.member.user_id}
+          teamId={currentTeamId}
+          memberId={organization.member.user_id}
+          name={organization.member.display_name || organization.member.email}
+          onClose={() => setOrganization(null)}
+        />
+      )}
       {memberDetails.dialog}
 
       {createdCredentials ? (

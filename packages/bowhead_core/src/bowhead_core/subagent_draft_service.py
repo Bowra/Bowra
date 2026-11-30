@@ -1496,6 +1496,8 @@ def unmet_requirement_issue(
             detail = "当前团队可用的工具里没有能完成这项需求的。请在工具列表中手动选择合适的工具；如果团队还没有接入对应的数据或工具，请联系团队管理员接入后重新生成草稿。"
         elif unmet.cause == "tool_locked":
             detail = f"对应的工具（{names}）目前处于锁定状态，无法选择，锁定原因见工具列表。请联系团队管理员开通后再勾选。"
+        elif unmet.cause == "tool_disabled_by_team":
+            detail = f"对应的工具（{names}）已被团队关闭。请联系团队负责人或管理员在「工具」页重新开启后再生成草稿，或在工具列表中改选其他工具。"
         else:
             detail = f"找到了可能合适的工具（{names}），但没有自动勾选。请在工具列表中确认并勾选。"
         message = f"{need}：{detail}"
@@ -1505,6 +1507,8 @@ def unmet_requirement_issue(
             detail = "none of the tools available to this team can do it. Pick a suitable tool in the tool list, or ask a team admin to connect the data or tool and then regenerate the draft."
         elif unmet.cause == "tool_locked":
             detail = f"the matching tools ({names}) are locked and cannot be selected; the tool list shows why. Ask a team admin to enable them, then select them."
+        elif unmet.cause == "tool_disabled_by_team":
+            detail = f"the matching tools ({names}) are turned off for the team. Ask a team owner or admin to turn them back on on the Tools page and regenerate the draft, or pick another tool in the tool list."
         else:
             detail = f"possible tools were found ({names}) but not selected automatically. Review and select them in the tool list."
         message = f"{need}: {detail}"

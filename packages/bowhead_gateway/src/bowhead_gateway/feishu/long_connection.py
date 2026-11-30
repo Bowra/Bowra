@@ -9,8 +9,13 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx2
 
 from bowhead_gateway.feishu.bridge import FeishuTurnBridge, parse_message_event
 from bowhead_gateway.product_identity import product_name
@@ -18,31 +23,35 @@ from bowhead_gateway.product_identity import product_name
 try:
     import lark_oapi as lark
     import lark_oapi.ws as lark_ws
-    import lark_oapi.ws.client as lark_ws_client
     from lark_oapi.core.const import UTF_8
     from lark_oapi.core.json import JSON
     from lark_oapi.ws.client import _get_by_key
     from lark_oapi.ws.const import (
+        DEVICE_ID,
+        GEN_ENDPOINT_URI,
         HEADER_BIZ_RT,
         HEADER_MESSAGE_ID,
         HEADER_SEQ,
         HEADER_SUM,
         HEADER_TRACE_ID,
         HEADER_TYPE,
+        INTERNAL_ERROR,
+        SERVICE_ID,
+        SYSTEM_BUSY,
     )
     from lark_oapi.ws.enum import MessageType
-    from lark_oapi.ws.model import Response
+    from lark_oapi.ws.model import EndpointResp, Response
+    from websockets import connect
 except Exception:  # pragma: no cover - import failure is reported on worker start
     lark = None  # type: ignore[assignment]
     lark_ws = None  # type: ignore[assignment]
-    lark_ws_client = None  # type: ignore[assignment]
     UTF_8 = "utf-8"  # type: ignore[assignment]
     JSON = None  # type: ignore[assignment]
     MessageType = None  # type: ignore[assignment]
     Response = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
-    from bowhead_gateway.feishu.config import FeishuAppConfigResolver
+    from bowhead_gateway.feishu.config import FeishuAppConfig, FeishuAppConfigResolver
     from bowhead_gateway.feishu.store import FeishuEventStore
 
 logger = logging.getLogger(__name__)
@@ -66,16 +75,24 @@ class FeishuLongConnectionWorker:
         store: FeishuEventStore,
         app_config_resolver: FeishuAppConfigResolver,
         base_url: str = "https://open.feishu.cn",
+        connection_config: FeishuAppConfig | None = None,
+        dispatch: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
         loop: asyncio.AbstractEventLoop | None = None,
     ) -> None:
         self.bridge = bridge
         self.store = store
         self.app_config_resolver = app_config_resolver
-        self.base_url = base_url
+        self.base_url = base_url.rstrip("/")
+        self.connection_config = connection_config
+        self.dispatch = dispatch
         self.loop = loop
         self._thread: threading.Thread | None = None
         self._running = False
         self._start_error: str | None = None
+        self._phase = "starting"
+        self._stopping = threading.Event()
+        self._sdk_lock = threading.Lock()
+        self._sdk_task: asyncio.Task[None] | None = None
 
     @property
     def status(self) -> dict[str, Any]:
@@ -83,6 +100,7 @@ class FeishuLongConnectionWorker:
             "running": self._running,
             "thread_alive": bool(self._thread and self._thread.is_alive()),
             "start_error": self._start_error,
+            "phase": self._phase,
         }
 
     def start(self) -> None:
@@ -98,22 +116,63 @@ class FeishuLongConnectionWorker:
         )
         self._thread.start()
 
+    async def stop(self) -> None:
+        """Cancel connection and reconnect work, then join the SDK thread."""
+        with self._sdk_lock:
+            if not self._stopping.is_set():
+                self._stopping.set()
+                self._phase = "stopping"
+                if self._sdk_task is not None:
+                    self._sdk_task.get_loop().call_soon_threadsafe(self._sdk_task.cancel)
+        if self._thread is not None:
+            await asyncio.to_thread(self._thread.join, 15)
+            if self._thread.is_alive():
+                raise TimeoutError("The old Feishu receiver is still stopping. Retry the connection operation.")
+
     def _run_sdk_client(self) -> None:
-        config = self.app_config_resolver.resolve("")
+        try:
+            asyncio.run(self._serve())
+        except Exception:
+            self._phase = "failed"
+            self._start_error = "Could not start the Feishu connection. Check the app credentials and network access."
+            logger.error("feishu.websocket_worker_failed")
+        finally:
+            self._running = False
+            if self._stopping.is_set():
+                self._phase = "stopped"
+
+    async def _serve(self) -> None:
+        with self._sdk_lock:
+            if self._stopping.is_set():
+                return
+            self._sdk_task = asyncio.current_task()
+        try:
+            await self._serve_connection()
+        except asyncio.CancelledError:
+            if not self._stopping.is_set():
+                raise
+        finally:
+            with self._sdk_lock:
+                self._sdk_task = None
+
+    async def _serve_connection(self) -> None:
+        config = self.connection_config or self.app_config_resolver.resolve("")
         if not config.enabled:
+            self._phase = "failed"
             self._start_error = "Feishu integration is disabled"
             logger.info("feishu.long_connection_disabled")
             return
         if not (config.app_id and config.app_secret):
+            self._phase = "failed"
             self._start_error = "Feishu app_id/app_secret are required"
             logger.error("feishu.long_connection_missing_app_config")
             return
         if lark is None or lark_ws is None:  # pragma: no cover - dependency guard
+            self._phase = "failed"
             self._start_error = "lark-oapi package is not installed"
             logger.error("feishu.long_connection_sdk_missing")
             return
 
-        sdk_loop, previous_sdk_loop = _install_sdk_thread_event_loop()
         event_handler = (
             lark.EventDispatcherHandler.builder("", "", lark.LogLevel.INFO)
             .register_p2_im_message_receive_v1(self._on_message_event)
@@ -127,16 +186,34 @@ class FeishuLongConnectionWorker:
             event_handler=event_handler,
             domain=self.base_url,
         )
+        if self.dispatch is not None:
+            client.dispatch_frame = self._dispatch_frame
+        async with httpx2.AsyncClient(timeout=10) as http_client:
+            while not self._stopping.is_set():
+                try:
+                    await client.run_connection(http_client, self._connected)
+                except FeishuConnectionRejected:
+                    self._phase = "failed"
+                    self._start_error = "Feishu rejected the connection. Verify the credentials and console configuration."
+                    return
+                except Exception:
+                    self._phase = "reconnecting"
+                    self._start_error = "The Feishu connection was interrupted. Check outbound access to Feishu."
+                    logger.info("feishu.websocket_reconnecting")
+                finally:
+                    self._running = False
+                await asyncio.sleep(max(1, client._reconnect_interval))
+
+    async def _dispatch_frame(self, body: dict[str, Any]) -> dict[str, Any]:
+        if self._stopping.is_set() or self.dispatch is None or self.loop is None:
+            raise ConnectionError("Feishu receiver is stopping")
+        future = asyncio.run_coroutine_threadsafe(self.dispatch(body), self.loop)
+        return await asyncio.wait_for(asyncio.wrap_future(future), timeout=2.5)
+
+    def _connected(self) -> None:
         self._running = True
-        try:
-            logger.info("feishu.long_connection_starting base_url=%s", self.base_url)
-            client.start()
-        except Exception as exc:  # pragma: no cover - live websocket behavior
-            self._start_error = str(exc)
-            logger.exception("feishu.long_connection_failed err=%s", exc)
-        finally:
-            self._running = False
-            _restore_sdk_event_loop(sdk_loop, previous_sdk_loop)
+        self._phase = "connected"
+        self._start_error = None
 
     def _on_message_event(self, event: Any) -> None:
         self._submit(self.handle_message_payload(_event_to_dict(event)))
@@ -145,7 +222,7 @@ class FeishuLongConnectionWorker:
         return self._run_card_action_sync(_event_to_dict(event))
 
     def _submit(self, coro: Any) -> None:
-        if not _accepting_dispatch(self.bridge):
+        if self._stopping.is_set() or not _accepting_dispatch(self.bridge):
             logger.info("feishu.long_connection_dispatch_blocked reason=shutdown")
             _close_coroutine(coro)
             return
@@ -158,7 +235,7 @@ class FeishuLongConnectionWorker:
 
     def _run_card_action_sync(self, body: dict[str, Any]) -> dict[str, Any]:
         coro = self.handle_card_action_payload(body)
-        if not _accepting_dispatch(self.bridge):
+        if self._stopping.is_set() or not _accepting_dispatch(self.bridge):
             logger.info("feishu.long_connection_card_action_blocked reason=shutdown")
             _close_coroutine(coro)
             return _toast(f"{product_name()} 正在关闭连接，请稍后再试。", level="warning")
@@ -227,6 +304,53 @@ class FeishuLongConnectionWorker:
             return _toast(f"操作失败, 请在 {product_name()} Web 查看状态。", level="warning")
 
 
+class FeishuConnectionRuntime:
+    """Reconcile SDK workers independently of the Gateway lifecycle."""
+
+    def __init__(self) -> None:
+        self.workers: dict[str, tuple[FeishuAppConfig, FeishuLongConnectionWorker]] = {}
+        self._lock = asyncio.Lock()
+        self._closed = False
+
+    async def reconcile(
+        self,
+        connection_id: str,
+        resolve: Callable[[], FeishuAppConfig],
+        create: Callable[[FeishuAppConfig], FeishuLongConnectionWorker],
+        *,
+        retry_failed: bool = True,
+    ) -> FeishuLongConnectionWorker | None:
+        async with self._lock:
+            if self._closed:
+                return None
+            config = resolve()
+            old = self.workers.get(connection_id)
+            if old is not None:
+                previous, worker = old
+                if config == previous and worker.status["phase"] != "stopping":
+                    if worker.status["thread_alive"] or not retry_failed:
+                        return worker
+                await worker.stop()
+                del self.workers[connection_id]
+                config = resolve()
+            if not config.enabled or config.event_ingress != "long_connection":
+                return None
+            worker = create(config)
+            worker.start()
+            self.workers[connection_id] = config, worker
+            return worker
+
+    async def close(self) -> None:
+        async with self._lock:
+            self._closed = True
+            await asyncio.gather(*(worker.stop() for _, worker in self.workers.values()))
+            self.workers.clear()
+
+
+class FeishuConnectionRejected(RuntimeError):
+    """Feishu declined the connection credentials or application configuration."""
+
+
 class FeishuCardAwareWSClient(lark_ws.Client if lark_ws else object):  # type: ignore[misc]
     """WS client that dispatches Feishu card callback frames.
 
@@ -234,6 +358,41 @@ class FeishuCardAwareWSClient(lark_ws.Client if lark_ws else object):  # type: i
     `card` frames. Live card button clicks can arrive as `card`, so route both
     through the EventDispatcherHandler and ACK within the WS protocol.
     """
+
+    dispatch_frame: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
+
+    async def run_connection(self, http_client: httpx2.AsyncClient, on_connected: Any) -> None:
+        # SDK start() owns a module-wide loop. Reuse its frames and heartbeat on the worker's own loop.
+        response = await http_client.post(
+            self._domain + GEN_ENDPOINT_URI,
+            json={"AppID": self._app_id, "AppSecret": self._app_secret},
+            headers={"locale": "zh", "User-Agent": self._user_agent},
+        )
+        response.raise_for_status()
+        endpoint = JSON.unmarshal(response.text, EndpointResp)
+        if endpoint.code in {SYSTEM_BUSY, INTERNAL_ERROR}:
+            raise ConnectionError("Feishu endpoint service is temporarily unavailable")
+        if endpoint.code != 0:
+            raise FeishuConnectionRejected
+        if endpoint.data.ClientConfig is not None:
+            self._configure(endpoint.data.ClientConfig)
+        url = endpoint.data.URL
+        query = parse_qs(urlsplit(url).query)
+        self._conn_id = query[DEVICE_ID][0]
+        self._service_id = query[SERVICE_ID][0]
+        async with connect(url, open_timeout=10, close_timeout=3) as socket:
+            self._conn = socket
+            on_connected()
+            heartbeat = asyncio.create_task(self._ping_loop())
+            try:
+                async for message in socket:
+                    await self._handle_message(message)
+                raise ConnectionError("Feishu closed the WebSocket")
+            finally:
+                heartbeat.cancel()
+                with suppress(asyncio.CancelledError):
+                    await heartbeat
+                self._conn = None
 
     async def _handle_data_frame(self, frame: Any) -> None:
         headers = frame.headers
@@ -252,11 +411,10 @@ class FeishuCardAwareWSClient(lark_ws.Client if lark_ws else object):  # type: i
         message_type = MessageType(type_)
         logger.debug(
             self._fmt_log(
-                "receive message, message_type: {}, message_id: {}, trace_id: {}, payload: {}",
+                "receive message, message_type: {}, message_id: {}, trace_id: {}",
                 message_type.value,
                 msg_id,
                 trace_id,
-                payload.decode(UTF_8),
             ),
         )
 
@@ -264,7 +422,7 @@ class FeishuCardAwareWSClient(lark_ws.Client if lark_ws else object):  # type: i
         try:
             if message_type not in {MessageType.EVENT, MessageType.CARD}:
                 return
-            if message_type == MessageType.EVENT and (_payload_event_type(payload) != "im.message.receive_v1"):
+            if message_type == MessageType.EVENT and _payload_event_type(payload) not in {"im.message.receive_v1", "card.action.trigger"}:
                 logger.debug(
                     "feishu.long_connection_ignored_event type=%s message_id=%s trace_id=%s",
                     _payload_event_type(payload),
@@ -275,7 +433,10 @@ class FeishuCardAwareWSClient(lark_ws.Client if lark_ws else object):  # type: i
                 await self._write_message(frame.SerializeToString())
                 return
             start = round(time.time() * 1000)
-            result = self._event_handler._do_without_validation(payload)
+            if self.dispatch_frame is None:
+                result = self._event_handler._do_without_validation(payload)
+            else:
+                result = await self.dispatch_frame(json.loads(payload))
             end = round(time.time() * 1000)
             header = headers.add()
             header.key = HEADER_BIZ_RT
@@ -327,31 +488,6 @@ def _payload_event_type(payload: bytes) -> str:
     if isinstance(header, dict):
         return str(header.get("event_type") or "")
     return str(parsed.get("type") or "")
-
-
-def _install_sdk_thread_event_loop() -> tuple[asyncio.AbstractEventLoop | None, Any]:
-    """Point the Feishu SDK WS module at a loop owned by this worker thread."""
-
-    if lark_ws_client is None:
-        return None, None
-    previous = getattr(lark_ws_client, "loop", None)
-    sdk_loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(sdk_loop)
-    lark_ws_client.loop = sdk_loop
-    return sdk_loop, previous
-
-
-def _restore_sdk_event_loop(
-    sdk_loop: asyncio.AbstractEventLoop | None,
-    previous: Any,
-) -> None:
-    if lark_ws_client is not None and previous is not None:
-        lark_ws_client.loop = previous
-    if sdk_loop is not None and not sdk_loop.is_closed():
-        try:
-            sdk_loop.close()
-        except Exception as exc:  # pragma: no cover - defensive cleanup
-            logger.debug("feishu.long_connection_sdk_loop_close_failed err=%s", exc)
 
 
 def _log_future_error(future: Any) -> None:

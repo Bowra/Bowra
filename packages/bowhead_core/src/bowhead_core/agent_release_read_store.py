@@ -8,7 +8,7 @@ working copy, or return an Audience roster.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import aiosqlite
@@ -21,6 +21,7 @@ from bowhead_core.agent_revision_store import (
     AgentPublicationBlockedError,
     AgentReleaseCutoverRequiredError,
     AgentRevisionForbiddenError,
+    next_release_sequence,
 )
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.catalog_localization import SERVER_DERIVED_AGENT_LISTING_KEYS
@@ -28,6 +29,9 @@ from bowhead_core.release_plugin_versions import plugin_updates_conn
 from bowhead_core.release_skill_versions import skill_updates_conn
 from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_core.user_store import UserStore
+
+# A management list page holds at most 100 items; one query never binds more ids than that.
+_OWNER_SUMMARY_MAX_IDS = 100
 
 
 class AgentReleaseReadStore:
@@ -82,9 +86,10 @@ class AgentReleaseReadStore:
                 row = await cursor.fetchone()
             async with db.execute(
                 """
-                SELECT id,candidate_hash,row_version,submitted_at
-                FROM team_subagent_release_candidate
-                WHERE team_id=? AND subagent_id=? AND state='pending'
+                SELECT c.id,c.candidate_hash,c.row_version,c.submitted_at,control.review_submitted_at
+                FROM team_subagent_release_candidate c
+                LEFT JOIN agent_eval_candidate_control control ON control.candidate_id=c.id
+                WHERE c.team_id=? AND c.subagent_id=? AND c.state='pending'
                 """,
                 (team_id, agent_id),
             ) as cursor:
@@ -106,7 +111,7 @@ class AgentReleaseReadStore:
                     "candidate_id": str(pending["id"]),
                     "candidate_hash": str(pending["candidate_hash"]),
                     "candidate_row_version": int(pending["row_version"]),
-                    "submitted_at": str(pending["submitted_at"]),
+                    "submitted_at": _submitted_at(pending),
                 }
                 if pending is not None
                 else None
@@ -181,6 +186,55 @@ class AgentReleaseReadStore:
             for row in rows
         ]
 
+    async def owner_release_summaries(
+        self,
+        *,
+        team_id: str,
+        actor_user_id: str,
+        agent_ids: Sequence[str],
+    ) -> dict[str, dict[str, Any]]:
+        """Release facts for a page of the caller's own Agents in My Agents › 我创建的 (one query).
+
+        Per owned Agent: the live release sequence (``None`` when it has never been released), the sequence a
+        release awaiting review would get (``None`` when nothing awaits review), and the live audience as counts
+        only (mode, member and group counts; never identities). Agents the caller does not own are left out, so
+        the list serializer omits the fields for them.
+        """
+        ids = sorted({str(agent_id) for agent_id in agent_ids})[:_OWNER_SUMMARY_MAX_IDS]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        async with open_shared_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                f"""
+                SELECT a.id,rel.release_sequence,rel.audience_snapshot_json,
+                       EXISTS(
+                         SELECT 1 FROM team_subagent_release_candidate pending
+                         WHERE pending.team_id=a.team_id AND pending.subagent_id=a.id
+                           AND pending.state='pending'
+                       ) AS has_pending_candidate
+                FROM team_subagent a
+                LEFT JOIN team_subagent_release rel
+                  ON rel.team_id=a.team_id AND rel.subagent_id=a.id
+                 AND rel.id=a.live_release_id
+                WHERE a.team_id=? AND COALESCE(a.owner_user_id,a.created_by)=?
+                  AND a.id IN ({placeholders})
+                """,  # noqa: S608 -- placeholders are generated "?" markers only
+                (team_id, actor_user_id, *ids),
+            ) as cursor:
+                rows = await cursor.fetchall()
+        summaries: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            sequence = int(row["release_sequence"]) if row["release_sequence"] is not None else None
+            summaries[str(row["id"])] = {
+                "release_sequence": sequence,
+                # Activation numbers the next release from the live one; a first release always has a live base.
+                "pending_review_sequence": (next_release_sequence(sequence) if sequence is not None and bool(row["has_pending_candidate"]) else None),
+                "audience": _live_audience_summary(row["audience_snapshot_json"]) if sequence is not None else None,
+            }
+        return summaries
+
     async def inbox_count(
         self,
         *,
@@ -223,7 +277,8 @@ class AgentReleaseReadStore:
             async with db.execute(
                 """
                 SELECT c.*,r.revision_kind,r.listing_json,s.safe_summary_json,
-                       a.name AS routing_name,a.owner_user_id,a.created_by
+                       a.name AS routing_name,a.owner_user_id,a.created_by,
+                       control.review_submitted_at AS review_submitted_at
                 FROM team_subagent_release_candidate c
                 JOIN team_subagent_revision r
                   ON r.team_id=c.team_id AND r.subagent_id=c.subagent_id
@@ -233,8 +288,9 @@ class AgentReleaseReadStore:
                  AND s.id=c.safety_report_id
                 JOIN team_subagent a
                   ON a.team_id=c.team_id AND a.id=c.subagent_id
+                LEFT JOIN agent_eval_candidate_control control ON control.candidate_id=c.id
                 WHERE c.team_id=? AND c.state='pending'
-                ORDER BY c.submitted_at ASC,c.id ASC
+                ORDER BY COALESCE(control.review_submitted_at,c.submitted_at) ASC,c.id ASC
                 LIMIT ?
                 """,
                 (team_id, limit),
@@ -437,7 +493,9 @@ async def _candidate_row(
                s.deterministic_json,s.semantic_json,s.safe_summary_json,
                behavior.descriptor_json AS behavior_descriptor_json,
                behavior.behavior_fingerprint AS behavior_fingerprint,
-               control.review_release_note AS review_release_note
+               control.review_release_note AS review_release_note,
+               control.review_submitted_at AS review_submitted_at,
+               control.review_submitted_by AS review_submitted_by
         FROM team_subagent_release_candidate c
         JOIN team_subagent_revision r
           ON r.team_id=c.team_id AND r.subagent_id=c.subagent_id AND r.id=c.revision_id
@@ -566,6 +624,17 @@ def _owner_working_copy(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _submitted_at(row: Mapping[str, Any]) -> str:
+    """When the Owner sent the candidate for review.
+
+    The candidate's own `submitted_at` is set when it is frozen, which can be long before the submission (a trial
+    or a test freezes it first: 116 acceptance pass 3, H1). The control row records the submission itself;
+    candidates from before Owner evaluation have none and keep their own time.
+    """
+    sent = row["review_submitted_at"]
+    return str(sent if sent is not None else row["submitted_at"])
+
+
 def _review_inbox_item(row: Mapping[str, Any]) -> dict[str, Any]:
     listing = _decode_object(row["listing_json"], name="candidate listing")
     audience = _decode_object(row["target_audience_json"], name="candidate audience")
@@ -583,7 +652,7 @@ def _review_inbox_item(row: Mapping[str, Any]) -> dict[str, Any]:
         "audience": _audience_summary(audience),
         "risk": risk,
         "safety": _decode_object(row["safe_summary_json"], name="candidate safety"),
-        "submitted_at": str(row["submitted_at"]),
+        "submitted_at": _submitted_at(row),
         "detail_url": f"/agents/manage/?release_candidate={row['id']}",
     }
 
@@ -629,6 +698,7 @@ def _candidate_detail(
             "after": _audience_summary(target_audience),
             "changed": base_audience != target_audience,
             "expanded": _audience_expanded(base_audience, target_audience),
+            "roster": _audience_roster_change(base_audience, target_audience),
         },
     }
     return {
@@ -693,8 +763,8 @@ def _candidate_detail(
         "diff": diff,
         # The note the Owner submitted with (outside the candidate hash), else the candidate's own.
         "release_note": row["review_release_note"] if row["review_release_note"] is not None else row["release_note"],
-        "submitted_by": str(row["submitted_by"]),
-        "submitted_at": str(row["submitted_at"]),
+        "submitted_by": str(row["review_submitted_by"] or row["submitted_by"]),
+        "submitted_at": _submitted_at(row),
         "decision": (
             {
                 "decided_by": str(row["decided_by"]),
@@ -772,6 +842,33 @@ def _audience_summary(value: Mapping[str, Any]) -> dict[str, Any]:
         "mode": str(value.get("effective_mode", "unknown")),
         "user_count": len(users) if isinstance(users, list) else 0,
         "group_count": len(groups) if isinstance(groups, list) else 0,
+    }
+
+
+def _live_audience_summary(value: Any) -> dict[str, Any] | None:
+    """A live release audience as counts, or ``None`` when the frozen snapshot cannot be read (the list stays up)."""
+    try:
+        audience = AgentAudience.from_release_snapshot(_decode_object(value, name="live audience")).to_dict()
+    except (AgentPublicationBlockedError, ValueError):
+        return None
+    return _audience_summary(audience)
+
+
+def _audience_roster_change(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> dict[str, int] | None:
+    """How many members and groups joined or left a named list, as counts only (reviewers never get identities).
+
+    Served when both versions name people (`custom`): a one-for-one swap keeps the same count on both sides, so
+    the reviewer needs to see that someone new can use the Agent and someone lost it (116 acceptance pass 3, H3).
+    """
+    if before is None or str(before.get("effective_mode")) != "custom" or str(after.get("effective_mode")) != "custom":
+        return None
+    before_users, after_users = set(before.get("user_ids") or ()), set(after.get("user_ids") or ())
+    before_groups, after_groups = set(before.get("group_ids") or ()), set(after.get("group_ids") or ())
+    return {
+        "added_users": len(after_users - before_users),
+        "removed_users": len(before_users - after_users),
+        "added_groups": len(after_groups - before_groups),
+        "removed_groups": len(before_groups - after_groups),
     }
 
 

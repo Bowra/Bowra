@@ -234,6 +234,26 @@ describe("LiteConfirmConnected", () => {
     expect(screen.getByText("周日")).toBeTruthy();
   });
 
+  it("names the run view and its values, so a suggestion that changes it can be confirmed (chat running state R3.6)", async () => {
+    mockHydrate();
+    applyLiteProposal({
+      ...PROPOSAL,
+      form_id: "personal_appearance",
+      team_id: "team_1",
+      rows: [{ field: "runningView", from: "list", to: "timeline", from_unset: true }],
+    });
+    renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />);
+    expect(screen.getByTestId("lite-propose")).toBeTruthy();
+    expect(screen.queryByTestId("lite-stale")).toBeNull();
+    expect(screen.getByText("运行过程显示")).toBeTruthy();
+    expect(screen.getByText("列表")).toBeTruthy();
+    expect(screen.getByText("时间轴")).toBeTruthy();
+    apiMock.mockResolvedValueOnce({ ...dto("applied"), form_id: "personal_appearance" });
+    fireEvent.click(screen.getByText("应用"));
+    const applied = await screen.findByTestId("lite-applied");
+    expect(applied.textContent).toContain("运行过程显示改为时间轴");
+  });
+
   it("never applies a suggestion that has a field without a display name", () => {
     mockHydrate("proposed", "ccd_ws");
     applyLiteProposal({

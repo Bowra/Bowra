@@ -68,9 +68,12 @@ test("Email service — team-configured state shows fingerprint, no plaintext", 
 
   await page.goto("/team/settings/email-service/");
   await expect(page.getByText("已配置(团队)")).toBeVisible({ timeout: 30000 });
-  // Populate host; password stays empty (fingerprint only, never return plaintext).
+  // Populate host; the saved password is only a status plus 更换, never an input holding it.
   await expect(page.locator("#smtp-host")).toHaveValue("smtp.exmail.qq.com");
   await expect(page.getByLabel("加密方式")).toHaveValue("ssl");
-  await expect(page.locator("#smtp-pass")).toHaveValue("");
+  const authentication = page.getByRole("region", { name: "身份验证" });
+  await expect(authentication.getByText("已保存")).toBeVisible();
+  await expect(authentication.getByRole("button", { name: /更换/ })).toBeVisible();
+  await expect(authentication.locator('input[type="password"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "发送测试邮件" })).toBeEnabled();
 });

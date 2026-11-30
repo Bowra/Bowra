@@ -77,7 +77,7 @@ def _select_by_default(
     return tool.selectable and confidence == "high" and tool.risk in {"read", "compute", "artifact_write"}
 
 
-UnmetCause = Literal["no_matching_tool", "tool_locked", "needs_confirmation"]
+UnmetCause = Literal["no_matching_tool", "tool_locked", "needs_confirmation", "tool_disabled_by_team"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,10 +114,13 @@ class SubagentCapabilityResolver:
         by_ref = catalog.tools_by_ref
         recommendations: dict[str, ToolRecommendation] = {}
         selected_refs: set[str] = set()
-        candidates_by_intent: list[tuple[CapabilityIntent, tuple[str, ...]]] = []
+        candidates_by_intent: list[tuple[CapabilityIntent, tuple[str, ...], tuple[str, ...]]] = []
 
         for intent in intents:
             candidate_refs: list[str] = []
+            # Built-in Tools the team turned off are hidden from every picker, so a generated draft never
+            # recommends them either; they are only named when a required need is left without a Tool.
+            team_off_refs: list[str] = []
             team_candidates = self._team_candidates(intent, catalog.team_tools) if intent.source_preference != "native" else []
             # Models usually mean Datarc data by team data, which built-in system tools such as bi_query read.
             # With team preference but no comparable team tools, fall back to the system mapping;
@@ -132,7 +135,10 @@ class SubagentCapabilityResolver:
             if use_native:
                 for tool_ref in _NATIVE_MAPPING.get(intent.capability_class, ()):
                     tool = by_ref.get(tool_ref)
-                    if tool is None:
+                    if tool is None or tool.not_in_deployment:
+                        continue
+                    if tool.team_disabled:
+                        team_off_refs.append(tool_ref)
                         continue
                     recommendation = self._recommend(
                         tool,
@@ -159,9 +165,9 @@ class SubagentCapabilityResolver:
                 candidate_refs.append(tool.stable_ref)
                 if recommendation.selected:
                     selected_refs.add(tool.stable_ref)
-            candidates_by_intent.append((intent, tuple(dict.fromkeys(candidate_refs))))
+            candidates_by_intent.append((intent, tuple(dict.fromkeys(candidate_refs)), tuple(dict.fromkeys(team_off_refs))))
 
-        if "bi_query" in selected_refs and "bi_schema" in by_ref:
+        if "bi_query" in selected_refs and "bi_schema" in by_ref and by_ref["bi_schema"].kept_only_reason is None:
             tool = by_ref["bi_schema"]
             recommendations["bi_schema"] = ToolRecommendation(
                 tool_ref=tool.stable_ref,
@@ -244,18 +250,22 @@ class SubagentCapabilityResolver:
 
 
 def _unmet_required(
-    candidates_by_intent: list[tuple[CapabilityIntent, tuple[str, ...]]],
+    candidates_by_intent: list[tuple[CapabilityIntent, tuple[str, ...], tuple[str, ...]]],
     recommendations: dict[str, ToolRecommendation],
 ) -> list[UnmetRequirement]:
     """Required intents none of whose candidate tools ended up selected."""
     unmet: list[UnmetRequirement] = []
-    for intent, candidate_refs in candidates_by_intent:
+    for intent, candidate_refs, team_off_refs in candidates_by_intent:
         if intent.necessity != "required":
             continue
         if any(recommendations[ref].selected for ref in candidate_refs):
             continue
         cause: UnmetCause = "needs_confirmation"
-        if not candidate_refs:
+        if not candidate_refs and team_off_refs:
+            # The only Tools for this need are turned off by the team: say so instead of "no matching tool".
+            cause = "tool_disabled_by_team"
+            candidate_refs = team_off_refs
+        elif not candidate_refs:
             cause = "no_matching_tool"
         elif all(recommendations[ref].locked_reason for ref in candidate_refs):
             cause = "tool_locked"

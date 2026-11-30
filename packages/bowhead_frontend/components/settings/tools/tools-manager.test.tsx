@@ -17,7 +17,7 @@ import {
   type TeamToolSourcePublic,
   validateSource,
 } from "@/lib/team-tool-sources-api";
-import { configureTavily, createDatarcTool, listBuiltinTools, refreshDatarcScope, type TeamBuiltinTool } from "@/lib/team-builtin-tools-api";
+import { configureTavily, createDatarcTool, listBuiltinTools, refreshDatarcScope, updateDatarcTool, type TeamBuiltinTool } from "@/lib/team-builtin-tools-api";
 import { applyToolSourceRefresh, previewToolSourceRefresh } from "@/lib/team-tool-source-refresh-api";
 
 import { ToolsManager, landingTab } from "./tools-manager";
@@ -198,7 +198,7 @@ describe("ToolsManager interaction boundaries", () => {
 
     expect(await screen.findByRole("dialog", { name: "接入北极九章" })).toBeTruthy();
     expect(screen.getByLabelText("配置名称")).toBeTruthy();
-    expect(screen.getByLabelText("Endpoint")).toBeTruthy();
+    expect(screen.getByLabelText("接入地址")).toBeTruthy();
     expect(screen.getByLabelText("连接密钥")).toBeTruthy();
   });
 
@@ -229,7 +229,7 @@ describe("ToolsManager interaction boundaries", () => {
     fireEvent.click(screen.getByRole("button", { name: /Tavily/ }));
     const dialog = await screen.findByRole("dialog", { name: "接入 Tavily" });
     fireEvent.change(screen.getByLabelText("Tavily API Key"), { target: { value: "tvly-wrong" } });
-    fireEvent.click(screen.getByRole("button", { name: "验证并保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "测试并保存" }));
 
     await waitFor(() => expect(dialog.textContent).toContain("Tavily 未接受这个 API Key，请检查后重新粘贴。"));
     expect(screen.getByRole("dialog", { name: "接入 Tavily" })).toBeTruthy();
@@ -248,16 +248,16 @@ describe("ToolsManager interaction boundaries", () => {
     fireEvent.click(screen.getByRole("button", { name: /北极九章/ }));
     const dialog = await screen.findByRole("dialog", { name: "接入北极九章" });
     fireEvent.change(screen.getByLabelText("配置名称"), { target: { value: "财务" } });
-    fireEvent.change(screen.getByLabelText("Endpoint"), { target: { value: "http://10.0.0.1" } });
+    fireEvent.change(screen.getByLabelText("接入地址"), { target: { value: "http://10.0.0.1" } });
     fireEvent.change(screen.getByLabelText("连接密钥"), { target: { value: "key" } });
-    fireEvent.click(screen.getByRole("button", { name: "验证并保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "测试并保存" }));
 
-    await waitFor(() => expect(dialog.textContent).toContain("无法使用这个 Endpoint"));
+    await waitFor(() => expect(dialog.textContent).toContain("无法使用这个接入地址"));
     expect(document.body.textContent).not.toContain("datarc_endpoint_rejected");
 
-    fireEvent.click(screen.getByRole("button", { name: "验证并保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "测试并保存" }));
     await waitFor(() => expect(dialog.textContent).toContain("保存失败，请检查填写内容后重试。"));
-    expect(dialog.textContent).not.toContain("无法使用这个 Endpoint");
+    expect(dialog.textContent).not.toContain("无法使用这个接入地址");
     expect(document.body.textContent).not.toContain("some_new_backend_code");
     expect(document.body.textContent).not.toContain("加载失败");
   });
@@ -275,15 +275,57 @@ describe("ToolsManager interaction boundaries", () => {
     fireEvent.click(screen.getByRole("button", { name: /北极九章/ }));
     const dialog = await screen.findByRole("dialog", { name: "接入北极九章" });
     fireEvent.change(screen.getByLabelText("配置名称"), { target: { value: "财务" } });
-    fireEvent.change(screen.getByLabelText("Endpoint"), { target: { value: "https://demo.datarc.cn" } });
+    fireEvent.change(screen.getByLabelText("接入地址"), { target: { value: "https://demo.datarc.cn" } });
     fireEvent.change(screen.getByLabelText("连接密钥"), { target: { value: "wrong" } });
-    fireEvent.click(screen.getByRole("button", { name: "验证并保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "测试并保存" }));
     await waitFor(() => expect(dialog.textContent).not.toContain("保存失败，请检查填写内容后重试。"));
     await waitFor(() => expect(dialog.textContent).toMatch(/密钥/));
 
-    fireEvent.click(screen.getByRole("button", { name: "验证并保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "测试并保存" }));
     await waitFor(() => expect(dialog.textContent).toContain("这个地址不是北极九章开放接口"));
     expect(document.body.textContent).not.toContain("datarc_endpoint_unsupported");
+  });
+
+  it("asks for a Tavily key under the field instead of disabling the button, and says a saved key is replaced", async () => {
+    await renderLoadedTools();
+    vi.mocked(listBuiltinTools).mockResolvedValue([{
+      id: "tavily", provider: "tavily", name: "Tavily", display_name: "Tavily", endpoint: "", key_hint: "", status: "enabled",
+      configured: true, created_at: "t", updated_at: "t", scope_state: "unknown", scope: {}, scope_checked_at: null, supported_tools: [],
+    } as TeamBuiltinTool]);
+    cleanup();
+    renderIntl(<ToolsManager />);
+    openServicesTab();
+    await chooseRowAction("Tavily 的更多操作", "编辑");
+    const dialog = await screen.findByRole("dialog", { name: "接入 Tavily" });
+    expect(within(dialog).getByText("已经保存过一个密钥，它不能读回。保存时先测试这里填写的新密钥，再替换旧的。")).toBeTruthy();
+    const save = within(dialog).getByRole("button", { name: "测试并保存" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(await within(dialog).findByText("请填写密钥。")).toBeTruthy();
+    expect(configureTavily).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText("Tavily API Key"), { target: { value: " tvly-new " } });
+    fireEvent.click(save);
+    await waitFor(() => expect(configureTavily).toHaveBeenCalledWith("tvly-new", true));
+  });
+
+  it("keeps a saved Datarc key unless it is replaced", async () => {
+    vi.mocked(listSources).mockResolvedValue([]);
+    const tool = {
+      id: "dt_1", provider: "datarc", name: "财务", display_name: "北极九章 - 财务", endpoint: "https://openapi.datarc.cn", key_hint: "9a27",
+      status: "enabled", configured: true, created_at: "t", updated_at: "t", scope_state: "unknown", scope: {}, scope_checked_at: null,
+      supported_tools: ["datarc_query"],
+    } as TeamBuiltinTool;
+    vi.mocked(listBuiltinTools).mockResolvedValue([tool]);
+    vi.mocked(refreshDatarcScope).mockResolvedValue(tool);
+    vi.mocked(updateDatarcTool).mockResolvedValue(tool);
+    renderIntl(<ToolsManager />);
+    openServicesTab();
+    await chooseRowAction("北极九章 - 财务 的更多操作", "编辑");
+    const dialog = await screen.findByRole("dialog", { name: "编辑北极九章工具" });
+    expect(within(dialog).getByText("尾号 9a27")).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("配置名称"), { target: { value: "财务 2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "测试并保存" }));
+    await waitFor(() => expect(updateDatarcTool).toHaveBeenCalledWith("dt_1", { name: "财务 2", endpoint: "https://openapi.datarc.cn" }));
   });
 
   it("shows provider icons on configured built-in tools", async () => {
@@ -390,9 +432,10 @@ describe("ToolsManager interaction boundaries", () => {
     renderIntl(<ToolsManager />);
     expect(await screen.findByText("CRM")).toBeTruthy();
     await chooseRowAction("CRM 的更多操作", "编辑");
-    const dialog = await screen.findByRole("dialog", { name: "编辑源「CRM」" });
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "更换凭据" }));
-    fireEvent.change(within(dialog).getByLabelText("认证方式"), { target: { value: "none" } });
+    const dialog = await screen.findByRole("dialog", { name: "编辑工具源" });
+    // The saved credential is shown as a state, never as an input value.
+    expect(within(dialog).getByText("已保存")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "无鉴权" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
 
     await waitFor(() =>
@@ -411,6 +454,76 @@ describe("ToolsManager interaction boundaries", () => {
         expect.objectContaining({ impactToken: "impact-token" }),
       ),
     );
+  });
+
+  it("asks before closing the edit dialog with unsaved changes, and shows the address read-only", async () => {
+    await renderLoadedTools();
+    await chooseRowAction("CRM 的更多操作", "编辑");
+    const dialog = await screen.findByRole("dialog", { name: "编辑工具源" });
+    expect(within(dialog).getByText("保存后不能修改。要换地址，请新建一个工具源。")).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("源名称"), { target: { value: "CRM 2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "放弃这些修改？" });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "继续编辑" }));
+    expect(screen.getByRole("dialog", { name: "编辑工具源" })).toBeTruthy();
+    expect((screen.getByLabelText("源名称") as HTMLInputElement).value).toBe("CRM 2");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "编辑工具源" })).getByRole("button", { name: "取消" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "放弃这些修改？" })).getByRole("button", { name: "放弃修改" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "编辑工具源" })).toBeNull());
+    expect(patchSource).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved credential unless it is replaced, and asks for the replacement on save", async () => {
+    vi.mocked(listSources).mockResolvedValue([{ ...SOURCE, auth_type: "bearer", has_auth: true }]);
+    vi.mocked(patchSource).mockResolvedValue({ ...SOURCE });
+    renderIntl(<ToolsManager />);
+    expect(await screen.findByText("CRM")).toBeTruthy();
+    await chooseRowAction("CRM 的更多操作", "编辑");
+    let dialog = await screen.findByRole("dialog", { name: "编辑工具源" });
+    expect(within(dialog).getByRole("group", { name: "地址" }).textContent).toContain("https://api.example.com");
+    expect(within(dialog).queryByLabelText("凭据", { selector: "input" })).toBeNull();
+
+    // Renaming leaves the credential alone.
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "源名称" }), { target: { value: "CRM 2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "更换 凭据" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    expect(await within(dialog).findByText("请填写凭据。")).toBeTruthy();
+    expect(patchSource).not.toHaveBeenCalled();
+
+    fireEvent.change(within(dialog).getByLabelText("凭据"), { target: { value: "tok_new" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(patchSource).toHaveBeenCalledWith("source_1", { name: "CRM 2", auth_type: "bearer", auth: { value: "tok_new" } }));
+
+    // Without 更换 the patch carries no credential.
+    vi.mocked(patchSource).mockClear();
+    await chooseRowAction("CRM 的更多操作", "编辑");
+    dialog = await screen.findByRole("dialog", { name: "编辑工具源" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "源名称" }), { target: { value: "CRM 3" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(patchSource).toHaveBeenCalledWith("source_1", { name: "CRM 3" }));
+  });
+
+  it("says what is missing instead of disabling Save, and shows a save failure in the dialog", async () => {
+    await renderLoadedTools();
+    vi.mocked(patchSource).mockRejectedValueOnce(new Error("boom"));
+    await chooseRowAction("CRM 的更多操作", "编辑");
+    const dialog = await screen.findByRole("dialog", { name: "编辑工具源" });
+    const nameInput = within(dialog).getByRole("textbox", { name: "源名称" });
+    fireEvent.change(nameInput, { target: { value: " " } });
+    const save = within(dialog).getByRole("button", { name: "保存" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(await within(dialog).findByText("请填写名称。")).toBeTruthy();
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(patchSource).not.toHaveBeenCalled();
+
+    fireEvent.change(nameInput, { target: { value: "CRM 2" } });
+    // The error clears as soon as the field is edited.
+    expect(within(dialog).queryByText("请填写名称。")).toBeNull();
+    fireEvent.click(save);
+    await waitFor(() => expect(patchSource).toHaveBeenCalledWith("source_1", { name: "CRM 2" }));
+    const failure = await within(screen.getByRole("dialog", { name: "编辑工具源" })).findByRole("alert");
+    expect(failure.textContent).toBeTruthy();
   });
 
   it("does not delete a source until the server-computed impact is confirmed", async () => {
@@ -523,12 +636,12 @@ describe("ToolsManager 卡片「⋯」（外观段第四批）", () => {
     vi.clearAllMocks();
   });
 
-  it("offers Validate, Edit and Delete in the menu; Validate validates and Delete confirms first", async () => {
+  it("offers Test Connection, Edit and Delete in the menu; Test Connection tests the saved source and Delete confirms first", async () => {
     renderIntl(<ToolsManager />);
     expect(await screen.findByText("CRM")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "验证" })).toBeNull();
-    expect(menuItemNames(await openRowMenu("CRM 的更多操作"))).toEqual(["验证", "编辑", "删除…"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "验证" }));
+    expect(screen.queryByRole("button", { name: "测试连接" })).toBeNull();
+    expect(menuItemNames(await openRowMenu("CRM 的更多操作"))).toEqual(["测试连接", "编辑", "删除…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "测试连接" }));
     await waitFor(() => expect(validateSource).toHaveBeenCalledWith("source_1"));
     await chooseRowAction("CRM 的更多操作", "删除…", { danger: true });
     await expectConfirmGate({
@@ -625,7 +738,7 @@ describe("ToolsManager MCP tool-list refresh", () => {
     renderIntl(<ToolsManager />);
     expect(await screen.findByText("Remote MCP")).toBeTruthy();
 
-    expect(menuItemNames(await openRowMenu("Remote MCP 的更多操作"))).toEqual(["验证", "刷新工具列表", "选择工具", "编辑", "删除…"]);
+    expect(menuItemNames(await openRowMenu("Remote MCP 的更多操作"))).toEqual(["测试连接", "刷新工具列表", "选择工具", "编辑", "删除…"]);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const openApiItems = menuItemNames(await openRowMenu("CRM 的更多操作"));
     expect(openApiItems).not.toContain("刷新工具列表");
@@ -865,7 +978,7 @@ describe("ToolsManager task tabs", () => {
   it("points administrators to the Tools page for the built-in Tool switches", async () => {
     renderIntl(<ToolsManager />);
     await screen.findByText("CRM");
-    expect(screen.getByRole("link", { name: "「工具」页" }).getAttribute("href")).toBe("/capabilities/?type=tools");
+    expect(screen.getByRole("link", { name: "「工具」页" }).getAttribute("href")).toBe("/capabilities/tools/");
   });
 
   it("opens the services tab for a Google sign-in return and a built-in connection's repair link", () => {

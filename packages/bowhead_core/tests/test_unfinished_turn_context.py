@@ -145,6 +145,10 @@ def test_the_reply_an_ending_cut_off_is_read_from_the_turns_events() -> None:
     ]
     assert unfinished_reply_from_events(restarted) == "Region A earned 7. Region B"
     assert unfinished_reply_from_events([delta("abc"), ("llm.stream_restarted", {"profile": "lead", "discarded_narrative_chars": 99})]) == ""
+    # A reply the final gate sent back is withdrawn after its call ended (chat running state slice 1 follow-up).
+    returned = ("llm.stream_restarted", {"profile": "lead", "reason": "answer_returned", "discarded_narrative_chars": len("<ask>which?</ask>")})
+    assert unfinished_reply_from_events([*dispatched, delta("<ask>which?</ask>"), call(), returned]) == ""
+    assert unfinished_reply_from_events([*dispatched, delta("<ask>which?</ask>"), call(), returned, delta("Saved.")]) == "Saved."
     assert unfinished_reply_from_events([]) == ""
 
 

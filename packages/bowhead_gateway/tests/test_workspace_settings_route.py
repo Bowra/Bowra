@@ -78,6 +78,19 @@ async def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
 
 class TestPermissionCheck:
     @pytest.mark.asyncio
+    async def test_spanish_space_language_respects_permissions(self, app: FastAPI) -> None:
+        path = f"/api/v1/workspace-settings/{app.state.ws_id}/default_ui_language"
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://gw") as client:
+            assert (await client.put(path, json={"value": "es-ES"}, headers={"x-bowhead-user-id": app.state.random_id})).status_code == 403
+            response = await client.put(path, json={"value": "es-ES"}, headers={"x-bowhead-user-id": app.state.admin_id})
+            assert response.status_code == 200 and response.json()["value"] == "es-ES"
+            data_path = f"/api/v1/workspace-settings/{app.state.ws_id}/default_data_language"
+            assert (await client.put(data_path, json={"value": "es-ES"}, headers={"x-bowhead-user-id": app.state.admin_id})).status_code == 400
+            response = await client.get(f"/api/v1/workspace-settings/{app.state.ws_id}", headers={"x-bowhead-user-id": app.state.admin_id})
+            assert response.json()["settings"]["default_ui_language"] == "es-ES"
+
+    @pytest.mark.asyncio
     async def test_admin_can_set(self, app: FastAPI) -> None:
         transport = httpx2.ASGITransport(app=app)
         async with httpx2.AsyncClient(transport=transport, base_url="http://gw") as c:

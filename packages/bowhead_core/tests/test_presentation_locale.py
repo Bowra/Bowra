@@ -17,6 +17,13 @@ def test_presentation_locale_fixture() -> None:
         assert resolve_presentation_locale(*case["candidates"]) == case["expected"]
 
 
+def test_spanish_presentation_normalizes_regional_locales() -> None:
+    assert resolve_presentation_locale("es-MX") == "es-ES"
+    assert resolve_presentation_locale("de-DE", "es-ES") == "de-DE"
+    assert resolve_presentation_locale("es-!", "fr-FR") == "fr-FR"
+    assert resolve_presentation_locale("ja-JP") == "en-US"
+
+
 def test_french_presentation_copy() -> None:
     from bowhead_core.source_linkage_copy import (
         SOURCE_GENERIC_TYPE_COPY,
@@ -102,3 +109,16 @@ def test_memory_notices_use_native_german_and_french_copy() -> None:
     # Missing or unsupported languages use the English fallback.
     assert reason_user_message(reason, lang="ja-JP") == english
     assert reason_user_message(reason) == english
+
+
+def test_spanish_memory_copy_and_persisted_label_dedup() -> None:
+    from bowhead_core import memory_auto_capture, memory_tools, memory_write_gate
+
+    assert set(memory_tools._MEMORY_COPY["es-ES"]) == set(memory_tools._MEMORY_COPY["en-US"])
+    assert set(memory_auto_capture.REASON_MESSAGES["es-ES"]) == set(memory_auto_capture.REASON_MESSAGES["en-US"])
+    assert set(memory_write_gate._MESSAGES["es-ES"]) == set(memory_write_gate._MESSAGES["en-US"])
+    assert memory_tools._format_bullet("preference", "usar euros", "es-ES") == "Preferencia: usar euros"
+    assert memory_tools._strip_to_text("• Preferencia: usar euros") == "usar euros"
+    assert "no se ha guardado" in memory_auto_capture.reason_user_message("trigger_language_setting", lang="es-ES")
+    verdict = memory_write_gate._refuse(memory_write_gate.REASON_LANGUAGE_IS_A_SETTING, lang="es-ES")
+    assert verdict.message == memory_auto_capture.reason_user_message("trigger_language_setting", lang="es-ES")

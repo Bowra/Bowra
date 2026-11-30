@@ -48,7 +48,7 @@ from bowhead_core.documents.package_io import (
 )
 from bowhead_core.results_artifact_policy import is_results_internal_artifact
 from bowhead_core.space_governance import SpaceOperation
-from bowhead_skill.execution_policy import LARGE_SANDBOX_OUTPUT_BYTES, LARGE_SANDBOX_OUTPUT_MIMES, STANDARD_SANDBOX_OUTPUT_BYTES
+from bowhead_skill.execution_policy import DEFAULT_SANDBOX_OUTPUT_BYTES, SANDBOX_STREAM_THRESHOLD_BYTES
 from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
 
@@ -360,31 +360,38 @@ async def upload(
                 effective_source,
             )
 
-    async def producer_output_bound() -> bool:
-        """The caller is a running Turn's own sandbox output (producer-output token for this session and Turn)."""
+    async def producer_output_limit() -> int | None:
+        """Resolve the signed output limit of the caller's running Turn."""
         from bowhead_core.artifact_store import artifact_fetch_producer_output
 
         authorization = request.headers.get("Authorization", "")
         secret = getattr(request.app.state, "artifact_fetch_secret", "")
         scope = artifact_fetch_producer_output(str(secret), authorization[7:]) if secret and authorization.startswith("Bearer ") else None
+        if not artifact_fetch_user_id or scope is None or effective_source not in {"python_sandbox", "sandbox_output"}:
+            return None
         store = getattr(request.app.state, "session_store", None)
         session = await store.get_session(session_id) if store is not None and session_id else None
         turn = await store.get_turn(created_by_turn) if store is not None and created_by_turn else None
-        return bool(
-            artifact_fetch_user_id
-            and scope is not None
-            and session is not None
+        if (
+            session is not None
             and turn is not None
-            and scope == {"session_id": session_id, "turn_id": created_by_turn, "workspace_id": session.workspace_id or ""}
+            and scope["session_id"] == session_id
+            and scope["turn_id"] == created_by_turn
+            and scope["workspace_id"] == (session.workspace_id or "")
             and session.user_id == artifact_fetch_user_id
             and turn.session_id == session_id
             and turn.status == "running"
-            and effective_source in {"python_sandbox", "sandbox_output"}
-        )
+        ):
+            return int(scope.get("max_output_bytes", DEFAULT_SANDBOX_OUTPUT_BYTES))
+        if "max_output_bytes" in scope:
+            raise _file_error(status.HTTP_403_FORBIDDEN, "file_upload_session_denied")
+        return None
+
+    producer_limit = await producer_output_limit()
 
     # A file version is declared only by a running Turn's own deliverable output, never by an
     # ordinary upload (docs/sprints/file-versions-2026-11-10/tech-design.md W1).
-    if version_of and (effective_source == "upload" or kind != "deliverable" or not await producer_output_bound()):
+    if version_of and (kind != "deliverable" or producer_limit is None):
         raise _file_error(status.HTTP_400_BAD_REQUEST, "invalid_file_upload_request")
 
     # TeX, SVG, JavaScript and CSS sources are admitted only as an authenticated run output,
@@ -393,25 +400,30 @@ async def upload(
     if producer_text is not None:
         stored_mime, declared_aliases = producer_text
         declared = (file.content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
-        if declared not in declared_aliases or not await producer_output_bound():
+        if declared not in declared_aliases or producer_limit is None:
             raise _file_error(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "file_type_unsupported")
         mime = stored_mime
     inspect_office = mime in OFFICE_MIMES.values()
     if mime not in ALLOWED_MIME and not inspect_office and producer_text is None:
         raise _file_error(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "file_type_unsupported")
+    inspect_raster = mime in {"image/png", "image/jpeg", "image/webp"}
     stream_output = (
-        effective_source == "python_sandbox"
+        producer_limit is not None
+        and not (inspect_office or inspect_raster or producer_text)
         and file.size is not None
-        and file.size > STANDARD_SANDBOX_OUTPUT_BYTES
-        and mime in LARGE_SANDBOX_OUTPUT_MIMES
-        and await producer_output_bound()
+        and file.size > SANDBOX_STREAM_THRESHOLD_BYTES
     )
-    limit = LARGE_SANDBOX_OUTPUT_BYTES if stream_output else MAX_OFFICE_BYTES if inspect_office else MAX_SIZE
+    limit = MAX_SIZE if producer_limit is None else producer_limit
+    if inspect_office:
+        limit = min(limit, MAX_OFFICE_BYTES)
+    elif inspect_raster or producer_text:
+        limit = min(limit, MAX_SIZE)
+    size_error = "file_office_package_limit" if inspect_office and limit == MAX_OFFICE_BYTES else "file_too_large"
     if file.size is not None and file.size > limit:
-        raise _file_error(status.HTTP_413_CONTENT_TOO_LARGE, "file_office_package_limit" if inspect_office else "file_too_large")
+        raise _file_error(status.HTTP_413_CONTENT_TOO_LARGE, size_error, actual_bytes=file.size, maximum_bytes=limit)
     content = b"" if stream_output else await file.read(limit + 1)
     if len(content) > limit:
-        raise _file_error(status.HTTP_413_CONTENT_TOO_LARGE, "file_office_package_limit" if inspect_office else "file_too_large")
+        raise _file_error(status.HTTP_413_CONTENT_TOO_LARGE, size_error, actual_bytes=len(content), maximum_bytes=limit)
     if producer_text is not None:
         try:
             text = content.decode("utf-8")
@@ -440,7 +452,7 @@ async def upload(
     # ?disposition=inline trusts art.mime; browser content_type can be forged (HTML disguised as PNG).
     # nosniff protects modern browsers; block forgeries before persistence here. Strict checks for three raster types only;
     # other MIME behavior stays unchanged.
-    if mime.lower() in ("image/png", "image/jpeg", "image/webp"):
+    if inspect_raster:
         from bowhead_core.media.image_gen import sniff_image_mime
 
         _actual = sniff_image_mime(content)
@@ -591,7 +603,7 @@ async def upload(
     # but created_by is already available and used at :341-345).
     _classify_kinds = {"user_upload", "deliverable"}
     if (
-        art.size <= MAX_SIZE
+        not stream_output
         and (getattr(art, "kind", None) or "tool_data") in _classify_kinds
         and not defer_office_content(filename=art.filename, mime=art.mime)
     ):
@@ -1784,6 +1796,9 @@ async def build_file_preview(store: ArtifactStore, art: Any, *, mode: str, max_r
     if family == "image":
         return FilePreviewDTO(family=family, text=None, note="use <img> to render")
 
+    if data is None and getattr(art, "size", 0) > DEFAULT_SANDBOX_OUTPUT_BYTES:
+        return FilePreviewDTO(family=family, error_code="file_preview_size_limit", truncated=True)
+
     try:
         if data is None:
             data = await store.open_read(art)
@@ -2523,7 +2538,7 @@ async def purge_files(body: PurgeRequest, request: Request) -> dict[str, int]:
 
 
 @router.get("/usage")
-async def files_usage(request: Request) -> dict[str, int]:
+async def files_usage(request: Request) -> dict[str, int | dict[str, int | str]]:
     """P4 用量可见性：资产 / 运行数据分别占多少字节。
 
     两个数字分开给——一个总数说明不了「我的 PPT 占了 2GB」还是「agent 的中间
@@ -2547,7 +2562,11 @@ async def files_usage(request: Request) -> dict[str, int]:
             out["assets"] += art.size
         elif art.kind in {"tool_data", "sandbox_output", "web_clip"}:
             out["run_data"] += art.size
-    return out
+    workspace_id = request.headers.get("X-Space-Id") or request.headers.get("X-Workspace-Id")
+    quota = await store.storage_usage(user_id, workspace_id)
+    if quota is not None:
+        return {**out, "storage_quota": quota}
+    return {**out}
 
 
 @router.get("/{artifact_id}")

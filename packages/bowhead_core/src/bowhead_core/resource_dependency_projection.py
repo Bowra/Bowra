@@ -8,8 +8,10 @@ display name.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -37,6 +39,8 @@ ProjectionStatus = Literal["complete", "partial"]
 
 RESOURCE_DEPENDENCY_PROJECTION_VERSION = "resource-dependency-v1"
 _UNRESOLVED_REVISIONS = frozenset({"", "unresolved", "unknown"})
+
+logger = logging.getLogger(__name__)
 
 
 class ResourceDependencyProjectionError(RuntimeError):
@@ -101,6 +105,8 @@ class ResourceDependencyBackfillResult:
     complete_count: int
     partial_count: int
     next_cursor: str | None
+    # Subjects whose projection could not be written (an immutable conflict); the run moves past them.
+    failed_count: int = 0
 
 
 def edges_from_compilation(
@@ -213,12 +219,16 @@ def stable_edges_from_definition(
 ) -> tuple[ResourceDependencyProjection, tuple[ResourceDependencyEdge, ...]]:
     """Recover only identities that are explicit in a persisted definition.
 
-    This powers backfill and legacy system snapshots.  It deliberately does
+    This powers backfill, legacy system snapshots and working copies.  It deliberately does
     not reverse-parse ``teammcp.*`` names.  A caller may pass an authoritative
-    stable-ref to source-id mapping built from the Team Tool registry.
+    stable-ref to source-id mapping built from the Team Tool registry. Tool edges carry
+    ``stable_only`` evidence: a definition does not name the Tool revision it ran with, which
+    never hides an Agent that uses a resource, so it does not make the projection partial.
     """
     edges: list[ResourceDependencyEdge] = []
     reasons: set[str] = set()
+    # Imported release baselines keep the legacy row's columns: JSON text in tool_refs_json/skills_json.
+    definition = _with_legacy_selection_fields(definition)
     raw_tools: object = definition.get("tool_refs")
     if subject_kind == "system_agent_revision":
         raw_tools = [
@@ -334,10 +344,6 @@ def stable_edges_from_definition(
                 )
             )
 
-    # Backfill cannot reconstruct the historical Tool revision even when all
-    # stable identities are otherwise recoverable.
-    if tools:
-        reasons.add("tool_revision_unrecoverable")
     status: ProjectionStatus = "partial" if reasons else "complete"
     projection = ResourceDependencyProjection(
         team_id=team_id,
@@ -477,12 +483,18 @@ async def replace_subject_projection_conn(
         )
 
 
-async def invalidate_working_copy_projection_conn(
+async def refresh_working_copy_projection_conn(
     db: aiosqlite.Connection,
     *,
     team_id: str,
     working_copy_id: str,
 ) -> None:
+    """Re-project a working copy from its current row, inside the caller's write transaction.
+
+    Call it after the row is written or deleted. A deleted working copy leaves no projection; an
+    existing one gets the stable identities of its current definition, so the team's usage stays
+    complete between start-up repairs (docs/sprints/tools-page-2026-11-27/tech-design.md, slice B).
+    """
     await db.execute(
         """
         DELETE FROM resource_dependency_edge
@@ -496,6 +508,121 @@ async def invalidate_working_copy_projection_conn(
         WHERE team_id=? AND subject_kind='agent_working_copy' AND subject_ref=?
         """,
         (team_id, working_copy_id),
+    )
+    async with db.execute(
+        "SELECT subagent_id,definition_json,listing_json FROM team_subagent_working_copy WHERE team_id=? AND id=?",
+        (team_id, working_copy_id),
+    ) as cursor:
+        row = await cursor.fetchone()
+    if row is None:
+        return
+    agent_id, definition_json, listing_json = (row[0], row[1], row[2])
+    # Parsed specs are cached per registry state; warm_team_tool_source_maps parses them before the writer lock.
+    source_maps = await _team_tool_source_maps(db, team_ids={team_id})
+    projection, edges = await _working_copy_projection(
+        db,
+        team_id=team_id,
+        working_copy_id=working_copy_id,
+        agent_id=str(agent_id),
+        definition_json=definition_json,
+        listing_json=listing_json,
+        team_tool_source_ids=source_maps.get(team_id),
+    )
+    await replace_subject_projection_conn(db, projection=projection, edges=edges)
+
+
+async def warm_team_tool_source_maps(db_path: str, team_id: str) -> None:
+    """Parse a team's Tool source registry before a write transaction (best effort).
+
+    The working-copy refresh runs inside the caller's ``BEGIN IMMEDIATE``; with the parsed map cached for
+    the current registry state, it only reads one row per source there instead of parsing every spec.
+    """
+    try:
+        async with open_shared_ctx(str(domain_database_path(db_path, "core"))) as db:
+            await _team_tool_source_maps(db, team_ids={team_id})
+    except Exception:  # noqa: BLE001 -- warming is an optimization; the refresh parses on a miss.
+        logger.warning("resource_dependency.warm_source_maps_failed team=%s", team_id, exc_info=True)
+
+
+async def _working_copy_projection(
+    db: aiosqlite.Connection,
+    *,
+    team_id: str,
+    working_copy_id: str,
+    agent_id: str,
+    definition_json: object,
+    listing_json: object,
+    team_tool_source_ids: Mapping[str, str] | None,
+) -> tuple[ResourceDependencyProjection, tuple[ResourceDependencyEdge, ...]]:
+    """Project a draft with the current Tool revisions and the Tools and Skills its Plugins bring."""
+    fingerprint = _row_subject_fingerprint({"stored_fingerprint": None, "definition_json": definition_json, "listing_json": listing_json})
+    try:
+        definition = _decode_definition(definition_json)
+    except ResourceDependencyProjectionError:
+        return _unreadable_projection(team_id, "agent_working_copy", working_copy_id, agent_id, fingerprint), ()
+    expanded, plugin_reasons = await _with_selected_plugins(db, team_id=team_id, definition=definition)
+    projection, edges = stable_edges_from_definition(
+        team_id=team_id,
+        subject_kind="agent_working_copy",
+        subject_ref=working_copy_id,
+        agent_id=agent_id,
+        subject_fingerprint=fingerprint,
+        definition=expanded,
+        team_tool_source_ids=team_tool_source_ids,
+    )
+    if plugin_reasons:
+        projection = _with_reasons(projection, plugin_reasons)
+    return projection, edges
+
+
+async def _with_selected_plugins(
+    db: aiosqlite.Connection,
+    *,
+    team_id: str,
+    definition: Mapping[str, Any],
+) -> tuple[Mapping[str, Any], set[str]]:
+    """A draft names Plugins, not the Tools they bring. Expand them as a run does, so a Tool source used only
+    through a Plugin still lists the draft (the safety check's exact projection records the same Tools)."""
+    from bowhead_core.system_plugins import expand_builtin_plugins
+    from bowhead_core.team_plugin_store import expand_plugins_conn
+
+    expanded: Mapping[str, Any] = definition
+    reasons: set[str] = set()
+    if definition.get("capability_ids"):
+        try:
+            # A disabled Plugin is still selected: its Tools stay usage locations until the draft drops it.
+            expanded = await expand_plugins_conn(db, team_id=team_id, definition=expanded, ignore_deleted=True, allow_inactive=True)
+        except (KeyError, TypeError, ValueError):
+            reasons.add("plugin_dependency_unrecoverable")
+    if definition.get("builtin_plugin_ids"):
+        try:
+            expanded = expand_builtin_plugins(expanded, strict=False)
+        except (KeyError, TypeError, ValueError):
+            reasons.add("plugin_dependency_unrecoverable")
+    return expanded, reasons
+
+
+def _with_reasons(projection: ResourceDependencyProjection, reasons: set[str]) -> ResourceDependencyProjection:
+    combined = set(reasons) | ({projection.reason_code} if projection.reason_code else set())
+    return dataclasses.replace(projection, status="partial", reason_code=sorted(combined)[0])
+
+
+def _unreadable_projection(
+    team_id: str,
+    subject_kind: SubjectKind,
+    subject_ref: str,
+    agent_id: str,
+    subject_fingerprint: str,
+) -> ResourceDependencyProjection:
+    """An unreadable definition is recorded once as partial, so usage says "may be incomplete" honestly."""
+    return ResourceDependencyProjection(
+        team_id=team_id,
+        subject_kind=subject_kind,
+        subject_ref=subject_ref,
+        agent_id=agent_id,
+        subject_fingerprint=subject_fingerprint,
+        status="partial",
+        reason_code="resource_definition_malformed",
     )
 
 
@@ -515,49 +642,76 @@ class ResourceDependencyBackfillService:
         if limit < 1 or limit > 500:
             raise ValueError("backfill limit must be between 1 and 500")
         decoded_cursor = _decode_cursor(cursor)
+        planned: list[tuple[ResourceDependencyProjection, tuple[ResourceDependencyEdge, ...]]] = []
+        relabels: list[ResourceDependencyProjection] = []
+        projected = complete = partial = failed = 0
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
+            # Everything is read and computed before the writer lock; the lock only covers the writes.
             rows = await _subject_page(db, cursor=decoded_cursor, limit=limit + 1)
             page = rows[:limit]
             source_maps = await _team_tool_source_maps(
                 db,
                 team_ids={str(row["team_id"]) for row in page},
             )
-            projected = complete = partial = 0
-            if apply and page:
+            for row in page:
+                need = _needs_projection(row)
+                if need is None:
+                    continue
+                projection, edges = await _project_subject_row(db, row, source_maps)
+                db.row_factory = aiosqlite.Row
+                if projection.status == "complete":
+                    complete += 1
+                else:
+                    partial += 1
+                if need == "relabel":
+                    relabels.append(projection)
+                else:
+                    planned.append((projection, edges))
+            if apply and (planned or relabels):
                 await db.execute("BEGIN IMMEDIATE")
-            try:
-                for row in page:
-                    subject_fingerprint = _row_subject_fingerprint(row)
-                    if row["projected_fingerprint"] is not None and str(row["projected_fingerprint"]) == subject_fingerprint:
-                        continue
-                    definition = _decode_definition(row["definition_json"])
-                    projection, edges = stable_edges_from_definition(
-                        team_id=str(row["team_id"]),
-                        subject_kind=str(row["subject_kind"]),  # type: ignore[arg-type]
-                        subject_ref=str(row["subject_ref"]),
-                        agent_id=str(row["agent_id"]),
-                        subject_fingerprint=subject_fingerprint,
-                        definition=definition,
-                        team_tool_source_ids=source_maps.get(str(row["team_id"])),
-                    )
-                    if projection.status == "complete":
-                        complete += 1
-                    else:
-                        partial += 1
-                    if apply:
-                        await replace_subject_projection_conn(
-                            db,
-                            projection=projection,
-                            edges=edges,
+                try:
+                    for projection in relabels:
+                        # Same definition and edges; only the status no longer counts the unknown Tool revision.
+                        relabelled = await db.execute(
+                            """
+                            UPDATE resource_dependency_subject_projection SET status=?,reason_code=?
+                            WHERE team_id=? AND subject_kind=? AND subject_ref=? AND subject_fingerprint=?
+                              AND reason_code='tool_revision_unrecoverable'
+                            """,
+                            (
+                                projection.status,
+                                projection.reason_code,
+                                projection.team_id,
+                                projection.subject_kind,
+                                projection.subject_ref,
+                                projection.subject_fingerprint,
+                            ),
                         )
-                        projected += 1
-                if apply:
+                        projected += relabelled.rowcount
+                    for projection, edges in planned:
+                        if projection.subject_kind == "agent_working_copy" and not await _working_copy_unchanged(db, projection):
+                            continue  # saved meanwhile; that save already re-projected it
+                        await db.execute("SAVEPOINT backfill_subject")
+                        try:
+                            await replace_subject_projection_conn(db, projection=projection, edges=edges)
+                        except (ResourceDependencyProjectionError, aiosqlite.IntegrityError):
+                            # One conflicting subject must not stop every later subject on every start.
+                            await db.execute("ROLLBACK TO backfill_subject")
+                            failed += 1
+                            logger.warning(
+                                "resource_dependency.backfill_subject_failed kind=%s ref=%s",
+                                projection.subject_kind,
+                                projection.subject_ref,
+                                exc_info=True,
+                            )
+                        else:
+                            projected += 1
+                        await db.execute("RELEASE backfill_subject")
                     await db.commit()
-            except BaseException:
-                if apply:
+                except BaseException:
                     await db.rollback()
-                raise
+                    raise
         next_cursor = None
         if len(rows) > limit and page:
             last = page[-1]
@@ -571,6 +725,7 @@ class ResourceDependencyBackfillService:
             complete_count=complete,
             partial_count=partial,
             next_cursor=next_cursor,
+            failed_count=failed,
         )
 
     async def verify(self) -> dict[str, int]:
@@ -617,7 +772,8 @@ async def _subject_page(
                  definition_json,NULL
           FROM system_agent_effective_revision
         )
-        SELECT subjects.*,projection.subject_fingerprint AS projected_fingerprint
+        SELECT subjects.*,projection.subject_fingerprint AS projected_fingerprint,
+               projection.reason_code AS projected_reason
         FROM subjects
         LEFT JOIN resource_dependency_subject_projection projection
           ON projection.team_id=subjects.team_id
@@ -633,14 +789,65 @@ async def _subject_page(
         return await result_cursor.fetchall()
 
 
+_SOURCE_MAP_CACHE: dict[tuple[str, str], tuple[tuple[tuple[str, str, str], ...], dict[str, str]]] = {}
+_SOURCE_MAP_CACHE_LIMIT = 256
+
+
 async def _team_tool_source_maps(
     db: aiosqlite.Connection,
     *,
     team_ids: set[str],
 ) -> dict[str, dict[str, str]]:
-    """Build stable operation ref → source id from the authoritative registry."""
+    """Build stable operation ref → source id from the authoritative registry.
+
+    Parsing every OpenAPI spec and MCP schema is the expensive part, and the working-copy refresh runs inside
+    the caller's writer lock. The parsed map is cached per database and team for the registry's current state
+    (each source's id, kind and ``updated_at``, which every spec or schema change bumps).
+    """
     if not team_ids:
         return {}
+    database = await _database_key(db)
+    placeholders = ",".join("?" for _ in team_ids)
+    async with db.execute(
+        f"SELECT id,team_id,kind,updated_at FROM team_tool_source WHERE team_id IN ({placeholders})",  # noqa: S608 -- placeholders only.
+        tuple(sorted(team_ids)),
+    ) as cursor:
+        stamps = await cursor.fetchall()
+    states: dict[str, list[tuple[str, str, str]]] = {team_id: [] for team_id in team_ids}
+    for stamp in stamps:
+        states.setdefault(str(stamp[1]), []).append((str(stamp[0]), str(stamp[2]), str(stamp[3])))
+    result: dict[str, dict[str, str]] = {}
+    stale: set[str] = set()
+    for team_id in team_ids:
+        state = tuple(sorted(states.get(team_id, [])))
+        cached = _SOURCE_MAP_CACHE.get((database, team_id))
+        if cached is not None and cached[0] == state:
+            result[team_id] = cached[1]
+        else:
+            stale.add(team_id)
+    if stale:
+        parsed = await _parse_team_tool_source_maps(db, team_ids=stale)
+        for team_id in stale:
+            result[team_id] = parsed[team_id]
+            if len(_SOURCE_MAP_CACHE) >= _SOURCE_MAP_CACHE_LIMIT:
+                _SOURCE_MAP_CACHE.pop(next(iter(_SOURCE_MAP_CACHE)))
+            _SOURCE_MAP_CACHE[(database, team_id)] = (tuple(sorted(states.get(team_id, []))), parsed[team_id])
+    return result
+
+
+async def _database_key(db: aiosqlite.Connection) -> str:
+    async with db.execute("PRAGMA database_list") as cursor:
+        for row in await cursor.fetchall():
+            if str(row[1]) == "main":
+                return str(row[2])
+    return ""
+
+
+async def _parse_team_tool_source_maps(
+    db: aiosqlite.Connection,
+    *,
+    team_ids: set[str],
+) -> dict[str, dict[str, str]]:
     placeholders = ",".join("?" for _ in team_ids)
     async with db.execute(
         f"""
@@ -653,14 +860,14 @@ async def _team_tool_source_maps(
         rows = await cursor.fetchall()
     result: dict[str, dict[str, str]] = {team_id: {} for team_id in team_ids}
     for row in rows:
-        source_id = str(row["id"])
-        team_id = str(row["team_id"])
+        source_id = str(row[0])
+        team_id = str(row[1])
         try:
-            if row["kind"] == "openapi":
-                spec = json.loads(str(row["openapi_spec_json"] or "{}"))
+            if row[2] == "openapi":
+                spec = json.loads(str(row[3] or "{}"))
                 entries = (openapi_entry(source_id, op) for op in parse_openapi_ops(spec))
-            elif row["kind"] == "mcp":
-                tools = json.loads(str(row["tools_schema_json"] or "[]"))
+            elif row[2] == "mcp":
+                tools = json.loads(str(row[4] or "[]"))
                 if not isinstance(tools, list):
                     continue
                 entries = (mcp_entry(source_id, tool) for tool in tools if isinstance(tool, dict) and tool.get("name"))
@@ -675,16 +882,89 @@ async def _team_tool_source_maps(
     return result
 
 
+def _needs_projection(row: Mapping[str, Any]) -> Literal["project", "relabel"] | None:
+    """Missing or stale subjects, drafts whose projection may no longer match what they use, and
+    projections an earlier version marked partial only for an unknown Tool revision."""
+    if row["projected_fingerprint"] is None or str(row["projected_fingerprint"]) != _row_subject_fingerprint(row):
+        return "project"
+    revision_only = row["projected_reason"] == "tool_revision_unrecoverable"
+    if row["subject_kind"] != "agent_working_copy":
+        # Revisions are immutable: their edges stay, only the status is recomputed.
+        return "relabel" if revision_only else None
+    if revision_only:
+        return "project"
+    # A Plugin's Tools can change without the draft changing; drafts that select Plugins are re-projected.
+    try:
+        definition = json.loads(str(row["definition_json"]))
+    except (TypeError, ValueError):
+        return None
+    return "project" if isinstance(definition, dict) and bool(definition.get("capability_ids") or definition.get("builtin_plugin_ids")) else None
+
+
+async def _project_subject_row(
+    db: aiosqlite.Connection,
+    row: Mapping[str, Any],
+    source_maps: Mapping[str, Mapping[str, str]],
+) -> tuple[ResourceDependencyProjection, tuple[ResourceDependencyEdge, ...]]:
+    team_id = str(row["team_id"])
+    subject_kind: SubjectKind = row["subject_kind"]
+    subject_ref = str(row["subject_ref"])
+    agent_id = str(row["agent_id"])
+    if subject_kind == "agent_working_copy":
+        return await _working_copy_projection(
+            db,
+            team_id=team_id,
+            working_copy_id=subject_ref,
+            agent_id=agent_id,
+            definition_json=row["definition_json"],
+            listing_json=row["listing_json"],
+            team_tool_source_ids=source_maps.get(team_id),
+        )
+    fingerprint = _row_subject_fingerprint(row)
+    try:
+        definition = _decode_definition(row["definition_json"])
+    except ResourceDependencyProjectionError:
+        return _unreadable_projection(team_id, subject_kind, subject_ref, agent_id, fingerprint), ()
+    return stable_edges_from_definition(
+        team_id=team_id,
+        subject_kind=subject_kind,
+        subject_ref=subject_ref,
+        agent_id=agent_id,
+        subject_fingerprint=fingerprint,
+        definition=definition,
+        team_tool_source_ids=source_maps.get(team_id),
+    )
+
+
+async def _working_copy_unchanged(db: aiosqlite.Connection, projection: ResourceDependencyProjection) -> bool:
+    async with db.execute(
+        "SELECT definition_json,listing_json FROM team_subagent_working_copy WHERE team_id=? AND id=?",
+        (projection.team_id, projection.subject_ref),
+    ) as cursor:
+        current = await cursor.fetchone()
+    if current is None:
+        return False
+    return (
+        _row_subject_fingerprint({"stored_fingerprint": None, "definition_json": current[0], "listing_json": current[1]})
+        == projection.subject_fingerprint
+    )
+
+
 def _row_subject_fingerprint(row: Mapping[str, Any]) -> str:
     stored = row["stored_fingerprint"]
     if stored is not None:
         return str(stored)
-    return _hash_json(
-        {
-            "definition": json.loads(str(row["definition_json"])),
-            "listing": json.loads(str(row["listing_json"])),
-        }
-    )
+    try:
+        return _hash_json(
+            {
+                "definition": json.loads(str(row["definition_json"])),
+                "listing": json.loads(str(row["listing_json"])),
+            }
+        )
+    except (TypeError, ValueError):
+        # An unreadable draft keeps a stable identity, so the repair records it once instead of on every start.
+        raw = f"{row['definition_json']}\x00{row['listing_json']}"
+        return f"sha256:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
 async def _projection_row(
@@ -801,6 +1081,23 @@ def _recover_skill_grant(value: object) -> tuple[str, str] | None:
     return f"{kind}:{skill_id}", revision
 
 
+def _with_legacy_selection_fields(definition: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Read ``tool_refs_json``/``skills_json`` (JSON text or list) when ``tool_refs``/``skills`` are absent."""
+    patched: dict[str, Any] | None = None
+    for key, legacy_key in (("tool_refs", "tool_refs_json"), ("skills", "skills_json")):
+        if key in definition or legacy_key not in definition:
+            continue
+        value = definition[legacy_key]
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                value = object()  # an unreadable shape is reported as unrecoverable below
+        patched = patched if patched is not None else dict(definition)
+        patched[key] = value
+    return patched if patched is not None else definition
+
+
 def _string_list(value: object) -> tuple[str, ...] | None:
     if value is None:
         return ()
@@ -848,7 +1145,7 @@ __all__ = [
     "ResourceDependencyProjection",
     "ResourceDependencyProjectionError",
     "edges_from_compilation",
-    "invalidate_working_copy_projection_conn",
+    "refresh_working_copy_projection_conn",
     "replace_subject_projection_conn",
     "stable_edges_from_definition",
 ]

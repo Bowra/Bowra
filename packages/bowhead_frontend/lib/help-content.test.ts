@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import {
   stripFrontMatter,
 } from "./help-content";
 import type { Locale } from "./locale";
+import { SPANISH_HELP_METADATA } from "./help-metadata-es";
 
 const HELP_ROOT = [
   path.resolve(process.cwd(), "docs/help"),
@@ -164,6 +165,42 @@ describe("Help Center content", () => {
 
     expect(articles[0].content).toBe("# Français\n");
     expect(articles.slice(1).every(({ content }) => content === "# English\n")).toBe(true);
+  });
+
+  it("loads translated Spanish help and rewrites links to registered articles", () => {
+    const spanish = loadHelpArticles(undefined, "es-ES");
+    expect(spanish.find(({ id }) => id === "builtin-tools")?.title).toBe("Servicios integrados");
+    expect(spanish.every(({ title, description }) => title && description)).toBe(true);
+    expect(HELP_ARTICLE_DEFINITIONS.every(({ id }) => Boolean(SPANISH_HELP_METADATA[id]))).toBe(true);
+    expect(spanish.find(({ id }) => id === "builtin-tools")?.content).toContain("# Servicios integrados");
+    expect(spanish.find(({ id }) => id === "configure-capabilities")?.content).toContain("# Configurar las capacidades de los agentes");
+    const businessLicense = spanish.find(({ id }) => id === "business-license");
+    if (businessLicense) expect(businessLicense.content).toContain("# Activar y renovar una licencia Business privada");
+    const businessSso = spanish.find(({ id }) => id === "enterprise-sso");
+    if (businessSso) expect(businessSso.content).toContain("# Inicio de sesión único empresarial");
+    const businessBrand = spanish.find(({ id }) => id === "team-brand-appearance");
+    if (businessBrand) expect(businessBrand.content).toContain("# Administrar la marca y apariencia del equipo");
+    expect(rewriteHelpLinks("[Herramientas](builtin-tools.en-US.md)", "about.es-ES.md", "es-ES")).toBe(
+      "[Herramientas](/help/?article=builtin-tools)",
+    );
+  });
+
+  it("loads every published Spanish release from a translated source", () => {
+    const spanish = loadReleaseNotes(undefined, "es-ES");
+    const english = loadReleaseNotes(undefined, "en-US");
+    expect(HELP_ROOT).toBeDefined();
+    const root = HELP_ROOT!;
+    const indexSource = "release-notes/index.es-ES.md";
+    const index = readFileSync(path.join(root, indexSource), "utf8");
+    const sources = publishedReleaseSources(index, indexSource);
+    expect(sources.length).toBeGreaterThan(0);
+    expect(sources.filter((source) => !existsSync(path.join(root, source)))).toEqual([]);
+    expect(spanish.title).toBe("Notas de la versión");
+    expect(spanish.content).toContain("# Notas de la versión");
+    expect(Object.keys(spanish.releaseDates ?? {})).toEqual(Object.keys(english.releaseDates ?? {}));
+    expect(spanish.content).toContain("## v1.7.81");
+    expect(spanish.content).toContain("## v1.5.0");
+    expect(spanish.content).toContain("### El nuevo diseño");
   });
 
   it("rewrites release-note references to the standalone page", () => {

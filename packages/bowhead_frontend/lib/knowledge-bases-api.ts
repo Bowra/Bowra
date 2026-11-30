@@ -81,10 +81,27 @@ export interface KnowledgeBaseMemberEntry {
   principal_id: string;
   /** Person, group or Space name; null when it no longer resolves. */
   label: string | null;
+  /** The listed level. */
   level: KnowledgeBaseLevel;
+  /**
+   * What the entry gives now: below `level` only for a Space viewer, who can only use a Space knowledge base (the
+   * listed level applies once they are a Space member). Absent from older servers: read it as `level`.
+   */
+  effective_level?: KnowledgeBaseLevel;
+  /** Why `effective_level` is below `level`; null when it isn't. */
+  limited_by?: "space_viewer" | null;
   state: KnowledgeBaseEntryState;
   added_by: string;
   created_at: string;
+}
+
+/**
+ * Resource grants (Team access control) on this knowledge base's home or files. They apply after the member list and
+ * only ever narrow access; `enforced` false means they are only logged for now.
+ */
+export interface KnowledgeBaseGrantRestrictions {
+  count: number;
+  enforced: boolean;
 }
 
 export interface KnowledgeBaseMembers {
@@ -98,6 +115,8 @@ export interface KnowledgeBaseMembers {
   /** Each person once, at their highest level. */
   summary: { use: number; edit: number; manage: number; people: number };
   can_manage: boolean;
+  /** null when they couldn't be read; absent from older servers. */
+  resource_grants?: KnowledgeBaseGrantRestrictions | null;
 }
 
 export interface KnowledgeBaseMemberChange {

@@ -138,10 +138,12 @@ export interface MeUser {
     team_onboarding?: boolean;
     /** Team-level Space governance and invitation assignment UI. */
     space_admin_v2?: boolean;
+    local_directory?: boolean;
     kb_health_observation?: boolean;
     kb_use_guard?: boolean;
     /** Deployment admits German AI answers (FEATURE_GERMAN_AI_OUTPUT); gates the Deutsch answer-language option. */
     german_ai_output?: boolean;
+    spanish_ai_output?: boolean;
     [key: string]: unknown;
   };
   credit_capabilities?: CreditCapabilities;

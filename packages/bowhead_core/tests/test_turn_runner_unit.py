@@ -1365,3 +1365,53 @@ async def test_swallowed_shutdown_cancel_is_not_reported_as_internal_error(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not orch.event_registry.bus.events_of_type("turn_failed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivered_directly", [True, False], ids=["helper-answer", "lead-prose"])
+async def test_a_reconsidered_question_completes_only_when_a_helper_answer_is_delivered(
+    fake_subagent_runner,
+    delivered_directly: bool,
+) -> None:
+    """an observed execution: Lead wrote clarification_ask as prose, was corrected, then delegated
+    instead; the helper saved the setting and its answer was delivered directly. That Turn must complete.
+    Lead's own prose after the same correction still cannot stand in for the named call."""
+    from bowhead_core.subagent import SubagentResult
+    from bowhead_core.turn_runner import TurnRunner
+    from bowhead_core.types import ToolInvocation
+    from test_stray_clarification_ask import MALFORMED_CALL
+
+    class _Runner:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+            self.router = getattr(inner, "router", None)
+
+        async def run(self, **kw: Any) -> Any:
+            gate = kw["parent_ctx"]._final_answer_gate
+            assert await gate(MALFORMED_CALL, "lead", []) is not None
+            spawn = ToolInvocation(
+                tool_name="subagent_spawn",
+                arguments={"profile": "configuration-agent"},
+                result={"ok": True},
+                ended_at="2026-11-28T10:01:31+00:00",
+            )
+            return SubagentResult(
+                profile="lead",
+                subagent_id="sub_test",
+                ok=True,
+                final_answer="Saved: the run view is now the timeline.",
+                tool_invocations=[spawn],
+                chat_direct_delivered=delivered_directly,
+            )
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+    orch = _make_orch(subagent_runner=_Runner(fake_subagent_runner))
+    result = await TurnRunner(orch).run(_req("把运行过程显示改成时间轴"))
+    if delivered_directly:
+        assert result.status == TurnStatus.COMPLETED
+        assert result.final_answer == "Saved: the run view is now the timeline."
+    else:
+        assert result.status == TurnStatus.FAILED
+        assert result.error == "tool_call_not_executed"

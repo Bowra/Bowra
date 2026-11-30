@@ -947,6 +947,19 @@ async def test_domain_mismatch_directive_does_not_contradict_itself() -> None:
 
 
 @pytest.mark.unit
+async def test_datarc_domain_mismatch_directive_scopes_the_conclusion_to_the_workspace_read() -> None:
+    """A helper that read Datarc: its mismatch covers that workspace; others are read through `workspace` (spike §6.4 V4)."""
+    from bowhead_core.types import ToolInvocation
+
+    result = _bail_result("domain_mismatch", "当前数据源「hcp场景测试」没有访客数、转化率等电商流量字段。")
+    result.tool_invocations = [ToolInvocation(tool_name="bi_schema", arguments={}, result={"measures": []})]
+    d = (await _spawn(result))["directive"]
+    assert "这个结论只针对 subagent 读过的数据源工作区" in d
+    assert "`workspace` 参数读取" in d
+    assert "建议用户重试" not in d
+
+
+@pytest.mark.unit
 async def test_failed_after_write_report_tells_lead_the_body_is_on_canvas() -> None:
     """★★116 A3 / C5（canvas-elements tech-design-mixed-turn-chrome §1.3）：peer `write_report` 成功落 9 章后，
     下一圈 LLM 调用挂死 ⇒ `ok=False`。此前 directive 一律说「没产出可靠结论、告诉用户 insufficient_data」，

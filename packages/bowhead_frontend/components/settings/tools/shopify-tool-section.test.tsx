@@ -45,7 +45,7 @@ describe("Shopify connection management", () => {
     fireEvent.change(screen.getByLabelText("Shop domain"), { target: { value: "fixture.myshopify.com" } });
     fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "client" } });
     fireEvent.change(screen.getByLabelText("Client secret"), { target: { value: "new-secret" } });
-    fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
     await waitFor(() =>
       expect(api.createShopifyTool).toHaveBeenCalledWith({
         name: "Commerce",
@@ -64,9 +64,10 @@ describe("Shopify connection management", () => {
   it("keeps shop identity fixed and sends the revision when editing without a new secret", async () => {
     renderIntl(<ShopifyToolSection tools={[tool]} createRequest={0} onChanged={vi.fn().mockResolvedValue(undefined)} />, { locale: "en-US" });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(screen.getByLabelText("Shop domain")).toBeDisabled();
-    expect(screen.getByLabelText("Client secret")).toHaveValue("");
-    fireEvent.click(screen.getByRole("button", { name: "Verify and save" }));
+    // The shop is shown as text with why it is fixed; the saved secret is a state, not an empty input.
+    expect(screen.getByRole("group", { name: "Shop domain" })).toHaveTextContent("Can't be changed after saving.");
+    expect(screen.getByRole("button", { name: "Replace Client secret" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
     await waitFor(() =>
       expect(api.updateShopifyTool).toHaveBeenCalledWith("ibt_one", {
         name: "Commerce",

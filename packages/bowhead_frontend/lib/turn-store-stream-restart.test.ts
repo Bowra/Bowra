@@ -47,10 +47,16 @@ function dispatchLive(rows: Row[], source: "live" | "replay" = "live"): void {
   for (const row of rows) dispatchToTurnStore(row.event_type, { ...row.payload }, source, T);
 }
 
+/** Visible narrative: the withdrawn text is held, dimmed, until the retried attempt replaces it (turn-store-held-reply.test.ts). */
 function narrativeBeats(): Array<{ segId: string; text: string }> {
   return (getTurnSnapshot(T)?.beats ?? []).flatMap((b) =>
-    b.kind === "narrative" ? [{ segId: b.segId, text: b.text }] : [],
+    b.kind === "narrative" && !b.held ? [{ segId: b.segId, text: b.text }] : [],
   );
+}
+
+function heldText(): string | null {
+  const held = (getTurnSnapshot(T)?.beats ?? []).find((b) => b.kind === "narrative" && b.held);
+  return held && held.kind === "narrative" ? held.text : null;
 }
 
 /**
@@ -105,9 +111,10 @@ afterEach(() => {
 describe("Lead narrative withdrawal", () => {
   it("removes the restarted attempt's text across a segment boundary and drops the emptied segment", () => {
     dispatchLive(LEAD_RESTART_ROWS.slice(0, 9));
-    const beats = getTurnSnapshot(T)?.beats ?? [];
+    const beats = (getTurnSnapshot(T)?.beats ?? []).filter((b) => !(b.kind === "narrative" && b.held));
     expect(beats.map((b) => b.kind)).toEqual(["narrative", "step"]);
     expect(narrativeBeats()).toEqual([{ segId: `${T}::seg-1`, text: "Looking at Q3. " }]);
+    expect(heldText()).toBe("Sales rose");
     // The withdrawn writing step stays: the backend closed it with a normal step_done.
     expect(getTurnSnapshot(T)?.steps.map((s) => s.stepId)).toEqual(["writing_call_1"]);
   });
@@ -156,7 +163,8 @@ describe("Lead narrative withdrawal", () => {
     ]);
     expect(selectNarrativeBuffer(getTurnSnapshot(T))).toBe("Hi");
     dispatchLive([leadRestart(5, 10)]);
-    expect(getTurnSnapshot(T)?.beats).toEqual([]);
+    expect(narrativeBeats()).toEqual([]);
+    expect(heldText()).toBe("Hi");
   });
 });
 

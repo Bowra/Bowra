@@ -10,6 +10,8 @@
  *
  * Step 1 S8 (`privateOption`, FEATURE_KB_MATRIX_PRIVATE): "谁能看到" in the step with the create button — Space
  * members (default) or only me. Only me also lists the viewer's personal files; switching back unchecks them.
+ * Open as matrix with personal files (`preselectedPersonal`) starts at only me and says why: Space matrices refuse
+ * personal files.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -36,6 +38,8 @@ export interface NewMatrixFlowProps {
   workspaceId: string;
   /** Open as matrix prefill (PRD §7 path 1): skip file selection. */
   preselectedFileIds?: string[];
+  /** The prefilled files include the viewer's personal files (they only go into only-me matrices). */
+  preselectedPersonal?: boolean;
   /** M4 Apply as matrix handoff: fixed columns → skip template selection. */
   preset?: { name: string; columns: NewColumnIn[] };
   /** Template-card source (matrix-tab loaded space doc_types; only column-group template kinds become cards). */
@@ -50,6 +54,7 @@ export interface NewMatrixFlowProps {
 export function NewMatrixFlow({
   workspaceId,
   preselectedFileIds,
+  preselectedPersonal = false,
   preset,
   docTypes,
   privateOption = false,
@@ -70,7 +75,16 @@ export function NewMatrixFlow({
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [visibility, setVisibility] = useState<MatrixVisibility>("space");
+  // Personal files cannot go into a Space matrix, so Open as matrix with them starts at only me.
+  const personalPreselected = privateOption && skipFiles && preselectedPersonal;
+  const [visibility, setVisibility] = useState<MatrixVisibility>(personalPreselected ? "private" : "space");
+  // The only-me capability can arrive after the first render: default to only me once it does.
+  const personalDefaulted = useRef(personalPreselected);
+  useEffect(() => {
+    if (!personalPreselected || personalDefaulted.current) return;
+    personalDefaulted.current = true;
+    setVisibility("private");
+  }, [personalPreselected]);
   // The viewer's personal files: loaded once "仅自己" is chosen (null until then).
   const [personalFiles, setPersonalFiles] = useState<FileOption[] | null>(null);
   const [personalFailed, setPersonalFailed] = useState(false);
@@ -165,7 +179,9 @@ export function NewMatrixFlow({
       onCreated(res.matrix_id);
     } catch (e) {
       const message = kbMatrixMutationError(e);
-      onError(message.values ? t(message.key, message.values) : t(message.key));
+      // With only-me matrices on, the fix is right here: choose "仅自己" (moving the files stays an alternative).
+      const key = privateOption && message.key === "err_create_personal_files" ? "err_create_personal_files_private" : message.key;
+      onError(message.values ? t(key, message.values) : t(key));
       setCreating(false);
     }
   };
@@ -186,6 +202,11 @@ export function NewMatrixFlow({
           </span>
         </label>
       ))}
+      {personalPreselected && (
+        <p className={"mx-visibility-note" + (visibility === "private" ? "" : " warn")} role="note" data-testid="kb-matrix-newflow-visibility-personal">
+          {t(visibility === "private" ? "newflow_visibility_personal_private" : "newflow_visibility_personal_space")}
+        </p>
+      )}
     </fieldset>
   ) : null;
 

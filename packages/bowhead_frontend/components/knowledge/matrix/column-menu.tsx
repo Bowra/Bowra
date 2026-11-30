@@ -17,7 +17,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect } from "react";
 import { useTranslations } from "next-intl";
 
 import { MENU_DESCRIPTION_ATTR, MenuFloating, useMenu, useMenuItem, withConfirmEllipsis } from "@/components/ui/menu";
-import { type RunMenuCounts, TRIAL_FILE_COUNT } from "@/lib/kb-matrix/types";
+import type { RunMenuCounts } from "@/lib/kb-matrix/types";
 
 import { IcCheck, IcClock, IcDoc, IcPencil, IcPlay, IcRefresh, IcWarn, IcX } from "./matrix-icons";
 
@@ -80,6 +80,17 @@ function useExternalAnchor(menu: ReturnType<typeof useMenu>, anchor: HTMLElement
 }
 
 /**
+ * Why the trial is unavailable, or null when it is offered: only while it runs fewer rows than Run Unfinished would
+ * (the run confirmation's rule), so with at most TRIAL_FILE_COUNT unfinished rows there is nothing to try first.
+ */
+export function trialUnavailableReason(counts: RunMenuCounts, t: ReturnType<typeof useTranslations>): string | null {
+  if (counts.unfinishedRows > counts.trialFiles) return null;
+  if (counts.unfinishedRows > 0) return t("runmenu_trial_few", { n: counts.unfinishedRows });
+  if (counts.activeCells > 0) return t("runmenu_trial_running");
+  return t("runmenu_trial_none");
+}
+
+/**
  * Step 1 (S3, mockup ⑤): run unfinished, stale or failed cells (cell counts), then, after a separator, a trial on
  * the first few rows and rerun all, whose second line says how many verified and edited cells it keeps.
  */
@@ -100,6 +111,7 @@ export function RunMenu({
   onPick: (a: RunMenuAction) => void;
 }) {
   const t = useTranslations("kbMatrix");
+  const trialReason = trialUnavailableReason(counts, t);
   const keeps =
     counts.keptVerified > 0 || counts.keptEdited > 0
       ? t("runmenu_force_keeps", { verified: counts.keptVerified, edited: counts.keptEdited })
@@ -120,10 +132,10 @@ export function RunMenu({
         <div className="kb-pop-sep" role="separator" />
         <MatrixMenuItem
           icon={<IcDoc s={13} />}
-          label={t("runmenu_trial", { n: counts.trialFiles || TRIAL_FILE_COUNT })}
+          label={counts.trialFiles > 0 ? t("runmenu_trial", { n: counts.trialFiles }) : t("runmenu_trial_any")}
           confirms
-          disabled={counts.trialFiles === 0}
-          note={counts.trialFiles === 0 ? t("runmenu_trial_none") : undefined}
+          disabled={trialReason !== null}
+          note={trialReason ?? undefined}
           onSelect={() => onPick("trial")}
           testId="kb-matrix-runmenu-trial"
         />

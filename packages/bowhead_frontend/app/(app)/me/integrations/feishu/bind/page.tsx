@@ -11,6 +11,7 @@ import { formatTime } from "@/lib/locale";
 import {
   completeFeishuBindingSession,
   fetchFeishuBindingSession,
+  prepareFeishuBindingProof,
   type FeishuBindingSession,
 } from "@/lib/feishu-integration-api";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
@@ -37,6 +38,7 @@ export default function FeishuBindingPage() {
 
 function FeishuBindingPageInner() {
   const t = useTranslations("settings.feishu_binding");
+  const teamText = useTranslations("settings.feishu_team");
   const locale = useLocale();
   const router = useAppRouter();
   const searchParams = useSearchParams();
@@ -46,6 +48,8 @@ function FeishuBindingPageInner() {
   const [session, setSession] = useState<FeishuBindingSession | null>(null);
   const [retryVersion, setRetryVersion] = useState(0);
   const [completing, setCompleting] = useState(false);
+  const [command, setCommand] = useState("");
+  const [proofError, setProofError] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -118,6 +122,21 @@ function FeishuBindingPageInner() {
     }
   };
 
+  async function prepareProof(method: "bot" | "oauth") {
+    setCompleting(true);
+    setProofError("");
+    try {
+      const proof = await prepareFeishuBindingProof(sessionId, method);
+      if (proof.authorization_url)
+        window.location.assign(proof.authorization_url);
+      if (proof.command) setCommand(proof.command);
+    } catch (error) {
+      setProofError(error instanceof Error ? error.message : teamText("error"));
+    } finally {
+      setCompleting(false);
+    }
+  }
+
   const retry = () => {
     setNowMs(Date.now());
     setRetryVersion((version) => version + 1);
@@ -134,7 +153,9 @@ function FeishuBindingPageInner() {
       <div className={`${styles.page} fb-page`}>
         <div className={`${styles.frame} fb-frame`}>
           <div className={`${styles.context} fb-context`}>
-            <span className={`${styles.eyebrow} fb-eyebrow`}>{t("eyebrow")}</span>
+            <span className={`${styles.eyebrow} fb-eyebrow`}>
+              {t("eyebrow")}
+            </span>
             <span className={styles.contextLine} aria-hidden="true" />
             <span className={`${styles.requestId} fb-request-id`}>
               {sessionId
@@ -148,12 +169,20 @@ function FeishuBindingPageInner() {
             aria-labelledby="feishu-binding-title"
           >
             <header className={styles.cardHeader}>
-              <div className={`${styles.providerMark} fb-provider-mark`} aria-hidden="true">
+              <div
+                className={`${styles.providerMark} fb-provider-mark`}
+                aria-hidden="true"
+              >
                 <FeishuGlyph />
               </div>
               <div>
-                <p className={`${styles.provider} fb-provider`}>{t("provider")}</p>
-                <h1 id="feishu-binding-title" className={`${styles.title} fb-title`}>
+                <p className={`${styles.provider} fb-provider`}>
+                  {t("provider")}
+                </p>
+                <h1
+                  id="feishu-binding-title"
+                  className={`${styles.title} fb-title`}
+                >
                   {t("page_title")}
                 </h1>
               </div>
@@ -164,6 +193,39 @@ function FeishuBindingPageInner() {
             <div className={styles.liveRegion} aria-live="polite">
               {view === "loading" ? (
                 <LoadingState t={t} />
+              ) : view === "pending" && session?.requires_feishu_proof ? (
+                <div>
+                  <p>{session.current_user_email}</p>
+                  <button
+                    type="button"
+                    disabled={completing}
+                    onClick={() => void prepareProof("oauth")}
+                  >
+                    {teamText("authorize")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={completing}
+                    onClick={() => void prepareProof("bot")}
+                  >
+                    {teamText("bot_confirm")}
+                  </button>
+                  {proofError ||
+                  searchParams.get("error") === "authorization" ? (
+                    <p role="alert">
+                      {proofError || teamText("authorization_error")}
+                    </p>
+                  ) : null}
+                  {command ? (
+                    <div>
+                      <p>{teamText("bot_command")}</p>
+                      <code>{command}</code>
+                      <button type="button" onClick={retry}>
+                        {teamText("check_binding")}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               ) : view === "pending" && session ? (
                 <PendingState
                   session={session}
@@ -253,7 +315,11 @@ function LoadingState({ t }: { t: Translator }) {
         <span />
         <span />
       </div>
-      <button className={`${styles.primaryButton} fb-primary`} type="button" disabled>
+      <button
+        className={`${styles.primaryButton} fb-primary`}
+        type="button"
+        disabled
+      >
         {t("confirm")}
       </button>
     </div>
@@ -400,7 +466,9 @@ function ResultState({
       ) : null}
 
       {tone === "conflict" ? (
-        <p className={`${styles.privacyCallout} fb-privacy-callout`}>{t("conflict_privacy")}</p>
+        <p className={`${styles.privacyCallout} fb-privacy-callout`}>
+          {t("conflict_privacy")}
+        </p>
       ) : null}
 
       <div className={styles.actions}>
@@ -519,16 +587,12 @@ function FeishuGlyph() {
 }
 
 function LinkGlyph() {
-  return (
-    <LucideGlyph icon={LucideLink} size={22} aria-hidden="true" />
-  );
+  return <LucideGlyph icon={LucideLink} size={22} aria-hidden="true" />;
 }
 
 function StateGlyph({ tone }: { tone: "conflict" | "expired" | "error" }) {
   if (tone === "expired") {
-    return (
-      <LucideGlyph icon={LucideClock} size={22} aria-hidden="true" />
-    );
+    return <LucideGlyph icon={LucideClock} size={22} aria-hidden="true" />;
   }
   return (
     <LucideGlyph icon={LucideTriangleAlert} size={22} aria-hidden="true" />

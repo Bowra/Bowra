@@ -196,11 +196,15 @@ async def _render_pages(renderer: AuthoringExecutor, source: bytes) -> bytes:
     return await renderer.view_document(source)
 
 
+# Generation 2: the sandbox image resolves Chinese Office font names to Noto CJK
+# (python_sandbox/fontconfig/65-bowhead-cjk-office-fonts.conf); renders kept by generation 1 showed
+# boxes and a garbled text layer, so they render again. Ship with that sandbox image: an app paired
+# with the old image would keep generation-2 renders made with the old fonts.
 _PPTX_VIEW = _PageView(
     kind="pptx-pdf",
     suffix=".pptx",
     profile=PPTX_PROFILE,
-    renderer="ordinary-pptx-worker-v1|pptx-results-preview-v1|1",
+    renderer="ordinary-pptx-worker-v1|pptx-results-preview-v1|2",
     log_event="artifact.presentation_view_failed",
     render=_render_slides,
 )
@@ -208,7 +212,7 @@ _DOCX_VIEW = _PageView(
     kind="docx-pdf",
     suffix=".docx",
     profile=WORD_PROFILE,
-    renderer=f"{WORD_PROFILE}|docx-results-preview-v1|1",
+    renderer=f"{WORD_PROFILE}|docx-results-preview-v1|2",  # Generation 2: see _PPTX_VIEW.
     log_event="artifact.document_view_failed",
     render=_render_pages,
 )

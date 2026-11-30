@@ -864,70 +864,12 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  if (
-    path === "/api/v1/integrations/feishu/health" &&
-    method === "GET"
-  ) {
+  if (path === "/api/v1/integrations/feishu/admin/connection" && method === "GET") {
     return json(res, 200, {
-      ok: false,
-      enabled: false,
-      degraded: false,
-    });
-  }
-
-  if (
-    path === "/api/v1/integrations/feishu/admin/diagnostics" &&
-    method === "GET"
-  ) {
-    return json(res, 200, {
-      ok: false,
-      enabled: false,
-      degraded: false,
-      app_type: "custom",
-      event_ingress: "webhook",
-      group_public_answers_enabled: false,
-      auth_mode: "prod",
-      prod_auth_mode: true,
-      long_connection: null,
-      missing_config: [],
-      app_id_configured: false,
-      app_secret_configured: false,
-      verification_token_configured: false,
-      encrypt_key_configured: false,
-      bot_open_id_configured: false,
-      event_store_configured: false,
-      event_subscription_url: "",
-      card_callback_url: "",
-      tenant_token_cache_keys: [],
-      required_event_subscriptions: [],
-      required_permissions: [],
-      setup_checklist: [],
-    });
-  }
-
-  if (
-    path === "/api/v1/integrations/feishu/admin/config" &&
-    method === "GET"
-  ) {
-    return json(res, 200, {
-      source: "env",
-      tenant_key: "",
-      app_type: "internal",
-      enabled: false,
-      event_ingress: "webhook",
+      revision: 0,
       app_id: "",
-      bot_open_id: "",
-      group_public_answers_enabled: false,
-      app_secret_configured: false,
-      verification_token_configured: false,
-      encrypt_key_configured: false,
-      secret_sources: {
-        app_secret: "missing",
-        verification_token: "missing",
-        encrypt_key: "missing",
-      },
-      updated_at: null,
-      updated_by_user_id: null,
+      enabled: false,
+      event_ingress: "webhook",
     });
   }
 

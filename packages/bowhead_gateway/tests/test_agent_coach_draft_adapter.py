@@ -183,7 +183,7 @@ def test_inspection_recovers_pending_proposal_identity_without_applying_it(saved
     recovered = _run(adapter.get_proposal(inspected["pending_proposals"][0]["id"]))
     assert recovered["proposal"] == proposal and not recovered["applied"]
     unauthorized = AgentCoachDraftAdapter(replace(adapter.editor, user=other))
-    assert _run(unauthorized.inspect()) == {"ok": False, "error": "draft_unavailable_or_changed"}
+    assert _run(unauthorized.inspect()) == {"ok": False, "error": "subagent_draft_not_found"}
     _run(store.dismiss_canvas_suggestion(draft.id, proposal["id"], team_id=owner.team_id, owner_user_id=owner.id, workspace_id="ws_a"))
     assert _run(adapter.inspect())["pending_proposals"] == []
     assert _saved(saved_draft).definition == draft.definition
@@ -329,6 +329,63 @@ def test_late_save_conflict_reports_frozen_baseline_and_preserves_newer_input(sa
 def test_invalid_candidate_cannot_be_saved(saved_draft, patch):
     adapter = saved_draft[0]
     assert not _run(adapter.propose(patch, request_id="invalid", turn_id="t_original"))["ok"]
+    assert not _suggestions(saved_draft)
+
+
+def test_read_only_fields_name_what_to_remove_in_validation_and_proposal(saved_draft):
+    adapter, _, _, draft, _, _, _ = saved_draft
+    patch = {"description": "Review contracts and cite clauses.", "max_iterations": 16, "visibility": "team"}
+    checked = _run(adapter.validate(patch))
+    proposed = _run(adapter.propose(patch, request_id="read-only", turn_id="t_original"))
+    for result in (checked, proposed):
+        assert result["ok"] is False and result["error"] == "unsupported_fields", result
+        assert result["fields"] == ["max_iterations", "visibility"]
+        assert "description" in result["editable_fields"] and "max_iterations" not in result["editable_fields"]
+        assert "Coach cannot change read-only definition fields such as max_iterations and visibility" in result["message"]
+    assert checked["message"].startswith("Nothing was validated")
+    assert proposed["message"].startswith("No suggestion was saved") and proposed["message"].endswith("with a new request_id.")
+    # The idempotency claim completed as failed: the same request reports its outcome instead of staying in progress.
+    assert _run(adapter.propose(patch, request_id="read-only", turn_id="t_original")) == {"ok": False, "error": "unsupported_fields"}
+    corrected = _run(adapter.propose({"description": patch["description"]}, request_id="editable-only", turn_id="t_original"))
+    assert corrected["ok"] and corrected["proposal"]["payload"]["changed_fields"] == ["description"], corrected
+    assert _saved(saved_draft).definition == draft.definition and len(_suggestions(saved_draft)) == 1
+
+
+def test_malformed_field_value_in_a_proposal_returns_its_issues(saved_draft):
+    adapter = saved_draft[0]
+    proposed = _run(adapter.propose({"display_name": 7}, request_id="malformed", turn_id="t_original"))
+    assert proposed["error"] == "invalid_patch" and proposed["issues"][0]["loc"] == ("display_name",), proposed
+    assert _run(adapter.propose({"display_name": 7}, request_id="malformed", turn_id="t_original")) == {"ok": False, "error": "invalid_patch"}
+    assert not _suggestions(saved_draft)
+
+
+def test_refusals_name_their_specific_safe_code(saved_draft, monkeypatch):
+    from fastapi import HTTPException
+
+    from bowhead_gateway import agent_coach_draft_adapter as module
+
+    adapter, _, _, _, _, other, _ = saved_draft
+    foreign = AgentCoachDraftAdapter(replace(adapter.editor, user=other))
+    assert _run(foreign.validate({"description": "x"}))["error"] == "subagent_draft_not_found"
+    unsaved = AgentCoachDraftAdapter(replace(adapter.editor, has_unsaved_local_changes=True))
+    assert _run(unsaved.propose({"description": "x"}, request_id="unsaved", turn_id="t_original")) == {
+        "ok": False,
+        "error": "agent_coach_not_admitted",
+    }
+
+    async def unsafe_detail(**_kwargs):
+        raise HTTPException(503, {"error": {"code": "Store at /var/db unavailable"}})
+
+    monkeypatch.setattr(module, "_review_update", unsafe_detail)
+    # A detail that is not a plain code never reaches the model; the generic code stands in for it.
+    assert _run(adapter.validate({"description": "x"})) == {"ok": False, "error": "draft_unavailable_or_invalid_patch"}
+    assert _run(adapter.propose({"description": "x"}, request_id="unsafe", turn_id="t_original")) == {"ok": False, "error": "proposal_rejected"}
+
+    async def store_unavailable(**_kwargs):
+        raise HTTPException(503, {"error": {"code": "subagent_draft_store_unavailable"}})
+
+    monkeypatch.setattr(module, "_review_update", store_unavailable)
+    assert _run(adapter.validate({"description": "x"})) == {"ok": False, "error": "subagent_draft_store_unavailable"}
     assert not _suggestions(saved_draft)
 
 

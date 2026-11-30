@@ -78,7 +78,7 @@ vi.mock("@/lib/kb-knowledge-tables-api", async (importOriginal) => {
 import { KbDocTypeModal } from "./kb-doctype-modal";
 import { KbFileDrawer } from "./kb-file-drawer";
 import { KbFilesManager } from "./kb-files-manager";
-import { KbPreview } from "./kb-preview";
+import { KbPreviewContent } from "./kb-preview";
 import { KbScopeModal } from "./kb-scope-modal";
 
 const file: KbFileDTO = {
@@ -130,8 +130,8 @@ const locales = [
   {
     locale: "zh-CN",
     messages: messagesZh,
-    access:
-      "你没有权限执行此操作；如需访问，请联系空间管理员。",
+    grantDenied:
+      "团队「访问控制」里的资源授权不允许你执行此操作。这些授权只有团队负责人或团队管理员能修改；如需访问，请联系他们。",
     scope: "团队",
     next: "下一步",
     confirm: "确认迁移",
@@ -151,8 +151,8 @@ const locales = [
   {
     locale: "en-US",
     messages: messagesEn,
-    access:
-      "You do not have permission to do this. Contact a space administrator if you need access.",
+    grantDenied:
+      "A resource grant in the Team's Access settings doesn't allow this. Only the Team owner or a Team admin can change these grants; contact them if you need access.",
     scope: "Team",
     next: "Next",
     confirm: "Confirm migration",
@@ -246,7 +246,7 @@ describe.each(locales)("KB management errors — $locale", (entry) => {
     );
 
     expect(await screen.findByTestId("kb-error")).toHaveTextContent(
-      entry.access,
+      entry.grantDenied,
     );
     expect(document.body.textContent).not.toContain("resource_grant_denied");
     expect(document.body.textContent).not.toContain(
@@ -393,13 +393,12 @@ describe.each(locales)("KB management errors — $locale", (entry) => {
 
     render(
       <Provider entry={entry}>
-        <KbPreview
+        <KbPreviewContent
           file={{
             ...file,
             filename: "说明.md",
             mime_type: "text/markdown",
           }}
-          onClose={() => undefined}
         />
       </Provider>,
     );

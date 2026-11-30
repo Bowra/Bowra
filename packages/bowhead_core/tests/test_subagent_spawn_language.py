@@ -1,6 +1,6 @@
 """spawn-language —— subagent_spawn 的 language 参数 + ctx 确定性兜底。
 
-真机根因（116 prod, t_c31e011b4b14）：用户英文提问 + "Answer in English only" +
+真机根因（116 prod, an observed task）：用户英文提问 + "Answer in English only" +
 en-US 语言设置，三个 compute peer 仍交出全中文报告。当时 peer 看不到用户原话
 （task= 是 Lead 转述），`_LANGUAGE_RULE` 的「跟随用户提问语言」对 peer 不可执行；
 （2026-08-31 注：spawn-user-verbatim e767a1232 之后原话已随 sub-task 下传，但那行
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from bowhead_core.language_context import LanguageContext
 from bowhead_core.subagent import (
     SubagentResult,
@@ -33,7 +34,7 @@ def test_spawn_schema_advertises_language() -> None:
     register_subagent_tool(registry)
     schema = registry.get("subagent_spawn").schema.input_schema
     # With German/French support, spawn output-language declarations include de-DE and fr-FR.
-    assert schema["properties"]["language"]["enum"] == ["en-US", "zh-CN", "de-DE", "fr-FR"]
+    assert schema["properties"]["language"]["enum"] == ["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"]
     assert "language" not in schema["required"]
 
 
@@ -168,6 +169,15 @@ def test_alias_normalization() -> None:
 def test_render_unknown_language_renders_nothing() -> None:
     assert render_spawn_language_line("") == ""
     assert render_spawn_language_line("ja-JP") == ""
+
+
+def test_spanish_helper_instruction_covers_user_text_and_preserves_entities(monkeypatch: pytest.MonkeyPatch) -> None:
+    instruction = render_spawn_language_line("es-ES")
+    assert "español" in instruction
+    assert "exec_summary" in instruction and "final_answer" in instruction
+    assert "entidades de datos" in instruction and "idioma original" in instruction
+    assert resolve_spawn_language("es-ES", None) == "es-ES"
+    assert resolve_spawn_language("español", None) == "es-ES"
 
 
 def test_lead_prompt_carries_rule_on_manifest_default_path() -> None:

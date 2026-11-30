@@ -14,9 +14,11 @@ automatic manager (shown as manage; it also allows transfer and delete).
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from bowhead_core.access_control import normalize_workspace_role
+from bowhead_core.access_control import normalize_workspace_role, resource_grants_enforce_enabled
 from bowhead_core.kb.knowledge_base_access import (
     KNOWLEDGE_EDIT,
     KNOWLEDGE_MANAGE,
@@ -206,6 +208,47 @@ def _clean_name(raw: str) -> str:
 # ─── People, groups and Spaces behind a member list ─────────────────────────
 
 
+@dataclass(frozen=True, slots=True)
+class _MemberInputs:
+    """Everything a member list needs from core, read once per request.
+
+    ``active`` and ``admins`` are the Team's active members and its owner and admins (in the
+    store's order); ``space_roles`` the normalized roles of the home Space's members (Space
+    knowledge bases); ``groups`` each group entry's record and applicable members; ``spaces``
+    each Space entry's record (None unless it is an active Space of this Team) and, on a Team
+    knowledge base, its members.
+    """
+
+    active: frozenset[str] = frozenset()
+    admins: tuple[str, ...] = ()
+    space_roles: Mapping[str, str] = field(default_factory=dict)
+    groups: Mapping[str, tuple[Any, set[str] | None]] = field(default_factory=dict)
+    spaces: Mapping[str, tuple[dict[str, Any] | None, set[str]]] = field(default_factory=dict)
+
+
+async def _member_inputs(request: Request, row: KnowledgeBaseRow, entries: list[KnowledgeBaseMemberRow]) -> _MemberInputs:
+    """Read each input of a member list once: one read per Team list, Space, group and Space entry."""
+    if row.home == "personal":
+        return _MemberInputs()
+    users = request.app.state.user_store
+    team = row.team_id
+    active = frozenset(str(member["user_id"]) for member in await users.list_active_team_members_for_governance(team))
+    admins = tuple(await users.list_team_users_by_roles(team, {"owner", "team_admin"}))
+    space_roles: dict[str, str] = {}
+    if row.home == "space":
+        space_roles = {
+            str(member["user_id"]): normalize_workspace_role(member.get("role")) or "" for member in await _space_members(request, row.home_id)
+        }
+    spaces: dict[str, tuple[dict[str, Any] | None, set[str]]] = {}
+    for entry in entries:
+        if entry.principal_type != "space" or entry.principal_id in spaces:
+            continue
+        space = await _space_in_team(request, entry.principal_id, team)
+        members = {str(member["user_id"]) for member in await _space_members(request, entry.principal_id)} if space and row.home == "team" else set()
+        spaces[entry.principal_id] = (space, members)
+    return _MemberInputs(active=active, admins=admins, space_roles=space_roles, groups=await _groups(request, row, entries), spaces=spaces)
+
+
 async def _groups(request: Request, row: KnowledgeBaseRow, entries: list[KnowledgeBaseMemberRow]) -> dict[str, tuple[Any, set[str] | None]]:
     """Each group entry's record and, when it applies to this knowledge base, its active members."""
     access = getattr(request.app.state, "access_control_store", None)
@@ -252,7 +295,11 @@ async def _space_members(request: Request, space_id: str) -> list[dict[str, Any]
         return []
 
 
-async def _people_levels(request: Request, row: KnowledgeBaseRow, entries: list[KnowledgeBaseMemberRow]) -> dict[str, int]:
+def _space_caller(row: KnowledgeBaseRow, user_id: str, space_role: str, *, is_team_admin: bool) -> KnowledgeCaller:
+    return KnowledgeCaller(user_id=user_id, team_id=row.team_id, space_id=row.home_id, space_role=space_role, is_team_admin=is_team_admin)
+
+
+def _people_levels_from(row: KnowledgeBaseRow, entries: list[KnowledgeBaseMemberRow], inputs: _MemberInputs) -> dict[str, int]:
     """Everyone who can use a knowledge base, with their level, by the resolver's own rules.
 
     Group members count only while they are active members of an applicable group, and on a
@@ -261,52 +308,64 @@ async def _people_levels(request: Request, row: KnowledgeBaseRow, entries: list[
     """
     if row.home == "personal":
         return {row.home_id: KNOWLEDGE_OWNER}
-    users = request.app.state.user_store
     team = row.team_id
-    active = {str(member["user_id"]) for member in await users.list_active_team_members_for_governance(team)}
-    admins = set(await users.list_team_users_by_roles(team, {"owner", "team_admin"}))
+    admins = set(inputs.admins)
     by_user = {entry.principal_id: LEVEL_RANKS[entry.level] for entry in entries if entry.principal_type == "user"}
-    groups = await _groups(request, row, entries)
-    grouped = [(LEVEL_RANKS[entry.level], groups[entry.principal_id][1] or set()) for entry in entries if entry.principal_type == "group"]
+    grouped = [(LEVEL_RANKS[entry.level], inputs.groups[entry.principal_id][1] or set()) for entry in entries if entry.principal_type == "group"]
     spaced: list[tuple[int, set[str]]] = []
     if row.home == "team":
-        for entry in entries:
-            if entry.principal_type == "space" and await _space_in_team(request, entry.principal_id, team):
-                spaced.append((LEVEL_RANKS[entry.level], {str(member["user_id"]) for member in await _space_members(request, entry.principal_id)}))
+        spaced = [
+            (LEVEL_RANKS[entry.level], inputs.spaces[entry.principal_id][1])
+            for entry in entries
+            if entry.principal_type == "space" and inputs.spaces[entry.principal_id][0]
+        ]
 
     def listed(user_id: str) -> int:
         return max([by_user.get(user_id, 0), *(level for level, members in (*grouped, *spaced) if user_id in members)])
 
     out: dict[str, int] = {}
     if row.home == "space":
-        for member in await _space_members(request, row.home_id):
-            user_id = str(member["user_id"])
-            if user_id not in active:
+        for user_id, role in inputs.space_roles.items():
+            if user_id not in inputs.active:
                 continue
-            caller = KnowledgeCaller(
-                user_id=user_id,
-                team_id=team,
-                space_id=row.home_id,
-                space_role=normalize_workspace_role(member.get("role")) or "",
-                is_team_admin=user_id in admins,
-            )
+            caller = _space_caller(row, user_id, role, is_team_admin=user_id in admins)
             level = knowledge_level(caller, "space", row.is_default, row.audience, row.audience_level, row.owner_user_id, listed(user_id))
             if level > 0:
                 out[user_id] = level
         return out
     if row.audience == "team":
-        candidates = active
+        candidates = set(inputs.active)
     else:
         candidates = set(by_user) | admins | {row.owner_user_id or ""}
         for _, members in (*grouped, *spaced):
             candidates |= members
-        candidates &= active
+        candidates &= inputs.active
     for user_id in candidates:
         caller = KnowledgeCaller(user_id=user_id, team_id=team, is_team_admin=user_id in admins)
         level = knowledge_level(caller, "team", row.is_default, row.audience, row.audience_level, row.owner_user_id, listed(user_id))
         if level > 0:
             out[user_id] = level
     return out
+
+
+async def _people_levels(request: Request, row: KnowledgeBaseRow, entries: list[KnowledgeBaseMemberRow]) -> dict[str, int]:
+    """:func:`_people_levels_from` with its inputs read now."""
+    return _people_levels_from(row, entries, await _member_inputs(request, row, entries))
+
+
+def _entry_effective_level(row: KnowledgeBaseRow, entry: KnowledgeBaseMemberRow, inputs: _MemberInputs) -> int:
+    """The level a person's own entry gives them: its listed level, capped as the resolver caps it.
+
+    Only a Space knowledge base caps a listed person: its viewers use at most (unless the
+    resolver lets them manage anyway). Groups, Spaces and Team knowledge bases keep the listed
+    level, because the resolver applies it to each of their members unchanged.
+    """
+    listed = LEVEL_RANKS[entry.level]
+    role = inputs.space_roles.get(entry.principal_id)
+    if row.home != "space" or entry.principal_type != "user" or not role:
+        return listed
+    caller = _space_caller(row, entry.principal_id, role, is_team_admin=entry.principal_id in inputs.admins)
+    return min(listed, knowledge_level(caller, "space", row.is_default, row.audience, row.audience_level, row.owner_user_id, listed))
 
 
 async def _space_in_team(request: Request, space_id: str, team_id: str) -> dict[str, Any] | None:
@@ -326,30 +385,49 @@ def _summary(people: dict[str, int]) -> dict[str, int]:
     return {**counts, "people": len(people)}
 
 
+async def _grant_restrictions(request: Request, row: KnowledgeBaseRow) -> dict[str, Any] | None:
+    """How many resource grants narrow this knowledge base, and whether they are enforced; None when unknown.
+
+    Counts the unrevoked, unexpired ``kb_scope`` grants on its home and ``kb_file`` grants on its
+    files (PRD Q10: they apply after the knowledge base rule and only ever narrow). Grant details
+    stay on ``/admin/access/``. A failed read leaves the member list as it is.
+    """
+    access = getattr(request.app.state, "access_control_store", None)
+    targets_of = getattr(access, "active_grant_targets", None)
+    if not callable(targets_of):
+        return None
+    scope = f"workspace:{row.home_id}" if row.home == "space" else f"team:{row.home_id}" if row.home == "team" else None
+    try:
+        targets = await targets_of(row.team_id, ("kb_scope", "kb_file"))
+        files = {resource_id for kind, resource_id in targets if kind == "kb_file"}
+        in_base = await _store(request).file_ids_in(row, files) if files else set()
+    except Exception:
+        logger.warning("kb.knowledge_base_grants_unavailable team_id=%s", row.team_id, exc_info=True)
+        return None
+    count = sum(1 for kind, resource_id in targets if (kind == "kb_scope" and resource_id == scope) or (kind == "kb_file" and resource_id in in_base))
+    return {"count": count, "enforced": resource_grants_enforce_enabled()}
+
+
 async def _members_out(
     request: Request, ctx: ScopeContext, row: KnowledgeBaseRow, level: int, entries: list[KnowledgeBaseMemberRow]
 ) -> dict[str, Any]:
-    users = request.app.state.user_store
-    groups = await _groups(request, row, entries)
-    people = await _people_levels(request, row, entries)
-    space_roles: dict[str, str] = {}
-    if row.home == "space":
-        space_roles = {
-            str(member["user_id"]): normalize_workspace_role(member.get("role")) or "" for member in await _space_members(request, row.home_id)
-        }
+    inputs = await _member_inputs(request, row, entries)
+    people = _people_levels_from(row, entries, inputs)
+    space_roles = inputs.space_roles
     automatic: list[tuple[str, str]] = []
     if row.home == "space":
-        admins = set(await users.list_team_users_by_roles(row.team_id, {"owner", "team_admin"})) if row.is_default else set()
+        admins = set(inputs.admins) if row.is_default else set()
         automatic = [(user_id, "space_admin") for user_id, role in space_roles.items() if role == "ws_admin"]
         automatic += [(user_id, "team_admin") for user_id in sorted(admins) if user_id in space_roles and space_roles[user_id] != "ws_admin"]
     elif row.home == "team":
-        automatic = [(user_id, "team_admin") for user_id in sorted(await users.list_team_users_by_roles(row.team_id, {"owner", "team_admin"}))]
+        automatic = [(user_id, "team_admin") for user_id in sorted(inputs.admins)]
     automatic = [(user_id, reason) for user_id, reason in automatic if user_id != row.owner_user_id and user_id in people]
     user_ids = [row.owner_user_id or "", *(user_id for user_id, _ in automatic), *(e.principal_id for e in entries if e.principal_type == "user")]
     names = await _labels(request, row.team_id, user_ids)
     out_entries = []
     for entry in entries:
         label, state = None, "active"
+        effective = LEVEL_RANKS[entry.level]
         if entry.principal_type == "user":
             label = names.get(entry.principal_id)
             if label is None:
@@ -357,8 +435,10 @@ async def _members_out(
             elif row.home == "space" and entry.principal_id not in space_roles:
                 # Q2: the entry applies again when the person rejoins the Space.
                 state = "not_in_space"
+            else:
+                effective = _entry_effective_level(row, entry, inputs)
         elif entry.principal_type == "group":
-            group, members = groups.get(entry.principal_id, (None, None))
+            group, members = inputs.groups.get(entry.principal_id, (None, None))
             label = getattr(group, "name", None)
             state = (
                 "active"
@@ -368,7 +448,7 @@ async def _members_out(
                 else "not_applicable"
             )
         else:
-            space = await _space_in_team(request, entry.principal_id, row.team_id)
+            space = inputs.spaces.get(entry.principal_id, (None, set()))[0]
             label = space.get("name") if space else None
             state = "active" if space and row.home == "team" else "space_removed"
         out_entries.append(
@@ -377,6 +457,9 @@ async def _members_out(
                 "principal_id": entry.principal_id,
                 "label": label,
                 "level": entry.level,
+                # What the entry gives now; below ``level`` only for a Space viewer (applies in full once they are a member).
+                "effective_level": _LEVEL_OUT[effective],
+                "limited_by": "space_viewer" if effective < LEVEL_RANKS[entry.level] else None,
                 "state": state,
                 "added_by": entry.added_by,
                 "created_at": entry.created_at,
@@ -391,6 +474,7 @@ async def _members_out(
         "entries": out_entries,
         "summary": _summary(people),
         "can_manage": level >= KNOWLEDGE_MANAGE,
+        "resource_grants": await _grant_restrictions(request, row),
     }
 
 
@@ -784,26 +868,47 @@ async def get_knowledge_base_members(knowledge_base_id: str, request: Request, u
     return await _members_out(request, ctx, row, level, entries)
 
 
-async def _validate_change(request: Request, row: KnowledgeBaseRow, change: MemberChange, space_members: set[str] | None) -> None:
-    """Pickers' rules: Space knowledge bases take that Space's members (Q2) and applicable groups; Team ones people, Team-wide groups and Spaces."""
+async def _validate_change(request: Request, row: KnowledgeBaseRow, change: MemberChange, space_roles: Mapping[str, str] | None) -> None:
+    """Pickers' rules: Space knowledge bases take that Space's members (Q2) and applicable groups; Team ones people, Team-wide groups and Spaces.
+
+    ``space_roles`` holds the home Space's members and their normalized roles (Space knowledge bases only).
+    """
     kb = _kb()
 
-    def refuse(reason: str, hint: str) -> HTTPException:
+    def refuse(reason: str, hint: str, **extra: Any) -> HTTPException:
         return kb._kb_error(
-            422, "knowledge_base_member_invalid", principal_type=change.principal_type, principal_id=change.principal_id, reason=reason, hint=hint
+            422,
+            "knowledge_base_member_invalid",
+            principal_type=change.principal_type,
+            principal_id=change.principal_id,
+            reason=reason,
+            hint=hint,
+            **extra,
         )
 
     users = request.app.state.user_store
     if change.principal_type == "user":
         if change.principal_id == row.owner_user_id:
             raise refuse("owner", "The owner already manages this knowledge base.")
-        if await users.get_team_role(change.principal_id, row.team_id) is None:
+        team_role = await users.get_team_role(change.principal_id, row.team_id)
+        if team_role is None:
             raise refuse("not_in_team", "Choose a member of this Team.")
-        if space_members is not None and change.principal_id not in space_members:
+        if space_roles is not None and change.principal_id not in space_roles:
             raise refuse(
                 "not_in_space",
                 "A Space knowledge base can be shared only with members of that Space. Use a Team knowledge base to share across Spaces.",
             )
+        if space_roles is not None and space_roles[change.principal_id] and change.level is not None:
+            # The resolver caps Space viewers at use; an entry above what it would give never applies.
+            caller = _space_caller(row, change.principal_id, space_roles[change.principal_id], is_team_admin=team_role in ("owner", "team_admin"))
+            wanted = LEVEL_RANKS[change.level]
+            if knowledge_level(caller, "space", row.is_default, row.audience, row.audience_level, row.owner_user_id, wanted) < wanted:
+                raise refuse(
+                    "space_viewer",
+                    "This person is a viewer in the Space and can only use this knowledge base. To give them edit or manage access, "
+                    "a Space admin first changes their Space role to member.",
+                    allowed_level="use",
+                )
         return
     if change.principal_type == "group":
         access = getattr(request.app.state, "access_control_store", None)
@@ -841,10 +946,14 @@ async def put_knowledge_base_members(
     changes: dict[tuple[str, str], MemberChange] = {}
     for change in body.changes:
         changes[(change.principal_type, change.principal_id)] = change
-    space_members = {str(member["user_id"]) for member in await _space_members(request, row.home_id)} if row.home == "space" else None
+    space_roles = (
+        {str(member["user_id"]): normalize_workspace_role(member.get("role")) or "" for member in await _space_members(request, row.home_id)}
+        if row.home == "space"
+        else None
+    )
     for change in changes.values():
         if change.level is not None:
-            await _validate_change(request, row, change, space_members)
+            await _validate_change(request, row, change, space_roles)
     try:
         entries = await _store(request).apply_member_changes(
             row, [(change.principal_type, change.principal_id, change.level) for change in changes.values()], added_by=user.id

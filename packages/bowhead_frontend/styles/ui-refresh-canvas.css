@@ -1389,88 +1389,10 @@
  * ═════════════════════════════════════════════════════════════ */
 
 /* ── R1 · Layout and headers ── */
-:root:root :is(.results-explorer-head, .results-explorer-controls, .results-explorer-query-status) {
-  border-bottom: var(--hairline) solid var(--c-separator);
-}
-:root:root .results-explorer-head {
-  min-height: 0;
-  padding: 10px 16px;
-}
-:root:root .results-explorer-head h2 {
-  font-family: var(--font-control);
-  font-size: var(--fs-dialog-title);
-  font-weight: 650;
-}
-:root:root :is(.results-explorer-head p, .results-explorer-head > span, .results-explorer-query-status) {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-:root:root .results-explorer-controls {
-  padding: 10px 12px;
-  gap: 8px;
-}
-:root:root .results-explorer-filter-set {
-  gap: 8px;
-}
-:root:root .results-explorer-lens {
-  min-height: var(--control-h-md);
-  padding: 0 4px;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
 /* Chat running state R2.3: the Turn filter set from a chat work-file line; one tag that clears it. */
-:root:root .results-explorer-turn-filter {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 6px;
-  min-height: var(--control-h-md);
-  padding: 0 8px 0 10px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: var(--c-accent-soft);
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-:root:root .results-explorer-turn-filter:hover {
-  background: var(--c-fill-3);
-}
-:root:root .results-explorer-turn-filter:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 2px;
-}
 /* Compact filters: a secondary button (filled, no border) with an accent count badge */
-:root:root .results-explorer-compact-filters > summary {
-  min-height: var(--control-h-md);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: var(--c-fill-2);
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  font-weight: 500;
-}
-:root:root .results-explorer-compact-filters > summary:hover {
-  background: var(--c-fill-3);
-}
-:root:root .results-explorer-compact-filters > summary strong {
-  min-width: 18px;
-  min-height: 18px;
-  background: var(--c-accent-soft);
-  color: var(--c-accent-text);
-  font-family: var(--font-control);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
 /* Return bars: "Back to chat / report / code" and "Back to all results" are ghost toolbar buttons (13, ink-2, hover fill-1) */
-:root:root :is(.results-return-context button, .results-explorer-back) {
+:root:root :is(.results-return-context button) {
   min-height: var(--control-h-md);
   padding: 0 10px 0 6px;
   gap: 4px;
@@ -1482,11 +1404,11 @@
   font-size: var(--fs-md);
   font-weight: 400;
 }
-:root:root :is(.results-return-context button, .results-explorer-back):hover {
+:root:root :is(.results-return-context button):hover {
   background: var(--c-fill-1);
   color: var(--c-ink);
 }
-:root:root :is(.results-return-context button, .results-explorer-back):focus-visible {
+:root:root :is(.results-return-context button):focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
 }
@@ -1494,16 +1416,13 @@
   min-height: 40px;
   padding: 4px 10px;
 }
-:root:root .results-explorer-back {
-  margin: 8px 10px 0;
-}
-:root:root :is(.results-return-context button, .results-explorer-back) svg {
+:root:root :is(.results-return-context button) svg {
   width: 14px;
   height: 14px;
 }
 
 /* ── R2 · Search fields (explorer, quick switcher, navigator): filled 28 search spec, focus = surface + accent ring ── */
-:root:root :is(.results-explorer-controls > input[type="search"], .results-quick-search-wrap input, .results-nav-search) {
+:root:root :is(.results-nav-search) {
   min-height: var(--control-h-md);
   padding: 0 10px;
   border: 0;
@@ -1515,11 +1434,11 @@
   font-size: var(--fs-md);
 }
 :root:root
-  :is(.results-explorer-controls > input[type="search"], .results-quick-search-wrap input, .results-nav-search)::placeholder {
+  :is(.results-nav-search)::placeholder {
   color: var(--c-ink-3);
 }
 :root:root
-  :is(.results-explorer-controls > input[type="search"], .results-quick-search-wrap input, .results-nav-search):focus-visible {
+  :is(.results-nav-search):focus-visible {
   outline: none;
   background: var(--c-surface);
   box-shadow:
@@ -1528,38 +1447,13 @@
 }
 
 /* ── R3 · Groups: section headers 12/600 system font, counts tabular; explorer group toggles are 32 rows with a 14 chevron ── */
-:root:root .results-explorer-group {
-  padding-top: 4px;
-}
-:root:root .results-explorer-group button {
-  min-height: 32px;
-  padding: 0 8px;
-  gap: 6px;
-  border-radius: var(--r-2);
-  color: var(--c-ink-2);
-}
-:root:root .results-explorer-group button:hover {
-  background: var(--c-fill-1);
-}
-:root:root .results-explorer-group button > span:first-child {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  color: var(--c-ink-3);
-  font-size: 0.875rem;
-}
-:root:root .results-explorer-group strong {
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-:root:root :is(.results-explorer-group button > span:last-child, .results-nav-run-toggle span:last-child) {
+:root:root :is(.results-nav-run-toggle span:last-child) {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
-:root:root :is(.results-quick-group h3, .results-nav-group h3) {
+:root:root :is(.results-nav-group h3) {
   padding: 0 8px 4px;
   color: var(--c-ink-3);
   font-family: var(--font-control);
@@ -1589,7 +1483,7 @@
 /* ── R4 · Item rows (explorer, quick switcher, navigator): sidebar list rows — 44 high, r2, no border; hover and keyboard-active fill-1,
  * selected / current fill-2 + title 600 + meta ink-2 (ink-3 on fill-2 is under 4.5:1 in dark).
  * Type badge = filled 32 × 24 r1 chip (no bordered box inside the row); open chevron 14 ink-3. ── */
-:root:root :is(.results-explorer-row, .results-quick-option, .results-nav-item) {
+:root:root :is(.results-nav-item) {
   min-height: 44px;
   padding: 5px 8px;
   gap: 10px;
@@ -1601,14 +1495,13 @@
 :root:root .results-nav-item.nested {
   padding-left: 18px;
 }
-:root:root :is(.results-explorer-row, .results-quick-option, .results-nav-item):hover,
-:root:root .results-quick-option.active {
+:root:root :is(.results-nav-item):hover {
   background: var(--c-fill-1);
 }
-:root:root :is(.results-explorer-row.selected, .results-quick-option.selected, .results-nav-item.active) {
+:root:root :is(.results-nav-item.active) {
   background: var(--c-fill-2);
 }
-:root:root :is(.results-explorer-badge, .results-quick-badge, .results-nav-badge) {
+:root:root :is(.results-nav-badge) {
   width: 32px;
   height: 24px;
   border: 0;
@@ -1621,66 +1514,51 @@
   letter-spacing: 0.02em;
 }
 :root:root
-  :is(.results-explorer-row.selected, .results-quick-option.selected, .results-nav-item.active)
-  :is(.results-explorer-badge, .results-quick-badge, .results-nav-badge) {
+  :is(.results-nav-item.active)
+  :is(.results-nav-badge) {
   background: var(--c-fill-3);
 }
-:root:root :is(.results-explorer-row-copy, .results-quick-copy, .results-nav-copy) {
+:root:root :is(.results-nav-copy) {
   gap: 0;
 }
-:root:root :is(.results-explorer-row-copy strong, .results-quick-copy strong, .results-nav-copy strong) {
+:root:root :is(.results-nav-copy strong) {
   color: var(--c-ink);
   font-family: var(--font-control);
   font-size: var(--fs-md);
   font-weight: 500;
   line-height: 1.125rem;
 }
-:root:root :is(.results-explorer-row-copy span, .results-quick-copy > span, .results-nav-copy span) {
+:root:root :is(.results-nav-copy span) {
   font-family: var(--font-control);
   font-size: var(--fs-sm);
   line-height: 1rem;
   font-variant-numeric: tabular-nums;
 }
-:root:root :is(.results-explorer-row-copy span, .results-quick-copy > span, .results-nav-copy span:not(.running, .failed)) {
+:root:root :is(.results-nav-copy span:not(.running, .failed)) {
   color: var(--c-ink-3);
 }
 :root:root
-  :is(.results-explorer-row.selected, .results-quick-option.selected, .results-nav-item.active)
-  :is(.results-explorer-row-copy strong, .results-quick-copy strong, .results-nav-copy strong) {
+  :is(.results-nav-item.active)
+  :is(.results-nav-copy strong) {
   font-weight: 600;
 }
 :root:root
-  :is(.results-explorer-row.selected, .results-quick-option.selected, .results-nav-item.active)
-  :is(.results-explorer-row-copy span, .results-quick-copy > span, .results-nav-copy span:not(.running, .failed)) {
+  :is(.results-nav-item.active)
+  :is(.results-nav-copy span:not(.running, .failed)) {
   color: var(--c-ink-2);
 }
 :root:root .results-nav-copy span.running {
   color: var(--c-accent-text);
 }
-:root:root .results-quick-current {
-  color: var(--c-accent-text);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-:root:root .results-explorer-open {
-  display: inline-grid;
-  place-items: center;
-  color: var(--c-ink-3);
-  font-size: 0.875rem;
-}
 :root:root
-  :is(.results-explorer-row, .results-explorer-group button, .results-quick-option, .results-nav-item, .results-nav-run-toggle):focus-visible {
+  :is(.results-nav-item, .results-nav-run-toggle):focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: -2px;
-}
-:root:root .results-explorer-scroll {
-  padding: 4px 8px 8px;
 }
 
 /* ── R5 · Quick switcher and navigator popovers: menu container pattern (r 12, overlay shadow + material edge), hairline head / foot,
  * 15/650 title, 28 icon close button; footer / load-more buttons are secondary buttons ── */
-:root:root :is(.results-quick, .results-navigator--overlay) {
+:root:root :is(.results-navigator--overlay) {
   border: 0;
   border-radius: 12px;
   box-shadow:
@@ -1689,45 +1567,28 @@
 }
 /* Phones: the quick switcher is the shared bottom sheet (Narrow Spec) instead of a panel pinned 8px from the top over the
  * top bar. The sheet owns position, material and radius; the panel keeps its column so only the result list scrolls. */
-:root:root .ui-dialog-sheet > .results-quick[data-dialog-presentation="sheet"] {
-  position: static;
-  inset: auto;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-:root:root .ui-dialog-sheet > .results-quick[data-dialog-presentation="sheet"] .results-quick-listbox {
-  flex: 1 1 auto;
-  overflow-y: auto;
-}
 /* iOS zooms the page when focusing a field below 16px. The sheet-wide 16px input rule (ui-refresh.css) ties in
  * specificity with the R2 search-field rule above, which loads later and set 13px; restate it for this sheet. */
-:root:root .ui-dialog-sheet > .results-quick[data-dialog-presentation="sheet"] .results-quick-search-wrap input {
-  font-size: max(1rem, 16px);
-}
 /* Pinned navigator column: structural hairline edge against the object area */
 :root:root .results-navigator--pinned {
   border-right: var(--hairline) solid var(--c-separator-strong);
 }
-:root:root :is(.results-quick-head, .results-nav-head) {
+:root:root :is(.results-nav-head) {
   min-height: 0;
   border-bottom: var(--hairline) solid var(--c-separator);
 }
-:root:root .results-quick-head {
-  padding: 10px 10px 10px 16px;
-}
-:root:root :is(.results-quick-head h2, .results-nav-head strong) {
+:root:root :is(.results-nav-head strong) {
   color: var(--c-ink);
   font-family: var(--font-control);
   font-size: var(--fs-dialog-title);
   font-weight: 650;
 }
-:root:root :is(.results-quick-head p, .results-nav-head span) {
+:root:root :is(.results-nav-head span) {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
 }
-:root:root :is(.results-quick-head button, .results-nav-head button) {
+:root:root :is(.results-nav-head button) {
   display: inline-grid;
   place-items: center;
   width: var(--control-h-md);
@@ -1736,11 +1597,11 @@
   color: var(--c-ink-3);
   font-size: 1rem;
 }
-:root:root :is(.results-quick-head button, .results-nav-head button):hover {
+:root:root :is(.results-nav-head button):hover {
   background: var(--c-fill-1);
   color: var(--c-ink);
 }
-:root:root :is(.results-quick-head button, .results-nav-head button):focus-visible {
+:root:root :is(.results-nav-head button):focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
 }
@@ -1748,17 +1609,10 @@
   background: var(--c-accent-soft);
   color: var(--c-accent-text);
 }
-:root:root .results-quick-search-wrap {
-  padding: 10px 12px 6px;
-}
-:root:root :is(.results-quick-footer, .results-nav-footer) {
+:root:root :is(.results-nav-footer) {
   border-top: var(--hairline) solid var(--c-separator);
 }
-:root:root .results-quick-footer {
-  min-height: 0;
-  padding: 10px 12px max(10px, env(safe-area-inset-bottom));
-}
-:root:root :is(.results-quick-status, .results-nav-footer, .results-nav-empty) {
+:root:root :is(.results-nav-footer, .results-nav-empty) {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
@@ -1769,12 +1623,8 @@
  * one accent-text primary per toolbar ── */
 :root:root
   :is(
-    .results-quick-footer button,
     .results-nav-footer button,
     .results-explorer-state button,
-    .results-explorer-page-action,
-    .results-explorer-new button,
-    .results-explorer-page-error button,
     .result-file-viewer .artifact-viewer-actions a,
     .result-file-viewer .artifact-viewer-actions button,
     .result-file-viewer .artifact-content-toolbar button,
@@ -1810,12 +1660,8 @@
 }
 :root:root
   :is(
-    .results-quick-footer button,
     .results-nav-footer button,
     .results-explorer-state button,
-    .results-explorer-page-action,
-    .results-explorer-new button,
-    .results-explorer-page-error button,
     .result-file-viewer .artifact-viewer-actions a,
     .result-file-viewer .artifact-viewer-actions button,
     .result-file-viewer .artifact-content-toolbar button,
@@ -1830,12 +1676,8 @@
 }
 :root:root
   :is(
-    .results-quick-footer button,
     .results-nav-footer button,
     .results-explorer-state button,
-    .results-explorer-page-action,
-    .results-explorer-new button,
-    .results-explorer-page-error button,
     .result-file-viewer .artifact-viewer-actions a,
     .result-file-viewer .artifact-viewer-actions button,
     .result-file-viewer .artifact-content-toolbar button,
@@ -1850,9 +1692,7 @@
 }
 :root:root
   :is(
-    .results-quick-footer button,
     .results-nav-footer button,
-    .results-explorer-page-action,
     .code-run-actions button,
     .code-run-outputs button
   ):disabled {
@@ -2231,36 +2071,18 @@
 
 /* ── R9 · Notices, empty / loading / error states (Page Layout Spec states: one 20 icon, a clear 14/600 line, one next step;
  * errors explain and offer retry without a solid red block). Banners are filled fill-1 r3 rows, no accent-tinted border. ── */
-:root:root :is(.results-explorer-new, .results-explorer-page-error) {
-  margin: 8px 8px 0;
-  padding: 6px 6px 6px 12px;
-  border: 0;
-  border-radius: var(--r-3);
-  background: var(--c-fill-1);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
-:root:root .results-explorer-pane > button.results-explorer-page-action {
-  margin: 8px 12px;
-}
-:root:root :is(.results-explorer-state, .results-quick-empty) {
+:root:root :is(.results-explorer-state) {
   gap: 8px;
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
   line-height: 1.5;
 }
-:root:root :is(.results-explorer-state strong, .results-quick-empty strong) {
+:root:root :is(.results-explorer-state strong) {
   color: var(--c-ink);
   font-family: var(--font-control);
   font-size: var(--fs-base);
   font-weight: 600;
-}
-:root:root .results-quick-empty span {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
 }
 :root:root .results-state-icon {
   display: inline-grid;
@@ -2277,11 +2099,6 @@
   color: var(--c-err);
 }
 /* Loading: neutral fill-1 skeleton rows at list-row height */
-:root:root .results-quick-loading span {
-  height: 44px;
-  border-radius: var(--r-2);
-  background: var(--c-fill-1);
-}
 :root:root .result-file-viewer .artifact-viewer-note {
   color: var(--c-ink-3);
   font-family: var(--font-control);

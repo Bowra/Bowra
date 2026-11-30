@@ -22,19 +22,19 @@ const bases: KnowledgeBaseSourceCatalog = {
   max_selected: 32,
   selected_items: [],
   groups: [
-    { home: "personal", home_id: "u_me", name: null, items: [{ id: "kbase_" + "1".repeat(24), is_default: true, home: "personal", home_id: "u_me", name: null, audience: "owner", audience_level: "use" }] },
+    { home: "personal", home_id: "u_me", name: null, items: [{ id: "kbase_" + "1".repeat(24), is_default: true, home: "personal", home_id: "u_me", name: null, audience: "owner", audience_level: "use", file_count: 0 }] },
     {
       home: "space", home_id: "ws_store", name: "门店", items: [
-        { id: "kbase_" + "2".repeat(24), is_default: true, home: "space", home_id: "ws_store", name: null, audience: "space", audience_level: "edit" },
-        { id: MANUAL, is_default: false, home: "space", home_id: "ws_store", name: "门店运营手册", audience: "space", audience_level: "use" },
+        { id: "kbase_" + "2".repeat(24), is_default: true, home: "space", home_id: "ws_store", name: null, audience: "space", audience_level: "edit", file_count: 3 },
+        { id: MANUAL, is_default: false, home: "space", home_id: "ws_store", name: "门店运营手册", audience: "space", audience_level: "use", file_count: 1 },
       ],
     },
-    { home: "team", home_id: "team_1", name: null, items: [{ id: PAYROLL, is_default: false, home: "team", home_id: "team_1", name: "公司制度", audience: "team", audience_level: "use" }] },
+    { home: "team", home_id: "team_1", name: null, items: [{ id: PAYROLL, is_default: false, home: "team", home_id: "team_1", name: "公司制度", audience: "team", audience_level: "use", file_count: 12 }] },
   ],
 };
-function Harness({ initial = selected }: { initial?: unknown }) {
+function Harness({ initial = selected, searchWarning }: { initial?: unknown; searchWarning?: string }) {
   const [value, setValue] = useState(initial);
-  return <AgentKnowledgeSourcesPanel agentId="osa_1" value={value} disabled={false} onChange={(next) => { changed(next); setValue(next); }} />;
+  return <AgentKnowledgeSourcesPanel agentId="osa_1" value={value} disabled={false} searchWarning={searchWarning} onChange={(next) => { changed(next); setValue(next); }} />;
 }
 const modes = () => within(screen.getByTestId("knowledge-source-modes"));
 const radio = (name: RegExp) => modes().getByRole("radio", { name });
@@ -62,8 +62,14 @@ describe("Knowledge source selection", () => {
     renderIntl(<Harness />);
     await waitFor(() => expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(false));
     expect(screen.getByText("第 1 个已选来源当前不可用")).toBeTruthy();
+    // It stays without blocking other saves, and can be removed.
+    expect(screen.getByText(/你现在读不到这个文件，但不影响保存其他修改/)).toBeTruthy();
     expect(screen.queryByText("Source One")).toBeNull();
     expect(changed).not.toHaveBeenCalled();
+  });
+  it("says first when the Agent cannot search knowledge", async () => {
+    renderIntl(<Harness searchWarning="这个智能体没有「知识库」插件，不会检索知识。" />);
+    expect((await screen.findByTestId("knowledge-search-warning")).textContent).toBe("这个智能体没有「知识库」插件，不会检索知识。");
   });
   it("ignores stale search responses", async () => {
     let complete!: (value: typeof catalog) => void;
@@ -116,6 +122,43 @@ describe("Knowledge source selection", () => {
       fireEvent.click(radio(/指定文件/));
       expect(changed.mock.lastCall![0]).toEqual({ schema_version: 1, mode: "selected_files", file_ids: [], defaults: { top_k: 4 } });
     });
+    it("shows file counts and searches by knowledge base and Space name without dropping selections", async () => {
+      renderIntl(<Harness initial={{ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [PAYROLL] }} />);
+      await waitFor(() => expect((screen.getByRole("button", { name: "添加知识库" }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "添加知识库" }));
+      const picker = within(screen.getByTestId("knowledge-base-picker"));
+      expect(picker.getByRole("checkbox", { name: /^门店默认/ }).closest("label")!.textContent).toContain("空间成员可编辑 · 3 个文件");
+      expect(picker.getByRole("checkbox", { name: /公司制度/ }).closest("label")!.textContent).toContain("12 个文件");
+      const legends = () => picker.queryAllByRole("group").map((group) => group.querySelector("legend")!.textContent);
+      const search = picker.getByRole("searchbox", { name: "搜索知识库或空间" });
+      // A Space's name keeps its whole group; a knowledge base name keeps just that one.
+      fireEvent.change(search, { target: { value: "门店" } });
+      expect(legends()).toEqual(["空间「门店」"]);
+      expect(picker.getAllByRole("checkbox")).toHaveLength(2);
+      fireEvent.change(search, { target: { value: "运营" } });
+      expect(picker.getAllByRole("checkbox").map((box) => box.closest("label")!.querySelector("strong")!.textContent)).toEqual(["门店运营手册"]);
+      fireEvent.click(picker.getByRole("checkbox", { name: /门店运营手册/ }));
+      // The hidden selection (公司制度) stays selected.
+      expect(changed.mock.lastCall![0]).toEqual({ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL, PAYROLL].sort() });
+      fireEvent.change(search, { target: { value: "财务" } });
+      expect(legends()).toEqual([]);
+      expect(picker.getByText("没有名称包含「财务」的知识库或空间。")).toBeTruthy();
+      expect(screen.getByTestId(`knowledge-base-selected-${PAYROLL}`)).toBeTruthy();
+    });
+    it("keeps a saved knowledge base the editor can no longer use, marked, and lets them remove it", async () => {
+      const gone = "kbase_" + "f".repeat(24);
+      renderIntl(<Harness initial={{ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL, gone] }} />);
+      const row = within(await screen.findByTestId(`knowledge-base-selected-${gone}`));
+      expect(await row.findByText(/你现在用不了这个知识库，但不影响保存其他修改/)).toBeTruthy();
+      expect(row.getByText("第 2 个已选知识库当前不可用")).toBeTruthy();
+      expect(screen.getByTestId(`knowledge-base-selected-${gone}`).hasAttribute("data-unavailable")).toBe(true);
+      expect(screen.getByTestId(`knowledge-base-selected-${MANUAL}`).hasAttribute("data-unavailable")).toBe(false);
+      expect(changed).not.toHaveBeenCalled();
+      const remove = row.getByRole("button", { name: "移除 第 2 个已选知识库当前不可用" }) as HTMLButtonElement;
+      await waitFor(() => expect(remove.disabled).toBe(false));
+      fireEvent.click(remove);
+      expect(changed.mock.lastCall![0]).toEqual({ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL] });
+    });
     it("stops at the selection limit", async () => {
       vi.mocked(getAgentKnowledgeBaseSources).mockResolvedValue({ ...bases, max_selected: 2 });
       renderIntl(<Harness initial={{ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL, PAYROLL] }} />);
@@ -143,6 +186,8 @@ describe("Knowledge source selection", () => {
       renderIntl(<Harness initial={{ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL] }} />);
       expect(await screen.findByText(/知识库功能没有开启/)).toBeTruthy();
       expect(screen.getByText("第 1 个已选知识库当前不可用")).toBeTruthy();
+      // Without a readable catalog nothing is claimed about the editor's access.
+      expect(screen.queryByText(/你现在用不了这个知识库/)).toBeNull();
       expect(radio(/指定知识库/).getAttribute("aria-checked")).toBe("true");
       await waitFor(() => expect((radio(/当前上下文中可读的知识/) as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(radio(/当前上下文中可读的知识/));

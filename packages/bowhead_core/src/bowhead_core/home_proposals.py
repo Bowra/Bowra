@@ -40,7 +40,7 @@ ProposalRejectionReason = Literal[
     "duplicate_proposal",
 ]
 ProposalCandidateOutcome = Literal["accepted", "rejected"]
-ProposalLocale = Literal["zh-CN", "en-US", "de-DE", "fr-FR"]
+ProposalLocale = Literal["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"]
 ProposalFallbackReason = Literal[
     "tool_call",
     "invalid_json",
@@ -259,17 +259,40 @@ _FR_FR_COPY: dict[str, str] = {
     "platform_label_routine": "Routine",
 }
 
+_ES_ES_COPY: dict[str, str] = {
+    "create_title": "Crear un borrador editable en formato {format}",
+    "create_reason": "En este espacio está disponible una capacidad de exportación a {format}.",
+    "create_prompt": "Ayúdame a convertir los materiales que proporcione en un borrador editable en formato {format}. Primero confirma el público y el resultado esperado; después, créalo.",
+    "analyze_title": "Convertir los materiales del espacio en un resumen para tomar decisiones",
+    "analyze_reason": "{label} puede leer y organizar los materiales disponibles.",
+    "analyze_prompt": "Revisa los materiales que seleccione de este espacio, distingue los hechos de las hipótesis y prepara un resumen conciso para tomar decisiones con referencias a las fuentes.",
+    "act_title": "Realizar una acción confirmada con {label}",
+    "act_reason": "Hay una herramienta que puede realizar cambios; estos siguen el proceso normal de confirmación.",
+    "act_prompt": "Ayúdame a planificar una acción con {label}. Muestra primero los cambios exactos propuestos y espera la confirmación necesaria antes de escribir nada.",
+    "automate_title": "Convertir un trabajo recurrente en una Routine",
+    "automate_reason": "Se pueden crear Routines para trabajos recurrentes.",
+    "automate_prompt": "Ayúdame a definir un trabajo recurrente como una Routine. Antes de crearla, confirma las entradas, el horario, los destinatarios y cómo gestionar los errores.",
+    "lead_title": "Convertir un objetivo en un plan realizable",
+    "lead_reason": "Bowhead puede aclarar el objetivo e identificar las capacidades y los materiales necesarios.",
+    "lead_prompt": "Ayúdame a desglosar un objetivo de trabajo. Primero aclara el resultado esperado y después identifica los materiales, las decisiones y los pasos necesarios.",
+    "platform_label_lead": "Bowhead",
+    "platform_label_knowledge": "Conocimiento del espacio",
+    "platform_label_routine": "Routine",
+}
+
 _PROPOSAL_COPY: dict[ProposalLocale, dict[str, str]] = {
     "zh-CN": _ZH_CN_COPY,
     "en-US": _EN_US_COPY,
     "de-DE": _DE_DE_COPY,
     "fr-FR": _FR_FR_COPY,
+    "es-ES": _ES_ES_COPY,
 }
 # Generated tool display-name column per locale (agents/manifests/tool_aliases.yaml). zh-CN and en-US keep the
 # runtime tool label so their proposal text stays unchanged.
-_TOOL_DISPLAY_KEYS: dict[ProposalLocale, Literal["display_de", "display_fr"]] = {
+_TOOL_DISPLAY_KEYS: dict[ProposalLocale, Literal["display_de", "display_fr", "display_es"]] = {
     "de-DE": "display_de",
     "fr-FR": "display_fr",
+    "es-ES": "display_es",
 }
 
 _HOME_PROPOSAL_SYSTEM_PROMPT = """You generate grounded work proposals for the Bowhead homepage.

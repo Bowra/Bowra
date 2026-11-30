@@ -1,6 +1,6 @@
 # Language settings
 
-Bowra's interface and AI answers are available in Simplified Chinese, English, German, and French. You can choose the interface language and the AI answer language separately.
+Bowra's interface and AI answers are available in Simplified Chinese, English, German, French, and Spanish. You can choose the interface language and the AI answer language separately.
 
 On your first visit, Bowra follows your browser language, which usually reflects your system language. Unsupported languages use English. New accounts keep automatic language selection; until you choose an answer language, AI answers use the language you ask in. Your existing explicit choices are preserved.
 
@@ -11,11 +11,11 @@ The interface language changes only the text on buttons, menus, and pages, never
 - **Account menu**: select your avatar in the bottom-left corner (on a phone, at the bottom of the sidebar) and find the **Language** row, which shows the current language. On a computer, hover over **Language**, or move to it with the arrow keys and press →, to open the list; press ← or Esc to go back. On a phone, tap **Language**; the panel switches to the list. Tap “‹ Account” in the top-left corner to return.
 - **Personal Settings → Account → General preferences → Interface language**: select the button to open the same list.
 
-The first option is **Automatic**; its second line names the language it uses right now (your browser's language, or English when that language is not supported). Below it are “中文”, “English”, “Deutsch”, and “Français”, with a check before your current choice. After choosing a specific language you can choose **Automatic** again to follow your browser.
+The first option is **Automatic**; its second line names the language it uses right now (your browser's language, or English when that language is not supported). Below it are “中文”, “English”, “Deutsch”, “Français”, and “Español”, with a check before your current choice. After choosing a specific language you can choose **Automatic** again to follow your browser.
 
 After you choose, the button shows “Switching to …”, and once the choice is saved (within about 2 seconds) the page reloads once in the new language. Choosing the option that is already checked does nothing. When you switch in Personal Settings with unsaved changes at the bottom of the page, you are asked first whether to discard them.
 
-On the sign-in, registration, activation, and invitation pages, the language button below the card lists the same four languages (without **Automatic**); the page reloads once after you choose, and an email address you already typed is kept.
+On the sign-in, registration, activation, and invitation pages, the language button below the card lists the same available languages (without **Automatic**); the page reloads once after you choose, and an email address you already typed is kept.
 
 The last item in the account menu's **Language** list, **Answer language settings**, opens **Answer language** in Personal Settings and shows your current answer language.
 

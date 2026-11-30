@@ -8,7 +8,8 @@
  * it"), the list (owner, automatic managers, entries) and the summary. Changes apply immediately; removing an entry
  * shows an Undo toast (at least 8 seconds) that re-adds it with its level. Managers of named knowledge bases change
  * the audience; defaults keep a fixed audience (C6) and My knowledge bases are only yours. Without manage rights the
- * same content is read-only.
+ * same content is read-only. An entry above what a Space viewer can get shows the level that applies, and the Members
+ * tab says when Team access-control rules (resource grants) narrow this knowledge base further.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -24,6 +25,7 @@ import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { TableFrame } from "@/components/ui/table-frame";
 import { ApiError } from "@/lib/api-client";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
+import { appPath } from "@/lib/base-path";
 import { kbFileError } from "@/lib/kb-file-error";
 import { audienceLabelKey } from "@/lib/knowledge-base-display";
 import {
@@ -34,11 +36,13 @@ import {
   updateKnowledgeBase,
   type KnowledgeBaseAudience,
   type KnowledgeBaseDTO,
+  type KnowledgeBaseGrantRestrictions,
   type KnowledgeBaseLevel,
   type KnowledgeBaseMemberChange,
   type KnowledgeBaseMemberEntry,
   type KnowledgeBaseMembers,
 } from "@/lib/knowledge-bases-api";
+import { teamRoleForUser, visibleAdministrationDestinations } from "@/lib/settings-navigation";
 import { useSpaceSelection } from "@/lib/use-space";
 import { toast } from "@/lib/use-toast";
 
@@ -61,6 +65,8 @@ interface AccessRow {
   entry: KnowledgeBaseMemberEntry | null;
   /** The entry no longer applies (left the Space or Team, group removed, …): it can only be removed. */
   stale: boolean;
+  /** The person is a Space viewer, so the entry gives only `level` (use) until they are a Space member. */
+  limited: boolean;
 }
 
 /** Audience choices of the Share dialog's radio cards. */
@@ -91,7 +97,8 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
   const tCommon = useTranslations("knowledge_bases.common");
   const tShare = useTranslations("knowledge_bases.share");
   const tErrors = useTranslations("knowledge_base");
-  const meId = useOptionalAuthSession()?.me?.id ?? null;
+  const me = useOptionalAuthSession()?.me ?? null;
+  const meId = me?.id ?? null;
   const { items: spaces } = useSpaceSelection();
   const narrow = useListRowsLayout();
   const spaceName = kb.home === "space" ? (spaces.find((space) => space.id === kb.home_id)?.name ?? null) : null;
@@ -178,6 +185,7 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
         source: t("source_owner"),
         entry: null,
         stale: false,
+        limited: false,
       });
     }
     for (const manager of members.automatic_managers) {
@@ -191,31 +199,36 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
         source: t(manager.reason === "space_admin" ? "source_space_admin" : "source_team_admin"),
         entry: null,
         stale: false,
+        limited: false,
       });
     }
     for (const entry of members.entries) {
       const stale = entry.state !== "active";
+      const limited = !stale && entry.limited_by === "space_viewer" && entry.effective_level != null;
       const note = stale
         ? t(`state_${entry.state}`)
-        : entry.principal_type === "space"
-          ? t("space_entry_note")
-          : entry.principal_type === "group"
-            ? t(kb.home === "space" ? "group_entry_note_space" : "group_entry_note")
-            : null;
+        : limited
+          ? t("viewer_entry_note", { level: tCommon(`level_${entry.level}`) })
+          : entry.principal_type === "space"
+            ? t("space_entry_note")
+            : entry.principal_type === "group"
+              ? t(kb.home !== "space" ? "group_entry_note" : entry.level === "use" ? "group_entry_note_space" : "group_entry_note_space_viewers")
+              : null;
       out.push({
         key: `entry:${principalKey(entry.principal_type, entry.principal_id)}`,
         principal: principalKey(entry.principal_type, entry.principal_id),
         kind: "entry",
         name: nameOf(entry.label, `unnamed_${entry.principal_type}`, entry.principal_type === "user" ? entry.principal_id : null),
         note,
-        level: entry.level,
+        level: limited && entry.effective_level ? entry.effective_level : entry.level,
         source: t(entry.principal_type === "user" ? "source_direct" : entry.principal_type === "group" ? "source_group" : "source_space"),
         entry,
         stale,
+        limited,
       });
     }
     return out;
-  }, [kb.home, members, nameOf, t]);
+  }, [kb.home, members, nameOf, t, tCommon]);
 
   const excluded = useMemo(() => new Set(rows.map((row) => row.principal)), [rows]);
 
@@ -235,6 +248,8 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
   const remove = async (row: AccessRow) => {
     const entry = row.entry;
     if (!entry) return;
+    // A Space viewer's entry is restored with the level that applied: the server refuses more for a viewer.
+    const restored = row.limited ? row.level : entry.level;
     setBusy(true);
     setActionError(null);
     try {
@@ -248,7 +263,7 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
           // Undo re-adds the entry with its level; it runs even after the dialog closed.
           onAction: async () => {
             try {
-              await putChanges([{ principal_type: entry.principal_type, principal_id: entry.principal_id, level: entry.level }]);
+              await putChanges([{ principal_type: entry.principal_type, principal_id: entry.principal_id, level: restored }]);
             } catch (caught) {
               toast({
                 kind: "error",
@@ -331,7 +346,9 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
 
   const levelLabel = (level: KnowledgeBaseLevel) => tCommon(`level_${level}`);
   const rowLevel = (row: AccessRow) =>
-    row.entry && editable && !row.stale ? (
+    row.limited ? (
+      <span className="kbm-level-fixed">{t("level_space_viewer", { level: levelLabel(row.level) })}</span>
+    ) : row.entry && editable && !row.stale ? (
       <KbLevelMenu
         value={row.entry.level}
         onChange={(level) => void changeLevel(row, level)}
@@ -432,6 +449,9 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
     ) : null;
 
   const readOnlyNote = !editable && shareable ? <Notice tone="muted">{readOnlyText(kb, members, t, tCommon)}</Notice> : null;
+  // Only Team owners and admins can open Access control; everyone else is told whom to ask.
+  const accessRoute = visibleAdministrationDestinations(teamRoleForUser(me)).find((destination) => destination.id === "access")?.route ?? null;
+  const grantsNote = <GrantsNote grants={members.resource_grants ?? null} accessRoute={accessRoute} />;
   const errorNotice = actionError ? <Notice tone="error">{actionError}</Notice> : null;
 
   if (variant === "dialog") {
@@ -491,6 +511,7 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
         </div>
         {picker}
         {errorNotice}
+        {grantsNote}
         {list}
         <p className="kbm-summary">
           {t("summary", { people: members.summary.people, edit: members.summary.edit, manage: members.summary.manage })}
@@ -506,6 +527,21 @@ export function KbAccessEditor({ kb, variant, onChanged }: KbAccessEditorProps) 
         </div>
       </section>
     </div>
+  );
+}
+
+/**
+ * Access-control rules (resource grants) on this knowledge base's home or files: they apply after the list and only
+ * narrow. Shown to everyone while they are enforced; while they are only logged, only to people who manage them.
+ */
+function GrantsNote({ grants, accessRoute }: { grants: KnowledgeBaseGrantRestrictions | null; accessRoute: string | null }) {
+  const t = useTranslations("knowledge_bases.members");
+  if (!grants || grants.count <= 0 || (!grants.enforced && !accessRoute)) return null;
+  return (
+    <Notice tone="info" className="kbm-grants-note">
+      {t(grants.enforced ? "grants_note_enforced" : "grants_note_logged", { count: grants.count })}{" "}
+      {accessRoute ? <a href={appPath(accessRoute)}>{t("grants_open_access")}</a> : t("grants_ask_admin")}
+    </Notice>
   );
 }
 

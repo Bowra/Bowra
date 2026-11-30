@@ -113,8 +113,8 @@
   backdrop-filter: var(--ui-material-filter) !important;
 }
 
-/* ═══ 3 · Overlay material: overlay results navigation and quick results switching (fixed/mobile forms are already opaque, unchanged) ═══ */
-:root:root :is(.results-navigator--overlay, .results-quick) {
+/* ═══ 3 · Overlay material: overlay results navigation (fixed/mobile forms are already opaque, unchanged) ═══ */
+:root:root :is(.results-navigator--overlay) {
   background: var(--ui-material-bg);
   -webkit-backdrop-filter: var(--ui-material-filter);
   backdrop-filter: var(--ui-material-filter);

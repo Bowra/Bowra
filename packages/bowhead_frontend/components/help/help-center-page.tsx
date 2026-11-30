@@ -7,6 +7,7 @@ import {
   isValidElement,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  useEffect,
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -40,6 +41,7 @@ import type { MeUser } from "@/lib/auth-api";
 import { appPath } from "@/lib/base-path";
 import { copyTextWithFallback } from "@/lib/clipboard";
 import { rehypeCodeHighlight } from "@/lib/code-highlight";
+import { rehypeHelpHeadingIds } from "@/lib/help-heading-ids";
 import type { HelpArticle, HelpArticleGroup } from "@/lib/help-content";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -185,6 +187,14 @@ export function HelpCenterPage({ articles: allArticles }: HelpCenterPageProps) {
   const activeArticle =
     articles.find((article) => article.id === requestedArticle) ?? articles[0];
 
+  useEffect(() => {
+    const fragment = window.location.hash.slice(1);
+    if (!fragment) return;
+    let id = fragment;
+    try { id = decodeURIComponent(fragment); } catch { /* Keep the literal fragment. */ }
+    document.getElementById(id)?.scrollIntoView();
+  }, [activeArticle?.id]);
+
   if (!activeArticle) return null;
 
   const homeArticles = HOME_ROUTES.map((id) =>
@@ -199,6 +209,12 @@ export function HelpCenterPage({ articles: allArticles }: HelpCenterPageProps) {
     if (!shouldHandleAppLinkClick(event)) return;
     event.preventDefault();
     router.push(href);
+    const target = new URL(href, window.location.href);
+    if (target.searchParams.get("article") === activeArticle.id && target.hash) {
+      let id = target.hash.slice(1);
+      try { id = decodeURIComponent(id); } catch { /* Keep the literal fragment. */ }
+      document.getElementById(id)?.scrollIntoView();
+    }
   };
 
   const markdownComponents: Components = {
@@ -266,7 +282,7 @@ export function HelpCenterPage({ articles: allArticles }: HelpCenterPageProps) {
     },
   };
   const renderMarkdown = (content: string) => (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeHighlight]} components={markdownComponents}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHelpHeadingIds, rehypeCodeHighlight]} components={markdownComponents}>
       {content}
     </ReactMarkdown>
   );

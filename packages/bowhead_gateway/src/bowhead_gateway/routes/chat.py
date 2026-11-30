@@ -524,6 +524,24 @@ def continue_checkpoint_ids(client_info: dict[str, str]) -> list[str]:
     return list(dict.fromkeys(value))
 
 
+def _reference_start_selects_coach(document: InputDocument | None) -> bool:
+    """Whether the only Agent an @ start names is the built-in Coach.
+
+    A saved creation-draft binding travels with an @ start only to Coach. The start runs under
+    lead-delegation.v1, and Lead's spawn handler hands the admitted draft editor to Coach's run;
+    no other @Agent run receives a draft editor.
+    """
+    from bowhead_core.agent_coach import AGENT_NAME as COACH_NAME
+    from bowhead_core.chat_references import AgentResourceRef, ReferenceNode
+
+    agents = [
+        node.resource
+        for node in (document.nodes if document is not None else ())
+        if isinstance(node, ReferenceNode) and isinstance(node.resource, AgentResourceRef)
+    ]
+    return len(agents) == 1 and agents[0].source_kind == "system" and agents[0].id == f"system:{COACH_NAME}"
+
+
 from bowhead_core.context_action import ContextMaintenanceAction
 
 
@@ -689,9 +707,9 @@ class ChatSendRequest(BaseModel):
             or self.planning_mode == "planning"
             or self.replay_source_turn_id
             or self.submission_kind in {"steer", "replay"}
-            or self.model_control_batch == "references"
+            or (self.model_control_batch == "references" and not _reference_start_selects_coach(self.input_document))
         ):
-            raise ValueError("draft targets require an ordinary start or same-action recovery")
+            raise ValueError("draft targets require an ordinary start, an @Coach start or same-action recovery")
         if action_identity is not None and self.client_submission_id is not None:
             raise ValueError("chat action identity cannot be mixed with a submission id")
         if action_identity is not None and self.attachments:
@@ -2190,6 +2208,13 @@ async def _send_impl(
         if _existing_session_for_send is not None and (
             _existing_session_for_send.user_id != resolved_user_id or _existing_session_for_send.workspace_id != body.workspace_id
         ):
+            _log.warning(
+                "chat.send_session_scope_mismatch sid=%s owner_match=%s session_ws=%s request_ws=%s",
+                session_id,
+                _existing_session_for_send.user_id == resolved_user_id,
+                _existing_session_for_send.workspace_id,
+                body.workspace_id,
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={"error": {"code": "access_context_denied"}},

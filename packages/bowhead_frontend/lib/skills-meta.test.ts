@@ -76,11 +76,14 @@ describe("built-in display names", () => {
       description_zh: "把画布上的报告导出为可编辑的 PowerPoint 演示文稿。",
       description_de: "Exportiert den Bericht im Canvas als PowerPoint-Präsentation.",
       description_fr: "Exporte le rapport du Canvas en présentation PowerPoint.",
+      description_es: "Exporta el informe de Canvas como presentación PowerPoint editable.",
     };
     expect(skillDescription(listed, "zh-CN")).toBe(listed.description_zh);
     expect(skillDescription(listed, "en-US")).toBe(listed.description_en);
     expect(skillDescription(listed, "de-DE")).toBe(listed.description_de);
     expect(skillDescription(listed, "fr-FR")).toBe(listed.description_fr);
+    expect(skillDescription(listed, "es-ES")).toBe(listed.description_es);
+    expect(skillDescription({ ...listed, source_type: "user_upload" }, "es-ES")).toBe(listed.description);
     // A missing translation falls back to English listing text, never to the model-facing description.
     expect(skillDescription({ ...listed, description_fr: "" }, "fr-FR")).toBe(listed.description_en);
     // Older servers and personal overrides carry no listing fields.

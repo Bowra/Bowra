@@ -355,6 +355,29 @@ def test_unsent_notice_follows_the_last_send_email_outcome() -> None:
         assert "recipient@example.com" in other and "{to}" not in other
 
 
+def test_spanish_email_copy_covers_failures_and_preserves_recipient() -> None:
+    assert set(setool._UNSENT_REASON["es-ES"]) == set(setool._UNSENT_REASON["en-US"])
+    invocation = ToolInvocation(
+        tool_name="send_email",
+        arguments={"to": "recipient@example.com"},
+        result={"ok": False, "error": "email_numbers_unverified"},
+    )
+    notice = setool.unsent_email_notice([invocation], "es-ES")
+    assert notice.startswith("**El correo a recipient@example.com no se ha enviado**")
+    assert "{to}" not in notice
+
+
+def test_spanish_email_handler_keeps_verification_and_confirmation_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unverified(*_args: object) -> dict:
+        return {"ok": False, "error": "email_numbers_unverified", "unverified_numbers": ["99.33%"]}
+
+    monkeypatch.setattr(setool, "_send_email", unverified)
+    result = _run(setool._handler({"to": "recipient@example.com"}, _ctx(language_context=LanguageContext(output_language="es-ES"))))
+    assert "99.33%" in result["message"]
+    assert "herramienta de cálculo" in result["message"]
+    assert "Solo ok=true" in result["message"]
+
+
 @pytest.mark.parametrize(("lang", "phrase"), [("de-DE", "Berechnungstool"), ("fr-FR", "outil de calcul")])
 def test_unverified_email_execution_localizes_guidance_without_changing_numbers(configured, owner_decides, lang: str, phrase: str) -> None:
     confirmations = owner_decides("approved")

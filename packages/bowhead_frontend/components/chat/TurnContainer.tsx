@@ -164,6 +164,7 @@ import { elapsedAnchorKeyOf, turnElapsedMs } from "@/lib/turn-elapsed";
 import { getActiveSpaceId } from "@/lib/space-storage";
 import { appPath } from "@/lib/base-path";
 import { requestCanvasDataFocus } from "@/lib/canvas-workspace-focus";
+import { openPlanReport } from "@/lib/plan-report-open";
 import { useResultsWorkspaceCapability } from "@/lib/use-results-workspace-capability";
 import { getCurrentLocale, formatMessageTime } from "@/lib/locale";
 import { resolveReplyTimeMs, resolveUserMessageTimeMs } from "@/lib/turn-user-time";
@@ -917,9 +918,14 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   // Chat running state R1.9: Lead's text followed by a later step folds into the running view as a note (band and
   // trace, via FoldedNotesProvider) instead of staying in the text flow and vanishing at the end. The open segment
   // and the final segment stay in the flow under the existing dedup and superseded rules.
+  // The runner's text is the final answer from `final_answer` on: that event overwrites it and adds the answer
+  // beat. `done` ends the run a moment later (84 ms on 116), so waiting for the end showed the streamed segment and
+  // the answer together for those frames, and the column grew by the answer's height (2,100 px for a long answer).
+  // While the run streams, the runner's text accumulates every Lead segment and is no answer to compare against.
+  const finalAnswerKnown = !runner.running || (turnStoreState?.beats ?? []).some((beat) => beat.kind === "answer");
   const liveFold = foldNarrative(turnStoreState?.beats ?? [], collectStepViews(runner, turnStoreState), {
-    // Same precedent as BeatStream's dedup: the runner's text is the final answer only once the Turn ended.
-    hasAnswer: !runner.running && Boolean(runner.answer),
+    // Same precedent as BeatStream's dedup: compare against the runner's text once it is the final answer.
+    hasAnswer: finalAnswerKnown && Boolean(runner.answer),
     superseded: turnStoreState?.narrativeSuperseded === true,
     repeatsAnswer: (beat) => computeNarrativeDedupSegIds([beat], runner.answer ?? "").has(beat.segId),
   });
@@ -1474,30 +1480,13 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
     resumeBlockedPlan,
   );
 
-  // Planning Mode — "view report": load the session's canvas (the plan's report
-  // landed there on completion) and reveal the canvas pane.
+  // Planning Mode — "view report": load the session's report and open it in Results.
   const onViewReportPlan = () => {
     const sid = runner.sessionId;
     if (!sid) return;
-    void (async () => {
-      try {
-        const [{ fetchCanvasBySession }, { hydrateCanvas }] = await Promise.all([
-          import("@/lib/api"),
-          import("@/lib/canvas-store"),
-        ]);
-        const dto = await fetchCanvasBySession(sid);
-        hydrateCanvas({
-          canvas: dto.canvas
-            ? { id: dto.canvas.id, sessionId: dto.canvas.sessionId, title: dto.canvas.title ?? null }
-            : null,
-          sections: dto.sections ?? [],
-          sourceRefs: dto.sourceRefs,
-          turnCitations: dto.turnCitations,
-        });
-      } catch (err) {
-        toast({ kind: "error", text: withHttpFailureReason(tpc("action_errors.view_report_failed"), err), action: copyDiagnosticsAction(err, "chat") });
-      }
-    })();
+    void openPlanReport(sid).catch((err: unknown) => {
+      toast({ kind: "error", text: withHttpFailureReason(tpc("action_errors.view_report_failed"), err), action: copyDiagnosticsAction(err, "chat") });
+    });
   };
 
   // A (editable): dev REST needs IDs; prefer plan-carried Space, user from /auth/me.
@@ -1779,6 +1768,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
             <ChatSourcesProvider sources={chatSourcesFromPayload(runner.finalPayload)}>
               <BeatStream
                 beats={liveBeatSplit.aboveBand}
+                finalAnswerKnown={finalAnswerKnown}
                 answerBeatBelowBand={liveBeatSplit.belowBand.some((b) => b.kind === "answer")}
                 narrativeSuperseded={turnStoreState?.narrativeSuperseded === true}
                 planAllowed={(planId: string) => planFirstTurn.get(planId) === liveTurnIndex}
@@ -1827,6 +1817,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
                   answerStreaming={Boolean(runner.answer)}
                   paused={runner.streamingState === "paused"}
                   modelRetry={turnStoreState?.modelRetry ?? null}
+                  rewriting={turnStoreState?.held ? { cause: turnStoreState.held.cause } : null}
                   peerNames={turnStoreState?.peerNames}
                   peerDisplayNames={turnStoreState?.peerDisplayNames}
                   peerTerminalById={turnStoreState?.peerTerminalById}
@@ -1877,7 +1868,9 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
                     beats={liveBeatSplit.belowBand}
                     stepViews={[]}
                     traceEnabled={false}
-                    suppressedSegIds={EMPTY_SEG_IDS}
+                    suppressedSegIds={finalAnswerKnown
+                      ? computeNarrativeDedupSegIds(liveBeatSplit.belowBand, runner.answer ?? "")
+                      : EMPTY_SEG_IDS}
                     narrativeStreaming={(segId) =>
                       runner.running && isNarrativeSegActive(runner.turnId ?? "", segId)
                     }
@@ -2110,6 +2103,8 @@ interface BeatStreamProps {
   /** Render each plan card only in its first-appearance turn (see `buildPlanFirstTurnIndex`). */
   planAllowed?: (planId: string) => boolean;
   beats: TurnBeat[];
+  /** The runner's text is the Turn's final answer: the run ended, or `final_answer` arrived just before `done`. */
+  finalAnswerKnown: boolean;
   /** With band present, answer beats after the first step render below it (`splitBeatsAroundBand`);
    *  omit this component's `runner.answer` fallback bubble, avoiding duplicate answers above/below the band. */
   answerBeatBelowBand?: boolean;
@@ -2354,6 +2349,16 @@ function TurnBeatFlow({
     }
     if (b.kind === "narrative") {
       if (suppressedSegIds.has(b.segId)) return;
+      if (b.held) {
+        // Withdrawn text held in place until its replacement arrives (turn-store `HeldReply`); the running card says
+        // the answer is being rewritten, where a reader following the bottom looks.
+        out.push(
+          <div key={`${kp}n-${b.segId}`} className="bh-narr-held" aria-busy="true" data-testid="held-reply">
+            <LeadNarrative text={b.text} isStreaming={false} />
+          </div>,
+        );
+        return;
+      }
       out.push(
         <LeadNarrative
           key={`${kp}n-${b.segId}`}
@@ -2413,6 +2418,7 @@ function TurnBeatFlow({
 
 function BeatStream({
   beats,
+  finalAnswerKnown,
   answerBeatBelowBand = false,
   narrativeSuperseded,
   planAllowed,
@@ -2635,7 +2641,8 @@ function BeatStream({
   // card_id on final_answer) have no answer beat → narrative wasn't being
   // deduped → user saw the prose twice. Plus dropped the 50-char floor
   // (blocked 33-char Chinese narratives).
-  const answerTextForDedup = !runner.running
+  // "Post-stream" starts at `final_answer`, not at `done` (see `finalAnswerKnown` in TurnContainer).
+  const answerTextForDedup = finalAnswerKnown
     ? (runner.answer ?? "")
     : "";
   const suppressedNarrativeSegIds = computeNarrativeDedupSegIds(

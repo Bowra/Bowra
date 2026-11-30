@@ -9,20 +9,6 @@
 .personal-mcp-panel p {
   margin: 0;
 }
-.personal-mcp-page-header {
-  display: grid;
-}
-.personal-mcp-page-header h2 {
-  font-family: var(--font-v2-serif);
-  font-size: 1.75rem;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-}
-.personal-mcp-page-header p {
-  max-width: 680px;
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-}
 .personal-mcp-tabs {
   display: flex;
   gap: 4px;
@@ -31,21 +17,6 @@
 .personal-mcp-tab-panel {
   display: grid;
   gap: 20px;
-}
-.personal-mcp-risk-notice {
-  display: grid;
-  gap: 3px;
-  padding: 11px 13px;
-  color: var(--c-warn-ink);
-  background: var(--c-warn-soft);
-  border: var(--border-w, 1px) solid color-mix(in srgb, var(--c-warn) 22%, var(--c-line));
-  border-radius: var(--r-1);
-}
-.personal-mcp-risk-notice strong {
-  font-size: 0.75rem;
-}
-.personal-mcp-risk-notice p {
-  font-size: 0.75rem;
 }
 .personal-mcp-panel form {
   gap: 16px;
@@ -1007,3 +978,27 @@
     margin-right: 0;
   }
 }
+
+/* Connections tab: the team 「管理工具源」 layout (summary left, add right, one note line, shared source rows). */
+.personal-mcp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.personal-mcp-toolbar-summary {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-variant-numeric: tabular-nums;
+}
+.personal-mcp-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.personal-mcp-risk-line {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+

@@ -108,13 +108,16 @@ export function quoteLines(body: string, context: string, maxLines = 8): QuoteLi
 
 const FENCE_LINE = /^\s*```[\w-]*\s*$/;
 const BLOCK_TAG_END = /<\s*(?:br\s*\/?|\/\s*(?:p|div|li|tr|h[1-6]|table|ul|ol))\s*>/gi;
+// Table cells end with a space so neighbouring cells do not run together.
+const CELL_TAG_END = /<\s*\/\s*t[dh]\s*>[ \t]*/gi;
 const HTML_TAG = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/g;
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
 
 /**
- * Chunk text for display. Some parsers keep HTML paragraph tags or wrap a page in a Markdown code fence
- * (seen on 116: `<p>…</p>` and a ```markdown fence around a whole page). Show the words only; the stored
- * chunk, search and citations are unchanged.
+ * Chunk text for display. Some parsers keep HTML paragraph and table tags or wrap a page in a Markdown code fence
+ * (seen on 116: `<p>…</p>`, `<td style=…>`, `&gt;99%` and a ```markdown or ```html fence around a whole page). Show
+ * the words only, in file details, chat and report citation previews and the matrix quotes; the stored chunk,
+ * search and what the model reads are unchanged.
  */
 export function readableChunkText(content: string): string {
   const withoutFences = content
@@ -123,6 +126,7 @@ export function readableChunkText(content: string): string {
     .join("\n");
   return withoutFences
     .replace(BLOCK_TAG_END, "\n")
+    .replace(CELL_TAG_END, " ")
     .replace(HTML_TAG, "")
     .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (e) => ENTITIES[e] ?? e)
     .replace(/[ \t]+\n/g, "\n")
@@ -130,3 +134,13 @@ export function readableChunkText(content: string): string {
     .trim();
 }
 
+const PAGE_MARKER = /^#{1,6}[ \t]*Page[ \t]+(\d+)[ \t]*$/i;
+
+/**
+ * The page of a chunk that holds nothing but a parser page marker (PDF loaders write `## Page N` on its own line,
+ * and a heading split can leave it as a chunk of its own); null for any other chunk.
+ */
+export function pageMarkerOnly(content: string): number | null {
+  const m = PAGE_MARKER.exec(readableChunkText(content));
+  return m ? Number(m[1]) : null;
+}

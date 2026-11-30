@@ -998,12 +998,17 @@ async def _draw_chart(
         payload["anchor_heading"] = anchor_heading.strip()
     # Batch 2/c10 (PRD §3.11): structured provenance; source workspace persists with the section
     # (generic {tool, context_id, context_name}; names come from gateway-injected snapshots because core has no store access).
+    # A this-Turn bi_query artifact names the workspace it was read from, which a per-call `workspace` read
+    # may make differ from the selected one. Other artifacts (derived, earlier Turns) keep the selected workspace.
     # Legacy/no datarc context → omit field (frontend fallback renders nothing).
     _dws = ""
     _rp = getattr(ctx, "resolve_datarc_project", None)
     if callable(_rp):
         _dws = _rp() or ""
-    if _dws:
+    _recorded_source = _artifact_datarc_source(ctx, aid)
+    if _recorded_source is not None:
+        payload["data_source"] = dict(_recorded_source)
+    elif _dws:
         payload["data_source"] = {
             "tool": "datarc",
             "context_id": _dws,
@@ -2828,13 +2833,24 @@ def _apply_column_units(columns: list[ChartColumn], units: dict[str, str]) -> No
             column.currency_code = currency_identity(column.unit)
 
 
+def _artifact_datarc_source(ctx: Any, artifact_id: str) -> dict[str, str] | None:
+    """The `data_source` of the this-Turn bi_query that wrote ``artifact_id``, when recorded."""
+    sources = getattr(ctx, "datarc_artifact_sources", None)
+    recorded = sources.get(artifact_id) if isinstance(sources, dict) and artifact_id else None
+    return recorded if isinstance(recorded, dict) and recorded.get("context_id") else None
+
+
 def _enrich_units(cols: list[ChartColumn], ctx: Any, rows: list[dict[str, Any]] | None = None, *, artifact: Any = None) -> None:
-    """Look up metadata only for unchanged columns from a verified Datarc result."""
+    """Look up metadata only for unchanged columns from a verified Datarc result, in the workspace it was read from."""
     if not can_enrich_from_current_datarc_turn(artifact, str(getattr(ctx, "turn_id", "") or "")):
         return
     try:
         client = getattr(ctx, "datarc", None)
-        ws = ctx.resolve_datarc_project() if hasattr(ctx, "resolve_datarc_project") else ""
+        recorded = _artifact_datarc_source(ctx, str(getattr(artifact, "id", "") or ""))
+        if recorded is not None:
+            ws = recorded["context_id"]
+        else:
+            ws = ctx.resolve_datarc_project() if hasattr(ctx, "resolve_datarc_project") else ""
         lookup = lookup_from_source(client, ws or "")
         if lookup is not None:
             enrich_columns_with_units(cols, lookup, rows)

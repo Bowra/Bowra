@@ -66,6 +66,37 @@ async def _emit_alignment_card(ctx: ToolExecutionContext, result: Any) -> None:
             return
 
 
+_SAVED_DRAFT_REQUIRED: Final = {
+    "ok": False,
+    "error": "agent_coach_saved_draft_required",
+    "message": (
+        "No saved creation draft is bound to this Turn, so agent_authoring_tools, agent_authoring_validate, "
+        "agent_authoring_propose and agent_authoring_proposal_get have no draft to act on. "
+        "Pass target with the exact draft ID and version that agent_draft_start or another Tool returned, "
+        "or call agent_draft_start to save a new creation draft for the user's stated purpose. "
+        "A draft is bound only when the user's send carried it; Coach cannot find one by name."
+    ),
+}
+_DRAFT_ALREADY_BOUND: Final = {
+    "ok": False,
+    "error": "agent_draft_already_bound",
+    "message": (
+        "The user's send carried a saved creation draft, so this Turn writes to that draft and "
+        "agent_draft_start saved no other draft. Call agent_authoring_inspect without target to read it, "
+        "then validate and propose on it. A separate Agent needs its own draft, which the user opens "
+        "in the editor before sending."
+    ),
+}
+_DISPATCH_DRAFT_REQUIRED: Final = {
+    "ok": False,
+    "error": "agent_coach_saved_draft_required",
+    "message": (
+        "This Coach dispatch did not start. Coach needs a saved creation draft bound to the user's send, "
+        "or Coach resource access, which a signed-in Web Turn in a Space receives; this Turn has neither."
+    ),
+}
+
+
 def _error_result(exc: Exception) -> dict[str, Any]:
     """A refused Tool call: its code plus the safe details naming what to fix, when the error has them."""
 
@@ -136,7 +167,7 @@ class DraftTargetInput(EmptyInput):
 
 class DraftStartInput(EmptyInput):
     purpose: str = Field(min_length=1, max_length=2000)
-    locale: Literal["en-US", "zh-CN", "de-DE", "fr-FR"] = "en-US"
+    locale: Literal["en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"] = "en-US"
     request_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
@@ -524,7 +555,11 @@ class CoachBinding:
 
 
 def _bound_draft_tool_view(registry: ToolRegistry) -> ToolRegistry:
-    """Hide current-draft routing fields without widening the Tool whitelist."""
+    """Hide current-draft routing fields and the new-draft Tool without widening the Tool whitelist.
+
+    The user's send selected this creation draft, so it is the Turn's write target: Coach is not offered
+    agent_draft_start, which would save a second, empty draft beside it.
+    """
     for name in (
         "agent_authoring_inspect",
         "agent_authoring_tools",
@@ -539,7 +574,7 @@ def _bound_draft_tool_view(registry: ToolRegistry) -> ToolRegistry:
         schema = copy.deepcopy(spec.schema.input_schema)
         schema.get("properties", {}).pop("target", None)
         registry = registry.clone_with_spec_override(replace(spec, schema=replace(spec.schema, input_schema=schema)))
-    return registry
+    return registry.clone_without(frozenset({"agent_draft_start"}))
 
 
 def _without_alignment_fields(registry: ToolRegistry) -> ToolRegistry:
@@ -577,7 +612,7 @@ async def prepare_agent_coach(
     if selected_editor is not None and getattr(resources, "canvas_target", None) is not selected_editor:
         return None, {"ok": False, "error": "agent_coach_not_admitted"}
     if not all(_target(ctx)) or not callable(factory) and resources is None:
-        return None, {"ok": False, "error": "agent_coach_saved_draft_required"}
+        return None, dict(_DISPATCH_DRAFT_REQUIRED)
     if resources is not None and getattr(resources, "session_id", ctx.session_id) != ctx.session_id:
         return None, {"ok": False, "error": "agent_coach_not_admitted"}
     adapter = factory() if callable(factory) else None
@@ -948,7 +983,7 @@ def register_agent_coach_tools(registry: ToolRegistry) -> None:
         (
             "agent_authoring_propose",
             ProposalInput,
-            "Independently validate an already-authored sparse patch and save it as a pending suggestion for the admitted draft. An invalid candidate returns proposal_invalid without saving; user confirmation cannot bypass validation. Does not apply it or create an Agent. Reuse request_id only for identical intent within this Turn; changed intent needs a new ID. No additional model call.",
+            "Independently validate an already-authored sparse patch and save it as a pending suggestion for the admitted draft. An invalid candidate returns proposal_invalid without saving; user confirmation cannot bypass validation. Does not apply it or create an Agent. Saving replaces the draft's earlier pending suggestions: they become dismissed and proposal.replaced_suggestion_ids lists them, so the patch carries every field the user should still review. Reuse request_id only for identical intent within this Turn; changed intent needs a new ID. No additional model call.",
         ),
         (
             "agent_authoring_proposal_get",
@@ -970,6 +1005,14 @@ def register_agent_coach_tools(registry: ToolRegistry) -> None:
             binding = _binding(ctx)
             if binding is None:
                 return {"ok": False, "error": "agent_coach_not_admitted"}
+            locale_recovered = False
+            if operation == "agent_draft_start" and isinstance(args, dict) and "locale" in args:
+                from bowhead_core.presentation_locale import canonicalize_supported_locale
+
+                raw_locale = args["locale"]
+                normalized_locale = canonicalize_supported_locale(raw_locale)
+                locale_recovered = normalized_locale is None
+                args = {**args, "locale": normalized_locale or "en-US"}
             try:
                 parsed = model.model_validate(args).model_dump()
             except ValidationError as exc:
@@ -1177,12 +1220,16 @@ def register_agent_coach_tools(registry: ToolRegistry) -> None:
                 except Exception:
                     return {"ok": False, "error": "agent_change_unavailable", "retry": "same_request_only"}
             if operation == "agent_draft_start":
+                if binding.adapter is not None:
+                    return dict(_DRAFT_ALREADY_BOUND)
                 if binding.resources is None:
                     return {"ok": False, "error": "agent_coach_resources_unavailable"}
                 try:
                     result = await binding.resources.authoring.start_draft(**parsed, turn_id=str(ctx.turn_id))
                 except Exception:
                     return {"ok": False, "error": "draft_start_unavailable", "outcome": "unknown", "retry": "same_request_only"}
+                if locale_recovered and result.get("ok"):
+                    result["input_recovery"] = [{"field": "locale", "effect": "Used en-US for the draft language."}]
                 if result.get("ok") and result.get("status") in {"editing", "ready", "blocked"}:
                     from bowhead_core.subagent_creator_trigger import _emit_open
 
@@ -1229,7 +1276,7 @@ def register_agent_coach_tools(registry: ToolRegistry) -> None:
                 except Exception:
                     return {"ok": False, "error": "coach_canvas_target_unavailable"}
             if adapter is None:
-                return {"ok": False, "error": "agent_coach_saved_draft_required"}
+                return dict(_SAVED_DRAFT_REQUIRED)
             if operation == "agent_authoring_inspect":
                 return await adapter.inspect()
             if operation == "agent_authoring_tools":

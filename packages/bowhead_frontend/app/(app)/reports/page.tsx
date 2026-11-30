@@ -12,7 +12,6 @@
 
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState, useMemo, useRef } from "react";
-import Link from "next/link";
 import { PageFrame, PageHeader } from "@/components/shell/page-frame";
 import { REPORTS_PAGE_SIZE, ReportListFooter } from "@/components/reports/report-list-footer";
 import {
@@ -36,7 +35,7 @@ import { useCanvasExport } from "@/lib/use-canvas-export";
 import { ExportToast, ExportsDrawer } from "@/components/canvas/export-ui";
 import { reportDisplayTitle } from "@/lib/report-title";
 import { AUTO_EXPORT_FMTS, copyPermissionedReportLink, reportExportHrefForSession, reportHrefForSession } from "@/lib/report-share";
-import { Doc, FileDown, Search, Spinner } from "@/components/icons";
+import { Doc, FileDown, Spinner } from "@/components/icons";
 import { track } from "@/lib/metrics";
 import { ShareDialog } from "@/components/share/share-dialog";
 import { ShAudienceBadge, ShIcon, ShPermTag, T } from "@/components/share/share-ui";
@@ -46,10 +45,12 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { ActiveFilterChips } from "@/components/ui/active-filter-chips";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { useResultPinActions } from "@/lib/use-result-pin-actions";
+import { SearchField } from "@/components/ui/search-field";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ListTime as SharedListTime } from "@/components/ui/list-time";
 import { useEntitlement } from "@/lib/entitlement-store";
 import { toast } from "@/lib/use-toast";
+import { AppLink, ButtonLink } from "@/components/ui/button-link";
 import { appPath } from "@/lib/base-path";
 import type { ExportFmt } from "@/lib/use-canvas-export";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
@@ -326,13 +327,7 @@ export default function ReportsPage() {
       <PageHeader description={t("description")} />
 
       <section className="reports-library-controls" aria-label={t("filters_aria")}>
-        <label className="reports-search">
-          <Search aria-hidden="true" />
-        <input
-          type="text" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder={t("search_placeholder")}
-        />
-        </label>
+        <SearchField type="text" label={t("search_placeholder")} value={q} onChange={setQ} />
         {/* Polish spec 2f: "Space: All ⌄" / "Sort: Recently updated ⌄" menu buttons replace the native selects. */}
         <FilterMenuButton
           value={workspaceFilter}
@@ -471,10 +466,10 @@ export default function ReportsPage() {
               >
                 <div className="reports-row-main">
                   <div className="reports-row-title-line">
-                    <Link href={appPath(href)} className="reports-row-title">
+                    <AppLink href={href} className="reports-row-title">
                       <Doc aria-hidden="true" />
                       <span>{title}</span>
-                    </Link>
+                    </AppLink>
                     {r.audience && <span className="reports-row-audience"><ShAudienceBadge level={r.audience} n={r.share_count} /></span>}
                   </div>
                   <div className="reports-card-meta">
@@ -510,9 +505,9 @@ export default function ReportsPage() {
                   <ListTime iso={r.updated_at} />
                 </div>
                 <div className="reports-card-actions">
-                  <Link href={appPath(href)} className="settings-button settings-button--secondary settings-button--sm reports-row-open">
+                  <ButtonLink href={href} size="sm" className="reports-row-open">
                     {t("open")}
-                  </Link>
+                  </ButtonLink>
                   {hideShareForReadOnly ? null : (
                     <button type="button" onClick={() => setShareTarget({ rid: r.session_id, label: title })} className="settings-button settings-button--secondary settings-button--sm">
                       {t("share")}
@@ -582,7 +577,7 @@ export default function ReportsPage() {
           </div>
           <div className="legacy-reports-shared-list">
             {visibleShared.map((r) => (
-              <Link key={r.id} href={appPath(reportHref(r))} className="legacy-reports-shared-row">
+              <AppLink key={r.id} href={reportHref(r)} className="legacy-reports-shared-row">
                 <span className="legacy-reports-shared-icon">
                   <Doc aria-hidden="true" />
                 </span>
@@ -592,7 +587,7 @@ export default function ReportsPage() {
                 </div>
                 <ShPermTag label={t("can_view")} />
                 <ShIcon name="chevR" size={12} style={{ color: T.ink4 }} />
-              </Link>
+              </AppLink>
             ))}
           </div>
           <ReportListFooter

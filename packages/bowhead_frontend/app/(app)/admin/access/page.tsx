@@ -1,10 +1,12 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { RuleGroupDialog } from "@/components/admin/access/local-directory-dialogs";
+import { Tab, Tabs, TabList, TabPanel } from "@/components/ui/tabs";
 import { KnowledgeGrantReport } from "@/components/admin/access/knowledge-grant-report";
-import { AccessField as Field, RESOURCE_KINDS, ResourceGrantForm, permissionsForResource } from "@/components/admin/access/resource-grant-form";
+import { AccessField as Field, GrantTarget, teamMemberOptions, RESOURCE_KINDS, ResourceGrantForm, permissionsForResource } from "@/components/admin/access/resource-grant-form";
 import { useKnowledgeBasesEnabled } from "@/components/knowledge/bases/use-knowledge-bases";
 import { DirectoryProvisioning } from "@/edition/directory-provisioning";
 import { AdminShell } from "@/components/admin-shell";
@@ -15,6 +17,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
 import {
   adminAccessErrorKey,
   type AccessGroup,
@@ -96,8 +99,16 @@ function resourcePlaceholder(kind: string, t: TFn): string {
   return t("ph_resource_id");
 }
 
+function AccessTask({ enabled, value, children }: { enabled: boolean; value: string; children: ReactNode }) {
+  return enabled ? <TabPanel value={value} keepMounted>{children}</TabPanel> : <>{children}</>;
+}
+
 export default function AdminAccessPage() {
   const t = useTranslations("admin.access");
+  const directoryText = useTranslations("localDirectory");
+  const [task, setTask] = useState("groups");
+  const [ruleDialog, setRuleDialog] = useState<{ teamId: string; group?: AccessGroup } | null>(null);
+  const [memberLabel, setMemberLabel] = useState("");
   // Localize reasons from status and known backend detail; status/error codes and request ID go only into diagnostics.
   const showFailure = (err: unknown) => setError(shownError(t(adminAccessErrorKey(err)), err));
   // Mobile width (< 640) turns both tables into list rows (decision 12).
@@ -130,6 +141,8 @@ export default function AdminAccessPage() {
   const auth = useAuthRedirect({ requireTeamAdmin: true });
   // Knowledge bases (FEATURE_KNOWLEDGE_BASES): the read-only knowledge base grant report; off, the page is today's.
   const knowledgeBases = useKnowledgeBasesEnabled();
+  const teamId = auth.me?.team_id;
+  const localDirectory = auth.me?.capabilities?.local_directory === true;
 
   const [groups, setGroups] = useState<AccessGroup[]>([]);
   const [grants, setGrants] = useState<ResourceGrant[]>([]);
@@ -285,11 +298,22 @@ export default function AdminAccessPage() {
           <LoadingSkeleton rows={3} label={t("loading")} />
         ) : null}
 
+        <Tabs value={task} onValueChange={setTask}>
+          {localDirectory && <TabList appearance="underline" aria-label={t("title")}>
+            <Tab value="groups">{directoryText("groups")}</Tab>
+            <Tab value="grants">{t("resource_grants")}</Tab>
+            <Tab value="explain">{t("explain")}</Tab>
+          </TabList>}
+        <AccessTask enabled={localDirectory} value="groups">
         <section className="access-grid">
           <div className="access-panel">
             <div className="access-panel-head">
               <h2>{t("groups")}</h2>
-              <span>{groups.length}</span>
+              {localDirectory && teamId ? (
+                <button type="button" className={REFRESH_BUTTON_CLASS} onClick={() => setRuleDialog({ teamId })}>
+                  {directoryText("createRule")}
+                </button>
+              ) : <span>{groups.length}</span>}
             </div>
             <form className="access-form" onSubmit={onCreateGroup}>
               <Field label={t("name")}>
@@ -325,6 +349,7 @@ export default function AdminAccessPage() {
                   onClick={() => setSelectedGroupId(g.id)}
                 >
                   <strong>{g.name}</strong>
+                  {g.membership_rule && <span>{directoryText("ruleGroup")}</span>}
                   <span>{shortId(g.workspace_id ?? "team-wide")} · {t("users_suffix", { count: g.member_count })}</span>
                 </button>
               ))}
@@ -337,7 +362,24 @@ export default function AdminAccessPage() {
               <h2 ref={membersHeadingRef} tabIndex={-1}>{t("members")}</h2>
               <span>{selectedGroup ? selectedGroup.name : "-"}</span>
             </div>
-            {selectedGroup?.directory_managed ? <p>{t("directory_managed")}</p> : <form className="access-form" onSubmit={onAddMember}>
+            {selectedGroup?.membership_rule ? <div>
+              <p>{directoryText("ruleGroup")} · {[selectedGroup.membership_rule.department, selectedGroup.membership_rule.title].filter(Boolean).join(" · ")}</p>
+              {localDirectory && teamId && (
+                <button type="button" className={REFRESH_BUTTON_CLASS} onClick={() => setRuleDialog({ teamId, group: selectedGroup })}>
+                  {directoryText("editRule")}
+                </button>
+              )}
+            </div> : selectedGroup?.directory_managed ? <p>{t("directory_managed")}</p> : <form className="access-form" onSubmit={onAddMember}>
+              {localDirectory ? <GrantTarget
+                label={directoryText("member")}
+                searchLabel={directoryText("findMember")}
+                load={teamMemberOptions}
+                value={memberForm.user_id ? { id: memberForm.user_id, label: memberLabel || memberForm.user_id } : null}
+                onChange={option => {
+                  setMemberForm(f => ({ ...f, user_id: option?.id ?? "" }));
+                  setMemberLabel(option?.label ?? "");
+                }}
+              /> :
               <Field label={t("user_id")}>
                 <input
                   required
@@ -345,7 +387,7 @@ export default function AdminAccessPage() {
                   value={memberForm.user_id}
                   onChange={(e) => setMemberForm((f) => ({ ...f, user_id: e.target.value }))}
                 />
-              </Field>
+              </Field>}
               <Field label={t("role")}>
                 <select
                   className={INPUT_CLASS}
@@ -356,7 +398,7 @@ export default function AdminAccessPage() {
                   <option value="manager">{t("role_manager")}</option>
                 </select>
               </Field>
-              <button type="submit" className={BUTTON_CLASS} disabled={!selectedGroup}>{t("add")}</button>
+              <button type="submit" className={BUTTON_CLASS} disabled={!selectedGroup || !memberForm.user_id.trim()}>{t("add")}</button>
             </form>}
             <div className="access-table-wrap ui-table-frame">
               {listLayout ? (
@@ -367,7 +409,7 @@ export default function AdminAccessPage() {
                       title={m.email || shortId(m.user_id)}
                       subtitle={m.display_name || m.user_id}
                       status={<span className="access-role-badge">{t(m.role === "manager" ? "role_manager" : "role_member")}</span>}
-                      actions={!selectedGroup?.directory_managed &&
+                      actions={!selectedGroup?.directory_managed && !selectedGroup?.membership_rule &&
                         <RowActionsMenu
                           label={t("more_actions_for", { name: m.email || shortId(m.user_id) })}
                           actions={[{
@@ -382,7 +424,7 @@ export default function AdminAccessPage() {
                   ))}
                 </ListRows>
               ) : (
-              <table className="access-table ui-table">
+              <Table frame={false} className="access-table access-table--members" label={t("members")}>
                 <thead>
                   <tr>
                     <th>{t("col_user")}</th>
@@ -392,14 +434,14 @@ export default function AdminAccessPage() {
                 </thead>
                 <tbody>
                   {members.map((m) => (
-                    <tr key={m.user_id}>
+                    <TableRow key={m.user_id}>
                       <td>
                         <strong>{m.email || shortId(m.user_id)}</strong>
                         <span>{m.display_name || m.user_id}</span>
                       </td>
                       <td>{t(m.role === "manager" ? "role_manager" : "role_member")}</td>
-                      <td className="ui-table-actions">
-                        {!selectedGroup?.directory_managed && <RowActionsMenu
+                      <TableActionsCell>
+                        {!selectedGroup?.directory_managed && !selectedGroup?.membership_rule && <RowActionsMenu
                           label={t("more_actions_for", { name: m.email || shortId(m.user_id) })}
                           actions={[{
                             id: "remove",
@@ -408,11 +450,11 @@ export default function AdminAccessPage() {
                             onSelect: () => setPendingRemoval({ userId: m.user_id, name: m.email || shortId(m.user_id) }),
                           }]}
                         />}
-                      </td>
-                    </tr>
+                      </TableActionsCell>
+                    </TableRow>
                   ))}
                 </tbody>
-              </table>
+              </Table>
               )}
               {members.length === 0 ? <div className="access-muted">{t("no_members")}</div> : null}
             </div>
@@ -421,6 +463,8 @@ export default function AdminAccessPage() {
 
         {auth.me && <DirectoryProvisioning key={auth.me.team_id} teamId={auth.me.team_id} onPublished={reload} />}
 
+        </AccessTask>
+        <AccessTask enabled={localDirectory} value="grants">
         <section className="access-panel access-wide">
           <div className="access-panel-head">
             <h2 ref={grantsHeadingRef} tabIndex={-1}>{t("resource_grants")}</h2>
@@ -457,7 +501,7 @@ export default function AdminAccessPage() {
                 ))}
               </ListRows>
             ) : (
-            <table className="access-table ui-table">
+            <Table frame={false} className="access-table" label={t("resource_grants")}>
               <thead>
                 <tr>
                   <th>{t("col_resource")}</th>
@@ -469,7 +513,7 @@ export default function AdminAccessPage() {
               </thead>
               <tbody>
                 {grants.map((g) => (
-                  <tr key={g.id}>
+                  <TableRow key={g.id}>
                     <td>
                       <strong>{g.resource_kind}</strong>
                       <span>{shortId(g.resource_id)}</span>
@@ -484,7 +528,7 @@ export default function AdminAccessPage() {
                         {t(g.effect === "deny" ? "effect_deny" : "effect_allow")}
                       </span>
                     </td>
-                    <td className="ui-table-actions">
+                    <TableActionsCell>
                       <RowActionsMenu
                         label={t("more_actions_for", { name: `${g.resource_kind} ${shortId(g.resource_id)}` })}
                         actions={[{
@@ -494,17 +538,19 @@ export default function AdminAccessPage() {
                           onSelect: () => setPendingRevoke(grantConfirmTarget(g)),
                         }]}
                       />
-                    </td>
-                  </tr>
+                    </TableActionsCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </Table>
             )}
           </div>
         </section>
 
         {knowledgeBases ? <KnowledgeGrantReport refreshKey={refreshTick} /> : null}
 
+        </AccessTask>
+        <AccessTask enabled={localDirectory} value="explain">
         <section className="access-panel access-wide">
           <div className="access-panel-head">
             <h2>{t("explain")}</h2>
@@ -563,8 +609,25 @@ export default function AdminAccessPage() {
             </div>
           ) : null}
         </section>
+        </AccessTask>
+        </Tabs>
       </div>
 
+      {ruleDialog && localDirectory && ruleDialog.teamId === teamId && (
+        <RuleGroupDialog
+          teamId={ruleDialog.teamId}
+          group={ruleDialog.group}
+          onClose={() => {
+            setRuleDialog(null);
+            if (ruleDialog.group) reload();
+          }}
+          onSaved={id => {
+            setSelectedGroupId(id);
+            setRuleDialog(null);
+            reload();
+          }}
+        />
+      )}
       {pendingRemoval && selectedGroup ? (
         <ConfirmDialog
           title={t("remove_member_confirm_title", { name: pendingRemoval.name })}
@@ -700,8 +763,8 @@ export default function AdminAccessPage() {
         }
         .access-list strong,
         .access-list span,
-        .access-table span,
-        .access-table strong {
+        :global(.access-table) span,
+        :global(.access-table) strong {
           overflow-wrap: anywhere;
         }
         .access-list span {
@@ -713,13 +776,18 @@ export default function AdminAccessPage() {
           border: 1px solid var(--c-line);
           border-radius: 8px;
         }
-        .access-table {
+        /* The shared Table renders the <table> and TableRow its <tr>, outside this page's style scope. */
+        :global(.access-table) {
           width: 100%;
           border-collapse: collapse;
           min-width: 560px;
           font-size: 0.8125rem;
         }
-        .access-table th {
+        /* User, role and actions fit the narrow member card; only the grant table needs the scrolling minimum. */
+        :global(.access-table.access-table--members) {
+          min-width: 0;
+        }
+        :global(.access-table) th {
           text-align: left;
           color: var(--c-ink-3);
           font-weight: 500;
@@ -727,15 +795,15 @@ export default function AdminAccessPage() {
           border-bottom: 1px solid var(--c-line);
           white-space: nowrap;
         }
-        .access-table td {
+        :global(.access-table) td {
           padding: 9px 10px;
           border-bottom: 1px solid var(--c-line);
           vertical-align: top;
         }
-        .access-table tr:last-child td {
+        :global(.access-table tr:last-child) td {
           border-bottom: 0;
         }
-        .access-table td > span {
+        :global(.access-table) td > span {
           display: block;
           color: var(--c-ink-3);
           font-size: 0.75rem;

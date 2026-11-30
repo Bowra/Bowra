@@ -78,6 +78,7 @@ describe("AgentLocalizationPanel", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    delete (window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean }).__BOWHEAD_SPANISH_ENABLED__;
   });
 
   it("keeps AI output editable and requires a saved draft before confirmation", async () => {
@@ -125,7 +126,9 @@ describe("AgentLocalizationPanel", () => {
   it.each([
     ["de-DE", "德语", "Finanzassistent"],
     ["fr-FR", "Français", "Assistant financier"],
+    ["es-ES", "Español", "Asistente financiero"],
   ] as const)("saves and confirms a %s listing translation", async (locale, label, translatedName) => {
+    if (locale === "es-ES") (window as Window & { __BOWHEAD_SPANISH_ENABLED__?: boolean }).__BOWHEAD_SPANISH_ENABLED__ = true;
     vi.mocked(saveAgentLocalization).mockResolvedValue(item({
       locale,
       fields: { display_name: translatedName, summary: "Translated summary" },
@@ -153,6 +156,12 @@ describe("AgentLocalizationPanel", () => {
     await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
     fireEvent.click(confirm);
     await waitFor(() => expect(confirmAgentLocalization).toHaveBeenCalledWith("osa_1", locale, 1));
+  });
+
+  it("does not offer a new Spanish listing while Spanish is disabled", async () => {
+    renderIntl(<AgentLocalizationPanel agentId="osa_1" archived={false} parentDirty={false} refreshToken="awc_1:1" onLocalizationChanged={() => undefined} />);
+    await screen.findByText("财务助手");
+    expect(within(screen.getByRole("combobox", { name: "翻译语言" })).queryByRole("option", { name: "Español" })).toBeNull();
   });
 
   it("stays absent when M4 is unavailable", async () => {

@@ -23,7 +23,7 @@ import aiosqlite
 from bowhead_core._db import open_shared_ctx
 from bowhead_core.agent_listing_safety import scan_agent_listing
 from bowhead_core.audit_actions import AuditAction
-from bowhead_core.resource_dependency_projection import invalidate_working_copy_projection_conn
+from bowhead_core.resource_dependency_projection import refresh_working_copy_projection_conn
 from bowhead_core.secret_redaction import extract_secrets
 from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_core.user_store import UserStore
@@ -562,7 +562,7 @@ class AgentTaxonomyStore:
                 )
                 if updated.rowcount != 1:
                     raise AgentTaxonomyConflictError("agent_working_copy_version_conflict")
-                await invalidate_working_copy_projection_conn(
+                await refresh_working_copy_projection_conn(
                     db,
                     team_id=team_id,
                     working_copy_id=str(working["id"]),

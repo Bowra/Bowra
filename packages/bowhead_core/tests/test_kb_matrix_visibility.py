@@ -69,11 +69,12 @@ async def _matrix(env: Env, file_ids: list[str], *, visibility: str = "space", c
     )
 
 
-def test_the_switch_is_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_switch_is_on_unless_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FEATURE_KB_MATRIX_PRIVATE", raising=False)
-    assert private_matrices_enabled() is False
-    monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", "1")
     assert private_matrices_enabled() is True
+    for off in ("0", "false", "no", "off"):
+        monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", off)
+        assert private_matrices_enabled() is False
 
 
 # ─── store ─────────────────────────────────────────────────

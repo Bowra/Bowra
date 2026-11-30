@@ -37,6 +37,7 @@ from bowhead_core.ordinary_lead_continuation import (
     reopen_ordinary_checkpoint,
     require_live_worker_in_tx,
     retained_lead_call,
+    tool_schema_digests,
     typed_answer,
 )
 
@@ -591,6 +592,8 @@ async def capture_ordinary_lead_loop(
         loop_budget=loop_budget,
         next_iteration=next_iteration,
         tool_schema_hash=content_hash([asdict(schema) for schema in schemas]),
+        tool_schema_digests=tool_schema_digests(schemas),
+        answer_card_entry=getattr(ctx, "answer_card_entry", False) is True,
         preferred_provider=getattr(ctx, "preferred_provider", None),
         preferred_model=getattr(ctx, "preferred_model", None),
         model_config_version=state.model_config_version,
@@ -818,6 +821,10 @@ async def restore_ordinary_lead(ctx: ToolExecutionContext, bus: TurnEventBus) ->
         await db.commit()
     state.consumed = True
     ctx.knowledge_direct_use = checkpoint.knowledge_read is not None
+    if checkpoint.answer_card_entry is not None:
+        # A resumed generation is otherwise never eligible for answer cards, so
+        # it would deny their Tool and advertise a different Tool set.
+        ctx.answer_card_entry = checkpoint.answer_card_entry
     state.final_bounce_count["n"] = checkpoint.final_bounce_count
     ctx._psi_parsed_results = parsed
     ctx._psi_pinned_snapshot = context["pinned"]

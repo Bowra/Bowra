@@ -171,7 +171,7 @@ def auto_fix_payload(payload: dict[str, Any], *, revision: bool = False, authore
     # short-answer bounds (not short-circuited above) → downgrade: pop the field, record a fix, and continue through
     # the report/legacy pipeline. Previously this shape triggered validate's "requires the bounded short-answer
     # shape" plus missing title/recommendations hard rejection; rejection wording itself taught the peer to revert
-    # to report mode (116 t_0f77a0a0bd3b: the peer said to remove delivery_surface and use
+    # to report mode (an observed execution: the peer said to remove delivery_surface and use
     # the standard report payload). Lead/terminal evidence ultimately decides the delivery surface, not this field.
     if payload.get("delivery_surface") == "chat":
         payload.pop("delivery_surface", None)
@@ -184,6 +184,10 @@ def auto_fix_payload(payload: dict[str, Any], *, revision: bool = False, authore
             )
         )
         logger.info("payload_auto_fix.delivery_surface_downgraded")
+
+    # R7 states how many insights arrived: "dropped" is only true when some were given.
+    _given = payload.get("insights")
+    insights_given = len(_given) if isinstance(_given, list) else 0
 
     # Step 1: coerce enums (idempotent string normalization)
     _coerce_sentiments(payload, fixes)  # R20
@@ -216,14 +220,24 @@ def auto_fix_payload(payload: dict[str, Any], *, revision: bool = False, authore
             payload=payload,
             fixes=fixes,
             hard_reject=True,
-            hard_reject_reason=(
-                "R7: all insights dropped during auto-fix; peer produced no usable "
-                "report content. Re-emit with valid insights[] (每条 ≥1 evidence, narrative ≥30 字, "
-                "无空壳词); 没有真数据就改返 bail 信封 error.kind, 别硬凑."
-            ),
+            hard_reject_reason=r7_reason(insights_given),
         )
 
     return AutoFixResult(payload=payload, fixes=fixes)
+
+
+def r7_reason(insights_given: int) -> str:
+    """The R7 refusal as mechanism facts.
+
+    The earlier text said insights were "dropped" when none had been given and told the
+    helper to re-emit insights. After a refused chat return lost its delivery_surface, helpers
+    on 116 wrote process notes as insights to pass (spike helper-return-shape-2026-11-29).
+    """
+    if insights_given:
+        lead = f"R7: all {insights_given} insights were dropped during auto-fix; each needs title, thesis, narrative and evidence."
+    else:
+        lead = "R7: payload has no insights."
+    return lead + " A report needs at least one insight with evidence. With no data to report, return payload.error with kind and message instead."
 
 
 # ─────────────────────────────────────────────────────────────

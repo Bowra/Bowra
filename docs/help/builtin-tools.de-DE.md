@@ -4,7 +4,7 @@ Teamverantwortliche und Teamadministratoren können die von Bowra unterstützten
 
 ## Tavily
 
-Wählen Sie **＋ Integrierten Dienst hinzufügen**, dann Tavily. Fügen Sie den API-Schlüssel ein und wählen Sie **Prüfen und speichern**. Bowra prüft den Schlüssel und speichert ihn anschließend verschlüsselt. Nach dem Speichern können Sie den Schlüssel jederzeit bearbeiten und das Tool ein- oder ausschalten.
+Wählen Sie **＋ Integrierten Dienst hinzufügen**, dann Tavily. Fügen Sie den API-Schlüssel ein und wählen Sie **Testen und speichern**. Bowra testet den Schlüssel und speichert ihn anschließend verschlüsselt. Nach dem Speichern können Sie den Schlüssel jederzeit bearbeiten und das Tool ein- oder ausschalten.
 
 Ist Tavily aktiviert, können Team-Agents mit Websuche das Tool verwenden. Ist es deaktiviert, verwenden neue Suchanfragen Tavily nicht mehr. Der API-Schlüssel wird Teammitgliedern und Agents niemals angezeigt.
 
@@ -32,13 +32,13 @@ Jede Suche, jeder Lesevorgang, jeder Crawl und jede Recherche verbraucht Credits
 
 ## Datarc
 
-Wählen Sie **＋ Integrierten Dienst hinzufügen → Datarc**. Geben Sie einen Konfigurationsnamen, den Endpunkt und den Verbindungsschlüssel ein. Der Endpunkt ist die Stammadresse des Datarc-Dienstes, zum Beispiel `https://openapi.datarc.cn`; geben Sie keinen bestimmten API-Pfad ein. Nach erfolgreicher Prüfung wird der Schlüssel verschlüsselt gespeichert. In der Liste erscheint die Verbindung als „Datarc – Konfigurationsname“.
+Wählen Sie **＋ Integrierten Dienst hinzufügen → Datarc**. Geben Sie einen Konfigurationsnamen, die Adresse und den Verbindungsschlüssel ein. Die Adresse ist die Stammadresse des Datarc-Dienstes, zum Beispiel `https://openapi.datarc.cn`; geben Sie keinen bestimmten API-Pfad ein. Nach erfolgreicher Prüfung wird der Schlüssel verschlüsselt gespeichert. In der Liste erscheint die Verbindung als „Datarc – Konfigurationsname“.
 
 Ein Team kann mehrere Datarc-Verbindungen hinzufügen und sie in den Tool-Einstellungen von Agents getrennt zuweisen. Weisen Sie beispielsweise „Datarc – Finanzen“ einem Finanz-Agent und „Datarc – Vertrieb“ einem Vertriebs-Agent zu. Wenn Sie eine Verbindung umbenennen, bleiben bestehende Zuweisungen erhalten. Wird eine Verbindung deaktiviert oder gelöscht, wechseln Agents nicht automatisch zu einer anderen Verbindung.
 
 Beim Erstellen oder Bearbeiten einer Verbindung liest Bowra die API-Berechtigungen des Schlüssels, die erreichbaren Arbeitsbereiche und das Ablaufdatum aus. Im Bearbeitungsfenster werden die Ergebnisse nach Berechtigungen, verfügbaren Tools, Arbeitsbereichen und Gültigkeit gruppiert angezeigt. Die Liste der Arbeitsbereiche ist standardmäßig eingeklappt und lässt sich ausklappen. Wählen Sie **Erneut prüfen**, um den Umfang zu aktualisieren. Eine ältere Verbindung stellt Agents erst nach ihrer ersten erfolgreichen Prüfung Tools bereit. Das gilt auch, nachdem die Schlüsselprüfung fehlgeschlagen oder der Schlüssel abgelaufen ist.
 
-Einige ältere Datarc-Versionen geben die Schlüsselberechtigungen nicht zurück. In diesen Fällen prüft Bowra den Schlüssel, indem es die erreichbaren Arbeitsbereiche ausliest, zeigt die Berechtigungen als **Alle Berechtigungen** an und stellt alle drei Funktionen bereit. Ob eine Abfrage tatsächlich funktioniert, hängt weiterhin von den Berechtigungen des Schlüssels in Datarc ab. Wenn die Prüfung des Verbindungsschlüssels fehlschlägt, kontrollieren Sie, ob der Schlüssel korrekt und noch gültig ist. Falls gemeldet wird, dass der Endpunkt keine Datarc-API bereitstellt, prüfen Sie, ob Sie die Stammadresse des Datarc-Dienstes eingegeben haben.
+Einige ältere Datarc-Versionen geben die Schlüsselberechtigungen nicht zurück. In diesen Fällen prüft Bowra den Schlüssel, indem es die erreichbaren Arbeitsbereiche ausliest, zeigt die Berechtigungen als **Alle Berechtigungen** an und stellt alle drei Funktionen bereit. Ob eine Abfrage tatsächlich funktioniert, hängt weiterhin von den Berechtigungen des Schlüssels in Datarc ab. Wenn die Prüfung des Verbindungsschlüssels fehlschlägt, kontrollieren Sie, ob der Schlüssel korrekt und noch gültig ist. Falls gemeldet wird, dass die Adresse keine Datarc-API bereitstellt, prüfen Sie, ob Sie die Stammadresse des Datarc-Dienstes eingegeben haben.
 
 Je nach Berechtigungen des Schlüssels stellt Bowra **Arbeitsbereiche auflisten**, **Datenschema prüfen** und **Daten abfragen** bereit. Diese Funktionen gehören zu einer Verbindung und müssen nicht einzeln für einen Agent eingerichtet werden.
 
@@ -74,7 +74,7 @@ Datarc – Vertrieb
   Arbeitsbereiche auflisten, Daten abfragen
 ```
 
-Auf der Agent-Seite werden zwei Verbindungskarten statt fünf ähnlich benannter Tools angezeigt. Jedes Tool bleibt an seine eigene Verbindung gebunden. Die Verbindungen verwenden niemals denselben Endpunkt oder Schlüssel.
+Auf der Agent-Seite werden zwei Verbindungskarten statt fünf ähnlich benannter Tools angezeigt. Jedes Tool bleibt an seine eigene Verbindung gebunden. Die Verbindungen verwenden niemals dieselbe Adresse oder denselben Schlüssel.
 
 Beim Abfragen von Daten wird der tatsächliche Umfang durch den Verbindungsschlüssel, die aktuellen Mitgliedschaftsberechtigungen der Person in Datarc und die für den Agent gespeicherten Tools begrenzt. Ist nur ein Arbeitsbereich zugänglich, wird er automatisch ausgewählt. Sind mehrere zugänglich, bittet der Agent um eine Auswahl. Wenn kein Datarc-Konto gefunden wird, prüfen Sie, ob Ihre Bowra-Anmelde-E-Mail in dieser Datarc-Instanz eingerichtet und zum Zielarbeitsbereich hinzugefügt wurde.
 

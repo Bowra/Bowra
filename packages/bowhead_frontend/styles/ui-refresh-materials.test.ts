@@ -173,9 +173,8 @@ describe("13 处模糊的去处", () => {
     expect(stripComments(read("app/globals.css"))).toMatch(/\.home-work-composer-inner \.v2-composer-wrap \{[^}]*background: transparent !important/);
   });
 
-  it("浮层材质：结果导航只有浮层形态（固定与手机形态是实底）、结果快速切换", () => {
+  it("浮层材质：结果导航只有浮层形态（固定与手机形态是实底）", () => {
     expect(rule(".results-navigator--overlay")).toMatchObject({ background: "var(--ui-material-bg)" });
-    expect(rule(".results-quick")).toMatchObject({ background: "var(--ui-material-bg)" });
     expect(CSS).not.toMatch(/results-navigator--(pinned|mobile)/);
   });
 

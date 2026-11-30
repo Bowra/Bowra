@@ -9,14 +9,16 @@ If each member should use their own account at the service instead of a shared o
 1. Open **Capability Center → Tools → Manage tool sources** and, on the **External tool sources** tab, select **Add MCP tool**.
 2. Select **MCP server** and enter its address. If the service requires authentication, enter credentials or complete authorization when prompted.
 3. Wait for Bowra to load the tools offered by the service, then select the tools your team Agents need.
-4. Enter a source name and confirm. You can then view, validate, disable, or edit the source from the tools list.
+4. Enter a source name and confirm. You can then view the source, test its connection, disable it, or edit it from the tools list.
 
 Saved credentials cannot be read back or displayed. Connect only trusted services and use least-privilege credentials. Cloud deployments require public HTTPS addresses; internal deployments may use internal addresses.
 If the service uses OAuth, sign in with an account whose accessible content can be shared with the team. Eligible members’ Agents use that account’s permissions. After authorization, select **Choose Tools** on the source, save the selection, then turn on the source. To narrow a long list, filter by category and select or clear the shown results. If the service rejects the return address, open Bowhead through a verified HTTPS public entry and authorize again.
 
 ## Manage added tools
 
-You can validate connectivity, edit a source name or credentials, or disable each source. When a source is disabled, new calls no longer go to the service; an external call already in progress may finish. Deleting a source also removes its saved credentials and cannot be undone.
+Each source card shows which Agents and scheduled tasks use it. An enabled source that offers at least one Tool also says **Built-in helpers can use it**: built-in helpers other than Lead, the configuration assistant and Coach can call its Tools in conversations, and lose them when the source is turned off. A source that offers no Tool yet, such as one still waiting for authorization, does not show this line. Usage lists each Agent once; **History only** lists Agents whose current version and draft no longer use the source.
+
+You can test each source's connection, edit its name, replace its credentials, or disable it. When you edit a source, a saved credential shows only as Saved; select **Replace** to enter a new one. The address can't be changed after saving; to use another address, add a new source. When a source is disabled, new calls no longer go to the service; an external call already in progress may finish. Deleting a source also removes its saved credentials and cannot be undone.
 
 ## Refresh the tool list
 

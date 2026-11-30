@@ -20,44 +20,14 @@
 
 .header p { color: var(--c-ink-2); font-size: var(--fs-sm); line-height: 1.6; margin: 0; }
 
-.formCard {
-  background: var(--c-surface);
-  border: 1px solid var(--c-line);
-  border-radius: 12px;
-  padding: 24px;
-}
-
-.statusRow {
-  align-items: flex-start;
-  border-bottom: 1px solid var(--c-line);
-  display: flex;
-  gap: 16px;
-  justify-content: space-between;
-  padding-bottom: 18px;
-}
-
-.statusTitle { font-size: 0.9375rem; font-weight: 650; margin: 0; }
-.statusDescription { color: var(--c-ink-2); font-size: 0.8125rem; line-height: 1.55; margin: 5px 0 0; max-width: 610px; }
 .badgeGood { background: var(--c-pos-soft); color: var(--c-pos-ink); }
 .badgeWarn { background: var(--c-warn-soft); color: var(--c-warn-ink); }
 .badgeMuted { background: var(--c-surface-2); color: var(--c-ink-3); }
 
-.form { display: grid; gap: 24px; margin-top: 24px; max-width: 760px; }
-.section { display: grid; gap: 14px; }
-.sectionHeader { display: grid; gap: 3px; }
-.sectionHeader h2 { font-size: 0.9375rem; font-weight: 650; margin: 0; }
-.sectionHeader p { color: var(--c-ink-2); font-size: 0.8125rem; line-height: 1.5; margin: 0; }
-.twoColumn { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.preset { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.preset button { background: var(--c-surface-2); border: 1px solid var(--c-line); border-radius: 6px; color: var(--c-ink-2); cursor: pointer; font-size: 0.75rem; min-height: 32px; padding: 5px 9px; }
-.actions { align-items: center; border-top: 1px solid var(--c-line); display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; padding-top: 20px; }
-.actionHint { color: var(--c-ink-3); flex-basis: 100%; font-size: 0.75rem; line-height: 1.5; margin: 0; }
-
-@media (max-width: 640px) {
-  .formCard { padding: 18px; }
-  .statusRow { display: grid; }
-  .twoColumn { grid-template-columns: 1fr; }
-}
+/* The status group and the three form groups (config-form S6); group spacing comes from .ui-group. */
+.form { display: block; }
+.hostControl { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.hostControl > :first-child { flex: 1 1 220px; min-width: 0; }
 
 /* ── UI appearance refresh batch two: show connection status as the design-spec badge (:global(:root:root) keeps these above the module base rules) ── */
 :global(:root:root) .badge {

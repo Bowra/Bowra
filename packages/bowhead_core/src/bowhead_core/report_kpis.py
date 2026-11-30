@@ -5,29 +5,30 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_KPI = r"(?:KPIs?|关键指标)(?:\s*(?:cards?|row|band|卡片|卡|带))?"
+_KPI = r"(?:(?:tarjetas?\s+(?:de\s+)?)?(?:KPIs?|关键指标)(?:\s*(?:cards?|row|band|卡片|卡|带))?)"
 _LIST = rf"(?:(?:HTML|PDF|图片|图像)\s*[/、,，]\s*)*{_KPI}"
 _EXCLUSION = re.compile(
     rf"(?:不要|不用|无需|不需要|不加|不展示|不添加)\s*(?:再|额外|自动)?\s*(?:添加|追加|加|展示|显示|生成|包含|提供|输出|附加|补充)?\s*{_LIST}"
     rf"|(?:do\s+not|don't|never)\s+(?:add|include|show|display|generate|create)\s+(?:any\s+)?{_KPI}\b"
     rf"|(?:\bwithout|\bomit|\bexclude)\s+(?:any\s+)?{_KPI}\b"
     rf"|(?:^|[。.!?;；\n])\s*(?:please\s+)?no\s+{_KPI}\b"
-    rf"|(?:keine|ohne)\s+{_KPI}\b|sans\s+{_KPI}\b",
+    rf"|(?:keine|ohne)\s+{_KPI}\b|sans\s+{_KPI}\b"
+    rf"|\b(?:sin|no\s+(?:añadas|agregues|incluyas|muestres))\s+{_KPI}\b",
     re.IGNORECASE,
 )
 _ABSENCE = re.compile(
     rf"(?:无|没有|未添加|未生成|未包含|不包含|不含)\s*{_LIST}"
     rf"|\b(?:no|without|omitted|excluded)\s+(?:any\s+)?{_KPI}\b"
-    rf"|\b(?:keine|ohne|sans)\s+{_KPI}\b",
+    rf"|\b(?:keine|ohne|sans|sin|no\s+hay|no\s+contiene|no\s+incluye)\s+{_KPI}\b",
     re.IGNORECASE,
 )
 _COUNT = re.compile(
-    rf"(?:报告|report|Bericht|rapport)[^。.!?;；\n]{{0,35}}?(\d+)\s*(?:个|张)?\s*{_KPI}"
+    rf"(?:报告|report|Bericht|rapport|informe)[^。.!?;；\n]{{0,35}}?(\d+)\s*(?:个|张)?\s*{_KPI}"
     rf"|(?:added|included|created|generated|展示|添加|生成|包含)\s*(\d+)\s*(?:个|张)?\s*{_KPI}",
     re.IGNORECASE,
 )
 _PRESENCE = re.compile(
-    rf"(?:报告|\breport\b)[^。.!?;；\n]{{0,25}}?(?:包含|展示|显示|includes?|contains?|shows?)\s*{_KPI}"
+    rf"(?:报告|\breport\b|\binforme\b)[^。.!?;；\n]{{0,25}}?(?:包含|展示|显示|includes?|contains?|shows?|contiene|incluye|muestra)\s*{_KPI}"
     rf"|(?:已|已经)\s*(?:添加|生成|展示)\s*{_KPI}"
     rf"|\b(?:added|included|created|generated)\s+(?:the\s+)?{_KPI}\b",
     re.IGNORECASE,
@@ -72,10 +73,16 @@ def reconcile_report_kpi_claims(text: str, *, count: int, language: str) -> str:
         "en-US": "The report contains {count} KPI cards." if count else "The report contains no KPI cards.",
         "de-DE": "Der Bericht enthält {count} KPI-Karten." if count else "Der Bericht enthält keine KPI-Karten.",
         "fr-FR": "Le rapport contient {count} cartes KPI." if count else "Le rapport ne contient aucune carte KPI.",
+        "es-ES": "El informe contiene {count} tarjetas KPI." if count else "El informe no contiene tarjetas KPI.",
     }
     if count == 1:
         facts.update(
-            {"en-US": "The report contains 1 KPI card.", "de-DE": "Der Bericht enthält 1 KPI-Karte.", "fr-FR": "Le rapport contient 1 carte KPI."}
+            {
+                "en-US": "The report contains 1 KPI card.",
+                "de-DE": "Der Bericht enthält 1 KPI-Karte.",
+                "fr-FR": "Le rapport contient 1 carte KPI.",
+                "es-ES": "El informe contiene 1 tarjeta KPI.",
+            }
         )
     corrected: list[str] = []
     protected = [match.span() for match in _FENCED.finditer(text)]
@@ -92,7 +99,7 @@ def reconcile_report_kpi_claims(text: str, *, count: int, language: str) -> str:
         absence = _ABSENCE.search(prose)
         report_claim = absence is not None and (
             not prose[: absence.start()].strip()
-            or bool(re.search(r"报告|\breport\b|\bBericht\b|\brapport\b|[，,:：]\s*$", prose[: absence.start()], re.IGNORECASE))
+            or bool(re.search(r"报告|\breport\b|\bBericht\b|\brapport\b|\binforme\b|[，,:：]\s*$", prose[: absence.start()], re.IGNORECASE))
         )
         mismatch = count > 0 and report_claim or any(value != count for value in declared) or count == 0 and bool(_PRESENCE.search(prose))
         if mismatch:

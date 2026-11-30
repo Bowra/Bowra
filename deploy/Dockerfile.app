@@ -65,7 +65,7 @@ ENV NEXT_STATIC_EXPORT=1 \
     NEXT_TELEMETRY_DISABLED=1 \
     NODE_OPTIONS=--max-old-space-size=3072
 RUN echo "cachebust=$CACHEBUST version=$BOWHEAD_VERSION" \
-    && rm -rf .next out out-zh-CN out-en-US out-de-DE out-fr-FR \
+    && rm -rf .next out out-zh-CN out-en-US out-de-DE out-fr-FR out-es-ES \
     && NEXT_PUBLIC_BOWHEAD_SSE_MODE=sse NEXT_PUBLIC_BOWHEAD_VERSION=$BOWHEAD_VERSION NEXT_PUBLIC_BUILD_LOCALE=en-US npm run build \
     && mv out out-en-US \
     && rm -rf .next \
@@ -77,6 +77,9 @@ RUN echo "cachebust=$CACHEBUST version=$BOWHEAD_VERSION" \
     && rm -rf .next \
     && BOWHEAD_SKIP_BUILD_CHECKS=1 NEXT_PUBLIC_BOWHEAD_SSE_MODE=sse NEXT_PUBLIC_BOWHEAD_VERSION=$BOWHEAD_VERSION NEXT_PUBLIC_BUILD_LOCALE=fr-FR npm run build \
     && mv out out-fr-FR \
+    && rm -rf .next \
+    && BOWHEAD_SKIP_BUILD_CHECKS=1 NEXT_PUBLIC_BOWHEAD_SSE_MODE=sse NEXT_PUBLIC_BOWHEAD_VERSION=$BOWHEAD_VERSION NEXT_PUBLIC_BUILD_LOCALE=es-ES npm run build \
+    && mv out out-es-ES \
     && npm run build:html-preview-transform \
     && rm -rf node_modules/playwright/lib/mcp/test
 
@@ -173,6 +176,7 @@ COPY --from=frontend-builder /build/out-zh-CN /app/frontend-static/zh-CN
 COPY --from=frontend-builder /build/out-en-US /app/frontend-static/en-US
 COPY --from=frontend-builder /build/out-de-DE /app/frontend-static/de-DE
 COPY --from=frontend-builder /build/out-fr-FR /app/frontend-static/fr-FR
+COPY --from=frontend-builder /build/out-es-ES /app/frontend-static/es-ES
 
 # W2 (export-runtime-hardening): include smoke script and golden baselines in the image; RUN follows USER
 # bowhead (Chromium runs only as non-root, with the same permissions as runtime exports).

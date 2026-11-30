@@ -35,6 +35,8 @@ export function AgentDraftCanvasObject({
   onTitle,
   onMarker,
   onAnswerInChat,
+  chatLinked = false,
+  onDraftWithCoach,
 }: {
   object: AgentCanvasObject;
   workspaceId: string;
@@ -50,6 +52,11 @@ export function AgentDraftCanvasObject({
   onMarker?: (marker: { marker: CanvasObjectMarker; statusLabel: string | null } | null) => void;
   /** Reveals the chat composer to answer an AI clarification in this draft. */
   onAnswerInChat?: () => void;
+  /** The next chat send edits this draft. */
+  chatLinked?: boolean;
+  /** Puts "@Coach …" into the chat composer beside this draft (C3); absent where no composer edits it.
+   *  Resolves false when Coach can't be referenced. */
+  onDraftWithCoach?: () => Promise<boolean>;
 }) {
   const t = useTranslations("create_subagent");
   const router = useAppRouter();
@@ -184,6 +191,8 @@ export function AgentDraftCanvasObject({
       onCreated={() => bind(null)}
       onMarker={onMarker}
       onAnswerInChat={onAnswerInChat}
+      chatLinked={chatLinked}
+      onDraftWithCoach={onDraftWithCoach}
     />
   );
 }

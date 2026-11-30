@@ -199,13 +199,13 @@ RETENTION_ABORT = "Restore the file before adding this reference"
 
 
 def knowledge_bases_enabled() -> bool:
-    """``FEATURE_KNOWLEDGE_BASES`` (default off): named knowledge bases, their API and every new target field.
+    """``FEATURE_KNOWLEDGE_BASES`` (default on): named knowledge bases, their API and every new target field.
 
-    Off, the knowledge base routes answer 404, upload and chat tool targets are ignored or refused as
-    before, and named knowledge bases are hidden: their files are refused instead of falling back to
-    their scope (C3), and member entries raise nobody's level.
+    An explicit ``0`` (or ``false``, ``no``, ``off``) is the kill switch: the knowledge base routes answer 404,
+    upload and chat tool targets are ignored or refused as before, and named knowledge bases are hidden: their
+    files are refused instead of falling back to their scope (C3), and member entries raise nobody's level.
     """
-    return os.environ.get("FEATURE_KNOWLEDGE_BASES", "0").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("FEATURE_KNOWLEDGE_BASES", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def new_knowledge_base_id() -> str:
@@ -354,6 +354,40 @@ class KnowledgeBaseStore:
             ) as cursor,
         ):
             return [str(row[0]) for row in await cursor.fetchall()]
+
+    async def file_ids_in(self, knowledge_base: KnowledgeBaseRow, file_ids: Iterable[str]) -> set[str]:
+        """Which of ``file_ids`` are active files of one knowledge base, by the rule of :meth:`file_counts`.
+
+        A named knowledge base holds the files that name it in its home; a home's default holds the
+        files of the home that name no knowledge base or the default.
+        """
+        ids = sorted({str(file_id) for file_id in file_ids if file_id})
+        home, home_id = knowledge_base.home, knowledge_base.home_id
+        if not ids or home not in DEFAULT_AUDIENCE or not home_id:
+            return set()
+        where = "scope IN ('space','workspace') AND scope_id=?" if home == "space" else "scope=? AND scope_id=?"
+        params: list[str] = [knowledge_base.team_id] + ([home_id] if home == "space" else [home, home_id])
+        found: set[str] = set()
+        async with open_pooled_read_ctx(self._db_path) as db:
+            async with db.execute("SELECT 1 FROM pragma_table_info('kb_files') WHERE name='knowledge_base_id'") as cursor:
+                keyed = await cursor.fetchone() is not None
+            if knowledge_base.is_default:
+                default = default_knowledge_base_id(knowledge_base.team_id, home, home_id)
+                member = "(knowledge_base_id IS NULL OR knowledge_base_id=?)" if keyed else "1"
+                member_params = [default] if keyed else []
+            elif keyed:
+                member, member_params = "knowledge_base_id=?", [knowledge_base.id]
+            else:
+                return set()
+            for offset in range(0, len(ids), 500):
+                batch = ids[offset : offset + 500]
+                async with db.execute(
+                    f"SELECT file_id FROM kb_files WHERE team_id=? AND soft_deleted_at IS NULL AND {where} AND {member} "  # noqa: S608 -- Fixed SQL, placeholders only.
+                    f"AND file_id IN ({','.join('?' for _ in batch)})",
+                    [*params, *member_params, *batch],
+                ) as cursor:
+                    found.update(str(row[0]) for row in await cursor.fetchall())
+        return found
 
     async def create(
         self,

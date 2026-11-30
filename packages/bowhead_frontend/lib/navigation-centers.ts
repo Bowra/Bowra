@@ -73,7 +73,10 @@ export function centerActiveForRoute(
   const [first, second, third] = segments(pathname, prefix);
   const query = new URLSearchParams(search);
   if (first === "capabilities") {
+    if (second === "tools") return "tools_catalog";
+    if (second === "plugins") return "capabilities_catalog";
     if (["my", "team"].includes(query.get("view") ?? "")) return "overview";
+    // Old catalog links select their resource while they redirect to its own route.
     if (query.get("type") === "tools") return "tools_catalog";
     if (query.get("type") === "plugins") return "capabilities_catalog";
     return "overview";
@@ -101,22 +104,11 @@ function center(id: CenterDestinationId, route: string): SettingsNavItem {
   return { key: `center:${id}`, destination: { kind: "center", id }, route };
 }
 
-function tab(
-  id: "scheduled" | "tools" | "capabilities" | "workflows" | "subagents",
-): SettingsNavItem {
-  return {
-    key: `tab:${id}`,
-    destination: { kind: "tab", id },
-    route: settingsTabHref(id),
-    ...(id === "scheduled" ? { counter: "scheduled_active" as const } : {}),
-  };
-}
-
 export function capabilityResourceNavigation(capabilities: MeUser["capabilities"], authenticated: boolean): SettingsNavItem[] {
   return [
     center("skills", "/skills/"),
-    center("tools_catalog", "/capabilities/?type=tools"),
-    center("capabilities_catalog", "/capabilities/?type=plugins"),
+    center("tools_catalog", "/capabilities/tools/"),
+    center("capabilities_catalog", "/capabilities/plugins/"),
     ...(capabilities?.personal_mcp || capabilities?.google_workspace ? [center("connections", "/connections/")] : []),
     ...(authenticated ? [{ ...center("scheduled", settingsTabHref("scheduled")), counter: "scheduled_active" as const }] : []),
   ];
@@ -154,56 +146,6 @@ export function centerNavigationGroups(
     key: "capability_resources",
     items: capabilityResourceNavigation(me?.capabilities, Boolean(me)),
   }];
-}
-
-/** Existing overview views keep their page controls; they do not define sidebar granularity. */
-export function capabilityOverviewGroups(me: MeUser | null) {
-  const overviewItem = (id: string, route: string) => ({ key: `center:${id}`, destination: { kind: "center", id }, route });
-  const overviewTab = (id: "scheduled" | "tools" | "capabilities" | "workflows" | "subagents", origin?: CapabilityReturnOrigin) => ({ ...tab(id), ...(origin ? { route: withCapabilityReturn(settingsTabHref(id), origin) } : {}), destination: { kind: "tab", id: id as string } });
-  const role = teamRoleForUser(me);
-  const admin = role === "owner" || role === "team_admin";
-  const capabilities = me?.capabilities;
-  const groups = [
-    {
-      key: "capability_discovery",
-      items: [
-        overviewItem("discover", "/capabilities/"),
-        ...(capabilities?.subagent_management_v2 ? [overviewItem("agents", "/agents/marketplace/")] : []),
-        overviewItem("skills", "/skills/"),
-        overviewItem("tools_catalog", "/capabilities/?type=tools"),
-        overviewItem("capabilities_catalog", "/capabilities/?type=plugins"),
-      ],
-    },
-    {
-      key: "capability_personal",
-      items: [
-        overviewItem("mine", "/capabilities/?view=my"),
-        ...(capabilities?.subagent_management_v2
-          ? [overviewItem("my_agents", "/agents/manage/created/")]
-          : []),
-        overviewItem("my_skills", "/skills/?scope=mine"),
-        ...(capabilities?.personal_mcp || capabilities?.google_workspace
-          ? [overviewItem("connections", "/connections/")]
-          : []),
-        ...(me ? [overviewTab("scheduled")] : []),
-      ],
-    },
-  ];
-  if (admin)
-    groups.push({
-      key: "capability_team",
-      items: [
-        overviewItem("team", "/capabilities/?view=team"),
-        overviewTab("tools", "team"),
-        overviewTab("capabilities", "team"),
-        ...(capabilities?.workflow_creator ? [overviewTab("workflows", "team")] : []),
-        ...(capabilities?.subagent_management_v2
-          ? [overviewItem("team_agents", "/agents/manage/governance/")]
-          : []),
-        ...(capabilities?.subagent_creator ? [overviewTab("subagents", "team")] : []),
-      ],
-    });
-  return groups;
 }
 
 export function navigationActive(

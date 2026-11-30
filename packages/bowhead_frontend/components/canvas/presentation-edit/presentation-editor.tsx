@@ -35,6 +35,7 @@ import { Notice } from "@/components/ui/notice";
 import { ReviewLine } from "@/components/ui/review-line";
 import { SaveBar } from "@/components/ui/save-bar";
 import { PhoneSaveBar } from "@/components/canvas/edit-shell/phone-parts";
+import { useHistoryLeaveGuard } from "@/components/canvas/edit-shell/use-history-leave-guard";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { canvasCloseGuardOptions, ChangeRow, SaveState, StateBlock } from "@/components/canvas/object";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -293,6 +294,14 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   const focusSavedRef = useRef(false);
 
   const [base, setBase] = useState<Base | null>(null);
+  // Where leaving goes when the base can no longer be opened: the newer version a refused save or reload named.
+  const newerRef = useRef<string | null>(null);
+  // The file the inventory was last asked for, so a retry asks for the same one.
+  const inventoryTargetRef = useRef(artifactId);
+  // The saved file's name, kept when continuing on it is refused and no base is left to name it.
+  const [savedFilename, setSavedFilename] = useState<string | null>(null);
+  // The file being edited: after 「另存为新文件」 and 继续修改 it is the new file, not the one opened.
+  const currentFilename = base?.inventory.file?.filename ?? savedFilename ?? filename;
   const [inventoryError, setInventoryError] = useState<PresentationEditError | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [render, setRender] = useState<{ artifactId: string; data: ArrayBuffer } | null>(
@@ -418,10 +427,12 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
     });
   }, []);
 
-  const loadInventory = useCallback(async (id: string): Promise<PresentationInventory | null> => {
+  /** Loads a version's inventory as the base; resolves to the failure when it is refused, null when superseded. */
+  const loadInventory = useCallback(async (id: string): Promise<PresentationInventory | PresentationEditError | null> => {
     inventoryAbortRef.current?.abort();
     const controller = new AbortController();
     inventoryAbortRef.current = controller;
+    inventoryTargetRef.current = id;
     setInventoryLoading(true);
     setInventoryError(null);
     try {
@@ -431,8 +442,9 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       return value;
     } catch (error) {
       if (!aliveRef.current || controller.signal.aborted) return null;
-      setInventoryError(error instanceof PresentationEditError ? error : new PresentationEditError("network"));
-      return null;
+      const failure = error instanceof PresentationEditError ? error : new PresentationEditError("network");
+      setInventoryError(failure);
+      return failure;
     } finally {
       if (aliveRef.current && !controller.signal.aborted) setInventoryLoading(false);
     }
@@ -736,11 +748,11 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
 
   /** Leaving with unsaved changes: 「退出编辑？」 and how many changes would go (design §13.7). */
   const confirmLeave = useCallback(() => confirm({
-    ...canvasCloseGuardOptions(tObject, filename),
+    ...canvasCloseGuardOptions(tObject, currentFilename),
     title: t("leave_guard_title"),
-    description: t("leave_guard_body", { count: Math.max(1, pending.length), filename }),
+    description: t("leave_guard_body", { count: Math.max(1, pending.length), filename: currentFilename }),
     confirmLabel: t("leave_guard_confirm"),
-  }), [confirm, filename, pending.length, t, tObject]);
+  }), [confirm, currentFilename, pending.length, t, tObject]);
 
   const exitWith = useCallback((exit: PresentationEditorExit | null) => {
     pdfAbortRef.current?.abort();
@@ -750,7 +762,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
 
   const requestExit = useCallback(async (close: boolean, next?: { artifactId: string; edit?: boolean }, after?: () => void) => {
     if (dirty && !(await confirmLeave())) return;
-    const current = saved ? saved.result.artifact_id : base?.artifactId ?? artifactId;
+    // A refused save or reload named a newer version: leaving goes there, since the base may no longer be kept.
+    const current = saved ? saved.result.artifact_id : newerRef.current ?? base?.artifactId ?? artifactId;
     const target = next?.artifactId ?? current;
     if (target === artifactId && !next?.edit) {
       exitWith({ artifactId, close, page, ...(after ? { then: after } : {}) });
@@ -796,6 +809,13 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
   }, [dirty]);
+  // Back and Forward ask too, and a confirmed leave drops the edits as the other ways out do.
+  useHistoryLeaveGuard(dirty, async () => {
+    const { confirmLeave: ask, resetEditing: discard } = leaveRef.current;
+    if (!(await ask())) return false;
+    discard();
+    return true;
+  });
 
   const startConflict = useCallback(async (latest: LatestVersionFacts, edits: PendingEdit[]) => {
     setConflict({ latest, rows: null, inventory: null, failed: false });
@@ -847,6 +867,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       if (!aliveRef.current) return;
       const previousPdf = render?.artifactId === base.artifactId ? render.data : null;
       const state: SavedState = { result, changes: edits, previousVersion: base.versionNo, inventory: base.inventory, previousPdf, spills: null };
+      newerRef.current = null;
       setSaved(state);
       onSaved?.(result.artifact_id);
       setShowSavedChanges(false);
@@ -868,6 +889,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       const failure = error instanceof PresentationEditError ? error : new PresentationEditError("network");
       setSaveError(failure);
       if (failure.code === "version_target_not_latest" && failure.latest) {
+        newerRef.current = failure.latest.artifact_id;
         void startConflict(failure.latest, edits);
         // The one case a panel opens by itself: the conflict rows are where the person decides (canvas G5).
         setPanelFocus(false);
@@ -909,6 +931,15 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
     if (!saved) return;
     const value = await loadInventory(saved.result.artifact_id);
     if (!value || !aliveRef.current) return;
+    if (value instanceof PresentationEditError) {
+      // The saved version cannot be edited on (another window saved a newer one, or it could not be read):
+      // the editor says why and offers the newer version or a retry, instead of leaving the click without effect.
+      newerRef.current = value.code === "version_target_not_latest" && value.latest ? value.latest.artifact_id : saved.result.artifact_id;
+      setSavedFilename(saved.result.filename);
+      setSaved(null);
+      setBase(null);
+      return;
+    }
     setSaved(null);
     const found = key ? findElement(value, key) : null;
     if (found && key) {
@@ -924,7 +955,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   /** Discards every unsaved change; more than one is confirmed first, since it cannot be undone. */
   const discardAll = async () => {
     if (pending.length > 1) {
-      const ok = await confirm({ ...canvasCloseGuardOptions(tObject, filename), description: t("discard_confirm_body", { count: pending.length }) });
+      const ok = await confirm({ ...canvasCloseGuardOptions(tObject, currentFilename), description: t("discard_confirm_body", { count: pending.length }) });
       if (!ok) return;
     }
     // One change goes without asking; the toast can bring it back (design §13.7).
@@ -1230,7 +1261,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
     return (
       <>
         <StateBlock tone="error" title={t("inventory_failed_title")} body={body}
-          primaryAction={{ label: t("retry"), onClick: () => { void loadInventory(base?.artifactId ?? artifactId); } }}
+          primaryAction={{ label: t("retry"), onClick: () => { void loadInventory(inventoryTargetRef.current); } }}
           secondaryActions={[{ label: t("download"), onClick: () => { window.open(downloadHref, "_blank", "noopener"); } }]} />
         <ErrorNotice message={body} surface="task" diagnostics={error.diagnostics} liveRole="status" />
       </>
@@ -1770,7 +1801,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
                   : dirty ? { tone: "warning", icon: "dirty", text: `${editingLabel} · ${t("pending_count", { count: pending.length })}`, extra: dropsText }
                     : { tone: "muted", text: statusLine };
     const topBar = (
-      <EditorTopBar kind="deck" filename={filename} status={status}
+      <EditorTopBar kind="deck" filename={currentFilename} status={status}
         discard={editingMode && base && (dirty || conflict) ? { label: conflict ? t("discard_mine") : t("discard"), onClick: () => { void discardAll(); }, disabled: saving } : undefined}
         discardDanger={Boolean(conflict)}
         // In a conflict the primary re-applies; it appears once a change can be re-applied (「用我的」 counts).
@@ -1895,7 +1926,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
 
     // The strip stays while a new render opens; its pages draw as they arrive.
     const strip = slideCount > 0 ? (
-      <PageStrip pdf={pdf} count={slideCount} page={page} aspect={aspect} pendingPages={pendingPages} filename={filename}
+      <PageStrip pdf={pdf} count={slideCount} page={page} aspect={aspect} pendingPages={pendingPages} filename={currentFilename}
         referenced={(number) => pageReferenced(inventory?.slides[number - 1])}
         onReference={onToggleSlide && base?.inventory.file ? (number) => referencePage(inventory?.slides[number - 1])?.() : undefined}
         onSelect={goPage} />

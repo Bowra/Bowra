@@ -59,6 +59,14 @@ _COPY = {
         "Corrigez les champs suivants avec un montant positif ou nul de 15 chiffres maximum, dont 6 décimales : {fields}.",
         "Saisissez les trois montants dans la même devise.",
     ),
+    "es-ES": (
+        ("Precio unitario", "Coste variable por unidad", "Costes fijos"),
+        "Cantidad de equilibrio (unidades): {units}.",
+        "Con este precio, la contribución por unidad es cero o negativa. No se pueden recuperar costes fijos positivos.",
+        "Introduce {fields} para calcular la cantidad de equilibrio.",
+        "Vuelve a introducir {fields} como un importe decimal no negativo de hasta 15 dígitos y 6 decimales.",
+        "Introduce los tres importes en la misma moneda.",
+    ),
 }
 
 

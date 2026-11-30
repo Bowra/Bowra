@@ -9,6 +9,7 @@ metric drain via runner sidecar).
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -175,6 +176,30 @@ def test_k_csv_100mb_streaming_rss(runner: ModuleType, tmp_path: Path) -> None:
     assert rss_delta < 20 * 1024 * 1024, f"RSS delta {rss_delta / 1024 / 1024:.1f} MB exceeds 20MB cap"
 
 
+def test_large_jsonl_input_preview_reads_only_the_prefix(runner: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "large.jsonl"
+    row = b'{"city":"Oslo"}\n'
+    path.write_bytes(row * 4)
+    monkeypatch.setattr(runner, "_STREAM_THRESHOLD_BYTES", len(row) * 2)
+    monkeypatch.setattr(runner, "_K_JSON_HEAD_BYTES", len(row) * 2)
+
+    with patch.object(Path, "read_bytes", side_effect=AssertionError("Preview read the entire file")):
+        preview, reason, _ = runner._preview_structured_streaming(path)
+
+    assert reason == ""
+    assert preview is not None
+    assert preview["sample_first_5"] == [{"city": "Oslo"}, {"city": "Oslo"}]
+
+
+def test_large_jsonl_output_skips_tabular_preview(runner: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "large.jsonl"
+    path.write_text('{"city":"Oslo"}\n', encoding="utf-8")
+    assert runner._preview_structured(path) is not None
+    monkeypatch.setattr(runner, "_STREAM_THRESHOLD_BYTES", path.stat().st_size - 1)
+
+    assert runner._preview_structured(path) is None
+
+
 def test_k_parquet_streaming_iter_batches(
     runner: ModuleType,
     tmp_path: Path,
@@ -300,6 +325,15 @@ def test_k_pii_chinese_name_redacted(
 # ═════════════════════════════════════════════════════════
 
 
+def _download_stub(content: bytes):
+    def download(_artifact_id, _gateway, target, *, max_bytes, token):
+        assert len(content) <= max_bytes
+        target.write_bytes(content)
+        return len(content), hashlib.sha256(content).hexdigest()
+
+    return download
+
+
 def _resolve_via_runner(
     runner: ModuleType,
     csv_path: Path,
@@ -311,7 +345,7 @@ def _resolve_via_runner(
     """Helper: call _materialize_inputs directly (bypassing _fetch_artifact
     by stubbing it with a local file read)."""
     fake_data = csv_path.read_bytes()
-    with patch.object(runner, "_fetch_artifact", return_value=fake_data):
+    with patch.object(runner, "_fetch_artifact", side_effect=_download_stub(fake_data)):
         resolved, errs = runner._materialize_inputs(
             {"rows": {"artifact_id": "art_x", "filename": csv_path.name}},
             workdir,
@@ -434,7 +468,10 @@ def test_k_cache_per_turn_dedup(runner: ModuleType, tmp_path: Path) -> None:
         call_count["n"] += 1
         return real_fn(*args, **kwargs)
 
-    with patch.object(runner, "_preview_structured_streaming", side_effect=_spy), patch.object(runner, "_fetch_artifact", return_value=fake_data):
+    with (
+        patch.object(runner, "_preview_structured_streaming", side_effect=_spy),
+        patch.object(runner, "_fetch_artifact", side_effect=_download_stub(fake_data)),
+    ):
         resolved, _ = runner._materialize_inputs(
             {
                 "rows": {"artifact_id": "art_same", "filename": csv.name},
@@ -488,7 +525,7 @@ def test_k_sidecar_metrics_drained(
     workdir = tmp_path / "wd_metric"
     workdir.mkdir()
     fake_data = csv.read_bytes()
-    with patch.object(runner, "_fetch_artifact", return_value=fake_data):
+    with patch.object(runner, "_fetch_artifact", side_effect=_download_stub(fake_data)):
         runner._materialize_inputs(
             {"rows": {"artifact_id": "aid_m", "filename": csv.name}},
             workdir,

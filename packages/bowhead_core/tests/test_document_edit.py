@@ -36,6 +36,7 @@ from bowhead_core.untrusted_parse import run_worker_json
 from docx import Document
 from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.style import WD_STYLE_TYPE
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
@@ -369,6 +370,41 @@ def test_the_inventory_lists_body_and_cell_paragraphs_with_their_text_and_reason
     assert keys_in_order.index(keys["box_anchor"]) + 1 == keys_in_order.index(f"{keys['box_anchor']}.x0.b0")
 
 
+def test_the_inventory_says_where_each_paragraphs_lines_sit_through_its_style_chain() -> None:
+    # The editor draws a pending edit where the file puts its lines: a shortened centred title stays
+    # centred (116, 1.8.1). Justified text reads as left.
+    doc = Document()
+    centred = doc.styles.add_style("Centred", WD_STYLE_TYPE.PARAGRAPH)
+    centred.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    doc.styles.add_style("Caption Centred", WD_STYLE_TYPE.PARAGRAPH).base_style = centred
+    doc.add_paragraph("Direct centre").alignment = WD_ALIGN_PARAGRAPH.CENTER
+    doc.add_paragraph("Direct right").alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    doc.add_paragraph("Justified").alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    doc.add_paragraph("From its style", style="Caption Centred")
+    doc.add_paragraph("Left over its style", style="Centred").alignment = WD_ALIGN_PARAGRAPH.LEFT
+    doc.element.body.sectPr.addprevious(parse_xml(f'<w:p {NS}><w:pPr><w:jc w:val="end"/></w:pPr><w:r><w:t>Strict end</w:t></w:r></w:p>'))
+    doc.add_paragraph("Plain")
+
+    def aligned(document: Document) -> dict[str, str]:
+        buffer = io.BytesIO()
+        document.save(buffer)
+        return {item["text"]: item["align"] for item in build_inventory(buffer.getvalue())["paragraphs"]}
+
+    assert aligned(doc) == {
+        "Direct centre": "center",
+        "Direct right": "right",
+        "Justified": "left",
+        "From its style": "center",
+        "Left over its style": "left",
+        "Strict end": "right",
+        "Plain": "left",
+    }
+    # The document's default paragraph properties apply when no style says otherwise.
+    defaults = doc.styles.element.find(f"{_q('docDefaults')}/{_q('pPrDefault')}/{_q('pPr')}")
+    defaults.append(parse_xml(f'<w:jc {NS} w:val="center"/>'))
+    assert aligned(doc)["Plain"] == "center"
+
+
 def test_headers_footers_and_notes_are_listed_read_only_with_their_text(document: bytes, inventory: dict) -> None:
     """Canvas W7 (2026-11-27): the editor finds them on the pages and says why they cannot change there."""
     assert inventory["read_only_paragraphs"] == [
@@ -661,6 +697,8 @@ def test_word_files_are_recognised_and_an_edited_upload_gets_a_distinct_name() -
     assert edited_filename("Contract.DOCX", "en-US") == "Contract (edited).docx"
     assert edited_filename("Vertrag.docx", "de-DE") == "Vertrag (bearbeitet).docx"
     assert edited_filename("Contrat.docx", "fr-FR") == "Contrat (modifié).docx"
+    assert edited_filename("Contrato.docx", "es-ES") == "Contrato (editado).docx"
+    assert edited_filename("", "es-ES") == "Documento (editado).docx"
     assert edited_filename("", "zh-CN") == "文档（已修改）.docx"
 
 

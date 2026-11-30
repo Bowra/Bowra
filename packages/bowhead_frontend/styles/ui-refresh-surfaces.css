@@ -39,8 +39,7 @@
     .legacy-credits-quota-modal,
     .legacy-share-panel,
     .legacy-share-sheet,
-    .legacy-share-revoke,
-    .legacy-datarc-modal
+    .legacy-share-revoke
   ) {
   border: 0;
   border-radius: var(--r-4);
@@ -126,7 +125,6 @@
     .legacy-credits-quota-backdrop,
     .legacy-share-backdrop,
     .legacy-share-revoke-backdrop,
-    .legacy-datarc-modal-backdrop,
     .legacy-tools-create-backdrop,
     .v2-mobile-drawer-scrim,
     .unified-sidebar-scrim
@@ -154,7 +152,6 @@
     .legacy-share-title,
     .legacy-share-sheet-title,
     .legacy-share-revoke-title,
-    .legacy-datarc-modal-title,
     .legacy-ctool-title
   ) {
   color: var(--c-ink);
@@ -780,21 +777,6 @@
   color: var(--c-accent-ink);
 }
 
-/* Data sources: type cards use radio-card borders, labels/hints follow Field, inputs remain mono (addresses, keys) */
-:root:root .legacy-datarc-field-label {
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-:root:root .legacy-datarc-field-hint {
-  color: var(--c-ink-3);
-  font-size: 0.71875rem;
-}
-:root:root .ui-input.legacy-input-datarc {
-  font-family: var(--font-v2-mono);
-}
-
 /* Create-tool card: header description and confirmation-required badge */
 :root:root .legacy-ctool-head {
   padding: 16px 12px 12px 18px;
@@ -1277,7 +1259,7 @@
   line-height: 1.55;
 }
 /* Additional notes: 12 --c-ink-3 */
-:root:root :is(.legacy-tools-dialog-note, .legacy-tools-pbi-note, .legacy-tools-edit-creds-note) {
+:root:root :is(.legacy-tools-dialog-note, .legacy-tools-pbi-note) {
   margin: 0;
   color: var(--c-ink-3);
   font-family: var(--font-control);
@@ -1288,13 +1270,6 @@
 :root:root .legacy-tools-dialog-error {
   margin: 0;
 }
-/* Actions at body end (Tavily / Datarc / Power BI settings): same as footer — right-aligned, gap 8, 16 above */
-:root:root :is(.legacy-tools-dialog-actions, .legacy-tools-pbi-actions) {
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
 /* ── Tools · select built-in tool: selection cards (content surface, hairline, --r-3, filled hover, keyboard focus ring) ── */
 :root:root .legacy-tools-picker-search {
   margin: 0;
@@ -1335,32 +1310,6 @@
   font-family: var(--font-control);
   font-size: var(--fs-md);
   text-align: center;
-}
-
-/* ── Tools · edit source: credential group blocks become filled background, --r-3, no border ── */
-:root:root .legacy-tools-edit-box {
-  margin-top: 0;
-  padding: 12px;
-  border: 0;
-  border-radius: var(--r-3);
-  background: var(--c-fill-1);
-}
-:root:root .legacy-tools-edit-rotate {
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-}
-:root:root .legacy-tools-edit-creds-note {
-  margin-top: 6px;
-}
-:root:root .legacy-tools-edit-oauth-note {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
-:root:root .legacy-tools-edit-rotate-fields {
-  margin-top: 12px;
-  gap: 12px;
 }
 
 /* ── Tools · Datarc key scope: hairline group blocks, labels 11/600, hairline separators, sans serif ── */
@@ -2082,36 +2031,6 @@
 }
 
 
-
-/* ── Data source · new Datarc connection / change key: replace-current-connection choice group and bottom actions ── */
-:root:root .legacy-datarc-modal-form {
-  gap: 12px;
-  font-family: var(--font-control);
-}
-:root:root .legacy-datarc-modal-choice-title {
-  margin-bottom: 4px;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-:root:root .legacy-datarc-modal-choice-hint {
-  margin: 0 0 8px;
-  color: var(--c-ink-3);
-  font-size: 0.71875rem;
-}
-:root:root :is(.legacy-datarc-modal-option, .legacy-datarc-modal-option-last) {
-  color: var(--c-ink);
-  font-size: var(--fs-md);
-}
-:root:root .legacy-datarc-modal-option-hint {
-  margin: 2px 0 0 22px;
-  color: var(--c-ink-3);
-  font-size: 0.71875rem;
-}
-:root:root :is(.legacy-datarc-modal-actions-split, .legacy-datarc-modal-actions) {
-  gap: 8px;
-  margin-top: 16px;
-}
 
 /* ── System built-in agent · settings: lead, optional skills list (control border, --r-2, group title 11/600) ── */
 :root:root .legacy-bsa-intro {

@@ -4,22 +4,27 @@ from __future__ import annotations
 
 import fcntl
 import sqlite3
-from contextlib import ExitStack, asynccontextmanager, contextmanager
+from contextlib import ExitStack, asynccontextmanager, closing, contextmanager
 from pathlib import Path
 
 import anyio
 import pytest
 from bowhead_cli.migrate import upgrade
-from bowhead_core.artifact_store import ArtifactStore, LocalBackend
+from bowhead_core._db import is_authority_busy
+from bowhead_core.artifact_store import Artifact, ArtifactStore, LocalBackend, StagedArtifact
 from bowhead_core.canvas_store import CanvasStore
+from bowhead_core.member_storage import MemberStorageError
 from bowhead_core.metrics_log import MetricsLog
 from bowhead_core.notification_store import NotificationStore
 from bowhead_core.scheduled_store import ScheduledJobStore
 from bowhead_core.session_store import SessionStore
+from bowhead_core.sqlite_domain_runtime import connect_sync
 from bowhead_core.sqlite_domains import DOMAIN_TABLES, DOMAIN_TARGET_FILES, INFRASTRUCTURE_TABLES
 from bowhead_core.subagent_draft_accounting import SubagentDraftCreditAccountant
 from core_legacy_database import upgrade as upgrade_legacy
 from cryptography.fernet import Fernet
+
+from bowhead_core import artifact_store
 
 
 @contextmanager
@@ -540,50 +545,101 @@ async def test_reference_skill_scope_accepts_domain_peers_and_rejects_other_inst
             )
 
 
-@pytest.mark.parametrize("staged", [False, True])
-async def test_new_artifact_scope_is_inserted_without_excluding_history_reader(domain_directory, staged, monkeypatch):
+async def _stage_scoped_output(artifacts: ArtifactStore) -> StagedArtifact:
+    return await artifacts.stage_export_bytes(
+        content=b"scoped output",
+        filename="output.txt",
+        mime="text/plain",
+        canvas_id=None,
+        created_by="u_1",
+        session_id="s_1",
+        producer_kind="canvas_export",
+    )
+
+
+async def _write_scoped_output(artifacts: ArtifactStore) -> Artifact:
+    return await artifacts.put_bytes(content=b"scoped output", filename="output.txt", mime="text/plain", created_by="u_1", session_id="s_1")
+
+
+@pytest.mark.parametrize("staged", [False, True], ids=["direct", "staged"])
+async def test_new_artifact_scope_is_inserted_without_excluding_history_reader(domain_directory, tmp_path, staged, monkeypatch):
     from bowhead_core._db import open_shared_ctx
 
     core = str(domain_directory / "bowhead.db")
-    artifacts = ArtifactStore(core, LocalBackend(domain_directory / "concurrent-blobs"))
+    artifacts = ArtifactStore(core, LocalBackend(tmp_path / "blobs"))
     await artifacts.initialize()
-    from contextlib import closing
-
-    from bowhead_core.sqlite_domain_runtime import connect_sync
-
-    from bowhead_core import artifact_store
-
+    execution = SessionStore(core).db_path
     resolve = artifact_store._resolve_write_workspace_id
+    scope_reads = []
 
     async def protected_scope(db, **options):
         workspace = await resolve(db, **options)
-        with closing(connect_sync(SessionStore(core).db_path, timeout=0)) as retire:
-            with pytest.raises(sqlite3.OperationalError, match="authority lease"):
-                retire.execute("UPDATE sessions SET deleted_at='retiring' WHERE id='s_1'")
+        scope_reads.append(db.in_transaction)
+        with closing(connect_sync(execution, timeout=0)) as retire:
+            sql = "UPDATE sessions SET deleted_at='retiring' WHERE id='s_1'"
+            if db.in_transaction:
+                with pytest.raises(sqlite3.OperationalError, match="authority lease"):
+                    retire.execute(sql)
+            else:
+                assert retire.execute(sql).rowcount == 1
             retire.rollback()
         return workspace
 
     monkeypatch.setattr(artifact_store, "_resolve_write_workspace_id", protected_scope)
-    async with open_shared_ctx(SessionStore(core).db_path) as reader:
+    async with open_shared_ctx(execution) as reader:
         await reader.execute("BEGIN")
         async with reader.execute("SELECT id FROM artifacts LIMIT 1") as cursor:
             await cursor.fetchall()
         if staged:
-            output = await artifacts.stage_export_bytes(
-                content=b"staged concurrent output",
-                filename="output.txt",
-                mime="text/plain",
-                canvas_id=None,
-                created_by="u_1",
-                session_id="s_1",
-                producer_kind="canvas_export",
-            )
+            output = await _stage_scoped_output(artifacts)
             await artifacts.commit_staged_artifacts((output,))
             artifact = output.artifact
         else:
-            artifact = await artifacts.put_bytes(
-                content=b"concurrent output", filename="output.txt", mime="text/plain", created_by="u_1", session_id="s_1"
-            )
+            artifact = await _write_scoped_output(artifacts)
         assert artifact.workspace_id == "ws_1"
         await reader.rollback()
+    assert scope_reads == [False, True]
     assert (await artifacts.get(artifact.id)).workspace_id == "ws_1"
+
+
+@pytest.mark.parametrize("staged", [False, True], ids=["direct", "staged"])
+@pytest.mark.parametrize("scope_changed", [False, True], ids=["authority_busy", "scope_changed"])
+async def test_artifact_publication_refuses_unverified_reserved_scope(domain_directory, tmp_path, staged, scope_changed, monkeypatch):
+    artifacts = ArtifactStore(str(domain_directory / "bowhead.db"), LocalBackend(tmp_path / "blobs"))
+    await artifacts.initialize()
+    resolve = artifact_store._resolve_write_workspace_id
+    error = MemberStorageError if scope_changed else sqlite3.OperationalError
+    match = "file_storage_scope_unavailable" if scope_changed else "authority lease"
+    attempted = []
+    reserve = artifact_store.MemberStorageQuota.reserve
+
+    async def record_reservation(quota, db_path, artifact_id, size):
+        await reserve(quota, db_path, artifact_id, size)
+        attempted.append(artifact_id)
+
+    async def conflict_at_publication(db, **options):
+        if not db.in_transaction:
+            return await resolve(db, **options)
+        if scope_changed:
+            return None
+        with _authority_held(domain_directory, "execution"):
+            return await resolve(db, **options)
+
+    monkeypatch.setattr(artifact_store.MemberStorageQuota, "reserve", record_reservation)
+    monkeypatch.setattr(artifact_store, "_resolve_write_workspace_id", conflict_at_publication)
+    output = await _stage_scoped_output(artifacts) if staged else None
+    with anyio.fail_after(3), pytest.raises(error, match=match) as refused:
+        if output is not None:
+            await artifacts.commit_staged_artifacts((output,))
+        else:
+            await _write_scoped_output(artifacts)
+    if not scope_changed:
+        assert is_authority_busy(refused.value)
+
+    (artifact_id,) = attempted
+    assert await artifacts.get(artifact_id) is None
+    if output is not None:
+        await artifacts.discard_staged_artifacts((output,))
+    with closing(sqlite3.connect(artifacts.db_path)) as db:
+        assert db.execute("SELECT 1 FROM member_storage_reservations WHERE artifact_id=?", (artifact_id,)).fetchone() is None
+    assert not any(path.is_file() for path in (tmp_path / "blobs").rglob("*"))

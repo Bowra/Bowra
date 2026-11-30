@@ -13,6 +13,7 @@ import { createTranslator, type AbstractIntlMessages } from "use-intl/core";
 
 import deMessages from "@/messages/de-DE.json";
 import enMessages from "@/messages/en-US.json";
+import esMessages from "@/messages/es-ES.json";
 import frMessages from "@/messages/fr-FR.json";
 import zhMessages from "@/messages/zh-CN.json";
 import { getCurrentLocale, type Locale } from "@/lib/locale";
@@ -22,6 +23,7 @@ export const LOCALE_MESSAGES = {
   "en-US": enMessages,
   "de-DE": deMessages,
   "fr-FR": frMessages,
+  "es-ES": esMessages,
 } as const;
 
 export type StaticTranslateValues = Record<string, string | number>;

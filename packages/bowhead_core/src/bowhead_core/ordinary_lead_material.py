@@ -16,7 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import anyio
-from bowhead_skill.execution_policy import LARGE_SANDBOX_OUTPUT_BYTES, LARGE_SANDBOX_OUTPUT_MIMES, STANDARD_SANDBOX_OUTPUT_BYTES
+from bowhead_skill.execution_policy import MAX_SANDBOX_OUTPUT_BYTES, SANDBOX_STREAM_THRESHOLD_BYTES
 from bowhead_skill.index import substitute_args
 from bowhead_skill.loader import load_skill
 
@@ -40,7 +40,7 @@ _PROOF_BEARING_READS = frozenset({"attachment_read", "skill_read", "skill_list",
 RETAINED_READ_TOOLS = frozenset(name for name, risk in TOOL_RISKS.items() if risk == "read") - _PROOF_BEARING_READS
 _SESSION_INPUT_CONTRACTS = frozenset(f"ordinary-lead-loop.v{version}" for version in range(10, 16))
 _SANDBOX_MATERIAL_BYTES = 64 * 1024 * 1024
-_LARGE_SANDBOX_MATERIAL_BYTES = _SANDBOX_MATERIAL_BYTES + 2 * LARGE_SANDBOX_OUTPUT_BYTES
+_LARGE_SANDBOX_MATERIAL_BYTES = _SANDBOX_MATERIAL_BYTES + 2 * MAX_SANDBOX_OUTPUT_BYTES
 
 
 # Canvas Tools whose persistent effect is a revision of the current Session's
@@ -306,9 +306,7 @@ async def artifact_evidence(
     art = await store.get(artifact_id, check_created_by=ctx.user_id, reject_null_owner=True, connection=connection)
     if art is None or art.status != "ready" or art.workspace_id != ctx.workspace_id or art.size < 0:
         raise OrdinaryContinuationUnavailable(condition=condition)
-    maximum_bytes = 50 * 1024 * 1024
-    if art.source == "python_sandbox":
-        maximum_bytes = LARGE_SANDBOX_OUTPUT_BYTES if art.mime in LARGE_SANDBOX_OUTPUT_MIMES else STANDARD_SANDBOX_OUTPUT_BYTES
+    maximum_bytes = MAX_SANDBOX_OUTPUT_BYTES if art.source in {"python_sandbox", "sandbox_output"} else 50 * 1024 * 1024
     if art.size > min(maximum_bytes, remaining_bytes):
         raise OrdinaryContinuationUnavailable(condition=condition)
     if art.created_by_turn != ctx.turn_id:
@@ -342,7 +340,7 @@ async def artifact_evidence(
             else:
                 raise OrdinaryContinuationUnavailable(condition=condition)
     try:
-        if art.size > STANDARD_SANDBOX_OUTPUT_BYTES:
+        if art.size > SANDBOX_STREAM_THRESHOLD_BYTES:
             digest = await store.hash_artifact(art)
         else:
             content = await store.backend.read_bounded(art.path, limit=art.size)
@@ -738,7 +736,7 @@ class OrdinarySkillObserver:
                     remaining_bytes -= evidence["size"]
                     record["artifacts"].append(evidence)
                 sizes = [item["size"] for item in record["artifacts"]]
-                if not any(size > STANDARD_SANDBOX_OUTPUT_BYTES for size in sizes) and sum(sizes) > _SANDBOX_MATERIAL_BYTES:
+                if not any(size > SANDBOX_STREAM_THRESHOLD_BYTES for size in sizes) and sum(sizes) > _SANDBOX_MATERIAL_BYTES:
                     raise OrdinaryContinuationUnavailable()
                 record.update(tool=tool, arguments_hash=content_hash(arguments), result_hash=content_hash(result))
                 await revalidate_tool_materials(

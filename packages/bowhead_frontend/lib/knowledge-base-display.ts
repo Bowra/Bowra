@@ -70,20 +70,35 @@ export function resolveKnowledgeBasePageTab(raw: string | null | undefined): Kno
  */
 export function knowledgeBaseHref(
   id: string,
-  opts: { tab?: KnowledgeBasePageTab; fileId?: string | null; chunkId?: string | null } = {},
+  opts: { tab?: KnowledgeBasePageTab; fileId?: string | null; chunkId?: string | null; from?: ChunkLinkOrigin | null } = {},
 ): string {
   const qs = new URLSearchParams({ id });
   if (opts.tab && opts.tab !== "files") qs.set("tab", opts.tab);
   if (opts.fileId) qs.set("file_id", opts.fileId);
   if (opts.chunkId) qs.set("chunk_id", opts.chunkId);
+  if (opts.chunkId && opts.from) qs.set(CHUNK_LINK_ORIGIN_PARAM, opts.from);
   return `/knowledge/base/?${qs.toString()}`;
 }
 
 /** Opens the knowledge base a knowledge file is in (resolved on the page) with the file selected. */
-export function knowledgeBaseFileHref(fileId: string, chunkId?: string | null): string {
+export function knowledgeBaseFileHref(fileId: string, chunkId?: string | null, from?: ChunkLinkOrigin | null): string {
   const qs = new URLSearchParams({ file_id: fileId });
   if (chunkId) qs.set("chunk_id", chunkId);
+  if (chunkId && from) qs.set(CHUNK_LINK_ORIGIN_PARAM, from);
   return `/knowledge/base/?${qs.toString()}`;
+}
+
+/**
+ * Where a link to a chunk came from (`chunk_from=search`): a content search result. File details label the pinned
+ * chunk "搜索命中" for it; a chunk link without it is an answer citation ("回答引用"). Its own name, because the
+ * Knowledge page already uses `from` (`from=setup`).
+ */
+export type ChunkLinkOrigin = "search";
+export const CHUNK_LINK_ORIGIN_PARAM = "chunk_from";
+
+/** The origin a query string names, or null. */
+export function chunkLinkOrigin(query: string | null | undefined): ChunkLinkOrigin | null {
+  return new URLSearchParams(query ?? "").get(CHUNK_LINK_ORIGIN_PARAM) === "search" ? "search" : null;
 }
 
 /** The directory (Knowledge page, Knowledge bases tab). */

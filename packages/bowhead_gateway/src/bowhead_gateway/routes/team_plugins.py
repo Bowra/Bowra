@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from bowhead_core.subagent_authoring_catalog import TOOL_DISABLED_BY_TEAM
+from bowhead_core.subagent_authoring_catalog import TOOL_DISABLED_BY_TEAM, TOOL_NOT_IN_DEPLOYMENT
 from bowhead_core.team_plugin_store import TeamPluginError, TeamPluginStore, skill_grant_identity
 from bowhead_core.user_store import User, UserStore
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -68,12 +68,14 @@ async def _check_resources(
 
     catalog = await agent_authoring_catalog(request, Response(), user, store)
     selectable_tools = {str(tool["stable_ref"]) for tool in catalog["tools"] if tool["selectable"]}
-    # A built-in Tool the team turned off stays in a Plugin that already has it; it is never a new pick.
+    # A built-in Tool the team turned off, or one this deployment does not provide, stays in a Plugin that
+    # already has it; it is never a new pick.
     turned_off = set(catalog.get("team_disabled_tools", ()))
+    absent = set(catalog.get("deployment_unavailable_tools", ()))
     for ref in body.tool_refs:
-        if ref in turned_off:
+        if ref in turned_off or ref in absent:
             if ref not in saved_tool_refs:
-                raise _coded_error(422, TOOL_DISABLED_BY_TEAM)
+                raise _coded_error(422, TOOL_NOT_IN_DEPLOYMENT if ref in absent else TOOL_DISABLED_BY_TEAM)
         elif ref not in selectable_tools:
             raise _coded_error(422, "capability_tool_unavailable")
     selectable_skills = {skill_grant_identity(skill["grant"]): skill["grant"] for skill in catalog["skills"] if skill["source_kind"] != "user"}

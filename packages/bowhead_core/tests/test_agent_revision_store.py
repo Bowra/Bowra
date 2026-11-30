@@ -20,7 +20,7 @@ from bowhead_core.agent_release_outbox import (
     AgentReleaseNotificationOutbox,
     AgentReleaseOutboxForbiddenError,
 )
-from bowhead_core.agent_release_read_store import AgentReleaseReadStore, _audience_expanded, _changed_keys
+from bowhead_core.agent_release_read_store import AgentReleaseReadStore, _audience_expanded, _audience_roster_change, _changed_keys
 from bowhead_core.agent_revision_store import (
     AgentAudience,
     AgentPublicationBlockedError,
@@ -79,6 +79,24 @@ def test_audience_expansion_distinguishes_growth_from_contraction() -> None:
     )
     assert not _audience_expanded(custom, {"effective_mode": "private"})
     assert _audience_expanded(custom, {"effective_mode": "teamwide"})
+
+
+def test_a_swapped_member_is_served_as_counts_of_who_joined_and_left() -> None:
+    """A one-for-one swap keeps 「指定成员 1 人」; the reviewer sees one joined and one left, never who (H3)."""
+    before = {"effective_mode": "custom", "user_ids": ["user_a"], "group_ids": ["group_a"]}
+    swapped = {"effective_mode": "custom", "user_ids": ["user_b"], "group_ids": ["group_a"]}
+
+    assert _audience_expanded(before, swapped)
+    assert _audience_roster_change(before, swapped) == {"added_users": 1, "removed_users": 1, "added_groups": 0, "removed_groups": 0}
+    assert _audience_roster_change(before, {"effective_mode": "custom", "user_ids": [], "group_ids": []}) == {
+        "added_users": 0,
+        "removed_users": 1,
+        "added_groups": 0,
+        "removed_groups": 1,
+    }
+    # A change of mode is described by the modes themselves.
+    assert _audience_roster_change(before, {"effective_mode": "teamwide"}) is None
+    assert _audience_roster_change(None, swapped) is None
 
 
 def test_reviewer_listing_diff_hides_derived_keys_but_never_the_translations() -> None:
@@ -522,6 +540,99 @@ async def test_working_copy_keeps_a_tool_the_team_turned_off_and_refuses_adding_
     with pytest.raises(AgentPublicationBlockedError, match="tool_disabled_by_team") as refused:
         await save({**definition, "tool_refs": ["bi_query", "web_search", "image_generate"]}, retained.row_version)
     assert refused.value.details == {"tool_ref": "image_generate"}
+
+
+@pytest.mark.asyncio
+async def test_coach_proposals_follow_the_editor_new_selection_rule(tmp_path) -> None:
+    """A proposal cannot add a Tool the team turned off; one the live version already has is not new."""
+    from bowhead_core.agent_change_proposal_store import AgentChangeProposalStore
+
+    db_path = _db(tmp_path)
+    _seed(db_path)
+    store = AgentRevisionStore(str(db_path), validator=_Validator(), clock=_Clock())
+
+    async def save(tools: list[str], version: int | None):
+        return await store.save_working_copy(
+            team_id="team_release",
+            agent_id="osa_release",
+            actor_user_id="user_owner",
+            definition={**_definition(), "tool_refs": tools},
+            listing=_listing(),
+            audience=AgentAudience("private"),
+            expected_row_version=version,
+        )
+
+    # The live version uses 生成图片; the draft then drops it.
+    published = await save(["image_generate"], None)
+    await seed_legacy_publication(store, team_id="team_release", agent_id="osa_release", actor_user_id="user_owner", working_copy_id=published.id)
+    await save(["bi_query"], None)
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "INSERT INTO team_settings(team_id,key,value,updated_at,updated_by) VALUES (?,?,?,?,?)",
+            (
+                "team_release",
+                "builtin_tool_states",
+                json.dumps({"web_search": {"enabled": False}, "image_generate": {"enabled": False}}),
+                _TIME,
+                "user_owner",
+            ),
+        )
+    proposals = AgentChangeProposalStore(str(db_path), revision_store=store)
+
+    async def propose(tools: list[str], source_ref: str) -> dict:
+        proposal = await proposals.create(
+            team_id="team_release",
+            agent_id="osa_release",
+            effective_owner_user_id="user_owner",
+            source_type="coach",
+            source_ref=source_ref,
+            operations=[{"op": "replace", "path": "/definition/tool_refs", "value": tools}],
+            atomic_groups=[{"id": "tools", "operation_indexes": [0], "depends_on": []}],
+        )
+        with sqlite3.connect(db_path) as db:
+            version = db.execute("SELECT row_version FROM team_subagent_working_copy WHERE subagent_id='osa_release'").fetchone()[0]
+        return await proposals.apply(
+            team_id="team_release",
+            agent_id="osa_release",
+            proposal_id=proposal.id,
+            actor_user_id="user_owner",
+            selected_group_ids=["tools"],
+            expected_proposal_row_version=proposal.row_version,
+            expected_working_copy_row_version=version,
+        )
+
+    with pytest.raises(AgentPublicationBlockedError, match="tool_disabled_by_team") as refused:
+        await propose(["bi_query", "web_search"], "coach:add-search")
+    assert refused.value.details == {"tool_ref": "web_search"}
+    restored = await propose(["bi_query", "image_generate"], "coach:restore-image")
+    assert restored["working_copy"].definition["tool_refs"] == ["bi_query", "image_generate"]
+
+
+async def test_working_copy_keeps_a_tool_this_deployment_lacks_and_refuses_adding_one(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FEATURE_GOOGLE_WORKSPACE", "1")
+    db_path = _db(tmp_path)
+    _seed(db_path)
+    store = AgentRevisionStore(str(db_path), validator=_Validator(), clock=_Clock())
+    definition = {**_definition(), "tool_refs": ["bi_query", "google_doc_write"]}
+
+    async def save(definition, version, description="A useful specialist."):
+        return await store.save_working_copy(
+            team_id="team_release",
+            agent_id="osa_release",
+            actor_user_id="user_owner",
+            definition=definition,
+            listing={**_listing(), "description": description},
+            audience=AgentAudience("private"),
+            expected_row_version=version,
+        )
+
+    initial = await save(definition, None)
+    monkeypatch.setenv("FEATURE_GOOGLE_WORKSPACE", "0")
+    retained = await save(definition, initial.row_version, "Description only")
+    assert retained.definition["tool_refs"] == ["bi_query", "google_doc_write"]
+    with pytest.raises(AgentPublicationBlockedError, match="tool_not_in_deployment") as refused:
+        await save({**definition, "tool_refs": ["bi_query", "google_doc_write", "google_sheet_write"]}, retained.row_version)
+    assert refused.value.details == {"tool_ref": "google_sheet_write"}
 
 
 def _listing(name: str = "New Agent") -> dict:
@@ -2606,10 +2717,80 @@ async def test_reject_records_self_review_truthfully_and_releases_name(tmp_path)
     assert workbench["latest_decision"] == {
         "candidate_id": str(pending.candidate_id),
         "decided_at": workbench["latest_decision"]["decided_at"],
+        # This historical candidate has no record of the draft it was frozen from.
+        "draft_changed_since": None,
         "reason_code": "policy_not_met",
         "state": "rejected",
     }
     assert workbench["latest_decision"]["decided_at"]
+
+
+@pytest.mark.asyncio
+async def test_latest_decision_says_whether_the_draft_moved_since_the_declined_version(tmp_path) -> None:
+    """After a decline the Owner's next step is the test once a change is saved (116 acceptance pass 2, G4)."""
+    db_path = _db(tmp_path)
+    _seed(db_path)
+    _seed_eval_workspace(db_path)
+    store = AgentRevisionStore(str(db_path), validator=_Validator(), eval_gate=AgentEvalReleaseGate(), clock=_Clock())
+    working = await store.save_working_copy(
+        team_id="team_release",
+        agent_id="osa_release",
+        actor_user_id="user_owner",
+        definition=_definition("Candidate prompt."),
+        listing=_listing("Declined Agent"),
+        audience=AgentAudience("private"),
+        expected_row_version=None,
+    )
+    prepared = await store.prepare_working_copy(
+        team_id="team_release",
+        agent_id="osa_release",
+        actor_user_id="user_owner",
+        expected_working_copy_id=working.id,
+        expected_working_copy_version=working.row_version,
+        expected_eval_policy_revision_id=None,
+        workspace_id="ws_eval",
+        idempotency_key="prepare-declined",
+        release_note="Declined later",
+    )
+    # Reviewing is covered elsewhere; only the recorded outcome matters to this projection.
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            "UPDATE team_subagent_release_candidate SET state='pending',row_version=row_version+1 WHERE id=?",
+            (str(prepared.candidate_id),),
+        )
+        connection.execute(
+            """
+            UPDATE team_subagent_release_candidate
+            SET state='rejected',decision_reason_code='needs_changes',decided_at='2026-01-02T00:00:00+00:00',decided_by='user_admin',
+                self_review=0,row_version=row_version+1
+            WHERE id=?
+            """,
+            (str(prepared.candidate_id),),
+        )
+
+    async def decision() -> dict | None:
+        async with aiosqlite.connect(db_path) as db:
+            db.row_factory = aiosqlite.Row
+            workbench = await read_agent_version_workbench_conn(db, team_id="team_release", agent_id="osa_release", actor_user_id="user_owner")
+        return workbench["latest_decision"]
+
+    declined = await decision()
+    assert declined is not None
+    assert declined["candidate_id"] == str(prepared.candidate_id)
+    assert declined["draft_changed_since"] is False
+
+    await store.save_working_copy(
+        team_id="team_release",
+        agent_id="osa_release",
+        actor_user_id="user_owner",
+        definition=_definition("Candidate prompt, fixed after the decline."),
+        listing=_listing("Declined Agent"),
+        audience=AgentAudience("private"),
+        expected_row_version=working.row_version,
+    )
+    changed = await decision()
+    assert changed is not None
+    assert changed["draft_changed_since"] is True
 
 
 @pytest.mark.asyncio
@@ -3034,6 +3215,31 @@ async def test_release_inbox_and_reviewer_detail_are_candidate_scoped(tmp_path) 
 
 
 @pytest.mark.asyncio
+async def test_a_regression_proposal_projects_the_draft_it_opens(tmp_path) -> None:
+    """With no draft open, a regression proposal inserts a neutral one; it must carry its dependency projection."""
+    from bowhead_core.agent_change_proposal_store import AgentChangeProposalStore
+
+    db_path = _db(tmp_path)
+    _seed(db_path)
+    store = AgentRevisionStore(str(db_path), validator=_Validator(), clock=_Clock())
+    await AgentChangeProposalStore(str(db_path), revision_store=store).create(
+        team_id="team_release",
+        agent_id="osa_release",
+        effective_owner_user_id="user_owner",
+        source_type="regression",
+        source_ref="regression:projection",
+        operations=[{"op": "replace", "path": "/definition", "value": _definition("Adjusted prompt.")}],
+        atomic_groups=[{"id": "wording", "operation_indexes": [0], "depends_on": []}],
+    )
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT count(*) FROM team_subagent_working_copy").fetchone() == (1,)
+        assert db.execute(
+            "SELECT count(*) FROM team_subagent_working_copy w LEFT JOIN resource_dependency_subject_projection p "
+            "ON p.subject_kind='agent_working_copy' AND p.subject_ref=w.id WHERE p.subject_ref IS NULL"
+        ).fetchone() == (0,)
+
+
+@pytest.mark.asyncio
 async def test_rollback_creates_new_draft_release_and_keeps_current_audience(tmp_path) -> None:
     db_path = _db(tmp_path)
     _seed(db_path)
@@ -3069,6 +3275,12 @@ async def test_rollback_creates_new_draft_release_and_keeps_current_audience(tmp
     )
     assert replay == rollback
     assert rollback.definition["system_prompt"] == "Old prompt."
+    with sqlite3.connect(db_path) as db:
+        # A rollback with no draft open inserts one; without its projection the team's usage reads incomplete.
+        assert db.execute(
+            "SELECT count(*) FROM team_subagent_working_copy w LEFT JOIN resource_dependency_subject_projection p "
+            "ON p.subject_kind='agent_working_copy' AND p.subject_ref=w.id WHERE p.subject_ref IS NULL"
+        ).fetchone() == (0,)
     assert rollback.audience == AgentAudience("private")
     reads = AgentReleaseReadStore(str(db_path))
     working = await reads.working_copy(

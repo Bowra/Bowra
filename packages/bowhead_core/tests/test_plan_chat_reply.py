@@ -77,6 +77,9 @@ async def test_reply_is_requested_in_the_answer_language_and_billed() -> None:
     assert "in German" in request.system
     assert request.messages[0].content == "Request: q\n\nWrite the reply in German, even if the facts above are in another language."
     assert usage == [(900, 120, 10)]
+    spanish = _Router("Informe listo")
+    await generate_plan_reply(spanish, facts="Request: q", language="es-ES")
+    assert "in Spanish" in spanish.requests[0][1].system
     other = _Router("x")
     await generate_plan_reply(other, facts="Request: q", language="ja-JP")
     assert "the language with code ja-JP" in other.requests[0][1].system

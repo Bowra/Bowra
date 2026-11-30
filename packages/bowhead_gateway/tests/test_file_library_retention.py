@@ -86,7 +86,7 @@ async def library_ctx(tmp_path, layout, monkeypatch):
         await db.execute("UPDATE turns SET status='completed',ended_at=? WHERE id=?", (old, turn))
         await db.execute(
             "INSERT INTO turn_events(id,turn_id,seq,event_type,payload_json,occurred_at) VALUES(?,?,99,'lead.final.payload',?,?)",
-            ("evt_filelibrary0001", turn, json.dumps({"inline_artifacts": [{"kind": "file", "id": delivered.id}]}), old),
+            ("evt_filelibrary0001", turn, json.dumps({"inline_artifacts": [{"kind": "file", "id": delivered.id}]}), f"{old}#99"),
         )
 
     await run_sqlite_authority_write(domain_database_path(core, "execution"), finish)
@@ -98,6 +98,7 @@ async def library_ctx(tmp_path, layout, monkeypatch):
         kb=KbFilesStore(directory / "kb_files.db"),
         sid=session.id,
         delivered=delivered.id,
+        delivered_at=old,
         transient=transient.id,
         space=space,
         users=us,
@@ -152,7 +153,16 @@ async def test_library_http_filters_focus_and_permissions(library_ctx, monkeypat
         resp = client.get("/api/v1/files/library")
         assert resp.status_code == 200, resp.text
         assert [i["file_id"] for i in resp.json()["items"]] == [c.delivered]
-        assert resp.json()["items"][0]["delivered_at"]
+        assert resp.json()["items"][0]["delivered_at"] == c.delivered_at
+        since = client.get("/api/v1/files/library", params={"since": c.delivered_at})
+        assert [item["file_id"] for item in since.json()["items"]] == [c.delivered]
+        until = client.get("/api/v1/files/library", params={"until": c.delivered_at})
+        assert until.json()["items"] == []
+        await c.sessions.rename_session(user_id=c.user, session_id=c.sid, title="Quarterly review")
+        by_title = client.get("/api/v1/files/library", params={"q": "QUARTERLY", "limit": 1})
+        assert [row["file_id"] for row in by_title.json()["items"]] == [c.delivered]
+        assert client.get("/api/v1/files/library/sources").json() == [{"id": c.sid, "title": "Quarterly review"}]
+        assert client.get("/api/v1/files/library/sources", params={"view": "trash"}).json() == []
         lookup = client.get("/api/v1/files/library/items/" + c.transient)
         assert lookup.status_code == 200, lookup.text
         assert lookup.json()["views"] == ["all", "run"]
@@ -165,8 +175,43 @@ async def test_library_http_filters_focus_and_permissions(library_ctx, monkeypat
         assert client.get("/api/v1/files/library/summary").json()["counts"] == {"all": 2, "run": 2, "deliverables": 1}
         other = await c.users.create_user(team_id=c.team, email="outsider@example.test", password="Passw0rd!")
         assert client.get("/api/v1/files/library/items/" + c.delivered, headers={"X-Bowhead-User-Id": other.id}).status_code in (403, 404)
+        hidden = client.get("/api/v1/files/library/sources", headers={"X-Bowhead-User-Id": other.id})
+        assert hidden.status_code in (403, 404) or hidden.json() == []
         monkeypatch.setenv("FEATURE_FILE_LIBRARY", "0")
         assert client.get("/api/v1/files/library").status_code == 404
+
+
+@pytest.mark.anyio
+async def test_searches_readable_delivery_occurrences_before_pagination(library_ctx):
+    c = library_ctx
+    await c.sessions.rename_session(user_id=c.user, session_id=c.sid, title="Stock audit")
+    latest = await c.sessions.ensure_session(session_id=None, workspace_id=c.space, user_id=c.user)
+    # The latest title contains the older conversation's ID. Selecting an exact source must not match that title.
+    latest_title = "Executive update " + c.sid
+    await c.sessions.rename_session(user_id=c.user, session_id=latest.id, title=latest_title)
+    turn = "t_repeatdelivery"
+    await c.sessions.record_turn(turn_id=turn, session_id=latest.id, user_text="Send both files again")
+    now = datetime.now(UTC).isoformat()
+
+    async def finish(db):
+        await db.execute("UPDATE turns SET status='completed',ended_at=? WHERE id=?", (now, turn))
+        await db.execute(
+            "INSERT INTO turn_events(id,turn_id,seq,event_type,payload_json,occurred_at) VALUES(?,?,1,'lead.final.payload',?,?)",
+            ("evt_repeatdelivery", turn, json.dumps({"inline_artifacts": [{"kind": "file", "id": id_} for id_ in (c.transient, c.delivered)]}), now),
+        )
+
+    await run_sqlite_authority_write(domain_database_path(c.core, "execution"), finish)
+    with http_library(c) as client:
+        page = client.get("/api/v1/files/library", params={"limit": 1}).json()
+        assert page["next_cursor"] and page["items"][0]["session_id"] == latest.id
+        sources = client.get("/api/v1/files/library/sources").json()
+        assert sources == [{"id": latest.id, "title": latest_title}, {"id": c.sid, "title": "Stock audit"}]
+        for criteria in ({"q": "AUDIT"}, {"session_id": c.sid, "exact_source": "true"}):
+            matches = client.get("/api/v1/files/library", params={**criteria, "limit": 1}).json()
+            assert [(item["file_id"], item["session_id"], item["delivered_at"]) for item in matches["items"]] == [
+                (c.delivered, c.sid, c.delivered_at)
+            ]
+            assert matches["next_cursor"] is None
 
 
 @pytest.mark.anyio
@@ -282,16 +327,18 @@ async def test_native_receipt_and_replaced_final_cards(library_ctx):
         },
     }
 
+    occurred_at = datetime.now(UTC).isoformat()
+
     async def record(db):
         for seq, kind, data in [(100, "lead.final.payload", {"inline_artifacts": []}), (101, "tool_result", payload)]:
             await db.execute(
                 "INSERT INTO turn_events(id,turn_id,seq,event_type,payload_json,occurred_at) VALUES(?,?,?,?,?,?)",
-                (f"evt_native{seq}", turn, seq, kind, json.dumps(data), datetime.now(UTC).isoformat()),
+                (f"evt_native{seq}", turn, seq, kind, json.dumps(data), f"{occurred_at}#{seq}"),
             )
 
     await run_sqlite_authority_write(domain_database_path(c.core, "execution"), record)
     async with open_pooled_read_ctx(c.store.db_path) as db:
-        assert [p.artifact_id for p in await file_library.deliveries(db, c.user)] == [c.transient]
+        assert [(p.artifact_id, p.delivered_at) for p in await file_library.deliveries(db, c.user)] == [(c.transient, occurred_at)]
 
 
 @pytest.mark.anyio
@@ -344,3 +391,54 @@ async def test_trash_deadlines_and_restore_are_version_specific(library_ctx):
     await c.store.restore(c.delivered, user_id=c.user)
     with http_library(c) as client:
         assert client.get("/api/v1/files/library/summary").json()["counts"] == {"all": 1, "deliverables": 1, "run": 1, "trash": 1}
+
+
+@pytest.mark.anyio
+async def test_default_preview_returns_its_authorized_page_and_navigation(library_ctx, monkeypatch):
+    monkeypatch.setenv("FEATURE_ARTIFACT_WORKSPACE_FAIL_CLOSE", "1")
+    c = library_ctx
+    count = 10000
+    ids = [f"art_preview{i:08d}" for i in range(count)]
+    outsider = await c.users.create_team(name="Outside", max_seats=2)
+    user = await c.users.create_user(team_id=outsider.id, email="hidden@example.test", password="Passw0rd!")
+    hidden_space = await c.users.create_local_workspace(team_id=outsider.id, name="Outside", creator_user_id=user.id)
+
+    async def seed(db):
+        await db.executemany(
+            """INSERT INTO artifacts(id,filename,mime,size,source,path,created_by,created_at,workspace_id,kind)
+               VALUES(?,?,?,1,'sandbox_output',?,?,'2026-01-01',?,'tool_data')""",
+            [
+                (
+                    aid,
+                    "visible.txt" if i == 0 else "binary.bin",
+                    "text/plain" if i == 0 else "application/octet-stream",
+                    aid,
+                    c.user,
+                    c.space,
+                )
+                for i, aid in enumerate(ids)
+            ]
+            + [("art_zzhidden", "private.txt", "text/plain", "hidden", c.user, hidden_space)],
+        )
+
+    async def deliver(db):
+        await db.execute(
+            "UPDATE turn_events SET payload_json=? WHERE id='evt_filelibrary0001'",
+            (json.dumps({"inline_artifacts": [{"kind": "file", "id": aid} for aid in [*ids, "art_zzhidden"]]}),),
+        )
+
+    await run_sqlite_authority_write(c.store.db_path, seed)
+    await run_sqlite_authority_write(domain_database_path(c.core, "execution"), deliver)
+    with http_library(c) as client:
+        url = "/api/v1/files/library"
+        result = client.get(url, params={"initial_preview": "true"}).json()
+        assert [file["file_id"] for file in result["items"]] == list(reversed(ids[:50]))
+        assert len(result["previous_cursors"]) == 199
+        assert result["next_cursor"] is None
+        previous = client.get(url, params={"cursor": result["previous_cursors"][-2]}).json()
+        assert previous["items"][0]["file_id"] == ids[99]
+        exact = client.get(url, params={"locate": ids[52]}).json()
+        assert exact["items"] == previous["items"]
+        unsupported = client.get(url, params={"initial_preview": "true", "q": "binary.bin"}).json()
+        assert unsupported["items"][0]["file_id"] == ids[-1]
+        assert unsupported["previous_cursors"] == []

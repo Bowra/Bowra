@@ -134,6 +134,14 @@ describe("useAgentDraftUrl", () => {
     expect(onRestoreDraft).toHaveBeenCalledExactlyOnceWith("sad_arrival");
   });
 
+  it("a draft deep link opens exactly that draft, never Create Agent's creation mode", () => {
+    sessionStorage.setItem(AGENT_CREATION_HANDOFF_KEY, "");
+    window.history.replaceState(null, "", "/?agent_draft=sad_arrival");
+    const { onRestoreDraft, onStartCreation } = setup({ search: "?agent_draft=sad_arrival", cardOpen: false });
+    expect(onRestoreDraft).toHaveBeenCalledExactlyOnceWith("sad_arrival");
+    expect(onStartCreation).not.toHaveBeenCalled();
+  });
+
   it("页面自己写下草稿号后 searchParams 的回声不重置卡片（草稿版本等进行中的状态不丢）", () => {
     const { hook, onRestoreDraft } = setup({ search: "", cardOpen: true });
     act(() => hook.result.current.showDraftInUrl("sad_mine"));

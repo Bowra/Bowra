@@ -1360,3 +1360,13 @@ it("retries unreadable created configuration without repeating creation or inven
   fireEvent.click(screen.getByRole("button", { name: "管理智能体" }));
   expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/?agent_id=osa_saved");
 });
+
+it("says in the toolbar that the chat is connected while the next send edits this draft", async () => {
+  getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: false });
+  const view = renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={SAVE_DRAFT} onClose={vi.fn()} chatLinked />);
+  const toolbar = await screen.findByRole("toolbar");
+  expect(within(toolbar).getByText("对话已连接")).toBeTruthy();
+  view.unmount();
+  renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={SAVE_DRAFT} onClose={vi.fn()} />);
+  expect(within(await screen.findByRole("toolbar")).queryByText("对话已连接")).toBeNull();
+});

@@ -128,8 +128,11 @@ def test_token_scope_requires_signature_and_expiry():
 
 
 def test_turn_minter_binds_source_to_current_execution():
+    from bowhead_core.execution_limits import ExecutionLimits
     from bowhead_core.turn_runner import _build_artifact_token_minter
 
     ctx = SimpleNamespace(**_SCOPE)
     minter = _build_artifact_token_minter(SimpleNamespace(artifact_fetch_secret=_SECRET), "u_owner", ctx=ctx)
     assert artifact_fetch_producer_output(_SECRET, minter()) == _SCOPE
+    ctx.execution_limits = ExecutionLimits(120, 600, 8388608, sandbox_output_max_bytes=12 * 1024 * 1024)
+    assert artifact_fetch_producer_output(_SECRET, minter()) == {**_SCOPE, "max_output_bytes": 12 * 1024 * 1024}

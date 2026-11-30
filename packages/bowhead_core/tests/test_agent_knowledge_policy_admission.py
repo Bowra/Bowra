@@ -7,6 +7,7 @@ import sqlite3
 from unittest.mock import AsyncMock
 
 import pytest
+from bowhead_core.agent_eval_product import AgentEvalReleaseGate
 from bowhead_core.agent_execution_binding import AgentExecutionBindingError, AgentExecutionBindingStore
 from bowhead_core.agent_knowledge_policy import KnowledgeAccessError, require_supported_knowledge_access
 from bowhead_core.agent_revision_store import AgentAudience, AgentRevisionStore
@@ -94,9 +95,14 @@ async def test_original_writer_checks_selected_knowledge_bases_with_one_generic_
         saved = json.loads(db.execute("SELECT definition_json FROM team_subagent_working_copy WHERE id=?", (working.id,)).fetchone()[0])
     assert saved["knowledge_access"]["knowledge_base_ids"] == sorted(selected["knowledge_base_ids"])
     # Unknown and unusable IDs read the same: the validator's one generic error, naming the field.
+    # Only the added knowledge base is checked; the saved ones are not checked again.
     validator.side_effect = Refusal("agent_knowledge_base_unavailable")
+    added = "kbase_" + "c" * 24
+    with_added = {**saved, "knowledge_access": {**selected, "knowledge_base_ids": [*selected["knowledge_base_ids"], added]}}
     with pytest.raises(KnowledgeAccessError) as caught:
-        await store.save_working_copy(**arguments, definition=saved, expected_row_version=working.row_version)
+        await store.save_working_copy(**arguments, definition=with_added, expected_row_version=working.row_version)
+    validator.assert_awaited_with((added,), "team_release", "user_owner")
+    assert caught.value.code == "agent_knowledge_base_unavailable"
     assert caught.value.details["field"] == "knowledge_access.knowledge_base_ids"
     assert "kbase_" not in json.dumps(caught.value.details)
     # Switch off: the saved policy is refused before the validator runs, and never widened.
@@ -105,11 +111,150 @@ async def test_original_writer_checks_selected_knowledge_bases_with_one_generic_
     with pytest.raises(KnowledgeAccessError, match="agent_knowledge_bases_disabled"):
         await store.save_working_copy(**arguments, definition=saved, expected_row_version=working.row_version)
     validator.assert_not_awaited()
-    # Without a validator nothing can be checked, so nothing is accepted.
+    # Without a validator nothing new can be checked, so nothing new is accepted.
     monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     unchecked = AgentRevisionStore(str(db_path), validator=_Validator(), clock=_Clock())
     with pytest.raises(KnowledgeAccessError, match="agent_knowledge_base_unavailable"):
-        await unchecked.save_working_copy(**arguments, definition=saved, expected_row_version=working.row_version)
+        await unchecked.save_working_copy(**arguments, definition=with_added, expected_row_version=working.row_version)
+
+
+def _use_knowledge_base_revision(db_path, *, live_policy: dict | None = None) -> None:
+    """Admit knowledge bases (revision 0239) and, optionally, give the seeded live release a source policy."""
+    import importlib
+
+    knowledge_bases = importlib.import_module("bowhead_core.migrations.versions.0239_knowledge_bases")
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE alembic_version SET version_num=?", (knowledge_bases.revision,))
+        if live_policy is not None:
+            # Revisions are immutable; the seed's live revision is rewritten with its guards lifted for the edit.
+            guards = db.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='team_subagent_revision'").fetchall()
+            for name, _ in guards:
+                db.execute(f'DROP TRIGGER "{name}"')
+            definition = json.loads(db.execute("SELECT definition_json FROM team_subagent_revision WHERE id='arv_initial'").fetchone()[0])
+            db.execute(
+                "UPDATE team_subagent_revision SET definition_json=? WHERE id='arv_initial'",
+                (json.dumps({**definition, "knowledge_access": live_policy}, sort_keys=True, separators=(",", ":")),),
+            )
+            for _, sql in guards:
+                db.execute(sql)
+
+
+@pytest.mark.asyncio
+async def test_a_saved_knowledge_base_the_owner_lost_never_blocks_unrelated_saves_or_preparation(tmp_path, monkeypatch):
+    """Only additions are checked: a stale saved knowledge base stays (runs drop it), while adding one is still refused."""
+    from bowhead_core.agent_knowledge_policy import KnowledgeAccessError as Refusal
+
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
+    db_path = _db(tmp_path)
+    _seed(db_path)
+    _seed_eval_workspace(db_path)
+    stale, added = "kbase_" + "a" * 24, "kbase_" + "c" * 24
+    live_policy = {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": [stale]}
+    _use_knowledge_base_revision(db_path, live_policy=live_policy)
+    # The owner can use none of them any more: every check is refused.
+    validator = AsyncMock(side_effect=Refusal("agent_knowledge_base_unavailable"))
+    store = AgentRevisionStore(
+        str(db_path), validator=_Validator(), eval_gate=AgentEvalReleaseGate(), clock=_Clock(), knowledge_base_validator=validator
+    )
+    arguments = {"team_id": "team_release", "agent_id": "osa_release", "actor_user_id": "user_owner", "audience": AgentAudience("private")}
+    # The first draft is compared with the live release, later ones with the saved draft.
+    working = await store.save_working_copy(
+        **arguments, definition={**_definition("First edit."), "knowledge_access": live_policy}, listing=_listing(), expected_row_version=None
+    )
+    working = await store.save_working_copy(
+        **arguments,
+        definition={**_definition("Second edit."), "knowledge_access": live_policy},
+        listing=_listing("Renamed Agent"),
+        expected_row_version=working.row_version,
+    )
+    validator.assert_not_awaited()
+    with pytest.raises(KnowledgeAccessError) as caught:
+        await store.save_working_copy(
+            **arguments,
+            definition={**_definition("Second edit."), "knowledge_access": {**live_policy, "knowledge_base_ids": [stale, added]}},
+            listing=_listing("Renamed Agent"),
+            expected_row_version=working.row_version,
+        )
+    assert caught.value.code == "agent_knowledge_base_unavailable"
+    assert caught.value.details["field"] == "knowledge_access.knowledge_base_ids"
+    validator.assert_awaited_once_with((added,), "team_release", "user_owner")
+    validator.reset_mock()
+    # Preparing a release compares with the live release, which already has the stale knowledge base.
+    prepared = await store.prepare_working_copy(
+        team_id="team_release",
+        agent_id="osa_release",
+        actor_user_id="user_owner",
+        expected_working_copy_id=working.id,
+        expected_working_copy_version=working.row_version,
+        expected_eval_policy_revision_id=None,
+        workspace_id="ws_eval",
+        idempotency_key="stale-knowledge-base",
+        release_note="Rename only",
+    )
+    assert prepared.state == "prepared"
+    validator.assert_not_awaited()
+    with sqlite3.connect(db_path) as db:
+        saved = json.loads(db.execute("SELECT definition_json FROM team_subagent_working_copy WHERE id=?", (working.id,)).fetchone()[0])
+    assert saved["knowledge_access"]["knowledge_base_ids"] == [stale]
+
+
+@pytest.mark.asyncio
+async def test_a_saved_file_the_owner_lost_never_blocks_unrelated_saves(tmp_path, monkeypatch):
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
+    db_path = _db(tmp_path)
+    _seed(db_path)
+    _use_knowledge_base_revision(db_path, live_policy=_SELECTED)
+    validator = AsyncMock(return_value=False)
+    store = AgentRevisionStore(str(db_path), validator=_Validator(), clock=_Clock(), knowledge_source_validator=validator)
+    arguments = {"team_id": "team_release", "agent_id": "osa_release", "actor_user_id": "user_owner", "audience": AgentAudience("private")}
+    working = await store.save_working_copy(
+        **arguments, definition={**_definition("Unrelated edit."), "knowledge_access": _SELECTED}, listing=_listing(), expected_row_version=None
+    )
+    validator.assert_not_awaited()
+    with pytest.raises(KnowledgeAccessError) as caught:
+        await store.save_working_copy(
+            **arguments,
+            definition={**_definition("Unrelated edit."), "knowledge_access": {**_SELECTED, "file_ids": ["kbf_added", "kbf_private"]}},
+            listing=_listing(),
+            expected_row_version=working.row_version,
+        )
+    assert caught.value.code == "agent_knowledge_source_unavailable"
+    assert caught.value.details["field"] == "knowledge_access.file_ids"
+    validator.assert_awaited_once_with(("kbf_added",), "team_release", "user_owner")
+
+
+@pytest.mark.parametrize(
+    ("previous", "policy", "files", "bases"),
+    [
+        # No baseline, or one without a policy: everything is checked, and a newly chosen mode with nothing selected still is.
+        (None, {"schema_version": 1, "mode": "selected_files", "file_ids": ["kbf_a"]}, ("kbf_a",), None),
+        ({}, {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": []}, (), ()),
+        # Leaving selected files for knowledge bases checks every knowledge base.
+        (
+            _SELECTED,
+            {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": ["kbase_" + "a" * 24]},
+            (),
+            ("kbase_" + "a" * 24,),
+        ),
+        # Kept or removed selections need no check.
+        (
+            {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": ["kbase_" + "a" * 24, "kbase_" + "b" * 24]},
+            {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": ["kbase_" + "b" * 24]},
+            (),
+            None,
+        ),
+        ({**_SELECTED, "file_ids": ["kbf_a", "kbf_b"]}, {**_SELECTED, "file_ids": ["kbf_c", "kbf_a"]}, ("kbf_c",), None),
+        # An unreadable baseline protects nothing.
+        ({"schema_version": 9}, _SELECTED, ("kbf_private",), None),
+    ],
+)
+def test_only_selections_the_saved_baseline_lacks_are_checked(previous, policy, files, bases):
+    from bowhead_core.agent_knowledge_policy import knowledge_selection_checks
+
+    baseline = None if previous is None else {"knowledge_access": previous} if previous else {}
+    checks = knowledge_selection_checks(baseline, require_supported_knowledge_access({"knowledge_access": policy}))
+    assert (checks.file_ids, checks.knowledge_base_ids) == (files, bases)
 
 
 @pytest.mark.asyncio

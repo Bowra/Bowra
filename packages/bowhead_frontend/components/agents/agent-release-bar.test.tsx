@@ -18,7 +18,7 @@ import {
   testAgentChange,
   type AgentVersionWorkbench,
 } from "@/lib/agents-api";
-import { AgentReleaseBar } from "./agent-release-bar";
+import { AgentReleaseBar, STICKY_HEIGHT_VAR } from "./agent-release-bar";
 import { AgentTrialLayoutContext } from "./agent-trial-layout";
 import type { ReleaseBarHost } from "./agent-version-validation";
 import { AgentVersionWorkbenchPanel } from "./agent-version-workbench";
@@ -263,6 +263,19 @@ describe("AgentReleaseBar", () => {
     fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: "收起步骤" }).getAttribute("aria-expanded")).toBe("true");
     expect(steps.dataset.open).toBe("true");
+  });
+
+  it("publishes the sticky page bar's height for the toast stack, and only while it is mounted", () => {
+    const state = releaseBarState({ workbench: PRIVATE_DRAFT, kind: "prepare", test: "not_tested", hasOwnerCases: true, blockedByRegression: false, dirty: false, archived: false, shared: false })!;
+    expect(state.sticky).toBe(true);
+    const root = document.documentElement;
+    const page = renderIntl(<AgentReleaseBar state={state} status="草稿有修改，可以发布为 v4" meta={null} actions={{}} />, { locale: "zh-CN" });
+    expect(root.style.getPropertyValue(STICKY_HEIGHT_VAR)).toMatch(/^\d+px$/);
+    page.unmount();
+    expect(root.style.getPropertyValue(STICKY_HEIGHT_VAR)).toBe("");
+    // The Canvas band is not under the toasts' corner of the page.
+    renderIntl(<AgentReleaseBar state={state} status="草稿有修改，可以发布为 v4" meta={null} actions={{}} variant="canvas" />, { locale: "zh-CN" });
+    expect(root.style.getPropertyValue(STICKY_HEIGHT_VAR)).toBe("");
   });
 
   it("leaves saving to the Canvas save bar in the hosted band", async () => {

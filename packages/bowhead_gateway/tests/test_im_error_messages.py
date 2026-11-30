@@ -55,6 +55,26 @@ def test_im_locale_normalization_and_unknown_error_fail_closed() -> None:
     assert "<" not in recorded
 
 
+def test_spanish_im_errors_use_the_runtime_catalog_and_sanitize_receipts() -> None:
+    catalog = load_error_catalog(default_error_catalog_dir())
+    for code in IM_ERROR_MESSAGES["en-US"]:
+        assert im_error_message(code, "es-MX") == catalog.render(code, "es-ES")
+    assert im_error_message("raw secret", "es-MX") == catalog.render("lead_internal_error", "es-ES")
+    assert im_action_recorded("<script>\nraw", "es-MX") == "Registrado: script  raw"
+
+
+def test_spanish_interface_covers_every_channel_message_and_format_field() -> None:
+    spanish = IM_INTERFACE_MESSAGES["es-ES"]
+    english = IM_INTERFACE_MESSAGES["en-US"]
+    assert set(spanish) == set(english)
+    for key, message in spanish.items():
+        fields = {name for _, name, _, _ in Formatter().parse(message) if name}
+        expected = {name for _, name, _, _ in Formatter().parse(english[key]) if name}
+        assert fields == expected, key
+        assert im_interface_message(key, "es-MX", **dict.fromkeys(fields, "sample"))
+    assert im_interface_message("teams_submit_answers", "es-MX") == "Enviar y continuar"
+
+
 @pytest.mark.parametrize("locale", sorted(SUPPORTED_IM_LOCALES))
 @pytest.mark.parametrize("code", ["document_routing_invalid", "document_routing_uncertain", "document_routing_source_unavailable"])
 def test_document_routing_failure_keeps_its_specific_im_guidance(locale: str, code: str) -> None:

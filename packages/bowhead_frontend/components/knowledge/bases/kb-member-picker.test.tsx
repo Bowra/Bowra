@@ -114,6 +114,25 @@ describe("KbMemberPicker", () => {
     await waitFor(() => expect(onAdd).toHaveBeenCalledWith({ principal_type: "group", principal_id: "grp_sales", name: "销售组" }, "use"));
   });
 
+  it("offers a Space viewer only Can use, says why, and adds them at use", async () => {
+    vi.mocked(apiJson).mockResolvedValue({ members: [{ user_id: "usr_a", role: "viewer" }, { user_id: "usr_c", role: "member" }] });
+    const onAdd = vi.fn(async () => {});
+    renderIntl(<KbMemberPicker kb={SPACE_KB} excluded={new Set()} onAdd={onAdd} />);
+    await openResults();
+    fireEvent.click(await screen.findByRole("option", { name: /陈晨/ }));
+    fireEvent.click(screen.getByRole("button", { name: "添加后的权限 可使用" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "可编辑" }));
+    const input = await openResults();
+    fireEvent.change(input, { target: { value: "安" } });
+    fireEvent.click(await screen.findByRole("option", { name: /安然/ }));
+    // The viewer gets the fixed level and the reason instead of the level menu.
+    expect(screen.queryByRole("button", { name: /添加后的权限/ })).toBeNull();
+    expect(screen.getByTestId("kb-member-picker-level-fixed").textContent).toBe("可使用");
+    expect(screen.getByText("安然在这个空间里是只读成员，只能使用这个知识库。要让 TA 编辑或管理，请空间管理员先在空间成员里把 TA 改为成员。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith({ principal_type: "user", principal_id: "usr_a", name: "安然" }, "use"));
+  });
+
   it("keeps Add disabled until a result is chosen", async () => {
     renderIntl(<KbMemberPicker kb={TEAM_KB} excluded={new Set()} onAdd={vi.fn()} />);
     const add = screen.getByRole("button", { name: "添加" }) as HTMLButtonElement;
@@ -134,6 +153,7 @@ describe("KbMemberPicker", () => {
     ["group_not_applicable", TEAM_KB, "群组「安然」只在它所属的空间里生效。团队知识库只能添加全团队的群组；也可以直接添加那个空间。"],
     ["space_entries_team_only", SPACE_KB, "只有团队知识库可以添加空间。这里请添加本空间的成员或群组。"],
     ["space_not_found", TEAM_KB, "空间「安然」已不存在或不属于这个团队，请选择团队里的其他空间。"],
+    ["space_viewer", SPACE_KB, "安然在这个空间里是只读成员，只能使用这个知识库。要让 TA 编辑或管理，请空间管理员先在空间成员里把 TA 改为成员。"],
   ])("maps the refusal reason %s to specific copy", async (reason, kb, expected) => {
     const onAdd = vi.fn(async () => {
       throw invalid(reason);

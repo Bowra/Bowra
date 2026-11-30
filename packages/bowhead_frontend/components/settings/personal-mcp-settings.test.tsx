@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-const mocks = vi.hoisted(() => ({ api: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), wizard: null as null | Record<string, unknown> }));
 vi.mock("next-intl", () => ({
   useLocale: () => "en-US",
   useTranslations:
@@ -14,6 +14,19 @@ vi.mock("next-intl", () => ({
       values ? `${key} ${JSON.stringify(values)}` : key,
 }));
 vi.mock("@/lib/personal-mcp-api", () => ({ personalMcpApi: mocks.api }));
+// The add wizard is the shared CreateToolCard, tested with the personal backend in its own file.
+vi.mock("@/components/canvas/sections/create-tool-card", () => ({
+  CreateToolCard: (props: { onCreated?: (name: string, count: number) => void; onClose: () => void }) => {
+    mocks.wizard = props;
+    return (
+      <div data-testid="create-tool-card">
+        <button type="button" onClick={() => props.onCreated?.("Docs", 1)}>wizard-created</button>
+        <button type="button" onClick={props.onClose}>wizard-close</button>
+      </div>
+    );
+  },
+}));
+import { personalCreateToolBackend } from "@/lib/create-tool-backend";
 import {
   PersonalMcpSettings,
   PersonalMcpAgentBindings,
@@ -21,13 +34,23 @@ import {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  mocks.wizard = null;
   window.history.replaceState({}, "", "/");
 });
+/** Opens a connection's ⋯ menu and picks one item (the shared source row keeps secondary actions there). */
+async function chooseFromMenu(connection: string, item: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `moreActionsFor {"name":"${connection}"}` }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+function rowOf(name: string): HTMLElement {
+  return screen.getByText(name).closest(".legacy-ai-tools-card") as HTMLElement;
+}
 function catalog(connections: unknown[] = []) {
   mocks.api.mockImplementation(async (path: string) => {
     if (path === "/capabilities") return { enabled: true };
     if (path === "/agents/bindings") return { agents: [] };
     if (path === "/calls/history") return { calls: [] };
+    if (path === "/presets") return { items: [] };
     return { connections };
   });
 }
@@ -52,7 +75,7 @@ describe("personal MCP connection form", () => {
     expect(window.location.search).toBe("?keep=1");
   });
 
-  it("keeps existing connections visible and opens add connection in a dialog", async () => {
+  it("adds a connection with the team's add wizard on the personal backend and its presets", async () => {
     catalog([
       {
         id: "pmc_one",
@@ -67,74 +90,52 @@ describe("personal MCP connection form", () => {
     render(<PersonalMcpSettings />);
 
     await screen.findByText("CRM");
-    expect(screen.queryByLabelText("name")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "addConnection" }));
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.getByLabelText("name")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "addConnection" });
+    expect(dialog.querySelector("[data-testid=create-tool-card]")).toBeTruthy();
+    expect(mocks.wizard?.backend).toBe(personalCreateToolBackend);
+    // The old add form is gone; the list stays visible behind the wizard.
+    expect(screen.queryByLabelText("name")).toBeNull();
+    expect(screen.getByText("CRM")).toBeTruthy();
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledWith("/presets"));
+
+    // A saved connection reloads the list; the wizard stays on its success step until closed.
+    const reloads = mocks.api.mock.calls.filter(([path]) => path === "").length;
+    fireEvent.click(screen.getByRole("button", { name: "wizard-created" }));
+    await waitFor(() => expect(mocks.api.mock.calls.filter(([path]) => path === "").length).toBe(reloads + 1));
+    expect(screen.getByTestId("create-tool-card")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "wizard-close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("uses distinct state and action styles for enabled and disabled connections", async () => {
+  it("shows each connection's state on its switch and turns a connection back on", async () => {
     catalog([
-      {
-        id: "pmc_ready",
-        name: "Ready",
-        endpoint: "https://ready.example/mcp",
-        auth_type: "none",
-        status: "ready",
-        version: 1,
-        tools: [],
-      },
-      {
-        id: "pmc_disabled",
-        name: "Disabled",
-        endpoint: "https://disabled.example/mcp",
-        auth_type: "none",
-        status: "disabled",
-        version: 1,
-        tools: [],
-      },
+      { id: "pmc_ready", name: "Ready", endpoint: "https://ready.example/mcp", auth_type: "none", status: "ready", version: 1, tools: [] },
+      { id: "pmc_disabled", name: "Disabled", endpoint: "https://disabled.example/mcp", auth_type: "none", status: "disabled", version: 1, tools: [] },
     ]);
     render(<PersonalMcpSettings />);
-
     await screen.findByText("Ready");
-    expect(
-      screen
-        .getByText("ready")
-        .classList.contains("personal-mcp-connection-status"),
-    ).toBe(true);
-    expect(screen.getByText("ready").classList.contains("is-ready")).toBe(true);
-    expect(
-      screen
-        .getByRole("button", { name: "disable" })
-        .classList.contains("personal-mcp-connection-disable"),
-    ).toBe(true);
-    expect(
-      screen
-        .getByText("disabled")
-        .classList.contains("personal-mcp-connection-status"),
-    ).toBe(true);
-    expect(screen.getByText("disabled").classList.contains("is-disabled")).toBe(
-      true,
+    const ready = screen.getByRole("switch", { name: 'toggleConnection {"name":"Ready"}' });
+    expect(ready.getAttribute("aria-checked")).toBe("true");
+    expect(rowOf("Ready").textContent).toContain("enabledState");
+    const off = screen.getByRole("switch", { name: 'toggleConnection {"name":"Disabled"}' });
+    expect(off.getAttribute("aria-checked")).toBe("false");
+    expect(rowOf("Disabled").textContent).toContain("disabled");
+    fireEvent.click(off);
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/pmc_disabled", "PATCH", { version: 1, status: "ready", selected_tool_ids: [] }),
     );
-    expect(
-      screen
-        .getByRole("button", { name: "enable" })
-        .classList.contains("personal-mcp-connection-enable"),
-    ).toBe(true);
   });
 
-  it("submits API key fields and freezes the form during discovery", async () => {
-    catalog();
+  it("edits API key fields and freezes the form during discovery", async () => {
+    catalog([
+      { id: "pmc_one", name: "CRM", endpoint: "https://crm.example/mcp", auth_type: "none", status: "ready", version: 2, tools: [] },
+    ]);
     render(<PersonalMcpSettings />);
-    await screen.findByRole("button", { name: "addConnection" });
-    fireEvent.click(screen.getByRole("button", { name: "addConnection" }));
-    await screen.findByLabelText("name");
-    fireEvent.change(screen.getByLabelText("name"), {
-      target: { value: "CRM" },
-    });
-    fireEvent.change(screen.getByLabelText("endpoint"), {
-      target: { value: "https://crm.example/mcp" },
-    });
+    await chooseFromMenu("CRM", "editConnectionAction");
+    expect(await screen.findByRole("dialog", { name: "editConnection" })).toBeTruthy();
+    // Signing in is chosen when adding; editing a token connection does not offer it.
+    expect(screen.queryByRole("option", { name: "authSignIn" })).toBeNull();
     fireEvent.change(screen.getByLabelText("auth"), {
       target: { value: "api_key" },
     });
@@ -151,13 +152,14 @@ describe("personal MCP connection form", () => {
           finish = resolve;
         }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "connect" }));
-    expect(mocks.api).toHaveBeenCalledWith("", "POST", {
+    fireEvent.click(screen.getByRole("button", { name: "refreshSave" }));
+    expect(mocks.api).toHaveBeenCalledWith("/pmc_one", "PUT", {
       name: "CRM",
       endpoint: "https://crm.example/mcp",
       auth_type: "api_key",
       value: "test-key",
       header: "X-CRM-Key",
+      version: 2,
     });
     expect(
       (screen.getByLabelText("name") as HTMLInputElement).matches(":disabled"),
@@ -169,6 +171,36 @@ describe("personal MCP connection form", () => {
     await screen.findByRole("status");
     expect(screen.queryByLabelText("credential")).toBeNull();
     expect(screen.queryByLabelText("name")).toBeNull();
+  });
+  it("starts an API key edit from the saved header and changes only the header", async () => {
+    catalog([
+      {
+        id: "pmc_docs",
+        name: "Docs",
+        endpoint: "https://docs.example/mcp",
+        auth_type: "api_key",
+        api_key_header: "X-Docs-Key",
+        status: "ready",
+        version: 4,
+        tools: [],
+      },
+    ]);
+    render(<PersonalMcpSettings />);
+    await chooseFromMenu("Docs", "editConnectionAction");
+    const header = screen.getByLabelText("header") as HTMLInputElement;
+    expect(header.value).toBe("X-Docs-Key");
+    fireEvent.change(header, { target: { value: "X-Other-Key" } });
+    expect((screen.getByLabelText("credential") as HTMLInputElement).required).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "refreshSave" }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/pmc_docs", "PUT", {
+        name: "Docs",
+        endpoint: "https://docs.example/mcp",
+        auth_type: "api_key",
+        header: "X-Other-Key",
+        version: 4,
+      }),
+    );
   });
   it("requires a credential when changing an existing connection authentication type", async () => {
     catalog([
@@ -183,10 +215,7 @@ describe("personal MCP connection form", () => {
       },
     ]);
     render(<PersonalMcpSettings />);
-    await screen.findByRole("button", { name: "editConnectionAction" });
-    fireEvent.click(
-      screen.getByRole("button", { name: "editConnectionAction" }),
-    );
+    await chooseFromMenu("CRM", "editConnectionAction");
     fireEvent.change(screen.getByLabelText("auth"), {
       target: { value: "bearer" },
     });
@@ -210,8 +239,7 @@ describe("personal MCP connection form", () => {
       },
     ]);
     render(<PersonalMcpSettings />);
-    await screen.findByRole("button", { name: "refreshTools" });
-    fireEvent.click(screen.getByRole("button", { name: "refreshTools" }));
+    await chooseFromMenu("CRM", "refreshTools");
     await waitFor(() =>
       expect(mocks.api).toHaveBeenCalledWith("/pmc_one", "PUT", {
         name: "CRM",
@@ -345,8 +373,9 @@ it("shows connection configuration when the combined MCP capability is enabled",
     return { connections: [] };
   });
   render(<PersonalMcpSettings />);
-  await screen.findByRole("heading", { name: "settingsTitle", level: 2 });
-  expect(screen.getByRole("button", { name: "addConnection" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "addConnection" })).toBeTruthy();
+  // The page H1 names the page; the panel adds no heading of its own.
+  expect(screen.queryByRole("heading", { name: "settingsTitle" })).toBeNull();
   await waitFor(() => expect(mocks.api).toHaveBeenCalledWith(""));
 });
 
@@ -472,8 +501,8 @@ it("names the private agents bound to a connection before it is deleted", async 
     };
   });
   render(<PersonalMcpSettings />);
-  fireEvent.click(await screen.findByRole("button", { name: "delete" }));
-  expect(screen.getByText("deleteNotice")).toBeTruthy();
+  await chooseFromMenu("CRM", "deleteConnection…");
+  expect(await screen.findByText("deleteNotice")).toBeTruthy();
   expect(
     await screen.findByText(
       'deleteAffectsAgents {"count":2,"names":"ResearcheragentNameSeparatorCloser"}',
@@ -518,11 +547,11 @@ it("labels empty tool change lists as no changes, not as the no-auth option", as
     },
   ]);
   render(<PersonalMcpSettings />);
-  await screen.findByRole("button", { name: "refreshTools" });
+  await screen.findByText("CRM");
   mocks.api.mockImplementationOnce(async () => ({
     changes: { added: ["search"], removed: [], changed: [] },
   }));
-  fireEvent.click(screen.getByRole("button", { name: "refreshTools" }));
+  await chooseFromMenu("CRM", "refreshTools");
   await screen.findByText("added: search");
   expect(screen.getByText("removed: noToolChanges")).toBeTruthy();
   expect(screen.getByText("changed: noToolChanges")).toBeTruthy();
@@ -551,44 +580,24 @@ describe("signing in to a service with the member's own account", () => {
     tools: [],
   });
 
-  it("switches the dialog to sign-in when the service asks for it, then sends the browser to the service", async () => {
-    const assign = vi.fn();
-    vi.stubGlobal("location", { ...window.location, assign, search: "", href: "http://app.example/connections/" });
-    const posted: Array<[string, unknown]> = [];
-    signInCatalog([], {
-      onPost: (path, body) => {
-        posted.push([path, body]);
-        if (path === "") throw { code: "personal_mcp_needs_oauth", message: "This service asks you to sign in at idp.example." };
-        return { authorize_url: "https://idp.example/authorize?state=s" };
-      },
-    });
-    render(<PersonalMcpSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "addConnection" }));
-    fireEvent.change(screen.getByLabelText("name"), { target: { value: "Notes" } });
-    fireEvent.change(screen.getByLabelText("endpoint"), { target: { value: "https://notes.example/mcp" } });
-    fireEvent.click(screen.getByRole("button", { name: "connect" }));
-
-    const hint = await screen.findByText("This service asks you to sign in at idp.example.");
-    expect(hint.getAttribute("role")).toBe("status");
-    expect((screen.getByLabelText("auth") as HTMLSelectElement).value).toBe("oauth");
-    expect(screen.queryByLabelText("credential")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "continueSignIn" }));
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
-    expect(posted[1]).toEqual(["/oauth/authorize", { name: "Notes", endpoint: "https://notes.example/mcp" }]);
-    vi.unstubAllGlobals();
-  });
-
   it("shows each signed-in state with its own next step", async () => {
     signInCatalog([oauthConnection("ready"), oauthConnection("authorizing"), oauthConnection("needs_reauth")]);
     render(<PersonalMcpSettings />);
     expect(await screen.findByText('signedInAt {"host":"idp.example"}')).toBeTruthy();
-    const card = (status: string) => screen.getByText(`Notes ${status}`).closest("fieldset") as HTMLElement;
-    const buttons = (status: string) => Array.from(card(status).querySelectorAll("button")).map((button) => button.textContent);
-    expect(buttons("authorizing")).toEqual(["continueSignInAction", "delete"]);
-    // enabling cannot stand in for signing in again
-    expect(buttons("needs_reauth")).toEqual(["signInAgain", "disable", "editConnectionAction", "delete"]);
-    expect(buttons("ready")).toEqual(["saveTools", "refreshTools", "signInAgain", "disable", "editConnectionAction", "delete"]);
-    expect(card("needs_reauth").textContent).toContain("signInEnded");
+    const primary = (status: string) => Array.from(rowOf(`Notes ${status}`).querySelectorAll(".tool-source-card-action")).map((button) => button.textContent);
+    expect(primary("authorizing")).toEqual(["continueSignInAction"]);
+    expect(primary("needs_reauth")).toEqual(["signInAgain"]);
+    expect(primary("ready")).toEqual([]);
+    expect(rowOf("Notes needs_reauth").textContent).toContain("signInExpired");
+    // Turning a connection on cannot stand in for signing in.
+    expect((screen.getByRole("switch", { name: 'toggleConnection {"name":"Notes authorizing"}' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: 'moreActionsFor {"name":"Notes ready"}' }));
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
+      "refreshTools",
+      "signInAgain",
+      "editConnectionAction",
+      "deleteConnection…",
+    ]);
   });
 
   it("signs in again from the card with the connection's version", async () => {
@@ -632,3 +641,59 @@ describe("signing in to a service with the member's own account", () => {
     expect((await screen.findByText('oauthNotice.failed {"host":"","name":""}')).getAttribute("role")).toBe("alert");
   });
 });
+
+describe("choosing a connection's Tools", () => {
+  const connection = {
+    id: "pmc_crm",
+    name: "CRM",
+    endpoint: "https://crm.example/mcp",
+    auth_type: "none",
+    status: "ready",
+    version: 4,
+    tools: [
+      { id: "tool_lookup", remote_name: "lookup", description: "Find a customer", risk: "unknown", selected: 0, schema_digest: "d1" },
+      { id: "tool_update", remote_name: "update", description: "Change a customer", risk: "write", selected: 0, schema_digest: "d2" },
+      { id: "tool_old", remote_name: "old_tool", description: "Gone", risk: "unknown", selected: 0, schema_digest: "" },
+    ],
+  };
+
+  it("never says there are no connections while they are still loading", async () => {
+    let answer!: (value: unknown) => void;
+    mocks.api.mockImplementation((path: string) =>
+      path === "/capabilities" ? Promise.resolve({ enabled: true }) : new Promise((resolve) => (answer = resolve)),
+    );
+    render(<PersonalMcpSettings />);
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledWith(""));
+    expect(screen.queryByText("noConnections")).toBeNull();
+    answer({ connections: [] });
+    expect(await screen.findByText("noConnections")).toBeTruthy();
+  });
+
+  it("chooses Tools in the shared dialog and saves them by id", async () => {
+    catalog([connection]);
+    render(<PersonalMcpSettings />);
+    // Nothing is selected yet, so choosing Tools is the row's one action.
+    fireEvent.click(await screen.findByRole("button", { name: "chooseTools" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("chooseToolsLead");
+    const lookup = screen.getByRole("checkbox", { name: /lookup/ }) as HTMLInputElement;
+    expect((screen.getByRole("checkbox", { name: /old_tool/ }) as HTMLInputElement).disabled).toBe(true);
+    expect(dialog.textContent).toContain("unavailable");
+    fireEvent.click(lookup);
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith("/pmc_crm", "PATCH", { version: 4, status: "ready", selected_tool_ids: ["tool_lookup"] }),
+    );
+  });
+
+  it("lists the selected Tools when the row is opened", async () => {
+    catalog([{ ...connection, tools: [{ ...connection.tools[0], selected: 1 }, connection.tools[1]] }]);
+    render(<PersonalMcpSettings />);
+    await screen.findByText("CRM");
+    expect(rowOf("CRM").textContent).toContain('selectedOfTotal {"selected":1,"total":2}');
+    fireEvent.click(screen.getByRole("button", { name: "expand" }));
+    expect(rowOf("CRM").textContent).toContain('selectedTools {"count":1}');
+    expect(screen.getByText("lookup")).toBeTruthy();
+  });
+});
+

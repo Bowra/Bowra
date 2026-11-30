@@ -106,9 +106,18 @@ async function openEditor(initial = response(2)) {
 const bar = () => document.querySelector(".ui-savebar") as HTMLElement;
 const barButton = (label: string) =>
   within(bar()).getAllByRole("button").find((button) => button.textContent?.trim() === label) as HTMLButtonElement;
-/** Chat, Tool calling and Vision chips of the only model row (Embedding and Rerank follow, unticked). */
-const chipText = () => [...document.querySelectorAll(".medit-caps .captoggle")].slice(0, 3).map((chip) => chip.textContent?.replace(/\s+/g, " ").trim());
-const editRate = () => fireEvent.change(document.querySelector("input[name^='provider_model_credit_rate_input']") as HTMLInputElement, { target: { value: "2" } });
+/** The ticked capabilities of the only model row, with their state, as its closed row shows them. */
+const chipText = () => [...document.querySelectorAll(".catalog-row-caps .capbadge")].map((chip) => chip.textContent?.replace(/\s+/g, " ").trim());
+/** Opens the only catalog row (rows open one at a time, config-form R4). */
+const openRow = () => {
+  const edit = screen.queryByRole("button", { name: /^编辑 / });
+  if (edit) fireEvent.click(edit);
+};
+const rateInput = () => {
+  if (!document.querySelector("input[name^='provider_model_credit_rate_input']")) openRow();
+  return document.querySelector("input[name^='provider_model_credit_rate_input']") as HTMLInputElement;
+};
+const editRate = () => fireEvent.change(rateInput(), { target: { value: "2" } });
 
 async function startVerification(finalItems?: Array<{ capability: string; state: string; safe_code?: string }>) {
   v2Mocks.precheckV2Provider.mockResolvedValue({ ok: true, provider_id: PROVIDER_ID, warnings: [], request_previews: [] });
@@ -124,7 +133,7 @@ async function startVerification(finalItems?: Array<{ capability: string; state:
     counts: states.reduce<Record<string, number>>((counts, item) => ({ ...counts, [item.state]: (counts[item.state] || 0) + 1 }), {}),
     items: ITEMS.map((item, ordinal) => ({ ...item, item_id: `i${ordinal}`, ordinal, revision: 2, ...states[ordinal] })),
   });
-  fireEvent.click(barButton("验证"));
+  fireEvent.click(barButton("验证能力"));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("确认验证计划")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "确认并开始验证" }));
@@ -142,7 +151,7 @@ describe("verification in the connection editor", () => {
     expect(bar().textContent).not.toContain("保存中");
     expect(bar().querySelector(".ui-savebar-dot")).toBeNull();
     expect(document.body.textContent).not.toContain("未执行模型能力验证");
-    await waitFor(() => expect(chipText()).toEqual(["对话 · 验证中", "工具调用 · 验证中", "视觉理解"]));
+    await waitFor(() => expect(chipText()).toEqual(["对话 · 验证中", "工具调用 · 验证中"]));
   });
 
   it("puts each result on its chip and a failure's reason under its model", async () => {
@@ -152,8 +161,8 @@ describe("verification in the connection editor", () => {
       { capability: "tool", state: "failed", safe_code: "tool_call_missing" },
     ]);
 
-    await waitFor(() => expect(chipText()).toEqual(["对话 · 已验证", "工具调用 · 验证失败", "视觉理解"]));
-    const failure = document.querySelector(".medit-row .verification-row-failures") as HTMLElement;
+    await waitFor(() => expect(chipText()).toEqual(["对话 · 已验证", "工具调用 · 验证失败"]));
+    const failure = document.querySelector(".ui-list-editor__note .verification-row-failures") as HTMLElement;
     expect(failure.textContent).toContain("工具调用验证失败");
     expect(failure.textContent).toContain("tool_call_missing");
     expect(failure.textContent).toContain("请确认这个模型支持工具调用");
@@ -172,7 +181,7 @@ describe("capability chips follow the server's answer for the draft", () => {
       { capability: "tool", fact_state: "verified" },
     ]));
     // Before the server answers, the saved results show.
-    expect(chipText()).toEqual(["对话 · 已验证", "工具调用 · 已验证", "视觉理解"]);
+    expect(chipText()).toEqual(["对话 · 已验证", "工具调用 · 已验证"]);
 
     v2Mocks.fetchDraftEvidence.mockResolvedValue({
       provider_id: PROVIDER_ID, draft_invalid: false,
@@ -182,6 +191,7 @@ describe("capability chips follow the server's answer for the draft", () => {
         { model_id: "qwen-plus", capability: "vision", fact_state: "unknown", observed_at: null, safe_code: null },
       ],
     });
+    openRow();
     fireEvent.click(document.querySelectorAll(".medit-caps .captoggle")[2]);
 
     await waitFor(() => expect(chipText()).toEqual(["对话 · 需重新验证", "工具调用 · 已验证", "视觉理解 · 未验证"]));
@@ -261,7 +271,7 @@ describe("saving a connection", () => {
 
     fireEvent.click(within(bar()).getByRole("button", { name: "载入最新配置（保留我的修改）" }));
     await waitFor(() => expect(within(bar()).queryByRole("alert")).toBeNull());
-    expect((document.querySelector("input[name^='provider_model_credit_rate_input']") as HTMLInputElement).value).toBe("2");
+    expect(rateInput().value).toBe("2");
 
     llmConfigMocks.saveAdminLlmConfig.mockResolvedValue(response(4));
     fireEvent.click(barButton("保存"));

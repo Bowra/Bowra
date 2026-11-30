@@ -191,6 +191,8 @@ EventType = Literal[
     # payload: {subagent_id, profile, parent_agent_id (helpers), discarded_narrative_chars,
     # discarded_partial_answer_chars, discarded_step_ids} — a Router retry/fallback after output
     # withdrew that attempt; views drop exactly these code points/steps. Persisted and replayed.
+    # Also {profile: "lead", reason: "answer_returned", cause, discarded_narrative_chars} right after a
+    # Lead reply the final-answer gate sent back for what it says (tool syntax as text, unsourced figures).
     "llm.stream_restarted",
     "notice",  # Subagent user notice (no frontend consumer yet).
     "trace.step",  # canvas_streaming timeline step, internal; old frontend allowlist removed.

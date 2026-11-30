@@ -130,7 +130,7 @@ _FLAT_SANDBOX_TOOL = "python_exec"
 # text drift treats these as genuine crashes, a conservative fallback that does not misbind sources.
 _SANDBOX_MATERIALIZATION_ERROR_RE = re.compile(
     r"^(?:sandbox \S+ (?:exceeds Data artifact limit|Data artifact upload failed)"
-    r"|(?:sandbox file|declared deliverable) .+ is \d+ bytes, above the \d+ MiB output limit"
+    r"|(?:sandbox file|declared deliverable) .+ is \d+ bytes, above the \d+ (?:MiB|bytes) output limit"
     r"|declared deliverable outputs were not produced and persisted:.*)$",
 )
 

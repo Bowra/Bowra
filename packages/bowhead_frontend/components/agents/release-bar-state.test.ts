@@ -415,6 +415,23 @@ describe("releaseBarState: one row per bar state", () => {
     expect(releaseBarState(declined("audience_too_broad"))?.primary).toBe(
       "edit_config",
     );
+    // A change saved after the decline makes the test the next step (116 acceptance pass 2, G4).
+    const fixed = declined("audience_too_broad");
+    fixed.workbench = {
+      ...fixed.workbench!,
+      latest_decision: { ...fixed.workbench!.latest_decision!, draft_changed_since: true },
+    };
+    expect(summary(releaseBarState(fixed))).toMatchObject({
+      id: "declined",
+      primary: "test",
+      secondary: "edit_config,view_decision",
+    });
+    const unchanged = declined("audience_too_broad");
+    unchanged.workbench = {
+      ...unchanged.workbench!,
+      latest_decision: { ...unchanged.workbench!.latest_decision!, draft_changed_since: false },
+    };
+    expect(releaseBarState(unchanged)?.primary).toBe("edit_config");
     const resubmitted = declined("insufficient_evidence");
     resubmitted.workbench = {
       ...resubmitted.workbench!,

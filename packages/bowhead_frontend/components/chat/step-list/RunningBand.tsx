@@ -53,6 +53,7 @@ import { activeHelperCount, buildRunGroups } from "./run-groups";
 import { useFoldedNotes } from "./folded-notes";
 import { RunStyleSwitcher } from "./RunStyleSwitcher";
 import { RunStyleView } from "./RunStyles";
+import { useGrowOnlyBody } from "./use-grow-only-body";
 import { useRunningViewStyle } from "@/lib/running-view-style";
 import type { StepView } from "./types";
 import { ChevronDown as LucideChevronDown } from "lucide-react";
@@ -250,6 +251,11 @@ export interface RunningBandProps extends PeerIdentity {
    */
   modelRetry?: ModelRetryStatus | null;
   /**
+   * turn-store `held`: Lead's withdrawn text is held, dimmed, while a new attempt replaces it. Said here because a
+   * reader following the bottom of the chat does not see a line above the held text. Ranked after `modelRetry`.
+   */
+  rewriting?: { cause?: string } | null;
+  /**
    * stream-liveness ③: this turn's SSE transport sample (`lib/transport-health.ts`).
    *
    * ★Use it only to answer: **how long since we received any bytes?**
@@ -290,7 +296,7 @@ export interface RunningBandProps extends PeerIdentity {
 export const PROGRESS_QUIET_MS = 60_000;
 
 export function RunningBand({
-  steps, running, startedAt = null, answerStreaming = false, paused = false, modelRetry = null, onExpand,
+  steps, running, startedAt = null, answerStreaming = false, paused = false, modelRetry = null, rewriting = null, onExpand,
   expanded = false, elapsedKey = null,
   peerNames, peerDisplayNames, peerTerminalById, peerProse, peerTasks, transport = null, agentProgress = null,
 }: RunningBandProps) {
@@ -384,6 +390,8 @@ export function RunningBand({
     ? t(confirmationIsMine ? "band_waiting_confirmation" : "band_waiting_requester")
     : modelRetry
     ? formatModelRetry(modelRetry, t)
+    : rewriting
+    ? t(rewriting.cause === "zero_evidence_numbers" ? "band_rewriting_unsourced" : "band_rewriting")
     : compacting.length > 0
     ? t("context_activity.running")
     : progressQuiet
@@ -416,10 +424,10 @@ export function RunningBand({
         : t("band_working");
 
   // Chat running state R1.4: the heartbeat line carries what used to be the current row's state (confirmation,
-  // retry, no signal, quiet progress, silence, context organizing, waiting for a helper, Lead deciding);
+  // retry, rewriting a withdrawn answer, no signal, quiet progress, silence, context organizing, waiting for a helper, Lead deciding);
   // otherwise the phase word. The groups below name each agent's current step, so the two never say the same
   // sentence. Waiting copy names the helper only once its name has arrived (never Lead's own name).
-  const stateAction = noSignal || awaitingConfirmation || modelRetry || compacting.length > 0 || progressQuiet || paused;
+  const stateAction = noSignal || awaitingConfirmation || modelRetry || rewriting || compacting.length > 0 || progressQuiet || paused;
   const heartbeat = stateAction
     ? action
     : model.current?.waitingOnPeer
@@ -441,6 +449,9 @@ export function RunningBand({
   const turnElapsed = startedAt !== null ? turnElapsedMs(startedAt, nowTick, elapsedKey) : null;
   // Chat running state R3.2: the reader's display style, one account setting.
   const { style: runStyle } = useRunningViewStyle();
+  // The body only grows during a Turn, up to its CSS cap (see `use-grow-only-body`). A new Turn, another style or
+  // the reader collapsing the trace again starts a new floor.
+  const body = useGrowOnlyBody<HTMLDivElement, HTMLDivElement>(`${elapsedKey ?? ""}|${runStyle}|${expanded ? 1 : 0}`);
   // A step's start is a server time like `startedAt` after `turn_started`; measuring inside the Turn cancels skew.
   const stepElapsedMs = (step: StepView): number | null =>
     turnElapsed === null || startedAt === null || step.startedAtMs === undefined
@@ -526,7 +537,8 @@ export function RunningBand({
       {/* ⚠Expanded state keeps only disclosure: the groups alongside the full trace below would give two progress
           surfaces, exactly what hiding the ledger in ③ must eliminate. */}
       {expanded ? null : (
-      <div className="bh-band__hist">
+      <div className="bh-band__hist" ref={body.outerRef} data-testid="running-band-body">
+        <div className="bh-band__hist-in" ref={body.innerRef}>
         {groups.length === 0 && model.density === "rows" ? [0, 1].map((i) => (
           // Opening placeholder until the first step arrives.
           <div key={`__skeleton_${i}`} className="bh-band__row bh-band__row--ghost" aria-hidden>
@@ -555,6 +567,7 @@ export function RunningBand({
             <span className="bh-band__foot-meta">{footMeta}</span>
           </div>
         ) : null}
+        </div>
       </div>
       )}
     </div>

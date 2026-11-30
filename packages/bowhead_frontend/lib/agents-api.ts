@@ -38,7 +38,7 @@ export interface AgentPluginItem {
   /** `builtin:<name>` or a team Plugin id. */
   id: string;
   name: string;
-  listing: Partial<Record<"zh-CN" | "en-US" | "de-DE" | "fr-FR", { name: string; description: string }>>;
+  listing: Partial<Record<"zh-CN" | "en-US" | "de-DE" | "fr-FR" | "es-ES", { name: string; description: string }>>;
   version: number | null;
   tools: string[];
   status?: string;
@@ -158,6 +158,20 @@ export interface AgentCatalogItem {
     generation_source: string | null;
   };
   quality_evidence?: AgentQualityEvidence;
+  /**
+   * My Agents › 我创建的 only, for the viewer's own Agents: the live release, the one awaiting review and who can
+   * use it (counts, never identities). Omitted elsewhere and by older servers.
+   */
+  release_summary?: AgentOwnerReleaseSummary;
+}
+
+export interface AgentOwnerReleaseSummary {
+  /** Null when the Agent has never been released. */
+  release_sequence: number | null;
+  /** The version a release awaiting review would become; null when nothing awaits review. */
+  pending_review_sequence: number | null;
+  /** The live release's audience; null when never released or unreadable. */
+  audience: AgentAudienceSummary | null;
 }
 
 export interface AgentQualityEvidenceSuite {
@@ -378,6 +392,8 @@ export interface AgentAuthoringTool {
   description_de?: string;
   display_name_fr?: string;
   description_fr?: string;
+  display_name_es?: string;
+  description_es?: string;
   source_kind: "native" | "team_mcp";
   source_display_name: string | null;
   /** Stable team connection identity. Null for Bowhead-native Tools. */
@@ -400,6 +416,7 @@ export interface AgentAuthoringSkill {
   description_zh?: string;
   description_de?: string;
   description_fr?: string;
+  description_es?: string;
   source_kind: "builtin" | "team" | "user";
   linked_tools: string[];
   required_skills?: string[];
@@ -453,6 +470,8 @@ export interface AgentAuthoringCatalog {
    * keeps it unchanged (the run leaves it out), so pickers neither list it nor report it as unavailable.
    */
   team_disabled_tools?: string[];
+  /** Built-in Tools this deployment does not provide (a deployment switch is off); kept and hidden like team-off ones. */
+  deployment_unavailable_tools?: string[];
   skills: AgentAuthoringSkill[];
   /** Built-in Plugin selection follows Capability Center permissions. */
   plugins?: AgentAuthoringPluginSection;
@@ -462,7 +481,9 @@ export type AgentAuthoringPluginLockedReason =
   | "settings_assistant_only"
   | "disabled_by_team"
   | "disabled_by_me"
-  | "not_ready";
+  | "not_ready"
+  | "not_in_deployment"
+  | "tools_disabled_by_team";
 
 interface AgentAuthoringPluginBase {
   id: string;
@@ -792,6 +813,8 @@ export interface AgentVersionLatestDecision {
   /** One of the reviewer's reasons (`needs_changes`, `risk_not_justified`, `audience_too_broad`, `insufficient_evidence`) or another code. */
   reason_code: string | null;
   state: "rejected";
+  /** Whether a different draft was saved after the declined version was frozen from it; null when unknown (older servers omit it). */
+  draft_changed_since?: boolean | null;
 }
 
 /** What the Owner is told about the test when releasing a private Agent; recorded on the release. */
@@ -1302,6 +1325,8 @@ export interface AgentReleaseCandidateDetail {
       after: AgentAudienceSummary;
       changed: boolean;
       expanded: boolean;
+      /** Counts of members and groups that joined or left a named list (both versions `custom`); never identities. */
+      roster?: { added_users: number; removed_users: number; added_groups: number; removed_groups: number } | null;
     };
   };
   release_note: string | null;

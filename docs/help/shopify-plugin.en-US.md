@@ -9,7 +9,7 @@ The Team owner or administrator manages the connection. Members use its Tools th
 1. Create or use a Shopify App in the same Shopify organization that owns your shop. Release its configuration and install it on the shop.
 2. Grant the read permissions needed for your task: products, orders, inventory, locations and online store content. Orders older than 60 days also need approved all-orders access. Customer permissions are unnecessary for this Plugin.
 3. Open **Capability Center → Tools**, choose **Manage tool sources**, then **Add built-in service** on the **Built-in services** tab, then choose **Shopify** and enter a connection name, the `store.myshopify.com` domain, Client ID and Client secret.
-4. Choose **Verify and save**. The application verifies the shop and stores the credentials encrypted. Saved secrets are never displayed.
+4. Choose **Test and save**. The application verifies the shop and stores the credentials encrypted. Saved secrets are never displayed.
 5. Open **Capability Center → Plugins → Manage Team Plugins**, choose **Create Plugin**, and under **Start from a template** choose **Shopify analysis · <shop name>**. The form fills in a name, an introduction, that shop's Tools and the Shopify analysis Skill; change anything you need, then save. In the Agent editor, select that Plugin and use the existing validation and publication flow for the Agent.
 
 If Shopify is absent from the Tools picker, contact your deployment administrator. This experimental integration is disabled by default in the source preview; inclusion of its source does not enable it.
@@ -36,6 +36,6 @@ A saved result is reported only after the content is read back and verified. If 
 
 ## Maintain access
 
-Edit the connection to replace a Client secret; leave its field blank to keep the saved secret. Reset secrets in Shopify App administration, then update the Bowra connection. Rotation invalidates old executing requests and page continuations. The shop identity cannot be changed on an existing connection; create a separate connection for another shop.
+When you edit the connection, a saved Client secret shows only as Saved; choose **Replace** to enter a new one, otherwise the saved secret is kept. The shop domain can't be changed after saving. Reset secrets in Shopify App administration, then update the Bowra connection. Rotation invalidates old executing requests and page continuations. The shop identity cannot be changed on an existing connection; create a separate connection for another shop.
 
 Disable or delete a connection to stop further access. Agents and Plugins retaining its Tool references cannot use it. Restore access by enabling and verifying the intended connection or updating the Agent's resources. The instance encryption key must remain stable across restarts and backups so saved credentials remain readable.

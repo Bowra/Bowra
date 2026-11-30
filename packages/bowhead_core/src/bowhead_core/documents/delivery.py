@@ -23,6 +23,7 @@ from bowhead_core.documents.executor import WorkerResult
 from bowhead_core.documents.request import DocumentRequestError, DocumentScope
 from bowhead_core.documents.retention import INTERNAL_PRODUCER
 from bowhead_core.documents.store import _authorize, _command_id, _digest, _json
+from bowhead_core.member_storage import MemberStorageError
 from bowhead_core.rate_card import RATE_CARD_VERSION
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active
 
@@ -304,6 +305,8 @@ class DocumentDeliveryStore:
         if result.record.get("kind") not in {"draft", "authoring_draft"}:
             raise DocumentRequestError("document_draft_invalid")
         prepared_files = {}
+        quota = await self.artifacts.storage_quota(scope.user_id, scope.workspace_id)
+        draft_bytes = sum(map(len, result.files.values()))
         if domain_layout_active(self.path):
             # A pure preflight; ``record_draft`` fences again in its own authority write.
             async with open_pooled_read_ctx(self.path) as preflight:
@@ -313,6 +316,12 @@ class DocumentDeliveryStore:
                     profile = await cursor.fetchone()
                 profile = profile[0] if profile else "ordinary-pptx-worker-v1"
             async with open_shared_ctx(self.artifacts.db_path) as content_db:
+                if quota is not None:
+                    await content_db.execute("BEGIN IMMEDIATE")
+                    try:
+                        await quota.require_capacity(content_db, draft_bytes)
+                    except MemberStorageError as exc:
+                        raise DocumentRequestError(exc.code) from exc
                 for name, content in result.files.items():
                     artifact_id = "art_" + uuid.uuid4().hex
                     path = self.artifacts.backend.immutable_upload_path(uuid.uuid4().hex)
@@ -329,6 +338,11 @@ class DocumentDeliveryStore:
         async def record_draft(db: aiosqlite.Connection) -> tuple[list, str, dict | None]:
             # Content rows were staged above with fixed ids, so a repeat inserts the same rows.
             execution = await _fence(db, scope, job_id, owner)
+            if quota is not None and not prepared_files:
+                try:
+                    await quota.require_capacity(db, draft_bytes)
+                except MemberStorageError as exc:
+                    raise DocumentRequestError(exc.code) from exc
             async with db.execute("SELECT profile FROM document_dispatches WHERE job_id=?", (job_id,)) as cursor:
                 dispatch_row = await cursor.fetchone()
             dispatch = dispatch_row[0] if dispatch_row else "ordinary-pptx-worker-v1"

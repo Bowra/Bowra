@@ -2,6 +2,18 @@ import { responseRequestId } from "./error-presentation";
 import { attachHttpCause, HttpResponseFailure, isHtmlErrorBody } from "./user-facing-error";
 import { appFetch as fetch } from "@/lib/base-path";
 
+export interface RuleConditions { department: string; title: string }
+export interface GroupRule extends RuleConditions { revision: number }
+export interface OrganizationProfile extends RuleConditions {
+  manager_id: string | null;
+  manager_label: string | null;
+  revision: number;
+}
+export interface RulePreview {
+  total: number;
+  items: { user_id: string; display_name: string | null; email: string }[];
+}
+
 export interface AccessGroup {
   id: string;
   team_id: string;
@@ -11,6 +23,7 @@ export interface AccessGroup {
   status: string;
   member_count: number;
   directory_managed?: boolean;
+  membership_rule?: GroupRule | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -142,11 +155,38 @@ export function createAccessGroup(input: {
   name: string;
   description?: string;
   workspace_id?: string | null;
-}): Promise<AccessGroup> {
+  membership_rule?: RuleConditions;
+}, teamId?: string): Promise<AccessGroup> {
   return req("/api/v1/groups", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(teamId ? { "X-Team-Id": teamId } : {}) },
     body: JSON.stringify(input),
+  });
+}
+
+function organizationPath(teamId: string, userId: string) {
+  return `/api/v1/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}/organization`;
+}
+
+export function fetchOrganizationProfile(teamId: string, userId: string): Promise<OrganizationProfile> {
+  return req(organizationPath(teamId, userId), { cache: "no-store", headers: { "X-Team-Id": teamId } });
+}
+
+export function saveOrganizationProfile(teamId: string, userId: string, profile: Omit<OrganizationProfile, "manager_label">): Promise<OrganizationProfile> {
+  return req(organizationPath(teamId, userId), {
+    method: "PUT", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(profile),
+  });
+}
+
+export function previewGroupRule(teamId: string, conditions: RuleConditions): Promise<RulePreview> {
+  return req("/api/v1/group-rules/preview", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(conditions),
+  });
+}
+
+export function saveGroupRule(teamId: string, groupId: string, rule: GroupRule): Promise<GroupRule> {
+  return req(`/api/v1/groups/${encodeURIComponent(groupId)}/rule`, {
+    method: "PUT", headers: { "Content-Type": "application/json", "X-Team-Id": teamId }, body: JSON.stringify(rule),
   });
 }
 

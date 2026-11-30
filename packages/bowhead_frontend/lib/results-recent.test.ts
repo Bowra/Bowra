@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  clearRecentResults,
   readRecentResults,
   recordRecentResult,
   removeRecentResult,
@@ -13,23 +12,25 @@ import {
 beforeEach(resetRecentResultsForTests);
 
 describe("Results recent tab memory", () => {
-  it("keeps three unique most-recent keys", () => {
+  it("keeps five unique most-recent keys (results pane redesign D2)", () => {
     const scopeKey = resultsRecentScopeKey({
       principalId: "u_1",
       sessionId: "s_1",
       scope: "session",
     });
-    recordRecentResult(scopeKey, "artifact:a");
-    recordRecentResult(scopeKey, "artifact:b");
-    recordRecentResult(scopeKey, "artifact:c");
+    for (const key of ["a", "b", "c", "d", "e"]) recordRecentResult(scopeKey, `artifact:${key}`);
     expect(recordRecentResult(scopeKey, "artifact:a")).toEqual([
       "artifact:a",
+      "artifact:e",
+      "artifact:d",
       "artifact:c",
       "artifact:b",
     ]);
-    expect(recordRecentResult(scopeKey, "artifact:d")).toEqual([
-      "artifact:d",
+    expect(recordRecentResult(scopeKey, "artifact:f")).toEqual([
+      "artifact:f",
       "artifact:a",
+      "artifact:e",
+      "artifact:d",
       "artifact:c",
     ]);
   });
@@ -52,14 +53,12 @@ describe("Results recent tab memory", () => {
     expect(readRecentResults(viewer)).toEqual(["artifact:viewer"]);
   });
 
-  it("removes failed objects and purges only the requested scope", () => {
+  it("removes failed objects from the requested scope only", () => {
     recordRecentResult("scope:a", "artifact:a");
     recordRecentResult("scope:a", "artifact:b");
     recordRecentResult("scope:b", "artifact:c");
 
     expect(removeRecentResult("scope:a", "artifact:b")).toEqual(["artifact:a"]);
-    clearRecentResults("scope:a");
-    expect(readRecentResults("scope:a")).toEqual([]);
     expect(readRecentResults("scope:b")).toEqual(["artifact:c"]);
   });
 

@@ -42,6 +42,7 @@ async def test_plugin_change_items_describe_builtin_and_team_plugins(tmp_path):
         items = await plugin_change_items(db, team_id, {"added": ["builtin:data-analysis", plugin["id"]], "removed": ["tcap_gone"]})
     by_id = {item["id"]: item for item in items}
     assert by_id["builtin:data-analysis"]["listing"]["en-US"]["name"] == "Data analysis"
+    assert by_id["builtin:data-analysis"]["listing"]["es-ES"]["name"] == "Análisis de datos"
     assert by_id["builtin:data-analysis"]["version"] == 1 and "bi_query" in by_id["builtin:data-analysis"]["tools"]
     assert by_id[plugin["id"]] == {**by_id[plugin["id"]], "name": "Store pack", "version": 1, "tools": ["web_map"], "change": "added"}
     assert by_id["tcap_gone"]["change"] == "removed" and by_id["tcap_gone"]["status"] == "deleted"

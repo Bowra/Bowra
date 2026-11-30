@@ -38,6 +38,7 @@
 #   display_de / blurb_de: optional German names/explanations. Generated output uses English placeholders when omitted
 #                              (German UI shows English, never Chinese); fill both fields when translated.
 #   display_fr / blurb_fr: optional French names/explanations, with the same English-placeholder rule as German.
+#   display_es / blurb_es: Spanish names/explanations; untranslated entries fall back to English.
 #
 # Two mandatory constraints:
 #   1. **Use everyday language, not implementation terms.** Avoid sandbox / artifact / schema / iframe / KB /
@@ -88,10 +89,12 @@ tools:
     display_zh: "取消问题"
     display_de: "Frage abbrechen"
     display_fr: "Annuler la question"
+    display_es: "Cancelar pregunta"
     blurb_en: "Cancel your unanswered question without continuing its task."
     blurb_zh: "取消本人尚未回答的问题，且不继续该任务。"
     blurb_de: "Eine eigene unbeantwortete Frage abbrechen, ohne die Aufgabe fortzusetzen."
     blurb_fr: "Annuler votre question en attente sans poursuivre sa tâche."
+    blurb_es: "Cancelar tu pregunta sin responder sin continuar su tarea."
     sigil: "✕"
     category: orchestrate
     kind: part
@@ -101,10 +104,12 @@ tools:
     display_zh: "校验智能体修改"
     display_de: "Agent-Änderung prüfen"
     display_fr: "Valider la modification de l’agent"
+    display_es: "Validar cambio del Agent"
     blurb_en: "Check proposal structure and current dependencies against an exact working-copy baseline."
     blurb_zh: "按精确工作副本基线检查提案结构与当前依赖。"
     blurb_de: "Vorschlagsstruktur und aktuelle Abhängigkeiten anhand der genauen Arbeitskopie prüfen."
     blurb_fr: "Vérifier la structure et les dépendances actuelles selon la copie de travail exacte."
+    blurb_es: "Comprobar la estructura de la propuesta y las dependencias actuales frente a una copia de trabajo exacta."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -115,10 +120,12 @@ tools:
     display_zh: "修改智能体草稿"
     display_de: "Agent-Entwurf bearbeiten"
     display_fr: "Modifier le brouillon de l’agent"
+    display_es: "Editar borrador del Agent"
     blurb_en: "Write a change into an existing Agent's draft; each change can be undone."
     blurb_zh: "把修改写进已有智能体的草稿，每处修改都可撤销。"
     blurb_de: "Eine Änderung in den Entwurf eines vorhandenen Agents schreiben; jede Änderung lässt sich rückgängig machen."
     blurb_fr: "Écrire une modification dans le brouillon d’un agent existant ; chaque modification peut être annulée."
+    blurb_es: "Escribir un cambio en el borrador de un Agent existente; cada cambio se puede deshacer."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -129,10 +136,12 @@ tools:
     display_zh: "读取智能体提案"
     display_de: "Agent-Vorschlag lesen"
     display_fr: "Lire la proposition de l’agent"
+    display_es: "Leer propuesta del Agent"
     blurb_en: "Read an exact proposal and its current review status."
     blurb_zh: "读取精确提案及当前审阅状态。"
     blurb_de: "Einen genauen Vorschlag und seinen Prüfstatus lesen."
     blurb_fr: "Lire une proposition précise et son état de révision."
+    blurb_es: "Leer una propuesta concreta y el estado actual de su revisión."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -146,7 +155,9 @@ tools:
     display_de: "Vorgangsergebnis anzeigen"
     blurb_de: "Das ursprüngliche Vorgangsergebnis im Canvas anzeigen."
     display_fr: "Afficher le résultat de l’opération"
+    display_es: "Ver resultado de la operación"
     blurb_fr: "Afficher le résultat de l’opération d’origine dans le Canvas."
+    blurb_es: "Ver el resultado original de la operación en el lienzo."
     sigil: "📄"
     category: orchestrate
     kind: part
@@ -157,10 +168,12 @@ tools:
     display_zh: "读取原 Coach 操作"
     display_de: "Ursprünglichen Coach-Vorgang lesen"
     display_fr: "Lire l’opération Coach d’origine"
+    display_es: "Leer operación original de Coach"
     blurb_en: "Read the original receipt without starting or retrying work."
     blurb_zh: "读取原回执，不启动或重试工作。"
     blurb_de: "Ursprünglichen Beleg ohne Start oder Wiederholung lesen."
     blurb_fr: "Lire le reçu d’origine sans lancer ni répéter le travail."
+    blurb_es: "Leer el recibo original sin iniciar ni repetir el trabajo."
     sigil: "📋"
     category: orchestrate
     kind: part
@@ -171,10 +184,12 @@ tools:
     display_zh: "申请测试这次修改"
     display_de: "Test dieser Änderung anfragen"
     display_fr: "Demander à tester cette modification"
+    display_es: "Solicitar una prueba del cambio"
     blurb_en: "Ask to test the draft change; starts at once or waits for your approval."
     blurb_zh: "申请测试草稿里的修改；会直接开始，或等你确认。"
     blurb_de: "Test der Entwurfsänderung anfragen; startet sofort oder wartet auf Ihre Zustimmung."
     blurb_fr: "Demander le test de la modification du brouillon ; démarre aussitôt ou attend votre accord."
+    blurb_es: "Solicitar una prueba del cambio del borrador; comienza de inmediato o espera tu aprobación."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -185,10 +200,12 @@ tools:
     display_zh: "查看测试进度"
     display_de: "Testfortschritt prüfen"
     display_fr: "Vérifier la progression du test"
+    display_es: "Consultar progreso de la prueba"
     blurb_en: "Read the test's progress, results and model requests used."
     blurb_zh: "查看测试的进度、结果和已用的模型请求。"
     blurb_de: "Fortschritt, Ergebnisse und genutzte Modellanfragen des Tests lesen."
     blurb_fr: "Lire la progression, les résultats et les requêtes de modèle utilisées du test."
+    blurb_es: "Leer el progreso, los resultados y las solicitudes de modelo usadas en la prueba."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -199,10 +216,12 @@ tools:
     display_zh: "准备测试"
     display_de: "Test vorbereiten"
     display_fr: "Préparer le test"
+    display_es: "Preparar la prueba"
     blurb_en: "Set up the test of the saved draft."
     blurb_zh: "为已保存的草稿准备测试。"
     blurb_de: "Den Test des gespeicherten Entwurfs vorbereiten."
     blurb_fr: "Préparer le test du brouillon enregistré."
+    blurb_es: "Preparar la prueba del borrador guardado."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -213,10 +232,12 @@ tools:
     display_zh: "开始测试"
     display_de: "Test starten"
     display_fr: "Lancer le test"
+    display_es: "Iniciar la prueba"
     blurb_en: "Run the cases against the draft and the released version."
     blurb_zh: "用同一批用例测试草稿和已发布版本。"
     blurb_de: "Die Fälle mit dem Entwurf und der veröffentlichten Version ausführen."
     blurb_fr: "Exécuter les cas sur le brouillon et la version publiée."
+    blurb_es: "Ejecutar los casos con el borrador y la versión publicada."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -227,10 +248,12 @@ tools:
     display_zh: "停止测试"
     display_de: "Test stoppen"
     display_fr: "Arrêter le test"
+    display_es: "Detener la prueba"
     blurb_en: "Stop the running test; requests already sent still count."
     blurb_zh: "停止正在运行的测试；已发出的请求仍计入用量。"
     blurb_de: "Den laufenden Test stoppen; bereits gesendete Anfragen zählen weiter."
     blurb_fr: "Arrêter le test en cours ; les requêtes déjà envoyées restent comptées."
+    blurb_es: "Detener la prueba en curso; las solicitudes ya enviadas siguen contando."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -241,10 +264,12 @@ tools:
     display_zh: 读取智能体评测证据
     display_de: Agent-Evaluationsbelege lesen
     display_fr: Lire les preuves d’évaluation de l’agent
+    display_es: "Leer pruebas de evaluación del Agent"
     blurb_en: Read bounded exact results and their evidence limits.
     blurb_zh: 读取有界精确结果及其证据限制。
     blurb_de: Exakte Ergebnisse und ihre Grenzen lesen.
     blurb_fr: Lire les résultats exacts et leurs limites.
+    blurb_es: "Leer resultados concretos y los límites de sus pruebas."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -255,10 +280,12 @@ tools:
     display_zh: 列出智能体评测套件
     display_de: Agent-Testsuiten auflisten
     display_fr: Lister les suites de tests de l’agent
+    display_es: "Listar conjuntos de pruebas del Agent"
     blurb_en: List Agent test suites without executing evaluation.
     blurb_zh: 列出智能体评测套件，不执行评测。
     blurb_de: Agent-Testsuiten auflisten ohne Evaluationsausführung.
     blurb_fr: Lister les suites de tests de l’agent sans exécuter l’évaluation.
+    blurb_es: "Listar los conjuntos de pruebas del Agent sin ejecutar la evaluación."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -269,10 +296,12 @@ tools:
     display_zh: 读取精确评测套件
     display_de: Exakte Testsuite lesen
     display_fr: Lire la suite de tests exacte
+    display_es: "Leer conjunto de pruebas"
     blurb_en: Read exact test suite without executing evaluation.
     blurb_zh: 读取精确评测套件，不执行评测。
     blurb_de: Exakte Testsuite lesen ohne Evaluationsausführung.
     blurb_fr: Lire la suite de tests exacte sans exécuter l’évaluation.
+    blurb_es: "Leer un conjunto de pruebas concreto sin ejecutar la evaluación."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -283,10 +312,12 @@ tools:
     display_zh: 提出评测用例建议
     display_de: Evaluationsfälle vorschlagen
     display_fr: Proposer des cas d’évaluation
+    display_es: "Proponer casos de evaluación"
     blurb_en: Propose evaluation cases without executing evaluation.
     blurb_zh: 提出评测用例建议，不执行评测。
     blurb_de: Evaluationsfälle vorschlagen ohne Evaluationsausführung.
     blurb_fr: Proposer des cas d’évaluation sans exécuter l’évaluation.
+    blurb_es: "Proponer casos de evaluación sin ejecutar la evaluación."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -297,10 +328,12 @@ tools:
     display_zh: 列出对话回答
     display_de: Gesprächsantworten auflisten
     display_fr: Lister les réponses des conversations
+    display_es: "Listar respuestas de conversaciones"
     blurb_en: List the Owner's and shared answers without reading them.
     blurb_zh: 列出本人和分享来的回答，不读取回答内容。
     blurb_de: Eigene und geteilte Antworten auflisten, ohne sie zu lesen.
     blurb_fr: Lister les réponses propres et partagées sans les lire.
+    blurb_es: "Listar las respuestas del propietario y las compartidas sin leerlas."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -311,10 +344,12 @@ tools:
     display_zh: 开始对齐要点
     display_de: Abgleich eines Punkts starten
     display_fr: Commencer l’alignement d’un point
+    display_es: "Empezar a alinear un criterio"
     blurb_en: Start aligning from the Owner's words without recording labels.
     blurb_zh: 从 Owner 的原话开始对齐，不记录标注。
     blurb_de: Abgleich mit den Worten des Owners starten, ohne Bewertungen zu speichern.
     blurb_fr: Commencer l’alignement à partir des mots du propriétaire, sans enregistrer d’étiquettes.
+    blurb_es: "Empezar a alinear a partir de las palabras del propietario sin registrar etiquetas."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -325,10 +360,12 @@ tools:
     display_zh: 询问回答判得对不对
     display_de: Zu Antworten nachfragen
     display_fr: Demander l’avis sur des réponses
+    display_es: "Preguntar sobre respuestas"
     blurb_en: Grade real answers for one point and show a question card.
     blurb_zh: 按一个要点给真实回答判分，并显示提问卡片。
     blurb_de: Echte Antworten für einen Punkt bewerten und eine Fragekarte zeigen.
     blurb_fr: Évaluer de vraies réponses pour un point et afficher une carte de question.
+    blurb_es: "Evaluar respuestas reales para un criterio y mostrar una tarjeta de pregunta."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -339,10 +376,12 @@ tools:
     display_zh: 读取对齐进展
     display_de: Abgleich lesen
     display_fr: Lire l’alignement
+    display_es: "Leer alineación"
     blurb_en: Read the Owner's labels and the next step without changing them.
     blurb_zh: 读取 Owner 的标注和下一步，不做修改。
     blurb_de: Bewertungen des Owners und den nächsten Schritt lesen, ohne sie zu ändern.
     blurb_fr: Lire les étiquettes du propriétaire et l’étape suivante sans les modifier.
+    blurb_es: "Leer las etiquetas del propietario y el siguiente paso sin modificarlos."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -353,10 +392,12 @@ tools:
     display_zh: 报告对齐检查结果
     display_de: Abgleichsprüfung berichten
     display_fr: Rendre compte de la vérification
+    display_es: "Informar de la comprobación de alineación"
     blurb_en: Report the point before and after the check, held-out cases as counts.
     blurb_zh: 报告检查前后要点的满足情况，留出用例只给数量。
     blurb_de: Den Punkt vor und nach der Prüfung berichten, zurückgehaltene Fälle nur als Anzahl.
     blurb_fr: Rendre compte du point avant et après la vérification, cas réservés en nombre seulement.
+    blurb_es: "Informar del criterio antes y después de la comprobación, con recuentos de los casos reservados."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -367,10 +408,12 @@ tools:
     display_zh: 读取用例提案
     display_de: Fallvorschlag lesen
     display_fr: Lire la proposition de cas
+    display_es: "Leer propuesta de casos"
     blurb_en: Read case proposal without executing evaluation.
     blurb_zh: 读取用例提案，不执行评测。
     blurb_de: Fallvorschlag lesen ohne Evaluationsausführung.
     blurb_fr: Lire la proposition de cas sans exécuter l’évaluation.
+    blurb_es: "Leer una propuesta de casos sin ejecutar la evaluación."
     sigil: "🧪"
     category: orchestrate
     kind: part
@@ -381,10 +424,12 @@ tools:
     display_zh: 查看团队插件
     display_de: Team-Plugin prüfen
     display_fr: Examiner le plugin d’équipe
+    display_es: "Consultar Plugin del equipo"
     blurb_en: Read the exact Plugin and shared impact.
     blurb_zh: 读取精确插件及共享影响。
     blurb_de: Team-Plugin prüfen.
     blurb_fr: Examiner le plugin d’équipe.
+    blurb_es: "Leer el Plugin concreto y su impacto compartido."
     sigil: "🧩"
     category: orchestrate
     kind: part
@@ -395,10 +440,12 @@ tools:
     display_zh: 校验团队插件
     display_de: Team-Plugin validieren
     display_fr: Valider le plugin d’équipe
+    display_es: "Validar Plugin del equipo"
     blurb_en: Validate eligible shared resource selections.
     blurb_zh: 校验可用共享资源选择。
     blurb_de: Team-Plugin validieren.
     blurb_fr: Valider le plugin d’équipe.
+    blurb_es: "Validar las selecciones de recursos compartidos permitidos."
     sigil: "🧩"
     category: orchestrate
     kind: part
@@ -409,10 +456,12 @@ tools:
     display_zh: 保存团队插件
     display_de: Team-Plugin speichern
     display_fr: Enregistrer le plugin d’équipe
+    display_es: "Guardar Plugin del equipo"
     blurb_en: Save an authorized shared Plugin change.
     blurb_zh: 保存已授权的共享插件修改。
     blurb_de: Team-Plugin speichern.
     blurb_fr: Enregistrer le plugin d’équipe.
+    blurb_es: "Guardar un cambio autorizado en un Plugin compartido."
     sigil: "🧩"
     category: orchestrate
     kind: part
@@ -423,10 +472,12 @@ tools:
     display_zh: 恢复插件保存结果
     display_de: Plugin-Speicherung abrufen
     display_fr: Récupérer l’enregistrement du plugin
+    display_es: "Recuperar guardado del Plugin"
     blurb_en: Read the original saved revision receipt.
     blurb_zh: 读取原保存版本回执。
     blurb_de: Plugin-Speicherung abrufen.
     blurb_fr: Récupérer l’enregistrement du plugin.
+    blurb_es: "Leer el recibo de la revisión guardada original."
     sigil: "🧩"
     category: orchestrate
     kind: part
@@ -437,10 +488,12 @@ tools:
     display_zh: 检查技能包
     display_de: Skill-Paket prüfen
     display_fr: Inspecter le paquet de compétence
+    display_es: "Consultar paquete de Skill"
     blurb_en: Read exact package identity and file inventory.
     blurb_zh: 读取精确包身份和文件清单。
     blurb_de: Skill-Paket prüfen.
     blurb_fr: Inspecter le paquet de compétence.
+    blurb_es: "Leer la identidad exacta del paquete y su lista de archivos."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -451,10 +504,12 @@ tools:
     display_zh: 读取技能文件
     display_de: Skill-Datei lesen
     display_fr: Lire un fichier de compétence
+    display_es: "Leer archivo de Skill"
     blurb_en: Read bounded text from an exact personal Skill.
     blurb_zh: 分段读取精确个人技能的文本文件。
     blurb_de: Skill-Datei lesen.
     blurb_fr: Lire un fichier de compétence.
+    blurb_es: "Leer una parte del texto de un Skill personal concreto."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -465,10 +520,12 @@ tools:
     display_zh: 验证技能修改
     display_de: Skill-Änderungen prüfen
     display_fr: Valider les modifications de compétence
+    display_es: "Validar cambios del Skill"
     blurb_en: Check focused package changes without saving.
     blurb_zh: 检查局部包修改，不保存。
     blurb_de: Skill-Änderungen prüfen.
     blurb_fr: Valider les modifications de compétence.
+    blurb_es: "Comprobar cambios concretos del paquete sin guardarlos."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -479,10 +536,12 @@ tools:
     display_zh: 保存个人技能
     display_de: Persönlichen Skill speichern
     display_fr: Enregistrer la compétence personnelle
+    display_es: "Guardar Skill personal"
     blurb_en: Save exact package changes with a recovery receipt.
     blurb_zh: 保存精确包修改并返回恢复回执。
     blurb_de: Persönlichen Skill speichern.
     blurb_fr: Enregistrer la compétence personnelle.
+    blurb_es: "Guardar los cambios exactos del paquete con un recibo de recuperación."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -493,10 +552,12 @@ tools:
     display_zh: 停止技能保存
     display_de: Skill-Speicherung stoppen
     display_fr: Arrêter l’enregistrement de compétence
+    display_es: "Detener guardado del Skill"
     blurb_en: Stop unapplied work and reconcile the original save outcome.
     blurb_zh: 停止尚未应用的操作，并核对原保存结果。
     blurb_de: Nicht angewendete Arbeit stoppen und das ursprüngliche Ergebnis prüfen.
     blurb_fr: Arrêter le travail non appliqué et vérifier le résultat d’origine.
+    blurb_es: "Detener el trabajo no aplicado y comprobar el resultado del guardado original."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -507,10 +568,12 @@ tools:
     display_zh: 恢复技能保存
     display_de: Skill-Speicherung wiederherstellen
     display_fr: Récupérer un enregistrement de compétence
+    display_es: "Recuperar guardado del Skill"
     blurb_en: Read or reconcile the original Skill save operation.
     blurb_zh: 读取或核对原技能保存操作。
     blurb_de: Skill-Speicherung wiederherstellen.
     blurb_fr: Récupérer un enregistrement de compétence.
+    blurb_es: "Leer o comprobar el resultado de la operación original de guardado del Skill."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -521,10 +584,12 @@ tools:
     display_zh: 保存工具需求
     display_de: Tool-Anforderung speichern
     display_fr: Enregistrer un besoin d’outil
+    display_es: "Conservar requisito de Tool"
     blurb_en: Save the missing operation and exact original target.
     blurb_zh: 保存缺失操作及精确原始目标。
     blurb_de: Tool-Anforderung speichern.
     blurb_fr: Enregistrer un besoin d’outil.
+    blurb_es: "Guardar la operación que falta y su destino original exacto."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -535,10 +600,12 @@ tools:
     display_zh: 读取工具交接
     display_de: Tool-Übergabe lesen
     display_fr: Lire la transmission d’outil
+    display_es: "Leer entrega de Tool"
     blurb_en: Recover one exact requirement and resource observation.
     blurb_zh: 恢复精确需求与资源核对结果。
     blurb_de: Tool-Übergabe lesen.
     blurb_fr: Lire la transmission d’outil.
+    blurb_es: "Recuperar un requisito concreto y la información observada sobre el recurso."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -549,10 +616,12 @@ tools:
     display_zh: 打开工具接入
     display_de: Tool-Anbindung öffnen
     display_fr: Ouvrir la connexion d’outil
+    display_es: "Abrir configuración de Tool"
     blurb_en: Open the existing authenticated administrator workflow.
     blurb_zh: 打开现有已认证管理员接入流程。
     blurb_de: Tool-Anbindung öffnen.
     blurb_fr: Ouvrir la connexion d’outil.
+    blurb_es: "Abrir el proceso existente de administración autenticada."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -563,10 +632,12 @@ tools:
     display_zh: 核对工具交接
     display_de: Tool-Übergabe prüfen
     display_fr: Vérifier la transmission d’outil
+    display_es: "Verificar entrega de Tool"
     blurb_en: Verify a discovered resource for the original requirement.
     blurb_zh: 为原需求核对实际发现的资源。
     blurb_de: Tool-Übergabe prüfen.
     blurb_fr: Vérifier la transmission d’outil.
+    blurb_es: "Verificar un recurso descubierto para el requisito original."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -577,10 +648,12 @@ tools:
     display_zh: 建立智能体草稿
     display_de: Agent-Entwurf beginnen
     display_fr: Commencer un brouillon d’agent
+    display_es: "Crear borrador de Agent"
     blurb_en: Save an owned creation draft for review.
     blurb_zh: 保存本人创建草稿以供审阅。
     blurb_de: Einen eigenen Entwurf zur Prüfung speichern.
     blurb_fr: Enregistrer un brouillon personnel pour révision.
+    blurb_es: "Guardar un borrador de creación propio para revisarlo."
     sigil: "📝"
     category: orchestrate
     kind: part
@@ -590,10 +663,12 @@ tools:
     display_zh: "查找智能体资源"
     display_de: "Agent-Ressourcen finden"
     display_fr: "Rechercher des ressources pour l’agent"
+    display_es: "Buscar recursos del Agent"
     blurb_en: "Search authorized Tools, Skills, Plugins and owned Agents."
     blurb_zh: "搜索有权访问的工具、技能、插件和自己的智能体。"
     blurb_de: "Autorisierte Tools, Skills, Plugins und eigene Agents suchen."
     blurb_fr: "Rechercher les Tools, Skills, Plugins autorisés et ses agents."
+    blurb_es: "Buscar Tools, Skills y Plugins autorizados y Agents propios."
     sigil: "🔎"
     category: orchestrate
     kind: part
@@ -604,10 +679,12 @@ tools:
     display_zh: "查看智能体资源"
     display_de: "Agent-Ressource prüfen"
     display_fr: "Examiner une ressource pour l’agent"
+    display_es: "Consultar recurso del Agent"
     blurb_en: "Read an exact resource contract and its permitted details."
     blurb_zh: "读取精确资源契约及获准查看的详情。"
     blurb_de: "Einen genauen Ressourcenvertrag und erlaubte Details lesen."
     blurb_fr: "Lire le contrat exact d’une ressource et ses détails autorisés."
+    blurb_es: "Leer el contrato de un recurso concreto y sus detalles permitidos."
     sigil: "🔎"
     category: orchestrate
     kind: part
@@ -618,10 +695,12 @@ tools:
     display_zh: "打开资源编辑器"
     display_de: "Ressourcen-Editor öffnen"
     display_fr: "Ouvrir l’éditeur de ressource"
+    display_es: "Abrir editor de recursos"
     blurb_en: "Open the authorized Skill, Plugin or Agent editor in Canvas without saving."
     blurb_zh: "在画布中打开有权编辑的技能、插件或智能体编辑器，不会保存。"
     blurb_de: "Den autorisierten Skill-, Plugin- oder Agent-Editor im Canvas öffnen, ohne zu speichern."
     blurb_fr: "Ouvrir dans le Canvas l’éditeur autorisé de Skill, de Plugin ou d’agent, sans enregistrer."
+    blurb_es: "Abrir en el lienzo el editor autorizado de Skill, Plugin o Agent sin guardar."
     sigil: "📄"
     category: orchestrate
     kind: part
@@ -632,10 +711,12 @@ tools:
     display_zh: "打开智能体工作副本"
     display_de: "Agent-Arbeitskopie öffnen"
     display_fr: "Ouvrir la copie de travail de l’agent"
+    display_es: "Abrir copia de trabajo del Agent"
     blurb_en: "Start or read the editing baseline from the published Agent version."
     blurb_zh: "从已发布的智能体版本建立或读取编辑基线。"
     blurb_de: "Die Bearbeitungsgrundlage aus der veröffentlichten Agent-Version anlegen oder lesen."
     blurb_fr: "Créer ou lire la base de modification à partir de la version publiée de l’agent."
+    blurb_es: "Iniciar o leer la base de edición de la versión publicada del Agent."
     sigil: "✏️"
     category: orchestrate
     kind: part
@@ -646,10 +727,12 @@ tools:
     display_zh: "查看智能体草稿"
     display_de: "Agent-Entwurf prüfen"
     display_fr: "Examiner le brouillon de l’agent"
+    display_es: "Consultar borrador del Agent"
     blurb_en: "Read the selected saved Agent draft."
     blurb_zh: "读取选定的已保存智能体草稿。"
     blurb_de: "Den ausgewählten gespeicherten Agent-Entwurf lesen."
     blurb_fr: "Lire le brouillon enregistré de l’agent sélectionné."
+    blurb_es: "Leer el borrador guardado seleccionado del Agent."
     sigil: "✏️"
     category: orchestrate
     kind: part
@@ -660,10 +743,12 @@ tools:
     display_zh: "查找智能体工具"
     display_de: "Agent-Werkzeuge finden"
     display_fr: "Rechercher des outils pour l’agent"
+    display_es: "Buscar Tools para el Agent"
     blurb_en: "Find available tools for the selected Agent draft."
     blurb_zh: "查找选定智能体草稿可用的工具。"
     blurb_de: "Verfügbare Werkzeuge für den ausgewählten Agent-Entwurf finden."
     blurb_fr: "Rechercher les outils disponibles pour le brouillon sélectionné."
+    blurb_es: "Buscar las herramientas disponibles para el borrador seleccionado del Agent."
     sigil: "✏️"
     category: orchestrate
     kind: part
@@ -674,10 +759,12 @@ tools:
     display_zh: "校验智能体修改"
     display_de: "Agent-Änderungen prüfen"
     display_fr: "Vérifier les modifications de l’agent"
+    display_es: "Validar cambios del Agent"
     blurb_en: "Check proposed Agent changes without saving."
     blurb_zh: "校验智能体修改建议，不保存内容。"
     blurb_de: "Vorgeschlagene Agent-Änderungen prüfen, ohne sie zu speichern."
     blurb_fr: "Vérifier les modifications proposées sans les enregistrer."
+    blurb_es: "Comprobar los cambios propuestos del Agent sin guardarlos."
     sigil: "✏️"
     category: orchestrate
     kind: part
@@ -688,10 +775,12 @@ tools:
     display_zh: "提出智能体修改建议"
     display_de: "Agent-Änderungen vorschlagen"
     display_fr: "Proposer des modifications de l’agent"
+    display_es: "Sugerir cambios del Agent"
     blurb_en: "Save proposed Agent changes for your review."
     blurb_zh: "保存智能体修改建议，供你审核。"
     blurb_de: "Vorgeschlagene Agent-Änderungen zur Prüfung speichern."
     blurb_fr: "Enregistrer les modifications proposées pour examen."
+    blurb_es: "Guardar cambios propuestos del Agent para que los revises."
     sigil: "✏️"
     category: orchestrate
     kind: part
@@ -702,10 +791,12 @@ tools:
     display_zh: "读取智能体建议"
     display_de: "Agent-Vorschlag lesen"
     display_fr: "Lire la suggestion pour l’agent"
+    display_es: "Leer sugerencia del Agent"
     blurb_en: "Read a specific saved Agent suggestion and its status."
     blurb_zh: "读取指定的智能体建议及其状态。"
     blurb_de: "Einen gespeicherten Agent-Vorschlag und seinen Status lesen."
     blurb_fr: "Lire une suggestion enregistrée et son statut."
+    blurb_es: "Leer una sugerencia guardada concreta y su estado."
     sigil: "✏️"
     category: orchestrate
     kind: part
@@ -719,7 +810,9 @@ tools:
     display_de: "Einstellungen entdecken"
     blurb_de: "Verfügbare Einstellungen, Feldbeschreibungen und erlaubte Aktionen ermitteln."
     display_fr: "Découvrir les paramètres"
+    display_es: "Explorar configuración"
     blurb_fr: "Découvrir les paramètres disponibles, leurs descriptions et les actions autorisées."
+    blurb_es: "Consultar la configuración disponible, las descripciones de campos y las acciones permitidas."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -733,7 +826,9 @@ tools:
     display_de: "Einstellungen lesen"
     blurb_de: "Unterstützte Einstellungen und aktuelle Berechtigungen lesen."
     display_fr: "Lire les paramètres"
+    display_es: "Leer configuración"
     blurb_fr: "Lire les paramètres pris en charge et les autorisations actuelles."
+    blurb_es: "Leer la configuración admitida y los permisos actuales."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -747,7 +842,9 @@ tools:
     display_de: "Einstellungs-Canvas öffnen"
     blurb_de: "Die ursprüngliche Einstellungsseite öffnen, für die Sie bereits berechtigt sind."
     display_fr: "Ouvrir le Canvas des paramètres"
+    display_es: "Abrir página de configuración"
     blurb_fr: "Ouvrir la page de paramètres d’origine à laquelle vous avez déjà accès."
+    blurb_es: "Abrir la página de configuración original autorizada."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -761,7 +858,9 @@ tools:
     display_de: "Einstellungsvorschlag vormerken"
     blurb_de: "Einen Einstellungsvorschlag vormerken, ohne ihn zu speichern."
     display_fr: "Mettre en attente une suggestion de paramètres"
+    display_es: "Preparar sugerencia de configuración"
     blurb_fr: "Mettre en attente une suggestion de paramètres sans l’enregistrer."
+    blurb_es: "Preparar una sugerencia de configuración sin guardarla."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -775,7 +874,9 @@ tools:
     display_de: "Antwortsprache speichern"
     blurb_de: "Eine ausdrücklich gewünschte dauerhafte Antwortsprache speichern."
     display_fr: "Enregistrer la langue de réponse"
+    display_es: "Guardar preferencia de idioma"
     blurb_fr: "Enregistrer une langue de réponse durable demandée explicitement."
+    blurb_es: "Guardar un idioma de respuesta persistente solicitado explícitamente."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -789,7 +890,9 @@ tools:
     display_de: "Konfigurationsergebnis lesen"
     blurb_de: "Den tatsächlichen Status Ihres eigenen Konfigurationsvorgangs lesen."
     display_fr: "Lire le résultat de configuration"
+    display_es: "Leer resultado de configuración"
     blurb_fr: "Lire le statut réel de votre propre opération de configuration."
+    blurb_es: "Leer el estado real de la operación propia."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -803,7 +906,9 @@ tools:
     display_de: "Konfigurationsergebnis zurückgeben"
     blurb_de: "Ein Konfigurationsergebnis auf Grundlage der tatsächlichen Vorgangsbelege zurückgeben."
     display_fr: "Renvoyer le résultat de configuration"
+    display_es: "Devolver resultado de configuración"
     blurb_fr: "Renvoyer un résultat de configuration fondé sur les reçus réels des opérations."
+    blurb_es: "Devolver el resultado de configuración basado en recibos reales de operaciones."
     sigil: "🎛️"
     category: orchestrate
     kind: part
@@ -818,7 +923,9 @@ tools:
     display_de: "Daten abfragen"
     blurb_de: "Daten aus der verbundenen Datenquelle mit einer natürlichsprachlichen Anfrage abrufen."
     display_fr: "Interroger les données"
+    display_es: "Consultar datos"
     blurb_fr: "Récupérer les données de la source connectée à partir d’une demande en langage naturel."
+    blurb_es: "Obtener filas de la fuente de datos conectada usando lenguaje natural."
     sigil: "🔍"
     category: bi
     kind: tool
@@ -841,7 +948,9 @@ tools:
     display_de: "Datenfelder anzeigen"
     blurb_de: "Verfügbare Kennzahlen und Dimensionen der Datenquelle auflisten."
     display_fr: "Consulter les champs de données"
+    display_es: "Ver campos de datos"
     blurb_fr: "Lister les indicateurs et les dimensions disponibles dans la source de données."
+    blurb_es: "Listar las métricas y dimensiones disponibles en la fuente de datos."
     sigil: "📋"
     category: bi
     kind: tool
@@ -860,7 +969,9 @@ tools:
     display_de: "Datenbegriff klären"
     blurb_de: "Einen Geschäftsbegriff vor der Abfrage einer konkreten Kennzahl oder Dimension zuordnen."
     display_fr: "Clarifier un terme métier"
+    display_es: "Aclarar término de datos"
     blurb_fr: "Associer un terme métier à un indicateur ou à une dimension précise avant d’interroger les données."
+    blurb_es: "Relacionar un término de negocio con una métrica o dimensión concreta antes de consultar."
     sigil: "🧭"
     category: bi
     kind: tool
@@ -877,7 +988,9 @@ tools:
     display_de: "Datarc-Arbeitsbereiche auflisten"
     blurb_de: "Datarc-Arbeitsbereiche auflisten, auf die dieser Nutzer zugreifen kann."
     display_fr: "Lister les espaces de travail Datarc"
+    display_es: "Listar workspaces de Datarc"
     blurb_fr: "Lister les espaces de travail Datarc auxquels cet utilisateur a accès."
+    blurb_es: "Listar los workspaces de Datarc a los que puede acceder el usuario."
     sigil: "🗂️"
     category: bi
     kind: tool
@@ -894,7 +1007,9 @@ tools:
     display_de: "Datarc-Arbeitsbereich wechseln"
     blurb_de: "Nachfolgende Abfragen in einem anderen Datarc-Arbeitsbereich ausführen."
     display_fr: "Changer d’espace de travail Datarc"
+    display_es: "Cambiar workspace de Datarc"
     blurb_fr: "Utiliser un autre espace de travail Datarc pour les prochaines requêtes."
+    blurb_es: "Cambiar las consultas posteriores a otro workspace de Datarc."
     sigil: "🔀"
     category: bi
     kind: part
@@ -915,7 +1030,9 @@ tools:
     display_de: "Aufgabe an Agent delegieren"
     blurb_de: "Eine Teilaufgabe an einen spezialisierten Agent übergeben."
     display_fr: "Déléguer à un Agent"
+    display_es: "Iniciar subagente"
     blurb_fr: "Confier une partie de la tâche à un Agent spécialisé."
+    blurb_es: "Delegar una subtarea a un subagente especializado."
     sigil: "🚀"
     category: orchestrate
     kind: part
@@ -929,7 +1046,9 @@ tools:
     display_de: "Agent-Ergebnis zurückgeben"
     blurb_de: "Fazit und Ergebnisse eines Agent an den koordinierenden Agent zurückgeben."
     display_fr: "Renvoyer le résultat de l’Agent"
+    display_es: "Finalizar subagente"
     blurb_fr: "Transmettre la conclusion et les résultats de l’Agent à l’Agent coordinateur."
+    blurb_es: "Devolver la conclusión y los resultados del subagente al agente principal."
     sigil: "✅"
     category: orchestrate
     kind: part
@@ -943,7 +1062,9 @@ tools:
     display_de: "Gesprächsergebnisse finden"
     blurb_de: "Findet Dateien dieses Gesprächs nach Name und Art. Liefert Kennungen, keine Inhalte."
     display_fr: "Rechercher les résultats de la conversation"
+    display_es: "Buscar resultados de la conversación"
     blurb_fr: "Recherche les fichiers de cette conversation par nom et type. Renvoie des identifiants, pas le contenu."
+    blurb_es: "Buscar los archivos de esta conversación por nombre y tipo. Devuelve identificadores, no contenido."
     sigil: "🔎"
     category: orchestrate
     kind: part
@@ -956,10 +1077,12 @@ tools:
     display_en: Current user profile
     display_de: Aktuelles Benutzerprofil
     display_fr: Profil utilisateur actuel
+    display_es: "Perfil del usuario actual"
     blurb_zh: "读取你本人的昵称、账户邮箱和邮箱验证状态。"
     blurb_en: "Read your own display name, account email and email verification status."
     blurb_de: "Ihren Anzeigenamen, Ihre Konto-E-Mail und deren Bestätigungsstatus lesen."
     blurb_fr: "Lire votre nom, votre e-mail de compte et son statut de vérification."
+    blurb_es: "Leer tu nombre visible, correo de la cuenta y estado de verificación del correo."
     sigil: "👤"
     category: orchestrate
     kind: tool
@@ -974,7 +1097,9 @@ tools:
     display_de: "E-Mail senden"
     blurb_de: "Eine E-Mail über den vom Team eingerichteten E-Mail-Dienst senden."
     display_fr: "Envoyer un e-mail"
+    display_es: "Enviar correo electrónico"
     blurb_fr: "Envoyer un e-mail via le service de messagerie configuré par l’équipe."
+    blurb_es: "Enviar un correo mediante el servicio configurado por el equipo."
     sigil: "✉️"
     category: orchestrate
     kind: tool
@@ -986,10 +1111,12 @@ tools:
     display_en: Send WeCom notification
     display_de: WeCom-Benachrichtigung senden
     display_fr: Envoyer une notification WeCom
+    display_es: Enviar notificación de WeCom
     blurb_zh: "在网页对话中向当前用户已关联的企业微信发送通知。"
     blurb_en: "Send a notification to the current user's linked WeCom account during a web chat."
     blurb_de: "Im Web-Chat eine Benachrichtigung an das verknüpfte WeCom-Konto der aktuellen Person senden."
     blurb_fr: "Envoyer une notification au compte WeCom lié de l’utilisateur pendant une conversation sur le Web."
+    blurb_es: "Enviar una notificación a la cuenta de WeCom vinculada del usuario actual durante una conversación web."
     sigil: "🔔"
     category: orchestrate
     kind: tool
@@ -1004,7 +1131,9 @@ tools:
     display_de: "Aufgabenbesitzer benachrichtigen"
     blurb_de: "In einem geplanten Lauf das Ergebnis dieses Laufs für den Besitzer der Aufgabe markieren."
     display_fr: "Prévenir le propriétaire de la tâche"
+    display_es: "Avisar al propietario de la tarea"
     blurb_fr: "Lors d’une exécution planifiée, signaler le résultat de cette exécution au propriétaire de la tâche."
+    blurb_es: "En una ejecución programada, señalar el resultado de esta ejecución al propietario de la tarea."
     sigil: "🔔"
     category: orchestrate
     kind: part
@@ -1018,7 +1147,9 @@ tools:
     display_de: "Google-Dokument schreiben"
     blurb_de: "Ein Google-Dokument in Ihrem Namen erstellen oder bearbeiten. Schreibt nur in Web-Chats, wenn Sie darum bitten."
     display_fr: "Rédiger un document Google Docs"
+    display_es: "Escribir en Google Docs"
     blurb_fr: "Créer ou modifier un document Google Docs en votre nom. N'écrit que dans les chats web, à votre demande."
+    blurb_es: "Crear o editar un documento de Google en tu nombre. Solo escribe en conversaciones web cuando lo solicitas."
     sigil: "📄"
     category: orchestrate
     kind: tool
@@ -1033,7 +1164,9 @@ tools:
     display_de: "Google-Präsentation schreiben"
     blurb_de: "Eine Google-Präsentation in Ihrem Namen erstellen oder bearbeiten. Schreibt nur in Web-Chats, wenn Sie darum bitten."
     display_fr: "Rédiger une présentation Google Slides"
+    display_es: "Escribir en Google Slides"
     blurb_fr: "Créer ou modifier une présentation Google Slides en votre nom. N'écrit que dans les chats web, à votre demande."
+    blurb_es: "Crear o editar una presentación de Google en tu nombre. Solo escribe en conversaciones web cuando lo solicitas."
     sigil: "📊"
     category: orchestrate
     kind: tool
@@ -1048,7 +1181,9 @@ tools:
     display_de: "Google-Tabelle schreiben"
     blurb_de: "Eine Google-Tabelle in Ihrem Namen erstellen oder mit Daten füllen. Schreibt nur in Web-Chats, wenn Sie darum bitten."
     display_fr: "Renseigner une feuille Google Sheets"
+    display_es: "Escribir en Google Sheets"
     blurb_fr: "Créer ou remplir une feuille Google Sheets en votre nom. N'écrit que dans les chats web, à votre demande."
+    blurb_es: "Crear o modificar una hoja de cálculo de Google en tu nombre. Solo escribe en conversaciones web cuando lo solicitas."
     sigil: "📈"
     category: orchestrate
     kind: tool
@@ -1064,7 +1199,9 @@ tools:
     display_de: "Skills auflisten"
     blurb_de: "Die aktuell verfügbaren Skills auflisten."
     display_fr: "Lister les Skills"
+    display_es: "Listar Skills"
     blurb_fr: "Lister les Skills actuellement disponibles."
+    blurb_es: "Listar los Skills disponibles actualmente."
     sigil: "📚"
     category: skill
     kind: part
@@ -1079,7 +1216,9 @@ tools:
     display_de: "Vorhandene Dateien bereitstellen"
     blurb_de: "Zugängliche vorhandene Dateien im Chat bereitstellen, ohne sie erneut zu erstellen."
     display_fr: "Présenter des fichiers existants"
+    display_es: "Presentar archivos conservados"
     blurb_fr: "Présenter les fichiers existants accessibles dans la conversation sans les régénérer."
+    blurb_es: "Presentar en la conversación archivos conservados accesibles sin volver a generarlos."
     sigil: "📎"
     category: canvas
     kind: tool
@@ -1094,7 +1233,9 @@ tools:
     display_de: "Anhangtext lesen"
     blurb_de: "Text aus Word- oder PowerPoint-Anhängen der aktuellen Aufgabe lesen."
     display_fr: "Lire le texte d’une pièce jointe"
+    display_es: "Leer texto de adjunto"
     blurb_fr: "Lire le texte des pièces jointes Word ou PowerPoint de la tâche actuelle."
+    blurb_es: "Leer el texto de adjuntos de Word o PowerPoint de la tarea actual."
     sigil: "📄"
     category: kb
     kind: tool
@@ -1109,7 +1250,9 @@ tools:
     display_de: "Skill lesen"
     blurb_de: "Die Anweisungen eines Skill lesen."
     display_fr: "Lire un Skill"
+    display_es: "Leer Skill"
     blurb_fr: "Lire les instructions d’un Skill."
+    blurb_es: "Leer las instrucciones de un Skill."
     sigil: "📖"
     category: skill
     kind: part
@@ -1124,7 +1267,9 @@ tools:
     display_de: "Skill ausführen"
     blurb_de: "Einen Skill einschließlich seiner Skripte und Ressourcen ausführen."
     display_fr: "Exécuter un Skill"
+    display_es: "Ejecutar Skill"
     blurb_fr: "Exécuter un Skill avec ses scripts et ses ressources."
+    blurb_es: "Ejecutar un Skill, incluidos sus scripts y recursos."
     sigil: "▶️"
     category: skill
     kind: part
@@ -1139,7 +1284,9 @@ tools:
     display_de: "Skill speichern"
     blurb_de: "Das aktuelle Vorgehen als wiederverwendbaren Skill speichern."
     display_fr: "Enregistrer un Skill"
+    display_es: "Guardar Skill"
     blurb_fr: "Enregistrer la méthode actuelle sous forme de Skill réutilisable."
+    blurb_es: "Guardar el enfoque actual como un Skill reutilizable."
     sigil: "💾"
     category: skill
     kind: tool
@@ -1159,7 +1306,9 @@ tools:
     display_de: "Diagramm hinzufügen"
     blurb_de: "Ein Diagramm zum Bericht hinzufügen."
     display_fr: "Ajouter un graphique"
+    display_es: "Añadir gráfico"
     blurb_fr: "Ajouter un graphique au rapport."
+    blurb_es: "Añadir un gráfico al informe."
     sigil: "📊"
     category: canvas
     kind: tool
@@ -1172,10 +1321,12 @@ tools:
     display_zh: 读取图表
     display_de: Diagramm lesen
     display_fr: Lire le graphique
+    display_es: "Leer gráfico"
     blurb_en: "Read an accessible chart's current presentation and data sample."
     blurb_zh: "读取可访问图表的当前展示和数据样本。"
     blurb_de: "Darstellung und Datenprobe eines zugänglichen Diagramms lesen."
     blurb_fr: "Lire la présentation et un échantillon d'un graphique accessible."
+    blurb_es: "Leer la presentación actual de un gráfico accesible y una muestra de sus datos."
     sigil: "📊"
     category: canvas
     kind: tool
@@ -1187,10 +1338,12 @@ tools:
     display_zh: 编辑图表
     display_de: Diagramm bearbeiten
     display_fr: Modifier le graphique
+    display_es: "Editar gráfico"
     blurb_en: "Update supported chart display settings in place."
     blurb_zh: "原位修改支持的图表展示设置。"
     blurb_de: "Unterstützte Anzeigeeinstellungen eines Diagramms direkt ändern."
     blurb_fr: "Modifier les réglages d'affichage pris en charge sur place."
+    blurb_es: "Actualizar la configuración de visualización admitida de un gráfico."
     sigil: "📊"
     category: canvas
     kind: tool
@@ -1205,7 +1358,9 @@ tools:
     display_de: "Analysekarte hinzufügen"
     blurb_de: "Eine Karte mit Analyseergebnissen zum Bericht hinzufügen."
     display_fr: "Ajouter une carte d’analyse"
+    display_es: "Añadir conclusión"
     blurb_fr: "Ajouter une carte d’analyse au rapport."
+    blurb_es: "Añadir una tarjeta de conclusión al informe."
     sigil: "💡"
     category: canvas
     kind: tool
@@ -1220,7 +1375,9 @@ tools:
     display_de: "HTML-Seite einbetten"
     blurb_de: "Eine generierte HTML-Seite in den Bericht einbetten."
     display_fr: "Intégrer une page HTML"
+    display_es: "Insertar página HTML"
     blurb_fr: "Intégrer une page HTML générée dans le rapport."
+    blurb_es: "Insertar una página HTML generada en el informe."
     sigil: "🌐"
     category: canvas
     kind: tool
@@ -1237,7 +1394,9 @@ tools:
     display_de: "Schaubild hinzufügen"
     blurb_de: "Ein Schaubild mit Knoten und Pfeilen zeichnen, etwa für Ursachenketten, Kennzahlenbäume oder Abläufe."
     display_fr: "Ajouter un schéma"
+    display_es: "Añadir diagrama"
     blurb_fr: "Dessiner un schéma avec des nœuds et des flèches, par exemple une chaîne de causes, un arbre d’indicateurs ou un processus."
+    blurb_es: "Dibujar un diagrama de nodos y flechas: cadenas de atribución, árboles de métricas o flujos."
     sigil: "📐"
     category: canvas
     kind: tool
@@ -1252,7 +1411,9 @@ tools:
     display_de: "Externe Seite einbetten"
     blurb_de: "Eine externe Webseite in den Bericht einbetten."
     display_fr: "Intégrer une page externe"
+    display_es: "Insertar página externa"
     blurb_fr: "Intégrer une page web externe dans le rapport."
+    blurb_es: "Insertar una página web externa en el informe."
     sigil: "🌐"
     category: canvas
     kind: tool
@@ -1270,7 +1431,9 @@ tools:
     display_de: "Diagramm ausblenden"
     blurb_de: "Ein ersetztes oder auf Ihren Wunsch entferntes Diagramm einklappen; es bleibt beim Aufklappen sichtbar."
     display_fr: "Masquer un graphique"
+    display_es: "Quitar gráfico"
     blurb_fr: "Replier un graphique remplacé ou retiré à votre demande ; il reste consultable en le dépliant."
+    blurb_es: "Ocultar un gráfico que se sustituyó o que pediste quitar; sigue disponible al desplegarlo."
     sigil: "🗂️"
     category: canvas
     kind: tool
@@ -1286,10 +1449,12 @@ tools:
     display_en: Save to memory
     display_de: Im Gedächtnis speichern
     display_fr: Enregistrer en mémoire
+    display_es: "Guardar en memoria"
     blurb_zh: "把你明确要求记住的偏好或口径存入记忆。"
     blurb_en: "Save a preference or definition you explicitly asked to remember."
     blurb_de: "Eine Vorgabe oder Definition speichern, die Sie ausdrücklich merken lassen wollten."
     blurb_fr: "Enregistrer une préférence ou une définition que vous avez demandé de retenir."
+    blurb_es: "Guardar una preferencia o definición que pediste recordar explícitamente."
     sigil: "🧠"
     category: kb
     kind: part
@@ -1300,10 +1465,12 @@ tools:
     display_en: Recall memory
     display_de: Erinnerungen abrufen
     display_fr: Retrouver en mémoire
+    display_es: "Consultar memoria"
     blurb_zh: "查找已为你记住的偏好和口径。"
     blurb_en: "Look up the preferences and definitions remembered for you."
     blurb_de: "Die für Sie gespeicherten Vorgaben und Definitionen nachschlagen."
     blurb_fr: "Retrouver les préférences et définitions retenues pour vous."
+    blurb_es: "Buscar las preferencias y definiciones guardadas para ti."
     sigil: "🧠"
     category: kb
     kind: part
@@ -1314,10 +1481,12 @@ tools:
     display_en: "Add to Knowledge"
     display_de: "Zur Wissensdatenbank hinzufügen"
     display_fr: "Ajouter aux connaissances"
+    display_es: "Añadir a conocimiento"
     blurb_zh: "按明确请求加入已有文件。"
     blurb_en: "Add an existing file on explicit request."
     blurb_de: "Eine vorhandene Datei auf ausdrücklichen Wunsch hinzufügen."
     blurb_fr: "Ajouter un fichier existant sur demande explicite."
+    blurb_es: "Añadir un archivo existente cuando se solicite explícitamente."
     sigil: "📚"
     category: kb
     kind: tool
@@ -1329,10 +1498,12 @@ tools:
     display_en: "Remove from Knowledge"
     display_de: "Aus Wissensdatenbank entfernen"
     display_fr: "Retirer des connaissances"
+    display_es: "Quitar de conocimiento"
     blurb_zh: "移出知识库，保留原文件。"
     blurb_en: "Remove membership while retaining the original file."
     blurb_de: "Entfernen, ohne die Originaldatei zu löschen."
     blurb_fr: "Retirer de la base en conservant le fichier original."
+    blurb_es: "Quitar el archivo de la base de conocimiento conservando el archivo original."
     sigil: "📚"
     category: kb
     kind: tool
@@ -1344,10 +1515,12 @@ tools:
     display_en: "Knowledge Operation Status"
     display_de: "Status des Wissensvorgangs"
     display_fr: "État de l’opération de connaissances"
+    display_es: "Estado de operación de conocimiento"
     blurb_zh: "查询获授权操作的实际状态。"
     blurb_en: "Inspect an authorized operation status."
     blurb_de: "Den Status eines berechtigten Vorgangs prüfen."
     blurb_fr: "Consulter l’état d’une opération autorisée."
+    blurb_es: "Consultar el estado de una operación autorizada."
     sigil: "📚"
     category: kb
     kind: tool
@@ -1362,7 +1535,9 @@ tools:
     display_de: "Wissensdatenbank durchsuchen"
     blurb_de: "Die Wissensdatenbank nach inhaltlich passenden Informationen durchsuchen."
     display_fr: "Rechercher dans la base de connaissances"
+    display_es: "Buscar en la base de conocimiento"
     blurb_fr: "Rechercher dans la base de connaissances selon le sens de la demande."
+    blurb_es: "Buscar por significado en la base de conocimiento."
     sigil: "📚"
     category: kb
     kind: tool
@@ -1374,10 +1549,12 @@ tools:
     display_zh: 查看知识来源
     display_de: Wissensquellen anzeigen
     display_fr: Lister les sources de connaissances
+    display_es: "Listar fuentes de conocimiento"
     blurb_en: Discover authorized documents and their descriptions without generating content.
     blurb_zh: 查看有权访问的文档及说明，不触发内容生成。
     blurb_de: Berechtigte Dokumente und Beschreibungen ohne Inhaltserzeugung entdecken.
     blurb_fr: Découvrir les documents autorisés et leurs descriptions sans générer de contenu.
+    blurb_es: "Consultar documentos autorizados y sus descripciones sin generar contenido."
     sigil: "📚"
     category: kb
     kind: tool
@@ -1392,7 +1569,9 @@ tools:
     display_de: "Wissenstabellen auflisten"
     blurb_de: "Strukturierte Tabellen auflisten, die aus Dokumenten der Wissensdatenbank extrahiert wurden."
     display_fr: "Lister les tableaux de connaissances"
+    display_es: "Listar tablas de conocimiento"
     blurb_fr: "Lister les tableaux structurés extraits des documents de la base de connaissances."
+    blurb_es: "Listar las tablas estructuradas extraídas de documentos de la base de conocimiento."
     sigil: "📋"
     category: kb
     kind: tool
@@ -1407,7 +1586,9 @@ tools:
     display_de: "Wissensdatensätze abfragen"
     blurb_de: "Datensätze einer Tabelle der Wissensdatenbank filtern, sortieren und zusammenfassen."
     display_fr: "Interroger les données de la base de connaissances"
+    display_es: "Consultar registros de conocimiento"
     blurb_fr: "Filtrer, trier et agréger les données d’un tableau de la base de connaissances."
+    blurb_es: "Filtrar, ordenar y agregar registros de una tabla de la base de conocimiento."
     sigil: "🔍"
     category: kb
     kind: tool
@@ -1422,7 +1603,9 @@ tools:
     display_de: "Wissensdatensatz lesen"
     blurb_de: "Einen Datensatz der Wissensdatenbank zusammen mit seinem Quellenverweis lesen."
     display_fr: "Lire un enregistrement de la base de connaissances"
+    display_es: "Leer registro de conocimiento"
     blurb_fr: "Lire un enregistrement de la base de connaissances avec sa référence à la source."
+    blurb_es: "Leer un registro de la base de conocimiento con su referencia a la fuente."
     sigil: "📄"
     category: kb
     kind: tool
@@ -1438,7 +1621,9 @@ tools:
     display_de: "Im Web suchen"
     blurb_de: "Das öffentliche Web durchsuchen."
     display_fr: "Rechercher sur le web"
+    display_es: "Buscar en la web"
     blurb_fr: "Rechercher sur le web public."
+    blurb_es: "Buscar en la web pública."
     sigil: "🌐"
     category: web
     kind: tool
@@ -1453,7 +1638,9 @@ tools:
     display_de: "Webseite lesen"
     blurb_de: "Eine URL öffnen und ihren Inhalt lesen."
     display_fr: "Lire une page web"
+    display_es: "Leer página web"
     blurb_fr: "Ouvrir une URL et lire son contenu."
+    blurb_es: "Abrir una URL y leer su contenido."
     sigil: "📄"
     category: web
     kind: tool
@@ -1468,7 +1655,9 @@ tools:
     display_de: "Webseiten auslesen"
     blurb_de: "Den Inhalt mehrerer öffentlicher Webseiten gleichzeitig lesen."
     display_fr: "Lire plusieurs pages web"
+    display_es: "Extraer páginas web"
     blurb_fr: "Lire le contenu de plusieurs pages web publiques à la fois."
+    blurb_es: "Leer el contenido de varias páginas web públicas a la vez."
     sigil: "📑"
     category: web
     kind: tool
@@ -1483,7 +1672,9 @@ tools:
     display_de: "Website-Links auflisten"
     blurb_de: "Die Seitenlinks einer Website auflisten."
     display_fr: "Lister les liens d’un site"
+    display_es: "Explorar sitio web"
     blurb_fr: "Lister les liens vers les pages d’un site web."
+    blurb_es: "Listar los enlaces a páginas de un sitio web."
     sigil: "🗺️"
     category: web
     kind: tool
@@ -1498,7 +1689,9 @@ tools:
     display_de: "Website durchsuchen"
     blurb_de: "Links einer Website folgen und die Inhalte vieler Seiten lesen."
     display_fr: "Parcourir un site web"
+    display_es: "Recorrer sitio web"
     blurb_fr: "Suivre les liens d’un site web et lire le contenu de nombreuses pages."
+    blurb_es: "Seguir enlaces de un sitio web y leer el contenido de muchas páginas."
     sigil: "🕸️"
     category: web
     kind: tool
@@ -1513,7 +1706,9 @@ tools:
     display_de: "Vertiefte Recherche durchführen"
     blurb_de: "Eine Frage an einen externen Recherchedienst übergeben und nach wenigen Minuten einen Bericht mit Quellen erhalten."
     display_fr: "Effectuer une recherche approfondie"
+    display_es: "Investigación exhaustiva"
     blurb_fr: "Confier une question à un service de recherche externe et recevoir un rapport avec des sources en quelques minutes."
+    blurb_es: "Enviar una pregunta a un servicio externo de investigación y recibir en unos minutos un informe con fuentes."
     sigil: "🔭"
     category: web
     kind: tool
@@ -1533,7 +1728,9 @@ tools:
     display_de: "Code ausführen"
     blurb_de: "Python in einer isolierten Umgebung zum Berechnen, Bereinigen und Visualisieren von Daten ausführen."
     display_fr: "Exécuter du code"
+    display_es: "Ejecutar código"
     blurb_fr: "Exécuter Python dans un environnement isolé pour calculer, nettoyer les données et créer des graphiques."
+    blurb_es: "Ejecutar Python en un entorno aislado para cálculos, limpieza y gráficos."
     sigil: "🐍"
     category: compute
     kind: tool
@@ -1556,7 +1753,9 @@ tools:
     display_de: "Code ausführen"
     blurb_de: "Python in einer isolierten Umgebung zum Berechnen, Bereinigen und Visualisieren von Daten ausführen."
     display_fr: "Exécuter du code"
+    display_es: "Ejecutar código"
     blurb_fr: "Exécuter Python dans un environnement isolé pour calculer, nettoyer les données et créer des graphiques."
+    blurb_es: "Ejecutar Python en un entorno aislado para cálculos, limpieza y gráficos."
     sigil: "🐍"
     category: compute
     kind: part
@@ -1575,7 +1774,9 @@ tools:
     display_de: "Bild generieren"
     blurb_de: "Ein Bild anhand einer Textbeschreibung generieren."
     display_fr: "Générer une image"
+    display_es: "Generar imagen"
     blurb_fr: "Générer une image à partir d’une description textuelle."
+    blurb_es: "Generar una imagen a partir de una descripción de texto."
     sigil: "🎨"
     category: media
     kind: tool
@@ -1593,7 +1794,9 @@ tools:
     display_de: "Bild hinzufügen"
     blurb_de: "Ein Bild in den Bericht einfügen."
     display_fr: "Ajouter une image"
+    display_es: "Añadir imagen"
     blurb_fr: "Insérer une image dans le rapport."
+    blurb_es: "Añadir una imagen al informe."
     sigil: "🖼️"
     category: canvas
     kind: tool
@@ -1623,7 +1826,9 @@ tools:
     display_de: "Bericht schreiben"
     blurb_de: "Berichtstext auf die Arbeitsfläche schreiben: einen Abschnitt hinzufügen oder einen eigenen Abschnitt aktualisieren."
     display_fr: "Rédiger un rapport"
+    display_es: "Escribir informe"
     blurb_fr: "Rédiger du texte sur le canevas : ajouter une section ou mettre à jour une section que vous avez rédigée."
+    blurb_es: "Escribir texto en el informe del lienzo: añadir una sección o actualizar una que hayas escrito."
     sigil: "✍️"
     category: canvas
     kind: tool
@@ -1641,7 +1846,9 @@ tools:
     display_de: "Berichtsabschnitt entfernen"
     blurb_de: "Berichtsabschnitte entfernen, die der Agent für die aktuelle Anfrage geschrieben hat, samt nur dort verwendeter Diagramme."
     display_fr: "Supprimer une section du rapport"
+    display_es: "Quitar sección del informe"
     blurb_fr: "Supprimer les sections du rapport rédigées par l’agent pour la demande en cours, avec les graphiques qu’elles seules utilisent."
+    blurb_es: "Quitar secciones del informe que el Agent escribió para la solicitud actual, junto con los gráficos que solo ellas usan."
     sigil: "✂️"
     category: canvas
     kind: tool
@@ -1656,7 +1863,9 @@ tools:
     display_de: "Bericht lesen"
     blurb_de: "Den aktuellen Bericht auf der Arbeitsfläche lesen, einschließlich Abschnittsreihenfolge, Zuständigkeiten und Kennungen vorhandener Abbildungen."
     display_fr: "Lire le rapport"
+    display_es: "Leer informe"
     blurb_fr: "Lire le rapport actuel du canevas, avec l’ordre des sections, leurs responsables et les identifiants des figures existantes."
+    blurb_es: "Leer el informe actual del lienzo: orden y propiedad de las secciones e identificadores reales de los gráficos existentes."
     sigil: "📄"
     category: canvas
     kind: tool
@@ -1671,7 +1880,9 @@ tools:
     display_de: "Design erstellen"
     blurb_de: "Eine bearbeitbare Design-Arbeitsfläche erstellen."
     display_fr: "Créer un design"
+    display_es: "Crear diseño"
     blurb_fr: "Créer un canevas de design modifiable."
+    blurb_es: "Crear un lienzo de diseño editable."
     sigil: "🎨"
     category: canvas
     kind: tool
@@ -1686,7 +1897,9 @@ tools:
     display_de: "Designtext bearbeiten"
     blurb_de: "Den Text in einem Design bearbeiten."
     display_fr: "Modifier le texte du design"
+    display_es: "Actualizar texto del diseño"
     blurb_fr: "Modifier le texte à l’intérieur d’un design."
+    blurb_es: "Editar el texto de un diseño."
     sigil: "✏️"
     category: canvas
     kind: tool
@@ -1701,7 +1914,9 @@ tools:
     display_de: "Design exportieren"
     blurb_de: "Das Design als Bild exportieren."
     display_fr: "Exporter le design"
+    display_es: "Exportar diseño"
     blurb_fr: "Exporter le design sous forme d’image."
+    blurb_es: "Exportar el diseño como imagen."
     sigil: "⬇️"
     category: canvas
     kind: tool
@@ -1716,7 +1931,9 @@ tools:
     display_de: "Vorlagendokument bearbeiten"
     blurb_de: "Einen privaten bearbeiteten Entwurf aus einer unterstützten hochgeladenen PPTX- oder DOCX-Vorlage vorbereiten. Word erfordert die aktivierte Funktion; Dateien werden erst nach Prüfung und Bestätigung veröffentlicht."
     display_fr: "Modifier un document modèle"
+    display_es: "Editar documento con plantilla"
     blurb_fr: "Préparer un brouillon privé à partir d’un modèle PPTX ou DOCX importé pris en charge. Word nécessite l’activation de la fonction ; les fichiers ne sont publiés qu’après relecture et confirmation."
+    blurb_es: "Preparar un borrador privado editado a partir de una plantilla PPTX o DOCX admitida. Word requiere su capacidad activada; los archivos solo se publican tras revisión y confirmación."
     sigil: "📝"
     category: compute
     kind: tool
@@ -1736,10 +1953,12 @@ tools:
     display_en: View rendered file
     display_de: "Darstellung ansehen"
     display_fr: "Voir le rendu"
+    display_es: "Ver archivo renderizado"
     blurb_zh: "查看文件渲染后的样子，用于检查版面。"
     blurb_en: "Look at how a file renders to check its layout."
     blurb_de: "Ansehen, wie eine Datei dargestellt wird, um das Layout zu prüfen."
     blurb_fr: "Voir le rendu d’un fichier pour vérifier sa mise en page."
+    blurb_es: "Ver cómo se presenta un archivo para comprobar su diseño."
     sigil: "👁"
     category: orchestrate
     kind: part
@@ -1750,10 +1969,12 @@ tools:
     display_en: Review delivery
     display_de: "Lieferung prüfen"
     display_fr: "Vérifier la livraison"
+    display_es: "Revisar entrega"
     blurb_zh: "交付前核对每一步的结果是否满足要求。"
     blurb_en: "Check that each step's result meets the request before delivering."
     blurb_de: "Vor der Lieferung prüfen, ob jedes Ergebnis die Anfrage erfüllt."
     blurb_fr: "Vérifier avant la livraison que chaque résultat répond à la demande."
+    blurb_es: "Comprobar que el resultado de cada paso cumple la solicitud antes de entregarlo."
     sigil: "☑"
     category: orchestrate
     kind: part
@@ -1764,10 +1985,12 @@ tools:
     display_en: Message an agent
     display_de: "Agent benachrichtigen"
     display_fr: "Écrire à un agent"
+    display_es: "Enviar mensaje a un Agent"
     blurb_zh: "在协作中给另一个智能体发送说明或问题。"
     blurb_en: "Send another agent a note or a question during collaboration."
     blurb_de: "Einem anderen Agent während der Zusammenarbeit eine Notiz oder Frage senden."
     blurb_fr: "Envoyer une note ou une question à un autre agent pendant la collaboration."
+    blurb_es: "Enviar una nota o pregunta a otro Agent durante la colaboración."
     sigil: "💬"
     category: orchestrate
     kind: part
@@ -1778,10 +2001,12 @@ tools:
     display_en: Propose a plan
     display_de: "Plan vorschlagen"
     display_fr: "Proposer un plan"
+    display_es: "Proponer un plan"
     blurb_zh: "把多步任务拆成计划，交给你确认。"
     blurb_en: "Split a multi-step task into a plan for you to confirm."
     blurb_de: "Eine mehrstufige Aufgabe in einen Plan zur Bestätigung aufteilen."
     blurb_fr: "Découper une tâche en plusieurs étapes en un plan à confirmer."
+    blurb_es: "Dividir una tarea de varios pasos en un plan para que lo confirmes."
     sigil: "🗺"
     category: orchestrate
     kind: part
@@ -1797,7 +2022,9 @@ tools:
     display_de: "Neue Präsentation erstellen"
     blurb_de: "Eine neue bearbeitbare PPTX aus bereitgestellten Inhalten erstellen, ohne vorhandene Folien einer hochgeladenen Präsentation zu ändern."
     display_fr: "Créer une nouvelle présentation"
+    display_es: "Crear presentación nueva"
     blurb_fr: "Créer un nouveau PPTX modifiable à partir du contenu fourni, sans modifier les diapositives d’une présentation importée."
+    blurb_es: "Crear un PPTX editable nuevo a partir del contenido proporcionado sin editar las diapositivas de una presentación subida."
     sigil: "📊"
     category: compute
     kind: part

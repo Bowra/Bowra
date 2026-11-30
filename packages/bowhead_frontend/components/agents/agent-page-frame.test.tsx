@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentPageFrame, AgentPageHeader } from "./agent-page-frame";
 
-const replace = vi.fn();
-const push = vi.fn();
+// Stable like the real memoized router, so effects rerun only for their own dependencies.
+const appRouter = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
+const { replace, push } = appRouter;
 const useAuthSession = vi.fn();
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
@@ -14,11 +15,16 @@ vi.mock("@/components/shell/AppShell", () => ({
   ),
 }));
 vi.mock("@/lib/use-app-router", () => ({
-  useAppRouter: () => ({ replace, push }),
+  useAppRouter: () => appRouter,
 }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
   useAuthSession: () => useAuthSession(),
   useOptionalAuthSession: () => useAuthSession(),
+}));
+// The manage layout keeps the frame mounted; its path changes on each navigation, as Next reports it.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/navigation")>(),
+  usePathname: () => window.location.pathname,
 }));
 
 describe("AgentPageFrame", () => {
@@ -62,6 +68,17 @@ describe("AgentPageFrame", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("leaves My Agents when the Owner deep link gives way to a tab inside the same layout", async () => {
+    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    useAuthSession.mockReturnValue({ me: { capabilities: { subagent_management_v2: false } } });
+    const rendered = render(<AgentPageFrame allowOwnerDeepLink page="manage"><p>owner editor</p></AgentPageFrame>);
+    expect(await screen.findByText("owner editor")).toBeTruthy();
+
+    window.history.pushState(null, "", "/agents/manage/created/");
+    rendered.rerender(<AgentPageFrame allowOwnerDeepLink page="manage"><p>owner editor</p></AgentPageFrame>);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/capabilities/"));
+  });
+
   it("titles the phone top bar with the page name, not the application name", async () => {
     useAuthSession.mockReturnValue({ me: { capabilities: { subagent_management_v2: true } } });
     const title = (container: HTMLElement) =>
@@ -71,6 +88,30 @@ describe("AgentPageFrame", () => {
     for (const [page, key] of [["marketplace", "tab_market"], ["manage", "tab_mine"], ["charts", "charts_title"], ["create", "create_agent"]] as const) {
       const { container, unmount } = render(<AgentPageFrame page={page}><p>x</p></AgentPageFrame>);
       await waitFor(() => expect(title(container)).toBe(key));
+      unmount();
+    }
+  });
+
+  it("titles a details page with the page it was opened from, as its back link and the sidebar do", async () => {
+    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true } } });
+    const title = (container: HTMLElement) =>
+      container.querySelector("[data-mobile-title]")?.getAttribute("data-mobile-title");
+
+    // 116 H5: opened from Shared with me, the top bar read Marketplace while the sidebar and back link said My agents.
+    for (const [search, key] of [
+      ["?id=osa_1&return_view=shared", "tab_mine"],
+      ["?id=osa_1&return_view=hired", "tab_mine"],
+      ["?id=osa_1&return_view=archived", "tab_mine"],
+      ["?id=osa_1&return_page=charts&chart=popular", "charts_title"],
+      ["?id=osa_1&return_page=dashboard", "dashboard_title"],
+      ["?id=osa_1", "tab_market"],
+      ["?id=osa_1&return_view=unknown", "tab_market"],
+    ] as const) {
+      window.history.replaceState(null, "", `/agents/detail/${search}`);
+      const { container, unmount } = render(<AgentPageFrame page="detail"><p>x</p></AgentPageFrame>);
+      await waitFor(() => expect(title(container)).toBe(key));
+      // The details page keeps the Agent pages' ⋯ in the phone top bar.
+      expect(within(screen.getByTestId("mobile-actions")).getByRole("button", { name: "more_actions" })).toBeTruthy();
       unmount();
     }
   });

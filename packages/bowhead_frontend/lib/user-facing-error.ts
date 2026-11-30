@@ -9,6 +9,8 @@ const GENERIC_ERROR_MESSAGES = {
     "Ein Fehler ist aufgetreten. Bitte versuchen Sie es erneut. Wenn das Problem weiterhin besteht, wenden Sie sich an die Administration.",
   "fr-FR":
     "Une erreur s’est produite. Réessayez. Si le problème persiste, contactez votre administrateur.",
+  "es-ES":
+    "Se ha producido un error. Vuelve a intentarlo. Si el problema continúa, contacta con tu administrador.",
 } as const;
 
 export function genericUserFacingErrorMessage(): string {
@@ -84,6 +86,15 @@ const HTTP_FAILURE_MESSAGES: Record<Locale, Record<HttpFailureKind, string>> = {
       "Une passerelle ou un proxy a bloqué la requête avant qu’elle n’atteigne l’application. Demandez à votre administrateur de vérifier les règles de la passerelle.",
     store_busy:
       "Le serveur était occupé par d’autres tâches : cette modification n’a pas été enregistrée et rien n’a été perdu. Réessayez dans quelques secondes.",
+  },
+  "es-ES": {
+    service_unavailable: "El servicio no está disponible temporalmente; puede estar reiniciándose o en mantenimiento. Vuelve a intentarlo en unos momentos.",
+    gateway_timeout: "El servicio ha tardado demasiado en responder y el resultado no está confirmado. Actualiza la página para comprobarlo antes de volver a intentarlo.",
+    server_error: "Se ha producido un error interno del servicio. Vuelve a intentarlo en unos momentos; si el problema continúa, contacta con tu administrador.",
+    rate_limited: "Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.",
+    payload_too_large: "El contenido enviado es demasiado grande. Redúcelo y vuelve a intentarlo.",
+    blocked_by_gateway: "Una puerta de enlace o un proxy ha bloqueado la solicitud antes de que llegara a la aplicación. Pide a tu administrador que revise las reglas de la puerta de enlace.",
+    store_busy: "El servidor estaba ocupado con otras tareas, por lo que este cambio no se ha guardado y no se ha perdido ningún contenido. Vuelve a intentarlo en unos segundos.",
   },
 };
 
@@ -171,6 +182,7 @@ const READ_TIMEOUT_MESSAGES: Record<Locale, string> = {
   "en-US": "The service took too long to respond. Refresh to try again shortly.",
   "de-DE": "Der Dienst hat zu lange nicht geantwortet. Aktualisieren Sie die Ansicht in Kürze, um es erneut zu versuchen.",
   "fr-FR": "Le service a mis trop de temps à répondre. Actualisez dans un instant pour réessayer.",
+  "es-ES": "El servicio ha tardado demasiado en responder. Actualiza la página en unos momentos para volver a intentarlo.",
 };
 
 const SENTENCE_END_RE = /[。！？；.!?;…]$/;
@@ -225,6 +237,8 @@ const NEXT_STEP_START: Record<Locale, RegExp> = {
     /^(?:(?:bitte\s+)?(?:versuchen|aktualisieren|laden|öffnen|prüfen|überprüfen|warten|wiederholen|speichern|bestätigen)\s+Sie\b|stellen\s+Sie\s+sicher\b|wählen\s+Sie\b.*\berneut\b|(?:versuche|prüfe|aktualisiere|lade|öffne|warte|speichere)\b|bitte\s+(?:erneut|aktualisieren|versuchen|warten|neu\s+laden)\b|erneut\s+versuchen\b|prüfen\s+und\b)/iu,
   "fr-FR":
     /^(?:veuillez\s+)?(?:réessayez|essayez|actualisez|rechargez|rouvrez|vérifiez|patientez|recommencez|relancez|enregistrez|confirmez|assurez-vous)/iu,
+  "es-ES":
+    /^(?:por favor\s+)?(?:vuelve|vuelva|reintenta|reintente|actualiza|actualice|recarga|recargue|abre|abra|comprueba|compruebe|revisa|revise|espera|espere|guarda|guarde|confirma|confirme|asegúrate|asegúrese)\b/iu,
 };
 const LATIN_SENTENCE_END = /[.!?;](?=\s)\s*|\s[;—–]\s+/gu;
 const LATIN_CLAUSE_END = /[,:](?=\s)\s*/gu;

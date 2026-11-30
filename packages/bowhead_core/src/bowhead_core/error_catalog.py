@@ -31,8 +31,8 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Supported UI languages: error text follows the UI; missing German/French entries explicitly fall back to English.
-SUPPORTED_LANGUAGES = ("zh-CN", "en-US", "de-DE", "fr-FR")
+# Error text follows the UI; untranslated entries fall back to English.
+SUPPORTED_LANGUAGES = ("zh-CN", "en-US", "de-DE", "fr-FR", "es-ES")
 DEFAULT_LANGUAGE = "en-US"
 # Missing or unsupported translations use English.
 TRANSLATION_FALLBACK_LANGUAGE = "en-US"

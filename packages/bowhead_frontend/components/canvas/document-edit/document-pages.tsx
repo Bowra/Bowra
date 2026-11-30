@@ -28,7 +28,7 @@ import styles from "./document-editor.module.css";
 
 export type DocumentEditing = { key: string; armed: boolean } | null;
 
-type Rect = { left: number; top: number; width: number; height: number };
+export type Rect = { left: number; top: number; width: number; height: number };
 
 const PAD = 2;
 const CARET_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
@@ -110,6 +110,8 @@ export interface PageHit {
   editable: boolean;
   /** Pending edit number, when the paragraph has one. */
   number?: number;
+  /** Where the paragraph's lines sit, so its painted edit and field stay there (a centred title stays centred). */
+  align?: "left" | "center" | "right";
 }
 
 export function DocumentPages({
@@ -259,8 +261,8 @@ export function DocumentPages({
           if (edit && decision === "paint" && !(editing?.key === hit.key && !editing.armed)) {
             const fontSize = last.fontSize * scale;
             marks.push(
-              <PaintedText key={`paint-${hit.key}`} rect={rect} fontSize={fontSize} lineHeight={linePitch(here) * scale}
-                lines={here.length} text={edit.text.split(fieldToken).join("")} />,
+              <PaintedText key={`paint-${hit.key}`} {...paintBox(here, rect, scale, hit.align)} fontSize={fontSize}
+                lines={here.length} align={hit.align} text={edit.text.split(fieldToken).join("")} />,
             );
           }
           if (edit && decision === "pending" && first && gutter && hit.number) {
@@ -306,6 +308,7 @@ export function DocumentPages({
                 <ParagraphField key={editingKey} lines={linesOnPage(editingLines, index)} scale={scale}
                   text={textOf(editingKey)}
                   armed={Boolean(editing?.armed)} label={fieldLabel(editingKey)} hint={armedHint}
+                  align={hits.find((hit) => hit.key === editingKey)?.align}
                   onStart={onStart}
                   onChange={(text) => onChange(editingKey, text)}
                   onClose={onClose}
@@ -328,16 +331,40 @@ export function DocumentPages({
 }
 
 /**
+ * Where painted text goes: one line keeps the paragraph's box and is centred in it; several lines get
+ * one line box per original line at the paragraph's line pitch, centred on the original lines, so the
+ * text fits exactly when it needs no more lines than the paragraph had.
+ */
+export function paintBox(lines: ReadonlyArray<LocatedLine>, rect: Rect, scale: number, align: PageHit["align"] = "left"): { rect: Rect; lineHeight: number; inset: number; indent: number } {
+  if (lines.length <= 1) return { rect, lineHeight: rect.height, inset: 0, indent: 0 };
+  const pitch = linePitch(lines) * scale;
+  const glyph = (lines[0].bottom - lines[0].top) * scale;
+  const top = lines[0].top * scale + glyph / 2 - pitch / 2;
+  // Centred and right-aligned lines start wherever their length puts them: no indent to keep.
+  if (align !== "left") return { rect: { ...rect, top, height: pitch * lines.length }, lineHeight: pitch, inset: 0, indent: 0 };
+  // Where the lines start: a first-line indent (首行缩进) or a hanging indent (a bullet) is kept.
+  const left = Math.min(...lines.map((line) => line.x0));
+  const inset = Math.max(0, (lines[1].x0 - left) * scale);
+  const indent = (lines[0].x0 - left) * scale - inset;
+  return { rect: { ...rect, top, height: pitch * lines.length }, lineHeight: pitch, inset, indent };
+}
+
+/**
  * New text painted over the paragraph's old lines. The browser's font is not the document's, so the
  * text is kept inside the paragraph's lines: one line is narrowed to its width, several lines get a
- * smaller size until they fit; the save's new render shows the real layout (canvas GPanelKeys note).
+ * smaller size only when the text needs more lines than the paragraph had; the save's new render
+ * shows the real layout (canvas GPanelKeys note).
  */
-function PaintedText({ rect, fontSize, lineHeight, lines, text }: {
+function PaintedText({ rect, fontSize, lineHeight, lines, text, inset = 0, indent = 0, align = "left" }: {
   rect: Rect;
   fontSize: number;
   lineHeight: number;
   lines: number;
   text: string;
+  align?: PageHit["align"];
+  /** Where the lines after the first start, and the first line's offset from them (px). */
+  inset?: number;
+  indent?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const single = lines <= 1;
@@ -361,16 +388,19 @@ function PaintedText({ rect, fontSize, lineHeight, lines, text }: {
   }, [fontSize, single, text]);
   return (
     <div ref={ref} className={styles.painted} aria-hidden="true" data-painted="paragraph"
-      style={{ ...rect, fontSize, lineHeight: `${lineHeight}px`, whiteSpace: single ? "pre" : "pre-wrap", overflow: "hidden" }}>
-      <span style={{ display: "inline-block", transformOrigin: "left center" }}>{text}</span>
+      style={{ ...rect, fontSize, lineHeight: `${lineHeight}px`, whiteSpace: single ? "pre" : "pre-wrap", overflow: "hidden", textAlign: align }}>
+      {single
+        ? <span style={{ display: "inline-block", transformOrigin: `${align} center` }}>{text}</span>
+        : <span style={{ display: "block", paddingLeft: inset, textIndent: indent }}>{text}</span>}
     </div>
   );
 }
 
 /** The editor's field over a paragraph: hidden while armed, shown while editing (design §8.3, canvas W1). */
-function ParagraphField({ lines, scale, text, armed, label, hint, onStart, onChange, onClose, onDisarm, onTabAway }: {
+function ParagraphField({ lines, scale, text, armed, label, hint, align = "left", onStart, onChange, onClose, onDisarm, onTabAway }: {
   lines: ReadonlyArray<LocatedLine>;
   scale: number;
+  align?: PageHit["align"];
   /** The paragraph's current text: its pending edit, else the file's text. */
   text: string;
   armed: boolean;
@@ -410,7 +440,7 @@ function ParagraphField({ lines, scale, text, armed, label, hint, onStart, onCha
         aria-describedby={armed ? hintId : undefined}
         rows={1}
         value={value}
-        style={{ left: rect.left, top: rect.top, width: Math.max(rect.width, 120), minHeight: rect.height, fontSize, lineHeight: `${Math.max(fontSize * 1.35, linePitch(lines) * scale)}px` }}
+        style={{ left: rect.left, top: rect.top, width: Math.max(rect.width, 120), minHeight: rect.height, fontSize, lineHeight: `${Math.max(fontSize * 1.35, linePitch(lines) * scale)}px`, textAlign: align }}
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => (armed ? onDisarm() : onClose())}
         onCompositionStart={() => { if (armed) onStart(); }}

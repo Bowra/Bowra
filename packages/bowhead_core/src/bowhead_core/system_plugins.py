@@ -138,6 +138,17 @@ class _Registry(BaseModel):
     plugins: tuple[BuiltinPlugin, ...]
 
 
+def builtin_plugin_listing(plugin: BuiltinPlugin) -> dict[str, dict[str, Any]]:
+    """Project reviewed display translations without changing Plugin revisions."""
+    from bowhead_core.system_plugin_spanish import spanish_plugin_listing
+
+    result = {locale: item.model_dump() for locale, item in (plugin.listing or {}).items()}
+    spanish = spanish_plugin_listing(plugin.name, plugin.version)
+    if spanish is not None and plugin.family == "general":
+        result["es-ES"] = spanish
+    return result
+
+
 def _validate(plugins: tuple[BuiltinPlugin, ...]) -> dict[str, BuiltinPlugin]:
     by_ref: dict[str, BuiltinPlugin] = {}
     for plugin in plugins:

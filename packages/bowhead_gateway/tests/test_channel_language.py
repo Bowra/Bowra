@@ -84,6 +84,19 @@ async def test_german_message_needs_the_german_output_gate(monkeypatch: pytest.M
 
 
 @pytest.mark.asyncio
+async def test_spanish_channel_turn_and_followup() -> None:
+    message = "¿Cuáles fueron las ventas del mes pasado?"
+    app = _app(answers=("Los ingresos del mes pasado subieron. Las ventas de este año muestran crecimiento.",))
+    detected = await _resolve(app, message)
+    assert (detected.ui_language, detected.output_language) == ("es-ES", "es-ES")
+    assert app.state.orchestrator.session_store.reads == 0
+    followup = await _resolve(app, "1")
+    assert (followup.ui_language, followup.output_language) == ("es-ES", "es-ES")
+    assert app.state.orchestrator.session_store.reads == 1
+    assert (await _resolve(_app(settings={"output_language": "fr-FR"}), message)).output_language == "fr-FR"
+
+
+@pytest.mark.asyncio
 async def test_bare_choice_after_a_chinese_answer_stays_chinese() -> None:
     app = _app(answers=(CHINESE_ANSWER,))
     ctx = await _resolve(app, "1")

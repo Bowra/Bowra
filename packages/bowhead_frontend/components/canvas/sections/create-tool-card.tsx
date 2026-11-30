@@ -48,18 +48,14 @@ import { renderRefreshSvg } from "@/components/icon-refresh";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import {
-  authorizeSource,
-  createSource,
-  previewSource,
-  proposeDescriptions,
-  teamMcpOAuthRecovery,
-  type OpSummary,
-  type PreviewResult,
-  type AuthType,
-} from "@/lib/team-tool-sources-api";
+import type { OpSummary, PreviewResult, AuthType } from "@/lib/team-tool-sources-api";
+import { teamCreateToolBackend, type CreateToolBackend } from "@/lib/create-tool-backend";
 
 import { Tab as UiTab, TabList, Tabs } from "@/components/ui/tabs";
+import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { appPath } from "@/lib/base-path";
 import { teamSettingsPath } from "@/lib/team-settings-paths";
@@ -89,9 +85,16 @@ export interface CreateToolCardProps {
   onClose: () => void;
   /** called after a successful create — the mount may drop a local non-turn confirmation line. */
   onCreated?: (sourceName: string, opCount: number) => void;
+  /** Which API the card writes to. Default: the team Tool Source API (unchanged behaviour). */
+  backend?: CreateToolBackend;
 }
 
 type Step = "source" | "configure" | "success";
+const SUCCESS_WARN: React.CSSProperties = {
+  marginTop: 14, maxWidth: 420, padding: "9px 12px", borderRadius: "var(--r-1)",
+  color: "var(--c-warn-ink)", background: "var(--c-warn-soft)",
+  border: "1px solid var(--c-warn-line)", fontSize: "0.75rem", lineHeight: 1.55,
+};
 const LARGE_SPEC_OPS = 12; // mirror the backend group-by-tag / empty-guard threshold
 const MAX_DESC = 200;
 /** Internal sentinel for ops without a tag; rendered via t("no_tag"). */
@@ -237,7 +240,7 @@ function deriveBaseUrl(specJson: string, specUrl?: string | null): string {
 // ── operation row (with the per-op editable description — change b) ───────────
 
 function OpRow({
-  op, on, onToggle, desc, onDesc, t,
+  op, on, onToggle, desc, onDesc, t, editable,
 }: {
   op: OpSummary;
   on: boolean;
@@ -245,6 +248,7 @@ function OpRow({
   desc: string;
   onDesc: (v: string) => void;
   t: TFn;
+  editable: boolean;
 }) {
   return (
     <div
@@ -261,7 +265,8 @@ function OpRow({
         <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
           <MethodBadge m={op.method} />
           <code className="bh-mono" style={{ fontSize: "0.78125rem", color: "var(--c-ink)", fontWeight: 500 }}>
-            {op.path}
+            {/* An MCP tool has no path; its name is the operation id. */}
+            {op.path || op.operation_id}
           </code>
           {op.is_write && (
             <span
@@ -280,7 +285,7 @@ function OpRow({
           )}
         </div>
         {/* change (b): per-op LLM-proposed + editable DESCRIPTION (advertised to the AI). */}
-        {on ? (
+        {on && editable ? (
           <input
             name={`tool_description_${op.operation_id}`}
             autoComplete="off"
@@ -559,8 +564,12 @@ export function CreateToolCard({
   manageStepFocus = false,
   onClose,
   onCreated,
+  backend = teamCreateToolBackend,
 }: CreateToolCardProps) {
-  const t = useTranslations("create_tool");
+  const tBase = useTranslations("create_tool");
+  const tOverride = useTranslations(backend.copyNamespace ?? "create_tool");
+  const t: TFn = (key, values) =>
+    backend.copyNamespace && tOverride.has(key) ? tOverride(key, values) : tBase(key, values);
   const formId = useId();
   const sourceUrlId = `${formId}-source-url`;
   const sourceJsonId = `${formId}-source-json`;
@@ -572,19 +581,25 @@ export function CreateToolCard({
   const sourceMcpTabId = `${formId}-source-mcp-tab`;
   const sourceJsonTabId = `${formId}-source-json-tab`;
   const sourceMcpId = `${formId}-source-mcp`;
+  const mcpTokenId = `${formId}-mcp-token`;
+  const tokenKindId = `${formId}-token-kind`;
+  const apiKeyHeaderId = `${formId}-api-key-header`;
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [step, setStep] = useState<Step>("source");
-  const [srcMode, setSrcMode] = useState<"url" | "json" | "mcp">(kindHint === "mcp" ? "mcp" : "url");
+  const [srcMode, setSrcMode] = useState<"url" | "json" | "mcp">(
+    kindHint === "mcp" || !backend.modes.includes("url") ? (backend.modes.includes("mcp") ? "mcp" : backend.modes[0]) : "url",
+  );
   const [urlVal, setUrlVal] = useState(specUrlHint ?? "");
   const [jsonVal, setJsonVal] = useState("");
   const [busy, setBusy] = useState(false);
   // Show only issue and remedy; raw API text, status codes, and request IDs go in "复制诊断".
   const [error, setError] = useState<ShownError | null>(null);
   const tTools = useTranslations("settings.tools");
-  const oauthRecovery = error ? teamMcpOAuthRecovery(error.error) : null;
+  const oauthRecovery = error && backend.oauthRecovery ? backend.oauthRecovery(error.error) : null;
   const showToolFailure = (step: "parse" | "authorize" | "create", cause: unknown) => {
-    const recovery = step === "authorize" ? teamMcpOAuthRecovery(cause) : null;
-    setError(shownError(recovery ? tTools(recovery) : t(createToolFailureKey(step, cause)), cause));
+    const recovery = step === "authorize" && backend.oauthRecovery ? backend.oauthRecovery(cause) : null;
+    const fallback = recovery ? tTools(recovery) : t(createToolFailureKey(step, cause));
+    setError(shownError(backend.failureMessage ? backend.failureMessage(step, cause, fallback) : fallback, cause));
   };
   const [routeAway, setRouteAway] = useState<{ kind: string; hint: string } | null>(null);
 
@@ -601,11 +616,17 @@ export function CreateToolCard({
   const [name, setName] = useState("");
   const [auth, setAuth] = useState<AuthType>("none");
   const [secret, setSecret] = useState("");
+  // Step 1: how the optional MCP token is sent (an API key server refuses a Bearer token).
+  const [tokenKind, setTokenKind] = useState<"bearer" | "api_key">("bearer");
+  const [apiKeyHeader, setApiKeyHeader] = useState("X-API-Key");
   const [showKey, setShowKey] = useState(false);
   const [filter, setFilter] = useState("");
   const [createdCount, setCreatedCount] = useState(0);
   const [createdAvailableCount, setCreatedAvailableCount] = useState(0);
   const [createdUnavailableWriteCount, setCreatedUnavailableWriteCount] = useState(0);
+  // Personal: saved, but the chosen Tools were not (reason, possibly empty) / Tools gone when saved.
+  const [createdSelectionFailed, setCreatedSelectionFailed] = useState<string | null>(null);
+  const [createdDroppedCount, setCreatedDroppedCount] = useState(0);
   const [baseUrl, setBaseUrl] = useState("");
   const [writeAck, setWriteAck] = useState(false);
   // WP2: remote MCP source — kind + the enumerate cache (populated when preview detects an MCP server).
@@ -686,9 +707,13 @@ export function CreateToolCard({
         // so without carrying the credential HERE it gets routed into the OAuth flow and
         // dead-ends. Optional: a no-auth server previews exactly as before.
         const token = secret.trim();
-        const mcp = await previewSource(
-          token ? { kind: "mcp", mcp_url: url, auth_type: "bearer", auth: { value: token } } : { kind: "mcp", mcp_url: url },
-        );
+        const credential: { auth_type?: AuthType; auth?: Record<string, string> } = token
+          ? {
+              auth_type: tokenKind,
+              auth: tokenKind === "api_key" && backend.apiKeyHeader ? { value: token, header_name: apiKeyHeader.trim() || "X-API-Key" } : { value: token },
+            }
+          : {};
+        const mcp = await backend.preview({ kind: "mcp", mcp_url: url, ...credential });
         if (!mcp.route_away && mcp.kind === "mcp") {
           if ("needs_oauth" in mcp) {
             // a "none" preset whose server actually requires OAuth → route into create-before-authorize.
@@ -703,7 +728,7 @@ export function CreateToolCard({
           setOps(mcp.operations);
           setCount(mcp.count);
           setBaseUrl(url);
-          if (token) setAuth("bearer"); // carry it into configure + create (createSource sends {value})
+          if (token) setAuth(tokenKind); // carry it into configure + create (create sends {value})
           const mreads = mcp.operations.filter((o) => !o.is_write).map((o) => o.operation_id);
           setSel(new Set(mcp.count > LARGE_SPEC_OPS ? [] : mreads));
           setStep("configure");
@@ -714,12 +739,12 @@ export function CreateToolCard({
         return;
       }
       const body = mode === "json" ? { openapi_spec_json: jsonVal } : { spec_url: url };
-      const res: PreviewResult = await previewSource(body);
+      const res: PreviewResult = await backend.preview(body);
       if (res.route_away) {
         // WP2: a remote MCP server → connect + enumerate its tools instead of routing away.
         if (res.kind === "mcp_server" && mode === "url") {
           try {
-            const mcp = await previewSource({ kind: "mcp", mcp_url: url });
+            const mcp = await backend.preview({ kind: "mcp", mcp_url: url });
             if (!mcp.route_away && mcp.kind === "mcp") {
               // WP2b-3c: the server REQUIRES OAuth → can't list tools unauthenticated. Route into the
               // create-before-authorize flow (state 1 detect callout) instead of failing.
@@ -768,10 +793,11 @@ export function CreateToolCard({
 
   // ── propose descriptions (change b) ──
   const doPropose = async () => {
-    if (!sel.size || kind === "mcp") return; // MCP tool descriptions come from the server itself
+    const propose = backend.proposeDescriptions;
+    if (!sel.size || kind === "mcp" || !propose) return; // MCP tool descriptions come from the server itself
     setBusy(true);
     try {
-      const res = await proposeDescriptions({
+      const res = await propose({
         openapi_spec_json: specJson,
         selected_op_ids: [...sel],
       });
@@ -790,7 +816,7 @@ export function CreateToolCard({
     setAuth("oauth");
     setBaseUrl(detectedOauth.mcp_url);
     setProvider(detectedOauth.provider);
-    if (!name.trim()) setName(detectedOauth.provider || detectedOauth.mcp_url.replace(/^https?:\/\//, "").split("/")[0]);
+    if (!name.trim()) setName((detectedOauth.provider || detectedOauth.mcp_url.replace(/^https?:\/\//, "").split("/")[0]).slice(0, backend.nameMaxLength));
     setDetectedOauth(null);
     setStep("configure");
   };
@@ -805,7 +831,7 @@ export function CreateToolCard({
     setRouteAway(null);
     setDetectedOauth(null);
     setError(null);
-    setSrcMode("url");
+    setSrcMode(backend.modes.includes("url") ? "url" : "mcp");
     setUrlVal(url);
     setName((prev) => (prev.trim() ? prev : p.name));
     if (p.kind === "mcp" && p.auth !== "none" && p.auth !== "oauth") {
@@ -813,6 +839,7 @@ export function CreateToolCard({
       setSrcMode("mcp");
       setKind("mcp");
       setAuth(p.auth as AuthType);
+      if (p.auth === "bearer" || p.auth === "api_key") setTokenKind(p.auth);
       setBaseUrl(url);
       return;
     }
@@ -839,22 +866,17 @@ export function CreateToolCard({
     try {
       // review P2: only mint the empty source once — a retry after an authorize failure re-authorizes
       // the SAME source instead of creating a duplicate empty "待授权" row.
-      let srcId = createdOauthSrcId;
-      if (!srcId) {
-        const src = await createSource({
-          kind: "mcp",
-          name: name.trim(),
-          base_url: baseUrl.trim(),
-          selected_op_ids: [],
-          auth_type: "oauth",
-          visibility: "team_wide",
-        });
-        srcId = src.id;
-        setCreatedOauthSrcId(srcId);
-      }
-      failedStep = "authorize";
-      const { authorization_url } = await authorizeSource(srcId);
-      window.location.href = authorization_url; // Leave entire page for provider; do not return to this component
+      if (createdOauthSrcId) failedStep = "authorize";
+      const authorizationUrl = await backend.startOAuth(
+        { name: name.trim(), url: baseUrl.trim(), pendingId: createdOauthSrcId },
+        {
+          created: (id) => {
+            setCreatedOauthSrcId(id);
+            failedStep = "authorize";
+          },
+        },
+      );
+      window.location.href = authorizationUrl; // Leave entire page for provider; do not return to this component
     } catch (e) {
       // keep the modal open: show the error; the retry re-authorizes the SAME source (createdOauthSrcId),
       // no duplicate. The empty source persists as a "待授权" row and surfaces on the next list load.
@@ -879,12 +901,17 @@ export function CreateToolCard({
         if (d) tool_overrides[id] = { description: d };
       }
       // FE-1/CONTRACT-1: _build_auth_headers reads creds["value"] for BOTH bearer + api_key.
-      const authBody = auth === "none" ? null : { value: secret };
+      const authBody: Record<string, string> | null =
+        auth === "none"
+          ? null
+          : backend.apiKeyHeader && auth === "api_key"
+            ? { value: secret, header_name: apiKeyHeader.trim() || "X-API-Key" }
+            : { value: secret };
       const previewIdentity =
         draftSourceId && draftSourceToken
           ? { draft_source_id: draftSourceId, draft_source_token: draftSourceToken }
           : {};
-      const src = await createSource(
+      const src = await backend.create(
         kind === "mcp"
           ? {
               ...previewIdentity,
@@ -915,6 +942,8 @@ export function CreateToolCard({
       setCreatedCount(src.op_count);
       setCreatedAvailableCount(src.available_op_count ?? Math.max(0, src.op_count - unavailableCount));
       setCreatedUnavailableWriteCount(unavailableCount);
+      setCreatedSelectionFailed(src.selection_failed ?? null);
+      setCreatedDroppedCount(src.dropped_count ?? 0);
       setStep("success");
       onCreated?.(src.name, src.op_count);
     } catch (e) {
@@ -1032,6 +1061,7 @@ export function CreateToolCard({
             </div>
           </>
         ) : null}
+        {backend.modes.length > 1 ? (
         <Tabs value={srcMode} onValueChange={setSrcMode}>
         <TabList
           aria-label={t("step_source")}
@@ -1040,7 +1070,7 @@ export function CreateToolCard({
             borderRadius: "var(--r-2)", border: "1px solid var(--c-line)",
           }}
         >
-          {([["url", t("tab_url")], ["mcp", t("tab_mcp")], ["json", t("tab_json")]] as const).map(
+          {([["url", t("tab_url")], ["mcp", t("tab_mcp")], ["json", t("tab_json")]] as const).filter(([k]) => backend.modes.includes(k)).map(
             ([k, lbl]) => {
               const on = srcMode === k;
               const tabId = k === "url" ? sourceUrlTabId : k === "mcp" ? sourceMcpTabId : sourceJsonTabId;
@@ -1066,14 +1096,15 @@ export function CreateToolCard({
           )}
         </TabList>
         </Tabs>
+        ) : null}
         {srcMode !== "json" ? (
           /* The panel role moved to this column wrapper so the MCP token field lives INSIDE the
              tab panel it belongs to (it used to be a sibling of it). Field styling is unchanged —
              `create-tool-compound-field` still sits on each individual field below. */
           <div
             id={srcMode === "mcp" ? sourceMcpId : sourceUrlId}
-            role="tabpanel"
-            aria-labelledby={srcMode === "mcp" ? sourceMcpTabId : sourceUrlTabId}
+            role={backend.modes.length > 1 ? "tabpanel" : undefined}
+            aria-labelledby={backend.modes.length > 1 ? (srcMode === "mcp" ? sourceMcpTabId : sourceUrlTabId) : undefined}
             style={{ display: "flex", flexDirection: "column", gap: 8 }}
           >
           <div
@@ -1101,31 +1132,35 @@ export function CreateToolCard({
             />
           </div>
           {srcMode === "mcp" ? (
-          /* Optional credential, collected BEFORE preview: a token-protected MCP server refuses an
-             unauthenticated tools/list, and that 401 reads as "needs OAuth" — so asking for it only
-             at the configure step would never get there. Same field styling as the address input. */
-          <div
-            className="create-tool-compound-field"
-            style={{
-              display: "flex", alignItems: "center", gap: 9, border: "1.5px solid var(--c-line)",
-              borderRadius: "var(--r-1)", background: "var(--c-surface)", padding: "0 6px 0 12px",
-            }}
-          >
-            <span style={{ color: "var(--c-ink-4)", flex: "0 0 auto" }}>
-              <Icon name="lock" s={15} />
-            </span>
-            <input
-              className="bh-mono"
-              type="password"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              spellCheck={false}
-              autoComplete="new-password"
-              placeholder={t("mcp_token_placeholder")}
-              aria-label={t("mcp_token_label")}
-              style={{ flex: 1, border: "none", outline: "none", background: "transparent", padding: "11px 0", fontSize: "0.78125rem", color: "var(--c-ink)" }}
-            />
-          </div>
+            /* Optional credential, collected BEFORE preview: a token-protected MCP server refuses an
+               unauthenticated tools/list, and that 401 reads as "needs OAuth" — so asking for it only
+               at the configure step would never get there. */
+            <Field id={mcpTokenId} label={t("mcp_token_label")}>
+              <SecretInput
+                name="tool_mcp_token"
+                value={secret}
+                onValueChange={setSecret}
+                saved={null}
+                replacing={false}
+                onReplacingChange={() => {}}
+                placeholder={t("mcp_token_placeholder")}
+              />
+            </Field>
+          ) : null}
+          {srcMode === "mcp" && secret.trim() ? (
+            /* How the token is sent: an API-key server refuses it as a Bearer token, and would then
+               never reach the configure step where the method can be changed. */
+            <Field id={tokenKindId} label={t("auth_method")}>
+              <SegmentedControl value={tokenKind} onValueChange={setTokenKind}>
+                <Segment value="bearer">Bearer</Segment>
+                <Segment value="api_key">API Key</Segment>
+              </SegmentedControl>
+            </Field>
+          ) : null}
+          {srcMode === "mcp" && secret.trim() && tokenKind === "api_key" && backend.apiKeyHeader ? (
+            <Field id={apiKeyHeaderId} label={t("api_key_header")}>
+              <Input mono name="tool_api_key_header" value={apiKeyHeader} onValueChange={setApiKeyHeader} maxLength={64} />
+            </Field>
           ) : null}
           </div>
         ) : null}
@@ -1192,7 +1227,7 @@ export function CreateToolCard({
         <div className="bh-scroll" style={{ padding: "16px 18px 16px", display: "flex", flexDirection: "column", gap: 15 }}>
           <div>
             <label htmlFor={sourceNameId} style={{ display: "block", fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)", marginBottom: 6 }}>{t("source_name")}</label>
-            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} style={fieldInput()} />
+            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => setName(e.target.value)} maxLength={backend.nameMaxLength} style={fieldInput()} />
             <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 6 }}>{t("oauth_name_hint")}</div>
           </div>
           <div>
@@ -1219,7 +1254,7 @@ export function CreateToolCard({
           <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-3)", display: "inline-flex", alignItems: "center", gap: 6, lineHeight: 1.5 }}>
             <Icon name="lock" s={13} />{t("oauth_leave_note", { provider: providerLabel })}
           </div>
-          <p style={{ color: "var(--c-ink-2)", fontSize: "0.8125rem", margin: 0 }}>{tTools("oauth_shared_access")}</p>
+          {backend.sharedOAuthNote ? <p style={{ color: "var(--c-ink-2)", fontSize: "0.8125rem", margin: 0 }}>{tTools("oauth_shared_access")}</p> : null}
           {error ? (
             <Callout tone="err" icon="alertTriangle">
               {error.message}
@@ -1294,7 +1329,7 @@ export function CreateToolCard({
               {t("selected_count", { sel: sel.size, total: count })}
             </span>
             <div style={{ flex: 1 }} />
-            <button
+            {backend.proposeDescriptions ? <button
               type="button"
               onClick={() => void doPropose()}
               disabled={busy || sel.size === 0}
@@ -1305,7 +1340,7 @@ export function CreateToolCard({
               }}
             >
               <Icon name="sparkles" s={13} />{t("ai_suggest_desc")}
-            </button>
+            </button> : null}
           </div>
           <div style={{ padding: "9px 11px", borderBottom: "1px solid var(--c-line-2)" }}>
             <div
@@ -1345,6 +1380,7 @@ export function CreateToolCard({
                     desc={descs[op.operation_id] ?? ""}
                     onDesc={(v) => setDescs((d) => ({ ...d, [op.operation_id]: v }))}
                     t={t}
+                    editable={backend.descriptionOverrides}
                   />
                 ))}
               </div>
@@ -1379,7 +1415,7 @@ export function CreateToolCard({
             <label htmlFor={sourceNameId} style={{ display: "block", fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)", marginBottom: 6 }}>
               {t("source_name")}
             </label>
-            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} style={fieldInput()} />
+            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => setName(e.target.value)} maxLength={backend.nameMaxLength} style={fieldInput()} />
             <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 6 }}>
               {t("source_name_hint")}
             </div>
@@ -1426,6 +1462,14 @@ export function CreateToolCard({
                   secret field, so offering it would silently fail at dispatch (FE-1/CONTRACT-2). */}
             </select>
           </div>
+          {backend.apiKeyHeader && auth === "api_key" ? (
+            <div>
+              <label htmlFor={apiKeyHeaderId} style={{ display: "block", fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)", marginBottom: 6 }}>
+                {t("api_key_header")}
+              </label>
+              <input id={apiKeyHeaderId} name="tool_api_key_header" autoComplete="off" spellCheck={false} className="bh-mono" value={apiKeyHeader} onChange={(e) => setApiKeyHeader(e.target.value)} maxLength={64} style={fieldInput(!apiKeyHeader.trim())} />
+            </div>
+          ) : null}
           {auth !== "none" ? (
             <VaultPanel
               value={secret}
@@ -1479,15 +1523,18 @@ export function CreateToolCard({
           {t("success_sub", { count: createdCount, available: createdAvailableCount, auth: auth === "none" ? t("auth_none") : auth })}
         </p>
         {createdUnavailableWriteCount > 0 ? (
-          <div
-            style={{
-              marginTop: 14, maxWidth: 420, padding: "9px 12px", borderRadius: "var(--r-1)",
-              color: "var(--c-warn-ink)", background: "var(--c-warn-soft)",
-              border: "1px solid var(--c-warn-line)", fontSize: "0.75rem", lineHeight: 1.55,
-            }}
-          >
+          <div style={SUCCESS_WARN}>
             {t("success_unavailable", { count: createdUnavailableWriteCount })}
           </div>
+        ) : null}
+        {/* Personal: the connection exists either way; say what was not saved and where to finish. */}
+        {createdSelectionFailed !== null ? (
+          <div role="alert" style={SUCCESS_WARN}>
+            {t("success_selection_failed")}
+            {createdSelectionFailed ? <div style={{ marginTop: 4 }}>{createdSelectionFailed}</div> : null}
+          </div>
+        ) : createdDroppedCount > 0 ? (
+          <div style={SUCCESS_WARN}>{t("success_dropped", { count: createdDroppedCount })}</div>
         ) : null}
         {auth !== "none" ? (
           <div

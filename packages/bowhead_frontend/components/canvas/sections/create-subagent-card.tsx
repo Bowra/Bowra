@@ -51,7 +51,7 @@ import { renderRefreshSvg } from "@/components/icon-refresh";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { listTeamPlugins, type TeamPlugin } from "@/lib/team-plugins-api";
-import { agentResourceCounts, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, type AgentResourceCounts } from "@/lib/agent-tool-selection";
+import { agentResourceCounts, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, type AgentResourceCounts } from "@/lib/agent-tool-selection";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { useAppRouter } from "@/lib/use-app-router";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
@@ -140,6 +140,8 @@ export interface CreateSubagentCardProps {
   manualDraft?: ManualSubagentDraftDetail | null;
   refreshVersion?: number | null;
   chatDraftEditEnabled?: boolean;
+  /** Canvas: the next chat send edits this draft, so the toolbar says the chat is connected. */
+  chatLinked?: boolean;
   onDraftChange?: (binding: { draftId: string; version: number; dirty: boolean } | null) => void;
   onManualDraftSaved?: (draftId: string) => void;
   /** close the card (clears the local open state in the mount). */
@@ -575,7 +577,7 @@ export function CreateSubagentCard({
   presentation = "card",
   purposeHint, nameHint, displayNameHint, embedded = false, editing,
   unifiedDraftEnabled = false, manualDraft: initialManualDraft, refreshVersion = null,
-  chatDraftEditEnabled = false, onDraftChange, onManualDraftSaved,
+  chatDraftEditEnabled = false, chatLinked = false, onDraftChange, onManualDraftSaved,
   continuous = false, controllerRef, onActivate, onAccessDenied,
   onClose, onCreated, onReceiptLabel, onSaved, aiSuggestions = null, externalBusy = false, onCanvasState,
 }: CreateSubagentCardProps) {
@@ -810,8 +812,9 @@ export function CreateSubagentCard({
   // renders no picker row → can't be deselected → PATCH would 422 on _validate_tool_refs, blocking
   // ALL edits. Surface stale refs as removable rows + block advancing until they're cleared.
   // A built-in Tool the team turned off is not stale: it stays selected (the run leaves it out) and is not offered.
+  const keptOnly = keptOnlyToolRefs(catalog);
   const staleSel = catalog
-    ? [...sel].filter((n) => !teamTools.some((tool) => tool.tool_name === n) && !nativeTools.includes(n) && !(catalog.team_disabled_tools ?? []).includes(n))
+    ? [...sel].filter((n) => !teamTools.some((tool) => tool.tool_name === n) && !nativeTools.includes(n) && !keptOnly.has(n))
     : [];
 
   const teamSkills = skillsCatalog?.team_skills ?? [];
@@ -1875,7 +1878,10 @@ export function CreateSubagentCard({
       : manualSaveFailed ? "failed" : manualSaveStatus === "saving" ? "saving" : manualDirty ? "dirty" : manualDraft ? "saved" : "new";
     const toolbar = (
       <CanvasObjectToolbar
-        status={<ObjectStatusBadge status={status} />}
+        status={<>
+          <ObjectStatusBadge status={status} />
+          {chatLinked && status === "draft" ? <Badge tone="positive" size="sm">{t("draft_connection_badge")}</Badge> : null}
+        </>}
         save={save}
         savedAt={savedAt}
         onRetrySave={() => { setManualSaveFailed(false); failedAutoSaveSnapshotRef.current = null; void persistManual().catch((cause: unknown) => showError(cause)); }}

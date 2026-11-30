@@ -5,7 +5,7 @@
  *
  * team-admin manages the team's datarc BI connections (the registry the gateway resolves at
  * turn-start). Each card = one connection (name / base_url / key_hint / account / status) with
- * rotate-key + archive actions. Add/rotate modals offer a "Test connection" dry-run (/validate).
+ * rotate-key + archive actions. Adding and replacing the key use one dialog with a "Test connection" dry-run (/validate).
  * The auth key is write-only — the backend never echoes it back (only key_hint = last 4).
  *
  * Backend gate is team_admin; a non-admin caller gets a 403 surfaced in the error banner.
@@ -15,7 +15,6 @@ import { isNetworkFailure } from "@/lib/transport-error";
 import {
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react";
@@ -34,8 +33,15 @@ import {
 } from "@/lib/admin-datarc-connections-api";
 import { ApiError } from "@/lib/api-client";
 import { ErrorNotice } from "@/components/error-notice";
-import { DialogShell } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input } from "@/components/ui/input";
+import { Radio, RadioGroup } from "@/components/ui/radio-group";
+import { SecretInput } from "@/components/ui/secret-input";
+import { TestStatus } from "@/components/ui/test-status";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
@@ -282,17 +288,18 @@ export function SettingsDatarcConnections() {
       </div>
 
       {modal.kind === "add-datarc" && (
-        <AddConnectionModal
+        <ConnectionDialog
           onCancel={() => setModal({ kind: "none" })}
           onSaved={() => { setModal({ kind: "none" }); refresh(); }}
           hasActiveConnection={items.some((item) => item.status === "active")}
         />
       )}
       {modal.kind === "rotate" && (
-        <RotateKeyModal
+        <ConnectionDialog
           conn={modal.conn}
           onCancel={() => setModal({ kind: "none" })}
           onSaved={() => { setModal({ kind: "none" }); refresh(); }}
+          hasActiveConnection={items.some((item) => item.status === "active")}
         />
       )}
     </div>
@@ -350,277 +357,276 @@ function ConnectionCard({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Datarc connection modal
+// Connection dialog: one form for adding a connection and replacing its key
 // ─────────────────────────────────────────────────────────────
 
-function AddConnectionModal({
-  onCancel, onSaved, hasActiveConnection,
-}: { onCancel: () => void; onSaved: () => void; hasActiveConnection: boolean }) {
+type TestState =
+  | { state: "idle" }
+  | { state: "running" }
+  | { state: "ok"; title: string; checkedAt: Date; usedNewKey: boolean }
+  | { state: "failed"; error: ErrorPresentation; checkedAt: Date }
+  | { state: "stale" };
+
+type DialogErrors = Partial<Record<"name" | "baseUrl" | "authKey" | "activation", string>>;
+
+/**
+ * Add (`conn` absent): every field can be filled in. Replace key (`conn` given): name, address and account are shown
+ * read-only, because the connection keeps them (PATCH only takes the key), and the key opens in the replace state.
+ * 测试连接 dry-runs what the form holds (`/validate`, no side effects); 保存 does not test.
+ */
+function ConnectionDialog({
+  conn, onCancel, onSaved, hasActiveConnection,
+}: {
+  conn?: DatarcConnection;
+  onCancel: () => void;
+  onSaved: () => void;
+  hasActiveConnection: boolean;
+}) {
   const t = useTranslations("settings.datarc");
   const presentError = useDatarcConnectionErrorPresentation();
+  const editing = Boolean(conn);
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [authKey, setAuthKey] = useState("");
+  const [replacing, setReplacing] = useState(editing);
   const [accountUid, setAccountUid] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<ErrorPresentation | null>(null);
-  const [validateMsg, setValidateMsg] = useState<string | null>(null);
   const [activation, setActivation] = useState<"active" | "archived" | null>(
-    hasActiveConnection ? null : "active",
+    hasActiveConnection && !editing ? null : "active",
   );
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<ErrorPresentation | null>(null);
+  const [errors, setErrors] = useState<DialogErrors>({});
+  const [test, setTest] = useState<TestState>({ state: "idle" });
 
-  const canSubmit = name.trim().length > 0 && baseUrl.trim().length > 0 && authKey.trim().length > 0 && activation !== null;
+  const targetUrl = (conn?.base_url ?? baseUrl).trim();
+  const targetAccount = (conn?.account_uid ?? accountUid).trim();
+  const key = authKey.trim();
+  const dirty = editing
+    ? key !== ""
+    : Boolean(name.trim() || baseUrl.trim() || key || accountUid.trim() || (hasActiveConnection && activation));
+  const { requestClose, guardDialog } = useDirtyCloseGuard(dirty && !busy, onCancel);
+
+  // A result describes the fields it was run with; editing them afterwards makes it stale.
+  const markEdited = (field?: keyof DialogErrors) => {
+    if (field) setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+    setTest((current) => (current.state === "ok" || current.state === "failed" ? { state: "stale" } : current));
+  };
 
   async function onTest() {
-    setErr(null);
-    setValidateMsg(null);
-    setBusy(true);
+    const nextErrors: DialogErrors = {};
+    if (!targetUrl) nextErrors.baseUrl = t("modal.base_url_required");
+    if (!key) nextErrors.authKey = editing ? t("modal.auth_key_required_to_test") : t("modal.auth_key_required");
+    setErrors(nextErrors);
+    if (nextErrors.baseUrl || nextErrors.authKey) {
+      focusFirstInvalid();
+      return;
+    }
+    setTest({ state: "running" });
     try {
       const r: ValidateResult = await validateConnection({
-        base_url: baseUrl, auth_key: authKey, account_uid: accountUid || undefined,
+        base_url: targetUrl, auth_key: key, account_uid: targetAccount || undefined,
       });
-      if (r.ok) {
-        const count = r.project_count ?? r.workspace_count ?? 0;
-        // embed-via-openapi: advisory suffix — older gateways omit `embed` (no suffix then)
-        const embedSuffix =
-          r.embed == null
-            ? ""
-            : ` · ${t(r.embed.available ? "validate_embed_on" : "validate_embed_off")}`;
-        setValidateMsg(t("validate_ok", { count }) + embedSuffix);
+      const count = r.project_count ?? r.workspace_count ?? 0;
+      // embed-via-openapi: advisory suffix — older gateways omit `embed` (no suffix then)
+      const embedSuffix =
+        r.embed == null
+          ? ""
+          : ` · ${t(r.embed.available ? "validate_embed_on" : "validate_embed_off")}`;
+      setTest({ state: "ok", title: t("validate_ok", { count }) + embedSuffix, checkedAt: new Date(), usedNewKey: editing });
+    } catch (e) {
+      setTest({ state: "failed", error: presentError(e, "validate"), checkedAt: new Date() });
+    }
+  }
+
+  async function onSave() {
+    const nextErrors: DialogErrors = {};
+    if (!editing) {
+      if (!name.trim()) nextErrors.name = t("modal.name_required");
+      if (!baseUrl.trim()) nextErrors.baseUrl = t("modal.base_url_required");
+      if (activation === null) nextErrors.activation = t("modal.activation_required");
+    }
+    if ((!editing || replacing) && !key) nextErrors.authKey = t("modal.auth_key_required");
+    setErrors(nextErrors);
+    if (Object.values(nextErrors).some(Boolean)) {
+      focusFirstInvalid();
+      return;
+    }
+    if (editing && !replacing) {
+      onCancel();
+      return;
+    }
+    setSaveError(null);
+    setBusy(true);
+    try {
+      if (conn) {
+        await rotateConnectionKey(conn.id, key);
+      } else {
+        await createConnection({
+          name: name.trim(),
+          base_url: baseUrl.trim(),
+          auth_key: key,
+          account_uid: accountUid.trim() || undefined,
+          status: activation ?? "active",
+        });
       }
-    } catch (e) {
-      setErr(presentError(e, "validate"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onSave() {
-    setErr(null);
-    setBusy(true);
-    try {
-      await createConnection({
-        name, base_url: baseUrl, auth_key: authKey, account_uid: accountUid || undefined,
-        status: activation ?? "active",
-      });
       onSaved();
     } catch (e) {
-      setErr(presentError(e, "create"));
+      setSaveError(presentError(e, editing ? "rotate" : "create"));
     } finally {
       setBusy(false);
     }
   }
 
+  const testStatus =
+    test.state === "running" ? (
+      <TestStatus state="running" title={t("modal.test_running")} surface="connection" />
+    ) : test.state === "ok" ? (
+      <TestStatus
+        state="ok"
+        title={test.title}
+        detail={test.usedNewKey ? t("modal.test_used_new_key") : undefined}
+        checkedAt={test.checkedAt}
+        surface="connection"
+      />
+    ) : test.state === "failed" ? (
+      <TestStatus state="failed" title={test.error.message} checkedAt={test.checkedAt} error={test.error} surface="connection" />
+    ) : test.state === "stale" ? (
+      <TestStatus state="stale" title={t("modal.test_stale")} surface="connection" />
+    ) : null;
+
   return (
-    <ModalShell title={t("modal.add_title")} onCancel={onCancel} busy={busy}>
-      <div className="legacy-datarc-modal-form">
-        {hasActiveConnection ? (
-          <fieldset className="legacy-datarc-modal-choice">
-            <legend className="legacy-datarc-modal-choice-title">
-              {t("modal.active_choice_title")}
-            </legend>
-            <p className="legacy-datarc-modal-choice-hint">
-              {t("modal.active_choice_hint")}
-            </p>
-            <label className="legacy-datarc-modal-option">
-              <input type="radio" name="activation" checked={activation === "archived"} onChange={() => setActivation("archived")} /> {t("modal.active_choice_preserve")}
-              <span className="legacy-datarc-modal-option-hint">{t("modal.active_choice_preserve_hint")}</span>
-            </label>
-            <label className="legacy-datarc-modal-option-last">
-              <input type="radio" name="activation" checked={activation === "active"} onChange={() => setActivation("active")} /> {t("modal.active_choice_replace")}
-              <span className="legacy-datarc-modal-option-hint">{t("modal.active_choice_replace_hint")}</span>
-            </label>
-          </fieldset>
-        ) : null}
-        <Field id="settings-datarc-name" label={t("modal.name")}>
-          <Input id="settings-datarc-name" name="connection_name" value={name} onChange={setName} placeholder="datarc-prod" />
-        </Field>
-        <Field id="settings-datarc-base-url" label={t("modal.base_url")}>
-          <Input
-            id="settings-datarc-base-url"
-            name="base_url"
-            type="url"
-            value={baseUrl}
-            onChange={setBaseUrl}
-            placeholder="https://your-datarc.example"
-          />
-        </Field>
-        <Field id="settings-datarc-auth-key" label={t("modal.auth_key")} hint={t("modal.auth_key_hint")}>
-          <Input
+    <>
+      <Dialog
+        title={conn ? t("modal.rotate_title", { name: conn.name }) : t("modal.add_title")}
+        onClose={requestClose}
+        busy={busy}
+        footer={
+          <>
+            <span className="ui-dialog-footer-start">
+              <Button onClick={() => void onTest()} disabled={busy} loading={test.state === "running"}>
+                {t("modal.validate")}
+              </Button>
+            </span>
+            <Button onClick={requestClose} disabled={busy}>
+              {t("modal.cancel")}
+            </Button>
+            <Button variant="primary" onClick={() => void onSave()} loading={busy}>
+              {t("modal.save")}
+            </Button>
+          </>
+        }
+      >
+        {testStatus}
+          {!editing && hasActiveConnection ? (
+            <Field id="settings-datarc-activation" label={t("modal.active_choice_title")} hint={t("modal.active_choice_hint")} error={errors.activation}>
+              <RadioGroup
+                className="ui-choice-list"
+                orientation="vertical"
+                value={activation}
+                busy={busy}
+                onValueChange={(next) => {
+                  setActivation(next as "active" | "archived");
+                  setErrors((current) => ({ ...current, activation: undefined }));
+                }}
+              >
+                <Radio value="archived" className="ui-choice">
+                  <span className="ui-choice__title">{t("modal.active_choice_preserve")}</span>
+                  <span className="ui-choice__hint">{t("modal.active_choice_preserve_hint")}</span>
+                </Radio>
+                <Radio value="active" className="ui-choice">
+                  <span className="ui-choice__title">{t("modal.active_choice_replace")}</span>
+                  <span className="ui-choice__hint">{t("modal.active_choice_replace_hint")}</span>
+                </Radio>
+              </RadioGroup>
+            </Field>
+          ) : null}
+          {conn ? (
+            <>
+              <Field id="settings-datarc-name" label={t("modal.name")} readOnly={{}}>
+                {conn.name}
+              </Field>
+              <Field id="settings-datarc-base-url" label={t("modal.base_url")} readOnly={{ reason: t("modal.base_url_locked") }}>
+                <span className="bh-mono">{conn.base_url}</span>
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field id="settings-datarc-name" label={t("modal.name")} error={errors.name}>
+                <Input
+                  name="connection_name"
+                  value={name}
+                  placeholder="datarc-prod"
+                  onValueChange={(next) => {
+                    setName(next);
+                    markEdited("name");
+                  }}
+                />
+              </Field>
+              <Field id="settings-datarc-base-url" label={t("modal.base_url")} error={errors.baseUrl}>
+                <Input
+                  name="base_url"
+                  type="url"
+                  mono
+                  value={baseUrl}
+                  placeholder="https://your-datarc.example"
+                  onValueChange={(next) => {
+                    setBaseUrl(next);
+                    markEdited("baseUrl");
+                  }}
+                />
+              </Field>
+            </>
+          )}
+          <Field
             id="settings-datarc-auth-key"
-            name="auth_key"
-            type="password"
-            autoComplete="off"
-            value={authKey}
-            onChange={setAuthKey}
-          />
-        </Field>
-        <Field id="settings-datarc-account-uid" label={t("modal.account_uid")}>
-          <Input
-            id="settings-datarc-account-uid"
-            name="account_uid"
-            value={accountUid}
-            onChange={setAccountUid}
-          />
-        </Field>
-
-        {validateMsg && (
-          <Notice tone="success">
-            {validateMsg}
-          </Notice>
-        )}
-        {err && (
-          <ErrorNotice
-            message={err.message}
-            diagnostics={err.diagnostics}
-            surface="connection"
-          />
-        )}
-      </div>
-
-      <div className="legacy-datarc-modal-actions-split">
-        <Button
-          variant="secondary"
-          onClick={onTest}
-          disabled={busy || baseUrl.trim().length === 0 || authKey.trim().length === 0}
-        >
-          {t("modal.validate")}
-        </Button>
-        <div className="legacy-datarc-modal-actions-group">
-          <Button onClick={onCancel}>
-            {t("modal.cancel")}
-          </Button>
-          <Button variant="primary" onClick={onSave} disabled={!canSubmit || busy}>
-            {t("modal.save")}
-          </Button>
-        </div>
-      </div>
-    </ModalShell>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Rotate key modal
-// ─────────────────────────────────────────────────────────────
-
-function RotateKeyModal({
-  conn, onCancel, onSaved,
-}: { conn: DatarcConnection; onCancel: () => void; onSaved: () => void }) {
-  const t = useTranslations("settings.datarc");
-  const presentError = useDatarcConnectionErrorPresentation();
-  const [authKey, setAuthKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<ErrorPresentation | null>(null);
-
-  async function onSave() {
-    setErr(null);
-    setBusy(true);
-    try {
-      await rotateConnectionKey(conn.id, authKey);
-      onSaved();
-    } catch (e) {
-      setErr(presentError(e, "rotate"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <ModalShell title={t("modal.rotate_title", { name: conn.name })} onCancel={onCancel} busy={busy}>
-      <div className="legacy-datarc-modal-form">
-        <Field id="settings-datarc-rotate-auth-key" label={t("modal.auth_key")} hint={t("modal.auth_key_hint")}>
-          <Input
-            id="settings-datarc-rotate-auth-key"
-            name="auth_key"
-            type="password"
-            autoComplete="off"
-            value={authKey}
-            onChange={setAuthKey}
-          />
-        </Field>
-      {err && (
-        <ErrorNotice
-          message={err.message}
-          diagnostics={err.diagnostics}
-          surface="connection"
-        />
-      )}
-      </div>
-      <div className="legacy-datarc-modal-actions">
-        <Button onClick={onCancel}>
-          {t("modal.cancel")}
-        </Button>
-        <Button variant="primary" onClick={onSave} disabled={authKey.trim().length === 0 || busy}>
-          {t("modal.save")}
-        </Button>
-      </div>
-    </ModalShell>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Shared primitives (mirror components/settings/llm.tsx)
-// ─────────────────────────────────────────────────────────────
-
-function ModalShell({
-  title, children, onCancel, busy = false,
-}: { title: string; children: React.ReactNode; onCancel: () => void; busy?: boolean }) {
-  const titleId = useId();
-  return (
-    <DialogShell
-      onClose={onCancel}
-      busy={busy}
-      labelledBy={titleId}
-      backdropClassName="legacy-datarc-modal-backdrop"
-      panelClassName="legacy-datarc-modal"
-    >
-      <h3 id={titleId} className="legacy-datarc-modal-title">
-        {title}
-      </h3>
-      {children}
-    </DialogShell>
-  );
-}
-
-function Field({
-  id, label, hint, children,
-}: { id: string; label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label htmlFor={id} className="legacy-datarc-field-label">
-        {label}
-      </label>
-      {children}
-      {hint ? (
-        <div className="legacy-datarc-field-hint">
-          {hint}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function Input({
-  id, name, value, onChange, placeholder, type, autoComplete,
-}: {
-  id: string;
-  name: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  type?: "text" | "password" | "url";
-  autoComplete?: string;
-}) {
-  return (
-    <input
-      id={id}
-      name={name}
-      type={type ?? "text"}
-      autoComplete={autoComplete}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className="ui-input legacy-input-datarc"
-    />
+            label={t("modal.auth_key")}
+            hint={conn && replacing ? t("modal.rotate_hint", { hint: conn.key_hint }) : t("modal.auth_key_hint")}
+            error={errors.authKey}
+          >
+            <SecretInput
+              name="auth_key"
+              value={authKey}
+              onValueChange={(next) => {
+                setAuthKey(next);
+                markEdited("authKey");
+              }}
+              saved={conn ? { hint: t("modal.key_saved_hint", { hint: conn.key_hint }) } : null}
+              replacing={replacing}
+              onReplacingChange={(next) => {
+                setReplacing(next);
+                setErrors((current) => ({ ...current, authKey: undefined }));
+                // A result from a typed key says nothing about the saved one.
+                setTest({ state: "idle" });
+              }}
+              disabled={busy}
+            />
+          </Field>
+          {conn ? (
+            <Field id="settings-datarc-account-uid" label={t("modal.account_uid")} readOnly={{}}>
+              {conn.account_uid ? <span className="bh-mono">{conn.account_uid}</span> : t("modal.account_uid_empty")}
+            </Field>
+          ) : (
+            <Field id="settings-datarc-account-uid" label={t("modal.account_uid")} marker="optional">
+              <Input
+                name="account_uid"
+                mono
+                value={accountUid}
+                onValueChange={(next) => {
+                  setAccountUid(next);
+                  markEdited();
+                }}
+              />
+            </Field>
+          )}
+          {saveError && (
+            <ErrorNotice
+              message={saveError.message}
+              diagnostics={saveError.diagnostics}
+              surface="connection"
+            />
+          )}
+      </Dialog>
+      {guardDialog}
+    </>
   );
 }

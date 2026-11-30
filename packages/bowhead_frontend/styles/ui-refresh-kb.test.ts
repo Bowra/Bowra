@@ -133,18 +133,21 @@ describe("dialog and drawer interiors", () => {
 });
 
 describe("document matrix", () => {
-  it("side panels keep their place in the matrix and take the drawer look", () => {
+  it("side panels open at the page edge on the drawer layer, without a scrim, and take the drawer look", () => {
+    // User decision 2026-11-29 (design B): every matrix side panel opens beside the table, not inside the card.
+    expect(rule(".mx-panelwrap")).toMatchObject({ position: "fixed", inset: "0", "z-index": "var(--z-drawer)", "pointer-events": "none" });
+    expect(rule(".mx-panel-scrim")).toMatchObject({ display: "none" });
     expect(rule(".mx-panel")).toMatchObject({ "border-left": "0", "border-radius": "var(--r-4) 0 0 var(--r-4)", "box-shadow": "var(--shadow-overlay)" });
     expect(rule(".mx-panel", /max-width: 720px/)).toMatchObject({ "border-radius": "0" });
-    expect(rule(".mx-panel-scrim")).toMatchObject({ background: "var(--c-scrim)" });
+    expect(rule(".mx-panel.is-source")).toMatchObject({ width: "min(640px, calc(100vw - 320px))" });
     expect(rule(".mx-panel-head")).toMatchObject({ "border-bottom": "var(--hairline) solid var(--c-separator)" });
     expect(rule(".mx-panel-head .col")).toMatchObject({ "font-size": "var(--fs-dialog-title)", "font-weight": "650" });
     expect(rule(".mx-panel-foot")).toMatchObject({ background: "transparent", "border-top": "var(--hairline) solid var(--c-separator)" });
-    // Visual only (user decision 2026-10-01): no position, inset or z-index change for the panel family.
-    for (const sel of [".mx-panel", ".mx-panelwrap", ".mx-panel-scrim"]) {
-      const found = RULES.filter((r) => splitSelectors(r.selector).some((x) => norm(x.slice(PREFIX.length)) === sel));
-      for (const r of found) expect(Object.keys(decls(r.body)).filter((k) => ["position", "inset", "z-index", "transform"].includes(k)), sel).toEqual([]);
-    }
+  });
+
+  it("the file reader is a panel at the page edge on the drawer layer", () => {
+    expect(rule(".kbr--panel")).toMatchObject({ position: "fixed", "z-index": "var(--z-drawer)", width: "min(640px, calc(100vw - 320px))" });
+    expect(rule(".kb-row.is-open")).toMatchObject({ background: "var(--c-accent-tint)" });
   });
 
   it("the citation card uses the page-local layer token instead of z-index 220", () => {

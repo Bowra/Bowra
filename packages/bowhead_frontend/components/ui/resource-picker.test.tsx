@@ -134,6 +134,26 @@ describe("ResourcePluginPicker", () => {
     expect(screen.getAllByRole("link", { name: "去配置" }).map((link) => link.getAttribute("href"))).toContain("/team/settings/email-service/");
   });
 
+  it("hides a Plugin this deployment lacks from everyone and one whose Tools are off from members", () => {
+    const locked: AgentAuthoringPluginSection = {
+      ...section,
+      builtin: section.builtin.map((item) => item.id === "builtin:email"
+        ? { ...item, selectable: false, locked_reason: "tools_disabled_by_team" as const }
+        : item.id === "builtin:data-analysis"
+          ? { ...item, selectable: false, locked_reason: "not_in_deployment" as const }
+          : item),
+    };
+    const plugins = pluginsFromCatalog(locked, "zh-CN");
+    const { unmount } = renderIntl(<ResourcePluginPicker plugins={plugins} selected={new Set()} onToggle={() => {}} />);
+    expect(screen.queryByText("数据分析")).toBeNull();
+    expect(screen.queryByText(/带来的工具已被团队关闭/)).toBeNull();
+    unmount();
+    renderIntl(<ResourcePluginPicker plugins={plugins} selected={new Set()} onToggle={() => {}} canManage />);
+    expect(screen.queryByText("数据分析")).toBeNull();
+    expect(screen.getByText(/带来的工具已被团队关闭/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "去「工具」页开启" }).getAttribute("href")).toContain("/capabilities/tools/");
+  });
+
   it("states the consequence once Email is checked", () => {
     const plugins = pluginsFromCatalog(section, "zh-CN");
     renderIntl(<ResourcePluginPicker plugins={plugins} selected={new Set(["builtin:email"])} onToggle={() => {}} />);

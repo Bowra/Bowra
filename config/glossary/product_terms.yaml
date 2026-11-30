@@ -8,219 +8,269 @@ terms:
   workspace:
     en: Workspace
     zh: 工作区
+    es: espacio de trabajo
     agents: [all]
   agent:
     en: Agent
     zh: 智能体
+    es: Agent
     agents: [all]
     note: 候选 "代理"；选 "智能体" 因 datarc 已用此译法
   skill:
     en: Skill
     zh: 技能
+    es: Skill
     agents: [all]
   session:
     en: Session
     zh: 会话
+    es: sesión
     agents: [all]
   turn:
     en: Turn
     zh: 轮次
+    es: turno
     agents: [all]
   message:
     en: Message
     zh: 消息
+    es: mensaje
     agents: [all]
   task:
     en: Task
     zh: 任务
+    es: tarea
     agents: [all]
   plan:
     en: Plan
     zh: 计划
+    es: plan
     agents: [lead]
 
   # Bowhead-specific terms
   canvas:
     en: Canvas
     zh: 画布
+    es: Canvas
     agents: [lead, analyst]
   dreaming:
     en: Dreaming
     zh: 梦境模式
+    es: modo Dreaming
     agents: [lead]
     note: 候选 "离线推演 / 后台思考"；产品定 "梦境模式" 保留 dream 隐喻
   hook:
     en: Hook
     zh: 钩子
+    es: Hook
     agents: [lead]
   lead:
     en: Lead
     zh: 主控
+    es: Lead
     agents: [all]
     note: Lead Agent 别名
   analyst:
     en: Analyst
     zh: 分析师
+    es: analista
     agents: [all]
   compute:
     en: Compute
     zh: 计算
+    es: cálculo
     agents: [all]
   insight:
     en: Insight
     zh: 洞察
+    es: hallazgo
     agents: [analyst]
   report:
     en: Report
     zh: 报告
+    es: informe
     agents: [analyst]
 
   # BI domain
   chart:
     en: Chart
     zh: 图表
+    es: gráfico
     agents: [analyst, lead]
   dashboard:
     en: Dashboard
     zh: 仪表板
+    es: panel
     agents: [lead]
     note: 候选 "看板"；选 "仪表板" 更准确
   dimension:
     en: Dimension
     zh: 维度
+    es: dimensión
     agents: [analyst, compute]
   measure:
     en: Measure
     zh: 度量
+    es: medida
     agents: [analyst, compute]
     note: 与 metric 区分，避免中文都译"指标"
   metric:
     en: Metric
     zh: 指标
+    es: métrica
     agents: [analyst, compute]
     note: 通用业务指标（销售额、毛利率等）
   slot:
     en: Slot
     zh: 槽位
+    es: espacio
     agents: [lead]
   filter:
     en: Filter
     zh: 筛选
+    es: filtro
     agents: [analyst, compute]
   sort:
     en: Sort
     zh: 排序
+    es: ordenación
     agents: [analyst]
   aggregation:
     en: Aggregation
     zh: 聚合
+    es: agregación
     agents: [compute]
   drill_down:
     en: Drill Down
     zh: 下钻
+    es: desglosar
     agents: [analyst]
   drill_up:
     en: Drill Up
     zh: 上卷
+    es: agrupar
     agents: [analyst]
   time_series:
     en: Time Series
     zh: 时间序列
+    es: serie temporal
     agents: [analyst, compute]
   trend:
     en: Trend
     zh: 趋势
+    es: tendencia
     agents: [analyst]
   distribution:
     en: Distribution
     zh: 分布
+    es: distribución
     agents: [analyst]
   comparison:
     en: Comparison
     zh: 对比
+    es: comparación
     agents: [analyst]
   threshold:
     en: Threshold
     zh: 阈值
+    es: umbral
     agents: [analyst]
 
   # UI elements
   composer:
     en: Composer
     zh: 输入框
+    es: cuadro de redacción
     agents: []
     note: 仅前端用
   attachment:
     en: Attachment
     zh: 附件
+    es: archivo adjunto
     agents: [lead]
   preview:
     en: Preview
     zh: 预览
+    es: vista previa
     agents: []
   chat:
     en: Chat
     zh: 对话
+    es: chat
     agents: []
   history:
     en: History
     zh: 历史
+    es: historial
     agents: []
 
   # Actions
   send:
     en: Send
     zh: 发送
+    es: enviar
     agents: []
   retry:
     en: Retry
     zh: 重试
+    es: reintentar
     agents: []
   clear:
     en: Clear
     zh: 清空
+    es: borrar
     agents: []
   export:
     en: Export
     zh: 导出
+    es: exportar
     agents: [lead]
 
   # HITL / status
   clarification:
     en: Clarification
     zh: 澄清
+    es: aclaración
     agents: [lead]
   approval:
     en: Approval
     zh: 审批
+    es: aprobación
     agents: [lead]
   pending:
     en: Pending
     zh: 待处理
+    es: pendiente
     agents: []
   completed:
     en: Completed
     zh: 已完成
+    es: completado
     agents: []
   failed:
     en: Failed
     zh: 失败
+    es: fallido
     agents: []
   skip:
     en: Skip
     zh: 跳过
+    es: omitir
     agents: []
 
   # Memory domain
   memory:
     en: Memory
     zh: 记忆
+    es: memoria
     agents: [lead]
   preference:
     en: Preference
     zh: 偏好
+    es: preferencia
     agents: [lead]
   context:
     en: Context
     zh: 上下文
+    es: contexto
     agents: [all]

@@ -6,11 +6,14 @@
  * supporting sentence highlighted, or the degrade note when the excerpt
  * cannot be located (no chunk_id / no verbatim match). Content resolves via
  * useKbChunkContent (exact historical chunk, reauthorized on opening).
+ * While the chunk loads it says so; a failed read says that too (hovering again reads again).
  */
 
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { useKbChunkContent } from "@/lib/canvas-pm-adapter/kb-chunk-cache";
+import { readableChunkText } from "@/lib/kb-snippet";
 import type { MatrixCellVM } from "@/lib/kb-matrix/types";
 
 /** approx-match threshold (Hypothesis degradation-ladder approach: highlight only sufficiently close matches, never force one). */
@@ -87,6 +90,34 @@ export function sourcePlaceLabel(
   return null;
 }
 
+/**
+ * A cell's quote for the hover preview, the side panel and the phone sheet:
+ * - `loading`: the cited chunk is being read (no fallback note yet);
+ * - `located`: the quote found in the chunk (display text: parser markup removed from both);
+ * - `excerpt`: the AI excerpt, not found verbatim (the chunk was read, is gone, or the server located none);
+ * - `none`: nothing to quote;
+ * - `error`: the chunk could not be read; `retry` reads it again. Reopening also reads again, and so does a newer
+ *   version of the cell (`seq`).
+ */
+export type CellQuote =
+  | { kind: "loading" }
+  | { kind: "located"; before: string; hit: string; after: string }
+  | { kind: "excerpt"; text: string }
+  | { kind: "none" }
+  | { kind: "error"; retry: () => void };
+
+export function useCellQuote(fileId: string, cell: Pick<MatrixCellVM, "chunkId" | "sourceExcerpt" | "seq">): CellQuote {
+  const [attempt, setAttempt] = useState(0);
+  const chunk = useKbChunkContent(fileId, cell.chunkId, undefined, { single: true, reload: `${cell.seq ?? ""}:${attempt}` });
+  const excerpt = cell.sourceExcerpt ? readableChunkText(cell.sourceExcerpt) : "";
+  const content = chunk.status === "ready" ? chunk.content : null;
+  const located = useMemo(() => (content !== null ? locateExcerpt(content, excerpt) : null), [content, excerpt]);
+  if (chunk.status === "loading") return { kind: "loading" };
+  if (chunk.status === "error") return { kind: "error", retry: () => setAttempt((n) => n + 1) };
+  if (located) return { kind: "located", ...located };
+  return excerpt ? { kind: "excerpt", text: excerpt } : { kind: "none" };
+}
+
 export interface CitePopoverProps {
   anchor: DOMRect;
   fileId: string;
@@ -96,8 +127,7 @@ export interface CitePopoverProps {
 
 export function CitePopover({ anchor, fileId, fileName, cell }: CitePopoverProps) {
   const t = useTranslations("kbMatrix");
-  const chunk = useKbChunkContent(fileId, cell.chunkId, undefined, { single: true });
-  const located = chunk.status === "ready" ? locateExcerpt(chunk.content, cell.sourceExcerpt) : null;
+  const quote = useCellQuote(fileId, cell);
   const place = sourcePlaceLabel(t, cell.page, cell.chunkIndex);
 
   const left = Math.max(8, Math.min(anchor.right - 288, (typeof window !== "undefined" ? window.innerWidth : 1440) - 296));
@@ -105,15 +135,19 @@ export function CitePopover({ anchor, fileId, fileName, cell }: CitePopoverProps
 
   return (
     <div className="mx-citepop" style={{ left, top }} data-testid="kb-matrix-citepop">
-      <div className="frag">
-        {located ? (
+      <div className="frag" aria-busy={quote.kind === "loading" || undefined}>
+        {quote.kind === "located" ? (
           <>
-            {located.before}
-            <span className="mx-hl">{located.hit}</span>
-            {located.after}
+            {quote.before}
+            <span className="mx-hl">{quote.hit}</span>
+            {quote.after}
           </>
-        ) : chunk.status !== "error" && cell.sourceExcerpt ? (
-          <span className="mx-hl">{cell.sourceExcerpt}</span>
+        ) : quote.kind === "excerpt" ? (
+          <span className="mx-hl">{quote.text}</span>
+        ) : quote.kind === "loading" ? (
+          <span className="mx-quote-pending">{t("cite_loading")}</span>
+        ) : quote.kind === "error" ? (
+          <span>{t("cite_load_failed_hover")}</span>
         ) : (
           <span>{t("cite_unlocated")}</span>
         )}

@@ -344,6 +344,15 @@ describe("第 4b 批余项：写作中导出不可用、窄工具条、手机阅
     expect(document.getElementById(disabled.getAttribute("aria-describedby")!)).toHaveTextContent("报告写完后可以导出");
   });
 
+  it("below a 560 pane width a shared read-only report keeps Export in its toolbar, since it has no More menu", async () => {
+    media.matches = false;
+    paneWidth = 500;
+    renderWorkbench({ reportOnly: true });
+    await waitFor(() => expect(toolbar()).not.toBeNull());
+    expect(screen.queryByRole("button", { name: "更多操作" })).toBeNull();
+    await waitFor(() => expect(exportButton()).not.toBeNull());
+  });
+
   it("phone reading (<= 640, not editing, not writing): the edit group leaves the toolbar and Edit this report in More enters edit mode", async () => {
     media.matches = true;
     const enter = vi.fn();
@@ -385,7 +394,7 @@ describe("第 4b 批余项：写作中导出不可用、窄工具条、手机阅
     expect(document.querySelector(".results-report-phone-back")).toBeNull();
   });
 
-  it("scale navigation shares the compact reading bar and keeps History in More", async () => {
+  it("scale navigation shares the compact reading bar, keeps History in More and goes back to the list", async () => {
     caps.scaleNav = true;
     renderWorkbench();
     await waitFor(() => expect(document.querySelector(".v2-ws-right")).toHaveAttribute("data-phone-reading-bar", "true"));
@@ -394,7 +403,7 @@ describe("第 4b 批余项：写作中导出不可用、窄工具条、手机阅
     fireEvent.click(await screen.findByRole("menuitem", { name: "历史" }));
     expect(reportViewProps.openHistory).toHaveBeenCalled();
     fireEvent.click(document.querySelector(".results-report-phone-back")!);
-    await waitFor(() => expect(screen.getByRole("dialog", { name: "成果" })).toBeInTheDocument());
+    await waitFor(() => expect(window.location.search).toContain("results=all"));
   });
 
   it("phone reading: read-only accounts and shared read-only views have no Edit this report in More", async () => {

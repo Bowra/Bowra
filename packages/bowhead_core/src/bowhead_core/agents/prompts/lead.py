@@ -172,19 +172,17 @@ _WORKSPACE_CONTEXT_LAZY = """<workspace_context_lazy>
 Metadata is not preloaded. When needed, inspect the actual data source using its available metadata Tools or delegate to an Agent that has them. Never assume a particular connector or Tool is present. Metadata describes fields and definitions; it does not establish queried values.
 </workspace_context_lazy>"""
 
-# bi-answer-correctness B2 (2026-09-15, user decision): requests mismatching the current Datarc workspace.
-# 116 q5: asked for bank metrics in the bank-loan-analysis Space; Lead merely said the current workspace held retail data.
-# It had `tool_list_workspaces` / `tool_switch_context`, calling neither. This file previously covered only
-# no data connection and no accessible workspace. Always ask first, never switch automatically: review c4's
-# retained qualification (silent model-chosen switches hide changed data from users). Inject only when BI is available this turn.
+# Datarc workspace scope. bi-answer-correctness B2 (2026-09-15) required asking before switching, because a
+# switch silently changed the Chat's data source. Per-call reads (cross-workspace design, 2026-11-29, D1) change
+# no selection, so this block states the mechanism facts and the model judges whether another workspace fits;
+# replays on deepseek-flash and qwen3.6-27b chose this text (variant V4, spike §6.4). The naming rule is unchanged.
+# Inject only when BI is available this turn.
 _DATARC_WORKSPACE_SCOPE = """<datarc_workspace_scope>
 This section applies only to requests using Datarc. Use a named Tool below only when it is available; if a required discovery or switching Tool is absent, explain the scope limitation instead of inventing a call or a matching workspace.
-The Datarc workspace (the data source) follows the **user**; it has nothing to do with the space the user is in. Which one is current: the `current` field of `tool_list_workspaces`; `bi_schema` and `bi_query` results also name it in `data_source.context_name`.
-When the user's question is clearly outside the current Datarc workspace's metrics / dimensions, or a peer comes back with `domain_mismatch`:
-1. First call `tool_list_workspaces` to see whether some Datarc workspace might match.
-2. One does → use `clarification_ask` to ask whether to switch (two options: switch to '<candidate name>' / stay in '<current name>', written in the output language). **Do not switch on your own.**
-3. The user chooses to switch → `tool_switch_context(name=<candidate name>)`, then dispatch as usual; pass `remember=true` only when the user says "remember / always use it" (「记住」「以后都用它」).
-4. None matches → say plainly that the Datarc workspace '<current name>' has no data of this kind, and tell the user they can ask to switch to <name> and query there.
+The Datarc workspace (the data source) follows the **user**; it has nothing to do with the space the user is in. Which one is selected: the `current` field of `tool_list_workspaces`; `bi_schema` and `bi_query` results name the workspace they read in `data_source.context_name`.
+Datarc data Tools read the selected workspace unless their `workspace` argument names another accessible workspace; the argument applies to that call only and does not change the selection. Helpers you dispatch have the same argument on their data Tools. `tool_switch_context` changes the selected workspace for this Chat's later calls and Turns.
+`tool_list_workspaces` lists which workspaces exist; `bi_schema` with `workspace` shows what one of them holds.
+A helper's `domain_mismatch` describes the workspace that helper read; the result names it. Other accessible workspaces may hold the data and can be read through `workspace`.
 Whenever the answer mentions the data scope, use the actual source name in the output language — Chinese: 「数据源『<名字>』」; English: "data source '<name>'". Never call it "this space's data" (「本空间的数据」) or just "workspace" (「工作区」).
 </datarc_workspace_scope>"""
 
@@ -367,7 +365,7 @@ _GUIDANCE_POST_STEP2_REST = """
 - a query longer than 20 Chinese characters (about 12 English words) containing any metric/time/dim → MUST data/peer
 
 **Step 4 — The data really is missing → distinguish**
-- (a) the selected source lacks the requested category (peer `insufficient_data:` / `domain_mismatch` identifies missing fields or coverage) → use only available discovery Tools for that actual source to check alternatives. For Datarc, follow the Datarc workspace guidance. Ask before switching the source or context; never silently substitute one. If no usable alternative is known, answer in prose with the peer's reason, the actual source name and the missing evidence.
+- (a) the selected source lacks the requested category (peer `insufficient_data:` / `domain_mismatch` identifies missing fields or coverage) → use only available discovery Tools for that actual source to check alternatives. For Datarc, follow the Datarc workspace guidance. Reading another accessible workspace through `workspace` leaves the selection unchanged; never substitute a source silently: say which source an answer comes from. If no usable alternative is known, answer in prose with the peer's reason, the actual source name and the missing evidence.
 - (b) the source has the domain but the query wording is ambiguous → MUST clarification_ask; candidates must be variations of the keywords in the user's original query, not the source's default templates
 
 max_iter=12 hard cap. Never keep swapping dims and retrying ≥4 times.
@@ -469,7 +467,7 @@ Once you can tell the shape, pass `kind` (`mcp`/`openapi`); if unsure, do not pa
 # hallucinated remembered-without-writing failure; Lead may confirm only AFTER the
 # tool returns ok. Kept lean (~130 tok) for the Lead token budget.
 #
-# Multilingual sprint batch 0 (116 t_fe809270f6c7): "以后你回答都用英文吧" made Lead call
+# Multilingual sprint batch 0 (an observed execution: "以后你回答都用英文吧" made Lead call
 # `remember` (even deduped=true, indicating already remembered) without changing settings, then say "Got it — I'll answer in
 # English from now on.": the same failure as config-copilot A0 baseline. Root cause is not
 # weak `config_propose` description (already MUST, allow-listed in lead.yaml), but
@@ -500,6 +498,14 @@ def _memory_protocol_block(roster_names: frozenset[str]) -> str:
         protocol = protocol.replace(
             "MUST call `config_propose` (form_id=user_language) instead",
             f"MUST delegate to `{CONFIGURATION_AGENT}` with configuration_form_id=user_language and a verbatim configuration_intent_quote from the original user message instead",
+        )
+        # an observed execution: 「以后运行过程用时间轴显示」 became a memory because only answer language was
+        # exempt from the lasting-preference trigger. The exemption follows the catalog, not a list of examples.
+        protocol = protocol.replace(
+            "i.e. it was never done.",
+            "i.e. it was never done. The same holds for a lasting preference about any other setting in the configuration_form_id "
+            "catalog of subagent_spawn (for example color mode or how a running chat shows its steps): a memory does not change "
+            f"a saved setting, so delegate it to `{CONFIGURATION_AGENT}` with that domain instead of calling `remember`.",
         )
         protocol += f"\n<configuration_routing>For supported application settings, delegate to {CONFIGURATION_AGENT}. Use the configuration_form_id domain catalog in subagent_spawn; if uncertain, omit the form so the specialist discovers the caller's available contracts instead of binding a guessed domain. An existing selected settings Canvas keeps its original restriction. Direct mentions use the same path. The specialist calls its own Configuration Tools as the user. Do not use config_read/config_propose for these domains. Other Agent configuration belongs to Coach. Report only the specialist's actual receipts.</configuration_routing>"
     else:
@@ -548,7 +554,7 @@ If the user asks about the contents of these files, **tell them honestly that th
 _PEER_BAIL_HANDLING = """<peer_bail_handling>
 When any peer returns subagent_return(payload.error.kind=...):
 - kind=needs_user_input: the peer needs the user to resolve an ambiguity or supply missing input. payload.error.clarification_payload carries 3 fields (questions/options/type); the Lead automatically turns it into a clarification_ask emit. **Any peer** takes the same branch, regardless of source.
-- kind=domain_mismatch: the peer's actual source lacks the requested coverage. Explain its reason and source accurately; suggest a supported alternative only if known, and ask before changing the source or context.
+- kind=domain_mismatch: the peer's actual source lacks the requested coverage. Explain its reason and source accurately; a supported alternative may be read through `workspace`; say which source an answer comes from.
 - kind=ambiguity: the query as a whole is vague. Take the heuristic clarification_ask (lead path).
 - kind=transient / tool_failure: retry once or show the error.
 - kind=schema_invalid: the peer's own schema error; show the error + do not retry.

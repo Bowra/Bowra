@@ -56,6 +56,11 @@
   margin-top: 8px;
 }
 
+/* The shared table sets no header alignment, so headers were centered over left-aligned cells. */
+.kbm-table th {
+  text-align: start;
+}
+
 .kbm-cell-main {
   display: block;
   color: var(--c-ink);
@@ -235,9 +240,12 @@
   gap: 8px;
 }
 
+/* The shared radio-card look sets no padding: like the create dialog's cards (.kbd-home-card). */
 .kbm-audience-card {
   display: grid;
+  align-content: start;
   gap: 2px;
+  padding: 10px 12px;
   text-align: left;
 }
 

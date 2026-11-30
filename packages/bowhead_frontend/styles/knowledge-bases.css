@@ -69,6 +69,11 @@
 .kbd-table {
   width: 100%;
 }
+
+/* The shared table sets no header alignment, so headers were centered over left-aligned cells. */
+.kbd-table th {
+  text-align: start;
+}
 .kbd-row-title {
   display: flex;
   align-items: center;

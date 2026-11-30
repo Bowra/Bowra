@@ -381,7 +381,7 @@ def require_current_chart_style(
 
 
 def export_chart_render_context_v2(*, locale: str) -> dict[str, Any]:
-    if locale not in {"zh-CN", "en-US", "de-DE", "fr-FR"}:
+    if locale not in {"zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"}:
         raise ChartStyleExportError("chart export locale is invalid")
     return {
         "placement": "embed",

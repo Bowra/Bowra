@@ -63,6 +63,9 @@ APPROVAL_EXECUTOR_UNAVAILABLE = "approval_executor_unavailable"
 # A built-in Tool the team turned off: never offered for a new selection, kept where it was already selected
 # (the Turn drops it at run time). See docs/sprints/tools-page-2026-11-27/tech-design.md, slice A.
 TOOL_DISABLED_BY_TEAM = "tool_disabled_by_team"
+# A built-in Tool this deployment does not provide (a deployment switch is off, e.g. Google Workspace): hidden from
+# pickers like a team-off Tool, kept where it was already selected; the Turn never offers it.
+TOOL_NOT_IN_DEPLOYMENT = "tool_not_in_deployment"
 # Skill wrapper Tools are not Owner choices (agent-skill-gates D1). Each Skill's
 # grant decides them: the dependency compiler adds skill_read for any Skill and
 # skill_invoke for a runnable one, and ignores stored refs to all three. They
@@ -237,6 +240,8 @@ class AuthoringTool:
     description_de: str = ""
     display_name_fr: str = ""
     description_fr: str = ""
+    display_name_es: str = ""
+    description_es: str = ""
     source_id: str | None = None
     operation_id: str | None = None
     method: str | None = None
@@ -244,6 +249,17 @@ class AuthoringTool:
     # The team turned this built-in Tool off. It is not discoverable for new selections, while the raw
     # catalog keeps it so existing Agents and Plugins still compile and publish.
     team_disabled: bool = False
+    # A deployment switch leaves this built-in Tool out; hidden and kept like ``team_disabled``.
+    not_in_deployment: bool = False
+
+    @property
+    def kept_only_reason(self) -> str | None:
+        """Why a hidden built-in Tool may stay where it is selected but is never a new pick."""
+        if self.not_in_deployment:
+            return TOOL_NOT_IN_DEPLOYMENT
+        if self.team_disabled:
+            return TOOL_DISABLED_BY_TEAM
+        return None
 
     def for_selection(self) -> AuthoringTool:
         """Project current picking availability without changing dependency facts.
@@ -261,6 +277,7 @@ class AuthoringTool:
         value["capability_classes"] = sorted(self.capability_classes)
         value["connection_id"] = value.pop("source_id", None)
         value.pop("team_disabled", None)
+        value.pop("not_in_deployment", None)
         # The legacy picker keeps method/path for compatibility. The new
         # authoring DTO deliberately does not expose endpoint paths.
         value.pop("path", None)
@@ -287,6 +304,11 @@ class SubagentAuthoringCatalogSnapshot:
     def team_disabled_refs(self) -> tuple[str, ...]:
         """Built-in Tools the team turned off; pickers keep them where already selected but never offer them."""
         return tuple(tool.stable_ref for tool in self.native_tools if tool.team_disabled)
+
+    @property
+    def deployment_absent_refs(self) -> tuple[str, ...]:
+        """Built-in Tools this deployment does not provide; kept where already selected, never offered."""
+        return tuple(tool.stable_ref for tool in self.native_tools if tool.not_in_deployment)
 
 
 def _safe_label(value: object, *, fallback: str, limit: int = 120) -> str:
@@ -414,6 +436,8 @@ def native_authoring_tools() -> tuple[AuthoringTool, ...]:
                 description_de=translations.get("blurb_de", blurb_en),
                 display_name_fr=translations.get("display_fr", name_en),
                 description_fr=translations.get("blurb_fr", blurb_en),
+                display_name_es=translations.get("display_es", name_en),
+                description_es=translations.get("blurb_es", blurb_en),
                 source_kind="native",
                 source_display_name="Built-in tools",
                 capability_classes=_capability_classes(tool_ref, risk),
@@ -498,6 +522,14 @@ class SubagentAuthoringCatalogService:
         if not await wecom_notification_available(store, team_id):
             # Preserve dependencies of existing Agents while hiding unavailable selections.
             native_tools = tuple(replace(tool, discoverable=False) if tool.stable_ref == WECOM_NOTIFY else tool for tool in native_tools)
+        from bowhead_core.capability_resolver import deployment_switched_off_tools
+
+        switched_off = deployment_switched_off_tools()
+        if switched_off:
+            # The same switch the Tools page reads (resolve_capability_readiness): hidden for new selections only.
+            native_tools = tuple(
+                replace(tool, discoverable=False, not_in_deployment=True) if tool.stable_ref in switched_off else tool for tool in native_tools
+            )
         turned_off = await team_turned_off_tools(store, team_id)
         if turned_off:
             # Same rule as the Turn (resource_disable.compute_turn_resources): hide new selections only.
@@ -666,6 +698,7 @@ __all__ = [
     "RISK_REGISTRY_VERSION",
     "SubagentAuthoringCatalogService",
     "TOOL_DISABLED_BY_TEAM",
+    "TOOL_NOT_IN_DEPLOYMENT",
     "team_turned_off_tools",
     "SubagentAuthoringCatalogSnapshot",
     "classify_mcp_risk",

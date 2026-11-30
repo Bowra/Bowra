@@ -226,7 +226,10 @@ def test_configuration_routing_is_rendered_from_the_roster() -> None:
     present = build_lead_system_prompt("ws_test", facts=[], peers=peers)
     assert "MUST delegate to `configuration-agent`" in present
     assert "<configuration_routing>" in present
+    # A lasting preference about any catalog setting is delegated, not remembered (chat running state R3.6).
+    assert "a memory does not change a saved setting, so delegate it to `configuration-agent`" in present
 
     absent = build_lead_system_prompt("ws_test", facts=[], peers=[peer for peer in peers if peer.name != "configuration-agent"])
     assert "<configuration_routing>" not in absent
     assert "no Agent that can change saved settings" in absent
+    assert "a memory does not change a saved setting" not in absent

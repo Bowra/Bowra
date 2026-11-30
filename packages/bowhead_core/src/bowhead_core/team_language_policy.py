@@ -18,7 +18,7 @@ KEY_TEAM_LANGUAGE_POLICY: Final = "language_policy"
 # Allowed policy modes, consistent with `language_context`: explicit languages, follow_input
 # (follow the question), or auto (follow the UI). Deliberately reject arbitrary strings: admins author policies,
 # and one spelling error would silently make the entire team fall back to the UI language.
-ALLOWED_OUTPUT_LANGUAGE: Final = ("zh-CN", "en-US", "de-DE", "fr-FR", "follow_input", "auto")
+ALLOWED_OUTPUT_LANGUAGE: Final = ("zh-CN", "en-US", "de-DE", "fr-FR", "es-ES", "follow_input", "auto")
 
 
 class TeamLanguagePolicyError(ValueError):

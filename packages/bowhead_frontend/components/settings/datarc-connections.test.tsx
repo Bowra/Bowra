@@ -10,6 +10,7 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -124,13 +125,11 @@ describe("SettingsDatarcConnections", () => {
     );
     fireEvent.click(screen.getByText("+ 添加数据源"));
     expect(screen.getByText("配置北极九章")).toBeTruthy();
-    expect(
-      (
-        screen.getByRole("textbox", {
-          name: "Base URL",
-        }) as HTMLInputElement
-    ).value,
-    ).toBe("");
+    const address = screen.getByRole("textbox", { name: "接入地址" }) as HTMLInputElement;
+    expect(address.value).toBe("");
+    // Browsers must not fill the login email into the address.
+    expect(address.autocomplete).toBe("off");
+    expect(screen.getByText("可选")).toBeTruthy();
   });
 
   it("requires an explicit activation choice when the same source type is active", async () => {
@@ -141,16 +140,79 @@ describe("SettingsDatarcConnections", () => {
 
     fireEvent.click(screen.getByText("+ 添加数据源"));
     fireEvent.change(screen.getByLabelText("名称"), { target: { value: "saved-only" } });
-    fireEvent.change(screen.getByLabelText("Base URL"), { target: { value: "https://new.datarc.cn" } });
-    fireEvent.change(screen.getByLabelText("鉴权密钥"), { target: { value: "new-secret" } });
+    fireEvent.change(screen.getByLabelText("接入地址"), { target: { value: " https://new.datarc.cn " } });
+    fireEvent.change(screen.getByLabelText("访问密钥"), { target: { value: " new-secret " } });
 
-    expect((screen.getByText("保存") as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(/仅保留新配置/));
-    fireEvent.click(screen.getByText("保存"));
+    // Save stays available and names what is missing.
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText("请选择保存后的状态。")).toBeTruthy();
+    expect(createConnectionMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("radio", { name: /仅保留新配置/ }));
+    expect(screen.queryByText("请选择保存后的状态。")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
-      expect(createConnectionMock).toHaveBeenCalledWith(expect.objectContaining({ status: "archived" }));
+      expect(createConnectionMock).toHaveBeenCalledWith({
+        name: "saved-only",
+        base_url: "https://new.datarc.cn",
+        auth_key: "new-secret",
+        account_uid: undefined,
+        status: "archived",
+      });
     });
+  });
+
+  it("replaces a key in the same dialog: the connection's own fields are read-only and the key is trimmed", async () => {
+    listConnectionsMock.mockResolvedValue([_CONN]);
+    rotateConnectionKeyMock.mockResolvedValue(_CONN);
+    validateConnectionMock.mockResolvedValue({ ok: true, workspace_count: 3 });
+    renderIntl(<SettingsDatarcConnections />);
+    await screen.findByText("prod");
+
+    fireEvent.click(screen.getByRole("button", { name: "prod 的更多操作" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "更换密钥" }));
+    const dialog = await screen.findByRole("dialog", { name: "更换「prod」的访问密钥" });
+    expect(within(dialog).getByRole("group", { name: "接入地址" }).textContent).toContain("https://demo.datarc.cn");
+    expect(within(dialog).getByText("要换地址，请添加一个新数据源，再归档这一个。")).toBeTruthy();
+    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
+    expect(within(dialog).getByText("正在更换尾号 wxyz 的密钥。保存之前，旧密钥继续使用。")).toBeTruthy();
+
+    // Testing needs the new key; the saved address and account are used.
+    fireEvent.click(within(dialog).getByRole("button", { name: "测试连接" }));
+    expect(await within(dialog).findByText("测试需要填写新的访问密钥。")).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("访问密钥"), { target: { value: " rotated-key " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "测试连接" }));
+    await waitFor(() =>
+      expect(validateConnectionMock).toHaveBeenCalledWith({ base_url: "https://demo.datarc.cn", auth_key: "rotated-key", account_uid: "acc" }),
+    );
+    expect(await within(dialog).findByText("用的是上面填写的新密钥。")).toBeTruthy();
+
+    // Editing the key after a test marks the result stale.
+    fireEvent.change(within(dialog).getByLabelText("访问密钥"), { target: { value: " rotated-key-2 " } });
+    expect(within(dialog).getByText("测试后改过地址、密钥或账号，请重新测试。")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(rotateConnectionKeyMock).toHaveBeenCalledWith("dc_1", "rotated-key-2"));
+  });
+
+  it("asks before discarding a typed key and keeps the saved key on 取消更换", async () => {
+    listConnectionsMock.mockResolvedValue([_CONN]);
+    renderIntl(<SettingsDatarcConnections />);
+    await screen.findByText("prod");
+    fireEvent.click(screen.getByRole("button", { name: "prod 的更多操作" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "更换密钥" }));
+    const dialog = await screen.findByRole("dialog", { name: "更换「prod」的访问密钥" });
+    fireEvent.change(within(dialog).getByLabelText("访问密钥"), { target: { value: "half-typed" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "放弃这些修改？" })).getByRole("button", { name: "继续编辑" }));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消更换" }));
+    expect(within(dialog).getByText("尾号 wxyz")).toBeTruthy();
+    expect(within(dialog).queryByRole("status")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "更换「prod」的访问密钥" })).toBeNull());
+    expect(rotateConnectionKeyMock).not.toHaveBeenCalled();
   });
 
   it("localizes a typed load error and copies only audited diagnostics", async () => {
@@ -250,10 +312,10 @@ describe("SettingsDatarcConnections", () => {
     );
     fireEvent.click(screen.getByText("+ Add data source"));
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Base URL" }),
+      screen.getByRole("textbox", { name: "Address" }),
       { target: { value: "https://demo.datarc.cn" } },
     );
-    fireEvent.change(screen.getByLabelText("Auth key"), {
+    fireEvent.change(screen.getByLabelText("Access key"), {
       target: { value: "client-secret" },
     });
     fireEvent.click(screen.getByText("Test connection"));

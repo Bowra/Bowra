@@ -90,7 +90,7 @@ def check(root: Path = ROOT) -> list[str]:
             marker = binding.get("marker", "")
             if not marker or not source.is_file() or marker not in source.read_text():
                 failures.append(f"Missing field help binding: {field_id}; check its original control and marker.")
-    for locale in ("en-US", "zh-CN", "de-DE", "fr-FR"):
+    for locale in ("en-US", "zh-CN", "de-DE", "fr-FR", "es-ES"):
         catalog = json.loads((root / FRONTEND / f"edition/shared-messages/{locale}.json").read_text()).get("configuration_fields", {})
         if locale == "en-US" and catalog != english:
             failures.append("Generated English field descriptions are stale.")

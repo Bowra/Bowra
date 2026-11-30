@@ -56,7 +56,7 @@ class DeliverableLedger:
     """本轮在我们自己的库里留下了什么；计数须与 verified 标记一起解释。"""
 
     files: int = 0
-    """本 turn 的用户可见稳定结果文件总数（交付物 + sandbox/data 输出）。"""
+    """本 turn 的用户可见稳定结果文件总数（交付物 + sandbox/data 输出）。A file saved in several versions counts once."""
 
     file_names: tuple[str, ...] = ()
     """本轮产出交付物的文件名（上限 `_MAX_FILE_NAMES`）——喂给 Lead 的「事实」那一半。
@@ -65,15 +65,16 @@ class DeliverableLedger:
     这个**为真但不够具体**的事实，就以为自己要的那种格式在里面。
     """
 
-    delivered: tuple[tuple[str, str], ...] = ()
-    """Identifier and name of each file this Turn delivered (up to ``_MAX_DELIVERED``).
+    delivered: tuple[tuple[str, str, int], ...] = ()
+    """Identifier, name and version of each file this Turn delivered (up to ``_MAX_DELIVERED``).
 
     A name alone cannot be revised: ``revise_files`` takes identifiers. Later Turns read
-    this pair from the helper result after history hygiene has shortened it.
+    this entry from the helper result after history hygiene has shortened it. A file saved
+    in several versions is listed once, at its newest version (``_newest_version_per_file``).
     """
 
-    undelivered: tuple[tuple[str, str], ...] = ()
-    """Identifier and name of each file this Turn saved but did not deliver (work files, undelivered drafts)."""
+    undelivered: tuple[tuple[str, str, int], ...] = ()
+    """Identifier, name and version of each file this Turn saved but did not deliver (work files, undelivered drafts)."""
 
     reused_files: int = 0
     reused_file_names: tuple[str, ...] = ()
@@ -199,8 +200,8 @@ async def build_deliverable_ledger(
 
     files = 0
     file_names: tuple[str, ...] = ()
-    delivered: tuple[tuple[str, str], ...] = ()
-    undelivered: tuple[tuple[str, str], ...] = ()
+    delivered: tuple[tuple[str, str, int], ...] = ()
+    undelivered: tuple[tuple[str, str, int], ...] = ()
     reused_names: list[str] = []
     reused_verified = True
     files_verified = artifact_store is not None
@@ -214,18 +215,19 @@ async def build_deliverable_ledger(
             else:
                 # Compatibility for older stores/test doubles during rollout.
                 delivs = await artifact_store.list_deliverables_for_turn(turn_id) or []
+            delivs = _newest_version_per_file(delivs)
             files = len(delivs)
             names = [str(getattr(a, "filename", "") or "").strip() for a in delivs]
             file_names = tuple(n for n in names if n)[:_MAX_FILE_NAMES]
             delivered = tuple(
-                (str(a.id), str(a.filename).strip())
+                (str(a.id), str(a.filename).strip(), _version(a))
                 for a in delivs
                 if getattr(a, "kind", None) in _DELIVERED_KINDS and getattr(a, "id", None) and str(getattr(a, "filename", "") or "").strip()
             )[:_MAX_DELIVERED]
             # Chat running state R2.8: what was saved but not delivered, so Lead can present a file it meant to hand
             # over. A fact only; nothing here decides what Lead delivers.
             undelivered = tuple(
-                (str(a.id), str(a.filename).strip())
+                (str(a.id), str(a.filename).strip(), _version(a))
                 for a in delivs
                 if getattr(a, "kind", None) not in _DELIVERED_KINDS
                 and getattr(a, "kind", None) != "deck_preview"
@@ -327,10 +329,40 @@ def produced_facts(ledger: DeliverableLedger) -> dict[str, Any]:
         # where a bare identifier list did not say which file an identifier was. Present even when empty: on 116
         # a helper kept its deck as a work file, and Lead, seeing the deck among the registered names and no
         # delivered list, told the user the file was ready (pptx dogfood, labeling spike 2026-11-26).
-        facts["delivered_files"] = [{"artifact_id": identity, "name": name} for identity, name in ledger.delivered]
+        facts["delivered_files"] = [_file_entry(*entry) for entry in ledger.delivered]
     if ledger.files_verified and ledger.undelivered:
-        facts["undelivered_files"] = [{"artifact_id": identity, "name": name} for identity, name in ledger.undelivered]
+        facts["undelivered_files"] = [_file_entry(*entry) for entry in ledger.undelivered]
     return facts
+
+
+def _file_entry(identity: str, name: str, version: int) -> dict[str, Any]:
+    """One listed file; ``version`` only when earlier versions exist, as in the later Turns' inventory (file versions R1)."""
+    entry: dict[str, Any] = {"artifact_id": identity, "name": name}
+    if version > 1:
+        entry["version"] = version
+    return entry
+
+
+def _version(artifact: Any) -> int:
+    return int(getattr(artifact, "version_no", None) or 1)
+
+
+def _newest_version_per_file(artifacts: list[Any]) -> list[Any]:
+    """Each file once, at the highest version among ``artifacts``; a file keeps the position of its newest save.
+
+    Every saved version has its own identifier. Listed once per version under the same name, newest first, Lead
+    used an older version after 5 of 12 such lists on 116: it reviewed a page the user never saw and once sent a
+    helper to repair a superseded deck. With one entry per file it opened the newest version in every replayed
+    run that opened the file (docs/sprints/delivered-file-versions-2026-11-28). Files are grouped by their version
+    lineage, never by name.
+    """
+    newest: dict[str, Any] = {}
+    for index, artifact in enumerate(artifacts):
+        root = str(getattr(artifact, "lineage_id", None) or getattr(artifact, "id", None) or f"#{index}")
+        kept = newest.get(root)
+        if kept is None or _version(artifact) > _version(kept):
+            newest[root] = artifact
+    return list(newest.values())
 
 
 # How files reach the user, stated with every helper result in the Turn's answer language. The note does not
@@ -362,6 +394,11 @@ _FILES_NOTE = {
         "affichés à l’utilisateur comme fichiers de résultat. Un fichier que la réponse de l’assistant ci-dessus mentionne mais qui "
         "ne figure pas dans produced.delivered_files n’a pas été livré comme fichier de résultat, et l’utilisateur ne peut pas l’obtenir."
     ),
+    "es-ES": (
+        "produced.file_names enumera los archivos registrados en esta intervención; solo esos llegan al usuario. "
+        "Un archivo mencionado en la respuesta anterior del agente que no figure en produced.file_names "
+        "no se ha entregado y el usuario no puede obtenerlo."
+    ),
 }
 _REUSED_FILES_NOTE = {
     "en-US": "produced.reused_file_names lists existing files this Turn reused; they remain available and were not generated in this Turn.",
@@ -373,6 +410,10 @@ _REUSED_FILES_NOTE = {
     "fr-FR": (
         "produced.reused_file_names liste les fichiers existants réutilisés pendant ce tour ; "
         "ils restent disponibles et n’ont pas été générés pendant ce tour."
+    ),
+    "es-ES": (
+        "produced.reused_file_names enumera los archivos existentes reutilizados en esta intervención; "
+        "siguen disponibles y no se generaron en esta intervención."
     ),
 }
 

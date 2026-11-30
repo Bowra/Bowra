@@ -657,6 +657,17 @@ def test_revise_turn_title_line_and_seq_insertion() -> None:
     assert next(b.markdown for b in de if isinstance(b, TextBlock)) == "**„全年销售分析“ wurde aktualisiert**"
     fr = render_blocks(state, locale="fr-FR")
     assert next(b.markdown for b in fr if isinstance(b, TextBlock)) == "**« 全年销售分析 » a été mis à jour**"
+    es = render_blocks(state, locale="es-MX")
+    assert next(b.markdown for b in es if isinstance(b, TextBlock)) == "**«全年销售分析» se ha actualizado**"
+
+
+def test_spanish_report_source_section_retains_locale() -> None:
+    state = _drive(
+        "t1",
+        [_Ev("canvas.section_added", {"section": {"id": "src", "kind": "sources", "entries": [{"label": "source"}]}})],
+    )
+    source = next(block for block in render_blocks(state, locale="es-MX") if isinstance(block, SourcesBlock))
+    assert source.locale == "es-ES"
 
 
 def test_revise_title_line_absent_when_card_has_h1_or_not_revised() -> None:

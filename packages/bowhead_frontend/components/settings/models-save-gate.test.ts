@@ -28,6 +28,7 @@ const ALL_REASONS: SaveBlockReason[] = [
   "name_format",
   "address_missing",
   "api_version_missing",
+  "custom_request_invalid",
   "no_model",
   "duplicate_ids",
   "capability_missing",
@@ -82,6 +83,10 @@ describe("此前完全静默的四条", () => {
 
   it("Azure 缺 API Version", () => {
     expect(saveBlockReason(draft(), { ...OK_OPTS, protocolFieldsValid: false })).toBe("api_version_missing");
+  });
+
+  it("自定义 HTTP 的请求模板有问题时说请求模板，不说 API Version", () => {
+    expect(saveBlockReason(draft({ protocol: "custom_http" }), { ...OK_OPTS, protocolFieldsValid: false })).toBe("custom_request_invalid");
   });
 });
 

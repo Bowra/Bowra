@@ -62,15 +62,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("加入知识库 · knowledge bases on", () => {
-  it("picks a knowledge base instead of a scope, defaulting to the current Space's default", () => {
+  it("picks a knowledge base instead of a scope, defaulting to My knowledge (never shared unless chosen)", () => {
     const onConfirm = vi.fn();
     renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" />);
     expect(screen.getByRole("radiogroup", { name: "加入到" })).toBeInTheDocument();
     expect(screen.queryByTestId("kb-scope-personal")).toBeNull();
-    expect(checked("kb_space")).toBe(true);
+    expect(checked("kb_my")).toBe(true);
+    expect(checked("kb_space")).toBe(false);
     expect(screen.getByTestId("kb-target-kb_policy")).toBeDisabled();
     fireEvent.click(screen.getByTestId("kb-add-confirm"));
-    expect(onConfirm).toHaveBeenCalledWith("space", "kb_space");
+    expect(onConfirm).toHaveBeenCalledWith("personal", "kb_my");
   });
 
   it("confirms the chosen knowledge base with its home as the scope", () => {
@@ -86,7 +87,7 @@ describe("加入知识库 · knowledge bases on", () => {
     expect(checked("kb_ops")).toBe(true);
     cleanup();
     renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm: vi.fn() }} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" knowledgeBaseTarget="kb_policy" />);
-    expect(checked("kb_space")).toBe(true);
+    expect(checked("kb_my")).toBe(true);
   });
 
   it("keeps the embedding model check", () => {

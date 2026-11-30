@@ -13,6 +13,7 @@ import {
 } from "@/lib/agents-api";
 import { ApiError } from "@/lib/api-client";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from "@/lib/locale";
+import { useAvailableLocales } from "@/lib/use-available-locales";
 
 function otherLocale(locale: string): Locale {
   return locale === DEFAULT_LOCALE
@@ -43,6 +44,10 @@ export function AgentLocalizationPanel({
   const [busy, setBusy] = useState<"suggest" | "save" | "confirm" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const availableLocales = useAvailableLocales();
+  const showSpanish = availableLocales.includes("es-ES") || sourceLocale === "es-ES" || targetLocale === "es-ES";
+  const locales = SUPPORTED_LOCALES.filter((locale) => locale !== "es-ES" || showSpanish);
+  const localeName = (locale: string) => locale === "es-ES" ? "Español" : t(`locale_${locale}` as never);
 
   const load = useCallback(async () => {
     try {
@@ -184,7 +189,7 @@ export function AgentLocalizationPanel({
               if (next === targetLocale) setTargetLocale(otherLocale(next));
             }}
           >
-            {SUPPORTED_LOCALES.map((locale) => <option key={locale} value={locale}>{t(`locale_${locale}` as never)}</option>)}
+            {locales.map((locale) => <option key={locale} value={locale} disabled={locale === "es-ES" && !availableLocales.includes(locale)}>{localeName(locale)}</option>)}
           </select>
           <span aria-hidden="true">→</span>
           <select
@@ -193,7 +198,7 @@ export function AgentLocalizationPanel({
             disabled={archived || busy !== null}
             onChange={(event) => setTargetLocale(event.target.value)}
           >
-            {SUPPORTED_LOCALES.filter((locale) => locale !== sourceLocale).map((locale) => <option key={locale} value={locale}>{t(`locale_${locale}` as never)}</option>)}
+            {locales.filter((locale) => locale !== sourceLocale).map((locale) => <option key={locale} value={locale} disabled={locale === "es-ES" && !availableLocales.includes(locale)}>{localeName(locale)}</option>)}
           </select>
         </div>
       </header>
@@ -202,7 +207,7 @@ export function AgentLocalizationPanel({
         <>
           <div className="am-localization-grid">
             <article className="am-localization-source">
-              <div className="am-localization-card-heading"><span>{t("localization_original")}</span><em>{t(`locale_${sourceLocale}` as never)}</em></div>
+              <div className="am-localization-card-heading"><span>{t("localization_original")}</span><em>{localeName(sourceLocale)}</em></div>
               <h3>{manager.source.display_name}</h3>
               <p>{manager.source.summary}</p>
             </article>

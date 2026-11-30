@@ -10,6 +10,19 @@ def _builtin(**kwargs):
     return {item["name"]: item for item in builtin_plugin_entries(**{**defaults, **kwargs})}
 
 
+def test_builtin_plugin_spanish_copy_is_complete_without_mutating_revisions():
+    from bowhead_core.system_plugins import builtin_plugin_listing, builtin_plugins
+
+    plugins = [plugin for plugin in builtin_plugins() if plugin.family == "general"]
+    for plugin in plugins:
+        original = plugin.model_dump()
+        listing = builtin_plugin_listing(plugin)
+        assert set(listing["es-ES"]) == {"name", "description", "use_when", "example"}
+        assert all(listing["es-ES"].values())
+        assert plugin.model_dump() == original
+    assert _builtin()["data-analysis"]["listing"]["es-ES"]["name"] == "Análisis de datos"
+
+
 def test_builtin_plugins_report_why_they_cannot_be_selected():
     entries = _builtin(team_disabled=frozenset({"designs"}), my_disabled=frozenset({"knowledge-base"}))
     assert entries["designs"]["locked_reason"] == "disabled_by_team"
@@ -37,3 +50,34 @@ def test_team_plugins_follow_status_and_personal_state():
     assert entries["tcap_a"]["version"] == 3 and entries["tcap_a"]["skill_count"] == 1
     assert entries["tcap_a"]["locked_reason"] == "disabled_by_me"
     assert entries["tcap_b"]["locked_reason"] == "disabled_by_team"
+
+
+def test_a_plugin_whose_tools_this_deployment_lacks_is_marked_not_in_deployment():
+    """Nobody can set it up here, so pickers hide it; a Plugin with some Tools left still offers them."""
+    absent = frozenset({"google_doc_write", "google_sheet_write", "google_slides_write"})
+    entries = _builtin(unconfigured=absent, absent=absent)
+    assert (entries["google-delivery"]["locked_reason"], entries["google-delivery"]["selectable"]) == ("not_in_deployment", False)
+    assert entries["email"]["locked_reason"] is None
+
+
+def test_a_plugin_whose_tools_the_team_turned_off_is_locked_for_that_reason():
+    """Selecting it would add nothing a run can use; like a disabled Plugin, only administrators see it."""
+    entries = _builtin(team_off=frozenset({"image_generate"}))
+    assert (entries["image-generation"]["locked_reason"], entries["image-generation"]["selectable"]) == ("tools_disabled_by_team", False)
+    # Some Tools still on: the Plugin stays selectable.
+    assert _builtin(team_off=frozenset({"web_search"}))["web-research"]["locked_reason"] is None
+    team = {
+        item["id"]: item
+        for item in team_plugin_entries(
+            [
+                {"id": "tcap_off", "status": "active", "tool_refs": ["web_search"], "skill_grants": []},
+                {"id": "tcap_skill", "status": "active", "tool_refs": ["web_search"], "skill_grants": [{"skill_ref": {"id": "s"}}]},
+            ],
+            unconfigured=frozenset(),
+            my_disabled=frozenset(),
+            team_off=frozenset({"web_search"}),
+        )
+    }
+    assert team["tcap_off"]["locked_reason"] == "tools_disabled_by_team"
+    # A Plugin that still brings a Skill is not empty.
+    assert team["tcap_skill"]["locked_reason"] is None

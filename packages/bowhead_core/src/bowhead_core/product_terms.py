@@ -32,7 +32,7 @@ AGENT_ALL = "all"  # Special: inject into all agent prompts.
 
 VALID_AGENTS = {AGENT_LEAD, AGENT_ANALYST, AGENT_COMPUTE, AGENT_ALL}
 
-LanguageCode = Literal["zh-CN", "en-US", "de-DE", "fr-FR"]
+LanguageCode = Literal["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"]
 
 
 @dataclass(frozen=True)
@@ -41,10 +41,15 @@ class ProductTerm:
     en: str  # e.g. "Canvas"
     zh: str  # e.g. "画布"
     agents: frozenset[str]  # Injectable agent tags ("lead"/"analyst"/.../ "all" / empty = frontend only).
+    es: str = ""  # Optional Spanish display translation; legacy catalogs fall back to English.
     note: str = ""  # Translation rationale
 
     def label(self, language: LanguageCode) -> str:
-        return self.zh if language == "zh-CN" else self.en
+        if language == "zh-CN":
+            return self.zh
+        if language == "es-ES":
+            return self.es or self.en
+        return self.en
 
     def applies_to_agent(self, agent: str) -> bool:
         """该 term 是否需要注入给给定 agent 的 prompt."""
@@ -129,6 +134,7 @@ def load_catalog(path: str | Path) -> ProductTermsCatalog:
             en=str(en),
             zh=str(zh),
             agents=frozenset(agents),
+            es=str(body.get("es") or ""),
             note=str(body.get("note") or ""),
         )
 
