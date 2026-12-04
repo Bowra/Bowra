@@ -244,6 +244,20 @@
   font-weight: 600;
   text-align: start;
 }
+/* A built-in Plugin's group switch sits in the Team switch column of the group row (Tools page). */
+.groupRow td {
+  padding: 10px 12px 6px;
+  background: var(--c-bg);
+}
+.groupSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.groupTitle .groupSwitch {
+  margin-left: 12px;
+  vertical-align: middle;
+}
 .groupNoteInline {
   margin-left: 12px;
   color: var(--c-ink-4);

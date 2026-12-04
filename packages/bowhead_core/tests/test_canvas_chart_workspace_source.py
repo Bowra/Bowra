@@ -31,6 +31,17 @@ async def test_chart_without_a_recorded_source_keeps_the_selected_workspace():
 
 
 @pytest.mark.asyncio
+async def test_unrecorded_chart_data_names_no_workspace_after_reading_another_one():
+    source = _FakeSource(_META)
+    ctx, canvas = _ctx_with_source(source)  # Workspace "1" is selected.
+    # This Turn read workspace 318 into another file; the charted file has no recorded source.
+    ctx.datarc_artifact_sources = {"art_999999999999": dict(_B)}
+    out = await _run(ctx)
+    assert "error" not in out, out
+    assert "data_source" not in canvas.appended_payload
+
+
+@pytest.mark.asyncio
 async def test_chart_of_an_earlier_turn_result_uses_its_recorded_workspace():
     source = _FakeSource(_META)
     ctx, canvas = _ctx_with_source(source)  # Workspace "1" is selected.

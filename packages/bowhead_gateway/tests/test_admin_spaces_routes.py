@@ -122,32 +122,59 @@ async def test_member_cannot_list_or_create_team_spaces(
     assert created.json()["detail"]["code"] == "not_team_admin"
 
 
-async def test_team_governance_can_assign_and_revoke_space_admin(
+async def test_team_governance_reads_a_space_roster_with_team_roles_without_joining(
     client: TestClient,
     store: UserStore,
 ) -> None:
     team_id, owner_id, member_id = await _seed_identity(store)
-    workspace_id = await store.create_local_workspace(
-        team_id=team_id,
-        name="Operations",
-        creator_user_id=owner_id,
+    admin = await store.create_user(team_id=team_id, email="admin@example.com", password="Passw0rd!")
+    await store.promote_team_role(user_id=admin.id, team_id=team_id, new_role="team_admin", promoted_by=owner_id)
+    workspace_id = await store.create_local_workspace(team_id=team_id, name="Operations", creator_user_id=member_id)
+    await store.add_member(workspace_id=workspace_id, user_id=owner_id, role="viewer", invited_by=member_id)
+
+    # A Team administrator who is not in the Space reads the whole roster, administrators first.
+    response = client.get(
+        f"/api/v1/admin/spaces/{workspace_id}/members",
+        cookies={"bowhead_jwt": _token(admin.id)},
     )
+
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert [(item["email"], item["role"], item["team_role"]) for item in items] == [
+        ("member@example.com", "admin", "member"),
+        ("owner@example.com", "viewer", "owner"),
+    ]
+    assert all(item["joined_at"] for item in items)
+    assert await store.get_member_role(workspace_id, admin.id) is None
+
+
+async def test_space_roster_stays_readable_after_archive_and_is_closed_to_members(
+    client: TestClient,
+    store: UserStore,
+) -> None:
+    team_id, owner_id, member_id = await _seed_identity(store)
     cookies = {"bowhead_jwt": _token(owner_id)}
+    first = client.post("/api/v1/admin/spaces", json={"name": "First"}, cookies=cookies).json()
+    client.post("/api/v1/admin/spaces", json={"name": "Second"}, cookies=cookies)
+    await store.add_member(workspace_id=first["workspace_id"], user_id=member_id)
+    _archive(client, first["workspace_id"], owner_id)
 
-    granted = client.put(
-        f"/api/v1/admin/spaces/{workspace_id}/admins",
-        json={"user_id": member_id},
-        cookies=cookies,
+    archived = client.get(f"/api/v1/admin/spaces/{first['workspace_id']}/members", cookies=cookies)
+    denied = client.get(
+        f"/api/v1/admin/spaces/{first['workspace_id']}/members",
+        cookies={"bowhead_jwt": _token(member_id)},
     )
-    assert granted.status_code == 200, granted.text
-    assert await store.get_member_role(workspace_id, member_id) == "admin"
+    other_team = await store.create_team(name="Other Team", max_seats=5)
+    other_owner = await store.create_user(team_id=other_team.id, email="other@example.com", password="Passw0rd!")
+    foreign = await store.create_local_workspace(team_id=other_team.id, name="Foreign", creator_user_id=other_owner.id)
+    missing = client.get(f"/api/v1/admin/spaces/{foreign}/members", cookies=cookies)
 
-    revoked = client.delete(
-        f"/api/v1/admin/spaces/{workspace_id}/admins/{member_id}",
-        cookies=cookies,
-    )
-    assert revoked.status_code == 200, revoked.text
-    assert await store.get_member_role(workspace_id, member_id) == "member"
+    assert archived.status_code == 200, archived.text
+    assert {item["email"] for item in archived.json()["items"]} == {"owner@example.com", "member@example.com"}
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "not_team_admin"
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["code"] == "workspace_not_found"
 
 
 async def test_archive_occ_and_restore_roundtrip(

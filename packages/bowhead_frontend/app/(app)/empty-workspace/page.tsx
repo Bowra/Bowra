@@ -19,6 +19,7 @@ import { readApiError } from "@/lib/api-client";
 import { fetchMe, fetchWithRefresh } from "@/lib/auth-api";
 import { appPath } from "@/lib/base-path";
 import { setActiveSpaceId } from "@/lib/space-storage";
+import { isSpaceRole, useSpaceRoleLabel } from "@/lib/space-roles";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
 interface InviteItem {
@@ -30,11 +31,10 @@ interface InviteItem {
 
 export default function EmptyWorkspacePage() {
   const t = useTranslations("empty_workspace");
-  const tRoles = useTranslations("settings.members");
-  // Invitation space roles are raw API values (admin / member / viewer); display using space-member-page role copy;
+  const spaceRoleLabel = useSpaceRoleLabel();
+  // Invitation space roles are raw API values (admin / member / viewer), shown with the shared Space role names;
   // unknown values display Member, never exposing raw identifiers.
-  const roleLabel = (role: string) =>
-    role === "admin" ? tRoles("role_admin") : role === "viewer" ? tRoles("role_viewer") : tRoles("role_member");
+  const roleLabel = (role: string) => spaceRoleLabel(isSpaceRole(role) ? role : "member");
   const [invites, setInvites] = useState<InviteItem[] | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from bowhead_core.notification_service import space_assignment_action_url
+from bowhead_core.notification_service import (
+    LEGACY_SCHEDULED_TASKS_PATHS,
+    SCHEDULED_TASKS_PATH,
+    space_assignment_action_url,
+)
 from bowhead_core.notification_store import ACTION_REQUIRED_TYPES
 from bowhead_core.notification_types import BROWSER_TYPES, get_spec
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -30,10 +34,11 @@ NotificationTab = Literal["all", "action", "updates"]
 
 
 def normalize_notification_action_url(value: str | None) -> str | None:
-    if value == "/settings/scheduled":
-        return "/team/settings/scheduled/"
-    if value == "/team/settings/workflows":
-        return "/team/settings/workflows/"
+    if value in LEGACY_SCHEDULED_TASKS_PATHS:
+        return SCHEDULED_TASKS_PATH
+    # Team Skills moved to the Skills page's team tab; stored rows and sent emails keep the older paths.
+    if value in {"/team/settings/workflows", "/team/settings/workflows/"}:
+        return "/skills/team/"
     return value
 
 

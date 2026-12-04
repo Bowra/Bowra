@@ -31,7 +31,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { attachCanvasSSE, type CanvasSeqGate } from "./canvas-sse";
 import {
-  getChatSendErrorMessage,
+  getChatSendErrorMessageWithDetails,
   resolveChatSendErrorReason,
   resolveModelUnconfiguredPresentation,
 } from "./chat-send-errors";
@@ -2059,7 +2059,7 @@ function useSSERunner(
               toast({ kind: "error", text: p.message });
             });
           } else {
-            toast({ kind: "error", text: getChatSendErrorMessage(reasonCode) });
+            toast({ kind: "error", text: getChatSendErrorMessageWithDetails(reasonCode, (err as { details?: Record<string, unknown> })?.details) });
           }
         }
         setState((s) => ({ ...s, running: false, sendErrorReason: reasonCode }));
@@ -2500,6 +2500,7 @@ function attachStream(
     }
     dispatchToTurnStore(name, payload, "live", streamTurnId, { frameBatchedText: true });
     terminalCanvasEffects(name, payload, streamTurnId);
+    if (name === "llm.call_started" || name === "llm.call_timing") return;
     // UX-3 G2 (chat-solidify 2026-07-03): attach to steer continuation. turn.follow_up arriving
     // means backend spawned a continuation turn from steer buffer (old turn already done+archived). Previously
     // dispatcher comments claimed runner would chain subscriptions, but that implementation never existed, leaving steer
@@ -3535,6 +3536,7 @@ function attachStream(
       // unlisted events, so the dispatcher in turn-store-dispatch.ts never sees
       // them without this entry.
       "narrative.delta",
+      "llm.call_started", "llm.call_timing",
       // prod-bug-bash-039 Phase 5 (0.39.3) — citation registry events.
       // Same EventSource silent-drop concern: without explicit listener the
       // turn.citation_registered emits never wake `handle()` → runner.citations

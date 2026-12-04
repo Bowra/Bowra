@@ -134,7 +134,6 @@ def _fe_router_cases() -> set[str]:
 # ── Explicit ignore/extra lists (each needs a reason; read chat-pipeline.md before adding) ──
 _BE_INTERNAL = {
     "peer.iter": "subagent 迭代遥测, FE 不渲染",
-    "llm.call_timing": "逐次模型调用首 chunk/总耗时遥测(e027f2296, chat-pipeline 2026-09-27: 内部事件, FE 不听)",
     "notice": "subagent 内部提示, 暂无 FE 消费者(接 UI 前先过 §6 契约一)",
     "trace.step": "canvas_streaming 时间线遥测(2026-07-03 从 FE 白名单摘除)",
     "tool_finding": "chat-v3 遗留遥测; step_done.summary 已覆盖该信息",

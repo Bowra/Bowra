@@ -1,5 +1,8 @@
 /**
- * Built-in Plugin and Tool state (Capability Center tech design §8.5–§8.6).
+ * Built-in Plugin and Tool state (Capability Center tech design §8.5–§8.6, IA P1 tech design §2.3).
+ *
+ * Built-in Tools have one Team switch each and a general built-in Plugin's Tools switch as a group; only the
+ * settings assistant's Plugins keep a Team and a personal switch of their own.
  *
  * Endpoint authorization remains server-side. Readers return `null` on unavailable responses, so
  * pages fall back to the read-only catalog instead of showing an error.
@@ -20,6 +23,7 @@ export interface BuiltinPluginState {
   skill_count: number;
   prompt_modules: string[];
   availability: string[];
+  /** Settings assistant Plugins only: turned off for the team / for this person. Always false for general Plugins. */
   team_disabled: boolean;
   my_disabled: boolean;
   /** Ready while at least one of its Tools is configured (absent on older servers). */
@@ -27,7 +31,7 @@ export interface BuiltinPluginState {
   unavailable_tools?: string[];
   /** Every Tool it brings is left out by a deployment switch (absent on older servers). */
   not_in_deployment?: boolean;
-  /** Every Tool it brings is turned off for the team on the Tools page (absent on older servers). */
+  /** Every Tool it brings is turned off for the team, so it contributes nothing (absent on older servers). */
   tools_disabled_by_team?: boolean;
 }
 
@@ -74,13 +78,11 @@ async function put(path: string, body: unknown): Promise<void> {
 
 export interface BuiltinPluginsView {
   plugins: BuiltinPluginState[];
-  /** Team Plugins the current user disabled for themselves. */
-  team_plugins_my_disabled: string[];
 }
 
 export async function fetchBuiltinPlugins(): Promise<BuiltinPluginsView | null> {
   const data = await readOrNull<BuiltinPluginsView>("/api/v1/builtin-plugins");
-  return data ? { plugins: data.plugins, team_plugins_my_disabled: data.team_plugins_my_disabled ?? [] } : null;
+  return data ? { plugins: data.plugins } : null;
 }
 
 export async function fetchBuiltinTools(): Promise<BuiltinToolState[] | null> {
@@ -88,16 +90,22 @@ export async function fetchBuiltinTools(): Promise<BuiltinToolState[] | null> {
   return data ? data.tools : null;
 }
 
+/** Settings assistant Plugins only. */
 export function setBuiltinPluginTeamState(name: string, disabled: boolean): Promise<void> {
   return put(`/api/v1/builtin-plugins/${encodeURIComponent(name)}/team-state`, { disabled });
 }
 
+/** Settings assistant Plugins only. */
 export function setBuiltinPluginMyState(name: string, disabled: boolean): Promise<void> {
   return put(`/api/v1/builtin-plugins/${encodeURIComponent(name)}/my-state`, { disabled });
 }
 
-export function setTeamPluginMyState(id: string, disabled: boolean): Promise<void> {
-  return put(`/api/v1/team-capabilities/${encodeURIComponent(id)}/my-state`, { disabled });
+/** Turn every Tool of a general built-in Plugin on or off for the team (owners and administrators). */
+export function setBuiltinPluginToolStates(
+  name: string,
+  state: { enabled: boolean; acknowledge_risk?: boolean },
+): Promise<void> {
+  return put(`/api/v1/builtin-plugins/${encodeURIComponent(name)}/tool-states`, { acknowledge_risk: false, ...state });
 }
 
 export function setBuiltinToolTeamState(

@@ -40,7 +40,7 @@ import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { IconButton } from "@/components/ui/icon-button";
 import styles from "./edit-shell.module.css";
 
-export type ShellPanelId = "changes" | "items" | "keys";
+export type ShellPanelId = "changes" | "items" | "keys" | "comments";
 export type ShellZoom = "fit" | "100" | "150";
 
 /** Below this width an open panel hides the page strip (canvas G6). */
@@ -136,6 +136,7 @@ export function EditorTopBar({
   primary,
   continueEditing,
   onExit,
+  exitLabel,
   onCloseFullView,
   extra,
 }: {
@@ -148,6 +149,8 @@ export function EditorTopBar({
   primary?: ShellButton;
   continueEditing?: ShellButton;
   onExit: () => void;
+  /** The way out when it is not editing (退出批注); 退出编辑 otherwise. */
+  exitLabel?: string;
   /** Editing started in the full view: it can also be closed from here. */
   onCloseFullView?: () => void;
   /** Quiet facts beside the controls, such as pages waiting in the Composer. */
@@ -192,7 +195,7 @@ export function EditorTopBar({
           </Button>
         ) : null}
         <span className={styles.barSeparator} aria-hidden="true" />
-        <Button variant="plain" onClick={onExit}>{t("exit")}</Button>
+        <Button variant="plain" onClick={onExit}>{exitLabel ?? t("exit")}</Button>
         {onCloseFullView ? (
           <IconButton label={t("close_full_view")} icon={<LucideGlyph icon={LucideX} size={16} />} onClick={onCloseFullView} />
         ) : null}
@@ -367,7 +370,8 @@ export function EditorPanel({ id, title, subtitle, onClose, footer, children, fo
   id: ShellPanelId;
   title: string;
   subtitle?: string;
-  onClose: () => void;
+  /** Leave out for a panel that stays open with its view (the comment list). */
+  onClose?: () => void;
   footer?: ReactNode;
   children: ReactNode;
   /** False when the panel opened by itself (a refused save) and focus should stay where it was. */
@@ -381,7 +385,7 @@ export function EditorPanel({ id, title, subtitle, onClose, footer, children, fo
   return (
     <aside id={`edit-shell-panel-${id}`} className={styles.panel} aria-labelledby={`edit-shell-panel-${id}-title`}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (!onClose || event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -391,7 +395,9 @@ export function EditorPanel({ id, title, subtitle, onClose, footer, children, fo
           {title}
           {subtitle ? <span className={styles.panelSubtitle}>{subtitle}</span> : null}
         </h2>
-        <IconButton label={t("close_panel", { title })} title={t("close_panel_hint")} icon={<LucideGlyph icon={LucideX} size={16} />} onClick={onClose} />
+        {onClose ? (
+          <IconButton label={t("close_panel", { title })} title={t("close_panel_hint")} icon={<LucideGlyph icon={LucideX} size={16} />} onClick={onClose} />
+        ) : null}
       </div>
       <div className={styles.panelBody}>{children}</div>
       {footer ? <div className={styles.panelFooter}>{footer}</div> : null}

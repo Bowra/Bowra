@@ -1,6 +1,6 @@
 """「谁增长最快 / 同比 / 增长排名」的口径 helper —— python_sandbox 沙箱内可 import（仅 pandas）。
 
-2026-09-25 116 同题两跑结论相反（`t_239e8b6cf3dc` / `t_6acd16abddee`），两个主结论都是口径产物：
+2026-09-25 116 同题两跑结论相反（`an observed task` / `an observed task`），两个主结论都是口径产物：
 ① 年初至今比上一年**全年**（两年各自 `groupby().sum()`）；② 月度序列拟合斜率——把季节性当趋势，
 且让一个没过完的月份决定了唯一的「正增长」；排名里还混进了负增长、极小品类和基数为 0 的 inf。
 这些都不是模型不会算，是每次都要自己重新想一遍口径，想漏一处结论就反过来。
@@ -131,7 +131,11 @@ def compare_growth(
     )
     work = work.dropna(subset=["_ts"])
     if work.empty:
-        raise ValueError(f"期间列 {period!r} 解析不出任何日期；示例值：{df[period].head(3).tolist()}")
+        message = f"Period column {period!r} has no value that parses as a date; sample values: {df[period].head(3).tolist()}."
+        if year is None:
+            # Bare months (1, 2, 3 or "1月") carry no year; `year=` names the column that holds it.
+            message += " If the column holds months without a year, pass year=<the column that holds the year>."
+        raise ValueError(message)
     work["_v"] = work["_v"].fillna(0.0)
 
     daily = bool((work["_ts"].dt.day != 1).any())
@@ -228,7 +232,7 @@ def _render_summary(res: GrowthResult, table: pd.DataFrame, *, group: str | None
     if res.excluded_periods:
         lines.append(f"已剔除未过完的期间 {'、'.join(res.excluded_periods)}（截止 {cutoff.isoformat()}），不参与任何计算。")
     flat = " —— 变化不到 ±2%，应表述为基本持平" if res.total_growth is not None and abs(res.total_growth) < MICRO_DELTA else ""
-    # Put each period beside its value: on 116, `t_67c48a17a6a8` labeled this January–August total as January–September in the answer.
+    # Put each period beside its value: on 116, `an observed task` labeled this January–August total as January–September in the answer.
     # The first line stated the comparison basis, but copied values lost their periods. Do not rely on rechecking; keep periods with values.
     lines.append(
         f"整体（{res.current_label} 比 {res.base_label}）：{_fmt_pct(res.total_growth)}"

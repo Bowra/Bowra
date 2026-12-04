@@ -9,10 +9,12 @@ from typing import Any
 class ChatAttachmentAccessError(ValueError):
     """Finite attachment failure shared by HTTP admission and queue replay."""
 
-    def __init__(self, status_code: int, code: str) -> None:
+    def __init__(self, status_code: int, code: str, details: Mapping[str, Any] | None = None) -> None:
         super().__init__(code)
         self.status_code = status_code
         self.code = code
+        #: Safe details for the person, such as which comments of a batch are no longer found.
+        self.details = dict(details or {})
 
 
 def _ref_value(ref: Mapping[str, Any], camel: str, snake: str) -> Any:
@@ -145,7 +147,7 @@ async def validate_chat_attachment_access(
         try:
             await resolve_document_selections(artifact_store, refs, user_id=user_id, workspace_id=workspace_id, session_id=session_id or "")
         except (ValueError, TypeError, KeyError) as exc:
-            raise ChatAttachmentAccessError(409, "document_selection_unavailable") from exc
+            raise ChatAttachmentAccessError(409, "document_selection_unavailable", getattr(exc, "details", None)) from exc
 
     if any(ref.get("presentationSelection") is not None for ref in refs):
         from bowhead_core.presentation_selection import resolve_presentation_selections
@@ -153,4 +155,4 @@ async def validate_chat_attachment_access(
         try:
             await resolve_presentation_selections(artifact_store, refs, user_id=user_id, workspace_id=workspace_id, session_id=session_id or "")
         except (ValueError, TypeError, KeyError) as exc:
-            raise ChatAttachmentAccessError(409, "presentation_selection_unavailable") from exc
+            raise ChatAttachmentAccessError(409, "presentation_selection_unavailable", getattr(exc, "details", None)) from exc

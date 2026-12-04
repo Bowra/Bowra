@@ -69,3 +69,32 @@ describe("Word references on a chip (docx inline edit design §7.4)", () => {
     expect(onRemoveSlide).toHaveBeenCalledWith("w1", 5);
   });
 });
+
+describe("comments on a chip (office-comments design §11.3)", () => {
+  const commented = {
+    ...deck([]),
+    presentationSelection: {
+      version: 3 as const,
+      artifactId: "art_deck",
+      comments: [
+        { n: 1, slideIndex: 1, slideId: 256, anchor: "element" as const, elementKey: "256:2", elementName: "文本框「标题」", elementKind: "text" as const, note: "标题加上年份" },
+        { n: 2, slideIndex: 4, slideId: 260, anchor: "slide" as const, point: { x: 0.5, y: 0.5 }, note: "拆成两页" },
+      ],
+    },
+  };
+
+  it("counts the comments and removes one from its list", async () => {
+    const onRemoveComment = vi.fn();
+    const { container } = renderIntl(<AttachmentChip item={commented} onRemove={() => {}} onRemoveComment={onRemoveComment} />, { locale: "zh-CN" });
+    expect(container.querySelector(".v2-chip")).toHaveTextContent("2 条批注");
+    fireEvent.click(screen.getByRole("button", { name: "查看批注" }));
+    expect(await screen.findByRole("menuitem", { name: "移除第 2 条批注" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "移除第 2 条批注" }));
+    expect(onRemoveComment).toHaveBeenCalledWith("a1", 2);
+  });
+
+  it("reads in English", () => {
+    const { container } = renderIntl(<AttachmentChip item={commented} onRemove={() => {}} />, { locale: "en-US" });
+    expect(container.querySelector(".v2-chip")).toHaveTextContent("2 comments");
+  });
+});

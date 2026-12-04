@@ -92,32 +92,29 @@ async def plugin_change_items(db: aiosqlite.Connection, team_id: str, changes: M
 
 
 async def agent_resources(db: aiosqlite.Connection, *, team_id: str, user_id: str, definition: Mapping[str, Any]) -> dict[str, Any]:
-    """Plugins and Tools a team Agent's live definition uses, with why the viewer cannot use some of them."""
-    from bowhead_core.resource_disable import (
-        KEY_BUILTIN_PLUGINS_DISABLED,
-        KEY_TEAM_PLUGINS_DISABLED,
-        KEY_TEAM_TOOL_STATES,
-        disabled_names,
-        tool_states,
-    )
+    """Plugins and Tools a team Agent's live definition uses, with why the viewer cannot use some of them.
+
+    Only the Team turns resources off (IA P1 tech design §2.7): a team Plugin it turned off, a built-in Plugin
+    whose Tools are all off, or a Tool that is off.
+    """
+    from bowhead_core.resource_disable import KEY_TEAM_TOOL_STATES, tool_states
 
     async def _setting(table: str, owner_column: str, owner: str, key: str) -> str | None:
         async with db.execute(f"SELECT value FROM {table} WHERE {owner_column}=? AND key=?", (owner, key)) as cursor:  # noqa: S608 -- fixed names
             row = await cursor.fetchone()
         return str(row[0]) if row else None
 
-    team_builtin_off = disabled_names(await _setting("team_settings", "team_id", team_id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
-    my_builtin_off = disabled_names(await _setting("user_settings", "user_id", user_id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
-    my_team_off = disabled_names(await _setting("user_settings", "user_id", user_id, KEY_TEAM_PLUGINS_DISABLED), KEY_TEAM_PLUGINS_DISABLED)
     states = tool_states(await _setting("team_settings", "team_id", team_id, KEY_TEAM_TOOL_STATES))
+    tools_off = {name for name, state in states.items() if not state["enabled"]}
 
     refs = [*(definition.get("builtin_plugin_ids") or []), *(definition.get("capability_ids") or [])]
     plugins = []
     for item in await plugin_items(db, team_id, [str(ref) for ref in refs]):
         if item["kind"] == "builtin":
-            reason = "disabled_by_team" if item["name"] in team_builtin_off else "disabled_by_me" if item["name"] in my_builtin_off else None
+            off = bool(item["tools"]) and all(tool in tools_off for tool in item["tools"])
         else:
-            reason = "disabled_by_team" if item.get("status") != "active" else "disabled_by_me" if item["id"] in my_team_off else None
+            off = item.get("status") != "active"
+        reason = "disabled_by_team" if off else None
         plugins.append({**item, "unavailable_reason": reason})
     tools = []
     for ref in _tool_refs(definition):

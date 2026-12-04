@@ -16,6 +16,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
+from bowhead_core.notification_service import SCHEDULED_TASKS_PATH
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
@@ -252,7 +253,7 @@ async def _collect_active_routines(
                 engine="routine",
                 nativeStatus=run.status,
                 title=job.name,
-                actionUrl="/team/settings/scheduled/",
+                actionUrl=SCHEDULED_TASKS_PATH,
                 startedAt=run.started_at,
                 updatedAt=run.started_at,
                 metadata={"jobId": job.id, "runId": run.id},

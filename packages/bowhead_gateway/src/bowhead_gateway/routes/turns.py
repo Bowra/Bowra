@@ -35,6 +35,7 @@ from bowhead_gateway.routes.auth import _current_user, _dev_user_fallback_enable
 from bowhead_gateway.source_access_projection import (
     ViewerSourceProjectionError,
     project_event_payloads_for_viewer,
+    with_trace_event_time,
 )
 from bowhead_gateway.terminal_protocol_rollout import (
     PersistedChatExecutionProtocol,
@@ -1352,7 +1353,7 @@ async def list_events(
                 safe_payloads = await project_event_payloads_for_viewer(
                     request,
                     turn_id,
-                    [(row.event_type, row.payload) for row in rows],
+                    [(row.event_type, with_trace_event_time(row.event_type, row.payload, row.occurred_at)) for row in rows],
                     event_ordinals=[row.event_seq for row in rows],
                 )
             except ViewerSourceProjectionError as exc:
@@ -1420,7 +1421,7 @@ async def list_events(
         safe_payloads = await project_event_payloads_for_viewer(
             request,
             turn_id,
-            [(row.event_type, row.payload) for row in rows],
+            [(row.event_type, with_trace_event_time(row.event_type, row.payload, row.occurred_at)) for row in rows],
         )
     except ViewerSourceProjectionError as exc:
         raise HTTPException(

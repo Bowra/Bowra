@@ -12,10 +12,14 @@ from types import SimpleNamespace
 
 import pytest
 from bowhead_core.sandbox_inputs_normalize import (
+    READ_AS_KEY,
+    describe_unavailable_input,
     normalize_sandbox_inputs,
     normalize_sandbox_tool_args,
     salvage_flattened_skill_invoke_args,
     salvage_misnested_sandbox_args,
+    unavailable_input_reason,
+    usable_data_files,
 )
 
 REAL = "art_ebc3a9edc075"
@@ -95,6 +99,78 @@ def test_shapes_we_cannot_read_are_passed_through(bad) -> None:
     src = {"d": bad}
     out, shapes = normalize_sandbox_inputs(src, _ctx(_Allowlist()))
     assert out == src and shapes == []
+
+
+# ── art_N, bare hex and refusal reasons (sandbox-file-refs-2026-12-04) ──────────
+def test_prefixed_list_number_is_read_as_the_list_entry_and_marked() -> None:
+    """`art_17`: the list shows id="17" while Tool results say art_...; 62 of 62 such values failed on 116."""
+    out, shapes = normalize_sandbox_inputs({"rows": {"artifact_id": "art_17"}}, _ctx(_Allowlist()))
+    assert out["rows"] == {"artifact_id": REAL, READ_AS_KEY: "art_17"}
+    assert shapes == ["prefixed_simple_int"]
+    bare, bare_shapes = normalize_sandbox_inputs({"rows": "art_17"}, _ctx(_Allowlist()))
+    assert bare["rows"] == {"artifact_id": REAL, READ_AS_KEY: "art_17"} and bare_shapes == ["prefixed_simple_int"]
+
+
+@pytest.mark.parametrize("value", ["art_12", "art_99", "art_12345"])
+def test_prefixed_number_without_a_data_entry_is_kept_as_written(value: str) -> None:
+    al = _Allowlist(mapping={"17": REAL, "12": "sec_abc"}, kinds={17: "data", 12: "chart"})
+    out, shapes = normalize_sandbox_inputs({"rows": {"artifact_id": value}}, _ctx(al))
+    assert out["rows"] == {"artifact_id": value} and shapes == []
+
+
+def test_bare_twelve_hex_gets_its_prefix() -> None:
+    out, shapes = normalize_sandbox_inputs({"rows": {"artifact_id": REAL.removeprefix("art_")}}, _ctx(None))
+    assert out["rows"] == {"artifact_id": REAL} and shapes == ["bare_artifact_hex"]
+
+
+def test_plain_number_reading_is_not_marked() -> None:
+    out, _shapes = normalize_sandbox_inputs({"rows": {"artifact_id": "17"}}, _ctx(_Allowlist()))
+    assert READ_AS_KEY not in out["rows"]
+
+
+def test_add_chart_reads_the_same_forms_through_the_shared_resolver() -> None:
+    """One rule for both consumers: add_chart's data ref and sandbox inputs accept the same values."""
+    from bowhead_core.canvas_tools import _guard_data_ref, resolve_simple_data_ref
+
+    ctx = _ctx(_Allowlist())
+    assert resolve_simple_data_ref("art_17", ctx) == (REAL, "data")
+    assert _guard_data_ref("art_17", ctx) == REAL
+    assert _guard_data_ref(REAL.removeprefix("art_"), ctx) == REAL
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("kbf_0123456789ab", "knowledge_base_file"),
+        ("art_5bd45dfd3d40", "not_found_or_not_readable"),
+        ("99", "number_not_in_list"),
+        ("art_99", "number_not_in_list"),
+        ("12", "number_is_chart"),
+        ("art_12", "number_is_chart"),
+        ("sales.csv", "not_a_file_reference"),
+    ],
+)
+def test_unavailable_input_reason_names_the_form(value: str, reason: str) -> None:
+    al = _Allowlist(mapping={"17": REAL, "12": "sec_abc"}, kinds={17: "data", 12: "chart"})
+    assert unavailable_input_reason(value, _ctx(al)) == reason
+
+
+def test_refusal_sentences_name_input_value_and_reason() -> None:
+    assert describe_unavailable_input("rows", "art_12", "number_is_chart") == "inputs.rows: entry 12 of this run's list is a chart, not a data file"
+    assert describe_unavailable_input("rows", "art_99", "number_not_in_list") == "inputs.rows: 'art_99' is not an entry of this run's data list"
+    assert "knowledge-base file id" in describe_unavailable_input("kb", "kbf_x", "knowledge_base_file")
+    # A missing file and a file the caller may not read read the same.
+    assert describe_unavailable_input("rows", REAL, "not_found_or_not_readable") == f"inputs.rows: no file with id '{REAL}' is available to this run"
+
+
+def test_usable_data_files_lists_both_forms_or_says_where_ids_come_from() -> None:
+    class _Choices(_Allowlist):
+        def choices_of_kind(self, kind: str):
+            return [(17, REAL, "各省营业额")] if kind == "data" else []
+
+    assert usable_data_files(_ctx(_Choices())) == f"Data files of this run: 17 or {REAL} (各省营业额)."
+    empty = usable_data_files(_ctx(None))
+    assert "no entries yet" in empty and "_ref_artifact_id" in empty
 
 
 # ── L2b: nested-shape salvage ────────────────────────────────────────────────

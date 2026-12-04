@@ -4,11 +4,11 @@ A space is the collaboration boundary inside a team. Space roles decide who can 
 
 ## Space roles
 
-| Role                | What it is for                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| Space administrator | Manages the space, its membership, and supported space settings.                                    |
-| Collaborator        | Works with resources shared in the space, subject to each resource's audience and data permissions. |
-| Viewer              | Reads content shared for viewing, without ordinary editing or management actions.                   |
+| Role          | What it is for                                                                                      |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| Administrator | Manages the space, its membership, and supported space settings.                                    |
+| Member        | Works with resources shared in the space, subject to each resource's audience and data permissions. |
+| Viewer        | Reads content shared for viewing, without ordinary editing or management actions.                   |
 
 ## Join and manage a space
 

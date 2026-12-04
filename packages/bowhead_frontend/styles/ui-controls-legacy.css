@@ -2067,65 +2067,6 @@
 
 /* @section accept-a:people —— page-by-page acceptance A · team/members, space settings: legacy classes ported verbatim from inline styles (no prefix). */
 
-/* Team settings · spaces (components/settings/team-spaces-admin.tsx) */
-.legacy-tsa-section-title {
-  margin: 0;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  line-height: 1.4;
-}
-.legacy-tsa-section-hint {
-  margin: 4px 0 12px;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-}
-.legacy-tsa-aligned {
-  height: 40px;
-  min-height: 40px;
-  white-space: nowrap;
-}
-.legacy-tsa-list-head {
-  margin-bottom: 12px;
-}
-.legacy-tsa-list {
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-lg);
-  background: var(--c-surface);
-  overflow: hidden;
-}
-.legacy-tsa-row {
-  padding: 12px 14px;
-  border-bottom: var(--rule-w, 1px) solid var(--c-line);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-}
-.legacy-tsa-row-main {
-  min-width: 0;
-}
-.legacy-tsa-row-title {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.legacy-tsa-row-status {
-  color: var(--c-ink-3);
-  font-size: 0.6875rem;
-}
-.legacy-tsa-row-counts {
-  color: var(--c-ink-2);
-  font-size: 0.6875rem;
-  margin-top: 4px;
-}
-.legacy-tsa-row-note {
-  color: var(--c-ink-3);
-  font-size: 0.6875rem;
-  margin-top: 4px;
-}
-
 /* Space settings · space access (components/settings/members.tsx): add-member row */
 .legacy-members-add-row {
   display: flex;
@@ -2756,7 +2697,7 @@
   color: var(--c-ink-4);
 }
 
-/* Team settings · team processes (app/(app)/team/settings/workflows/page.tsx; parts matching built-in-agent cards reuse legacy-ai-sa-*) */
+/* Skills › 团队技能 tab (components/settings/team-skills-content.tsx; parts matching built-in-agent cards reuse legacy-ai-sa-*) */
 .legacy-ai-mt8 {
   margin-top: 8px;
 }
@@ -3750,23 +3691,6 @@
   font-size: 0.75rem;
   color: var(--c-ink-2);
   overflow-wrap: anywhere;
-}
-
-/* @section style-tail:spaces —— style finish · team spaces: original create-space field/admin-dialog inline styles (components/settings/team-spaces-admin.tsx). */
-.legacy-tsa-admins-hint {
-  margin-top: 0;
-}
-.legacy-tsa-admins-add {
-  display: flex;
-}
-.legacy-tsa-admins-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-}
-.legacy-tsa-admins-name {
-  min-width: 0;
 }
 
 /* @section style-tail:usage —— style finish · usage-location drawer/summary (components/settings/resource-usage.tsx; tools, skills and skills drawer share): legacy classes ported verbatim from inline styles. */

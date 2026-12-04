@@ -430,7 +430,7 @@ async def test_sandbox_guidance_respects_the_skill_permission_without_removing_t
     if flat_entry == "unconfigured":
         ctx.unconfigured_capability_tools = frozenset({"python_exec"})
     if sandbox_permission == "disabled":
-        ctx.resource_disable_state = DisableState(team_builtin_plugins=frozenset({"code-computation"}))
+        ctx.resource_disable_state = DisableState(team_tools=frozenset({"python_sandbox"}))
     router = _ScriptedRouter(
         LLMResponse(content="", tool_calls=[ToolCall(id="query", name="bi_query", arguments={})]),
         LLMResponse(content="", tool_calls=[ToolCall(id="check", name="skill_invoke", arguments={"name": "document-check"})]),

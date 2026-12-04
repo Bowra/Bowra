@@ -214,6 +214,11 @@
 :root:root .am-card :is(.am-card-title-row, .am-developer) {
   grid-column: 2;
 }
+/* Built-in cards have no source line (the 「Bowhead 内置」 heading says it): the mark takes one row, centred with the
+   name, instead of leaving an empty second row under the name. */
+:root:root .am-card .am-card-main:not(:has(.am-developer)) .am-artwork {
+  grid-row: 1;
+}
 :root:root .am-card .am-card-title-row h3 {
   margin: 0;
 }

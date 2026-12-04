@@ -20,7 +20,7 @@ The change saves at once and also stops reminders that are already due. It does 
 
 ## See whether a task's email went out
 
-Open **Team settings → Scheduled tasks** and select **Run history** for the task. Under each run you can see whether its result email or alert email was sent. When one was not sent, the line says why and what to do, with a reference you can give your administrator.
+Open **Scheduled Tasks** in the main sidebar and select **Run history** for the task. Under each run you can see whether its result email or alert email was sent. When one was not sent, the line says why and what to do, with a reference you can give your administrator.
 
 ## Notes
 

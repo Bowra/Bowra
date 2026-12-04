@@ -1,6 +1,6 @@
 # Créer et gérer des tâches planifiées
 
-Ouvrez les tâches planifiées depuis le Centre des capacités si cette entrée est disponible. La page de gestion liste les tâches et leur prochaine exécution.
+Ouvrez **Tâches planifiées** dans la barre latérale principale, sous **Mes rapports**. La page liste les tâches et leur prochaine exécution ; le nombre à côté de l’entrée indique combien de tâches sont actives.
 
 1. Créez et nommez la tâche. Choisissez l’espace, puis précisez la question, le résultat attendu et le périmètre des données. Si vous sélectionnez un Agent ou un workflow, vérifiez son accès aux sources nécessaires.
 2. Choisissez par exemple une exécution quotidienne, en semaine, hebdomadaire ou manuelle. Vérifiez le fuseau horaire et la prochaine exécution. Pour une autre fréquence, les réglages avancés acceptent une expression Cron à cinq champs.

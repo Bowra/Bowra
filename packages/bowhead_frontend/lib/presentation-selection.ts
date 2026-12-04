@@ -7,6 +7,8 @@
  * what 「引用这一页」 produces. A reference names one version, so the slide number identifies a slide.
  */
 
+
+import { canonicalizePresentationComments, type PresentationComments } from "@/lib/office-comments";
 export type PresentationSelectionKind = "text" | "table" | "chart" | "picture" | "smartart" | "ole" | "other";
 
 export interface PresentationElementSelection {
@@ -25,7 +27,8 @@ export interface PresentationSlidesSelection {
   slides: Array<{ slideIndex: number; slideId?: number }>;
 }
 
-export type PresentationSelection = PresentationElementSelection | PresentationSlidesSelection;
+/** Version 3 is a comment batch (office-comments design §6); its wire and rules live in office-comments.ts. */
+export type PresentationSelection = PresentationElementSelection | PresentationSlidesSelection | PresentationComments;
 
 /** At most this many pages ride in one reference (design §13.6, D1). */
 export const MAX_REFERENCED_SLIDES = 10;
@@ -60,6 +63,7 @@ export function canonicalizePresentationSelection(value: unknown): PresentationS
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (v.version === 2) return canonicalizeSlides(v);
+  if (v.version === 3) return canonicalizePresentationComments(v);
   if (Object.keys(v).some((key) => !KEYS.includes(key)) || v.version !== 1) return null;
   if (typeof v.artifactId !== "string" || v.artifactId.length < 1 || v.artifactId.length > 128) return null;
   const hasSlideId = v.slideId !== undefined;
@@ -93,7 +97,7 @@ export function presentationSlideSelection(artifactId: string, slideIndex: numbe
 
 /** The whole slides a selection names, in page order; none for an element. */
 export function referencedSlides(selection: PresentationSelection | null | undefined): number[] {
-  if (!selection) return [];
+  if (!selection || selection.version === 3) return [];
   if (selection.version === 2) return selection.slides.map((slide) => slide.slideIndex);
   return selection.elementKey === undefined ? [selection.slideIndex] : [];
 }
@@ -111,10 +115,11 @@ export function toggleSlide(
   slideIndex: number,
   slideId?: number,
 ): { selection: PresentationSlidesSelection | null; outcome: SlideToggleOutcome } {
+  // An element or a comment batch of the file gives way to the page (one reference per file).
   const slides = current && current.artifactId === artifactId
     ? current.version === 2
       ? current.slides
-      : current.elementKey === undefined ? [{ slideIndex: current.slideIndex, ...(current.slideId ? { slideId: current.slideId } : {}) }] : []
+      : current.version === 1 && current.elementKey === undefined ? [{ slideIndex: current.slideIndex, ...(current.slideId ? { slideId: current.slideId } : {}) }] : []
     : [];
   if (slides.some((slide) => slide.slideIndex === slideIndex)) {
     const rest = slides.filter((slide) => slide.slideIndex !== slideIndex);

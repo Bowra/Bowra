@@ -81,7 +81,7 @@ Wenn Ihre Bereitstellung n8n-Workflow-Tools aktiviert, kann eine MCP-Quelle, die
 3. Wählen Sie neben einem Workflow **Prüfen**. Wählen Sie die Kategorie danach, was der Workflow mit Daten tut, schreiben Sie die Beschreibung, die das Modell liest, und prüfen Sie das Eingabeschema: die Felder des Webhook-Request-Bodys. Der Entwurf listet die Felder, die die veröffentlichte Version liest; ergänzen Sie Typen und kennzeichnen Sie Pflichtfelder.
 4. Wählen Sie **Freigeben**. Ab der nächsten Aufgabe ist der Workflow ein Tool.
 
-Der Assistent kann freigegebene Workflows in jeder Aufgabe verwenden. Um einem eigenen Agent die Workflows einer Quelle zu geben, erstellen Sie unter **Fähigkeitszentrum → Plugins → Team-Plugins verwalten** ein Plugin aus der Vorlage **n8n-Workflows** und wählen dieses Plugin im Agent aus.
+Der Assistent kann freigegebene Workflows in jeder Aufgabe verwenden. Um einem eigenen Agent die Workflows einer Quelle zu geben, erstellen Sie unter **Fähigkeitszentrum → Plugins → Team-Plugins** ein Plugin aus der Vorlage **n8n-Workflows** und wählen dieses Plugin im Agent aus.
 
 Gut zu wissen:
 

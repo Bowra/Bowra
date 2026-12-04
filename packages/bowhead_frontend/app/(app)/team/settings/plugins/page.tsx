@@ -1,21 +1,14 @@
 "use client";
 
-import { useTranslations } from "next-intl";
-import { SettingsShell } from "@/components/settings/settings-shell";
-import { TeamPluginsContent } from "@/components/settings/team-plugins-content";
-import { SettingsPageHeader } from "@/components/shell/page-frame";
+// Team Plugins moved to the Plugins page's 团队插件 tab (/capabilities/plugins/team/); this stub keeps bookmarks and
+// earlier links working.
+import { useEffect } from "react";
 
-export default function TeamPluginsPage() {
-  const t = useTranslations("settings.team_capabilities");
-  // The route draws the head, so the title stays while the team role is checked; the return link to the Capability
-  // Center sits in its crumb, and the page adds New plugin to it.
-  return (
-    <SettingsShell
-      active="capabilities"
-      title={t("title")}
-      header={<SettingsPageHeader title={t("title")} description={t("intro")} />}
-    >
-      <TeamPluginsContent />
-    </SettingsShell>
-  );
+import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
+import { useAppRouter } from "@/lib/use-app-router";
+
+export default function LegacyRedirect() {
+  const router = useAppRouter();
+  useEffect(() => router.replace(`${TEAM_PLUGINS_PATH}${window.location.search}${window.location.hash}`), [router]);
+  return null;
 }

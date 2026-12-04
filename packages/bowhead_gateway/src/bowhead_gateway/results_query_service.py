@@ -471,6 +471,8 @@ def _position_artifacts(
             capabilities = (*capabilities, "edit_presentation")
         if writable and not report_only and _document_editable(entry.artifact):
             capabilities = (*capabilities, "edit_document")
+        if "reference_in_chat" in capabilities and _commentable(entry.artifact):
+            capabilities = (*capabilities, "comment_in_chat")
         projected = replace(
             projected,
             key=str(entry.sort_tuple[-1]),
@@ -482,6 +484,16 @@ def _position_artifacts(
         synthetic_before = sum(compare_sort_tuples(item.sort_tuple, projected.sort_tuple) < 0 for item in synthetics)
         out.append(replace(projected, position=entry.position + synthetic_before))
     return out
+
+
+def _commentable(artifact: object) -> bool:
+    """A deck or Word file a person can comment on for the AI (office-comments tech design §10), while the switch is on."""
+    from bowhead_core.document_edit import is_word_document
+    from bowhead_core.office_comments import comments_enabled
+    from bowhead_core.presentation_edit import is_presentation
+
+    mime, filename = getattr(artifact, "mime", None), getattr(artifact, "filename", None)
+    return comments_enabled() and (is_presentation(mime, filename) or is_word_document(mime, filename))
 
 
 def _document_editable(artifact: object) -> bool:

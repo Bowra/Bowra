@@ -79,6 +79,7 @@ import {
   applyStepStarted,
   dropLegacyFailureAnswer,
   getTurnSnapshot,
+  observeExecutionTrace,
   pushDraftBeat,
   pushLiteBeat,
   pushPickerBeat,
@@ -270,6 +271,11 @@ export function dispatchToTurnStore(
   if (!rawPayload || typeof rawPayload !== "object") return false;
   const payload = rawPayload as Record<string, unknown>;
   const cardId = pickCardId(payload);
+  const traceTurnId = cardId ?? pickTurnId(payload) ?? streamTurnId;
+  if (traceTurnId && (!streamTurnId || traceTurnId === streamTurnId)) {
+    observeExecutionTrace(traceTurnId, eventName, payload, readEvtSeq(payload), options?.frameBatchedText === true
+      && (eventName === "narrative.delta" || eventName === "partial_answer"));
+  }
   if (eventName === "tool_result" || eventName === "step_done") {
     projectCoachCaseEffects(payload, streamTurnId ?? cardId ?? null);
     projectCoachChangeEffects(payload, streamTurnId ?? cardId ?? null);
@@ -284,6 +290,9 @@ export function dispatchToTurnStore(
   }
 
   switch (eventName) {
+    case "llm.call_started":
+    case "llm.call_timing":
+      return true;
     case "llm.retry_scheduled": {
       // Live frames carry no card_id; replay backfills it. Fall back to the stream's turn.
       const turnId = cardId ?? pickTurnId(payload) ?? streamTurnId ?? null;
@@ -1114,6 +1123,8 @@ export function dispatchToTurnStore(
  */
 const MODEL_RETRY_PRESERVING_EVENTS: ReadonlySet<string> = new Set([
   "turn.llm_invocation",
+  "llm.call_started",
+  "llm.call_timing",
   "turn.effect_disclosure_settled",
   "llm.stream_restarted",
   "agent.collaboration",

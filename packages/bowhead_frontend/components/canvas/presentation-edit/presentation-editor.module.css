@@ -417,6 +417,13 @@
 .stripPage:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 3px; }
 .railCanvas { display: block; width: 100%; height: auto; border-radius: 3px; background: var(--c-fill-1); }
 .stripReference { position: absolute; right: 4px; bottom: 4px; visibility: hidden; }
+/* Comments on the page (office-comments design §11.1): the pins' fixed blue, so it reads the same on any theme. */
+.stripComments {
+  position: absolute; top: 4px; right: 4px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box;
+  display: inline-grid; place-items: center; border-radius: var(--r-pill);
+  background: #1754db; color: #ffffff; box-shadow: 0 0 0 1px #ffffff;
+  font: 700 var(--fs-xs) / 1 var(--font-control); pointer-events: none;
+}
 .stripReference[data-shown], .stripThumb:hover .stripReference, .stripThumb:focus-within .stripReference { visibility: visible; }
 @media (hover: none) { .stripReference { visibility: visible; } }
 

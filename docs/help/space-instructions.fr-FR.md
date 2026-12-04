@@ -10,7 +10,7 @@ La **description** dans Général présente l’usage de l’espace. Les **consi
 
 Les administrateurs d’espace et les administrateurs d’équipe peuvent modifier les instructions. Un administrateur d’équipe n’a pas besoin de rejoindre l’espace.
 
-1. En tant qu’administrateur d’espace, ouvrez l’espace et choisissez **Paramètres de l’espace → Consignes de travail de l’IA**. En tant qu’administrateur d’équipe, ouvrez **Paramètres de l’équipe → Espaces**, ouvrez le menu **Autres actions** de l’espace et choisissez **Consignes de travail de l’IA**.
+1. En tant qu’administrateur d’espace, ouvrez l’espace et choisissez **Paramètres de l’espace → Consignes de travail de l’IA**. En tant qu’administrateur d’équipe, ouvrez **Paramètres de l’équipe → Espaces**, cliquez sur la ligne de l’espace pour ouvrir son détail, puis passez à l’onglet **Consignes de travail de l’IA**.
 2. Rédigez les instructions en langage courant, par exemple : « Les réponses s’adressent aux responsables commerciaux régionaux. Comparer par défaut avec le même mois de l’année précédente et garder des synthèses courtes. »
 3. Sélectionnez **Enregistrer**.
 

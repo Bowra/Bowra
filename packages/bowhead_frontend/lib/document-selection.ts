@@ -8,6 +8,8 @@
  * the other way round, as for decks.
  */
 
+
+import { canonicalizeDocumentComments, type DocumentComments } from "@/lib/office-comments";
 export interface DocumentParagraphSelection {
   version: 1;
   artifactId: string;
@@ -22,7 +24,8 @@ export interface DocumentPagesSelection {
   pages: Array<{ page: number }>;
 }
 
-export type DocumentSelection = DocumentParagraphSelection | DocumentPagesSelection;
+/** Version 3 is a comment batch (office-comments design §6); its wire and rules live in office-comments.ts. */
+export type DocumentSelection = DocumentParagraphSelection | DocumentPagesSelection | DocumentComments;
 
 export const MAX_REFERENCED_PAGES = 10;
 export const MAX_DOCUMENT_SELECTION_BYTES = 1024;
@@ -35,6 +38,7 @@ const fits = (wire: DocumentSelection) => new TextEncoder().encode(JSON.stringif
 export function canonicalizeDocumentSelection(value: unknown): DocumentSelection | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
+  if (v.version === 3) return canonicalizeDocumentComments(v);
   if (v.version === 1) {
     if (Object.keys(v).some((key) => !["version", "artifactId", "paragraphKey", "paragraphName"].includes(key))) return null;
     if (!isArtifactId(v.artifactId) || typeof v.paragraphKey !== "string" || !PARAGRAPH_KEY.test(v.paragraphKey)) return null;

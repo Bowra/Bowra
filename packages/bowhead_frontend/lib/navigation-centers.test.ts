@@ -26,7 +26,8 @@ describe("navigation ownership and authorization", () => {
     ["/team/settings/subagents/", "", "work"],
     ["/team/settings/subagents/compute/", "", "work"],
     ["/team/settings/tools/", "", "capabilities"],
-    ["/team/settings/scheduled/", "bind=sa_1", "capabilities"],
+    ["/team/settings/scheduled/", "bind=sa_1", "work"],
+    ["/scheduled/", "bind=sa_1", "work"],
     ["/team/settings/models/connections/edit/", "connection_id=c_1", "settings"],
     ["/space/settings/members/", "", "settings"],
     ["/settings/subagents/", "agent_id=sa_1", "work"],
@@ -44,7 +45,7 @@ describe("navigation ownership and authorization", () => {
       user("member", { subagent_creator: true, subagent_management_v2: true, personal_mcp: true }),
     );
     expect(groups.map((group) => group.key)).toEqual(["capability_resources"]);
-    expect(groups[0].items.map((item) => item.route)).toEqual(["/capabilities/", "/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/", "/team/settings/scheduled/"]);
+    expect(groups[0].items.map((item) => item.route)).toEqual(["/capabilities/", "/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/"]);
     expect(
       groups.flatMap((group) => group.items).some((item) => item.route === "/team/settings/tools/"),
     ).toBe(false);
@@ -82,7 +83,7 @@ describe("navigation ownership and authorization", () => {
     expect(centerActiveForRoute("/capabilities/", "type=plugins")).toBe("capabilities_catalog");
     expect(centerActiveForRoute("/capabilities/tools/", "")).toBe("tools_catalog");
     expect(centerActiveForRoute("/bowhead/capabilities/plugins/", "", "/bowhead")).toBe("capabilities_catalog");
-    for (const [path, expected] of [["/team/settings/tools/", "tools_catalog"], ["/team/settings/plugins/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"], ["/team/settings/scheduled/", "scheduled"]]) {
+    for (const [path, expected] of [["/team/settings/tools/", "tools_catalog"], ["/team/settings/plugins/", "capabilities_catalog"], ["/capabilities/plugins/team/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"]]) {
       expect(centerActiveForRoute(`/bowhead${path}`, "", "/bowhead")).toBe(expected);
     }
   });
@@ -90,7 +91,6 @@ describe("navigation ownership and authorization", () => {
   it("preserves a known origin without accepting arbitrary return URLs", () => {
     expect(withCapabilityReturn("/team/settings/tools/?oauth=success#source", "team")).toBe("/team/settings/tools/?oauth=success&capability_return=team#source");
     expect(capabilityReturnDestination("tools", "oauth=success&capability_return=team")).toEqual({ href: "/capabilities/", label: "overview" });
-    expect(capabilityReturnDestination("workflows", "capability_return=my_skills")).toEqual({ href: "/skills/?scope=mine", label: "my_skills" });
     expect(capabilityReturnDestination("tools", "capability_return=my_skills")).toBeNull();
     expect(capabilityReturnDestination("profile", "capability_return=team")).toBeNull();
     expect(capabilityReturnDestination("tools", "capability_return=https%3A%2F%2Funtrusted.example")).toBeNull();

@@ -5,13 +5,13 @@ import type { MeUser } from "@/lib/auth-api";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
 import { withCapabilityReturn, type CapabilityReturnOrigin } from "@/lib/navigation-centers";
+import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
 import { CapabilityLink } from "./capability-link";
 
 const DESTINATIONS = {
   agents: { route: "/team/settings/subagents/", label: "manage_builtins", button: "manage_builtins_button", gate: "subagent_creator" },
-  skills: { route: "/team/settings/workflows/", label: "manage_workflows", button: "manage_workflows_button", gate: "workflow_creator" },
   tools: { route: "/team/settings/tools/", label: "manage_tools", button: "manage_tools_button" },
-  plugins: { route: "/team/settings/plugins/", label: "manage_capabilities", button: "manage_capabilities_button" },
+  plugins: { route: TEAM_PLUGINS_PATH, label: "manage_capabilities", button: "manage_capabilities_button" },
 } as const;
 
 type ManagedResource = keyof typeof DESTINATIONS;

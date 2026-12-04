@@ -2,8 +2,9 @@
 
 import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Ellipsis as LucideEllipsis } from "lucide-react";
+import { Ellipsis as LucideEllipsis, MessageSquarePlus as LucideMessageSquarePlus } from "lucide-react";
 
+import { LucideGlyph } from "@/components/icon-refresh";
 import { Chat, Edit, FileDown, Folder, MoreH, Pin, RefreshCw } from "@/components/icons";
 import { FileShareAction } from "@/components/share/file-share-action";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ export function ResultObjectActions({
   onOpenHistory,
   onFeedbackUnsupported,
   onEditPresentation,
+  onComment,
 }: {
   artifactId: string;
   capabilities: ReadonlySet<ResultCapability>;
@@ -70,6 +72,8 @@ export function ResultObjectActions({
   feedbackRecorded?: boolean;
   compact?: CompactResultActions;
   onReference?: () => void;
+  /** 「批注」: mark places on the pages for the AI (office-comments design §11.1). */
+  onComment?: (trigger?: HTMLElement) => void;
   /** Replaces 「在对话中引用」 where it would be ambiguous, such as a deck's whole file. */
   referenceLabel?: string;
   onDownload?: () => void;
@@ -95,6 +99,7 @@ export function ResultObjectActions({
   const canSendFeedback = capabilities.has("feedback_unsupported") && Boolean(onFeedbackUnsupported);
   // Decks and Word files (docx inline edit design §8.4).
   const canEditPresentation = (capabilities.has("edit_presentation") || capabilities.has("edit_document")) && Boolean(onEditPresentation);
+  const canComment = capabilities.has("comment_in_chat") && Boolean(onComment);
   const canPin = capabilities.has("pin_result");
   const pinActions = useResultPinActions("results", { enabled: canPin });
   const showRawAction = !compact && canViewRaw && mode !== "raw";
@@ -142,6 +147,16 @@ export function ResultObjectActions({
           <Button variant={variantFor("edit")} icon={Edit} data-fit-key="edit" title={t("edit_presentation")}
             onClick={(event) => onEditPresentation?.(event.currentTarget)}>
             <span className="result-action-label">{t("edit_presentation")}</span>
+          </Button>
+        ) : null}
+        {canComment && compact ? (
+          <IconButton className="result-object-actions-trigger" label={t("comment")} icon={<LucideGlyph icon={LucideMessageSquarePlus} size={16} />}
+            onClick={(event) => onComment?.(event.currentTarget)} />
+        ) : null}
+        {canComment && !compact ? (
+          <Button variant="secondary" icon={LucideMessageSquarePlus} data-fit-key="comment" title={t("comment_title")}
+            onClick={(event) => onComment?.(event.currentTarget)}>
+            <span className="result-action-label">{t("comment")}</span>
           </Button>
         ) : null}
         {showReference ? (

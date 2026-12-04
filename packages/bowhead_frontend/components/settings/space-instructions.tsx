@@ -828,25 +828,34 @@ function PrefillReview({ editor, prefill, reviewed, onReviewed }: { editor: Edit
   );
 }
 
+/** What leaving the editor does: closing its dialog or drawer, or switching to another tab of the drawer. */
+export type SpaceInstructionsLeave = "close" | "switch";
+
 /**
- * Instructions for one Space in a dialog (a full-height sheet on phones). Save stays inside the footer; closing with
- * unsaved changes turns the footer into a confirmation instead of stacking a second dialog. With `prefill`, the first
- * step reviews the adopted wording as a line diff (the Agent-instructions prefill pattern) before it reaches the editor.
+ * The instructions editor for one Space as a body and a footer, for a dialog or a drawer tab. Save stays in the footer;
+ * leaving with unsaved changes (`requestLeave`) turns the footer into a confirmation instead of stacking a second
+ * dialog. With `prefill`, the first step reviews the adopted wording as a line diff (the Agent-instructions prefill
+ * pattern) before it reaches the editor.
  */
-export function SpaceInstructionsDialog({
+export function useSpaceInstructionsSurface({
   workspaceId,
-  name,
   prefill,
   onClose,
   onSaved,
 }: {
   workspaceId: string;
-  name: string;
   prefill?: SpaceInstructionsPrefill;
+  /** Close the dialog or drawer; the footer's Close asks first when there are unsaved changes. */
   onClose: () => void;
   /** Called after a successful save; `fromPrefill` says whether the saved text carried the applied suggestion. */
   onSaved?: (value: SpaceInstructionsValue, saved: { fromPrefill: boolean }) => void;
-}) {
+}): {
+  body: ReactNode;
+  footer: ReactNode;
+  busy: boolean;
+  /** Runs `action` now, or after the person confirms discarding unsaved changes. */
+  requestLeave: (action: () => void, kind?: SpaceInstructionsLeave) => void;
+} {
   const t = useTranslations("settings.space_instructions");
   const tPrefill = useTranslations("feedback_prefill");
   const tCommon = useTranslations("common");
@@ -856,7 +865,7 @@ export function SpaceInstructionsDialog({
   const [step, setStep] = useState<"review" | "edit">(prefill ? "review" : "edit");
   const [reviewed, setReviewed] = useState(false);
   const [applied, setApplied] = useState(false);
-  const [confirmClose, setConfirmClose] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState<{ action: () => void; kind: SpaceInstructionsLeave } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const saved = editor.saved;
@@ -867,14 +876,15 @@ export function SpaceInstructionsDialog({
   }, [editor.stale]);
   useEffect(() => {
     if (dirty) return;
-    setConfirmClose(false);
+    setPendingLeave(null);
   }, [dirty]);
 
-  const requestClose = () => {
+  const requestLeave = (action: () => void, kind: SpaceInstructionsLeave = "close") => {
     if (editor.saving) return;
-    if (dirty && step === "edit") setConfirmClose(true);
-    else onClose();
+    if (dirty && step === "edit") setPendingLeave({ action, kind });
+    else action();
   };
+  const requestClose = () => requestLeave(onClose);
 
   const save = async () => {
     // Claim the suggestion only while the draft still carries its wording (not after Discard, a restore or deleting it).
@@ -908,18 +918,27 @@ export function SpaceInstructionsDialog({
         </Button>
       </div>
     );
-  } else if (confirmClose) {
+  } else if (pendingLeave) {
     footer = (
       <div className={styles.footer} data-tone="warning">
         <span className={styles.footerStatus}>
           <AlertCircle size={14} aria-hidden />
-          {t("close_unsaved")}
+          {t(pendingLeave.kind === "switch" ? "leave_unsaved" : "close_unsaved")}
         </span>
-        <Button variant="secondary" onClick={() => setConfirmClose(false)}>
+        <Button variant="secondary" onClick={() => setPendingLeave(null)}>
           {t("keep_editing")}
         </Button>
-        <Button variant="danger" onClick={onClose}>
-          {t("discard_close")}
+        <Button
+          variant="danger"
+          onClick={() => {
+            const { action } = pendingLeave;
+            setPendingLeave(null);
+            // A drawer keeps the editor while its other tab shows, so the discarded text must not come back.
+            editor.reset();
+            action();
+          }}
+        >
+          {t(pendingLeave.kind === "switch" ? "discard_leave" : "discard_close")}
         </Button>
       </div>
     );
@@ -967,24 +986,58 @@ export function SpaceInstructionsDialog({
     );
   }
 
+  const body = (
+    <div className={styles.dialog}>
+      {!saved ? (
+        <LoadState editor={editor} layout="plain" />
+      ) : !saved.can_edit ? (
+        <ReadOnlyBody editor={editor} layout="inline" />
+      ) : step === "review" && prefill ? (
+        <PrefillReview editor={editor} prefill={prefill} reviewed={reviewed} onReviewed={setReviewed} />
+      ) : (
+        <>
+          <p className={styles.subtitle}>{t("subtitle")}</p>
+          <EditorNotices editor={editor} />
+          <EditorField editor={editor} id={fieldId} />
+          <HistoryDisclosure editor={editor} open={historyOpen} onOpenChange={setHistoryOpen} />
+        </>
+      )}
+    </div>
+  );
+
+  return { body, footer, busy: editor.saving, requestLeave };
+}
+
+/**
+ * Instructions for one Space in a dialog (a full-height sheet on phones), from the suggestion inbox. Team settings ›
+ * Spaces shows the same editor as a tab of the Space's drawer.
+ */
+export function SpaceInstructionsDialog({
+  workspaceId,
+  name,
+  prefill,
+  onClose,
+  onSaved,
+}: {
+  workspaceId: string;
+  name: string;
+  prefill?: SpaceInstructionsPrefill;
+  onClose: () => void;
+  /** Called after a successful save; `fromPrefill` says whether the saved text carried the applied suggestion. */
+  onSaved?: (value: SpaceInstructionsValue, saved: { fromPrefill: boolean }) => void;
+}) {
+  const t = useTranslations("settings.space_instructions");
+  const surface = useSpaceInstructionsSurface({ workspaceId, prefill, onClose, onSaved });
   return (
-    <Dialog title={t("dialog_title", { name })} width={720} presentation="sheet" busy={editor.saving} onClose={requestClose} footer={footer}>
-      <div className={styles.dialog}>
-        {!saved ? (
-          <LoadState editor={editor} layout="plain" />
-        ) : !saved.can_edit ? (
-          <ReadOnlyBody editor={editor} layout="inline" />
-        ) : step === "review" && prefill ? (
-          <PrefillReview editor={editor} prefill={prefill} reviewed={reviewed} onReviewed={setReviewed} />
-        ) : (
-          <>
-            <p className={styles.subtitle}>{t("subtitle")}</p>
-            <EditorNotices editor={editor} />
-            <EditorField editor={editor} id={fieldId} />
-            <HistoryDisclosure editor={editor} open={historyOpen} onOpenChange={setHistoryOpen} />
-          </>
-        )}
-      </div>
+    <Dialog
+      title={t("dialog_title", { name })}
+      width={720}
+      presentation="sheet"
+      busy={surface.busy}
+      onClose={() => surface.requestLeave(onClose)}
+      footer={surface.footer}
+    >
+      {surface.body}
     </Dialog>
   );
 }

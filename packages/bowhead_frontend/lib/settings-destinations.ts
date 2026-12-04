@@ -18,7 +18,7 @@ import {
 export type SettingsTabId =
   | "overview" | "profile" | "appearance" | "memory" | "people" | "members" | "workspaces" | "llm"
   | "datasource" | "tools" | "capabilities" | "workflows" | "subagents" | "access-requests" | "instructions"
-  | "mcp" | "scheduled" | "integrations" | "email-service" | "public-entries" | "oidc" | "license"
+  | "mcp" | "integrations" | "email-service" | "public-entries" | "oidc" | "license"
   | "openapi" | "security" | "export" | "team-appearance" | "general" | "feedback-inbox"
   | "file-retention" | "reference-retention" | "team-operations";
 
@@ -151,7 +151,7 @@ const PERSONAL_TABS: ReadonlySet<SettingsTabId> = new Set(["profile", "security"
 const SPACE_TABS: ReadonlySet<SettingsTabId> = new Set(["general", "instructions", "members"]);
 const TEAM_TABS: ReadonlySet<SettingsTabId> = new Set([
   "people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc",
-  "license", "openapi", "team-appearance", "tools", "capabilities", "subagents", "workflows", "scheduled",
+  "license", "openapi", "team-appearance", "tools", "capabilities", "subagents", "workflows",
   "feedback-inbox", "team-operations", "file-retention", "reference-retention",
 ]);
 /**
@@ -244,7 +244,6 @@ const TEAM_SEGMENT_TABS: Record<string, SettingsTabId> = {
   "public-entries": "public-entries",
   ...EXTRA_TEAM_SEGMENTS as Partial<Record<string, SettingsTabId>>,
   openapi: "openapi",
-  scheduled: "scheduled",
   "brand-appearance": "team-appearance",
   "feedback-inbox": "feedback-inbox",
   "team-operations": "team-operations",

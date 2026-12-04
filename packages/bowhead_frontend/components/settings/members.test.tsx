@@ -4,13 +4,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "@/messages/zh-CN.json";
 
+// The caller's Team role and their role in the current Space; each test starts as a Team admin who administers it.
+const caller = vi.hoisted(() => ({ teamRole: "team_admin", spaceRole: "admin" }));
 vi.mock("@/lib/auth-api", () => ({
-  fetchMe: vi.fn().mockResolvedValue({ id: "u_admin", team_role: "team_admin" }),
+  fetchMe: vi.fn(async () => ({ id: "u_admin", team_role: caller.teamRole })),
   fetchWithRefresh: (...args: Parameters<typeof fetch>) => fetch(...args),
 }));
 vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/use-space", () => ({
-  useSpace: () => ({ items: [{ id: "ws_1", name: "销售" }], activeId: "ws_1", loading: false, error: null }),
+  useSpace: () => ({
+    items: [{ id: "ws_1", name: "销售", role: caller.spaceRole }, { id: "ws_2", name: "财务", role: "admin" }],
+    activeId: "ws_1",
+    loading: false,
+    error: null,
+  }),
 }));
 
 import { SettingsMembers } from "./members";
@@ -18,6 +25,8 @@ import { SettingsMembers } from "./members";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  caller.teamRole = "team_admin";
+  caller.spaceRole = "admin";
 });
 
 describe("SettingsMembers", () => {
@@ -279,8 +288,8 @@ describe("changing a member's role", () => {
     await renderPage();
     const select = screen.getByLabelText("Bob 的角色") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "viewer" } });
-    const dialog = await screen.findByRole("dialog", { name: "把 Bob 改为只读成员？" });
-    expect(dialog.textContent).toContain("Bob 将从成员改为只读成员，不能再在此空间进行日常编辑，只能查看获准查看的内容。");
+    const dialog = await screen.findByRole("dialog", { name: "把 Bob 改为只读？" });
+    expect(dialog.textContent).toContain("Bob 将从成员改为只读，不能再在此空间进行日常编辑，只能查看获准查看的内容。");
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(select.value).toBe("member");
@@ -291,8 +300,86 @@ describe("changing a member's role", () => {
     mockFetch();
     await renderPage();
     fireEvent.change(screen.getByLabelText("Me 的角色"), { target: { value: "viewer" } });
-    const dialog = await screen.findByRole("dialog", { name: "把 Me 改为只读成员？" });
-    expect(dialog.textContent).toContain("Me 将从管理员改为只读成员，不能再管理此空间的设置和成员，也不能再进行日常编辑，只能查看获准查看的内容。");
+    const dialog = await screen.findByRole("dialog", { name: "把 Me 改为只读？" });
+    expect(dialog.textContent).toContain("Me 将从管理员改为只读，不能再管理此空间的设置和成员，也不能再进行日常编辑，只能查看获准查看的内容。");
     expect(dialog.textContent).toContain("这是你自己的角色。修改后，你将不能再在此页修改角色或移除成员。");
+  });
+});
+
+describe("the current Space only, with controls for what the caller may do", () => {
+  const MEMBERS = [
+    { user_id: "u_admin", role: "member", joined_at: "2026-09-20T10:00:00Z", email: "me@example.com", display_name: "Me" },
+    { user_id: "u_ann", role: "admin", joined_at: "2026-09-20T11:00:00Z", email: "ann@example.com", display_name: "Ann" },
+  ];
+  const mockFetch = () =>
+    vi.spyOn(global, "fetch").mockImplementation(async (input) => {
+      if (String(input).endsWith("/member-candidates")) return new Response(JSON.stringify({ items: [] }));
+      return new Response(JSON.stringify({ members: MEMBERS }));
+    });
+  const renderPage = async () => {
+    render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
+    await screen.findByText("Ann");
+  };
+
+  it("manages the Space the sidebar names, with no selector for another Space", async () => {
+    const fetchMock = mockFetch();
+    await renderPage();
+    expect(screen.queryByLabelText("访问权限对象")).toBeNull();
+    expect(screen.queryByRole("option", { name: "财务" })).toBeNull();
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes("/workspaces/ws_1/"))).toBe(true);
+  });
+
+  it("offers a Space administrator who is a Team admin the People page for people outside the Team", async () => {
+    mockFetch();
+    await renderPage();
+    const link = await screen.findByRole("link", { name: "打开「成员」页" });
+    expect(link.getAttribute("href")).toBe("/team/settings/people/");
+    expect(screen.getByText(/要添加团队以外的人，先在团队设置中把对方加入团队。/)).toBeTruthy();
+    // The head opens the same Space's details in team settings.
+    expect(screen.getByRole("link", { name: "在团队设置中打开" }).getAttribute("href")).toBe("/team/settings/spaces/?space=ws_1");
+  });
+
+  it("tells a Space administrator without a Team role who adds people to the Team, without a link they cannot open", async () => {
+    caller.teamRole = "member";
+    mockFetch();
+    await renderPage();
+    expect(await screen.findByText("要添加团队以外的人，请团队负责人或管理员先把对方加入团队。")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "打开「成员」页" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "在团队设置中打开" })).toBeNull();
+  });
+
+  it("lets a Team admin who is only a member add people, and disables role changes and removal with the reason", async () => {
+    caller.spaceRole = "member";
+    const fetchMock = mockFetch();
+    await renderPage();
+    expect(await screen.findByText(/你在这个空间是「成员」。你是团队管理员，可以添加成员；修改角色和移出成员要由本空间的管理员来做/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "打开「成员」页" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("combobox", { name: "团队成员" })).toBeTruthy();
+    expect((screen.getByLabelText("Ann 的角色") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Ann 的更多操作" }));
+    const remove = screen.getByRole("menuitem", { name: /移除/ });
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(remove.getAttribute("aria-describedby") ?? "")?.textContent).toBe("只有本空间的管理员能移出成员。");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT" || init?.method === "DELETE")).toBe(false);
+  });
+
+  it("shows a Space member without a Team role the list only, without reading candidates", async () => {
+    caller.teamRole = "member";
+    caller.spaceRole = "viewer";
+    const fetchMock = mockFetch();
+    await renderPage();
+    expect(await screen.findByText("你在这个空间是「只读」。只有空间管理员能添加成员、修改角色或移出成员。")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "团队成员" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "打开「成员」页" })).toBeNull();
+    expect((screen.getByLabelText("Ann 的角色") as HTMLSelectElement).disabled).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/member-candidates"))).toBe(false);
+  });
+
+  it("lists the Space roles in one order, most access first, with the read-only role named 只读", async () => {
+    mockFetch();
+    await renderPage();
+    const options = [...(screen.getByLabelText("角色") as HTMLSelectElement).options].map((option) => [option.value, option.text]);
+    expect(options).toEqual([["admin", "管理员"], ["member", "成员"], ["viewer", "只读"]]);
+    expect((screen.getByLabelText("角色") as HTMLSelectElement).value).toBe("member");
   });
 });

@@ -1,8 +1,11 @@
 """Per-turn removal of disabled Plugins and Tools.
 
-docs/drafts/agents/capability-center-plugins-tech-design.md §8: disabling a Plugin removes only what that
-Plugin contributed, while disabling a Tool removes it from every source. This module is pure: callers
-supply where each Tool came from (provenance) and the disable state read from settings.
+docs/drafts/agents/capability-center-plugins-tech-design.md §8, revised by
+docs/sprints/agent-resource-ia-2026-11-30/p1-tech-design.md §2: a Tool the Team turned off is removed from every
+source; a built-in Plugin has no switch of its own and contributes nothing once all its Tools are off; a team
+Plugin the Team turned off contributes nothing. Members have no personal switch on these Plugins; the settings
+assistant's Plugins keep Team and personal lists, read by ``configuration_agent.form_plugin_disabled``. This
+module is pure: callers supply where each Tool came from (provenance) and the disable state read from settings.
 """
 
 from __future__ import annotations
@@ -46,24 +49,20 @@ class ResourceProvenance:
 class DisableState:
     """Disable settings that apply to one user in one team."""
 
+    # The settings assistant's Plugins turned off for the Team and for the person (``form_plugin_disabled``).
     team_builtin_plugins: frozenset[str] = frozenset()
     user_builtin_plugins: frozenset[str] = frozenset()
     inactive_team_plugins: frozenset[str] = frozenset()
-    user_team_plugins: frozenset[str] = frozenset()
     # Built-in Tools whose team state is disabled, including default-off external_write Tools.
     team_tools: frozenset[str] = frozenset()
 
     def plugin_disabled_by(self, plugin: PluginContribution) -> DisabledBy | None:
+        """A team Plugin the Team turned off, or a built-in Plugin whose Tools are all off for the Team."""
         if plugin.kind == "builtin":
-            if plugin.id in self.team_builtin_plugins:
-                return "team"
-            if plugin.id in self.user_builtin_plugins:
-                return "user"
-            return None
+            disabled = {runtime_tool_name(name) for name in self.team_tools}
+            return "team" if plugin.tools and all(runtime_tool_name(tool) in disabled for tool in plugin.tools) else None
         if plugin.inactive or plugin.id in self.inactive_team_plugins:
             return "team"
-        if plugin.id in self.user_team_plugins:
-            return "user"
         return None
 
 
@@ -152,8 +151,8 @@ def attribute_system_tools(tools: Iterable[str]) -> ResourceProvenance:
 
 
 KEY_TEAM_TOOL_STATES = "builtin_tool_states"
+# Settings assistant Plugins only, for the Team (team_settings) and the person (user_settings).
 KEY_BUILTIN_PLUGINS_DISABLED = "builtin_plugins_disabled"
-KEY_TEAM_PLUGINS_DISABLED = "team_plugins_disabled"
 
 
 def _json_value(raw: str | None, expected: type, key: str) -> Any:
@@ -195,8 +194,8 @@ async def load_disable_state(db_path: str, team_id: str, user_id: str | None) ->
             user: dict[str, str] = {}
             if user_id:
                 async with db.execute(
-                    "SELECT key, value FROM user_settings WHERE user_id=? AND key IN (?, ?)",
-                    (user_id, KEY_BUILTIN_PLUGINS_DISABLED, KEY_TEAM_PLUGINS_DISABLED),
+                    "SELECT key, value FROM user_settings WHERE user_id=? AND key=?",
+                    (user_id, KEY_BUILTIN_PLUGINS_DISABLED),
                 ) as cursor:
                     user = {str(key): str(value) for key, value in await cursor.fetchall()}
             async with db.execute("SELECT id FROM team_capability WHERE team_id=? AND status!='active'", (team_id,)) as cursor:
@@ -208,7 +207,6 @@ async def load_disable_state(db_path: str, team_id: str, user_id: str | None) ->
         team_builtin_plugins=_names(team.get(KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED),
         user_builtin_plugins=_names(user.get(KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED),
         inactive_team_plugins=inactive,
-        user_team_plugins=_names(user.get(KEY_TEAM_PLUGINS_DISABLED), KEY_TEAM_PLUGINS_DISABLED),
         team_tools=team_disabled_tools(_json_value(team.get(KEY_TEAM_TOOL_STATES), dict, KEY_TEAM_TOOL_STATES)),
     )
 

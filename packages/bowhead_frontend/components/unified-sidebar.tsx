@@ -46,6 +46,7 @@ import {
 } from "@/components/brand-identity";
 import { useBrand } from "@/components/brand-provider";
 import {
+  Clock,
   Doc,
   Folder,
   History,
@@ -110,6 +111,7 @@ import {
   SettingsNavModelScope,
   SettingsSidebarNav,
   SidebarNavCounter,
+  useWorkNavCounters,
   type SettingsCounters,
 } from "@/components/settings-sidebar-nav";
 import type { SessionGroup } from "@/lib/types";
@@ -199,6 +201,7 @@ type IconComponent = ComponentType<
 const PRIMARY_ICONS: Record<SidebarPrimaryId, IconComponent> = {
   new_work: Plus,
   reports: Doc,
+  scheduled: Clock,
   library: Folder,
   agents: Bot,
   capabilities: Spark,
@@ -331,6 +334,8 @@ export function UnifiedSidebar({
     return navigationActive(active, navigationContext, pathname ?? "/", currentSearch, basePath());
   }, [currentSearch, navigationContext, pathname, settingsActiveTab]);
   const settingsRefreshKey = `${pathname ?? ""}?${currentSearch}`;
+  // Work routes show only the scheduled tasks count (the 工作 item); capability and settings routes get theirs from the nav model.
+  const workCounters = useWorkNavCounters(me, navigationContext === "work", settingsRefreshKey);
   const [compactSettingsGroup, setCompactSettingsGroup] =
     useState<SettingsGroupKey | null>(null);
   const navigation = useMemo(
@@ -947,6 +952,7 @@ export function UnifiedSidebar({
               onNewSession={() => void handleNewSession()}
               newSessionPending={isStartingNewSession}
               translate={t}
+              counters={workCounters}
             />
           </>,
         )
@@ -1294,6 +1300,7 @@ function ExpandedNavigation({
             >
               <Icon size={20} aria-hidden />
               <span>{translate(item.labelKey)}</span>
+              {item.counter ? <SidebarNavCounter counter={item.counter} value={counters[item.counter]} /> : null}
             </a>
           );
         }

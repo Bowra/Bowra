@@ -18,7 +18,7 @@ El cambio se guarda de inmediato y también detiene los recordatorios que ya est
 
 ## Comprobar si se envió el correo de una tarea
 
-Abra **Configuración del equipo → Tareas programadas** y seleccione **Historial de ejecución** de la tarea. En cada ejecución puede ver si se envió el correo de resultados o de alerta. Si no se envió, la línea indica el motivo, qué hacer y una referencia que puede dar a su administrador.
+Abra **Tareas programadas** en la barra lateral principal y seleccione **Historial de ejecución** de la tarea. En cada ejecución puede ver si se envió el correo de resultados o de alerta. Si no se envió, la línea indica el motivo, qué hacer y una referencia que puede dar a su administrador.
 
 ## Notas
 

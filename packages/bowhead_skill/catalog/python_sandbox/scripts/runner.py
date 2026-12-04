@@ -265,8 +265,10 @@ def _k_guess_dtype(values: list) -> str:
 
 #: Helpers copied into workdir on each run (available inside the sandbox via `from <module_name> import ...`).
 #: dirty_table = excel RC-6 dirty-table reading; period_growth = comparable periods for growth / YoY rankings;
-#: pptx_fill = describing and filling an existing PowerPoint file (text, tables, charts).
-_SANDBOX_HELPERS = ("dirty_table.py", "period_growth.py", "pptx_fill.py")
+#: pptx_fill = describing and filling an existing PowerPoint file (text, tables, charts);
+#: office_edit = the inline editors' style-keeping writers for .pptx and .docx, over the generated
+#: engine copies bh_presentation_edit / bh_document_edit (scripts/sync_sandbox_office_engines.py).
+_SANDBOX_HELPERS = ("dirty_table.py", "period_growth.py", "pptx_fill.py", "office_edit.py", "bh_presentation_edit.py", "bh_document_edit.py")
 
 
 _EAST_ASIAN_DATE_FORMAT_IDS = frozenset((*range(27, 37), *range(50, 59)))
@@ -640,17 +642,31 @@ def _fetch_artifact(artifact_id: str, gateway: str, target: Path, *, max_bytes: 
                 raise OSError("The file download ended before its declared size")
             return size, digest.hexdigest()
     except urllib.error.HTTPError as e:
-        # This route exists in every build, so a 404 almost certainly means BOWHEAD_GATEWAY_URL is misconfigured.
-        # Usually the deployment has a subpath (e.g. https://host/bowhead/) but only the domain was configured here,
-        # reaching the frontend SPA 404 page. A customer observed this on 2026-08-18: the same
-        # artifact ID returned 404 without the prefix and 200 with it. A bare "HTTP Error 404" hides the cause.
         if e.code == 404:
-            raise RuntimeError(
-                f"HTTP Error 404: Not Found (gateway={base}) —— 该 artifact 存在但这个 URL 取不到；"
-                "多半是 BOWHEAD_GATEWAY_URL 少了部署的 base path（子路径部署要写成 https://<host>/<prefix>），"
-                "或指向了前端而不是 app。",
-            ) from e
+            raise RuntimeError(_not_found_text(artifact_id, base, e)) from e
         raise
+
+
+def _not_found_text(artifact_id: str, base: str, error: urllib.error.HTTPError) -> str:
+    """Say which 404 this was. The files API answers JSON `file_not_found` for a missing file and for a file
+    the caller may not read alike. Any other 404 did not come from the files API: on 2026-08-18 a subpath
+    deployment configured without its prefix reached the frontend's 404 page, while the same id returned
+    200 with the prefix."""
+    content_type = str(error.headers.get("Content-Type") or "") if error.headers else ""
+    try:
+        body = error.read(4096)
+    except Exception:  # noqa: BLE001 — the status alone still decides the text
+        body = b""
+    if "json" in content_type and b"file_not_found" in body:
+        return (
+            f"HTTP 404 file_not_found: the gateway has no file {artifact_id} that this caller can read. "
+            "The id may be wrong, or the file was deleted after the call was checked."
+        )
+    return (
+        f"HTTP 404 from {base}/api/v1/files/{artifact_id} ({content_type or 'no content type'}): this address did not reach "
+        "the files API. BOWHEAD_GATEWAY_URL may lack the deployment's base path (a subpath deployment needs "
+        "https://<host>/<prefix>) or point to the frontend instead of the app. This is a deployment setting; changing the code does not fix it."
+    )
 
 
 # Authored-document formats an agent produces AS the user-facing deliverable —
@@ -1460,11 +1476,10 @@ class _BhInputs(dict):
         # 为空，若先判空就会把平台的锅说成「你没声明」，模型于是原地重试改代码。
         # A fetch failure must not be described as an absent input declaration.
         if _bh_unresolved:
-            _bh_left = ("本次仍可用的 key 是: %s 。" % ", ".join(sorted(self))) if self else "本次没有任何可用输入。"
+            _bh_left = ("Keys available in this call: %s." % ", ".join(sorted(self))) if self else "No input is available in this call."
             raise KeyError(
-                "%r —— 声明过的输入 %s **没能取到**（原因见 stderr 末尾的 "
-                "[runner] input errors）。这不是调用写法的问题，重写代码没用；"
-                "%s" % (_bh_k, ", ".join(_bh_unresolved), _bh_left)
+                "%r: declared input(s) %s could not be fetched; the reason is in [runner] input errors at the end of stderr. "
+                "Changing the code does not fetch them. %s" % (_bh_k, ", ".join(_bh_unresolved), _bh_left)
             )
         if not self:
             raise KeyError(
@@ -2668,7 +2683,7 @@ def main() -> int:
     # Files the code wrote that were not stored, with why; they fail the run without making it a code failure.
     not_saved: list[tuple[str, str]] = []
     # Saved work files the call neither declared as work (work_outputs, purpose='analysis') nor listed as results:
-    # the Tool tells the model the user does not receive them (the observed deployment an observed task).
+    # the Tool tells the model the user does not receive them (an observed task).
     undeclared_work: list[str] = []
     for p in sorted(workdir.iterdir()):
         if p.name in pre_existing:
@@ -2866,7 +2881,7 @@ def main() -> int:
             result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + _hint_text.format(files="; ".join(not_saved))
     # follow-up② command-mode deliverable-presence guard (design D3.5) addresses LLM-behavior P0 silent false
     # success: exit0 without top-level outputs fails with a model-legible hint (often after copying the relative
-    # `output/` directory from SKILL.md into the unscanned skill subtree). Never return ok:true/outputs:[] (an observed conversation cases).
+    # `output/` directory from SKILL.md into the unscanned skill subtree). Never return ok:true/outputs:[] (observed conversation cases).
     if _command_mode and result.get("ok") and not outputs:
         result["ok"] = False
         _hint = (
@@ -2959,7 +2974,7 @@ def _hint_missing_file(result: dict, resolved: dict, workdir: Path | None = None
     err = (result.get("stderr") or "") + (result.get("error") or "")
     if "FileNotFoundError" not in err and "No such file or directory" not in err:
         return
-    # 116 the regression case: writing work/game.html failed because an earlier call had created work/.
+    # Regression case: writing work/game.html failed because an earlier call had created work/.
     # A missing folder other than inputs/ is about the fresh working directory, not undeclared inputs.
     if (folder_hint := _missing_folder_hint(err, workdir, kept)) is not None:
         result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + folder_hint

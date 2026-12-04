@@ -1,9 +1,10 @@
 import type { MeUser } from "./auth-api";
 import { agentManagementTab, isAgentNavigationRoute } from "./agent-navigation";
 import { capabilityResourceNavigation, centerActiveForRoute, navigationContextForRoute, type CenterDestinationId } from "./navigation-centers";
+import { SCHEDULED_TASKS_PATH } from "./scheduled-tasks-path";
 
 export type SidebarActionId = "new_work";
-export type SidebarDirectId = "reports" | "agents";
+export type SidebarDirectId = "reports" | "scheduled" | "agents";
 export type SidebarGroupId = "library" | "capabilities" | "agents";
 export type SidebarPrimaryId =
   | SidebarActionId
@@ -105,6 +106,14 @@ export const UNIFIED_SIDEBAR_NAV: readonly SidebarPrimaryItem[] = [
     labelKey: "reports",
     route: "/reports/",
   },
+  // Scheduled tasks are work (P1 tech design §4); any signed-in member sees them, with the running count.
+  {
+    kind: "direct",
+    id: "scheduled",
+    labelKey: "centers.scheduled",
+    route: SCHEDULED_TASKS_PATH,
+    counter: "scheduled_active",
+  },
   {
     kind: "group",
     id: "library",
@@ -145,13 +154,13 @@ export const UNIFIED_SIDEBAR_NAV: readonly SidebarPrimaryItem[] = [
 export function visibleSidebarNavigation(access: SidebarAccessContext): SidebarPrimaryItem[] {
   return UNIFIED_SIDEBAR_NAV.flatMap<SidebarPrimaryItem>((item) => {
     if (item.kind === "group" && item.id === "capabilities") {
-      return [{ ...item, children: capabilityResourceNavigation(access.capabilities, access.authenticated ?? Boolean(access.teamRole)).map((resource) => ({
+      return [{ ...item, children: capabilityResourceNavigation(access.capabilities).map((resource) => ({
         id: resource.destination.id as CenterDestinationId,
         labelKey: `centers.${resource.destination.id}`,
         route: resource.route,
-        ...(resource.counter === "scheduled_active" ? { counter: "scheduled_active" as const } : {}),
       })) }];
     }
+    if (item.kind === "direct" && item.id === "scheduled" && !(access.authenticated ?? Boolean(access.teamRole))) return [];
     if (item.kind === "group" && item.id === "agents") {
       if (access.capabilities?.subagent_management_v2) return [item];
       const canManageBuiltins = (access.teamRole === "owner" || access.teamRole === "team_admin")

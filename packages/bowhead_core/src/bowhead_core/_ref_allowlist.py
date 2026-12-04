@@ -513,7 +513,7 @@ class RefAllowlist:
         #      canvas_sections had 0 sections matching `[num:…:src:]`.
         #   ② It alone asked for real IDs outside the list, which the model generalized to other fields:
         #      of 217 reference violations measured across 116, 48 used call_id in KB reference fields,
-        #      the second-largest category. Criteria: docs/sprints/artifact-addressing-2026-08-19/research.md §2.2.
+        #      the second-largest category. Criteria: docs/design/file-references.md §7 ②.
         # From now on, this block teaches only numbers from the list above. Do not add exceptions using IDs outside the list.
         parts.append("  * 不在列表里的 ID 一律视为幻觉, **不要写**; 引不到的可以不引 (caption-only OK)")
         parts.append(

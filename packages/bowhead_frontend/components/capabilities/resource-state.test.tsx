@@ -12,6 +12,7 @@ import {
   fetchUsageSummary,
   setBuiltinPluginMyState,
   setBuiltinPluginTeamState,
+  setBuiltinPluginToolStates,
   setBuiltinToolTeamState,
   type BuiltinPluginState,
 } from "@/lib/builtin-resources-api";
@@ -35,9 +36,11 @@ vi.mock("@/lib/builtin-resources-api", () => ({
   fetchUsageSummary: vi.fn(),
   setBuiltinPluginMyState: vi.fn(),
   setBuiltinPluginTeamState: vi.fn(),
+  setBuiltinPluginToolStates: vi.fn(),
   setBuiltinToolTeamState: vi.fn(),
-  setTeamPluginMyState: vi.fn(),
 }));
+
+const LABELS: Record<string, string> = { "web-research": "Web research", email: "Email", "knowledge-management": "Knowledge management" };
 
 function plugin(name: string, tools: string[], extra: Partial<BuiltinPluginState> = {}): BuiltinPluginState {
   return {
@@ -45,7 +48,7 @@ function plugin(name: string, tools: string[], extra: Partial<BuiltinPluginState
     version: 1,
     family: "general",
     selectable: true,
-    listing: { "en-US": { name: name === "web-research" ? "Web research" : "Email", description: "Desc" } },
+    listing: { "en-US": { name: LABELS[name] ?? name, description: "Desc" } },
     tools,
     tool_count: tools.length,
     skill_count: 0,
@@ -55,6 +58,11 @@ function plugin(name: string, tools: string[], extra: Partial<BuiltinPluginState
     my_disabled: false,
     ...extra,
   };
+}
+
+/** A settings-assistant Plugin; its name comes from the product copy (e.g. Team Administration Settings). */
+function settings(name: string, extra: Partial<BuiltinPluginState> = {}): BuiltinPluginState {
+  return plugin(name, [], { family: "settings", selectable: false, listing: {}, skill_count: 1, ...extra });
 }
 
 function authenticate(role: "owner" | "member") {
@@ -72,7 +80,6 @@ describe("Capability Center resource state", () => {
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({ tools: [], builtin_plugins: [], capabilities: [] });
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
       plugins: [plugin("web-research", ["web_search"]), plugin("email", ["send_email"], { version: 2 })],
-      team_plugins_my_disabled: [],
     });
     vi.mocked(fetchBuiltinTools).mockResolvedValue([
       { name: "web_search", risk: "read", enabled: true },
@@ -87,6 +94,7 @@ describe("Capability Center resource state", () => {
     });
     vi.mocked(setBuiltinPluginTeamState).mockResolvedValue();
     vi.mocked(setBuiltinPluginMyState).mockResolvedValue();
+    vi.mocked(setBuiltinPluginToolStates).mockResolvedValue();
     vi.mocked(setBuiltinToolTeamState).mockResolvedValue();
     vi.mocked(listSources).mockResolvedValue([]);
     vi.mocked(fetchUsageSummary).mockResolvedValue({ builtin_tools: {}, builtin_plugins: {}, team_plugins: {}, external_tools: {} });
@@ -96,43 +104,48 @@ describe("Capability Center resource state", () => {
     vi.clearAllMocks();
   });
 
-  it("marks a Plugin whose Tools are not configured as not ready", async () => {
-    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-      plugins: [plugin("image-generation", ["image_generate"], { ready: false, unavailable_tools: ["image_generate"] })],
-      team_plugins_my_disabled: [],
-    });
-    authenticate("member");
-    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    expect(await screen.findByText("Not ready")).toBeTruthy();
-  });
-
-  it("previews who is affected before a team disables a Plugin", async () => {
+  it("leaves built-in Tool groups to the Tools page and says so under the table", async () => {
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    await screen.findByText("Web research");
-    // "Team" and "Personal use" are named once, in the header.
+    const note = await screen.findByTestId("plugins-builtin-on-tools");
+    expect(note.textContent).toContain("Built-in Tool groups are on the Tools page, with their switches.");
+    expect(within(note).getByRole("link", { name: "Open Tools" }).getAttribute("href")).toBe("/capabilities/tools/");
+    expect(screen.queryByText("Web research")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    // Nothing is filtered, so there is no "no matching Plugins" line, only the notes.
+    expect(screen.queryByText("No matching Plugins.")).toBeNull();
+  });
+
+  it("previews who is affected before a team turns a settings Plugin off", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [settings("settings-team-administration")] });
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    const group = await screen.findByRole("button", { name: /Settings assistant only/ });
+    // Only settings-assistant rows have switches, so their columns appear with them.
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Plugin", "Contents", "In use", "Expand"]);
+    fireEvent.click(group);
     expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Plugin", "Contents", "In use", "Team", "Personal use", "Expand"]);
-    fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for the team" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Turn “Team Administration Settings” on or off for the team" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Turning off “Web research” affects 2 agents")).toBeTruthy();
+    expect(within(dialog).getByText("Turning off “Team Administration Settings” affects 2 agents")).toBeTruthy();
     expect(within(dialog).getByText("Weekly helper")).toBeTruthy();
     expect(within(dialog).getByText("Monday digest")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
-    await waitFor(() => expect(setBuiltinPluginTeamState).toHaveBeenCalledWith("web-research", true));
+    await waitFor(() => expect(setBuiltinPluginTeamState).toHaveBeenCalledWith("settings-team-administration", true));
   });
 
-  it("asks before turning a Plugin on for the team, naming who already includes it", async () => {
+  it("asks before turning a settings Plugin on for the team, naming who already includes it", async () => {
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-      plugins: [plugin("web-research", ["web_search"], { team_disabled: true })],
-      team_plugins_my_disabled: [],
+      plugins: [settings("settings-team-administration", { team_disabled: true })],
     });
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    const toggle = await screen.findByRole("switch", { name: "Turn “Web research” on or off for the team" });
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
+    const toggle = screen.getByRole("switch", { name: "Turn “Team Administration Settings” on or off for the team" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(toggle);
-    const dialog = await screen.findByRole("dialog", { name: "Turn on “Web research”?" });
-    expect(within(dialog).getByText("Once it's on, the team's Agents can use the Tools and Skills it brings, starting with the next run.")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Turn on “Team Administration Settings”?" });
+    expect(within(dialog).getByText("Once it's on, the settings assistant can change this kind of setting for team members.")).toBeTruthy();
     expect(within(dialog).getByText("These agents already include it and start using it with their next run.")).toBeTruthy();
     expect(within(dialog).getByText("Weekly helper")).toBeTruthy();
     expect(within(dialog).getByText("Monday digest")).toBeTruthy();
@@ -143,55 +156,27 @@ describe("Capability Center resource state", () => {
     expect(setBuiltinPluginTeamState).not.toHaveBeenCalled();
     fireEvent.click(toggle);
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Turn on" }));
-    await waitFor(() => expect(setBuiltinPluginTeamState).toHaveBeenCalledWith("web-research", false));
-    expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "web-research");
+    await waitFor(() => expect(setBuiltinPluginTeamState).toHaveBeenCalledWith("settings-team-administration", false));
+    expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "settings-team-administration");
   });
 
-  it("applies a personal disable at once and hides the team switch from members", async () => {
+  it("applies a personal turn-off of a settings Plugin at once and hides the team switch from members", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [settings("settings-team-administration")] });
     authenticate("member");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    await screen.findByText("Web research");
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
     expect(screen.queryByRole("switch", { name: /for the team/ })).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for me" }));
-    await waitFor(() => expect(setBuiltinPluginMyState).toHaveBeenCalledWith("web-research", true));
+    fireEvent.click(screen.getByRole("switch", { name: "Turn “Team Administration Settings” on or off for me" }));
+    await waitFor(() => expect(setBuiltinPluginMyState).toHaveBeenCalledWith("settings-team-administration", true));
     expect(fetchDisableImpact).not.toHaveBeenCalled();
   });
 
-  it("shows a Plugin this deployment does not provide with both switches off, unavailable and explained", async () => {
-    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-      plugins: [plugin("web-research", ["web_search"]), plugin("email", ["google_doc_write"], { not_in_deployment: true })],
-      team_plugins_my_disabled: [],
-    });
-    authenticate("owner");
-    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    const row = (await screen.findByText("Email")).closest("tr")!;
-    const reason = within(row).getByTestId("plugin-lock-reason");
-    expect(reason.textContent).toContain("This deployment doesn't provide its Tools");
-    for (const name of ["Turn “Email” on or off for the team", "Turn “Email” on or off for me"]) {
-      const toggle = within(row).getByRole("switch", { name });
-      expect(toggle.getAttribute("aria-checked")).toBe("false");
-      expect(toggle.getAttribute("aria-disabled")).toBe("true");
-      expect(toggle.hasAttribute("disabled")).toBe(false);
-      expect(toggle.getAttribute("aria-describedby")).toBe(reason.id);
-      fireEvent.click(toggle);
-    }
-    expect(fetchDisableImpact).not.toHaveBeenCalled();
-    expect(setBuiltinPluginTeamState).not.toHaveBeenCalled();
-    expect(setBuiltinPluginMyState).not.toHaveBeenCalled();
-    // A provided Plugin keeps both switches usable and has no reason line.
-    const provided = screen.getByText("Web research").closest("tr")!;
-    expect(within(provided).queryByTestId("plugin-lock-reason")).toBeNull();
-    expect(within(provided).getByRole("switch", { name: "Turn “Web research” on or off for me" }).hasAttribute("aria-disabled")).toBe(false);
-  });
-
-  it("keeps the personal switch focusable and explained while the team has the Plugin off", async () => {
-    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-      plugins: [plugin("web-research", ["web_search"], { team_disabled: true })],
-      team_plugins_my_disabled: [],
-    });
+  it("keeps the personal switch focusable and explained while the team has the settings Plugin off", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [settings("settings-team-administration", { team_disabled: true })] });
     authenticate("member");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    const toggle = await screen.findByRole("switch", { name: "Turn “Web research” on or off for me" });
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
+    const toggle = screen.getByRole("switch", { name: "Turn “Team Administration Settings” on or off for me" });
     expect(toggle.hasAttribute("disabled")).toBe(false);
     expect(toggle.getAttribute("aria-disabled")).toBe("true");
     expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toBe(
@@ -201,22 +186,29 @@ describe("Capability Center resource state", () => {
     expect(setBuiltinPluginMyState).not.toHaveBeenCalled();
   });
 
-  it("keeps team Plugin management in the page head only, with a text-only note when there are none", async () => {
+  it("offers team Plugin management as the 团队插件 tab to owners only, with a text-only note when there are none", async () => {
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
     const table = await screen.findByTestId("plugins-table");
     expect(within(table).getByText(/No team Plugins yet/)).toBeTruthy();
-    expect(within(table).queryByRole("link", { name: "Manage team Plugins" })).toBeNull();
-    expect(screen.getAllByRole("link", { name: "Manage team Plugins" })).toHaveLength(1);
+    const tabs = screen.getByTestId("plugins-page-tabs");
+    expect(within(tabs).getByRole("link", { name: "Team Plugins" }).getAttribute("href")).toBe("/capabilities/plugins/team/");
+    expect(within(tabs).getByRole("link", { name: "All Plugins" }).getAttribute("aria-current")).toBe("page");
+    // The tab replaces the head's management button.
+    expect(screen.queryByRole("link", { name: "Manage team Plugins" })).toBeNull();
+    cleanup();
+    authenticate("member");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    await screen.findByTestId("plugins-table");
+    expect(screen.queryByTestId("plugins-page-tabs")).toBeNull();
   });
 
   it("lists settings Plugins in a closed group of their own with their switches", async () => {
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
       plugins: [
         plugin("web-research", ["web_search"]),
-        plugin("settings-team-administration", [], { family: "settings", selectable: false, listing: {} }),
+        settings("settings-team-administration"),
       ],
-      team_plugins_my_disabled: [],
     });
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
@@ -225,7 +217,8 @@ describe("Capability Center resource state", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.textContent).toContain("1");
     expect(screen.queryByText("Team Administration Settings")).toBeNull();
-    expect(screen.getByRole("rowgroup", { name: "Built-in" }).textContent).toContain("Web research");
+    // General built-in Plugins are Tool groups on the Tools page.
+    expect(screen.queryByText("Web research")).toBeNull();
     // No empty Team group: a note under the table says where team Plugins will appear.
     expect(screen.queryByRole("rowgroup", { name: "Team" })).toBeNull();
     fireEvent.click(toggle);
@@ -239,50 +232,51 @@ describe("Capability Center resource state", () => {
 
   it("opens the settings group when a search matches one of its Plugins", async () => {
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-      plugins: [plugin("web-research", ["web_search"]), plugin("settings-space-preferences", [], { family: "settings", selectable: false, listing: {} })],
-      team_plugins_my_disabled: [],
+      plugins: [settings("settings-team-administration"), settings("settings-space-preferences")],
     });
     authenticate("member");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    await screen.findByText("Web research");
+    await screen.findByRole("button", { name: /Settings assistant only/ });
     expect(screen.queryByText("Space Preferences")).toBeNull();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "space pref" } });
     expect(screen.getByText("Space Preferences")).toBeTruthy();
-    expect(screen.queryByText("Web research")).toBeNull();
+    expect(screen.queryByText("Team Administration Settings")).toBeNull();
     expect(screen.getByText("1 / 2 Plugins")).toBeTruthy();
   });
 
-  it("opens one row at a time with the Tools a Plugin brings and, for administrators, who uses it", async () => {
+  it("opens one row at a time with its version and, for administrators, who uses it", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
+      plugins: [settings("settings-team-administration"), settings("settings-space-preferences", { version: 4 })],
+    });
     vi.mocked(fetchUsageSummary).mockResolvedValue({
       builtin_tools: {},
-      builtin_plugins: { "web-research": { team_agents: 1, system_agents: 3, scheduled_tasks: 0 } },
+      builtin_plugins: { "settings-team-administration": { team_agents: 0, system_agents: 1, scheduled_tasks: 0 } },
       team_plugins: {},
       external_tools: {},
     });
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    await screen.findByText("Web research");
-    const row = screen.getByText("Web research").closest("tr")!;
-    await waitFor(() => expect(within(row).getByText("1 Agent")).toBeTruthy());
-    expect(within(row).getByText("plus 3 built-in helpers")).toBeTruthy();
-    fireEvent.click(within(row).getByRole("button", { name: "Expand “Web research”" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
+    const row = screen.getByText("Team Administration Settings").closest("tr")!;
+    await waitFor(() => expect(within(row).getByText("1 built-in helper")).toBeTruthy());
+    fireEvent.click(within(row).getByRole("button", { name: "Expand “Team Administration Settings”" }));
     const detail = screen.getByTestId("plugin-detail");
-    expect(within(detail).getByText("Web Search")).toBeTruthy();
     expect(within(detail).getByText("Version 1")).toBeTruthy();
     expect(await within(detail).findByText("Weekly helper")).toBeTruthy();
-    expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "web-research");
+    expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "settings-team-administration");
     // Opening another row closes this one.
-    fireEvent.click(within(screen.getByText("Email").closest("tr")!).getByRole("button", { name: "Expand “Email”" }));
+    fireEvent.click(within(screen.getByText("Space Preferences").closest("tr")!).getByRole("button", { name: "Expand “Space Preferences”" }));
     expect(screen.getAllByTestId("plugin-detail")).toHaveLength(1);
-    expect(within(screen.getByTestId("plugin-detail")).getByText("Send Email")).toBeTruthy();
+    expect(within(screen.getByTestId("plugin-detail")).getByText("Version 4")).toBeTruthy();
   });
 
-  it("offers Undo only after a personal disable was saved", async () => {
+  it("offers Undo only after a personal turn-off was saved", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [settings("settings-team-administration")] });
     vi.mocked(setBuiltinPluginMyState).mockRejectedValueOnce(new Error("offline"));
     authenticate("member");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    await screen.findByText("Web research");
-    fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for me" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "Turn “Team Administration Settings” on or off for me" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ kind: "error", text: "Couldn't save. Try again." }));
     expect(vi.mocked(toast).mock.calls.some(([arg]) => (arg as { undo?: boolean }).undo)).toBe(false);
   });
@@ -360,9 +354,11 @@ describe("Capability Center resource state", () => {
     expect(within(offline).getByRole("button", { name: "Retry" })).toBeTruthy();
     cleanup();
 
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [settings("settings-team-administration")] });
     vi.mocked(fetchDisableImpact).mockRejectedValueOnce(new ApiError(403, "forbidden"));
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    fireEvent.click(within((await screen.findByText("Web research")).closest("tr")!).getByRole("button", { name: "Expand “Web research”" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
+    fireEvent.click(within(screen.getByText("Team Administration Settings").closest("tr")!).getByRole("button", { name: "Expand “Team Administration Settings”" }));
     const refused = await within(screen.getByTestId("plugin-detail")).findByTestId("impact-state");
     expect(refused.textContent).toContain("Only team owners and administrators can see who uses it.");
     expect(within(refused).queryByRole("button", { name: "Retry" })).toBeNull();
@@ -371,7 +367,8 @@ describe("Capability Center resource state", () => {
     // The server answers 404 when it no longer knows the Plugin (the reader returns null).
     vi.mocked(fetchDisableImpact).mockResolvedValueOnce(null);
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    fireEvent.click(within((await screen.findByText("Web research")).closest("tr")!).getByRole("button", { name: "Expand “Web research”" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Settings assistant only/ }));
+    fireEvent.click(within(screen.getByText("Team Administration Settings").closest("tr")!).getByRole("button", { name: "Expand “Team Administration Settings”" }));
     const missing = await within(screen.getByTestId("plugin-detail")).findByTestId("impact-state");
     expect(missing.textContent).toContain("Couldn't find its usage");
     expect(within(missing).queryByRole("button")).toBeNull();
@@ -407,10 +404,11 @@ describe("Capability Center resource state", () => {
     expect(screen.queryByText("Space Preferences")).toBeNull();
     answer(null);
     expect((await screen.findByRole("alert")).textContent).toContain("Unable to load capabilities");
-    expect(screen.queryByRole("rowgroup", { name: "Built-in" })).toBeNull();
+    expect(screen.queryByTestId("plugins-table")).toBeNull();
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [settings("settings-space-preferences")] });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("rowgroup", { name: "Built-in" })).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Turn “Web research” on or off for the team" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Settings assistant only/ })).toBeTruthy();
+    expect(screen.getByTestId("plugins-builtin-on-tools")).toBeTruthy();
   });
 
   describe("Tools page", () => {
@@ -434,10 +432,9 @@ describe("Capability Center resource state", () => {
 
     const rowOf = (name: string) => screen.getByText(name, { selector: "span" }).closest("tr") as HTMLElement;
 
-    it("groups every built-in Tool by its Plugin, with knowledge management under Knowledge base", async () => {
+    it("groups every built-in Tool under the built-in Plugin that brings it", async () => {
       vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
-        plugins: [plugin("knowledge-management", ["kb_add_file"]), plugin("web-research", ["web_search"])],
-        team_plugins_my_disabled: [],
+        plugins: [plugin("knowledge-management", ["kb_add_file"]), plugin("web-research", ["web_search"]), settings("settings-space-preferences")],
       });
       vi.mocked(fetchBuiltinTools).mockResolvedValue([
         { name: "kb_add_file", risk: "artifact_write", enabled: true },
@@ -445,11 +442,60 @@ describe("Capability Center resource state", () => {
       ]);
       authenticate("owner");
       renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-      const knowledge = await screen.findByRole("rowgroup", { name: "Built-in · Knowledge base" });
+      const knowledge = await screen.findByRole("rowgroup", { name: "Knowledge management · Built-in Plugin" });
       expect(within(knowledge).getByText("Add to Knowledge")).toBeTruthy();
-      expect(screen.queryByRole("rowgroup", { name: /Skills/ })).toBeNull();
+      expect(within(knowledge).getByText("Can be added to an Agent as a whole")).toBeTruthy();
+      expect(screen.getByRole("rowgroup", { name: "Web research · Built-in Plugin" })).toBeTruthy();
       // The column labels appear once, in the header.
       expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Tool", "In use", "Team switch", "Details"]);
+    });
+
+    it("turns a built-in group off for the team after previewing who is affected", async () => {
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      const toggle = await screen.findByRole("switch", { name: "Turn all Tools of “Web research” on or off for the team" });
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(toggle);
+      const dialog = await screen.findByRole("dialog", { name: "Turn off “Web research”?" });
+      expect(within(dialog).getByText("These Tools are removed from every Agent, also where they were added one by one.")).toBeTruthy();
+      expect(within(dialog).getByText("Weekly helper")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
+      await waitFor(() => expect(setBuiltinPluginToolStates).toHaveBeenCalledWith("web-research", { enabled: false, acknowledge_risk: false }));
+      expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "web-research");
+    });
+
+    it("names the risks once before turning on a group with a Tool that writes externally", async () => {
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      const toggle = await screen.findByRole("switch", { name: "Turn all Tools of “Email” on or off for the team" });
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      fireEvent.click(toggle);
+      const dialog = await screen.findByRole("dialog", { name: "Turn on “Email”?" });
+      expect(within(dialog).getByText("Once it's on, the team's Agents can use every Tool in this group, starting with the next run.")).toBeTruthy();
+      expect(within(dialog).getByText("Every call is recorded in the audit log.")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
+      await waitFor(() => expect(setBuiltinPluginToolStates).toHaveBeenCalledWith("email", { enabled: true, acknowledge_risk: true }));
+    });
+
+    it("shows a partly-on group as off with its count, and no group switch while filtering or for members", async () => {
+      vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [plugin("web-research", ["web_search", "web_fetch"])] });
+      vi.mocked(fetchBuiltinTools).mockResolvedValue([
+        { name: "web_search", risk: "read", enabled: true },
+        { name: "web_fetch", risk: "read", enabled: false },
+      ]);
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      const toggle = await screen.findByRole("switch", { name: "Turn all Tools of “Web research” on or off for the team" });
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(screen.getByText("1 of 2 on")).toBeTruthy();
+      // A search shows part of the group, so the switch for all of it waits for the whole list.
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "search" } });
+      expect(screen.queryByRole("switch", { name: /Turn all Tools of/ })).toBeNull();
+      cleanup();
+      authenticate("member");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      await screen.findByRole("rowgroup", { name: "Web research · Built-in Plugin" });
+      expect(screen.queryByRole("switch")).toBeNull();
     });
 
     it("lists external Tools under their source, with a badge only on rows that have one and the reason a locked one can't be added", async () => {

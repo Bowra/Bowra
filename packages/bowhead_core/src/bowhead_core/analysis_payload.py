@@ -1657,10 +1657,14 @@ _REMOVED_LIST_RE = re.compile(rf"\x00(?:{_ID_SEPARATOR}\x00)+")
 _REMOVED_BRACKETED_RE = re.compile(r"[\(（\[【][ \t]*\x00[ \t]*[\)）\]】]")
 _REMOVED_AFTER_OPEN_RE = re.compile(rf"([\(（\[【])[ \t]*\x00{_ID_SEPARATOR}")
 _REMOVED_BEFORE_CLOSE_RE = re.compile(rf"{_ID_SEPARATOR}\x00[ \t]*([\)）\]】])")
+# the observed deployment an observed task: "no file with id 'art_000000000000'" reached Lead as "no file with id ''", and the answer
+# said the id had been echoed empty. A quote pair that holds only the ID goes with it, as a bracket does.
+# Straight quotes must touch the ID, so the closing quote of one phrase and the opening quote of the next stay.
+_REMOVED_QUOTED_RE = re.compile(r"(['\"])\x00\1|“[ \t]*\x00[ \t]*”|‘[ \t]*\x00[ \t]*’|「[ \t]*\x00[ \t]*」|『[ \t]*\x00[ \t]*』")
 
 
 def _tidy_removed(text: str) -> str:
-    text = _REMOVED_BRACKETED_RE.sub(_REMOVED, _REMOVED_LIST_RE.sub(_REMOVED, text))
+    text = _REMOVED_BRACKETED_RE.sub(_REMOVED, _REMOVED_LIST_RE.sub(_REMOVED, _REMOVED_QUOTED_RE.sub(_REMOVED, text)))
     text = _REMOVED_BEFORE_CLOSE_RE.sub(r"\1", _REMOVED_AFTER_OPEN_RE.sub(r"\1", text))
     return _close_removed_gaps(text) if _REMOVED in text else text
 

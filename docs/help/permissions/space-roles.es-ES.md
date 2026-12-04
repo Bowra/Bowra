@@ -4,11 +4,11 @@ Un espacio delimita la colaboración dentro de un equipo. Sus roles determinan q
 
 ## Roles de espacio
 
-| Rol                       | Para qué sirve                                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Administrador del espacio | Gestiona el espacio, sus miembros y la configuración admitida.                                                     |
-| Colaborador               | Trabaja con los recursos compartidos en el espacio, sujeto a la audiencia y los permisos de datos de cada recurso. |
-| Lector                    | Lee contenido compartido para consulta, sin las acciones habituales de edición o administración.                   |
+| Rol           | Para qué sirve                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Administrador | Gestiona el espacio, sus miembros y la configuración admitida.                                                     |
+| Miembro       | Trabaja con los recursos compartidos en el espacio, sujeto a la audiencia y los permisos de datos de cada recurso. |
+| Lector        | Lee contenido compartido para consulta, sin las acciones habituales de edición o administración.                   |
 
 ## Unirse a un espacio y gestionarlo
 

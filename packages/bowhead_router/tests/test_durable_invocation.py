@@ -417,6 +417,7 @@ async def test_chi_retry_owns_two_distinct_physical_attempts(
 @respx.mock
 async def test_durable_chi_unregistered_transport_identity_never_retries(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setenv("BOWHEAD_CHI_PARALLEL_EMIT", "1")
     _chi_sniff._reset_for_test()
@@ -455,6 +456,9 @@ async def test_durable_chi_unregistered_transport_identity_never_retries(
 
     assert len(route.calls) == 1
     assert hook.attempts[0].outcomes == ["unknown:provider_response_unclassified"]
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("llm.physical_outcome_unknown")]
+    assert "reason=provider_response_unclassified" in line
+    assert "status=400 upstream_type=" in line and "upstream_code=unknown_parameter" in line
 
 
 @pytest.mark.unit
@@ -944,7 +948,7 @@ async def test_transport_failure_stays_unknown_when_durable_unknown_write_fails(
 
 @pytest.mark.unit
 @respx.mock
-async def test_unclassified_invoke_transport_failure_never_retries_or_falls_back() -> None:
+async def test_unclassified_invoke_transport_failure_never_retries_or_falls_back(caplog: pytest.LogCaptureFixture) -> None:
     route = respx.post(f"{_BASE}/chat/completions").mock(
         side_effect=RuntimeError("custom transport failed after dispatch"),
     )
@@ -981,6 +985,10 @@ async def test_unclassified_invoke_transport_failure_never_retries_or_falls_back
     assert len(route.calls) == 1
     assert fallback.calls == 0
     assert hook.attempts[0].outcomes == ["unknown:transport_unclassified_error"]
+    # Callers only see the unknown outcome, so the log names the failure that caused it.
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("llm.physical_outcome_unknown")]
+    assert "reason=transport_unclassified_error" in line
+    assert "cause=RuntimeError detail=custom transport failed after dispatch" in line
 
 
 @pytest.mark.unit

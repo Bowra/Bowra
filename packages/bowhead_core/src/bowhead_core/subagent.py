@@ -112,6 +112,7 @@ from bowhead_core.events import (
     TerminalDurabilityAbort,
     TurnEventBus,
     emit_required_tool_result,
+    model_trace_call,
     raise_if_terminal_bus_failed,
 )
 from bowhead_core.kb_search_budget import CURRENT_KNOWLEDGE_READ_TOOLS as KNOWLEDGE_READ_TOOLS
@@ -1808,6 +1809,8 @@ class SubagentResult:
     # The delivered file Lead's accepted review named for the reader to see first (chat running state R2.4);
     # empty when none. Normalized by the review Tool; checked against the final file list by the orchestrator.
     open_for_reader: str = field(default="", repr=False, kw_only=True)
+    # Each comment's outcome as Lead's accepted review stated it (office-comments tech design §9).
+    comment_outcomes: list[dict[str, Any]] = field(default_factory=list, repr=False, kw_only=True)
     # A partial payload whose own delivery review was accepted: its unfulfilled requirements (Regression check N1).
     # None when there is no such review, so the caller cannot cite the delegation.
     reviewed_gaps: tuple[str, ...] | None = field(default=None, repr=False, kw_only=True)
@@ -6045,7 +6048,8 @@ class SubagentRunner:
                     "first_text_ms": None,
                 }
                 _llm_call_ok = False
-                _server_forced_step = False
+                _trace_call_id: str | None = None
+                _trace_call_token = None
                 _llm_diagnostics: dict[str, Any] = {
                     "mode": "stream" if want_stream else "invoke",
                     "requested_mode": "stream" if want_stream else "invoke",
@@ -6075,12 +6079,22 @@ class SubagentRunner:
                             )
                         ),
                     ):
+                        if _forced_first_response is None:
+                            _trace_call_id = uuid4().hex
+                            await parent_bus.emit(
+                                OrchestratorEvent(
+                                    event_type="llm.call_started",
+                                    turn_id=parent_turn_id,
+                                    parent_agent_id=subagent_id if profile_name != "lead" else None,
+                                    payload={"trace_call_id": _trace_call_id, "started_at": _llm_call_started_at},
+                                )
+                            )
+                            _trace_call_token = model_trace_call.set((parent_turn_id, _trace_call_id))
                         if _forced_first_response is not None:
                             # The user's Continue click already chose these calls; the model
                             # does not decide them, and the normal tool path executes them.
                             resp, _forced_first_response = _forced_first_response, None
                             _llm_diagnostics["mode"] = _llm_diagnostics["requested_mode"] = "server_forced"
-                            _server_forced_step = True
                         elif want_stream:
                             # κ-15 P1-8: metric for stream path adoption
                             try:
@@ -6190,9 +6204,10 @@ class SubagentRunner:
                     _llm_diagnostics["failure_kind"] = failures[-1].kind.value if failures else provider_failure_kind(call_error).value
                     raise
                 finally:
+                    if _trace_call_token is not None:
+                        model_trace_call.reset(_trace_call_token)
                     try:
-                        # A server-chosen step made no model call; keep model timing telemetry clean.
-                        if not _server_forced_step:
+                        if _trace_call_id is not None:
                             await parent_bus.emit(
                                 OrchestratorEvent(
                                     event_type="llm.call_timing",
@@ -6202,6 +6217,7 @@ class SubagentRunner:
                                         "subagent_id": subagent_id,
                                         "profile": profile.name,
                                         "iter": iteration,
+                                        "trace_call_id": _trace_call_id,
                                         **_llm_diagnostics,
                                         "ok": _llm_call_ok,
                                         "started_at": _llm_call_started_at,
@@ -8502,6 +8518,7 @@ class SubagentRunner:
             ),
             reviewed_gaps=_reviewed_gaps,
             open_for_reader=str((accepted_delivery_review or {}).get("open_for_reader") or ""),
+            comment_outcomes=list((accepted_delivery_review or {}).get("comment_outcomes") or []),
             chat_direct_delivered=_chat_direct_delivered,
             bi_workspace_continuation=_bi_continuation,
             # Return the Lead's child checkpoint through the existing result.
@@ -12362,7 +12379,7 @@ def _serialize(inv: ToolInvocation, *, ref_allowlist: Any = None) -> str:
     ⚠ 这里**必须**过 `model_view.project_tool_result`：在它之前这个函数是一句裸的
     `json.dumps(inv.result)`，于是「模型能看见什么」是由每个工具往 dict 里塞了什么
     **隐式**决定的——六个命名空间就是这么漏到模型眼前的
-    （见 docs/sprints/artifact-addressing-2026-08-19/research.md §2.1）。
+    （see docs/design/file-references.md §7 ①）。
     投影只作用于送给模型的副本，`inv.result` 原样不动（后端与用户面还要读原字段）。
     """
     import json as _json

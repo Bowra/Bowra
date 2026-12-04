@@ -15,6 +15,7 @@ describe("unified sidebar navigation schema", () => {
     expect(UNIFIED_SIDEBAR_NAV.map((item) => item.id)).toEqual([
       "new_work",
       "reports",
+      "scheduled",
       "library",
       "agents",
       "capabilities",
@@ -50,7 +51,7 @@ describe("unified sidebar navigation schema", () => {
     ["/capabilities/plugins/", "", { primaryId: "capabilities", leafId: "capabilities_catalog" }],
     ["/settings/tools/", "oauth=success", { primaryId: "capabilities", leafId: "tools_catalog" }],
     ["/team/settings/workflows/", "", { primaryId: "capabilities", leafId: "skills" }],
-    ["/team/settings/scheduled/", "", { primaryId: "capabilities", leafId: "scheduled" }],
+    ["/scheduled/", "bind=team_skill%3Ask_1", { primaryId: "scheduled", leafId: "scheduled" }],
     ["/agents/", "", { primaryId: "agents", leafId: "my_agents" }],
     ["/agents/charts/", "chart=trending&domain=finance", { primaryId: "agents", leafId: "agent_charts" }],
     ["/agents/detail/", "agent_id=sa_1", { primaryId: "agents", leafId: "agent_marketplace" }],
@@ -173,14 +174,17 @@ describe("unified sidebar navigation schema", () => {
     const center = visibleSidebarNavigation({ teamRole, authenticated: true, capabilities: { personal_mcp: true } }).find((item) => item.id === "capabilities");
     expect(center?.kind).toBe("group");
     if (center?.kind !== "group") throw new Error("Capability resources require a group.");
-    expect(center.children.map((child) => child.id)).toEqual(["overview", "skills", "tools_catalog", "capabilities_catalog", "connections", "scheduled"]);
+    expect(center.children.map((child) => child.id)).toEqual(["overview", "skills", "tools_catalog", "capabilities_catalog", "connections"]);
     expect(center.children.find((child) => child.id === "tools_catalog")?.route).toBe("/capabilities/tools/");
+    // Scheduled tasks are a 工作 item with the running count, for every signed-in role.
+    expect(visibleSidebarNavigation({ teamRole, authenticated: true }).find((item) => item.id === "scheduled"))
+      .toMatchObject({ kind: "direct", route: "/scheduled/", counter: "scheduled_active" });
     expect(center.children.find((child) => child.id === "capabilities_catalog")?.route).toBe("/capabilities/plugins/");
   });
 
   it.each(["owner", "team_admin", "audit_admin", "member"] as const)("offers the Agent market to an eligible %s", (teamRole) => {
     const navigation = visibleSidebarNavigation({ teamRole, capabilities: { subagent_management_v2: true } });
-    expect(navigation.map((item) => item.id)).toEqual(["new_work", "reports", "library", "agents", "capabilities"]);
+    expect(navigation.map((item) => item.id)).toEqual(["new_work", "reports", "scheduled", "library", "agents", "capabilities"]);
     expect(navigation.find((item) => item.id === "agents")).toMatchObject({ kind: "group", expandOnly: true, children: [
       { id: "agent_marketplace", route: "/agents/marketplace/" },
       { id: "my_agents", route: "/agents/manage/hired/" },

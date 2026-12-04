@@ -3072,27 +3072,23 @@
   font-size: var(--fs-sm);
   line-height: 1rem;
 }
-/* Tier/last-active one line (original cell grid with two mono lines); restore table-cell for row height to apply */
-:root:root .team-members-table .team-members-table__tier-activity {
-  display: table-cell;
+/* Plan and last active are two short columns, each on one line */
+:root:root .team-members-table .team-members-table__tier-column {
+  width: 88px;
+}
+:root:root .team-members-table .team-members-table__activity-column {
+  width: 128px;
+}
+:root:root .team-members-table .team-members-table__tier,
+:root:root .team-members-table .team-members-table__activity {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: 0.78125rem;
   font-variant-numeric: tabular-nums;
-}
-:root:root .team-members-table .team-members-meta-item {
-  display: inline;
-}
-:root:root .team-members-table .team-members-meta-item + .team-members-meta-item::before {
-  content: " · ";
-}
-:root:root .team-members-table .team-members-meta-label {
-  font-family: var(--font-control);
-  text-transform: none;
-  letter-spacing: normal;
+  white-space: nowrap;
 }
 /* At ≤720 member table already one card per person (globals.css narrow rules): no table row height/separators/cell padding;
- * hairline card borders, tier/last-active restore original two-column stacked layout */
+ * hairline card borders */
 @media (max-width: 720px) {
   :root:root .team-members-table.ui-table.ui-table td {
     height: auto;
@@ -3111,14 +3107,10 @@
   :root:root .team-members-table.ui-table.ui-table tbody tr:hover {
     background: var(--c-surface);
   }
-  :root:root .team-members-table .team-members-table__tier-activity {
-    display: grid;
-  }
-  :root:root .team-members-table .team-members-meta-item {
-    display: grid;
-  }
-  :root:root .team-members-table .team-members-meta-item + .team-members-meta-item::before {
-    content: none;
+  /* Plan and last active each take a full line of the card: label left, value right */
+  :root:root .team-members-table .team-members-table__tier,
+  :root:root .team-members-table .team-members-table__activity {
+    grid-column: 1 / -1;
   }
 }
 

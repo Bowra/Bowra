@@ -5,7 +5,16 @@ import { describe, expect, it, vi } from "vitest";
 import { renderIntl } from "@/__tests__/intl-render";
 import type { AgentAuthoringPluginSection, AgentAuthoringSkill } from "@/lib/agents-api";
 
-import { ResourcePluginPicker, ResourceSkillPicker, ResourceSummary, ResourceToolPicker, pluginToolOwners, pluginsFromCatalog, toolGroups } from "./resource-picker";
+import {
+  ResourcePluginPicker,
+  ResourceSkillPicker,
+  ResourceSummary,
+  ResourceToolPicker,
+  pluginToolOwners,
+  pluginsFromCatalog,
+  toolGroupOrder,
+  toolGroups,
+} from "./resource-picker";
 
 vi.mock("@/lib/use-app-router", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/use-app-router")>(),
@@ -30,7 +39,6 @@ const section: AgentAuthoringPluginSection = {
       selectable: true,
       locked_reason: null,
       team_disabled: false,
-      my_disabled: false,
     },
     {
       id: "builtin:email",
@@ -45,7 +53,6 @@ const section: AgentAuthoringPluginSection = {
       selectable: true,
       locked_reason: null,
       team_disabled: false,
-      my_disabled: false,
     },
     {
       id: "builtin:settings-space-metadata",
@@ -60,7 +67,6 @@ const section: AgentAuthoringPluginSection = {
       selectable: false,
       locked_reason: "settings_assistant_only",
       team_disabled: false,
-      my_disabled: false,
     },
     {
       id: "builtin:image-generation",
@@ -75,7 +81,6 @@ const section: AgentAuthoringPluginSection = {
       selectable: false,
       locked_reason: "not_ready",
       team_disabled: false,
-      my_disabled: false,
     },
   ],
   team: [
@@ -91,7 +96,6 @@ const section: AgentAuthoringPluginSection = {
       selectable: false,
       locked_reason: "disabled_by_team",
       team_disabled: true,
-      my_disabled: false,
     },
   ],
 };
@@ -239,9 +243,18 @@ describe("ResourceToolPicker", () => {
     expect(screen.getAllByRole("heading", { level: 4 }).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("falls back to Tool categories without a Plugin section", () => {
-    expect(toolGroups([])("web_search")).toBe("web");
-    expect(toolGroups(pluginsFromCatalog(section, "en-US"))("bi_query")).toBe("data");
+  it("groups Tools by the built-in Plugin that brings them, with Other last", () => {
+    const plugins = pluginsFromCatalog(section, "en-US");
+    expect(toolGroups(plugins)("bi_query")).toBe("data-analysis");
+    expect(toolGroups(plugins)("web_search")).toBe("other");
+    expect(toolGroups([])("bi_query")).toBe("other");
+    // Settings Plugins bring no Tools, so they make no group.
+    expect(toolGroupOrder(plugins)).toEqual(["data-analysis", "email", "image-generation", "other"]);
+    renderIntl(
+      <ResourceToolPicker tools={tools} plugins={plugins} selected={new Set()} selectedPluginIds={new Set()} onToggle={vi.fn()} />,
+      { locale: "en-US" },
+    );
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent?.replace(/\d+$/, "").trim())).toEqual(["Data analysis", "Email", "Other"]);
   });
 });
 

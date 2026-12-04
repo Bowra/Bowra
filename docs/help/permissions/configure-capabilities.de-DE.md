@@ -97,4 +97,4 @@ Die Detailseite eines Agents zeigt zuerst, was er für Sie tun kann, welche Frag
 
 ## Team-Skills verwalten
 
-Teamverantwortliche und Administratoren öffnen **Fähigkeitszentrum → Skills** und wählen im **⋯**-Menü der Kopfzeile **Team-Skills verwalten**. Prüfen Sie offene Freigaben und die veröffentlichte Liste. Verwenden Sie die verfügbaren Aktionen zum Teilen, Aktivieren, Deaktivieren oder Löschen. Prüfen Sie vorher die angezeigten Auswirkungen auf laufende oder geplante Arbeit. Eigene Skills finden Sie weiterhin unter **Skills → Meine**.
+Teamverantwortliche und Administratoren öffnen **Fähigkeitszentrum → Skills** und wählen unter der Kopfzeile den Tab **Team-Skills** (auch **Team-Skills verwalten** auf der Skills-Karte der Übersicht öffnet ihn). Prüfen Sie offene Freigaben und die veröffentlichte Liste. Verwenden Sie die verfügbaren Aktionen zum Teilen, Aktivieren, Deaktivieren oder Löschen. Prüfen Sie vorher die angezeigten Auswirkungen auf laufende oder geplante Arbeit. Eigene Skills finden Sie weiterhin im Tab **Alle Skills** unter **Meine**.

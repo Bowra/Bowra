@@ -1,6 +1,7 @@
 """Plugin section of the Agent authoring catalog (Capability Center tech design §6).
 
-Pure projection: callers supply the team's unconfigured Tools, disable settings and team Plugins.
+Pure projection: callers supply the team's unconfigured and turned-off Tools and team Plugins. Built-in Plugins
+have no switch of their own and members have no personal Plugin switch (IA P1 tech design §2.7).
 Display and selection guidance only; publication and run admission still validate on their own.
 """
 
@@ -28,8 +29,6 @@ def tools_all_turned_off(tools: Iterable[str], team_off: frozenset[str]) -> bool
 def builtin_plugin_entries(
     *,
     unconfigured: frozenset[str],
-    team_disabled: frozenset[str],
-    my_disabled: frozenset[str],
     absent: frozenset[str] = frozenset(),
     team_off: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
@@ -47,12 +46,8 @@ def builtin_plugin_entries(
         elif plugin.tools and set(plugin.tools) <= absent:
             # Nobody can set it up here (a deployment switch is off): pickers hide it like its Tools.
             locked_reason = "not_in_deployment"
-        elif plugin.name in team_disabled:
-            locked_reason = "disabled_by_team"
-        elif plugin.name in my_disabled:
-            locked_reason = "disabled_by_me"
-        elif tools_all_turned_off(plugin.tools, team_off) and not plugin.exact_skill_grants:
-            # Like a Plugin the team disabled: only people who can turn the Tools back on see it.
+        elif tools_all_turned_off(plugin.tools, team_off):
+            # Every Tool is off for the team, so a run gets nothing from it, Skills included (resource_disable).
             locked_reason = "tools_disabled_by_team"
         elif not ready:
             locked_reason = "not_ready"
@@ -71,8 +66,7 @@ def builtin_plugin_entries(
                 "unavailable_tools": unavailable,
                 "selectable": locked_reason is None,
                 "locked_reason": locked_reason,
-                "team_disabled": plugin.name in team_disabled,
-                "my_disabled": plugin.name in my_disabled,
+                "team_disabled": locked_reason == "tools_disabled_by_team",
             }
         )
     return entries
@@ -82,7 +76,6 @@ def team_plugin_entries(
     plugins: Iterable[Mapping[str, Any]],
     *,
     unconfigured: frozenset[str],
-    my_disabled: frozenset[str],
     team_off: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     entries = []
@@ -92,8 +85,6 @@ def team_plugin_entries(
         active = item.get("status") == "active"
         if not active:
             locked_reason = "disabled_by_team"
-        elif item["id"] in my_disabled:
-            locked_reason = "disabled_by_me"
         elif tools_all_turned_off(tools, team_off) and not item.get("skill_grants"):
             locked_reason = "tools_disabled_by_team"
         elif not ready:
@@ -113,7 +104,6 @@ def team_plugin_entries(
                 "selectable": locked_reason is None,
                 "locked_reason": locked_reason,
                 "team_disabled": not active,
-                "my_disabled": item["id"] in my_disabled,
             }
         )
     return entries

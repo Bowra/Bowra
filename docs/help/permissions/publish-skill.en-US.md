@@ -19,7 +19,7 @@ To use a method for one task, select it from `/` in the message box; it does not
 1. Open **My Skills** and finish editing and saving your personal version.
 2. Choose **Submit to team** when the entry is available.
 3. Review the name, description, instructions, dependencies, and intended use, then submit.
-4. Where approval is required, a team owner or administrator reviews the submission in the team workflow.
+4. Where approval is required, a team owner or administrator reviews the submission in **Capability Center → Skills → Team Skills**.
 
 After approval, members can discover the team version. A team-wide availability setting and each person's personal enablement still affect whether it can be used in a session.
 

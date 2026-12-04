@@ -114,7 +114,7 @@ test("notification center shows action/update counts and supports read-all/archi
   await expect(page.getByRole("button", { name: "通知", exact: true })).toBeVisible();
 });
 
-test("scheduled notification action opens the live scheduled settings tab", async ({ page }) => {
+test("scheduled notification action opens scheduled tasks under 工作", async ({ page }) => {
   await mockAuthedApp(page);
 
   const json = (body: unknown, status = 200) => ({
@@ -177,8 +177,10 @@ test("scheduled notification action opens the live scheduled settings tab", asyn
   await expect(row).toContainText(zh.notifications.copy.scheduled_paused_body.replace("{name}", "日报"));
   await row.click();
 
-  await expect(page).toHaveURL(/\/team\/settings\/scheduled\/?$/);
-  await expect(page.getByRole("heading", { name: "定时任务" })).toBeVisible();
+  // A link stored before scheduled tasks moved to 工作 opens the new page through the redirect.
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/^\/scheduled\/?$/);
+  await expect(page.getByRole("heading", { name: "定时任务", exact: true })).toBeVisible();
+  await expect(page.getByTestId("unified-nav-scheduled")).toHaveAttribute("aria-current", "page");
 });
 
 test("update-only badge and retry preserve composer text and keyboard focus", async ({ page }) => {

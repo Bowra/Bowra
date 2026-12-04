@@ -65,7 +65,7 @@ export function ConfigGroup({ id, title, count, countLabel, children }: { id: st
   );
 }
 
-/** A source line inside a ConfigGroup's rows (来自内置工具 / 来自团队工具连接 / …), above the rows it names. */
+/** A source line inside a ConfigGroup's rows (内置 · <插件> / 团队连接 / 我的连接 / 只在任务里指定时使用), above the rows it names. */
 export function ConfigSubhead({ children }: { children: ReactNode }) {
   return <li className="am-cfg2-subhead">{children}</li>;
 }

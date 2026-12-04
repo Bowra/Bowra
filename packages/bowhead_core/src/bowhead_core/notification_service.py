@@ -55,6 +55,10 @@ ROUTINE_ALERT_WITHHELD_PREFIX = "routine.alert_withheld:"
 # Canonical personal Memory page. The standalone `/memory` page was folded into Settings; the
 # frontend still maps legacy persisted `/memory` action URLs to this path.
 MEMORY_SETTINGS_PATH = "/settings/memory/"
+# Scheduled tasks are a work page (P1 tech design §4); stored links to the former Team settings path are mapped to it
+# when notifications are read (routes/notifications.normalize_notification_action_url).
+SCHEDULED_TASKS_PATH = "/scheduled/"
+LEGACY_SCHEDULED_TASKS_PATHS = frozenset({"/settings/scheduled", "/team/settings/scheduled", "/team/settings/scheduled/"})
 
 
 def space_assignment_action_url(requester_user_id: str, team_id: str) -> str:
@@ -864,7 +868,7 @@ class NotificationService:
         one (badge-counted) item; cleared on recovery via emit_scheduled_recovered."""
         if not self.enabled:
             return None
-        action_url = "/team/settings/scheduled/"
+        action_url = SCHEDULED_TASKS_PATH
         # Run errors are rendered from finite i18n codes on the destination page.
         # Notification records must not snapshot exception prose or legacy raw rows.
         return await self._emit_item(
@@ -907,7 +911,7 @@ class NotificationService:
                 include_creator=True,
             )
             recipients.extend((uid, "admin") for uid in admin_ids if uid != job.user_id)
-        action_url = "/team/settings/scheduled/"
+        action_url = SCHEDULED_TASKS_PATH
         title, body = _paused_copy(job, reason)
         return await self._emit_item(
             NotificationDraft(
@@ -965,7 +969,7 @@ class NotificationService:
         # ② owner item: informational, per-job; owners often lack model configuration rights, so omit dead settings links.
         owner_item = admin_item
         if admin_item is None or job.user_id not in admin_ids:
-            action_url = "/team/settings/scheduled/"
+            action_url = SCHEDULED_TASKS_PATH
             owner_item = await self._emit_item(
                 NotificationDraft(
                     type="scheduled.paused",
@@ -999,7 +1003,7 @@ class NotificationService:
                 title="定时任务已恢复",
                 body=f"「{job.name}」已重新成功执行",
                 dedupe_key=f"scheduled.recovered:{job.id}:{run_id}",
-                action_url="/team/settings/scheduled/",
+                action_url=SCHEDULED_TASKS_PATH,
                 metadata={"jobId": job.id, "jobName": job.name},
             )
         )
@@ -1163,7 +1167,7 @@ class NotificationService:
         # Deep-link to the card's session (same as routine.delivered). Missing session_id falls back to the task page,
         # rather than a dead `/?session=None` link opening a blank page; both callers' RunOutcome
         # allow session_id=None.
-        action_url = f"/?session={session_id}" if session_id else "/team/settings/scheduled/"
+        action_url = f"/?session={session_id}" if session_id else SCHEDULED_TASKS_PATH
         metadata: dict[str, Any] = {
             "jobId": job.id,
             "jobName": job.name,
@@ -1226,7 +1230,7 @@ class NotificationService:
             _emit_metric("routine.alert", "rate_limited")
             await self._record_withheld_routine_alert(job, run_id=run_id, session_id=session_id, level=level, priority=priority)
             return "rate_limited", None
-        action_url = f"/?session={session_id}" if session_id else "/team/settings/scheduled/"
+        action_url = f"/?session={session_id}" if session_id else SCHEDULED_TASKS_PATH
         result = await self.emit(
             NotificationDraft(
                 type="routine.alert",
@@ -1507,7 +1511,7 @@ class NotificationService:
                 title=f"{actor_name} 提交了 skill「{skill_label}」待审批",
                 body=None,
                 dedupe_key=dedupe_key,
-                action_url="/team/settings/workflows/",
+                action_url="/skills/team/",
                 metadata={
                     "kind": "team_skill",
                     "resource_id": skill_id,

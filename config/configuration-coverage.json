@@ -47,8 +47,8 @@
       "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
     },
     "/settings/workflows/": {
-      "status": "workflow",
-      "reason": "Uses its dedicated authoring or scheduling workflow; not a generic configuration write."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/space/settings/": {
       "status": "redirect",
@@ -160,8 +160,8 @@
       "reason": "Team member administration, including member imports, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. No Configuration Agent adapter is admitted."
     },
     "/team/settings/plugins/": {
-      "status": "workflow",
-      "reason": "Uses its dedicated authoring or scheduling workflow; not a generic configuration write."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/public-entries/": {
       "status": "manual",
@@ -176,8 +176,8 @@
       "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
     },
     "/team/settings/scheduled/": {
-      "status": "workflow",
-      "reason": "Uses its dedicated authoring or scheduling workflow; not a generic configuration write."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/spaces/": {
       "status": "manual",
@@ -201,8 +201,8 @@
       "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
     },
     "/team/settings/workflows/": {
-      "status": "workflow",
-      "reason": "Uses its dedicated authoring or scheduling workflow; not a generic configuration write."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     }
   },
   "source_fields": {

@@ -85,7 +85,7 @@ describe("DraftChip", () => {
     await waitFor(() => expect(screen.queryByTestId("draft-receipt")).toBeTruthy());
     expect(screen.getByText("定时任务「销售周报」已创建")).toBeTruthy();
     fireEvent.click(screen.getByText("查看"));
-    expect(pushMock).toHaveBeenCalledWith("/team/settings/scheduled");
+    expect(pushMock).toHaveBeenCalledWith("/scheduled/");
   });
 
   it("consumed 但 result 缺失（防御）→ 通用回执，不崩", async () => {

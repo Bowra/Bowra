@@ -875,3 +875,50 @@ def test_the_final_payload_keeps_the_choice_only_for_a_file_the_answer_shows():
     assert open_for_reader_in("sec_1", items) == ""
     assert open_for_reader_in("art_draft", items) == ""
     assert open_for_reader_in("art_page", None) == ""
+
+
+# ─── Office comments (tech design §9): each comment's outcome as the review states it ──────────────
+
+
+def test_only_the_leads_review_offers_comment_outcomes_and_never_requires_them(monkeypatch):
+    from bowhead_core.tool_delivery_review import COMMENT_OUTCOMES_FIELD, LeadDeliveryReview
+
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "1")
+    review = LeadDeliveryReview().tool_spec().schema.input_schema["properties"]["payload"]["properties"]["delivery_review"]
+    assert review["properties"][COMMENT_OUTCOMES_FIELD]["items"]["properties"]["status"]["enum"] == ["done", "partial", "not_done"]
+    assert COMMENT_OUTCOMES_FIELD not in review["required"]
+
+
+async def test_the_review_keeps_well_formed_outcomes_and_never_refuses_for_them(monkeypatch):
+    from bowhead_core.tool_delivery_review import LeadDeliveryReview
+
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "1")
+    calls = [ToolInvocation("subagent_spawn", {"profile": "compute"}, call_id="spawn", result={"ok": True})]
+    monkeypatch.setattr("bowhead_core.agents._lead_context.run_invocations", lambda ctx: calls)
+    ctx = _store_ctx([_deliverable("art_deck")])
+    outcomes = [
+        {"file": "art_deck", "n": 1, "status": "done", "explanation": "标题已改。"},
+        {"file": "art_deck", "n": 1, "status": "not_done", "explanation": "repeat"},  # only the first per comment
+        {"file": "art_deck", "n": 2, "status": "partial", "explanation": "x " * 300},
+        {"file": "art_deck", "n": "3", "status": "done", "explanation": ""},  # malformed: dropped
+        {"file": "art_deck", "n": 4, "status": "maybe", "explanation": ""},
+        "not an object",
+    ]
+    review = {
+        "payload": {
+            "delivery_review": {
+                "requirements": [{"requirement": "Apply the comments", "status": "fulfilled", "evidence_call_ids": ["spawn"]}],
+                "issues": [],
+                "open_for_reader": "",
+                "comment_outcomes": outcomes,
+            }
+        }
+    }
+
+    control = LeadDeliveryReview()
+    accepted = await control.tool_spec().handler(review, ctx)
+
+    assert accepted["ok"] is True
+    kept = (await control.current(calls, ctx))["comment_outcomes"]
+    assert [(item["n"], item["status"]) for item in kept] == [(1, "done"), (2, "partial")]
+    assert kept[0]["explanation"] == "标题已改。" and len(kept[1]["explanation"]) == 200

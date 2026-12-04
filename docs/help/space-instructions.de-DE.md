@@ -10,7 +10,7 @@ Die **Beschreibung** unter Allgemein erklärt den Zweck des Bereichs. **KI-Arbei
 
 Die Bereichsadministration und die Teamadministration können die Anweisungen ändern. Die Teamadministration muss dem Bereich dafür nicht beitreten.
 
-1. Als Bereichsadministration öffnen Sie den Bereich und wählen **Bereichseinstellungen → KI-Arbeitsanweisungen**. Als Teamadministration öffnen Sie **Teameinstellungen → Bereiche**, öffnen das Menü **Weitere Aktionen** des Bereichs und wählen **KI-Arbeitsanweisungen**.
+1. Als Bereichsadministration öffnen Sie den Bereich und wählen **Bereichseinstellungen → KI-Arbeitsanweisungen**. Als Teamadministration öffnen Sie **Teameinstellungen → Bereiche**, klicken auf die Zeile des Bereichs, um seine Details zu öffnen, und wechseln zum Tab **KI-Arbeitsanweisungen**.
 2. Schreiben Sie die Anweisungen in einfacher Sprache, zum Beispiel: „Die Antworten richten sich an regionale Vertriebsleitungen. Standardmäßig mit dem Vorjahresmonat vergleichen und Zusammenfassungen kurz halten.“
 3. Wählen Sie **Speichern**.
 

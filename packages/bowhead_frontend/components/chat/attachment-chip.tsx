@@ -117,6 +117,7 @@ function formatSize(bytes: number): string {
  */
 function presentationLabel(selection: PresentationSelection | undefined, t: (key: string, values?: Record<string, string | number>) => string): string | null {
   if (!selection) return null;
+  if (selection.version === 3) return t("comment_count", { count: selection.comments.length });
   if (selection.version === 1) {
     return selection.elementName === undefined
       ? t("presentation_slide", { page: selection.slideIndex })
@@ -133,6 +134,7 @@ function presentationLabel(selection: PresentationSelection | undefined, t: (key
 /** A Word reference on the chip: the paragraph's name, or the rendered pages (docx inline edit design §7.4). */
 function documentLabel(selection: DocumentSelection | undefined, t: (key: string, values?: Record<string, string | number>) => string): string | null {
   if (!selection) return null;
+  if (selection.version === 3) return t("comment_count", { count: selection.comments.length });
   if (selection.version === 1) return selection.paragraphName || t("document_paragraph");
   const pages = selection.pages.map((entry) => entry.page);
   if (pages.length === 1) return t("document_page", { page: pages[0] });
@@ -164,6 +166,8 @@ interface Props {
   flash?: boolean;
   /** A deck chip holding several pages lists them, each removable on its own (design §13.7). */
   onRemoveSlide?: (localId: string, page: number) => void;
+  /** A chip holding comments lists them, each removable on its own (office-comments design §11.3). */
+  onRemoveComment?: (localId: string, n: number) => void;
 }
 
 /** More than this many indexed bundle files collapse into "N more indexed". */
@@ -181,6 +185,7 @@ export function AttachmentChip({
   removeLabel,
   flash = false,
   onRemoveSlide,
+  onRemoveComment,
 }: Props) {
   const t = useTranslations("attachment");
   const locale = useLocale();
@@ -192,7 +197,13 @@ export function AttachmentChip({
   const pagesMenu = useMenu({ open: pagesOpen, onOpenChange: setPagesOpen, placement: "bottom-start", offset: 4, presentation: "sheet" });
   const slidePages = item.presentationSelection?.version === 2 ? item.presentationSelection.slides.map((slide) => slide.slideIndex)
     : item.documentSelection?.version === 2 ? item.documentSelection.pages.map((entry) => entry.page) : [];
-  const showPagesMenu = item.status === "done" && Boolean(onRemoveSlide) && slidePages.length > 1;
+  const comments = item.presentationSelection?.version === 3
+    ? item.presentationSelection.comments.map((comment) => ({ n: comment.n, page: comment.slideIndex as number | undefined, note: comment.note }))
+    : item.documentSelection?.version === 3
+      ? item.documentSelection.comments.map((comment) => ({ n: comment.n, page: comment.page, note: comment.note }))
+      : [];
+  const showCommentsMenu = item.status === "done" && Boolean(onRemoveComment) && comments.length > 0;
+  const showPagesMenu = showCommentsMenu || (item.status === "done" && Boolean(onRemoveSlide) && slidePages.length > 1);
   const bundleMenu = useMenu({
     open: menuOpen,
     onOpenChange: setMenuOpen,
@@ -366,7 +377,7 @@ export function AttachmentChip({
             ref={pagesMenu.refs.setReference}
             type="button"
             className={clsx("v2-chip__chev", pagesOpen && "is-open")}
-            aria-label={t("show_referenced_pages")}
+            aria-label={t(showCommentsMenu ? "show_comments" : "show_referenced_pages")}
             disabled={mutationDisabled}
             {...pagesMenu.getReferenceProps({ onClick: (e) => e.stopPropagation() })}
           >
@@ -418,7 +429,29 @@ export function AttachmentChip({
         </button>
       ) : null}
 
-      {showPagesMenu && onRemoveSlide ? (
+      {showCommentsMenu && onRemoveComment ? (
+        <MenuFloating menu={pagesMenu}>
+          <div
+            ref={pagesMenu.refs.setFloating}
+            {...pagesMenu.getFloatingProps({
+              className: "app-floating-menu ui-card-bundle-menu is-portal",
+              "aria-label": t("comments_title"),
+            })}
+          >
+            <div className="ui-card-bundle-menu__head" aria-hidden="true">
+              <b>{t("comments_title")}</b>
+              <span>{t("comment_count", { count: comments.length })}</span>
+            </div>
+            {comments.map((comment) => (
+              <SlideRemoveItem key={comment.n}
+                label={comment.page !== undefined ? t("comment_item", { n: comment.n, page: comment.page, note: comment.note }) : t("comment_item_no_page", { n: comment.n, note: comment.note })}
+                removeLabel={t("remove_comment", { n: comment.n })}
+                onSelect={() => onRemoveComment(item.localId, comment.n)} />
+            ))}
+            {pagesMenu.presentation === "sheet" ? <BundleDoneItem label={t("bundle_done")} /> : null}
+          </div>
+        </MenuFloating>
+      ) : showPagesMenu && onRemoveSlide ? (
         <MenuFloating menu={pagesMenu}>
           <div
             ref={pagesMenu.refs.setFloating}

@@ -73,6 +73,8 @@ import {
   type PresentationEditorExit,
   type PresentationEditorHandle,
 } from "./presentation-edit/presentation-editor";
+import { CommentView, type CommentViewExit } from "./comments/comment-view";
+import type { PresentationComments } from "@/lib/office-comments";
 
 /** What the Results viewer gives a deck preview so it can be edited in place (pptx-inline-edit design §7). */
 export interface PresentationEditHost {
@@ -93,6 +95,14 @@ export interface PresentationEditHost {
   onToggleSlide?: (file: import("@/lib/types").AttachmentRef, page: number, options?: { stay?: boolean }) => import("@/lib/presentation-selection").SlideToggleOutcome;
   /** The pages of each deck file the Composer references, by file ID. */
   referencedSlides?: Readonly<Record<string, ReadonlyArray<number>>>;
+  /** Comments for the AI (office-comments design §11): each file's batch in the Composer, and how to change it. */
+  comments?: {
+    referenced: Readonly<Record<string, import("@/lib/office-comments").PresentationComments | import("@/lib/office-comments").DocumentComments>>;
+    /** Replace the file's batch in the Composer; null removes it. */
+    onChange: (file: import("@/lib/types").AttachmentRef, batch: import("@/lib/office-comments").PresentationComments | import("@/lib/office-comments").DocumentComments | null) => void;
+    /** 「交给 AI 修改」: the Composer comes forward, starting with a line when it is empty. */
+    onHandOff: () => void;
+  };
 }
 
 interface FileReaderToolbar {
@@ -345,7 +355,11 @@ export function ArtifactPreview({
   // Word files: the same host, the edit_document capability (docx inline edit design §7.1, §8.4).
   const canEditDocument = docxPages && !loading && !error && Boolean(presentationEdit) && Boolean(capabilities?.has("edit_document"));
   const editingDocument = docxPages && Boolean(editHost) && editing && expanded;
-  const editorOpen = editingPresentation || editingDocument;
+  // 「批注」 (office-comments design §11.1): decks now; Word files come with their anchors (batch 3).
+  const [commenting, setCommenting] = useState(false);
+  const canComment = pptxPreview && !loading && !error && Boolean(presentationEdit?.comments) && Boolean(capabilities?.has("comment_in_chat"));
+  const commentingPresentation = pptxPreview && Boolean(editHost?.comments) && commenting && expanded;
+  const editorOpen = editingPresentation || editingDocument || commentingPresentation;
   const editingChangeRef = useRef(onEditingChange);
   editingChangeRef.current = onEditingChange;
   useEffect(() => { editingChangeRef.current?.(editorOpen); }, [editorOpen]);
@@ -356,6 +370,19 @@ export function ArtifactPreview({
     setEditStartPage(documentPreviewCacheRef.current.visiblePage);
     setExpanded(true);
     setEditing(true);
+  };
+  const startCommenting = (trigger?: HTMLElement) => {
+    if (!expanded && trigger) returnFocusRef.current = trigger;
+    editOriginRef.current = expanded ? "full" : "panel";
+    setEditStartPage(documentPreviewCacheRef.current.visiblePage);
+    setExpanded(true);
+    setCommenting(true);
+  };
+  const finishCommenting = (exit: CommentViewExit) => {
+    // Leaving returns to where commenting started, on the same page; the hand-off also closes the full view.
+    documentPreviewCacheRef.current.focusPage = exit.page;
+    setCommenting(false);
+    if (exit.close || editOriginRef.current === "panel") setExpanded(false);
   };
   const finishEditing = (exit: PresentationEditorExit | null) => {
     if (!exit) {
@@ -447,6 +474,7 @@ export function ArtifactPreview({
     downloadLabel, feedbackRecorded, onFeedbackUnsupported,
     compactActions,
     onEditPresentation: canEditPresentation || canEditDocument ? startEditing : undefined,
+    onComment: canComment ? startCommenting : undefined,
     onReference: onReference && leaveFullViewThen(onReference),
     // Pages carry their own 「引用这一页」, so the header names the whole file (Word design §8.4, as on a deck).
     referenceLabel: pptxPreview || docxPages ? t("reference_whole_file") : undefined,
@@ -455,13 +483,31 @@ export function ArtifactPreview({
   };
   return (
     <>
-      <InPlaceFullView active={inPlaceFullView && expanded} label={filename} closeOnEscape={!editingPresentation && !editingDocument}
+      <InPlaceFullView active={inPlaceFullView && expanded} label={filename} closeOnEscape={!editingPresentation && !editingDocument && !commentingPresentation}
         onClose={() => {
           if (editingPresentation) editorRef.current?.requestExit(true);
           else if (editingDocument) documentEditorRef.current?.requestExit(true);
+          else if (commentingPresentation) finishCommenting({ page: documentPreviewCacheRef.current.visiblePage ?? 1, close: true });
           else setExpanded(false);
         }} returnFocusRef={returnFocusRef}>
-        {editingDocument && editHost ? (
+        {commentingPresentation && editHost?.comments ? (
+          <CommentView
+            sessionId={editHost.sessionId}
+            artifactId={fileId}
+            filename={filename}
+            pdfHref={appPath(`/api/v1/files/${encodeURIComponent(fileId)}/representations/pptx-pdf`)}
+            initialPdfData={documentPreviewCacheRef.current.pdfData}
+            initialPage={editStartPage}
+            batch={(() => {
+              const held = editHost.comments.referenced[fileId];
+              return held && held.comments.every((comment) => "slideIndex" in comment) ? held as PresentationComments : null;
+            })()}
+            onChange={(batch) => editHost.comments?.onChange(deckFile, batch)}
+            onHandOff={() => editHost.comments?.onHandOff()}
+            onExit={finishCommenting}
+            fromFullView={editOriginRef.current === "full"}
+          />
+        ) : editingDocument && editHost ? (
           <DocumentEditor
             ref={documentEditorRef}
             sessionId={editHost.sessionId}
@@ -616,6 +662,7 @@ function ArtifactPreviewHeader({
   fileReader,
   compactText,
   onEditPresentation,
+  onComment,
   referenceLabel,
 }: {
   artifactId: string;
@@ -646,6 +693,7 @@ function ArtifactPreviewHeader({
   compactText?: boolean;
   compactActions?: React.ComponentProps<typeof ResultObjectActions>["compact"];
   onEditPresentation?: (trigger?: HTMLElement) => void;
+  onComment?: (trigger?: HTMLElement) => void;
 }) {
   const t = useTranslations("artifact_viewer");
   const compact = Boolean(compactActions || readerActions);
@@ -741,6 +789,7 @@ function ArtifactPreviewHeader({
               onOpenHistory={onOpenHistory}
               onFeedbackUnsupported={onFeedbackUnsupported}
               onEditPresentation={onEditPresentation}
+              onComment={onComment}
             />
           ) : (
             <>

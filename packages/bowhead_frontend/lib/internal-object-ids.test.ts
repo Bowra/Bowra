@@ -15,6 +15,13 @@ describe("stripInternalObjectIds", () => {
     { text: "Use artifact art_3d97f7aeb38a1234 (canvas cv_7e7017bdc1d0)", expected: "Use" },
     // An earlier dispatch label cut at the ID label's colon.
     { text: "把已有柱状图「1-2000 各区间质数个数」（section id", expected: "把已有柱状图「1-2000 各区间质数个数」" },
+    // A quote pair that held only the ID goes with it (the observed deployment an observed task).
+    { text: "读文件 'art_000000000000' 的前 5 行", expected: "读文件的前 5 行" },
+    { text: "Read the file \"art_a1b2c3d4e5f6\" again", expected: "Read the file again" },
+    { text: "读文件「art_a1b2c3d4e5f6」的前 5 行", expected: "读文件的前 5 行" },
+    { text: "读文件 “art_a1b2c3d4e5f6” 的前 5 行", expected: "读文件的前 5 行" },
+    // Quotes that hold more than the ID stay.
+    { text: "见「art_a1b2c3d4e5f6 的副本」", expected: "见「的副本」" },
   ])("removes IDs from $text", ({ text, expected }) => {
     expect(stripInternalObjectIds(text)).toBe(expected);
   });

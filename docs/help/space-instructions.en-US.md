@@ -10,7 +10,7 @@ The **Description** in General introduces what the space is for. **AI work instr
 
 Space administrators and team administrators can change the instructions. Team administrators do not need to join the space.
 
-1. As a space administrator, open the space and choose **Space settings → AI Work Instructions**. As a team administrator, open **Team settings → Spaces**, open the **More actions** menu of the space and choose **AI Work Instructions**.
+1. As a space administrator, open the space and choose **Space settings → AI Work Instructions**. As a team administrator, open **Team settings → Spaces**, click the space’s row to open its details, and switch to the **AI Work Instructions** tab.
 2. Write the instructions in plain language. For example: "Answers are for regional sales managers. Compare with the same month last year by default and keep summaries short."
 3. Select **Save**.
 

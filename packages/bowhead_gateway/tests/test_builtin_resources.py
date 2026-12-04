@@ -1,4 +1,4 @@
-"""Built-in Plugin and Tool state endpoints (Capability Center tech design §8.5)."""
+"""Built-in Plugin and Tool state endpoints (Capability Center tech design §8.5, IA P1 tech design §2.3)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import jwt
 import pytest
 from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
 from bowhead_core.system_plugins import latest_builtin_plugin
-from bowhead_core.team_plugin_store import TeamPluginStore
 from bowhead_core.team_settings_store import TeamSettingsStore
 from bowhead_core.user_settings_store import UserSettingsStore
 from bowhead_core.user_store import UserStore, _id, _now
@@ -63,20 +62,25 @@ async def context(tmp_path, monkeypatch, complete_community_http_installation, i
         yield admin, member, store
 
 
-async def test_team_disable_is_admin_only_and_blocks_personal_restore(context):
+async def test_settings_plugin_team_disable_is_admin_only_and_blocks_personal_restore(context):
     admin, member, _store = context
-    assert (await member.put("/api/v1/builtin-plugins/web-research/team-state", json={"disabled": True})).status_code == 403
-    response = await admin.put("/api/v1/builtin-plugins/web-research/team-state", json={"disabled": True})
+    name = "settings-space-preferences"
+    assert (await member.put(f"/api/v1/builtin-plugins/{name}/team-state", json={"disabled": True})).status_code == 403
+    response = await admin.put(f"/api/v1/builtin-plugins/{name}/team-state", json={"disabled": True})
     assert response.status_code == 200, response.text
-    restored = await member.put("/api/v1/builtin-plugins/web-research/my-state", json={"disabled": False})
+    restored = await member.put(f"/api/v1/builtin-plugins/{name}/my-state", json={"disabled": False})
     assert restored.status_code == 409
     plugins = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
-    assert plugins["web-research"]["team_disabled"] is True
+    assert plugins[name]["team_disabled"] is True
+    assert "team_plugins_my_disabled" not in (await member.get("/api/v1/builtin-plugins")).json()
     assert plugins["data-analysis"]["listing"]["en-US"]["name"] == "Data analysis"
     assert plugins["data-analysis"]["listing"]["es-ES"]["name"] == "Análisis de datos"
     assert plugins["settings-space-preferences"]["version"] == latest_builtin_plugin("settings-space-preferences").version
     assert plugins["designs"]["ready"] is True and plugins["designs"]["unavailable_tools"] == []
     assert (await admin.put("/api/v1/builtin-plugins/nope/team-state", json={"disabled": True})).status_code == 404
+    # General built-in Plugins have no switch of their own: their Tools are switched on the Tools page.
+    for path in ("team-state", "my-state"):
+        assert (await admin.put(f"/api/v1/builtin-plugins/web-research/{path}", json={"disabled": True})).status_code == 404
     # Settings Plugins are disabled like any other: the settings assistant refuses their forms.
     for path in ("team-state", "my-state"):
         turned_off = await admin.put(f"/api/v1/builtin-plugins/settings-space-preferences/{path}", json={"disabled": True})
@@ -85,13 +89,46 @@ async def test_team_disable_is_admin_only_and_blocks_personal_restore(context):
         assert cleared.status_code == 200, cleared.text
 
 
-async def test_personal_disable_affects_only_that_user(context):
+async def test_personal_settings_plugin_disable_affects_only_that_user(context):
     admin, member, _store = context
-    assert (await member.put("/api/v1/builtin-plugins/designs/my-state", json={"disabled": True})).status_code == 200
+    name = "settings-personal-appearance"
+    assert (await member.put(f"/api/v1/builtin-plugins/{name}/my-state", json={"disabled": True})).status_code == 200
     mine = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
     theirs = {item["name"]: item for item in (await admin.get("/api/v1/builtin-plugins")).json()["plugins"]}
-    assert mine["designs"]["my_disabled"] is True
-    assert theirs["designs"]["my_disabled"] is False
+    assert mine[name]["my_disabled"] is True
+    assert theirs[name]["my_disabled"] is False
+
+
+async def test_a_builtin_group_switch_sets_every_tool_of_the_plugin(context):
+    admin, member, store = context
+    group = "/api/v1/builtin-plugins/web-research/tool-states"
+    assert (await member.put(group, json={"enabled": False})).status_code == 403
+    turned_off = await admin.put(group, json={"enabled": False})
+    assert turned_off.status_code == 200, turned_off.text
+    web = set(latest_builtin_plugin("web-research").tools)
+    assert set(turned_off.json()["tools"]) == web
+    tools = {item["name"]: item for item in (await member.get("/api/v1/builtin-tools")).json()["tools"]}
+    assert {name for name in web if name in tools and not tools[name]["enabled"]} == {name for name in web if name in tools}
+    assert tools["bi_query"]["enabled"] is True
+    plugins = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
+    assert plugins["web-research"]["tools_disabled_by_team"] is True and plugins["web-research"]["team_disabled"] is False
+    assert (await admin.put(group, json={"enabled": True})).status_code == 200
+    tools = {item["name"]: item for item in (await member.get("/api/v1/builtin-tools")).json()["tools"]}
+    assert all(tools[name]["enabled"] for name in web if name in tools)
+    # Turning a group with an external-write Tool back on asks for the same acknowledgement as the Tool.
+    assert (await admin.put("/api/v1/builtin-plugins/email/tool-states", json={"enabled": False})).status_code == 200
+    assert (await admin.put("/api/v1/builtin-plugins/email/tool-states", json={"enabled": True})).status_code == 422
+    accepted = await admin.put("/api/v1/builtin-plugins/email/tool-states", json={"enabled": True, "acknowledge_risk": True})
+    assert accepted.status_code == 200, accepted.text
+    for name in ("settings-space-preferences", "nope"):
+        assert (await admin.put(f"/api/v1/builtin-plugins/{name}/tool-states", json={"enabled": False})).status_code == 404
+    async with (
+        aiosqlite.connect(store.db_path) as db,
+        db.execute(
+            "SELECT COUNT(*) FROM admin_audit_log WHERE target_id='builtin_tool_states' AND payload_json LIKE '%builtin_plugin:web-research%'"
+        ) as cursor,
+    ):
+        assert (await cursor.fetchone())[0] == 2
 
 
 async def test_high_risk_tool_needs_acknowledgement_to_turn_on(context):
@@ -126,20 +163,6 @@ async def test_high_risk_tool_needs_acknowledgement_to_turn_on(context):
     assert plugins["image-generation"]["tools_disabled_by_team"] is True
     assert plugins["web-research"]["tools_disabled_by_team"] is False
     assert (await admin.put("/api/v1/builtin-tools/skill_read/team-state", json={"enabled": False})).status_code == 404
-
-
-async def test_team_plugin_personal_state(context):
-    admin, member, store = context
-    plugins = TeamPluginStore(store.db_path)
-    created = await plugins.create(
-        team_id="team_a", actor_user_id="u_admin", name="Pack", description="Reads", tool_refs=["web_search"], skill_grants=[]
-    )
-    assert (await member.put(f"/api/v1/team-capabilities/{created['id']}/my-state", json={"disabled": True})).status_code == 200
-    assert (await member.get("/api/v1/builtin-plugins")).json()["team_plugins_my_disabled"] == [created["id"]]
-    await plugins.set_enabled(team_id="team_a", plugin_id=created["id"], enabled=False, expected_row_version=created["row_version"])
-    restored = await member.put(f"/api/v1/team-capabilities/{created['id']}/my-state", json={"disabled": False})
-    assert restored.status_code == 409
-    assert (await member.put("/api/v1/team-capabilities/tcap_missing/my-state", json={"disabled": True})).status_code == 404
 
 
 async def test_impact_preview_is_admin_only_and_runs_on_the_real_schema(context):

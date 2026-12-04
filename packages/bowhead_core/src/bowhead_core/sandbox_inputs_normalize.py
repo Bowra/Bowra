@@ -9,8 +9,10 @@ parser. Leave unresolved inputs to fail downstream; never guess an Artifact.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
+from bowhead_core.agents._lead_context import run_ref_allowlist
 from bowhead_core.canvas_tools import resolve_simple_data_ref
 
 logger = logging.getLogger(__name__)
@@ -19,6 +21,12 @@ logger = logging.getLogger(__name__)
 FLAT_SANDBOX_TOOL = "python_exec"
 SKILL_INVOKE_TOOL = "skill_invoke"
 SANDBOX_SKILL_NAME = "python_sandbox"
+
+#: Key the normalizer adds to an input spec read from `art_N`; the sandbox Tool removes it and reports the reading.
+READ_AS_KEY = "_read_as"
+
+_REAL_ARTIFACT_ID_RE = re.compile(r"^art_[0-9a-f]{12}$")
+_LIST_NUMBER_RE = re.compile(r"^(?:art_)?(\d{1,4})$")
 
 
 def _metric(shape: str) -> None:
@@ -35,15 +43,34 @@ def _metric(shape: str) -> None:
         logger.debug("sandbox_inputs.metric_unavailable shape=%s", shape)
 
 
+def _reading(raw: str, ctx: Any, *, simple_shape: str) -> tuple[str, str | None]:
+    """Resolve one reference value. Returns `(value, shape)`; shape is None when the value is kept as written."""
+    resolved, _kind = resolve_simple_data_ref(raw, ctx)
+    if resolved == raw:
+        return raw, None
+    if raw.startswith("art_"):
+        return resolved, "prefixed_simple_int"
+    if resolved == f"art_{raw}":
+        return resolved, "bare_artifact_hex"
+    return resolved, simple_shape
+
+
 def _coerce_one(name: str, spec: Any, ctx: Any) -> tuple[Any, str | None]:
-    """把单个 `inputs[name]` 归一。返 `(spec, 救援形状 | None)`。"""
+    """把单个 `inputs[name]` 归一。返 `(spec, 救援形状 | None)`。
+
+    An `art_N` value read as list entry N keeps what the model wrote under `READ_AS_KEY`, so the sandbox
+    Tool can say which file it read.
+    """
     # ① Bare string/integer value → treat as a reference.
     if isinstance(spec, (str, int)) and not isinstance(spec, bool):
         raw = str(spec).strip()
         if not raw:
             return spec, None
-        resolved, _kind = resolve_simple_data_ref(raw, ctx)
-        return {"artifact_id": resolved}, ("bare_ref" if resolved == raw else "bare_simple_int")
+        resolved, shape = _reading(raw, ctx, simple_shape="bare_simple_int")
+        out_spec: dict[str, Any] = {"artifact_id": resolved}
+        if shape == "prefixed_simple_int":
+            out_spec[READ_AS_KEY] = raw
+        return out_spec, (shape or "bare_ref")
 
     if not isinstance(spec, dict):
         return spec, None
@@ -52,11 +79,13 @@ def _coerce_one(name: str, spec: Any, ctx: Any) -> tuple[Any, str | None]:
     aid = spec.get("artifact_id")
     if isinstance(aid, (str, int)) and not isinstance(aid, bool):
         raw = str(aid).strip()
-        resolved, _kind = resolve_simple_data_ref(raw, ctx)
-        if resolved != raw:
+        resolved, shape = _reading(raw, ctx, simple_shape="simple_int_artifact_id")
+        if shape:
             out = dict(spec)
             out["artifact_id"] = resolved
-            return out, "simple_int_artifact_id"
+            if shape == "prefixed_simple_int":
+                out[READ_AS_KEY] = raw
+            return out, shape
         if raw != aid:  # Only leading/trailing whitespace or nonstring value
             out = dict(spec)
             out["artifact_id"] = raw
@@ -76,6 +105,52 @@ def normalize_sandbox_inputs(inputs: Any, ctx: Any) -> tuple[Any, list[str]]:
         if shape:
             shapes.append(shape)
     return (out, shapes) if shapes else (inputs, [])
+
+
+def unavailable_input_reason(value: str, ctx: Any) -> str:
+    """Why an input value names no file this run can fetch, for a refusal before the run.
+
+    A missing file and a file the caller may not read share one reason: the files API answers both
+    with the same 404 so that a refusal never reveals whether an id exists.
+    """
+    if value.startswith("kbf_"):
+        return "knowledge_base_file"
+    if _REAL_ARTIFACT_ID_RE.match(value):
+        return "not_found_or_not_readable"
+    if _LIST_NUMBER_RE.match(value):
+        _resolved, kind = resolve_simple_data_ref(value, ctx)
+        return f"number_is_{kind}" if kind else "number_not_in_list"
+    return "not_a_file_reference"
+
+
+def describe_unavailable_input(key: str, value: str, reason: str) -> str:
+    """One sentence naming an unusable input, its value and the reason."""
+    number = m.group(1) if (m := _LIST_NUMBER_RE.match(value)) else value
+    if reason == "knowledge_base_file":
+        return f"inputs.{key}: '{value}' is a knowledge-base file id; inputs take a file's artifact_id"
+    if reason == "number_not_in_list":
+        return f"inputs.{key}: '{value}' is not an entry of this run's data list"
+    if reason.startswith("number_is_"):
+        return f"inputs.{key}: entry {number} of this run's list is a {reason.removeprefix('number_is_')}, not a data file"
+    if reason == "not_a_file_reference":
+        return f"inputs.{key}: '{value}' is not a file reference"
+    return f"inputs.{key}: no file with id '{value}' is available to this run"
+
+
+def usable_data_files(ctx: Any) -> str:
+    """The data files this run's list offers, each in both forms, for a refusal that names a bad input."""
+    allowlist = run_ref_allowlist(ctx)
+    try:
+        choices = allowlist.choices_of_kind("data") if allowlist is not None else []
+    except Exception:  # noqa: BLE001 — the refusal stands without the list
+        choices = []
+    if not choices:
+        return (
+            "This run's data list has no entries yet. A file returned in this round is named by its artifact_id "
+            "(bi_query `_ref_artifact_id`, sandbox `output_artifacts[].artifact_id`)."
+        )
+    rendered = "; ".join(f"{sid} or {real_id}" + (f" ({label})" if label else "") for sid, real_id, label in choices)
+    return f"Data files of this run: {rendered}."
 
 
 def salvage_misnested_sandbox_args(args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:

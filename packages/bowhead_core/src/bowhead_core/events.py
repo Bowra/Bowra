@@ -14,6 +14,7 @@ import asyncio
 import logging
 import os
 import time
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -23,6 +24,9 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 logger = logging.getLogger(__name__)
+
+model_trace_call: ContextVar[tuple[str, str] | None] = ContextVar("model_trace_call", default=None)
+_MODEL_TRACE_OUTPUT_EVENTS = frozenset({"narrative.delta", "partial_answer", "llm.stream_restarted"})
 
 EventType = Literal[
     # chat-solidify 2026-07-03: remove 14 declared names with zero repository emit sites
@@ -186,7 +190,8 @@ EventType = Literal[
     "turn.citation_registered",  # payload: {citation_seq: int, artifact_id: str, label: str|None, kind: str}
     # chat-solidify 2026-07-03: add declarations (previous emit bypassed via `# type: ignore[arg-type]`):
     "peer.iter",  # Per-iteration telemetry, internal/no frontend. **Includes Lead**, distinguished by payload.profile.
-    "llm.call_timing",  # Internal timing and bounded transport/parser diagnostics; no model content.
+    "llm.call_started",  # Logical model call identity and server start time.
+    "llm.call_timing",  # Logical call completion and bounded timing diagnostics; no model content.
     "llm.retry_scheduled",  # payload: {subagent_id, profile, retry, max_retries, reason, delay_s} — Router retry after a failed model attempt; shown as running status.
     # payload: {subagent_id, profile, parent_agent_id (helpers), discarded_narrative_chars,
     # discarded_partial_answer_chars, discarded_step_ids} — a Router retry/fallback after output
@@ -379,6 +384,11 @@ class OrchestratorEvent:
     # Internal producer hint for a fact committed by its owning transaction
     # before the original bus has delivered it. Store identity checks still apply.
     deliver_existing_durable: bool = field(default=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        scope = model_trace_call.get()
+        if scope is not None and scope[0] == self.turn_id and self.event_type in _MODEL_TRACE_OUTPUT_EVENTS:
+            self.payload = {**self.payload, "trace_call_id": scope[1]}
 
     def to_sse(self) -> dict[str, str]:
         import json

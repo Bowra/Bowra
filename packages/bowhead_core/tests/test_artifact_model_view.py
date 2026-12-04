@@ -6,7 +6,7 @@
 离线 2×2 实测同一任务多这一个候选串正确率 100%→85.9%；它的语义职能已由批 2b 的
 `origin=` 接管且信息更全。后者是用户自己起的名字、是他认领自己文件的锚点（拍板 10）。
 
-设计：docs/sprints/artifact-addressing-2026-08-19/tech-design-batch2.md §3.4a
+Design: docs/design/file-references.md §2
 """
 
 from __future__ import annotations

@@ -18,7 +18,7 @@ import { LazyPdfPageCanvas } from "./pdf-page";
 import type { PdfDocumentLike } from "./pdf-page";
 import styles from "./presentation-editor.module.css";
 
-export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, onReference, onSelect, filename }: {
+export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, onReference, onSelect, filename, commentCounts }: {
   pdf: PdfDocumentLike | null;
   count: number;
   page: number;
@@ -29,6 +29,8 @@ export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, 
   onReference?: (page: number) => void;
   onSelect: (page: number) => void;
   filename: string;
+  /** Comments per page, shown on the thumbnail (office-comments design §11.1). */
+  commentCounts?: ReadonlyMap<number, number>;
 }) {
   const t = useTranslations("presentation_edit");
   const listRef = useRef<HTMLOListElement>(null);
@@ -49,8 +51,11 @@ export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, 
         {Array.from({ length: count }, (_, index) => index + 1).map((number) => {
           const current = number === page;
           const isReferenced = referenced(number);
-          const label = [t("page_label", { page: number }), pendingPages.has(number) ? t("strip_unsaved") : null, isReferenced ? t("referenced_page") : null]
-            .filter(Boolean).join(t("strip_separator"));
+          const comments = commentCounts?.get(number) ?? 0;
+          const label = [
+            t("page_label", { page: number }), pendingPages.has(number) ? t("strip_unsaved") : null, isReferenced ? t("referenced_page") : null,
+            comments ? t("strip_comments", { count: comments }) : null,
+          ].filter(Boolean).join(t("strip_separator"));
           return (
             <li key={number} className={styles.stripItem} data-current={current || undefined}>
               <span className={styles.stripNumber} aria-hidden="true">
@@ -63,6 +68,7 @@ export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, 
                   <LazyPdfPageCanvas pdf={pdf} pageNumber={number} width={140} aspectRatio={aspect} className={styles.railCanvas}
                     label={`${filename} · ${t("page_label", { page: number })}`} />
                 </button>
+                {comments ? <span className={styles.stripComments} aria-hidden="true">{comments}</span> : null}
                 {onReference ? (
                   <Button size="sm" variant="secondary" className={styles.stripReference} data-shown={isReferenced || undefined}
                     tabIndex={current ? 0 : -1} aria-pressed={isReferenced}

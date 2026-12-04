@@ -2,7 +2,7 @@
 
 /**
  * Built-in Tool pieces of the Tools page: its rows (Team state, or the declared Tools when that state cannot be
- * read), the Team switch, readiness notes, risk tags and the details drawer.
+ * read), the Team switch of a Tool and of a built-in Plugin's group, readiness notes, risk tags and the details drawer.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { fetchDisableImpact, setBuiltinToolTeamState, type BuiltinToolState } from "@/lib/builtin-resources-api";
+import { fetchDisableImpact, setBuiltinPluginToolStates, setBuiltinToolTeamState, type BuiltinToolState } from "@/lib/builtin-resources-api";
 import type { Locale } from "@/lib/locale";
 import { TOOL_DISPLAY_TABLE, toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
 import { toast } from "@/lib/use-toast";
@@ -103,6 +103,85 @@ export function useBuiltinToolToggle(onChanged: () => void) {
     });
     if (!ok) return;
     await save(tool, false, false);
+  };
+
+  return { busy, toggle, dialog };
+}
+
+/** A general built-in Plugin's Tools as one group on the Tools page. */
+export interface ToolGroupSwitch {
+  /** The built-in Plugin's name (the API id). */
+  plugin: string;
+  label: string;
+  tools: ToolRow[];
+  /** Skills the Plugin brings; they go with it when all its Tools are off. */
+  skillCount: number;
+}
+
+/**
+ * The Team switch of a built-in Plugin's group: every Tool of the group on or off in one save (IA P1 tech design §2.5).
+ * Like a single Tool it asks first with who includes any of them; turning on a group with a Tool that writes externally
+ * lists those risks, which the save acknowledges.
+ */
+export function useBuiltinGroupToggle(onChanged: () => void) {
+  const r = useTranslations("sidebar.centers.resources");
+  const tt = useTranslations("sidebar.centers.tools_table");
+  const { confirm, dialog } = useConfirmDialog();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const save = async (group: ToolGroupSwitch, enabled: boolean, acknowledgeRisk: boolean) => {
+    setBusy(group.plugin);
+    try {
+      await setBuiltinPluginToolStates(group.plugin, { enabled, acknowledge_risk: acknowledgeRisk });
+      onChanged();
+    } catch {
+      toast({ kind: "error", text: r("save_failed") });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggle = async (group: ToolGroupSwitch, enabled: boolean) => {
+    const impact = await fetchDisableImpact("builtin_plugin", group.plugin).catch(() => null);
+    if (enabled) {
+      const risky = group.tools.some((tool) => !tool.enabled && tool.risk === "external_write");
+      const ok = await confirm({
+        title: r("enable_title", { name: group.label }),
+        description: (
+          <>
+            <p>{tt("group_enable_effect")}</p>
+            {risky ? (
+              <ul className={styles.riskList}>
+                <li>{r("enable_risk_irreversible")}</li>
+                <li>{r("enable_risk_audit")}</li>
+              </ul>
+            ) : null}
+            <ImpactBody impact={impact} effect="enable" />
+          </>
+        ),
+        confirmLabel: r("enable"),
+        tone: "primary",
+      });
+      if (!ok) return;
+      await save(group, true, risky);
+      return;
+    }
+    const ok = await confirm({
+      title: r("disable_title", { name: group.label }),
+      description: (
+        <>
+          <p>
+            {tt("group_disable_effect")}
+            {group.skillCount ? ` ${tt("group_disable_skills")}` : null}
+          </p>
+          <ImpactBody impact={impact} reportsWarning={group.plugin === "reports-canvas"} />
+        </>
+      ),
+      confirmLabel: r("disable"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    await save(group, false, false);
   };
 
   return { busy, toggle, dialog };

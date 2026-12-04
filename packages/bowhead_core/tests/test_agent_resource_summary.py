@@ -53,21 +53,28 @@ async def test_agent_resources_explain_what_the_viewer_cannot_use(tmp_path):
     async with aiosqlite.connect(path) as db:
         await db.execute(
             "INSERT INTO team_settings (team_id, key, value, updated_at, updated_by) VALUES (?, 'builtin_tool_states', ?, '', ?)",
-            (team_id, '{"web_search": {"enabled": false}}', owner_id),
-        )
-        await db.execute(
-            "INSERT INTO user_settings (user_id, key, value, updated_at) VALUES (?, 'builtin_plugins_disabled', '[\"designs\"]', '')",
-            (owner_id,),
+            (
+                team_id,
+                '{"web_search": {"enabled": false}, "canvas_create_design": {"enabled": false}, '
+                '"canvas_flatten_design": {"enabled": false}, "canvas_update_design_text": {"enabled": false}}',
+                owner_id,
+            ),
         )
         await db.commit()
         resources = await agent_resources(
             db,
             team_id=team_id,
             user_id=owner_id,
-            definition={"tool_refs": ["web_search", "bi_query"], "builtin_plugin_ids": ["builtin:designs"], "capability_ids": [plugin["id"]]},
+            definition={
+                "tool_refs": ["web_search", "bi_query"],
+                "builtin_plugin_ids": ["builtin:designs", "builtin:web-research"],
+                "capability_ids": [plugin["id"]],
+            },
         )
     plugins = {item["id"]: item for item in resources["plugins"]}
-    assert plugins["builtin:designs"]["unavailable_reason"] == "disabled_by_me"
+    # Every Tool of the designs group is off for the Team; web research keeps Tools that are on.
+    assert plugins["builtin:designs"]["unavailable_reason"] == "disabled_by_team"
+    assert plugins["builtin:web-research"]["unavailable_reason"] is None
     assert plugins[plugin["id"]]["unavailable_reason"] is None
     assert resources["tools"] == [
         {"ref": "web_search", "unavailable_reason": "disabled_by_team"},

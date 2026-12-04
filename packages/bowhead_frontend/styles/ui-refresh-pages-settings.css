@@ -1157,89 +1157,99 @@
   margin-top: 8px;
 }
 
-/* ═══ Team settings · spaces (team-spaces-admin.tsx): create/list groups; toolbar only search, status and search button, field names screen-reader only ═══ */
-:root:root .ui-tsa-create-control {
+/* ═══ Team settings · spaces (team-spaces-admin.tsx): search and status toolbar, the Space table (list rows on phones) ═══ */
+:root:root .team-spaces-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+:root:root .team-spaces-toolbar > .reports-search {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+:root:root .team-spaces-failure {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+:root:root .team-spaces-page > .ui-pagination {
+  margin-top: 12px;
+}
+:root:root .team-spaces-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  color: var(--c-ink);
+  font-weight: 500;
+}
+:root:root .team-spaces-cell--muted {
+  color: var(--c-ink-3);
+}
+:root:root .team-spaces-row--archived .team-spaces-name {
+  color: var(--c-ink-3);
+}
+/* The Space drawer (space-detail-drawer.tsx): counts and ⋯ on one line, then the tabs; add-person row above the roster */
+:root:root .space-drawer {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+:root:root .space-drawer-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
-:root:root .ui-tsa-create-control > .settings-input {
+:root:root .space-drawer-meta {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: var(--group-control-max);
-}
-:root:root .ui-tsa-create-control > .settings-button {
-  flex: none;
-}
-:root:root .ui-tsa-list .team-spaces-filters {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) auto;
-  align-items: center;
-  margin-bottom: 0;
-}
-:root:root .ui-tsa-list .team-spaces-filters .settings-field__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-:root:root .ui-tsa-list .team-spaces-filters > .legacy-tsa-aligned {
-  height: auto;
-  min-height: var(--control-h-md);
-}
-:root:root .ui-tsa-list-card {
-  margin-top: 12px;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--r-4);
-  background: var(--c-surface);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-}
-:root:root .ui-tsa-list > .ui-skeleton {
-  margin-top: 12px;
-}
-:root:root .ui-tsa-row {
-  min-height: var(--table-row-h);
-  padding: 8px 12px 8px 16px;
-  border-bottom: 0;
-}
-:root:root .ui-tsa-row + .ui-tsa-row {
-  box-shadow: inset 0 var(--hairline) 0 var(--c-separator);
-}
-:root:root .ui-tsa-row:hover {
-  background: var(--row-hover-bg);
-}
-:root:root .ui-tsa-row-name {
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  font-weight: 600;
-}
-:root:root .ui-tsa-row-status {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--c-fill-2);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: 0.71875rem;
-  font-weight: 600;
-}
-:root:root .ui-tsa-row-meta {
-  margin-top: 2px;
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
 }
+:root:root .space-drawer-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 4px;
+}
+:root:root .space-drawer-failure {
+  display: grid;
+  gap: 6px;
+}
+:root:root .space-drawer-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px;
+}
+:root:root .space-drawer-person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+:root:root .space-drawer-person > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root .space-drawer-muted {
+  color: var(--c-ink-3);
+}
 @media (max-width: 640px) {
-  :root:root .ui-tsa-list .team-spaces-filters {
+  :root:root .team-spaces-toolbar > .reports-search {
+    flex: 1 1 100%;
+  }
+  :root:root .space-drawer-add {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  :root:root .space-drawer-add__person {
+    grid-column: 1 / -1;
   }
 }
 

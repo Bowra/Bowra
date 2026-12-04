@@ -67,7 +67,8 @@ describe("CreateWorkflowCard 「设为定时任务」入口", () => {
 
     await waitFor(() => expect(scheduleLink()).toBeTruthy());
     const href = scheduleLink()!.getAttribute("href") ?? "";
-    expect(href).toContain("/team/settings/scheduled/");
+    expect(href).toContain("/scheduled/?bind=");
+    expect(href).not.toContain("/team/settings/");
     expect(decodeURIComponent(href)).toContain("bind=personal_skill:weekly-report-2");
   });
 

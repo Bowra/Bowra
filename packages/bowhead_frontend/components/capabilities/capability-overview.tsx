@@ -7,11 +7,10 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Bot, BookOpen, ChevronRight, Clock, Plug, Puzzle, Wrench, type LucideIcon } from "lucide-react";
+import { BookOpen, ChevronRight, Plug, Puzzle, Wrench, type LucideIcon } from "lucide-react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Badge } from "@/components/ui/badge";
-import { fetchScheduledJobs, type ScheduledJobDTO } from "@/lib/api";
 import type { MeUser } from "@/lib/auth-api";
 import { fetchBuiltinPlugins, fetchBuiltinTools, type BuiltinPluginsView, type BuiltinToolState } from "@/lib/builtin-resources-api";
 import { fetchCapabilityDiscoveryCatalog, type CapabilityDiscoveryCatalog } from "@/lib/capability-catalog-api";
@@ -20,6 +19,8 @@ import { withCapabilityReturn } from "@/lib/navigation-centers";
 import { personalMcpApi, type PersonalMcpConnection } from "@/lib/personal-mcp-api";
 import { settingsTabHref } from "@/lib/settings-destinations";
 import { teamRoleForUser } from "@/lib/settings-navigation";
+import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
+import { TEAM_SKILLS_PATH } from "@/lib/skills-paths";
 import { listSources, sourceNeedsAuthorization, type TeamToolSourcePublic } from "@/lib/team-tool-sources-api";
 import { toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
 import { useSkills } from "@/lib/use-skills";
@@ -35,7 +36,6 @@ interface OverviewData {
   tools: Loaded<BuiltinToolState[]>;
   catalog: Loaded<CapabilityDiscoveryCatalog>;
   connections: Loaded<PersonalMcpConnection[]>;
-  jobs: Loaded<ScheduledJobDTO[]>;
   sources: Loaded<TeamToolSourcePublic[]>;
 }
 
@@ -45,7 +45,6 @@ function useOverviewData({ admin, personalMcp }: { admin: boolean; personalMcp: 
     tools: undefined,
     catalog: undefined,
     connections: personalMcp ? undefined : null,
-    jobs: undefined,
     sources: admin ? undefined : null,
   });
   useEffect(() => {
@@ -60,7 +59,6 @@ function useOverviewData({ admin, personalMcp }: { admin: boolean; personalMcp: 
     settle("plugins", fetchBuiltinPlugins);
     settle("tools", fetchBuiltinTools);
     settle("catalog", fetchCapabilityDiscoveryCatalog);
-    settle("jobs", () => fetchScheduledJobs().then((result) => result.items));
     if (personalMcp) settle("connections", () => personalMcpApi<{ connections: PersonalMcpConnection[] }>("").then((result) => result.connections));
     if (admin) settle("sources", listSources);
     return () => {
@@ -154,7 +152,7 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
           : null,
       links: [
         { label: t("open", { name: t("skills") }), href: "/skills/" },
-        ...(admin && capabilities?.workflow_creator ? [{ label: t("manage_workflows_button"), href: fromTeam(settingsTabHref("workflows")) }] : []),
+        ...(admin && capabilities?.workflow_creator ? [{ label: t("manage_workflows_button"), href: TEAM_SKILLS_PATH }] : []),
       ],
     },
     {
@@ -182,14 +180,14 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
       icon: Puzzle,
       title: t("capabilities_catalog"),
       description: h("desc_plugins"),
+      // Built-in Tool groups are counted on the Tools tile; this page lists team Plugins and the settings assistant's.
       stats: plugins
         ? [
-            stat(h, "stat_builtin", plugins.filter((plugin) => plugin.family === "general").length),
             ...(data.catalog ? [stat(h, "stat_team", data.catalog.capabilities.length)] : []),
             stat(
               h,
-              "stat_off",
-              plugins.filter((plugin) => plugin.team_disabled || plugin.my_disabled).length
+              "stat_team_off",
+              plugins.filter((plugin) => plugin.family === "settings" && plugin.team_disabled).length
                 + (data.catalog?.capabilities.filter((plugin) => plugin.status === "disabled").length ?? 0),
             ),
           ]
@@ -198,7 +196,7 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
           : null,
       links: [
         { label: t("open", { name: t("capabilities_catalog") }), href: "/capabilities/plugins/" },
-        ...(admin ? [{ label: t("manage_capabilities_button"), href: fromTeam(settingsTabHref("capabilities")) }] : []),
+        ...(admin ? [{ label: t("manage_capabilities_button"), href: TEAM_PLUGINS_PATH }] : []),
       ],
     },
     ...(showConnections
@@ -223,31 +221,9 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
           } satisfies TileProps,
         ]
       : []),
-    {
-      id: "scheduled",
-      icon: Clock,
-      title: t("scheduled"),
-      description: h("desc_scheduled"),
-      stats: data.jobs
-        ? [
-            stat(h, "stat_running", data.jobs.filter((job) => job.status === "active").length),
-            stat(h, "stat_paused", data.jobs.filter((job) => job.status === "paused").length),
-          ]
-        : data.jobs,
-      links: [{ label: t("open", { name: t("scheduled") }), href: settingsTabHref("scheduled") }],
-    },
   ];
-  const agentLinks = [
-    ...(capabilities?.subagent_management_v2
-      ? [
-          { label: t("open", { name: t("agents") }), href: "/agents/marketplace/" },
-          { label: t("my_agents"), href: "/agents/manage/created/" },
-          ...(admin ? [{ label: t("team_agents"), href: "/agents/manage/governance/" }] : []),
-        ]
-      : []),
-    ...(admin && capabilities?.subagent_creator ? [{ label: t("manage_builtins_button"), href: fromTeam(settingsTabHref("subagents")) }] : []),
-  ];
-  if (agentLinks.length) tiles.push({ id: "agents", icon: Bot, title: t("agents"), description: h("desc_agents"), stats: [], links: agentLinks });
+  // Scheduled tasks are a 工作 item and Agents have their own sidebar group (P1 tech design §5), so the overview
+  // keeps only the resources Agents use.
 
   return (
     <>

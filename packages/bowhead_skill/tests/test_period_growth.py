@@ -1,6 +1,6 @@
 """`period_growth.compare_growth` —— 增长 / 同比排名的可比口径。
 
-依据：116 同题两跑结论相反（`t_239e8b6cf3dc` 年初至今比全年；`t_6acd16abddee` 月度斜率把季节性当趋势、
+依据：116 同题两跑结论相反（`an observed task` 年初至今比全年；`an observed task` 月度斜率把季节性当趋势、
 靠没过完的 9 月造出唯一「正增长」），排名里还混进负增长、极小品类和基数为 0 的 inf。
 夹具刻意让错口径与对口径分道扬镳：两年逐月形状相同（强季节性）、本年最后一个月没过完。
 """
@@ -111,6 +111,12 @@ def test_separate_year_column_and_yyyymm_ints() -> None:
     assert r.total_growth == pytest.approx(0.15)
     df2 = pd.DataFrame({"ym": [202501, 202601], "v": [10, 12]})
     assert pg.compare_growth(df2, value="v", period="ym", as_of="2026-09-26").total_growth == pytest.approx(0.2)
+
+
+def test_bare_months_error_names_the_year_argument() -> None:
+    df = pd.DataFrame({"月": [1, 1, 1], "v": [10, 11, 12]})
+    with pytest.raises(ValueError, match=r"year="):
+        pg.compare_growth(df, value="v", period="月", as_of="2026-09-26")
 
 
 def test_runner_stages_period_growth_helper(tmp_path: Path) -> None:

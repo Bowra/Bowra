@@ -8440,6 +8440,8 @@ async def _lead_loop(
                         payload_dict.update(answer_card=answer_card, execution_generation=runtime.parent_ctx.execution_generation)
                     if _opened := open_for_reader_in(getattr(result, "open_for_reader", ""), payload_dict.get("inline_artifacts")):
                         payload_dict["open_for_reader"] = _opened
+                    if _comments := await _turn_comment_results(runtime.parent_ctx, sctx.turn_id, result):
+                        payload_dict["comment_results"] = _comments
                     await _emit_event(
                         runtime.parent_bus,
                         sctx.turn_id,
@@ -8833,10 +8835,11 @@ async def _lead_loop(
             _lookup_arts: list[dict[str, Any]] = []
             if not _lookup_already_emitted:
                 _lookup_arts = await _collect_inline_artifacts(runtime.parent_ctx, sctx.turn_id)
+            _lookup_comments = [] if _lookup_already_emitted else await _turn_comment_results(runtime.parent_ctx, sctx.turn_id, result)
             if _should_emit_minimal_final_payload(
                 already_emitted=_lookup_already_emitted,
                 aggregated_payload=aggregated_payload,
-                has_inline_artifacts=bool(_lookup_arts) or answer_card is not None,
+                has_inline_artifacts=bool(_lookup_arts) or answer_card is not None or bool(_lookup_comments),
             ):
                 _lookup_payload = build_lookup_minimal_payload(
                     text_for_chat=text_for_chat,
@@ -8860,6 +8863,8 @@ async def _lead_loop(
                     _lookup_payload.update(answer_card=answer_card, execution_generation=runtime.parent_ctx.execution_generation)
                 if _opened := open_for_reader_in(getattr(result, "open_for_reader", ""), _lookup_payload.get("inline_artifacts")):
                     _lookup_payload["open_for_reader"] = _opened
+                if _lookup_comments:
+                    _lookup_payload["comment_results"] = _lookup_comments
                 _lookup_art_count = len(_lookup_arts)
                 if streaming_enabled:
                     await _v4_emit_event("lead.final.payload", _lookup_payload)
@@ -10152,6 +10157,20 @@ async def _inject_turn_changes(payload: dict[str, Any], parent_ctx: Any, turn_id
                 payload["work_files"] = {"count": len(work)}
     except Exception:
         logger.warning("turn_changes.collect_failed turn=%s", turn_id, exc_info=True)
+
+
+async def _turn_comment_results(parent_ctx: Any, turn_id: str, result: Any) -> list[dict[str, Any]]:
+    """The comment card's data when this Turn carried comment facts (office-comments tech design §9); [] otherwise."""
+    facts = getattr(parent_ctx, "_chart_selected_facts", None) or []
+    if not any("presentationComments" in fact or "documentComments" in fact for fact in facts):
+        return []
+    from bowhead_core.office_comments import comment_results
+
+    try:
+        return await comment_results(getattr(parent_ctx, "artifact_store", None), turn_id, facts, getattr(result, "comment_outcomes", None))
+    except Exception:  # noqa: BLE001 — the answer is delivered without the card rather than not at all.
+        logger.warning("office_comments.results_failed turn=%s", turn_id, exc_info=True)
+        return []
 
 
 def open_for_reader_in(chosen: Any, inline_artifacts: Any) -> str:

@@ -51,6 +51,10 @@ const ROLE_BADGE_TONE: Record<TeamRole, BadgeTone> = {
 };
 
 
+/** Plan names come from the credits catalog (PRO, ULTRA); a plan this page does not know keeps its stored code. */
+const TIER_LABEL_KEY: Record<string, "tier_pro" | "tier_ultra"> = { pro: "tier_pro", ultra: "tier_ultra" };
+
+
 function formatTime(iso: string | null, locale: string): string {
   if (!iso) return "—";
   return formatDateTime(iso, locale, { dateStyle: "medium" }) || iso;
@@ -98,6 +102,7 @@ export function MembersTable({
   extraActions,
 }: Props) {
   const t = useTranslations("admin.members_table");
+  const tCredits = useTranslations("admin.credits");
   const locale = useLocale();
   const idBase = useId();
   const selectableIds = items.filter((member) => !member.is_owner && member.user_id !== currentUserId)
@@ -127,7 +132,8 @@ export function MembersTable({
         <colgroup>
           <col />
           <col className="team-members-table__role-column" />
-          <col className="team-members-table__tier-activity-column" />
+          <col className="team-members-table__tier-column" />
+          <col className="team-members-table__activity-column" />
           <col className="team-members-table__actions-column" />
         </colgroup>
         <thead>
@@ -144,7 +150,8 @@ export function MembersTable({
               <span>{t("col_user")}</span>
             </div></th>
             <th scope="col">{t("col_role")}</th>
-            <th scope="col">{t("col_tier_activity")}</th>
+            <th scope="col">{t("col_tier")}</th>
+            <th scope="col">{t("col_last_active")}</th>
             <th scope="col" className="text-right">{t("col_actions")}</th>
           </tr>
         </thead>
@@ -236,19 +243,11 @@ export function MembersTable({
                     {roleLabel}
                   </Badge>
                 </td>
-                <td
-                  data-label={t("col_tier_activity")}
-                  className="team-members-table__tier-activity"
-                  aria-label={`${t("col_tier")}: ${m.tier}; ${t("col_last_active")}: ${formatTime(m.last_active_at, locale)}`}
-                >
-                  <span className="team-members-meta-item">
-                    <span className="team-members-meta-label">{t("col_tier")}</span>
-                    <span>{m.tier}</span>
-                  </span>
-                  <span className="team-members-meta-item">
-                    <span className="team-members-meta-label">{t("col_last_active")}</span>
-                    <span>{formatTime(m.last_active_at, locale)}</span>
-                  </span>
+                <td data-label={t("col_tier")} className="team-members-table__tier">
+                  {TIER_LABEL_KEY[m.tier] ? tCredits(TIER_LABEL_KEY[m.tier]) : m.tier}
+                </td>
+                <td data-label={t("col_last_active")} className="team-members-table__activity">
+                  {formatTime(m.last_active_at, locale)}
                 </td>
                 <td data-label={t("col_actions")} className="text-right">
                   <RowActionsMenu

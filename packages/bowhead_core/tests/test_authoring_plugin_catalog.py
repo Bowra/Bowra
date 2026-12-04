@@ -6,7 +6,7 @@ from bowhead_core.authoring_plugin_catalog import builtin_plugin_entries, team_p
 
 
 def _builtin(**kwargs):
-    defaults = {"unconfigured": frozenset(), "team_disabled": frozenset(), "my_disabled": frozenset()}
+    defaults = {"unconfigured": frozenset()}
     return {item["name"]: item for item in builtin_plugin_entries(**{**defaults, **kwargs})}
 
 
@@ -24,9 +24,9 @@ def test_builtin_plugin_spanish_copy_is_complete_without_mutating_revisions():
 
 
 def test_builtin_plugins_report_why_they_cannot_be_selected():
-    entries = _builtin(team_disabled=frozenset({"designs"}), my_disabled=frozenset({"knowledge-base"}))
-    assert entries["designs"]["locked_reason"] == "disabled_by_team"
-    assert entries["knowledge-base"]["locked_reason"] == "disabled_by_me"
+    entries = _builtin()
+    assert entries["designs"]["selectable"] is True and entries["knowledge-base"]["selectable"] is True
+    assert "my_disabled" not in entries["designs"]
     assert entries["email"]["selectable"] is True and entries["google-delivery"]["selectable"] is True
     assert entries["settings-space-metadata"]["locked_reason"] == "settings_assistant_only"
     assert entries["web-research"]["selectable"] is True
@@ -41,14 +41,14 @@ def test_readiness_needs_at_least_one_available_tool():
     assert entries["web-research"]["unavailable_tools"] == ["web_crawl", "web_search"]
 
 
-def test_team_plugins_follow_status_and_personal_state():
+def test_team_plugins_follow_their_status():
     plugins = [
         {"id": "tcap_a", "name": "A", "description": "", "status": "active", "revision": 3, "tool_refs": ["web_map"], "skill_grants": [{}]},
         {"id": "tcap_b", "name": "B", "description": "", "status": "disabled", "revision": 1, "tool_refs": ["web_map"], "skill_grants": []},
     ]
-    entries = {item["id"]: item for item in team_plugin_entries(plugins, unconfigured=frozenset(), my_disabled=frozenset({"tcap_a"}))}
+    entries = {item["id"]: item for item in team_plugin_entries(plugins, unconfigured=frozenset())}
     assert entries["tcap_a"]["version"] == 3 and entries["tcap_a"]["skill_count"] == 1
-    assert entries["tcap_a"]["locked_reason"] == "disabled_by_me"
+    assert entries["tcap_a"]["locked_reason"] is None and "my_disabled" not in entries["tcap_a"]
     assert entries["tcap_b"]["locked_reason"] == "disabled_by_team"
 
 
@@ -62,8 +62,11 @@ def test_a_plugin_whose_tools_this_deployment_lacks_is_marked_not_in_deployment(
 
 def test_a_plugin_whose_tools_the_team_turned_off_is_locked_for_that_reason():
     """Selecting it would add nothing a run can use; like a disabled Plugin, only administrators see it."""
-    entries = _builtin(team_off=frozenset({"image_generate"}))
+    entries = _builtin(team_off=frozenset({"image_generate", "template_document_submit"}))
     assert (entries["image-generation"]["locked_reason"], entries["image-generation"]["selectable"]) == ("tools_disabled_by_team", False)
+    assert entries["image-generation"]["team_disabled"] is True
+    # A built-in Plugin that brings Skills contributes nothing either once its Tools are all off.
+    assert entries["document-authoring"]["locked_reason"] == "tools_disabled_by_team"
     # Some Tools still on: the Plugin stays selectable.
     assert _builtin(team_off=frozenset({"web_search"}))["web-research"]["locked_reason"] is None
     team = {
@@ -74,7 +77,6 @@ def test_a_plugin_whose_tools_the_team_turned_off_is_locked_for_that_reason():
                 {"id": "tcap_skill", "status": "active", "tool_refs": ["web_search"], "skill_grants": [{"skill_ref": {"id": "s"}}]},
             ],
             unconfigured=frozenset(),
-            my_disabled=frozenset(),
             team_off=frozenset({"web_search"}),
         )
     }

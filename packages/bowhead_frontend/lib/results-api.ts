@@ -36,7 +36,9 @@ export type ResultCapabilityDTO =
   | "feedback_unsupported"
   | "edit_presentation"
   /** A Word file the owner may edit in place (docx inline edit design §7.1; the editor comes in batch 2). */
-  | "edit_document";
+  | "edit_document"
+  /** A deck or Word file a person can comment on for the AI (office-comments design §10); off unless FEATURE_OFFICE_COMMENTS. */
+  | "comment_in_chat";
 
 export type ResultArtifactMetadataDTO = {
   mime: string;
@@ -156,7 +158,7 @@ const CAPABILITIES = new Set<ResultCapabilityDTO>([
   "share_report", "view_history", "clear_report", "delete_report",
   "download", "reference_in_chat", "manage_in_files", "view_raw",
   "view_details", "copy_code", "open_outputs", "view_run_details",
-  "feedback_unsupported", "edit_presentation", "edit_document",
+  "feedback_unsupported", "edit_presentation", "edit_document", "comment_in_chat",
 ]);
 const OBJECT_TYPES = new Set(["report", "artifact", "code"]);
 const VIEWER_PROFILES = new Set(["report", "html", "image", "video", "table", "text", "document", "unsupported", "code"]);

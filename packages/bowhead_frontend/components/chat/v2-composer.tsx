@@ -104,6 +104,7 @@ import {
 import { LucideGlyph } from "@/components/icon-refresh";
 import { referencedSlides, toggleSlide, type PresentationSelection } from "@/lib/presentation-selection";
 import { referencedDocumentPages, toggleDocumentPage, type DocumentSelection } from "@/lib/document-selection";
+import { removeComment, type DocumentComments, type PresentationComments } from "@/lib/office-comments";
 import { ComposerNotices, orderComposerNotices, type ComposerNoticeItem } from "./composer-notices";
 import { useAgentTrialChat, useTrialClosedHint, useTrialSendHint } from "./agent-trial-chat";
 import { trialInputDocument, type TrialReference } from "@/lib/agent-trial";
@@ -234,6 +235,8 @@ interface Props {
   } | null;
   /** The pages of each deck file the draft references, by file ID; drives the pages' 「已引用」. */
   onReferencedSlidesChange?: (slides: Record<string, number[]>) => void;
+  /** Each file's comment batch in the draft, by file ID (office-comments design §11.3); drives the comment mode's pins. */
+  onReferencedCommentsChange?: (comments: Record<string, PresentationComments | DocumentComments>) => void;
   /** Phase 1.4 Steer mode — when present + running=true, submitting text
    *  routes through onSteer instead of starting a new turn. Backend buffers
    *  the message into the active turn's steer queue. Composer stays input-
@@ -710,7 +713,7 @@ function V2ComposerScope({
   referenceInputEnabled = false,
   onInputInteraction,
   onSend, onResolveDraftSubmissionProtocol, onCaptureSubmissionWireSnapshot, disabled, placeholder, sessionTexts, running, onCancel, prefillText, prefillInputDocument, onPrefillConsumed, onPrefillInputDocumentConsumed, statusMessage, prefillAttachments, onPrefillAttachmentsConsumed, onSteer,
-  slideToggleRequest = null, onReferencedSlidesChange,
+  slideToggleRequest = null, onReferencedSlidesChange, onReferencedCommentsChange,
   lastUserText, lastUserAttachments = [], onReplay, readOnly, recoveryLocked = false, draftPersistenceScope = null, onPendingActionHydrated, draftReconcileEpoch = 0, draftPersistenceFailureMode = "block", autoFocus, hidden, surface = "workbench", stopRequested = false, awaitingAnswer = false, draftControlRef,
   fileDropTargetRef, sendBlockedReason = null, draftTransferLocked, transferNotice = null, submitRequest, onSubmissionShapeChange,
 }: Props & { draftTransferLocked: boolean; transferNotice?: ComposerNoticeItem | null }) {
@@ -1710,6 +1713,14 @@ function V2ComposerScope({
   useEffect(() => {
     onReferencedSlidesChange?.(Object.fromEntries(JSON.parse(referencedSlidesKey) as Array<[string, number[]]>));
   }, [onReferencedSlidesChange, referencedSlidesKey]);
+  const referencedCommentsKey = JSON.stringify(items.flatMap((item) => {
+    const batch = item.presentationSelection?.version === 3 ? item.presentationSelection
+      : item.documentSelection?.version === 3 ? item.documentSelection : null;
+    return item.fileId && batch ? [[item.fileId, batch]] : [];
+  }));
+  useEffect(() => {
+    onReferencedCommentsChange?.(Object.fromEntries(JSON.parse(referencedCommentsKey) as Array<[string, PresentationComments | DocumentComments]>));
+  }, [onReferencedCommentsChange, referencedCommentsKey]);
 
   const retryOrdinaryDraftRead = () => {
     // Preserve anything the user entered while the storage read was blocked.
@@ -2398,6 +2409,25 @@ function V2ComposerScope({
       if (!selection) return prev.filter((_, position) => position !== index);
       const next = [...prev];
       next[index] = { ...item, presentationSelection: selection };
+      return next;
+    });
+  };
+
+  // One comment taken out of a chip's batch; the last comment takes the chip with it (office-comments design §11.3).
+  const removeChipComment = (localId: string, n: number) => {
+    if (mutationIsBlocked()) return;
+    setItems((prev) => {
+      const index = prev.findIndex((item) => item.localId === localId);
+      const item = prev[index];
+      const batch = item?.presentationSelection?.version === 3 ? item.presentationSelection
+        : item?.documentSelection?.version === 3 ? item.documentSelection : null;
+      if (!item || !batch) return prev;
+      const rest = removeComment(batch, n);
+      if (!rest) return prev.filter((_, position) => position !== index);
+      const next = [...prev];
+      next[index] = item.presentationSelection?.version === 3
+        ? { ...item, presentationSelection: rest as PresentationComments }
+        : { ...item, documentSelection: rest as DocumentComments };
       return next;
     });
   };
@@ -3516,6 +3546,7 @@ function V2ComposerScope({
                 onCancel={removeItem}
                 onRetry={retryItem}
                 onRemoveSlide={removeSlide}
+                onRemoveComment={removeChipComment}
                 flash={duplicateFlashId === it.localId}
               />
             ))}

@@ -166,6 +166,12 @@ describe("results-api", () => {
     expect(appFetchMock.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
   });
 
+  it("accepts the comment capability of a deck or Word file (office-comments design §10)", () => {
+    const body = responseBody();
+    body.items[0].capabilities = ["download", "reference_in_chat", "comment_in_chat"];
+    expect(parseResultsQueryResponse(body).items[0].capabilities).toContain("comment_in_chat");
+  });
+
   it("rejects an old or renderer-incomplete artifact DTO", () => {
     const body: unknown = {
       ...responseBody(),

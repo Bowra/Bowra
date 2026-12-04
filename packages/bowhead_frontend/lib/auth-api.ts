@@ -108,7 +108,7 @@ export interface MeUser {
     /** workflow-solidify B/C gate — true iff BOWHEAD_CCA_WORKFLOW_CREATOR is on (server-side). */
     workflow_creator?: boolean;
     /** “固化此流程” entry gate: workflow_creator && BOWHEAD_WORKFLOW_SOLIDIFY_ENTRY (default off).
-     *  Separate from workflow_creator, which also gates team skill governance and /settings/workflows; cannot disable together. */
+     *  Separate from workflow_creator, which also gates team skill governance (the /skills/team/ tab); cannot disable together. */
     workflow_solidify?: boolean;
     /** Whether team subagent authoring is available to this caller. */
     subagent_creator?: boolean;

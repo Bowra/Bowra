@@ -63,7 +63,8 @@ export interface AgentSkillUpdate {
   changed_at: string | null;
 }
 
-export type AgentResourceUnavailableReason = "disabled_by_team" | "disabled_by_me";
+/** Only the team turns resources off; members have no personal Plugin switch (IA P1 tech design §2.7). */
+export type AgentResourceUnavailableReason = "disabled_by_team";
 
 /** Plugins and Tools a team Agent's live release uses (market details). */
 export interface AgentConsumerResources {
@@ -480,7 +481,6 @@ export interface AgentAuthoringCatalog {
 export type AgentAuthoringPluginLockedReason =
   | "settings_assistant_only"
   | "disabled_by_team"
-  | "disabled_by_me"
   | "not_ready"
   | "not_in_deployment"
   | "tools_disabled_by_team";
@@ -495,7 +495,6 @@ interface AgentAuthoringPluginBase {
   selectable: boolean;
   locked_reason: AgentAuthoringPluginLockedReason | null;
   team_disabled: boolean;
-  my_disabled: boolean;
 }
 
 export interface AgentAuthoringBuiltinPlugin extends AgentAuthoringPluginBase {

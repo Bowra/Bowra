@@ -4,11 +4,11 @@ Ein Bereich ist der Rahmen für die Zusammenarbeit innerhalb eines Teams. Bereic
 
 ## Rollen im Bereich
 
-| Rolle                  | Zweck                                                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Bereichsadministration | Verwaltet den Bereich, seine Mitgliedschaft und die unterstützten Bereichseinstellungen.                                           |
-| Mitwirkende Person     | Arbeitet mit den im Bereich geteilten Ressourcen, vorbehaltlich der Zielgruppen- und Datenberechtigungen der jeweiligen Ressource. |
-| Leseberechtigte Person | Liest Inhalte, die zur Ansicht freigegeben wurden, ohne gewöhnliche Bearbeitungs- oder Verwaltungsaktionen.                        |
+| Rolle               | Zweck                                                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Administration      | Verwaltet den Bereich, seine Mitgliedschaft und die unterstützten Bereichseinstellungen.                                           |
+| Mitglied            | Arbeitet mit den im Bereich geteilten Ressourcen, vorbehaltlich der Zielgruppen- und Datenberechtigungen der jeweiligen Ressource. |
+| Betrachtende Person | Liest Inhalte, die zur Ansicht freigegeben wurden, ohne gewöhnliche Bearbeitungs- oder Verwaltungsaktionen.                        |
 
 ## Bereich beitreten und verwalten
 

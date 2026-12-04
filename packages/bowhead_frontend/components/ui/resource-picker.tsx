@@ -366,34 +366,13 @@ export function ResourceSkillPicker({ skills, selected, onToggle, disabled = fal
   );
 }
 
-/** Tools-page groups in mockup order (brief §4.5). Google delivery and Email share "Delivery". */
-export const TOOL_GROUP_ORDER = ["data", "reports", "designs", "knowledge", "web", "compute", "media", "delivery", "other"] as const;
-export type ToolGroupKey = (typeof TOOL_GROUP_ORDER)[number];
-
-export const TOOL_GROUP_OF_PLUGIN: Record<string, ToolGroupKey> = {
-  "data-analysis": "data",
-  "reports-canvas": "reports",
-  designs: "designs",
-  "knowledge-base": "knowledge",
-  "knowledge-management": "knowledge",
-  "web-research": "web",
-  "code-computation": "compute",
-  "image-generation": "media",
-  "google-delivery": "delivery",
-  email: "delivery",
-};
-
-/** Category fallback when the built-in Plugin section is unavailable (switch off or older server). */
-const TOOL_GROUP_OF_CATEGORY: Record<string, ToolGroupKey> = {
-  bi: "data",
-  canvas: "reports",
-  kb: "knowledge",
-  document: "knowledge",
-  web: "web",
-  compute: "compute",
-  media: "media",
-  orchestrate: "delivery",
-};
+/**
+ * A built-in Tool group: the name of the general built-in Plugin that brings the Tool (without `builtin:`), or
+ * `other` for Tools no built-in Plugin brings (IA P1 tech design §2.5). One group per Plugin, so the Tools page can
+ * switch a group as a whole.
+ */
+export type ToolGroupKey = string;
+export const OTHER_TOOL_GROUP = "other";
 
 export interface PickerTool {
   ref: string;
@@ -408,18 +387,25 @@ export interface PickerTool {
   riskLabel?: string | null;
 }
 
+type GroupPlugin = Pick<PickerPlugin, "kind" | "id" | "tools">;
+
 /**
- * Tool reference → Tools-page group, from built-in Plugin membership with a category fallback.
- * The Tools page, the Agent editor and the Plugin editor all group built-in Tools with this one rule.
+ * Tool reference → its group: the built-in Plugin that brings it, else `other`. The Tools page, the Agent editor
+ * and the Plugin editor all group built-in Tools with this one rule.
  */
-export function toolGroups(plugins: readonly Pick<PickerPlugin, "kind" | "id" | "tools">[]): (ref: string) => ToolGroupKey {
+export function toolGroups(plugins: readonly GroupPlugin[]): (ref: string) => ToolGroupKey {
   const byPlugin = new Map<string, ToolGroupKey>();
   for (const plugin of plugins) {
     if (plugin.kind !== "builtin") continue;
-    const group = TOOL_GROUP_OF_PLUGIN[plugin.id.replace(/^builtin:/, "")];
-    if (group) for (const tool of plugin.tools) byPlugin.set(tool, group);
+    for (const tool of plugin.tools) if (!byPlugin.has(tool)) byPlugin.set(tool, plugin.id.replace(/^builtin:/, ""));
   }
-  return (ref) => byPlugin.get(ref) ?? TOOL_GROUP_OF_CATEGORY[toolDisplay(ref).category] ?? "other";
+  return (ref) => byPlugin.get(ref) ?? OTHER_TOOL_GROUP;
+}
+
+/** Group keys in catalog order (built-in Plugins as listed), with `other` last. */
+export function toolGroupOrder(plugins: readonly GroupPlugin[]): ToolGroupKey[] {
+  const keys = plugins.filter((plugin) => plugin.kind === "builtin" && plugin.tools.length > 0).map((plugin) => plugin.id.replace(/^builtin:/, ""));
+  return [...new Set(keys), OTHER_TOOL_GROUP];
 }
 
 export interface ResourceGroupProps {
@@ -537,7 +523,7 @@ export interface ResourceToolPickerProps {
 }
 
 /**
- * Built-in Tools grouped like the Tools page. A Tool a selected Plugin brings is shown as included in
+ * Built-in Tools grouped like the Tools page: one group per built-in Plugin, titled with its name, then 其他. A Tool a selected Plugin brings is shown as included in
  * that Plugin and cannot be removed on its own; a selected Tool that became unavailable stays removable.
  */
 export function ResourceToolPicker({
@@ -557,15 +543,16 @@ export function ResourceToolPicker({
   const r = useTranslations("sidebar.centers.resources");
   const owners = pluginToolOwners(plugins, selectedPluginIds);
   const groupOf = toolGroups(plugins);
-  const groups = TOOL_GROUP_ORDER.map((key) => ({ key, items: tools.filter((tool) => groupOf(tool.ref) === key) })).filter(
-    (group) => group.items.length > 0,
-  );
+  const titles = new Map(plugins.filter((plugin) => plugin.kind === "builtin").map((plugin) => [plugin.id.replace(/^builtin:/, ""), plugin.name]));
+  const groups = toolGroupOrder(plugins)
+    .map((key) => ({ key, items: tools.filter((tool) => groupOf(tool.ref) === key) }))
+    .filter((group) => group.items.length > 0);
   return (
     <div className={styles.picker}>
       {groups.map((group) => (
         <ResourceGroup
           key={group.key}
-          title={r(`groups.${group.key}`)}
+          title={titles.get(group.key) ?? r("groups.other")}
           kind={kind}
           count={countLabel?.(group.items)}
           items={group.items}

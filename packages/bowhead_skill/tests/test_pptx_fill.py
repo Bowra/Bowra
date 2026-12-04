@@ -18,6 +18,7 @@ import pytest
 from lxml import etree
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData, XyChartData
+from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
@@ -25,6 +26,9 @@ from pptx.util import Inches, Pt
 pytestmark = [pytest.mark.unit]
 
 _SCRIPTS = Path(__file__).resolve().parents[1] / "catalog" / "python_sandbox" / "scripts"
+# The sandbox stages pptx_fill next to bh_presentation_edit, which set_text imports.
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
 
 
 def _load(name: str, filename: str) -> ModuleType:
@@ -121,6 +125,82 @@ def test_set_text_keeps_the_first_run_format_on_every_line():
     paragraphs = shape.text_frame.paragraphs
     assert [p.text for p in paragraphs] == ["2026 review", "National"]
     assert all(p.runs[0].font.bold and p.runs[0].font.size == Pt(20) for p in paragraphs)
+
+
+def _mixed_box(slide, paragraphs):
+    """A text box whose paragraphs are lists of (text, bold, size, colour) runs."""
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(2))
+    frame = box.text_frame
+    for index, runs in enumerate(paragraphs):
+        paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
+        for text, bold, size, colour in runs:
+            run = paragraph.add_run()
+            run.text = text
+            run.font.bold = bold
+            run.font.size = Pt(size)
+            if colour:
+                run.font.color.rgb = RGBColor.from_string(colour)
+    return box.shape_id
+
+
+def _styles(shape):
+    return [
+        [
+            (
+                run.text,
+                bool(run.font.bold),
+                run.font.size.pt if run.font.size else None,
+                str(run.font.color.rgb) if run.font.color and run.font.color.type else None,
+            )
+            for run in p.runs
+            if run.text
+        ]
+        for p in shape.text_frame.paragraphs
+    ]
+
+
+def test_set_text_changes_only_the_differing_characters_of_a_mixed_paragraph():
+    """Spike P10: the edited line turned bold throughout and its number lost its colour."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    shape_id = _mixed_box(slide, [[("安徽", True, 14, "D9692A"), ("：两家重点客户合同推迟到二季度，同比下降。", False, 14, None)]])
+
+    fill.set_text(prs, 1, shape_id, "安徽：两家重点客户合同推迟到二季度，同比下降；预计 5 月补回约 30 万元。")
+
+    shape = next(s for s in _reopen(prs).slides[0].shapes if s.shape_id == shape_id)
+    assert _styles(shape) == [
+        [("安徽", True, 14.0, "D9692A"), ("：两家重点客户合同推迟到二季度，同比下降；预计 5 月补回约 30 万元。", False, 14.0, None)]
+    ]
+
+
+def test_set_text_adding_a_line_keeps_every_paragraph_and_copies_its_neighbour():
+    """Spike P10b: adding a line reset the heading and the body to one size."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    shape_id = _mixed_box(slide, [[("毛利率下滑", True, 18, "D9692A")], [("促销力度加大，毛利率同比下降 0.8 个百分点。", False, 14, None)]])
+
+    fill.set_text(prs, 1, shape_id, "毛利率下滑\n促销力度加大，毛利率同比下降 0.8 个百分点。\n应对：二季度起按品类设毛利率下限。")
+
+    shape = next(s for s in _reopen(prs).slides[0].shapes if s.shape_id == shape_id)
+    assert _styles(shape) == [
+        [("毛利率下滑", True, 18.0, "D9692A")],
+        [("促销力度加大，毛利率同比下降 0.8 个百分点。", False, 14.0, None)],
+        [("应对：二季度起按品类设毛利率下限。", False, 14.0, None)],
+    ]
+
+
+def test_set_text_on_a_paragraph_with_a_line_break_takes_the_first_run_format():
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    shape_id = _mixed_box(slide, [[("Title", True, 20, None)]])
+    shape = next(s for s in slide.shapes if s.shape_id == shape_id)
+    shape.text_frame.paragraphs[0].add_line_break()
+
+    fill.set_text(prs, 1, shape_id, "One\nTwo")
+
+    reopened = next(s for s in _reopen(prs).slides[0].shapes if s.shape_id == shape_id)
+    assert [p.text for p in reopened.text_frame.paragraphs] == ["One", "Two"]
+    assert all(p.runs[0].font.bold and p.runs[0].font.size == Pt(20) for p in reopened.text_frame.paragraphs)
 
 
 def test_set_table_writes_cells_skips_merged_ones_and_states_both_sizes_when_too_large():

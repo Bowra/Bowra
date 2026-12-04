@@ -11,6 +11,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { formatShortDateTime } from "@/lib/locale";
+import { SCHEDULED_TASKS_PATH } from "@/lib/scheduled-tasks-path";
 import { useAppRouter } from "@/lib/use-app-router";
 import {
   draftVersion,
@@ -76,7 +77,7 @@ function ConsumedReceipt({ name, nextRunAt }: { name: string | null; nextRunAt: 
         <span className="ic"><Check size={15} /></span>
         <b>{name ? t("receipt_named", { name }) : t("receipt")}</b>
         <ChevronRight size={13} />
-        <button type="button" className="lnk" onClick={() => router.push("/team/settings/scheduled")}>
+        <button type="button" className="lnk" onClick={() => router.push(SCHEDULED_TASKS_PATH)}>
           {t("view")}
         </button>
       </div>

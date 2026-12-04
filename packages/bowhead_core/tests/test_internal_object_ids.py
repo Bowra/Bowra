@@ -1,6 +1,6 @@
 """Internal canvas/section/artifact IDs never reach user-visible text.
 
-116 t_7edbc155f8d8 showed `sec_3bf299ae70f0` in the final answer and the Results report
+the observed deployment an observed task showed `sec_3bf299ae70f0` in the final answer and the Results report
 because only bare `art_` IDs were removed. Removal happens where text is produced, so the
 live, stored and replayed copies are the same text. Functional markers keep their IDs.
 """
@@ -133,3 +133,28 @@ def test_remove_id_matches_leaves_text_without_matches_unchanged() -> None:
     pattern = re.compile(r"(?P<lead>[ \t]*)(?P<open>[(])?x_[0-9]+(?:(?P<close>[)]))?")
     assert remove_id_matches("no ids here", pattern) == "no ids here"
     assert remove_id_matches("see (x_12, note)", pattern) == "see (note)"
+
+
+# the observed deployment an observed task: "no file with id 'art_000000000000'" reached Lead as "no file with id ''",
+# and the answer said the id had been echoed empty.
+QUOTED_ID_PROSE = [
+    (
+        "error: inputs.file: no file with id 'art_000000000000' is available to this run.",
+        "error: inputs.file: no file with id is available to this run.",
+    ),
+    ('The file "art_a1b2c3d4e5f6" was not found.', "The file was not found."),
+    ("文件「art_a1b2c3d4e5f6」不存在。", "文件不存在。"),
+    ("文件 “art_a1b2c3d4e5f6” 打不开。", "文件打不开。"),
+    ("两个文件 'art_45d5109e96be', 'art_6a7a0e58e3d0' 都不存在。", "两个文件都不存在。"),
+    ("图表节 'sec_3bf299ae70f0' 已更新。", "图表节已更新。"),
+    ("见 'art_a1b2c3d4e5f6 的副本'。", "见 '的副本'。"),
+    ('"营业额" art_a1b2c3d4e5f6 "客流量"', '"营业额""客流量"'),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), QUOTED_ID_PROSE)
+def test_a_quote_pair_that_holds_only_the_id_goes_with_it(text: str, expected: str) -> None:
+    assert strip_internal_object_ids(text, artifacts=True) == expected
+    assert _strip_data_markers(text) == expected
+    assert _resolve_citations(text, None) == expected
+    assert strip_internal_object_ids(expected, artifacts=True) == expected, "Idempotent"

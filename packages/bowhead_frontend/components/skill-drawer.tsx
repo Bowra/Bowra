@@ -891,7 +891,7 @@ function SkillDrawerInstance({
       </Switch>
     );
   } else if (target.kind === "team" && (target.skill.approval || "approved") === "approved" && onTeamPerUserToggle) {
-    // Per-user switch (self only); team enable/disable at /team/settings/workflows (admin governance).
+    // Per-user switch (self only); team enable/disable in the 团队技能 tab /skills/team/ (admin governance).
     const perUserOn = target.skill.my_enabled !== false;
     headSwitch = (
       <Switch

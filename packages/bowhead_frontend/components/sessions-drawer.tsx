@@ -51,7 +51,7 @@ import { BrandIdentity } from "@/components/brand-identity";
 import { useBrand } from "@/components/brand-provider";
 import { WorkRecovery } from "@/components/sidebar/work-recovery";
 import { sessionListStatus } from "@/components/sidebar/session-list-status";
-import { Plus, Caret, Doc, Folder, Spark, Bot } from "@/components/icons";
+import { Plus, Caret, Clock, Doc, Folder, Spark, Bot } from "@/components/icons";
 import { DialogShell } from "@/components/ui/dialog";
 import { UserMenu } from "@/components/user-menu";
 import { ShellGlobalControls } from "@/components/shell/global-controls";
@@ -76,6 +76,7 @@ import {
   SettingsNavModelScope,
   SettingsSidebarNav,
   SidebarNavCounter,
+  useWorkNavCounters,
   type SettingsCounters,
 } from "@/components/settings-sidebar-nav";
 import { navigationContextForRoute, navigationActive } from "@/lib/navigation-centers";
@@ -196,6 +197,8 @@ export function SessionsDrawer({
     return navigationActive(active, navigationContext, pathname ?? "/", settingsSearch, basePath());
   }, [navigationContext, pathname, settingsActiveTab, settingsSearch]);
   const fetched = useSessionList(0, !sessions && isOpen && !settingsMode);
+  // Work routes show the scheduled tasks count on the 工作 item.
+  const workCounters = useWorkNavCounters(me, isOpen && navigationContext === "work", `${pathname ?? ""}${settingsSearch}`);
   const loading = fetched.loading;
   const loadError = fetched.error;
 
@@ -465,8 +468,9 @@ export function SessionsDrawer({
                   void handleUnifiedNav(item.route);
                 }}
               >
-                {item.id === "agents" ? <Bot size={20} aria-hidden /> : <Doc size={20} aria-hidden />}
+                {item.id === "agents" ? <Bot size={20} aria-hidden /> : item.id === "scheduled" ? <Clock size={20} aria-hidden /> : <Doc size={20} aria-hidden />}
                 {tNav(item.labelKey)}
+                {item.counter ? <SidebarNavCounter counter={item.counter} value={counters[item.counter]} /> : null}
               </a>
             );
           }
@@ -678,7 +682,7 @@ export function SessionsDrawer({
               void handleUnifiedNav(resultPinRoute(pin));
             }}
             surface="drawer"
-            navigationSlot={drawerNavigation()}
+            navigationSlot={drawerNavigation(workCounters)}
             olderSessions={olderSessions}
             listStatusSlot={sessionListStatus({
               loading: sessions ? Boolean(sessions.loading) : loading,

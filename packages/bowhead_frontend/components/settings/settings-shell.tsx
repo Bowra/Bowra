@@ -43,7 +43,7 @@ export type Tab = SettingsTabId;
  * Emit only `data-ui-width`, styled in styles/ui-refresh.css.
  */
 const TABLE_WIDTH_TABS: ReadonlySet<Tab> = new Set<Tab>([
-  "people", "workspaces", "members", "scheduled", "tools", "capabilities", "subagents", "workflows",
+  "people", "workspaces", "members", "tools", "capabilities", "subagents", "workflows",
   "feedback-inbox", "team-operations", "access-requests", "openapi",
 ]);
 
@@ -67,7 +67,7 @@ export const SETTINGS_TAB_REQUIRED_TEAM_ROLES: Partial<Record<Tab, readonly Team
 
 function inferredScope(active: Tab): SettingsScope {
   if (active === "access-requests") return "feature";
-  if (["people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "tools", "capabilities", "subagents", "workflows", "scheduled", "feedback-inbox", "team-operations", "file-retention", "reference-retention"].includes(active)) return "team";
+  if (["people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "tools", "capabilities", "subagents", "workflows", "feedback-inbox", "team-operations", "file-retention", "reference-retention"].includes(active)) return "team";
   if (["general", "instructions", "members"].includes(active)) return "space";
   return "personal";
 }
@@ -165,18 +165,16 @@ export function SettingsShell({
   }, [identityRetryTick]);
   const canAccessActiveTeamTab = Boolean(
     teamRole && (
-      active === "scheduled"
-      || active === "feedback-inbox" // Members can deep-link; API personalizes page content.
+      active === "feedback-inbox" // Members can deep-link; API personalizes page content.
       || TEAM_ADMIN_ROLES.includes(teamRole)
       || SETTINGS_TAB_REQUIRED_TEAM_ROLES[active]?.includes(teamRole)
     ),
   );
   const resource = active === "subagents" ? null
-    : active === "workflows" ? { href: "/skills/", label: "skills" }
-      : active === "tools" ? { href: "/capabilities/tools/", label: "tools_catalog" }
-        : active === "capabilities" ? { href: "/capabilities/plugins/", label: "capabilities_catalog" }
-          : null;
-  const resourceReturn = returnLink ?? (["subagents", "workflows", "tools", "capabilities"].includes(active) ? (
+    : active === "tools" ? { href: "/capabilities/tools/", label: "tools_catalog" }
+      : active === "capabilities" ? { href: "/capabilities/plugins/", label: "capabilities_catalog" }
+        : null;
+  const resourceReturn = returnLink ?? (["subagents", "tools", "capabilities"].includes(active) ? (
     <Suspense fallback={active === "subagents" ? <TeamSettingsBreadcrumb /> : <ResourceReturnLink destination={resource} />}>
       <ContextualResourceReturn active={active} fallback={resource} />
     </Suspense>

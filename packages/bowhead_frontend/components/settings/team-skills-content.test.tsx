@@ -1,28 +1,25 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import type { TeamSkillPublic } from "@/lib/workflow-solidify-api";
 
 const listTeamSkillsMock = vi.fn();
 const rejectTeamSkillMock = vi.fn();
-vi.mock("@/components/settings/settings-shell", () => ({
-  SettingsShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-vi.mock("@/lib/auth-api", () => ({
-  fetchMe: vi.fn().mockResolvedValue({
-    id: "usr_viewer",
-    is_team_admin: true,
-    capabilities: { workflow_creator: true },
-  }),
-}));
+const fetchMeMock = vi.fn();
+const pushMock = vi.fn();
+const replaceMock = vi.fn();
+const ADMIN = { id: "usr_viewer", is_team_admin: true, team_role: "team_admin", capabilities: { workflow_creator: true } };
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: pushMock, replace: replaceMock }) }));
+vi.mock("@/lib/auth-api", () => ({ fetchMe: (...args: unknown[]) => fetchMeMock(...args) }));
 vi.mock("@/lib/workflow-solidify-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/workflow-solidify-api")>()),
   listTeamSkills: (...args: unknown[]) => listTeamSkillsMock(...args),
   rejectTeamSkill: (...args: unknown[]) => rejectTeamSkillMock(...args),
 }));
 
-import WorkflowsSettingsPage from "./page";
+import LegacyWorkflowsRedirect from "@/app/(app)/team/settings/workflows/page";
+import { TeamSkillsContent } from "./team-skills-content";
 
 function skill(name: string, overrides: Partial<TeamSkillPublic>): TeamSkillPublic {
   return {
@@ -40,12 +37,49 @@ function skill(name: string, overrides: Partial<TeamSkillPublic>): TeamSkillPubl
   };
 }
 
+beforeEach(() => {
+  fetchMeMock.mockResolvedValue(ADMIN);
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
-describe("WorkflowsSettingsPage owner line", () => {
+describe("Team Skills tab", () => {
+  it("sits under the Skills head with the 全部技能 / 团队技能 route tabs", async () => {
+    listTeamSkillsMock.mockResolvedValue({ items: [] });
+    renderIntl(<TeamSkillsContent />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "技能" })).toBeTruthy();
+    const tabs = await screen.findByRole("navigation", { name: "技能视图" });
+    expect(within(tabs).getByRole("link", { name: "全部技能" }).getAttribute("href")).toBe("/skills/");
+    const team = within(tabs).getByRole("link", { name: "团队技能" });
+    expect(team.getAttribute("href")).toBe("/skills/team/");
+    expect(team.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "全部技能 › 我的" }).getAttribute("href")).toBe("/skills/?scope=mine");
+  });
+
+  it("tells a member who opens it directly who may manage team Skills and loads nothing", async () => {
+    fetchMeMock.mockResolvedValue({ ...ADMIN, is_team_admin: false, team_role: "member" });
+    renderIntl(<TeamSkillsContent />);
+
+    const denied = await screen.findByTestId("team-skills-denied");
+    expect(denied.textContent).toContain("只有负责人和管理员能管理团队技能");
+    expect(screen.queryByRole("navigation", { name: "技能视图" })).toBeNull();
+    expect(listTeamSkillsMock).not.toHaveBeenCalled();
+    fireEvent.click(within(denied).getByRole("button", { name: "打开全部技能" }));
+    expect(pushMock).toHaveBeenCalledWith("/skills/");
+  });
+
+  it("keeps the old Team settings route working by redirecting with its query and hash", () => {
+    window.history.replaceState(null, "", "/team/settings/workflows/?focus=oskill_a#approvals");
+    renderIntl(<LegacyWorkflowsRedirect />);
+    expect(replaceMock).toHaveBeenCalledWith("/skills/team/?focus=oskill_a#approvals");
+  });
+});
+
+describe("TeamSkillsContent owner line", () => {
   it("shows the creator's name, never the raw user id", async () => {
     listTeamSkillsMock.mockResolvedValue({
       items: [
@@ -61,7 +95,7 @@ describe("WorkflowsSettingsPage owner line", () => {
       ],
     });
 
-    renderIntl(<WorkflowsSettingsPage />, { locale: "en-US" });
+    renderIntl(<TeamSkillsContent />, { locale: "en-US" });
 
     expect(await screen.findByText(/^Ann Lee · /)).toBeTruthy();
     const metaLines = Array.from(document.querySelectorAll(".ai-sa-meta"), (node) => node.textContent);
@@ -71,7 +105,7 @@ describe("WorkflowsSettingsPage owner line", () => {
   });
 });
 
-describe("WorkflowsSettingsPage approval risk chips", () => {
+describe("TeamSkillsContent approval risk chips", () => {
   it("shows the update candidate's risks, including script languages, on the collapsed card", async () => {
     listTeamSkillsMock.mockResolvedValue({
       items: [
@@ -83,7 +117,7 @@ describe("WorkflowsSettingsPage approval risk chips", () => {
       ],
     });
 
-    renderIntl(<WorkflowsSettingsPage />, { locale: "en-US" });
+    renderIntl(<TeamSkillsContent />, { locale: "en-US" });
 
     const card = await screen.findByTestId("wf-approval-update-recipe");
     expect(card.textContent).toContain(".sh×2");
@@ -93,13 +127,13 @@ describe("WorkflowsSettingsPage approval risk chips", () => {
   });
 });
 
-describe("WorkflowsSettingsPage approval reject dialog", () => {
+describe("TeamSkillsContent approval reject dialog", () => {
   it("asks for a reason in a dialog and sends it with the reviewed content", async () => {
     listTeamSkillsMock.mockResolvedValue({
       items: [skill("pending-recipe", { approval: "pending", source_sha256: "sha_1" })],
     });
     rejectTeamSkillMock.mockResolvedValue({});
-    renderIntl(<WorkflowsSettingsPage />, { locale: "en-US" });
+    renderIntl(<TeamSkillsContent />, { locale: "en-US" });
 
     const card = await screen.findByTestId("wf-approval-pending-recipe");
     fireEvent.click(within(card).getByRole("button", { name: "Reject" }));

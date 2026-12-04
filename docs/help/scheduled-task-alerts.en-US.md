@@ -16,7 +16,7 @@ Only the task's owner receives its alerts. The alert names the task; open it to 
 
 ## Choose when results are delivered
 
-1. Open **Team settings → Scheduled tasks** and edit the task.
+1. Open **Scheduled Tasks** in the main sidebar and edit the task.
 2. Under **Notifications**, turn on **Email a summary when it finishes**.
 3. Under **When to deliver**, choose:
    - **Every run** to receive the result after each successful run (the default).

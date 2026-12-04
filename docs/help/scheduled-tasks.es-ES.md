@@ -1,6 +1,6 @@
 # Crear y administrar tareas programadas
 
-Abra **Tareas programadas** desde el Centro de capacidades cuando esté disponible. La página de administración enumera las tareas existentes y su próxima ejecución.
+Abra **Tareas programadas** en la barra lateral principal, debajo de **Mis informes**. La página enumera las tareas existentes y su próxima ejecución; el número junto a la entrada indica cuántas tareas están activas.
 
 1. Cree una tarea y asígnele un nombre reconocible. Elija el espacio donde debe ejecutarse y describa la pregunta, el resultado esperado y el alcance de los datos. Si selecciona un Agent o flujo de trabajo disponible, compruebe que pueda usar las fuentes necesarias.
 2. Elija una programación, como **Diaria**, **Días laborables**, **Semanal** o **Manual**. Compruebe la zona horaria y la próxima ejecución mostrada. En la configuración avanzada, use una expresión cron de cinco campos cuando las opciones predefinidas no cubran la programación.

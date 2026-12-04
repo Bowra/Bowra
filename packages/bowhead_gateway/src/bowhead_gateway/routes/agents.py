@@ -2482,7 +2482,6 @@ async def _authoring_plugin_section(request: Request, store: UserStore, user: Us
     """Built-in and team Plugins for the resource picker (tech design §6); None while the switch is off."""
     from bowhead_core.authoring_plugin_catalog import builtin_plugin_entries, team_plugin_entries
     from bowhead_core.capability_resolver import deployment_absent_tools, resolve_capability_readiness, team_unavailable_tools
-    from bowhead_core.resource_disable import KEY_BUILTIN_PLUGINS_DISABLED, KEY_TEAM_PLUGINS_DISABLED, disabled_names
     from bowhead_core.subagent_authoring_catalog import team_turned_off_tools
     from bowhead_core.team_plugin_store import TeamPluginStore
 
@@ -2491,23 +2490,10 @@ async def _authoring_plugin_section(request: Request, store: UserStore, user: Us
     readiness = await resolve_capability_readiness(getattr(request.app.state, "orchestrator", None), user.team_id, user_store=store)
     unconfigured = team_unavailable_tools(readiness)
     team_off = await team_turned_off_tools(store, user.team_id)
-    team_settings = getattr(request.app.state, "team_settings_store", None)
-    user_settings = getattr(request.app.state, "user_settings_store", None)
-    team_raw = await team_settings.get(user.team_id, KEY_BUILTIN_PLUGINS_DISABLED) if team_settings is not None else None
-    builtin_mine = await user_settings.get(user.id, KEY_BUILTIN_PLUGINS_DISABLED) if user_settings is not None else None
-    team_mine = await user_settings.get(user.id, KEY_TEAM_PLUGINS_DISABLED) if user_settings is not None else None
     team_plugins = await TeamPluginStore(store.db_path).list(user.team_id, include_disabled=True)
     return {
-        "builtin": builtin_plugin_entries(
-            unconfigured=unconfigured,
-            absent=deployment_absent_tools(readiness),
-            team_off=team_off,
-            team_disabled=disabled_names(team_raw, KEY_BUILTIN_PLUGINS_DISABLED),
-            my_disabled=disabled_names(builtin_mine, KEY_BUILTIN_PLUGINS_DISABLED),
-        ),
-        "team": team_plugin_entries(
-            team_plugins, unconfigured=unconfigured, my_disabled=disabled_names(team_mine, KEY_TEAM_PLUGINS_DISABLED), team_off=team_off
-        ),
+        "builtin": builtin_plugin_entries(unconfigured=unconfigured, absent=deployment_absent_tools(readiness), team_off=team_off),
+        "team": team_plugin_entries(team_plugins, unconfigured=unconfigured, team_off=team_off),
         # Only people who can turn a Plugin on see the ones the team disabled or has not set up yet.
         "viewer_can_manage": await store.is_team_admin(user.id, user.team_id),
     }

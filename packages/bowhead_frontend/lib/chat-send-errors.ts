@@ -190,6 +190,21 @@ export function getChatSendErrorMessage(
   return t(reason && REASON_CODE_SET.has(reason) ? reason : "send_failed");
 }
 
+/**
+ * A refused comment batch names its comments (office-comments design §7): `details.comments` lists the numbers whose
+ * place is gone from the version, and `details.reason = comments_unavailable` means comments are switched off here.
+ * Anything else falls back to the reason's own wording.
+ */
+export function getChatSendErrorMessageWithDetails(reason: string | null | undefined, details: Record<string, unknown> | null | undefined): string {
+  if ((reason === "presentation_selection_unavailable" || reason === "document_selection_unavailable") && details) {
+    const t = staticTranslator("chat_send_errors.comments");
+    const numbers = Array.isArray(details.comments) ? details.comments.filter((item): item is number => Number.isInteger(item)) : [];
+    if (numbers.length) return t("not_found", { numbers: numbers.join(t("separator")) });
+    if (details.reason === "comments_unavailable") return t("switched_off");
+  }
+  return getChatSendErrorMessage(reason);
+}
+
 // ─── credential-readiness D5: role-aware team_model_unconfigured presentation ──────────
 // Criterion is caller can_act on model configuration resource (PRD 6.0.3 ③), not merely being
 // an administrator: audit_admin and member share unauthorized branch (6.0.4). Contact

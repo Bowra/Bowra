@@ -14373,8 +14373,7 @@ textarea {
   table-layout: fixed;
   width: 100%;
 }
-.team-members-table__role-column,
-.team-members-table__tier-activity-column {
+.team-members-table__role-column {
   width: 140px;
 }
 .team-members-table__actions-column {
@@ -14488,20 +14487,6 @@ textarea {
 .team-role-badge--self {
   background: var(--c-surface);
   color: var(--c-ink-3);
-}
-.team-members-table__tier-activity {
-  color: var(--c-ink-3);
-  display: grid;
-  font-family: var(--font-v2-mono);
-  font-size: var(--fs-xs);
-  gap: 3px;
-}
-.team-members-meta-item {
-  display: grid;
-  gap: 3px;
-}
-.team-members-meta-label {
-  display: none;
 }
 .team-members-action--danger {
   border-color: color-mix(in srgb, var(--c-err) 36%, var(--c-line));
@@ -14733,21 +14718,8 @@ textarea {
     grid-column: 1;
     justify-content: flex-start;
   }
-  .team-members-table td:nth-child(3) {
-    display: grid;
-    gap: 8px;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    text-align: left;
-  }
-  .team-members-table td:nth-child(2)::before,
-  .team-members-table td:nth-child(3)::before {
+  .team-members-table td:nth-child(2)::before {
     content: none;
-  }
-  .team-members-meta-label {
-    color: var(--c-ink-4);
-    display: block;
-    font-family: var(--font-v2-sans);
   }
   .team-members-table td:last-child {
     grid-column: 1 / -1;
@@ -22202,18 +22174,6 @@ textarea {
   accent-color: var(--color-accent-600, currentColor);
 }
 
-.team-spaces-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) auto;
-  align-items: end;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.team-spaces-filters > .settings-field { min-width: 0; }
-@media (max-width: 640px) {
-  .team-spaces-filters { grid-template-columns: minmax(0, 1fr) auto; }
-  .team-spaces-filters > .settings-field:first-child { grid-column: 1 / -1; }
-}
 
 /* One report gutter and content track across split, maximized and results-reading panes.
  * Prose uses a wider language-aware measure in ui-refresh-content.css; figures use the whole track.

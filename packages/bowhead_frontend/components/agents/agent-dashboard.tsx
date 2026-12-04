@@ -101,7 +101,7 @@ export function AgentDashboard() {
       crumb={<Suspense fallback={<BackLink href={TEAM_AGENTS} label={t("view_team")} />}><DashboardBackLink /></Suspense>}
       eyebrow={t("dashboard_eyebrow")}
       description={t("dashboard_subtitle")}
-      meta={ready ? t("dashboard_read_at", { date: formatShortDateTime(current.at, locale, new Date(), timeZone) }) : null}
+      meta={ready ? <span className="ad-read-at">{t("dashboard_read_at", { date: formatShortDateTime(current.at, locale, new Date(), timeZone) })}</span> : null}
       secondary={<Button variant="secondary" onClick={() => setRevision(value => value + 1)} disabled={!current || !queue}>{t("dashboard_refresh")}</Button>}
       phone="keep"
     />

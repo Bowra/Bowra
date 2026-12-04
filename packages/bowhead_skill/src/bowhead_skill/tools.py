@@ -45,6 +45,7 @@ from bowhead_skill.index import substitute_args
 from bowhead_skill.loader import SkillSpec, decode_skill_markdown
 from bowhead_skill.sandbox_call_shape import (
     FLAT_SANDBOX_TOOL,
+    INPUT_REFERENCE_RULE,
     sandbox_call_skeleton,
 )
 from bowhead_skill.sandbox_deliverables import DeliverableEntryError, deliverable_saved_name, parse_deliverable_entries
@@ -53,6 +54,7 @@ from bowhead_skill.script_langs import (
     entry_extensions,
     invoke_command_enabled,
     multiruntime_enabled,
+    sandbox_environment_facts,
     script_execution_mode,
 )
 from bowhead_skill.skill_resolver import resolve_skill
@@ -500,6 +502,72 @@ async def _fill_input_filenames(input_data: dict[str, Any], ctx: Any) -> None:
             continue
         if art is not None and getattr(art, "filename", ""):
             spec["filename"] = art.filename
+
+
+async def _unavailable_inputs(input_data: dict[str, Any], ctx: Any) -> list[dict[str, str]]:
+    """Inputs whose file id this run cannot fetch: no file has the id, or it is not the caller's.
+
+    The runner fetches each input as the caller with the minted artifact-fetch token and gets a bare
+    404 in either case, which it can only explain as a misconfigured gateway address. The same owner
+    rule is checked here before the run. A failed lookup is not a finding: the run keeps its path.
+    Each entry carries the reason (`sandbox_inputs_normalize.unavailable_input_reason`).
+    """
+    from bowhead_core.sandbox_inputs_normalize import unavailable_input_reason
+
+    raw_inputs = input_data.get("inputs")
+    store = getattr(ctx, "artifact_store", None)
+    user_id = getattr(ctx, "user_id", None)
+    # Without a minted token the runner does not fetch as the caller, so the owner rule does not apply.
+    if not isinstance(raw_inputs, dict) or store is None or not user_id or not callable(getattr(ctx, "_mint_artifact_token", None)):
+        return []
+    unavailable: list[dict[str, str]] = []
+    for key, spec in raw_inputs.items():
+        aid = spec.get("artifact_id") if isinstance(spec, dict) else None
+        if not isinstance(aid, str) or not aid:
+            continue
+        try:
+            art = await store.get(aid, check_created_by=str(user_id), reject_null_owner=True)
+        except Exception:  # noqa: S112, BLE001 — a lookup failure must not block the run
+            continue
+        if art is None:
+            unavailable.append({"input": str(key), "artifact_id": aid, "reason": unavailable_input_reason(aid, ctx)})
+    return unavailable
+
+
+def _unavailable_inputs_refusal(unavailable: list[dict[str, str]], ctx: Any) -> dict[str, Any]:
+    """The refusal for inputs the run cannot fetch: each input and why, the reference rule, and the run's data files."""
+    from bowhead_core.sandbox_inputs_normalize import describe_unavailable_input, usable_data_files
+
+    named = "; ".join(describe_unavailable_input(item["input"], item["artifact_id"], item["reason"]) for item in unavailable)
+    return {
+        "error_kind": "invalid_args",
+        "error": f"{named}. {INPUT_REFERENCE_RULE} {usable_data_files(ctx)}",
+        "unavailable_inputs": unavailable,
+    }
+
+
+def _input_readings(input_data: dict[str, Any]) -> list[dict[str, str]]:
+    """Inputs written as `art_N` and read as entry N of this run's data list; the marker leaves the spec."""
+    from bowhead_core.sandbox_inputs_normalize import READ_AS_KEY
+
+    raw_inputs = input_data.get("inputs")
+    if not isinstance(raw_inputs, dict):
+        return []
+    readings: list[dict[str, str]] = []
+    for key, spec in raw_inputs.items():
+        if not isinstance(spec, dict) or READ_AS_KEY not in spec:
+            continue
+        written = str(spec.pop(READ_AS_KEY))
+        reading = {
+            "input": str(key),
+            "written": written,
+            "read_as_entry": written.removeprefix("art_"),
+            "artifact_id": str(spec.get("artifact_id") or ""),
+        }
+        if spec.get("filename"):
+            reading["filename"] = str(spec["filename"])
+        readings.append(reading)
+    return readings
 
 
 async def _input_newer_versions(input_data: dict[str, Any], ctx: Any) -> list[dict[str, Any]]:
@@ -955,7 +1023,7 @@ def build_skill_tools(
                 f'"scripts/{_example_entry}"）。用 {{inputs.<名>}} 引用你在 input.inputs 里声明的工件、'
                 "{output_dir} 作输出目录（产物必须写到 {output_dir} 才会被捕获；**不要**用 SKILL.md 里"
                 "指向 examples/ 的示例路径或 output/ 相对目录）。"
-                ' Each input.inputs entry names a saved file by its artifact_id: {"spec": {"artifact_id": "art_..."}}.'
+                ' Each input.inputs entry names one saved file: {"spec": {"artifact_id": "art_..."}}. ' + INPUT_REFERENCE_RULE
             )
             _hints = _read_invocation_hints(spec)
             if _hints:
@@ -1025,6 +1093,7 @@ def build_skill_tools(
         _helper_versions: dict[str, str] = {}
         _derived_copies: dict[str, dict[str, str]] = {}
         _inputs_newer: list[dict[str, Any]] = []
+        _readings: list[dict[str, str]] = []
         if _direct_python_sandbox:
             # Regression check N5: an explicit purpose='analysis' keeps the call's documents out of the result files.
             _output_purpose_declared = "purpose" in input_data
@@ -1341,6 +1410,9 @@ def build_skill_tools(
                     input_data["_derived_copies"] = _derived_copies
             # Fill filenames **after** resolving refs to actual IDs (simple-int IDs cannot be looked up).
             await _fill_input_filenames(input_data, ctx)
+            _readings = _input_readings(input_data)
+            if _unavailable := await _unavailable_inputs(input_data, ctx):
+                return _unavailable_inputs_refusal(_unavailable, ctx)
             _inputs_newer = await _input_newer_versions(input_data, ctx)
 
         # π §K Layer 1 — flag-gated INPUTS schema injection
@@ -1577,6 +1649,7 @@ def build_skill_tools(
             ),
             "output_artifacts": _output_artifacts_from_result_json(result.result_json),
             **({"inputs_with_newer_version": _inputs_newer} if _inputs_newer else {}),
+            **({"inputs_read_as_list_entries": _readings} if _readings else {}),
             **_same_name_version_facts(_same_name_versions, _saved_outputs, _helper_versions, _saved_as_new_file),
             **_upload_copy_note(_saved_outputs),
             "workdir": None if _is_sandbox else (str(result.workdir) if result.workdir else None),
@@ -1706,7 +1779,8 @@ def build_skill_tools(
         'purpose="deliverable" + deliverable_outputs=["准确文件名"]；'
         "普通计算/中间数据保持默认 analysis。"
         "不要把 compute.py/dirty_table.py/period_growth.py 传给 script。"
-        "代码仍可按 SKILL.md 指引 import dirty_table / period_growth helper。"
+        # Skill scripts and python_sandbox code run in the same sandbox image, so the facts apply to both.
+        "代码仍可按 SKILL.md 指引 import dirty_table / period_growth helper。 " + sandbox_environment_facts()
     )
     if invoke_command_enabled() and multiruntime_enabled():
         _invoke_props["command"] = {
@@ -1721,7 +1795,8 @@ def build_skill_tools(
                 "② 输出**必须**写到 {output_dir}（→ 工作目录顶层）——**不要**用 SKILL.md 里的 output/ "
                 "相对目录（写进 skill 子目录不会被捕获，静默丢失）。"
                 '例：["python3","scripts/run_pipeline.py","--spec","{inputs.spec}","--output","{output_dir}/deck.pptx"]，'
-                'with input={"inputs":{"spec":{"artifact_id":"art_..."}}}: each inputs entry names a saved file by its artifact_id. '
+                'with input={"inputs":{"spec":{"artifact_id":"art_..."}}}. '
+                f"{INPUT_REFERENCE_RULE} "
                 "不传 command → 走向后兼容默认（要求脚本读 --input/--workdir 写 result.json）。"
             ),
         }
@@ -1789,7 +1864,7 @@ def build_skill_tools(
             # Do not repeat those here; state **what is unique to this tool** (its shape and why it exists) and the
             # sandbox's own file facts, which every holder needs (builtin-agent-tool-drift-2026-11-23).
             description=(
-                "在隔离沙箱里跑一段 Python（pandas / numpy / scipy / sklearn / statsmodels / matplotlib 已装，无网络）。"
+                "在隔离沙箱里跑一段 Python。"
                 "**`code` 直接放顶层**，不要再包一层 `input={...}`——长代码塞进嵌套对象里的字符串"
                 "容易在流式传输时被截断写坏，这正是本工具存在的理由。"
                 "数据走 `inputs`（只写 artifact_id），代码里用 `INPUTS['<key>']['path']` 读。"
@@ -1799,7 +1874,7 @@ def build_skill_tools(
                 "and does not need add_chart. An HTML deliverable is one self-contained file: the Results preview runs "
                 "offline and removes external scripts, styles and fonts, so never load a library from a CDN. For 3D, "
                 "inline /opt/bowhead/browser-libs/three/three.min.js in a classic <script> before your own code when "
-                "the sandbox has it, and use the global THREE."
+                "the sandbox has it, and use the global THREE. " + sandbox_environment_facts()
             ),
             input_schema={
                 "type": "object",
@@ -1820,9 +1895,10 @@ def build_skill_tools(
                     "inputs": {
                         "type": "object",
                         "description": (
-                            '要载入的数据，形如 {"rows": {"artifact_id": "art_..."}}。'
-                            "artifact_id 来自 `bi_query` 的 `_ref_artifact_id` 或上次沙箱的 "
-                            "`output_artifacts[].artifact_id`；文件名宿主侧自动补，不用写。"
+                            'Files to load, for example {"rows": {"artifact_id": "art_..."}}. '
+                            f"{INPUT_REFERENCE_RULE} "
+                            "Tools return ids as bi_query `_ref_artifact_id` and sandbox `output_artifacts[].artifact_id`. "
+                            "The host fills in each filename; do not write it."
                         ),
                     },
                     "timeout_sec": {

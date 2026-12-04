@@ -5503,6 +5503,46 @@ class UserStore:
             for r in rows
         ]
 
+    async def list_space_members_for_governance(self, *, team_id: str, workspace_id: str) -> list[dict[str, Any]]:
+        """Return a Space's active members with their Team role, administrators first.
+
+        For Team governance screens; the caller checks governance access first. ``team_role`` is None for someone who
+        is no longer an active member of ``team_id``.
+        """
+
+        async with open_pooled_read_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT m.user_id, m.role, m.joined_at, u.email, u.display_name, "
+                "t.created_by_user_id, tm.role AS team_member_role "
+                "FROM workspace_members m JOIN users u ON u.id = m.user_id "
+                "LEFT JOIN teams t ON t.id = ? "
+                "LEFT JOIN team_members tm ON tm.team_id = ? AND tm.user_id = m.user_id AND tm.status = 'active' "
+                "WHERE m.workspace_id = ? AND m.status = 'active'",
+                (team_id, team_id, workspace_id),
+            ) as cur:
+                rows = await cur.fetchall()
+        rank = {"admin": 0, "member": 1, "viewer": 2}
+        items = []
+        for r in rows:
+            if r["created_by_user_id"] == r["user_id"]:
+                team_role: str | None = "owner"
+            else:
+                value = str(r["team_member_role"] or "")
+                team_role = value if value in {"team_admin", "audit_admin", "member"} else None
+            items.append(
+                {
+                    "user_id": r["user_id"],
+                    "email": r["email"],
+                    "display_name": r["display_name"],
+                    "role": _canonical_workspace_member_role(r["role"]),
+                    "joined_at": r["joined_at"],
+                    "team_role": team_role,
+                }
+            )
+        items.sort(key=lambda item: (rank.get(item["role"], 3), (item["display_name"] or "").casefold(), item["email"].casefold()))
+        return items
+
     async def list_workspace_member_candidates(self, team_id: str, workspace_id: str) -> list[dict[str, Any]]:
         """Return active Team members that do not already belong to the Space."""
 

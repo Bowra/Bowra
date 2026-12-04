@@ -152,6 +152,8 @@ import { requestOpenDraft } from "@/lib/config-copilot-draft";
 import { LiteConfirmConnected } from "@/components/config-copilot/lite-confirm-connected";
 import { stepsToStepViews } from "./step-list/step-view";
 import { AgentTrace } from "./step-list/AgentTrace";
+import { hasTurnExecutionTrace, TurnExecutionTrace } from "./step-list/TurnExecutionTrace";
+import { useRunningViewStyle } from "@/lib/running-view-style";
 import { PendingToolConfirmations } from "./tool-confirmation/PendingToolConfirmations";
 import { CollaborationTraceProvider } from "./step-list/collaboration-trace-state";
 import { FoldedNotesProvider, foldNarrative } from "./step-list/folded-notes";
@@ -387,6 +389,8 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   // via use-steer-acks now, but turn-store-level subscription kept here
   // so the current-turn render stays reactive to dispatch).
   const turnStoreState = useTurn(runner.turnId ?? "");
+  const { style: runningStyle } = useRunningViewStyle();
+  const timelineState = runningStyle === "timeline" && hasTurnExecutionTrace(turnStoreState) ? turnStoreState : undefined;
 
   // hasCurrentTurn = there is genuinely something to render for the in-progress
   // turn. After `done(completed) + clarification_required` (cascading clarif on
@@ -799,6 +803,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   // expanded at its execution beat.
   const normalLiveCompletion = Boolean(
     hasCurrentTurn &&
+      !timelineState &&
       turnStoreState?.cardFinalized &&
       turnStoreState.cardFinalState === "completed" &&
       turnComplete &&
@@ -897,6 +902,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   // content appears where the user tapped.
   const bandSlotActive = Boolean(
     runner.running
+      && !timelineState
       && !placeLiveDisclosureBeforeAnswer
       && !stepsFolded
       && !clarification
@@ -1718,6 +1724,14 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
 
           <BotByline time={turnTimeText} />
           <TrialAnswerLabel turnId={runner.turnId} settled={!runner.running} />
+          {timelineState ? (
+            <>
+              <TurnExecutionTrace state={timelineState} running={runner.running}
+                awaitingUser={Boolean(clarification)} user={runner.user} />
+              <PendingToolConfirmations steps={collectStepViews(runner, timelineState)}
+                peerNames={timelineState.peerNames} peerDisplayNames={timelineState.peerDisplayNames} />
+            </>
+          ) : null}
 
           {runner.turnId === "t_rho_historical_1" ? (
             <button
@@ -1776,6 +1790,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
                 stepsFolded={stepsFolded}
                 bandMode={bandMode}
                 bandSlotActive={bandSlotOwnsDisclosure}
+                timelineVisible={Boolean(timelineState)}
                 onExpandSteps={expandSteps}
                 onCollapseSteps={collapseSteps}
                 traceOpenedByUser={traceOpenedByUser}
@@ -2147,6 +2162,7 @@ interface BeatStreamProps {
   onReloadPlanCard?: (planId: string) => Promise<void> | void;
   /** Normal completion has settled this disclosure immediately before answer. */
   placeStepDisclosureBeforeAnswer: boolean;
+  timelineVisible?: boolean;
 }
 
 /**
@@ -2440,6 +2456,7 @@ function BeatStream({
   onAmendPlanCard,
   onReloadPlanCard,
   placeStepDisclosureBeforeAnswer,
+  timelineVisible = false,
 }: BeatStreamProps) {
   // Turn visibility FR12: the finished line counts outputs from the stored answer (live, reload and replay alike).
   const turnOutputs = useMemo(() => extractTurnOutputs(runner.finalPayload), [runner.finalPayload]);
@@ -2566,6 +2583,7 @@ function BeatStream({
         // `处理中／思考中／开始处理` into one `正在准备` + skeleton.
         // Band activation must suppress this, avoiding two simultaneous role=status announcements read consecutively.
         !bandMode &&
+        !timelineVisible &&
         !fallbackNarrative &&
         !runner.answer &&
         !clarification &&
@@ -2582,7 +2600,7 @@ function BeatStream({
             startedAt={runner.startedAt}
             elapsedKey={elapsedAnchorKeyOf(runner.turnId, runner.executionGeneration)}
           /> : null}
-        {placeStepDisclosureBeforeAnswer || fastPathHasNoSteps || showWorking ? null : stepsFolded || traceOpenedByUser ? (
+        {timelineVisible || placeStepDisclosureBeforeAnswer || fastPathHasNoSteps || showWorking ? null : stepsFolded || traceOpenedByUser ? (
           <>
             <StepSummary
               steps={stepViews}
@@ -2598,7 +2616,7 @@ function BeatStream({
             {foldedPendingConfirmations}
           </>
         ) : null}
-        {placeStepDisclosureBeforeAnswer || fastPathHasNoSteps || showWorking || stepsFolded ? null : noBeatHasTraceFacts ? (
+        {timelineVisible || placeStepDisclosureBeforeAnswer || fastPathHasNoSteps || showWorking || stepsFolded ? null : noBeatHasTraceFacts ? (
           <TurnTraceRegion
             steps={traceStepViews}
             peerNames={turnStoreState?.peerNames}
@@ -2665,7 +2683,7 @@ function BeatStream({
       {/* Folded path: ONE StepSummary collapses ALL steps regardless of beats
           position. Narrative + answer beats still iterate inline below so
           the prose around the summary stays readable. */}
-      {!placeStepDisclosureBeforeAnswer && (stepsFolded || traceOpenedByUser) && hasAnyStepBeat && !fastPathHasNoSteps ? (
+      {!timelineVisible && !placeStepDisclosureBeforeAnswer && (stepsFolded || traceOpenedByUser) && hasAnyStepBeat && !fastPathHasNoSteps ? (
         <>
           <StepSummary
             steps={collectStepViews(runner, turnStoreState)}
@@ -2706,7 +2724,7 @@ function BeatStream({
           // Slot present ⇒ owns all running disclosure (collapsed band or in-place expanded trace),
           // silencing the beat-position surface. **Same source** as `noBeatHasTraceFacts` above.
           !bandSlotActive
-          && !placeStepDisclosureBeforeAnswer && !stepsFolded && !fastPathHasNoSteps
+          && !timelineVisible && !placeStepDisclosureBeforeAnswer && !stepsFolded && !fastPathHasNoSteps
         }
         suppressedSegIds={suppressedNarrativeSegIds}
         narrativeStreaming={(segId) =>
@@ -3036,6 +3054,8 @@ function ArchivedTurnView({
   // step_started/step_done events already populate turn-store; F5 hydrate
   // re-populates via `replayTurnEvents` (lib/turn-store-replay.ts).
   const storeState = useTurn(archived.turnId ?? "");
+  const { style: runningStyle } = useRunningViewStyle();
+  const timelineState = runningStyle === "timeline" && hasTurnExecutionTrace(storeState) ? storeState : undefined;
   const archivedBlockedPlanResume = useBlockedPlanResume(
     archived.errorReason?.reasonCode === "plan_blocked" ? storeState?.blockedPlanId : undefined,
     onResumeBlockedPlan,
@@ -3143,7 +3163,7 @@ function ArchivedTurnView({
     archived.turnId && storeState?.cardCreated,
   );
   const hasArchivedDisclosure = Boolean(
-    hasConnectedState &&
+    !timelineState && hasConnectedState &&
       (steps.length > 0 || hasPeerDisclosureFacts(storeState)),
   );
   // Only a persisted completed finalization gets the compact historical
@@ -3239,6 +3259,13 @@ function ArchivedTurnView({
       <BotByline time={turnTimeText} />
       {/* Owner draft trial: which frozen draft answered (the same attribution live, stored and replayed). */}
       <TrialAnswerLabel turnId={archived.turnId} settled />
+      {timelineState ? (
+        <>
+          <TurnExecutionTrace state={timelineState} running={false} awaitingUser={awaitingUser} user={archived.user} />
+          <PendingToolConfirmations steps={steps} peerNames={timelineState.peerNames}
+            peerDisplayNames={timelineState.peerDisplayNames} />
+        </>
+      ) : null}
 
       {/* Like live BeatStream: explicit planning mode failed to produce a plan; still acknowledge it after archiving
           (live and archived must match, CLAUDE.md's chat invariant). */}
@@ -3278,7 +3305,7 @@ function ArchivedTurnView({
           peerFailureRecovered={
             storeState?.cardFinalState === "completed" && !archived.errorReason
           }
-          traceEnabled={!hideArchivedTrace}
+          traceEnabled={!timelineState && !hideArchivedTrace}
           suppressedSegIds={suppressedArchivedSegIds}
           narrativeStreaming={() => false}
           answerText={(b) => b.text ?? archived.answer ?? ""}

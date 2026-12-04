@@ -7,9 +7,7 @@ import pytest
 from bowhead_core.agent_change_proposal_store import AgentChangeProposalError
 from bowhead_core.agent_dependency_compiler import AgentDependencyCompiler
 from bowhead_core.notion_knowledge import NOTION_KNOWLEDGE_SKILL, NOTION_MCP_URL, NOTION_RESEARCH_OPERATIONS, notion_knowledge_tool_ref
-from bowhead_core.resource_disable import KEY_TEAM_PLUGINS_DISABLED
 from bowhead_core.team_plugin_store import TeamPluginStore
-from bowhead_core.user_settings_store import UserSettingsStore
 from bowhead_core.user_store import TeamToolSource, _now
 from bowhead_gateway.agent_coach_resources import AgentCoachResources
 from bowhead_gateway.routes import agents
@@ -147,7 +145,7 @@ async def test_removed_optional_resource_fields_compile_as_empty(validation_cont
     assert result["validation_report"]["checks"]["dependencies"]["status"] == "passed"
 
 
-@pytest.mark.parametrize("state", ["enabled", "disabled_by_me", "disabled_by_team", "source_disabled"])
+@pytest.mark.parametrize("state", ["enabled", "disabled_by_team", "source_disabled"])
 async def test_member_can_add_an_available_notion_plugin_to_owned_draft(validation_context, monkeypatch, state):
     resource, target, path = validation_context
     monkeypatch.setenv("BOWHEAD_FERNET_KEY", Fernet.generate_key().decode())
@@ -200,11 +198,7 @@ async def test_member_can_add_an_available_notion_plugin_to_owned_draft(validati
     preview = await resource.authoring.validate_change(**request)
     assert preview["dependency_validation"]["status"] == "ready", preview
 
-    if state == "disabled_by_me":
-        await UserSettingsStore(path).set(user_id, KEY_TEAM_PLUGINS_DISABLED, json.dumps([plugin["id"]]))
-        current = await resource.get(reference=reference)
-        assert not current["resource"]["can_select"] and current["resource"]["restriction"] == state
-    elif state == "disabled_by_team":
+    if state == "disabled_by_team":
         await plugins.set_enabled(team_id=team_id, plugin_id=plugin["id"], enabled=False, expected_row_version=plugin["row_version"])
     elif state == "source_disabled":
         await resource.store.update_team_tool_source_meta(team_id, source.id, status="disabled")
@@ -225,8 +219,7 @@ async def test_member_can_add_an_available_notion_plugin_to_owned_draft(validati
         assert replay["proposal_id"] == receipt["proposal_id"] and not replay["applied_by_this_call"]
         baseline["capability_ids"].append(plugin["id"])
     else:
-        code = "resource_binding_plugin_disabled_by_me" if state == "disabled_by_me" else "resource_binding_plugin_unavailable_or_changed"
-        with pytest.raises(AgentChangeProposalError, match=code):
+        with pytest.raises(AgentChangeProposalError, match="resource_binding_plugin_unavailable_or_changed"):
             await save_binding()
 
     with sqlite3.connect(path) as db:

@@ -4,6 +4,7 @@ import pytest
 from bowhead_core.notification_store import ACTION_REQUIRED_TYPES, NotificationForUser
 from bowhead_gateway.routes.notifications import (
     _to_dto,
+    normalize_notification_action_url,
 )
 
 
@@ -37,8 +38,14 @@ def test_notification_dto_normalizes_legacy_scheduled_links() -> None:
 
     dto = _to_dto(notification)
 
-    assert dto.actionUrl == "/team/settings/scheduled/"
-    assert dto.actions[0].url == "/team/settings/scheduled/"
+    assert dto.actionUrl == "/scheduled/"
+    assert dto.actions[0].url == "/scheduled/"
+
+
+@pytest.mark.parametrize("stored", ["/settings/scheduled", "/team/settings/scheduled", "/team/settings/scheduled/"])
+def test_stored_scheduled_task_links_open_the_work_page(stored: str) -> None:
+    """Scheduled tasks moved to /scheduled/; links stored with older paths, also in sent emails, open it."""
+    assert normalize_notification_action_url(stored) == "/scheduled/"
 
 
 @pytest.mark.parametrize(("stored", "expected"), [("normal", "p2"), ("", "p2"), ("p1", "p1"), ("p2", "p2"), ("p3", "p3")])
@@ -74,7 +81,9 @@ def test_notification_dto_reads_legacy_priorities_in_shared_vocabulary(stored: s
 
     # Rows stored before routes used p1/p2/p3 read like any other ordinary update.
     assert dto.priority == expected
-    assert dto.actionUrl == "/team/settings/workflows/"
+    # Team Skills moved to the Skills page's team tab; both stored spellings open it.
+    assert dto.actionUrl == "/skills/team/"
+    assert normalize_notification_action_url("/team/settings/workflows/") == "/skills/team/"
 
 
 @pytest.mark.parametrize("type_", sorted(ACTION_REQUIRED_TYPES) + ["routine.delivered", "unknown.update"])

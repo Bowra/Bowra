@@ -14,7 +14,7 @@ Solo el propietario recibe las alertas. La alerta nombra la tarea; ábrala para 
 
 ## Elegir cuándo recibir resultados
 
-1. Abra **Configuración del equipo → Tareas programadas** y edite la tarea.
+1. Abra **Tareas programadas** en la barra lateral principal y edite la tarea.
 2. En **Notificaciones**, active **Enviar un resumen por correo al terminar**.
 3. En **Cuándo entregar**, elija:
    - **Cada ejecución** para recibir el resultado tras cada ejecución satisfactoria, la opción predeterminada.

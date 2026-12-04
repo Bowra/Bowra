@@ -28,7 +28,6 @@ import {
   Bot,
   Brain,
   Building,
-  CalendarClock,
   Cpu,
   Database,
   FileDown,
@@ -68,6 +67,7 @@ import {
   useDeploymentFacts,
   useSettingsNavCounts,
   type SettingsCounters,
+  type SettingsCountScope,
 } from "@/lib/settings-nav-counts";
 import { useSpaceSelection } from "@/lib/use-space";
 
@@ -97,7 +97,6 @@ const TAB_ICONS: Partial<Record<SettingsTabId, IconComponent>> = {
   "file-retention": Database,
   "reference-retention": Database,
   workflows: Workflow,
-  scheduled: CalendarClock,
   "feedback-inbox": Inbox,
   general: Building,
   instructions: FileText,
@@ -105,7 +104,7 @@ const TAB_ICONS: Partial<Record<SettingsTabId, IconComponent>> = {
 };
 
 const CENTER_ICONS: Record<CenterDestinationId, IconComponent> = {
-  overview: Sparkles, skills: BookOpen, tools_catalog: Bolt, capabilities_catalog: Plug, connections: Plug, scheduled: CalendarClock,
+  overview: Sparkles, skills: BookOpen, tools_catalog: Bolt, capabilities_catalog: Plug, connections: Plug,
 };
 
 /** The account menu wraps these icons in an aria-hidden span; here the icon is the row's first child. */
@@ -139,6 +138,29 @@ export interface SettingsNavModel {
  * mounted directory reads the same counters, fetched at most once per TTL, and deployment facts once
  * per page load. A failed counter request shows no counter.
  */
+/** Which counters a navigation context fetches. */
+function navCountScope(me: MeUser | null, context: NavigationContext): SettingsCountScope {
+  const teamRole = teamRoleForUser(me);
+  const isTeamAdmin = Boolean(teamRole && TEAM_SETTINGS_ROLES.includes(teamRole));
+  const scope = {
+    approvals: isTeamAdmin && context === "administration",
+    accessRequests: Boolean(me?.capabilities?.access_requests) && context === "settings",
+    feedbackLoop: isTeamAdmin && Boolean(me?.capabilities?.feedback_loop) && context === "settings",
+    // The 工作 item 定时任务 shows the running count on work and capability routes (P1 tech design §4).
+    scheduled: context === "work" || context === "capabilities",
+  };
+  // Keyed by what is fetched, so moving between work and capability routes keeps the cached count.
+  return {
+    key: `${me?.id ?? ""}|${me?.team_id ?? ""}|${teamRole ?? ""}|${scope.approvals}|${scope.accessRequests}|${scope.feedbackLoop}|${scope.scheduled}`,
+    ...scope,
+  };
+}
+
+/** Counters for work routes: only the scheduled tasks count of the 工作 item, without the settings navigation data. */
+export function useWorkNavCounters(me: MeUser | null, enabled: boolean, refreshKey: string): SettingsCounters {
+  return useSettingsNavCounts(navCountScope(me, "work"), enabled && Boolean(me), refreshKey);
+}
+
 export function useSettingsNavModel({
   me,
   active,
@@ -154,21 +176,10 @@ export function useSettingsNavModel({
 }): SettingsNavModel {
   const { items: spaces, activeId: activeSpaceId } = useSpaceSelection();
   const teamRole = teamRoleForUser(me);
-  const isTeamAdmin = Boolean(teamRole && TEAM_SETTINGS_ROLES.includes(teamRole));
   const accessRequestsOn = Boolean(me?.capabilities?.access_requests);
   const feedbackLoopOn = Boolean(me?.capabilities?.feedback_loop);
   const deployment = useDeploymentFacts(enabled && context === "settings");
-  const counters = useSettingsNavCounts(
-    {
-      key: `${me?.id ?? ""}|${me?.team_id ?? ""}|${teamRole ?? ""}|${accessRequestsOn}|${feedbackLoopOn}|${context}`,
-      approvals: isTeamAdmin && context === "administration",
-      accessRequests: accessRequestsOn && context === "settings",
-      feedbackLoop: isTeamAdmin && feedbackLoopOn && context === "settings",
-      scheduled: context === "capabilities",
-    },
-    enabled && Boolean(me),
-    refreshKey,
-  );
+  const counters = useSettingsNavCounts(navCountScope(me, context), enabled && Boolean(me), refreshKey);
 
   const activeSpace = spaces.find((space) => space.id === activeSpaceId) ?? null;
   const canManageActiveSpace = activeSpace?.role === "admin";
@@ -196,7 +207,8 @@ export function useSettingsNavModel({
 }
 
 /**
- * Mounts the settings data only where settings content is shown, so work routes never subscribe to it or issue its requests.
+ * Mounts the navigation model where the sidebar shows it. On work and capability routes the model requests only the
+ * scheduled tasks count; settings data (deployment facts, settings counters) loads only in the settings context.
  */
 export function SettingsNavModelScope({
   me,

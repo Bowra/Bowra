@@ -136,7 +136,6 @@ describe("UnifiedSidebar settings mode and docking (P2 batch 4)", () => {
     ["/skills/", "scope=mine", "skills", "技能"],
     ["/team/settings/workflows/", "", "skills", "技能"],
     ["/connections/", "", "connections", "我的连接"],
-    ["/team/settings/scheduled/", "bind=osa_1", "scheduled", "定时任务"],
   ])("keeps primary navigation and selects the resource for %s", (path, search, resource, label) => {
     me.current = { ...owner, capabilities: { subagent_management_v2: true, personal_mcp: true } };
     nav.pathname = `/bowhead${path}`;

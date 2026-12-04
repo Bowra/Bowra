@@ -12,6 +12,7 @@ import { notifySettingsNavCountsChanged } from "@/lib/settings-nav-signal";
 import {
   SettingsSidebarNav,
   useSettingsNavModel,
+  useWorkNavCounters,
   type SettingsNavModel,
 } from "./settings-sidebar-nav";
 
@@ -137,11 +138,16 @@ describe("SettingsSidebarNav", () => {
     expect(api.getAuthCapabilities).not.toHaveBeenCalled();
   });
 
-  it("shows personal active schedules in the capability directory", async () => {
+  it("leaves scheduled tasks out of the capability directory and counts them for the 工作 item", async () => {
     mockData();
     renderIntl(<Harness me={user("member")} context="capabilities" />);
-    const scheduled = await screen.findByRole("link", { name: /定时任务.*1 个启用中/ });
-    expect(scheduled.querySelector(".unified-settings-count")?.classList.contains("is-pending")).toBe(false);
+    expect(screen.queryByRole("link", { name: /定时任务/ })).toBeNull();
+    function WorkCount() {
+      const counters = useWorkNavCounters(user("member"), true, "k");
+      return <output>{counters.scheduled_active ?? "none"}</output>;
+    }
+    renderIntl(<WorkCount />);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1"));
     expect(api.fetchApprovals).not.toHaveBeenCalled();
     expect(api.listAccessRequests).not.toHaveBeenCalled();
   });

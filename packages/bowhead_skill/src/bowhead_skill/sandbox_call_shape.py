@@ -22,6 +22,14 @@ SANDBOX_SCRIPT = "runner.py"
 #: (116 observations over thirty days: `INPUTS['rows']` appeared 181 times, three times the runner-up).
 DEFAULT_INPUT_KEY = "rows"
 
+#: One description of an input reference for every text the model reads about sandbox inputs: Tool schemas,
+#: invocation hints and refusals. `<available_refs>` numbers belong to one run's list, so a number handed to
+#: another agent names a different file there; real ids name the same file everywhere.
+INPUT_REFERENCE_RULE = (
+    "An input names one file: a number from the data list in <available_refs>, or an artifact_id a Tool returned "
+    "(art_ followed by 12 characters 0-9 and a-f). List numbers belong to this run; pass real ids to other agents."
+)
+
 Entry = str | None
 
 

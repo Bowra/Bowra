@@ -16,6 +16,8 @@ vi.mock("next-intl", () => ({
     feedback_unsupported: "Request This Format",
     feedback_recorded_reason: "Format request recorded",
     more_actions: "More actions",
+    comment: "Comment",
+    comment_title: "Mark what should change",
   }[key] ?? key),
 }));
 
@@ -55,6 +57,22 @@ describe("ResultObjectActions", () => {
       "href",
       "/files/?focus=art%2Fprecise%20id",
     );
+  });
+
+  it("offers 批注 only when the result can take comments and the host takes them", () => {
+    const onComment = vi.fn();
+    const { rerender } = render(
+      <ResultObjectActions artifactId="art_deck" capabilities={capabilities("download", "comment_in_chat")} role="deliverable" mode="preview"
+        downloadHref="/api/v1/files/art_deck" onModeChange={() => {}} onComment={onComment} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Comment/ }));
+    expect(onComment).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ResultObjectActions artifactId="art_deck" capabilities={capabilities("download")} role="deliverable" mode="preview"
+        downloadHref="/api/v1/files/art_deck" onModeChange={() => {}} onComment={onComment} />,
+    );
+    expect(screen.queryByRole("button", { name: /Comment/ })).toBeNull();
   });
 
   it("shows unsupported feedback without exposing a reference action", () => {

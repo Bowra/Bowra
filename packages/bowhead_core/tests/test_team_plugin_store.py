@@ -231,9 +231,9 @@ async def test_builtin_plugins_expand_at_run_admission(tmp_path):
     assert resolved["resolved_builtin_plugins"] == [{"name": "data-analysis", "version": 1}]
     provenance = await team_plugin_provenance(str(path), authored, resolved)
     assert [(plugin.kind, plugin.id) for plugin in provenance.plugins] == [("builtin", "data-analysis")]
-    # Disabling the Plugin removes what it brought; bi_query was also selected directly, so it stays.
-    turn = compute_turn_resources(provenance, DisableState(team_builtin_plugins=frozenset({"data-analysis"})))
-    assert turn.tools == {"web_search", "bi_query"}
+    # Every Tool of the Plugin off: the Plugin brings nothing and the directly selected bi_query goes too.
+    turn = compute_turn_resources(provenance, DisableState(team_tools=frozenset(provenance.plugins[0].tools)))
+    assert turn.tools == {"web_search"}
     with pytest.raises(AgentPublicationBlockedError, match="builtin_plugin_not_selectable"):
         _expand_builtin_plugins_for_publication({**authored, "builtin_plugin_ids": ["builtin:settings-space-instructions"]})
 

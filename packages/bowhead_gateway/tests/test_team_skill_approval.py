@@ -740,7 +740,7 @@ def test_notifications_split_keys_and_recipients(tmp_path, monkeypatch):
     assert {x[2] for x in submitted} == {"u_owner", "u_admin"}  # → admins; no author/member.
     assert all(x[0].startswith(f"skill_approval:submitted:{rid}:") for x in submitted)
     # Canonical settings route (trailing slash) and the shared p1/p2/p3 priority vocabulary.
-    assert {x[3] for x in submitted} == {"/team/settings/workflows/"}
+    assert {x[3] for x in submitted} == {"/skills/team/"}
     assert {x[4] for x in submitted} == {"p2"}
     _client(app, ADMIN).post(f"{_BASE}/{rid}/approve", json={"source_sha256": sha})
     decided = [x for x in _items() if x[1] == "skill_approval_decided"]

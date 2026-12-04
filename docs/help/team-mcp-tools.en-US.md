@@ -81,7 +81,7 @@ When your deployment turns on n8n workflow tools, an MCP source that connects to
 3. Select **Review** next to a workflow. Choose its category by what the workflow does to data, write the description the model reads, and check the input schema: the fields of the webhook request body. The draft lists the fields the published workflow reads; add types and mark the required ones.
 4. Select **Approve**. The workflow becomes a tool from the next task.
 
-The assistant can use approved workflows in any task. To give a custom Agent the workflows of one source, create a Plugin from the **n8n workflows** template under **Capability Center → Plugins → Manage team Plugins** and select that Plugin in the Agent.
+The assistant can use approved workflows in any task. To give a custom Agent the workflows of one source, create a Plugin from the **n8n workflows** template under **Capability Center → Plugins → Team Plugins** and select that Plugin in the Agent.
 
 Things to know:
 

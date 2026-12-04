@@ -1,6 +1,6 @@
 # Configure Agent capabilities
 
-In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team Tool connections** or **Manage team Plugins** on that page. Use the return link to go back to the catalog; the same resource stays selected in the sidebar. Management opened from the overview returns to the overview. Browsing does not grant execution access.
+In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team Tool connections** on the Tools page, or the **Team Plugins** tab on the Plugins page. Use the Tool connections page's return link to go back to the catalog; the same resource stays selected in the sidebar. Management opened from the overview returns to the overview. Browsing does not grant execution access.
 
 Use this guide when a team needs to enable a built-in subagent or configure its supported behavior. Member-created Agents are maintained and published by their authors.
 
@@ -97,7 +97,7 @@ Items left empty follow the system default, including future updates. If saving 
 
 ## Find your saved Skills
 
-Open **Capability Center → Skills → Mine** to find Skills you saved for yourself. The personal link on the Team Skills page opens this same filtered list. Your switches affect your own sessions; team administration is a separate action.
+Open **Capability Center → Skills → Mine** to find Skills you saved for yourself. The personal link in the **Team Skills** tab's description opens this same filtered list. Your switches affect your own sessions; team administration is a separate action.
 
 ## Choose a document Skill
 
@@ -127,4 +127,4 @@ An Agent's details page starts with what it can do for you, questions you can as
 
 ## Manage team Skills
 
-Owners and administrators open **Capability Center → Skills** and choose **Manage team Skills** from the **⋯** menu in the page header. Inspect pending sharing approvals and the published list. Use the offered share, enable, disable, or delete action for the selected Skill. Before disabling or deleting one, review any listed impact on active work or schedules. Your own Skills stay under **Skills → Mine**.
+Owners and administrators open **Capability Center → Skills** and select the **Team Skills** tab below the page header (**Manage team Skills** on the overview's Skills card opens it too). Inspect pending sharing approvals and the published list. Use the offered share, enable, disable, or delete action for the selected Skill. Before disabling or deleting one, review any listed impact on active work or schedules. Your own Skills stay under **Mine** in the **All Skills** tab.

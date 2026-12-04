@@ -1,6 +1,6 @@
 # Configurar las capacidades de los agentes
 
-En el **Centro de capacidades**, abre **Tools** o **Plugins** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Administrar conexiones de Tools del equipo** o **Administrar Plugins del equipo** en esa página. Usa el enlace de regreso para volver al catálogo; el mismo recurso permanecerá seleccionado en la barra lateral. Si abres la administración desde el **Resumen**, regresarás al resumen. Consultar el catálogo no concede acceso de ejecución.
+En el **Centro de capacidades**, abre **Tools** o **Plugins** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Administrar conexiones de Tools del equipo** en la página Tools o la pestaña **Plugins del equipo** en la página Plugins. Usa el enlace de regreso de la página de conexiones para volver al catálogo; el mismo recurso permanecerá seleccionado en la barra lateral. Si abres la administración desde el **Resumen**, regresarás al resumen. Consultar el catálogo no concede acceso de ejecución.
 
 Usa esta guía cuando un equipo necesite activar un subagente integrado o configurar sus opciones admitidas. Los agentes creados por miembros son mantenidos y publicados por sus autores.
 
@@ -97,7 +97,7 @@ Los campos vacíos siguen el valor predeterminado del sistema, también en futur
 
 ## Encontrar tus Skills guardados
 
-Abre **Centro de capacidades → Skills → Míos** para encontrar los Skills guardados para ti. El enlace personal de la página de Skills del equipo abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente.
+Abre **Centro de capacidades → Skills → Míos** para encontrar los Skills guardados para ti. El enlace personal de la descripción de la pestaña **Skills del equipo** abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente.
 
 ## Elegir una Skill de documentos
 
@@ -129,4 +129,4 @@ La página de detalles de un agente muestra primero qué puede hacer, qué se le
 
 ## Administrar Skills del equipo
 
-Los propietarios y administradores abren **Centro de capacidades → Skills** y eligen **Administrar Skills del equipo** en el menú **⋯** del encabezado. Revisa las aprobaciones de uso compartido pendientes y la lista de publicados. Usa la acción ofrecida para compartir, activar, desactivar o eliminar el Skill seleccionado. Antes de desactivar o eliminar uno, revisa cualquier impacto indicado sobre trabajo activo o programaciones. Para tus propios Skills, vuelve a **Skills → Míos**.
+Los propietarios y administradores abren **Centro de capacidades → Skills** y seleccionan la pestaña **Skills del equipo** bajo el encabezado (**Administrar Skills del equipo** en la tarjeta Skills de la vista general también la abre). Revisa las aprobaciones de uso compartido pendientes y la lista de publicados. Usa la acción ofrecida para compartir, activar, desactivar o eliminar el Skill seleccionado. Antes de desactivar o eliminar uno, revisa cualquier impacto indicado sobre trabajo activo o programaciones. Tus propios Skills siguen en la pestaña **Todos los Skills**, en **Míos**.

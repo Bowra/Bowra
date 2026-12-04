@@ -88,7 +88,7 @@ async def test_attention_normalizes_legacy_routine_action_url(user: User) -> Non
     items, count = await home._collect_attention(request, user)
 
     assert count == 1
-    assert items[0].actionUrl == "/team/settings/scheduled/"
+    assert items[0].actionUrl == "/scheduled/"
     # Frontend uses category/type + metadata to rewrite persisted Chinese snapshots in the current language.
     assert items[0].category == "async_job"
     assert items[0].metadata == {"jobId": "job_1", "jobName": "Weekly sales"}

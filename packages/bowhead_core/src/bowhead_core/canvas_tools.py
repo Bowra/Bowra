@@ -73,6 +73,11 @@ class _PreparedChartDataset(NamedTuple):
 # `skipped` reason so LLM can correct next iteration.
 _VALID_DATA_ARTIFACT_ID_RE = re.compile(r"^art_[a-f0-9]{12}$")
 _SIMPLE_INT_REF_RE = re.compile(r"^\d{1,4}$")
+#: Bare 12-digit hex artifact ID, missing only the art_ prefix for validity.
+_BARE_ARTIFACT_HEX_RE = re.compile(r"^[0-9a-f]{12}$")
+#: A list number written with the real-id prefix (`art_257`): `<available_refs>` shows `id="257"` while Tool
+#: results name files `art_...`. A real id has exactly 12 hex characters after the prefix, so 1-4 digits are never one.
+_PREFIXED_SIMPLE_INT_REF_RE = re.compile(r"^art_(\d{1,4})$")
 
 
 def _metric_inc(name: str, labels: dict[str, str] | None = None) -> None:
@@ -551,10 +556,6 @@ async def _draw_chart(
             "error": "data_artifact_id required (先 `bi_query` 拿 `_ref_artifact_id`, 或 `python_sandbox` 里 `to_csv` 出数据取 output_artifacts[0].artifact_id)"
         }
     input_aid = aid
-    # Add missing art_ prefix to bare 12-digit hex in place; observed in 116 live testing.
-    # Only a prefix separates it from validity, so no reason to fail the call. Owner checks below still apply.
-    if _BARE_ARTIFACT_HEX_RE.match(aid):
-        aid = f"art_{aid}"
     aid, simple_ref_kind = resolve_simple_data_ref(aid, ctx)
     if not _VALID_DATA_ARTIFACT_ID_RE.match(aid):
         logger.info(
@@ -568,7 +569,7 @@ async def _draw_chart(
             "或 `python_sandbox` 返的 `output_artifacts[].artifact_id`. "
             "不要传行号 / 列名 / 标题之类的值."
         )
-        if _SIMPLE_INT_REF_RE.match(input_aid):
+        if _SIMPLE_INT_REF_RE.match(input_aid) or _PREFIXED_SIMPLE_INT_REF_RE.match(input_aid):
             if simple_ref_kind:
                 hint += (
                     f" 这个 simple id 在当前 allowlist 中是 {simple_ref_kind!r}, "
@@ -1000,7 +1001,8 @@ async def _draw_chart(
     # (generic {tool, context_id, context_name}; names come from gateway-injected snapshots because core has no store access).
     # A bi_query artifact names the workspace it was read from, which a per-call `workspace` read may make
     # differ from the selected one: this Turn's from the Turn map, an earlier Turn's from its recorded source.
-    # Other artifacts (derived, uploads, files written before the source was recorded) keep the selected workspace.
+    # Other artifacts (derived, uploads, files written before the source was recorded) keep the selected workspace,
+    # unless this Turn read another workspace: their rows' workspace is then unknown, so the field is omitted.
     # Legacy/no datarc context → omit field (frontend fallback renders nothing).
     _dws = ""
     _rp = getattr(ctx, "resolve_datarc_project", None)
@@ -1009,7 +1011,7 @@ async def _draw_chart(
     _recorded_source = _artifact_datarc_source(ctx, aid, artifact=art)
     if _recorded_source is not None:
         payload["data_source"] = dict(_recorded_source)
-    elif _dws:
+    elif _dws and not _turn_read_other_workspace(ctx, _dws):
         payload["data_source"] = {
             "tool": "datarc",
             "context_id": _dws,
@@ -1886,14 +1888,8 @@ async def _flatten_design(args: dict[str, Any], ctx: ToolExecutionContext) -> An
     }
 
 
-#: Bare 12-digit hex artifact ID, missing only the art_ prefix for validity.
-_BARE_ARTIFACT_HEX_RE = re.compile(r"^[0-9a-f]{12}$")
-
-
 def _guard_data_ref(ref: str, ctx: ToolExecutionContext) -> str:
     """Normalize a requested data reference the same way add_chart resolves it."""
-    if _BARE_ARTIFACT_HEX_RE.match(ref):
-        ref = f"art_{ref}"
     return resolve_simple_data_ref(ref, ctx)[0]
 
 
@@ -2044,21 +2040,29 @@ def resolve_simple_data_ref(
     所以名字是中性的、别再写成 `_for_chart`。判据只能有这一份：再抄一份出去，两边
     必然漂移（[[feedback_one_concept_many_implementations]]）。
     解析不出时**原样返回**，由调用方决定怎么报错。
+
+    Two more forms name exactly one file and are read here for every consumer: 12 hex characters
+    without the `art_` prefix (the prefix is added), and `art_N`, a list number written with the
+    real-id prefix (read as entry N; the returned kind is entry N's kind).
     """
-    if not _SIMPLE_INT_REF_RE.match(aid):
+    if _BARE_ARTIFACT_HEX_RE.match(aid):
+        return f"art_{aid}", None
+    prefixed = _PREFIXED_SIMPLE_INT_REF_RE.match(aid)
+    number = prefixed.group(1) if prefixed else aid
+    if not _SIMPLE_INT_REF_RE.match(number):
         return aid, None
     allowlist = run_ref_allowlist(ctx)
     if allowlist is None:
         return aid, None
     try:
-        simple_id = int(aid)
+        simple_id = int(number)
         kind = allowlist.kind_of(simple_id)
     except Exception:
         return aid, None
     if kind != "data":
         return aid, kind
     try:
-        resolved = allowlist.resolve(aid)
+        resolved = allowlist.resolve(number)
     except Exception:
         return aid, kind
     if isinstance(resolved, str) and _VALID_DATA_ARTIFACT_ID_RE.match(resolved):
@@ -2848,6 +2852,14 @@ def _artifact_datarc_source(ctx: Any, artifact_id: str, *, artifact: Any = None)
     if not workspace_id:
         return None
     return {"tool": "datarc", "context_id": workspace_id, "context_name": str(getattr(artifact, "datarc_workspace_name", None) or "")}
+
+
+def _turn_read_other_workspace(ctx: Any, selected: str) -> bool:
+    """Whether this Turn read Datarc rows from a workspace other than the selected one."""
+    sources = getattr(ctx, "datarc_artifact_sources", None)
+    if not isinstance(sources, dict):
+        return False
+    return any(isinstance(source, dict) and str(source.get("context_id") or "") not in ("", selected) for source in sources.values())
 
 
 def _enrich_units(cols: list[ChartColumn], ctx: Any, rows: list[dict[str, Any]] | None = None, *, artifact: Any = None) -> None:

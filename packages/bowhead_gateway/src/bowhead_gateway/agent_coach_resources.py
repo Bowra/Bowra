@@ -13,13 +13,11 @@ from bowhead_core.agent_dependency_compiler import AgentDependencyCompiler, Skil
 from bowhead_core.chat_reference_scope import ReferenceRequestScope, read_reference_access_context_in_connection
 from bowhead_core.chat_references import SkillResourceRef
 from bowhead_core.resource_access import builtin_capability_ids_for_skill, resource_grant_targets_for_tool
-from bowhead_core.resource_disable import KEY_TEAM_PLUGINS_DISABLED, disabled_names
 from bowhead_core.skill_instance_store import SkillInstanceStore
 from bowhead_core.skill_read_resolution import build_reference_skill_sources
 from bowhead_core.subagent_authoring_catalog import SubagentAuthoringCatalogService, builtin_skill_offered_for_selection
 from bowhead_core.team_plugin_store import TeamPluginStore
 from bowhead_core.team_tool_loader import load_team_tool_entries
-from bowhead_core.user_settings_store import UserSettingsStore
 from bowhead_core.user_store import User, UserStore
 from fastapi import Request
 
@@ -171,19 +169,16 @@ class AuthoringResourceCatalog:
                     break
                 offset = page["next_offset"]
         elif kind == "capability":
-            raw_state = await UserSettingsStore(self.store.db_path).get(self.user.id, KEY_TEAM_PLUGINS_DISABLED)
-            disabled = disabled_names(raw_state, KEY_TEAM_PLUGINS_DISABLED)
             for row in await TeamPluginStore(self.store.db_path).list(self.user.team_id):
                 if row["status"] != "active":
                     continue
-                disabled_for_user = row["id"] in disabled
                 items.append(
                     {
                         "reference": {"kind": kind, "id": row["id"], "revision": str(row["revision"])},
                         "name": row["name"],
                         "description": row["description"],
-                        "can_select": False if disabled_for_user else None,
-                        "restriction": "disabled_by_me" if disabled_for_user else "dependency_validation_required",
+                        "can_select": None,
+                        "restriction": "dependency_validation_required",
                         "can_author": actor.is_team_admin,
                         "tool_count": len(row["tool_refs"]),
                         "skill_count": len(row["skill_grants"]),

@@ -10,7 +10,7 @@ La **Descripción** de General presenta el propósito del espacio. Las **Instruc
 
 Los administradores del espacio y del equipo pueden cambiarlas. Los administradores del equipo no necesitan unirse al espacio.
 
-1. Como administrador del espacio, ábralo y elija **Configuración del espacio → Instrucciones de trabajo de IA**. Como administrador del equipo, abra **Configuración del equipo → Espacios**, abra **Más acciones** en el espacio y elija **Instrucciones de trabajo de IA**.
+1. Como administrador del espacio, ábralo y elija **Configuración del espacio → Instrucciones de trabajo de IA**. Como administrador del equipo, abra **Configuración del equipo → Espacios**, haga clic en la fila del espacio para abrir sus detalles y cambie a la pestaña **Instrucciones de trabajo para la IA**.
 2. Escríbalas en lenguaje sencillo. Por ejemplo: «Las respuestas son para responsables de ventas regionales. Compara por defecto con el mismo mes del año anterior y mantén breves los resúmenes».
 3. Seleccione **Guardar**.
 

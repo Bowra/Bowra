@@ -57,6 +57,7 @@ import {
 } from "@/lib/admin-spaces-api";
 import { appPath } from "@/lib/base-path";
 import { copyTextWithFallback } from "@/lib/clipboard";
+import { DEFAULT_SPACE_ROLE, SPACE_ROLES, type SpaceRole, useSpaceRoleLabel } from "@/lib/space-roles";
 import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
@@ -79,6 +80,7 @@ function parseBatchEmails(raw: string) {
 
 export function SettingsPeople() {
   const t = useTranslations("settings.people");
+  const spaceRoleLabel = useSpaceRoleLabel();
   const tCommon = useTranslations("common");
   const directoryText = useTranslations("localDirectory");
   const [localDirectory, setLocalDirectory] = useState(false);
@@ -148,7 +150,7 @@ export function SettingsPeople() {
   const [inviteSpacesError, setInviteSpacesError] = useState(false);
   const [inviteAssignmentMode, setInviteAssignmentMode] = useState<"spaces" | "team_only">("spaces");
   const [inviteWorkspaceIds, setInviteWorkspaceIds] = useState<string[]>([]);
-  const [inviteWorkspaceRole, setInviteWorkspaceRole] = useState<InitialWorkspaceGrant["role"]>("member");
+  const [inviteWorkspaceRole, setInviteWorkspaceRole] = useState<InitialWorkspaceGrant["role"]>(DEFAULT_SPACE_ROLE);
   const [createEmail, setCreateEmail] = useState("");
   const [createName, setCreateName] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
@@ -335,10 +337,6 @@ export function SettingsPeople() {
   const userRoleCanManageMembers = data?.your_role === "owner" || data?.your_role === "team_admin";
   const userRoleCanEdit = data?.your_role === "owner";
   const userRoleCanDeactivate = userRoleCanManageMembers;
-  const userRoleCanViewWorkspaceGrants = data?.your_role === "owner"
-    || data?.your_role === "team_admin"
-
-    || data?.your_role === "audit_admin";
   const canEditRoles =
     Boolean(data) && !error && identityVerified && userRoleCanEdit;
   const canTransferOwnership = canEditRoles;
@@ -347,8 +345,7 @@ export function SettingsPeople() {
   const memberDetails = useEditionMemberDetails(currentTeamId, canManageMembers);
   const canDeactivateMembers =
     Boolean(data) && Boolean(authCapabilities) && !error && identityVerified && userRoleCanDeactivate;
-  const canViewWorkspaceGrants =
-    Boolean(data) && !error && identityVerified && userRoleCanViewWorkspaceGrants;
+  // Only owners and Team admins reach this page (TeamSettingsRoute), so whoever can open a person's Spaces can change them.
   const canManageWorkspaceGrants = canManageMembers;
 
   const requestedTeamMismatch = Boolean(requestedTeamId && currentTeamId && requestedTeamId !== currentTeamId);
@@ -356,10 +353,10 @@ export function SettingsPeople() {
   useEffect(() => {
     if (requestedTeamMismatch) {
       setWorkspaceTarget(null);
-    } else if (canViewWorkspaceGrants && requestedMemberId) {
+    } else if (canManageWorkspaceGrants && requestedMemberId) {
       setWorkspaceTarget({ user_id: requestedMemberId, display_name: "", email: "" });
     }
-  }, [canViewWorkspaceGrants, requestedMemberId, requestedTeamMismatch]);
+  }, [canManageWorkspaceGrants, requestedMemberId, requestedTeamMismatch]);
 
   function closeWorkspaceGrants() {
     setWorkspaceTarget(null);
@@ -421,13 +418,7 @@ export function SettingsPeople() {
   const filteredInviteSpaces = inviteSpaces.filter((space) => space.name.toLowerCase()
     .includes(inviteSpaceSearch.trim().toLowerCase()));
   const hasStaleData = Boolean(error && data);
-  const isReadOnlyByRole = Boolean(data) && identityVerified && !userRoleCanManageMembers;
   const roleLabel = data ? t(`role_${data.your_role}`) : "";
-  const accessModeLabel = canEditRoles
-    ? t("editable")
-    : canDeactivateMembers
-      ? t("access_limited")
-      : t("read_only");
   const displayView = showInvites ? activeView : "members";
 
   function formatActionError(e: unknown): string {
@@ -740,7 +731,6 @@ export function SettingsPeople() {
           {t(hasStaleData ? "refresh_failed_stale" : "load_failed", { err: error })}
         </Banner>
       ) : null}
-      {isReadOnlyByRole ? <Banner tone="info" announce="off">{t("read_only_notice")}</Banner> : null}
       {identityError && data ? (
         <Banner actions={<Button size="sm" onClick={reload}>{t("retry")}</Button>}>{t("identity_failed")}</Banner>
       ) : null}
@@ -759,25 +749,31 @@ export function SettingsPeople() {
 
       {data ? (
         <section className="people-list-section">
-          <Tabs value={displayView} onValueChange={selectView} idBase="people">
-          <TabList appearance="underline" className="people-view-tabs" aria-label={t("view_label")}>
-            <Tab value="members" aria-controls="people-panel-members">
-              {memberResultsPending ? t("view_members_searching") : memberFilterActive
-                ? t("view_members_filtered", { count: memberTotal })
-                : t("view_members", { count: memberTotal })}
-            </Tab>
-            {showInvites ? (
-              <Tab value="invites" aria-controls="people-panel-invites">
-                {inviteResultsPending ? t("view_invites_searching") : invitesError
-                  ? t("view_invites_unavailable") : inviteFilterActive
-                    ? t("view_invites_filtered", { count: invitesTotal })
-                  : t("view_invites", { count: invitesTotal })}
-              </Tab>
-            ) : null}
-          </TabList>
-          </Tabs>
+          {/* Members and pending invites are two tabs only when there can be invites (SaaS, or invites left over);
+            * otherwise the member list follows the head directly, without a strip of one tab. */}
+          {showInvites ? (
+            <Tabs value={displayView} onValueChange={selectView} idBase="people">
+              <TabList appearance="underline" className="people-view-tabs" aria-label={t("view_label")}>
+                <Tab value="members" aria-controls="people-panel-members">
+                  {memberResultsPending ? t("view_members_searching") : memberFilterActive
+                    ? t("view_members_filtered", { count: memberTotal })
+                    : t("view_members", { count: memberTotal })}
+                </Tab>
+                <Tab value="invites" aria-controls="people-panel-invites">
+                  {inviteResultsPending ? t("view_invites_searching") : invitesError
+                    ? t("view_invites_unavailable") : inviteFilterActive
+                      ? t("view_invites_filtered", { count: invitesTotal })
+                    : t("view_invites", { count: invitesTotal })}
+                </Tab>
+              </TabList>
+            </Tabs>
+          ) : null}
           {displayView === "members" ? (
-            <div role="tabpanel" id="people-panel-members" aria-labelledby="people-tab-members" className="people-view-panel">
+            <div
+              {...(showInvites ? { role: "tabpanel", "aria-labelledby": "people-tab-members" } : {})}
+              id="people-panel-members"
+              className="people-view-panel"
+            >
               <div className="people-list-toolbar">
                 <Field id="settings-people-search" label={t("search_label")}>
                   <input id="settings-people-search" className="settings-input" type="search"
@@ -812,7 +808,7 @@ export function SettingsPeople() {
                 </Button>
               </div> : null}
               <PeoplePagination position="top" page={memberPage} total={memberTotal} size={pageSize} loading={memberResultsPending}
-                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} onSizeChange={changePageSize} />
+                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} />
               {memberResultsPending ? <Notice tone="muted">{t("searching")}</Notice> : memberTotal === 0 && (debouncedMemberSearch || memberRole) ? (
                 <EmptyState kind="no-match" layout="list" title={t("search_empty")} />
               ) : (
@@ -820,7 +816,7 @@ export function SettingsPeople() {
                   items={data.items}
                   canEditRoles={canEditRoles}
                   canTransferOwnership={canTransferOwnership}
-                  canViewWorkspaceGrants={canViewWorkspaceGrants}
+                  canViewWorkspaceGrants={canManageWorkspaceGrants}
                   canDeactivateMembers={canDeactivateMembers}
                   canRecoverCredentials={canManageMembers}
                   extraActions={(member) => [
@@ -847,7 +843,7 @@ export function SettingsPeople() {
                 />
               )}
               <PeoplePagination position="bottom" page={memberPage} total={memberTotal} size={pageSize} loading={memberResultsPending}
-                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} />
+                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} onSizeChange={changePageSize} />
             </div>
           ) : (
             <div role="tabpanel" id="people-panel-invites" aria-labelledby="people-tab-invites" className="people-view-panel">
@@ -859,14 +855,14 @@ export function SettingsPeople() {
                 </Field>
               </div>
               {!invitesError ? <PeoplePagination position="top" page={invitePage} total={invitesTotal} size={pageSize}
-                loading={inviteResultsPending} onPageChange={setInvitePage} onSizeChange={changePageSize} /> : null}
+                loading={inviteResultsPending} onPageChange={setInvitePage} /> : null}
               {inviteResultsPending ? <Notice tone="muted">{t("searching")}</Notice> : invitesError ? (
                 <EmptyState kind="error" layout="list" title={t("invites_load_failed")}
                   primaryAction={{ label: t("retry"), onClick: reload }} />
               ) : <PendingInvites invites={invites} spaces={inviteSpaces} isFiltered={inviteFilterActive} canEdit={canManageMembers}
                 busy={inviteBusy} onResend={resendInvite} onRevoke={revokeInvite} />}
               {!invitesError ? <PeoplePagination position="bottom" page={invitePage} total={invitesTotal} size={pageSize}
-                loading={inviteResultsPending} onPageChange={setInvitePage} /> : null}
+                loading={inviteResultsPending} onPageChange={setInvitePage} onSizeChange={changePageSize} /> : null}
             </div>
           )}
         </section>
@@ -885,7 +881,7 @@ export function SettingsPeople() {
                 <span>{batchInviteMode ? t("batch_invite_preview", { count: batchEmails.emails.length - batchEmails.invalid.length, duplicates: batchEmails.duplicateCount })
                   : t("invite_summary_email", { email: inviteEmail.trim() || t("invite_summary_email_empty") })}</span>
                 <span>{spaceAdminV2 && inviteAssignmentMode === "spaces"
-                  ? t("invite_summary_spaces", { count: inviteWorkspaceIds.length, role: t(`workspace_role_${inviteWorkspaceRole}`) })
+                  ? t("invite_summary_spaces", { count: inviteWorkspaceIds.length, role: spaceRoleLabel(inviteWorkspaceRole) })
                   : t("invite_summary_team_only")}</span>
               </div>
             ) : null}
@@ -985,9 +981,7 @@ export function SettingsPeople() {
                       <Field id="settings-people-invite-space-role" label={t("invite_assignment_role")}>
                         <select id="settings-people-invite-space-role" className="settings-input" value={inviteWorkspaceRole}
                           onChange={(event) => setInviteWorkspaceRole(event.target.value as InitialWorkspaceGrant["role"])}>
-                          <option value="member">{t("workspace_role_member")}</option>
-                          <option value="viewer">{t("workspace_role_viewer")}</option>
-                          <option value="admin">{t("workspace_role_admin")}</option>
+                          {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
                         </select>
                       </Field>
                       <Field id="settings-people-space-search" label={t("space_search_label")}>
@@ -1106,7 +1100,6 @@ export function SettingsPeople() {
         <WorkspaceGrantsDialog
           key={workspaceTarget.user_id}
           member={workspaceTarget}
-          canManage={canManageWorkspaceGrants}
           formatActionError={formatActionError}
           onClose={closeWorkspaceGrants}
         />
@@ -1397,20 +1390,19 @@ function PendingInvites({
 
 function WorkspaceGrantsDialog({
   member,
-  canManage,
   formatActionError,
   onClose,
 }: {
   member: Pick<AdminMemberRow, "user_id" | "display_name" | "email">;
-  canManage: boolean;
   formatActionError: (e: unknown) => string;
   onClose: () => void;
 }) {
   const t = useTranslations("settings.people");
+  const spaceRoleLabel = useSpaceRoleLabel();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [items, setItems] = useState<WorkspaceGrantRow[]>([]);
   const [memberLabel, setMemberLabel] = useState(member.display_name || member.email || member.user_id);
-  const [grantDrafts, setGrantDrafts] = useState<Record<string, "admin" | "member" | "viewer">>({});
+  const [grantDrafts, setGrantDrafts] = useState<Record<string, SpaceRole>>({});
   const [grantedSearch, setGrantedSearch] = useState("");
   const [availableSearch, setAvailableSearch] = useState("");
   const [showAvailable, setShowAvailable] = useState(false);
@@ -1443,8 +1435,7 @@ function WorkspaceGrantsDialog({
     return formatActionError(e);
   }
 
-  async function setGrant(item: WorkspaceGrantRow, role: "admin" | "member" | "viewer") {
-    if (!canManage) return;
+  async function setGrant(item: WorkspaceGrantRow, role: SpaceRole) {
     setBusyKey(item.workspace_id);
     setError(null);
     setSuccess(null);
@@ -1456,7 +1447,7 @@ function WorkspaceGrantsDialog({
         return next;
       });
       await reload();
-      setSuccess(t("workspace_saved", { name: item.name, role: t(`workspace_role_${role}`) }));
+      setSuccess(t("workspace_saved", { name: item.name, role: spaceRoleLabel(role) }));
     } catch (e) {
       setError(formatWorkspaceError(e));
     } finally {
@@ -1465,7 +1456,6 @@ function WorkspaceGrantsDialog({
   }
 
   async function revokeGrant(item: WorkspaceGrantRow) {
-    if (!canManage) return;
     const ok = await confirm({
       title: t("workspace_revoke_title", { name: item.name }),
       description: t("workspace_revoke_confirm"),
@@ -1491,7 +1481,7 @@ function WorkspaceGrantsDialog({
   const shownGranted = granted.filter((item) => item.name.toLowerCase().includes(grantedSearch.trim().toLowerCase()));
   const shownAvailable = available.filter((item) => item.name.toLowerCase().includes(availableSearch.trim().toLowerCase()));
   const hasUnsavedRole = Object.entries(grantDrafts).some(([workspaceId, role]) =>
-    role !== (items.find((item) => item.workspace_id === workspaceId)?.role ?? "member"),
+    role !== (items.find((item) => item.workspace_id === workspaceId)?.role ?? DEFAULT_SPACE_ROLE),
   );
   const closeWithGuard = () => {
     if (busyKey) return;
@@ -1503,7 +1493,6 @@ function WorkspaceGrantsDialog({
     <>
     <Dialog title={t("workspace_dialog_title", { name: memberLabel })} onClose={closeWithGuard}
       width={720} busy={Boolean(busyKey)} footer={<Button onClick={closeWithGuard} disabled={Boolean(busyKey)}>{t("workspace_close")}</Button>}>
-      {!canManage ? <Notice tone="muted">{t("workspace_read_only")}</Notice> : null}
       {error ? <Notice tone="error">{t("workspace_action_failed", { err: error })}</Notice> : null}
       {success ? <Notice tone="success">{success}</Notice> : null}
       {loading && items.length === 0 ? <Notice tone="muted">{t("workspace_loading")}</Notice> : null}
@@ -1513,7 +1502,7 @@ function WorkspaceGrantsDialog({
           <div className="people-workspace-section-head">
             <strong>{t("workspace_granted_title", { count: granted.length })}</strong>
             <Button size="sm" onClick={() => setShowAvailable((value) => !value)}>
-              {t(showAvailable ? "workspace_add_close" : canManage ? "workspace_add_open" : "workspace_show_available")}
+              {t(showAvailable ? "workspace_add_close" : "workspace_add_open")}
             </Button>
           </div>
           <Field id="people-granted-search" label={t("workspace_search_granted")}>
@@ -1524,29 +1513,25 @@ function WorkspaceGrantsDialog({
             {shownGranted.length === 0 ? <div className="people-pending-empty">{t(granted.length ? "workspace_search_empty" : "workspace_no_grants")}</div> : null}
             {shownGranted.map((item) => {
               const busy = busyKey === item.workspace_id;
-              const role = grantDrafts[item.workspace_id] ?? item.role ?? "member";
+              const role = grantDrafts[item.workspace_id] ?? item.role ?? DEFAULT_SPACE_ROLE;
               return <div className="people-workspace-row" key={item.workspace_id}>
                 <div>
                   <strong>{item.name}</strong>
                   <details className="people-workspace-id"><summary>{t("workspace_id_label")}</summary><code>{item.workspace_id}</code></details>
                 </div>
                 <div className="people-workspace-row__actions">
-                  {canManage ? <>
-                    <select className="settings-select" value={role} disabled={busy}
-                      aria-label={t("workspace_role_for", { name: item.name })}
-                      onChange={(event) => setGrantDrafts((prev) => ({ ...prev,
-                        [item.workspace_id]: event.target.value as "admin" | "member" | "viewer" }))}>
-                      <option value="viewer">{t("workspace_role_viewer")}</option>
-                      <option value="member">{t("workspace_role_member")}</option>
-                      <option value="admin">{t("workspace_role_admin")}</option>
-                    </select>
-                    {role !== item.role ? <Button size="sm" onClick={() => void setGrant(item, role)} disabled={busy}>
-                      {t("workspace_save_role")}
-                    </Button> : null}
-                    <Button size="sm" variant="ghost" onClick={() => void revokeGrant(item)} disabled={busy}>
-                      {t("workspace_revoke")}
-                    </Button>
-                  </> : <span className="team-role-badge team-role-badge--member">{t(`workspace_role_${role}`)}</span>}
+                  <select className="settings-select" value={role} disabled={busy}
+                    aria-label={t("workspace_role_for", { name: item.name })}
+                    onChange={(event) => setGrantDrafts((prev) => ({ ...prev,
+                      [item.workspace_id]: event.target.value as SpaceRole }))}>
+                    {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
+                  </select>
+                  {role !== item.role ? <Button size="sm" onClick={() => void setGrant(item, role)} disabled={busy}>
+                    {t("workspace_save_role")}
+                  </Button> : null}
+                  <Button size="sm" variant="ghost" onClick={() => void revokeGrant(item)} disabled={busy}>
+                    {t("workspace_revoke")}
+                  </Button>
                 </div>
               </div>;
             })}
@@ -1561,21 +1546,19 @@ function WorkspaceGrantsDialog({
               {shownAvailable.length === 0 ? <div className="people-pending-empty">{t("workspace_search_empty")}</div> : null}
               {shownAvailable.map((item) => {
                 const busy = busyKey === item.workspace_id;
-                const role = grantDrafts[item.workspace_id] ?? "member";
+                const role = grantDrafts[item.workspace_id] ?? DEFAULT_SPACE_ROLE;
                 return <div className="people-workspace-row" key={item.workspace_id}>
                   <div><strong>{item.name}</strong></div>
                   <div className="people-workspace-row__actions">
-                    {canManage ? <select className="settings-select" value={role} disabled={busy}
+                    <select className="settings-select" value={role} disabled={busy}
                       aria-label={t("workspace_role_for", { name: item.name })}
                       onChange={(event) => setGrantDrafts((prev) => ({ ...prev,
-                        [item.workspace_id]: event.target.value as "admin" | "member" | "viewer" }))}>
-                      <option value="viewer">{t("workspace_role_viewer")}</option>
-                      <option value="member">{t("workspace_role_member")}</option>
-                      <option value="admin">{t("workspace_role_admin")}</option>
-                    </select> : <span className="team-role-badge team-role-badge--member">{t("workspace_no_grant")}</span>}
-                    {canManage ? <Button size="sm" onClick={() => void setGrant(item, role)} disabled={busy}>
+                        [item.workspace_id]: event.target.value as SpaceRole }))}>
+                      {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
+                    </select>
+                    <Button size="sm" onClick={() => void setGrant(item, role)} disabled={busy}>
                       <Folder size={12} />{t("workspace_grant")}
-                    </Button> : null}
+                    </Button>
                   </div>
                 </div>;
               })}

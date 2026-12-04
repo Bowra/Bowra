@@ -63,21 +63,13 @@ describe("SettingsShell section navigation", () => {
     expect(shell.props).toMatchObject({ settingsActiveTab: "profile" });
   });
 
-  it.each(["tools", "capabilities", "workflows", "subagents"] as const)("returns %s management to the Capability Center overview", async (active) => {
+  it.each(["tools", "capabilities", "subagents"] as const)("returns %s management to the Capability Center overview", async (active) => {
     navigation.search = "capability_return=team";
     window.__BOWHEAD_BASE_PATH__ = "/bowhead";
     vi.mocked(fetchMe).mockResolvedValue({ id: "u1", team_role: "owner", capabilities: { subagent_management_v2: true } } as MeUser);
     renderIntl(<SettingsShell active={active}><div>content</div></SettingsShell>);
     await screen.findByText("content");
     expect(screen.getByRole("link", { name: "返回概览" }).getAttribute("href")).toBe("/bowhead/capabilities/");
-  });
-
-  it("returns team Skill maintenance to the originating personal filter", async () => {
-    navigation.search = "capability_return=my_skills";
-    vi.mocked(fetchMe).mockResolvedValue({ id: "u1", team_role: "owner" } as MeUser);
-    renderIntl(<SettingsShell active="workflows"><div>content</div></SettingsShell>);
-    await screen.findByText("content");
-    expect(screen.getByRole("link", { name: "返回我的技能" }).getAttribute("href")).toBe("/skills/?scope=mine");
   });
 
   it("uses the resource catalog when a return token is not recognized", async () => {

@@ -366,6 +366,13 @@ def file_target_context_line(targets: Sequence[FileTarget], parts: Iterable[Any]
     )
     # An upload stays as uploaded, and a file of another conversation stays in it; the revised copy is a new
     # file linked to the original (pptx dogfood 2026-11-25; cross-conversation results tech design §4).
+    office = (
+        " For a .pptx or .docx, `office_edit` in the sandbox writes text, table cells and chart values the way the in-browser "
+        "editor does: unchanged characters keep their formatting and slide and shape ids stay; adding, removing or moving "
+        "slides, shapes, paragraphs, rows or columns stays python-pptx / python-docx work."
+        if any(target.type in {"pptx", "docx"} for target in targets)
+        else ""
+    )
     upload_copies = "".join(
         f" 《{quoted(target.name, 80)}》 {'comes from another conversation' if target.elsewhere else 'was uploaded'} and stays "
         f"unchanged: a deliverable saved with its filename becomes a new file named 《{quoted(target.copy_name, 80)}》 that records "
@@ -377,7 +384,12 @@ def file_target_context_line(targets: Sequence[FileTarget], parts: Iterable[Any]
         "Start from the original: pass its artifact_id in the sandbox `inputs`, or rerun the code that produced it when this run "
         "already holds it. Change only what the user asked and keep everything else as it is. Write the new version with the same "
         'filename, `purpose="deliverable"`, and list it in `deliverable_outputs`; read the output checks (such as '
-        "`html_static_check`) and fix reported problems before finishing." + versions + upload_copies + new_files + " Canvas tools are not available "
+        "`html_static_check`) and fix reported problems before finishing."
+        + office
+        + versions
+        + upload_copies
+        + new_files
+        + " Canvas tools are not available "
         "for this request. Return `delivery_surface='chat'` with an `exec_summary` that names the new file and what changed."
     )
 

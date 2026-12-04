@@ -1,22 +1,14 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+// Scheduled tasks moved to /scheduled/ (P1 tech design §4); this stub keeps bookmarks, sent emails and earlier links
+// working, including `?bind=`.
+import { useEffect } from "react";
 
-import { SettingsScheduled } from "@/components/settings/scheduled";
-import { TeamSettingsRoute } from "@/components/settings/team-settings-route";
-import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { SCHEDULED_TASKS_PATH } from "@/lib/scheduled-tasks-path";
+import { useAppRouter } from "@/lib/use-app-router";
 
-export default function TeamScheduledSettingsPage() {
-  const t = useTranslations("settings.scheduled");
-  // The route draws the head, so the title stays while the role is checked. SettingsScheduled adds the active-task
-  // count and its New action to it (useSettingsHeaderSlot).
-  return (
-    <TeamSettingsRoute
-      active="scheduled"
-      title={t("title")}
-      header={<SettingsPageHeader eyebrow={t("eyebrow")} title={t("title")} description={t("subtitle")} />}
-    >
-      <SettingsScheduled />
-    </TeamSettingsRoute>
-  );
+export default function LegacyScheduledRedirect() {
+  const router = useAppRouter();
+  useEffect(() => router.replace(`${SCHEDULED_TASKS_PATH}${window.location.search}${window.location.hash}`), [router]);
+  return null;
 }

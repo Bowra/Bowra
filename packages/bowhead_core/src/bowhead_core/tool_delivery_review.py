@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from bowhead_core.office_comments import OUTCOME_STATUSES, normalized_outcomes
 from bowhead_core.tool_outcome import classify_tool_outcome, invocation_result
 
 if TYPE_CHECKING:
@@ -598,6 +599,23 @@ def terminal_review_schema(schema: Any, payload_field: str) -> Any:
         # Chat running state slice 2 (R2.4): only Lead decides what the reader sees first.
         review_properties[OPEN_FOR_READER_FIELD] = {"type": "string", "description": _OPEN_FOR_READER_DESCRIPTION}
         review_required.append(OPEN_FOR_READER_FIELD)
+        # Office comments (tech design §9): the outcome of each comment the user wrote on a file.
+        review_properties[COMMENT_OUTCOMES_FIELD] = {
+            "type": "array",
+            "maxItems": 100,
+            "description": _COMMENT_OUTCOMES_DESCRIPTION,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["file", "n", "status", "explanation"],
+                "properties": {
+                    "file": {"type": "string", "description": "artifactId of the comment fact."},
+                    "n": {"type": "integer", "description": "The comment's number."},
+                    "status": {"type": "string", "enum": list(OUTCOME_STATUSES)},
+                    "explanation": {"type": "string", "description": "What was changed, or why not; at most 200 characters."},
+                },
+            },
+        }
     properties["delivery_review"] = {
         "type": "object",
         "description": "After a failed call or when required work remains unfulfilled, review the current task and confirmed scope against delivered results. Account for every failed call. Successful delivery needs successful call IDs; explicit negative tests need known failure call IDs with expected_outcome failure. Without a failed call, record the missing requirement as unfulfilled with issues empty. Do not replay confirmed writes.",
@@ -615,6 +633,13 @@ _OPEN_FOR_READER_DESCRIPTION = (
     "Artifact ID of the one file the reader should see first: it opens in the Results panel beside the chat when "
     "the Turn ends. Use an empty string when no file should open. This choice does not change which files appear "
     "as file cards under the answer or stay in Results."
+)
+#: The comments' outcomes as the review states them (office-comments tech design §9).
+COMMENT_OUTCOMES_FIELD = "comment_outcomes"
+_COMMENT_OUTCOMES_DESCRIPTION = (
+    "Only when this Turn's context has presentationComments or documentComments facts: one entry per comment, "
+    "file and n as in the fact, status done, partial or not_done, and a short explanation. The user sees each "
+    "entry beside a check of whether the comment's place changed in the new version. Omit it otherwise."
 )
 #: Told to Lead when a supplied value cannot be used; it names the field and the effect, never the value.
 OPEN_FOR_READER_DROPPED_FACT = "open_for_reader was not a delivered file of this Turn; nothing will open."
@@ -800,6 +825,7 @@ class LeadDeliveryReview:
                 return refuse(f"Call {self.name} with only payload.delivery_review as a JSON object.")
             payload = copy.deepcopy(payload)
             opened, opened_dropped = await normalized_open_for_reader(payload["delivery_review"].pop(OPEN_FOR_READER_FIELD, None), ctx)
+            outcomes = normalized_outcomes(payload["delivery_review"].pop(COMMENT_OUTCOMES_FIELD, None))
             failure = review_terminal_payload(
                 payload,
                 invocations,
@@ -814,6 +840,7 @@ class LeadDeliveryReview:
                 return failure
             self.payload = payload
             self.payload[OPEN_FOR_READER_FIELD] = opened
+            self.payload[COMMENT_OUTCOMES_FIELD] = outcomes
             self.call_ids = self._business_ids(invocations)
             return {
                 "ok": True,

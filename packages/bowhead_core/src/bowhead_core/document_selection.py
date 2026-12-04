@@ -25,6 +25,19 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from bowhead_core._db import open_pooled_read_ctx
+from bowhead_core.office_comments import (
+    ANCHOR_FACT_BYTES,
+    ANCHORS_BUDGET_BYTES,
+    MAX_COMMENTS,
+    MAX_COMMENTS_BYTES,
+    CommentPoint,
+    SelectionUnavailable,
+    check_numbers,
+    clean_note,
+    comments_block,
+    comments_enabled,
+    flat,
+)
 
 MAX_SELECTION_BYTES = 1_024
 MAX_REFERENCED_PAGES = 10
@@ -105,13 +118,79 @@ class DocumentPagesSelection(BaseModel):
         return self
 
 
-#: The wire accepts either version. Both are closed and pin their ``version`` exactly, so at most
-#: one of them validates a given value.
-AnyDocumentSelection = Annotated[DocumentParagraphSelection | DocumentPagesSelection, Field(union_mode="left_to_right")]
-_ANY_SELECTION: TypeAdapter[DocumentParagraphSelection | DocumentPagesSelection] = TypeAdapter(AnyDocumentSelection)
+_KEY_PATTERN = r"^document:[a-z0-9.]{1,120}$"
+#: A quoted phrase has at most this many characters.
+MAX_QUOTE_CHARS = 200
+#: A page comment's fact carries at most this many characters of the page's text.
+_PAGE_COMMENT_CHARS = 600
+#: A table comment's fact lists at most this many rows.
+_TABLE_COMMENT_ROWS = 5
 
 
-def document_selection(ref: Mapping[str, Any]) -> DocumentParagraphSelection | DocumentPagesSelection | None:
+class DocumentComment(BaseModel):
+    """One comment of a version 3 batch: a paragraph, a phrase in it, a table or a page, and the note."""
+
+    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+    n: int = Field(strict=True, ge=1, le=MAX_COMMENTS)
+    anchor: Literal["paragraph", "quote", "table", "page"]
+    paragraph_key: str | None = Field(default=None, alias="paragraphKey", pattern=_KEY_PATTERN)
+    paragraph_name: str | None = Field(default=None, alias="paragraphName", max_length=200)
+    quote: str | None = Field(default=None, min_length=1, max_length=MAX_QUOTE_CHARS)
+    table_key: str | None = Field(default=None, alias="tableKey", pattern=_KEY_PATTERN)
+    #: The page where the person saw the place; required for a page comment, shown otherwise.
+    page: int | None = Field(default=None, strict=True, ge=1, le=MAX_PAGE)
+    point: CommentPoint | None = None
+    note: str
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def clean(cls, value: Any) -> str:
+        return clean_note(value)
+
+    @model_validator(mode="after")
+    def anchored(self) -> DocumentComment:
+        needs = {
+            "paragraph": self.paragraph_key is not None and self.quote is None and self.table_key is None,
+            "quote": self.paragraph_key is not None and self.quote is not None and self.table_key is None,
+            "table": self.table_key is not None and self.paragraph_key is None and self.quote is None,
+            "page": self.page is not None and self.paragraph_key is None and self.quote is None and self.table_key is None,
+        }
+        if not needs[self.anchor]:
+            raise ValueError(f"a {self.anchor} comment carries exactly the fields of its anchor")
+        if self.quote is not None and not flat(self.quote):
+            raise ValueError("a quote has visible text")
+        return self
+
+
+class DocumentComments(BaseModel):
+    """Version 3: a batch of comments on one version of a Word file, numbered in order (office-comments §6)."""
+
+    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+    version: Literal[3]
+    artifact_id: str = Field(alias="artifactId", min_length=1, max_length=128)
+    comments: list[DocumentComment] = Field(min_length=1, max_length=MAX_COMMENTS)
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def exact_version(cls, value: Any) -> Any:
+        return _exact_version(value)
+
+    @model_validator(mode="after")
+    def bounded(self) -> DocumentComments:
+        check_numbers([comment.n for comment in self.comments])
+        wire = self.model_dump(by_alias=True, exclude_none=True)
+        if len(json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_COMMENTS_BYTES:
+            raise ValueError("a comment batch exceeds its byte budget")
+        return self
+
+
+#: The wire accepts any version. Each is closed and pins its ``version`` exactly, so at most one of
+#: them validates a given value.
+AnyDocumentSelection = Annotated[DocumentParagraphSelection | DocumentPagesSelection | DocumentComments, Field(union_mode="left_to_right")]
+_ANY_SELECTION: TypeAdapter[DocumentParagraphSelection | DocumentPagesSelection | DocumentComments] = TypeAdapter(AnyDocumentSelection)
+
+
+def document_selection(ref: Mapping[str, Any]) -> DocumentParagraphSelection | DocumentPagesSelection | DocumentComments | None:
     """The selection a reference carries; raises ``ValueError`` when the reference cannot carry one."""
     value = ref.get("documentSelection")
     if value is None:
@@ -126,6 +205,8 @@ def document_selection(ref: Mapping[str, Any]) -> DocumentParagraphSelection | D
     selection = _ANY_SELECTION.validate_python(value)
     if selection.artifact_id != ref.get("fileId"):
         raise ValueError(_UNAVAILABLE)
+    if isinstance(selection, DocumentComments) and not comments_enabled():
+        raise SelectionUnavailable(_UNAVAILABLE, {"artifact_id": selection.artifact_id, "reason": "comments_unavailable"})
     return selection
 
 
@@ -193,6 +274,9 @@ async def resolve_document_selections(
         artifact = await store.get(selection.artifact_id)
         if artifact is None or not is_word_document(artifact.mime, artifact.filename):
             raise ValueError(_UNAVAILABLE)
+        if isinstance(selection, DocumentComments):
+            facts.append({"documentComments": await _comments_fact(store, artifact, selection), "artifactId": artifact.id})
+            continue
         if isinstance(selection, DocumentPagesSelection):
             numbers = [item.page for item in selection.pages]
             try:
@@ -219,6 +303,88 @@ async def resolve_document_selections(
         refusal = (inventory.get("document") or {}).get("refusal")
         facts.append({"documentParagraph": _paragraph_fact(artifact, paragraphs, index, refusal), "artifactId": artifact.id})
     return facts
+
+
+async def _comments_fact(store: Any, artifact: Any, selection: DocumentComments) -> dict[str, Any]:
+    """Every comment's place, checked against this version; refuses with the numbers of those not found."""
+    from bowhead_core.document_store_inventory import DocumentUnavailable, document_inventory
+    from bowhead_core.presentation_selection import revision_facts
+
+    try:
+        inventory = await document_inventory(store, artifact)
+    except DocumentUnavailable as exc:
+        raise ValueError(_UNAVAILABLE) from exc
+    paragraphs = list(inventory.get("paragraphs") or [])
+    refusal = (inventory.get("document") or {}).get("refusal")
+    positions = {item.get("key"): position for position, item in enumerate(paragraphs)}
+    pages = sorted({comment.page for comment in selection.comments if comment.anchor == "page" and comment.page is not None})
+    texts: dict[str, Any] = {}
+    if pages:
+        try:
+            texts = await _page_texts(store, artifact, pages)
+        except (OSError, ValueError):
+            texts = {}
+    by_page = {item.get("page"): item for item in texts.get("pages") or [] if isinstance(item, Mapping)}
+    share = min(ANCHOR_FACT_BYTES, ANCHORS_BUDGET_BYTES // len(selection.comments))
+    missing: list[int] = []
+    omitted = 0
+    comments: list[dict[str, Any]] = []
+    for comment in selection.comments:
+        item: dict[str, Any] = {"n": comment.n, "anchor": comment.anchor}
+        if comment.anchor in {"paragraph", "quote"}:
+            index = positions.get(comment.paragraph_key)
+            if index is None or (comment.quote is not None and flat(comment.quote) not in flat(paragraphs[index].get("text"))):
+                missing.append(comment.n)
+                continue
+            fact = _paragraph_fact(artifact, paragraphs, index, refusal)
+            for key in ("artifactId", "file", "version"):
+                fact.pop(key, None)
+            if _fact_bytes(fact) > share:
+                full = str(paragraphs[index].get("text") or "")
+                keep = max(0, len(fact["text"]) - (_fact_bytes(fact) - share))
+                fact.update(text=full[:keep], textOmittedChars=len(full) - keep)
+                omitted += 1
+            item["paragraph"] = fact
+            if comment.quote is not None:
+                item["quote"] = comment.quote
+        elif comment.anchor == "table":
+            cells = [
+                paragraph
+                for paragraph in paragraphs
+                if isinstance(paragraph.get("table"), Mapping) and paragraph["table"].get("key") == comment.table_key
+            ]
+            if not cells:
+                missing.append(comment.n)
+                continue
+            rows: dict[int, dict[int, str]] = {}
+            for cell in cells:
+                rows.setdefault(int(cell["table"].get("row") or 0), {})[int(cell["table"].get("col") or 0)] = str(cell.get("text") or "")
+            item["tableKey"] = comment.table_key
+            item["size"] = {"rows": len(rows), "columns": max((len(row) for row in rows.values()), default=0)}
+            item["rows"] = [[row[col] for col in sorted(row)] for _, row in sorted(rows.items())[:_TABLE_COMMENT_ROWS]]
+        else:
+            page = by_page.get(comment.page)
+            if page is None or comment.page > int(texts.get("page_count") or 0):
+                missing.append(comment.n)
+                continue
+            item["page"] = comment.page
+            item["pageCount"] = texts["page_count"]
+            item["text"] = str(page.get("text") or "")[:_PAGE_COMMENT_CHARS]
+        if comment.point is not None:
+            item["point"] = comment.point.model_dump()
+        item["note"] = comment.note
+        comments.append(item)
+    if missing:
+        raise SelectionUnavailable(_UNAVAILABLE, {"artifact_id": artifact.id, "comments": missing})
+    return {
+        "artifactId": artifact.id,
+        "file": artifact.filename,
+        "version": artifact.version_no or 1,
+        **(await revision_facts(store, artifact)),
+        "comments": comments,
+        # Stated also when 0, so that nothing reads as cut when nothing was.
+        "anchorTextOmitted": omitted,
+    }
 
 
 def _paragraph_fact(artifact: Any, paragraphs: Sequence[Mapping[str, Any]], index: int, refusal: str | None) -> dict[str, Any]:
@@ -286,7 +452,7 @@ def _page_fact(artifact: Any, page: Mapping[str, Any], page_count: int, *, budge
 
 
 def is_document_fact(fact: Mapping[str, Any]) -> bool:
-    return "documentParagraph" in fact or "documentPage" in fact
+    return "documentParagraph" in fact or "documentPage" in fact or "documentComments" in fact
 
 
 def render_document_selections(facts: Sequence[Mapping[str, Any]]) -> str:
@@ -325,4 +491,6 @@ def render_document_selections(facts: Sequence[Mapping[str, Any]]) -> str:
             "textOmittedChars counts characters left out of text (0: the page's whole text).\n"
             + json.dumps(pages, ensure_ascii=False, allow_nan=False)
         )
+    for batch in (fact["documentComments"] for fact in facts if "documentComments" in fact):
+        blocks.append(comments_block(batch, "document"))
     return "\n".join(blocks)

@@ -3091,7 +3091,7 @@ function CanvasHomeInner() {
   // Since 2026-09-01, read `capabilities.workflow_solidify` (= workflow_creator &&
   // BOWHEAD_WORKFLOW_SOLIDIFY_ENTRY, **off by default**, per the user's request to hide the feature first).
   // ⚠ Do not revert to `workflow_creator`: that is the **family flag** for solidification + team skill governance,
-  // Disabling it also removes the team group/approval area and /settings/workflows management page (where solidified artifacts live).
+  // Disabling it also removes the team group/approval area and the Skills page's team tab (/skills/team/) (where solidified artifacts live).
   // The backend implicitly disables the SSE card-opening path through the same flag pair (trigger tool unregistered); this only controls the manual chip.
   const [solidifyEnabled, setSolidifyEnabled] = useState(() =>
     Boolean(authSession?.me?.capabilities?.workflow_solidify),
@@ -4924,31 +4924,6 @@ function CanvasHomeInner() {
   // Single-column home page (Workbench Spec §1「标题 → 输入框 → 三张提议卡 → 分组」): the input occupies a HomeWorkSurface slot
   // after the heading (DOM, focus and screen-reader order match visual order).
 
-  // content-permissions wave 2: a shared report the viewer can't open → placeholder
-  // (+ "申请访问") instead of the workspace. Owner/grantee opens fine (200) → no overlay.
-  if (reportUnavailableSid) {
-    return (
-      <div style={{ position: "fixed", inset: 0, zIndex: 50, background: "var(--c-bg)", display: "flex" }}>
-        <ReportUnavailable
-          sessionId={reportUnavailableSid}
-          canRequest={accessRequestsEnabled}
-          onBack={() => {
-            setReportUnavailableSid(null);
-            try {
-              window.history.replaceState(
-                withoutNextRouterHistoryMarkers(
-                  withoutResultsHistoryState(window.history.state),
-                ),
-                "",
-                appPath("/"),
-              );
-            } catch { /* ignore */ }
-          }}
-        />
-      </div>
-    );
-  }
-
   const reportOnlyActive = Boolean(
     runner.reportOnly
       || (hydrate?.reportOnly
@@ -5764,6 +5739,33 @@ function CanvasHomeInner() {
       onRename={currentSessionItem ? () => setRenamingSessionId(currentSessionItem.id) : undefined}
     />
   ) : null;
+
+  // content-permissions wave 2: a shared report the viewer can't open → placeholder
+  // (+ "申请访问") instead of the workspace. Owner/grantee opens fine (200) → no overlay.
+  // This return stays below every hook of the component: returning earlier renders fewer hooks once the 403
+  // arrives, and React fails the whole route (#300).
+  if (reportUnavailableSid) {
+    return (
+      <div style={{ position: "fixed", inset: 0, zIndex: 50, background: "var(--c-bg)", display: "flex" }}>
+        <ReportUnavailable
+          sessionId={reportUnavailableSid}
+          canRequest={accessRequestsEnabled}
+          onBack={() => {
+            setReportUnavailableSid(null);
+            try {
+              window.history.replaceState(
+                withoutNextRouterHistoryMarkers(
+                  withoutResultsHistoryState(window.history.state),
+                ),
+                "",
+                appPath("/"),
+              );
+            } catch { /* ignore */ }
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     // layout-redesign P2 (R1): the 3 hand-rolled `.v2-app-root` compositions collapse

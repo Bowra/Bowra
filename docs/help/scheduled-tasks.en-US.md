@@ -1,6 +1,6 @@
 # Create and manage scheduled tasks
 
-Open **Scheduled Tasks** from Capability Center when available. The management page lists existing tasks and their next run.
+Open **Scheduled Tasks** in the main sidebar, below **My Reports**. The page lists existing tasks and their next run; the number beside the entry is how many tasks are active.
 
 1. Create a task and give it a recognizable name. Choose the Space where it should run and describe the question, expected output, and data scope. If you select an available Agent or workflow, check that it can use the required sources.
 2. Choose a schedule such as **Daily**, **Weekdays**, **Weekly**, or **Manual**. Check the time zone and displayed next run. In Advanced settings, use a five-field cron expression when the presets do not cover the schedule.

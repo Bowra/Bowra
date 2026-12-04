@@ -20,14 +20,19 @@ const member = {
 describe("MembersTable", () => {
   afterEach(cleanup);
 
-  it("lays out the tier/activity column and reserves the action column", () => {
-    renderIntl(<MembersTable items={[member]} canEditRoles onClickPromote={vi.fn()} />);
+  it("shows the plan by name and last activity in two columns, and reserves the action column", () => {
+    renderIntl(<MembersTable items={[member, { ...member, user_id: "u_other", display_name: "Other", tier: "custom_tier" }]} canEditRoles onClickPromote={vi.fn()} />);
 
-    expect(screen.getByRole("columnheader", { name: "套餐 / 最后活跃" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "套餐" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "最后活跃" })).toBeTruthy();
     expect(document.querySelector(".team-members-table__actions-column")).toBeTruthy();
-    const tierActivity = screen.getByText("pro").closest("td");
-    expect(tierActivity?.classList.contains("team-members-table__tier-activity")).toBe(true);
-    expect(tierActivity?.children).toHaveLength(2);
+    const tier = screen.getByText("PRO");
+    expect(tier.classList.contains("team-members-table__tier")).toBe(true);
+    expect(tier.nextElementSibling?.classList.contains("team-members-table__activity")).toBe(true);
+    expect(tier.nextElementSibling?.textContent).not.toBe("—");
+    // A plan this page has no name for keeps its stored code.
+    expect(screen.getByText("custom_tier")).toBeTruthy();
+    expect(screen.queryByText("pro")).toBeNull();
   });
 
   it("reads the reason of a disabled More action to assistive tech", async () => {
@@ -63,7 +68,8 @@ describe("MembersTable", () => {
       { locale: "en-US" },
     );
 
-    expect(screen.getByRole("columnheader", { name: "Tier / Last active" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Tier" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Last active" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "More actions for Member" })).toBeTruthy();
   });
 

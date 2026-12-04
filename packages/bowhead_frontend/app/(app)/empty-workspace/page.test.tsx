@@ -59,7 +59,7 @@ describe("EmptyWorkspacePage 邀请角色", () => {
     await screen.findByText("华东分析");
     const body = document.body.textContent ?? "";
     expect(body).not.toMatch(/\badmin\b|\bviewer\b|owner_legacy/);
-    expect(screen.getByText("只读成员")).toBeTruthy();
+    expect(screen.getByText("只读")).toBeTruthy();
   });
 });
 

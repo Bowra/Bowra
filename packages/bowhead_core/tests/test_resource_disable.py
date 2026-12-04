@@ -1,4 +1,4 @@
-"""Per-turn removal of disabled Plugins and Tools (capability-center tech design §8)."""
+"""Per-turn removal of disabled Plugins and Tools (capability-center tech design §8, IA P1 tech design §2)."""
 
 from __future__ import annotations
 
@@ -17,11 +17,23 @@ WEB = PluginContribution("builtin", "web-research", ("web_search", "web_fetch"))
 PACK = PluginContribution("team", "tcap_pack", ("bi_query",), ("skill_store_kpi",))
 
 
-def test_disabling_a_plugin_removes_only_its_contribution():
-    provenance = ResourceProvenance(direct_tools=("web_search",), plugins=(WEB,))
-    result = compute_turn_resources(provenance, DisableState(team_builtin_plugins=frozenset({"web-research"})))
-    assert result.tools == {"web_search"}
-    assert result.removed == (RemovedResource("plugin", "web-research", "team"),)
+DOCS = PluginContribution("builtin", "document-authoring", ("template_document_submit",), ("builtin:docx-authoring", "builtin:pptx-authoring"))
+
+
+def test_a_builtin_plugin_whose_tools_are_all_off_contributes_nothing():
+    provenance = ResourceProvenance(direct_skills=("skill_store_kpi",), plugins=(DOCS, WEB))
+    result = compute_turn_resources(provenance, DisableState(team_tools=frozenset({"template_document_submit"})))
+    assert result.tools == {"web_search", "web_fetch"}
+    assert result.skills == {"skill_store_kpi"}
+    assert result.removed == (RemovedResource("plugin", "document-authoring", "team"),)
+
+
+def test_a_builtin_plugin_with_some_tools_off_keeps_the_rest_and_its_skills():
+    provenance = ResourceProvenance(plugins=(DOCS, WEB))
+    result = compute_turn_resources(provenance, DisableState(team_tools=frozenset({"web_search"})))
+    assert result.tools == {"template_document_submit", "web_fetch"}
+    assert result.skills == {"builtin:docx-authoring", "builtin:pptx-authoring"}
+    assert result.removed == (RemovedResource("tool", "web_search", "team"),)
 
 
 def test_disabling_a_tool_removes_it_from_every_source():
@@ -31,21 +43,20 @@ def test_disabling_a_tool_removes_it_from_every_source():
     assert result.removed == (RemovedResource("tool", "web_search", "team"),)
 
 
-def test_team_plugins_follow_status_and_personal_settings():
+def test_team_plugins_follow_their_status():
     provenance = ResourceProvenance(direct_tools=("read_report",), plugins=(PACK,))
     inactive = compute_turn_resources(provenance, DisableState(inactive_team_plugins=frozenset({"tcap_pack"})))
     assert inactive.tools == {"read_report"} and inactive.skills == set()
     assert inactive.removed == (RemovedResource("plugin", "tcap_pack", "team"),)
-    mine = compute_turn_resources(provenance, DisableState(user_team_plugins=frozenset({"tcap_pack"})))
-    assert mine.removed == (RemovedResource("plugin", "tcap_pack", "user"),)
     kept = compute_turn_resources(provenance, DisableState())
     assert kept.tools == {"read_report", "bi_query"} and kept.skills == {"skill_store_kpi"} and kept.removed == ()
 
 
-def test_team_disable_wins_over_personal_for_builtin_plugins():
+def test_plugin_lists_only_serve_the_settings_assistant():
+    # Revision 0249 moved general names onto their Tools; a name left in either list changes no Agent resources.
     state = DisableState(team_builtin_plugins=frozenset({"web-research"}), user_builtin_plugins=frozenset({"web-research"}))
     result = compute_turn_resources(ResourceProvenance(plugins=(WEB,)), state)
-    assert result.removed == (RemovedResource("plugin", "web-research", "team"),)
+    assert result.tools == {"web_search", "web_fetch"} and result.removed == ()
 
 
 def test_high_risk_tools_stay_enabled_until_confirmation_ships(monkeypatch):
@@ -69,8 +80,9 @@ def test_system_agent_tools_are_attributed_to_their_plugin():
         ("data-analysis", ("bi_query", "bi_schema")),
         ("web-research", ("web_search",)),
     }
-    result = compute_turn_resources(provenance, DisableState(team_builtin_plugins=frozenset({"data-analysis"})))
+    result = compute_turn_resources(provenance, DisableState(team_tools=frozenset({"bi_query", "bi_schema"})))
     assert result.tools == {"skill_read", "web_search", "subagent_return"}
+    assert result.removed == (RemovedResource("plugin", "data-analysis", "team"),)
 
 
 # ─── Settings read and run-time application ──────────────────────────────
@@ -100,13 +112,12 @@ async def test_disable_state_reads_team_user_and_plugin_status(tmp_path):
     await _seed(
         db_path,
         team={"builtin_plugins_disabled": '["designs"]', "builtin_tool_states": '{"send_email": {"enabled": true}}'},
-        user={"builtin_plugins_disabled": '["web-research"]', "team_plugins_disabled": '["tcap_a"]'},
+        user={"builtin_plugins_disabled": '["settings-personal-appearance"]', "team_plugins_disabled": '["tcap_a"]'},
         plugins=[("tcap_a", "active"), ("tcap_b", "disabled")],
     )
     state = await load_disable_state(db_path, "t1", "u1")
     assert state.team_builtin_plugins == {"designs"}
-    assert state.user_builtin_plugins == {"web-research"}
-    assert state.user_team_plugins == {"tcap_a"}
+    assert state.user_builtin_plugins == {"settings-personal-appearance"}
     assert state.inactive_team_plugins == {"tcap_b"}
     assert state.team_tools == set()
 
@@ -129,14 +140,14 @@ def _profile(tools, bundle=None):
     return SubagentProfile(name="p", llm_agent_type="analyst", tool_whitelist=tuple(tools), system_prompt="", team_tool_bundle=bundle)
 
 
-def test_runner_removes_plugin_tools_from_system_agents_only():
+def test_runner_removes_tools_turned_off_from_system_and_custom_agents():
     from bowhead_core.subagent import _apply_resource_disable
 
-    state = DisableState(team_builtin_plugins=frozenset({"data-analysis"}), team_tools=frozenset({"send_email"}))
+    state = DisableState(team_tools=frozenset({"bi_query", "send_email"}))
     system = _apply_resource_disable(_profile(["bi_query", "skill_read", "send_email"]), state)
     assert system.tool_whitelist == ("skill_read",)
     custom = _apply_resource_disable(_profile(["bi_query", "skill_read", "send_email"], bundle=()), state)
-    assert custom.tool_whitelist == ("bi_query", "skill_read")
+    assert custom.tool_whitelist == ("skill_read",)
 
 
 def test_runner_is_unchanged_without_state():
@@ -191,9 +202,7 @@ def test_removals_are_logged_with_turn_and_team(caplog):
     from bowhead_core.subagent import _apply_resource_disable
 
     with caplog.at_level(logging.INFO, logger="bowhead_core.subagent"):
-        _apply_resource_disable(
-            _profile(["bi_query"]), DisableState(team_builtin_plugins=frozenset({"data-analysis"})), turn_id="t_1", team_id="team_a"
-        )
+        _apply_resource_disable(_profile(["bi_query"]), DisableState(team_tools=frozenset({"bi_query"})), turn_id="t_1", team_id="team_a")
     assert "turn=t_1 team=team_a profile=p removed=[('plugin', 'data-analysis', 'team')]" in caplog.text
 
 
@@ -235,7 +244,7 @@ def test_disabling_the_sandbox_removes_both_runtime_entries():
     from bowhead_core.subagent import _apply_resource_disable, _skill_operation_scope_error
 
     system = _apply_resource_disable(
-        _profile(["bi_query", "python_exec", "skill_invoke", "skill_read"]), DisableState(team_builtin_plugins=frozenset({"code-computation"}))
+        _profile(["bi_query", "python_exec", "skill_invoke", "skill_read"]), DisableState(team_tools=frozenset({"python_sandbox"}))
     )
     assert system.tool_whitelist == ("bi_query", "skill_invoke", "skill_read")
     assert _skill_operation_scope_error(system, "skill_invoke", {"name": "python_sandbox"}) is not None
@@ -260,8 +269,8 @@ def test_renamed_tools_follow_their_current_name():
         plugins=(PluginContribution("builtin", "reports-canvas", ("add_chart", "read_report")),),
     )
     profile = replace(_profile(["add_chart", "read_report"], bundle=()), resource_provenance=provenance)
-    # The directly selected chart Tool (old name) survives disabling the Plugin.
-    assert _apply_resource_disable(profile, DisableState(team_builtin_plugins=frozenset({"reports-canvas"}))).tool_whitelist == ("add_chart",)
+    # Turning the whole group off by current names also removes the directly selected old-name Tool.
+    assert _apply_resource_disable(profile, DisableState(team_tools=frozenset({"add_chart", "read_report"}))).tool_whitelist == ()
     # Disabling the Tool by its current name removes the old-name selection too.
     assert _apply_resource_disable(profile, DisableState(team_tools=frozenset({"add_chart"}))).tool_whitelist == ("read_report",)
 

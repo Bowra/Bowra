@@ -66,15 +66,16 @@ export function refreshSettingsNavCounts(scope: SettingsCountScope, now = Date.n
   const key = scope.key;
   const next: SettingsCounters = {};
   const jobs: Promise<unknown>[] = [];
-  const track = (counter: SettingsCounterKey, request: Promise<number>) =>
-    jobs.push(request.then((value) => (next[counter] = value)).catch(() => undefined));
+  // A request that throws before returning a promise shows no counter, like a failed one.
+  const track = (counter: SettingsCounterKey, request: () => Promise<number>) =>
+    jobs.push(Promise.resolve().then(request).then((value) => (next[counter] = value)).catch(() => undefined));
   if (scope.scheduled) {
-    track("scheduled_active", fetchScheduledJobs().then((d) => d.items.filter((job) => job.status === "active").length));
+    track("scheduled_active", () => fetchScheduledJobs().then((d) => d.items.filter((job) => job.status === "active").length));
   }
-  if (scope.approvals) track("approvals_pending", fetchApprovals("pending").then((items) => items.length));
-  if (scope.feedbackLoop) track("feedback_pending", fetchFeedbackPendingCount().then((d) => d.count));
+  if (scope.approvals) track("approvals_pending", () => fetchApprovals("pending").then((items) => items.length));
+  if (scope.feedbackLoop) track("feedback_pending", () => fetchFeedbackPendingCount().then((d) => d.count));
   if (scope.accessRequests) {
-    track("access_requests_pending", listAccessRequests("pending").then((d) => d.items.length));
+    track("access_requests_pending", () => listAccessRequests("pending").then((d) => d.items.length));
   }
   const inflight = Promise.all(jobs).then(() => {
     if (state.scopeKey !== key) return;

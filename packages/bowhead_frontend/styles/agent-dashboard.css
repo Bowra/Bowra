@@ -4,6 +4,8 @@
 .ad-page > :not(.ui-page-header) a { color: var(--c-accent); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; }
 .ad-page > :not(.ui-page-header) a:hover { text-decoration: underline; }
 .ad-page > :not(.ui-page-header) a:focus-visible, .ac-admin-link a:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; border-radius: var(--r-3); }
+/* When the numbers were read: secondary state under the head's description, not a second description. */
+.ad-read-at { color: var(--c-ink-3); font-size: var(--fs-sm); line-height: 1.5; }
 /* Stat band (StatTiles, Chart Embed Spec D6); what the numbers leave out is the one footnote at the bottom. */
 .ad-page .ad-metrics { margin-block: 0 24px; }
 /* Domain coverage and Needs attention side by side; a single column below 1100. */

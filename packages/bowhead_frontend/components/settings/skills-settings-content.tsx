@@ -6,7 +6,7 @@
  * docs/sprints/skills-page-redesign/design-handoff in private revision 2287df83b.
  */
 
-import { useCapabilityManagementDestination } from "@/components/capabilities/capability-management-link";
+import { SkillsPageTabs } from "@/components/capabilities/skills-page-tabs";
 import {
   PageActionButton,
   PageFrameMobileActions,
@@ -14,8 +14,6 @@ import {
   PageMobileAction,
 } from "@/components/shell/page-frame";
 import { Plus as LucidePlus, Upload as LucideUpload } from "lucide-react";
-import { appPath } from "@/lib/base-path";
-import { shouldHandleMenuLinkSelect } from "@/lib/navigation-click";
 import { COMPOSER_PREFILL_KEY } from "@/lib/composer-handoff";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -109,7 +107,7 @@ function newIdempotencyKey(): string {
 }
 
 // skill-team-governance P3: team-skill group restored (removed in terminology batch 2), approved team skills’
-// member-discovery entry + per-user enable/disable; team governance (approval/delete/team switch) stays /team/settings/workflows.
+// member-discovery entry + per-user enable/disable; team governance (approval/delete/team switch) is the 团队技能 tab (/skills/team/).
 const GROUP_ORDER: GroupKey[] = ["mine", "shared", ...CATEGORY_ORDER];
 
 function teamSkillEnabledForUser(skill: TeamSkillPublic): boolean {
@@ -235,11 +233,6 @@ export function SkillsSettingsContent({
 
   const [drawerTarget, setDrawerTarget] = useState<SkillDrawerTarget | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const managementDestination = useCapabilityManagementDestination({
-    resource: "skills",
-    me,
-    origin: cat === "mine" ? "my_skills" : undefined,
-  });
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SkillSummaryDTO | null>(null);
   const [teamDeleteTarget, setTeamDeleteTarget] = useState<TeamSkillPublic | null>(null);
@@ -481,7 +474,7 @@ export function SkillsSettingsContent({
 
   /* ── team skill: per-user enable/disable (skill-team-governance P3, own user only) ──
      Write = team leg of personal PATCH (skill_instances team_shared rows); team-level toggles stay
-     /team/settings/workflows (admin governance surface). Refresh after server confirms. */
+     the 团队技能 tab /skills/team/ (admin governance surface). Refresh after server confirms. */
   const onTeamPerUserToggle = useCallback(
     async (s: TeamSkillPublic, enabled: boolean, focusKey?: string) => {
       if (!enabled && data?.impact_guard_enabled) {
@@ -859,7 +852,7 @@ export function SkillsSettingsContent({
           ) : null}
         </div>
         {isApproved ? (
-          // Per-user switch (own user only); team-level toggles at /team/settings/workflows (admin governance).
+          // Per-user switch (own user only); team-level toggles in the 团队技能 tab /skills/team/ (admin governance).
           <div className="srow-switch-right">
             <SkillSwitch
               on={perUserOn}
@@ -1059,22 +1052,9 @@ export function SkillsSettingsContent({
     }
   }
 
-  const managementAction = managementDestination
-    ? {
-        id: "manage-team-skills",
-        label: managementDestination.label,
-        href: appPath(managementDestination.href),
-        onSelect: (event: React.MouseEvent<HTMLElement>) => {
-          if (!shouldHandleMenuLinkSelect(event)) return;
-          event.preventDefault();
-          router.push(managementDestination.href);
-        },
-      }
-    : null;
-  const mobileMoreActions = [
-    ...(data?.authoring_enabled ? [{ id: "create-skill", label: t("create.title"), onSelect: () => setCreateOpen(true) }] : []),
-    ...(managementAction ? [managementAction] : []),
-  ];
+  const mobileMoreActions = data?.authoring_enabled
+    ? [{ id: "create-skill", label: t("create.title"), onSelect: () => setCreateOpen(true) }]
+    : [];
 
   const catChips: { key: CatFilter; label: string }[] = [
     { key: "all", label: t("filter.all") },
@@ -1088,14 +1068,11 @@ export function SkillsSettingsContent({
   return (
     <>
       <div className="sset">
-        {/* PageHeader (Header, Language & Paging Spec §2c, D6): primary Upload, secondary Create (authoring only),
-            and the team-management link in ⋯; phones put Upload in the top bar and Create first in its ⋯. */}
+        {/* PageHeader (Header, Language & Paging Spec §2c, D6): primary Upload, secondary Create (authoring only);
+            phones put Upload in the top bar and Create in its ⋯. Team Skills are the 团队技能 tab below. */}
         <PageHeader
           title={t("title")}
           description={t("subtitle")}
-          moreActions={managementAction ? (
-            <RowActionsMenu className="sset-header-more" label={t("more_actions")} actions={[managementAction]} />
-          ) : null}
           secondary={data?.authoring_enabled ? (
             <PageActionButton variant="secondary" icon={LucidePlus} onClick={() => setCreateOpen(true)}>
               {t("create.title")}
@@ -1113,6 +1090,7 @@ export function SkillsSettingsContent({
           ) : null}
           <PageMobileAction label={t("upload_btn")} icon={LucideUpload} onClick={() => setUploadOpen(true)} />
         </PageFrameMobileActions>
+        <SkillsPageTabs current="all" me={me} />
 
         <CapabilityRepairContext kind="skill" onDependency={setQuery} />
 

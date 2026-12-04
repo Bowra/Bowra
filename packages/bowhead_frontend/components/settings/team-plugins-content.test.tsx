@@ -189,7 +189,8 @@ it("groups Team tools by connection with operation names, counts and locked reas
   const names = within(petstore).getAllByRole("checkbox").map((box) => box.closest("label")!.querySelector("strong")!.textContent);
   expect(names).toEqual(["getPetById", "addPet"]);
 
-  const data = groupOf("数据");
+  // Without a built-in Plugin section in the catalog no Plugin brings bi_query, so it is under 其他.
+  const data = groupOf("其他");
   expect((data as HTMLDetailsElement).open).toBe(false);
   expect(within(data).getByText("内置工具")).toBeTruthy();
   expect(screen.getByText("已选 1 个工具、1 个技能")).toBeTruthy();
@@ -204,7 +205,7 @@ it("searches names and sources, says when nothing matches and keeps hidden selec
   fireEvent.change(search, { target: { value: "petstore" } });
   expect(groupOf("Petstore").tagName).toBe("SECTION");
   expect(screen.getByText("getPetById")).toBeTruthy();
-  expect(screen.queryByText("数据")).toBeNull();
+  expect(screen.queryByText("其他")).toBeNull();
   expect(screen.getByText("已选 1 个工具、1 个技能")).toBeTruthy();
 
   fireEvent.change(search, { target: { value: "zzz" } });

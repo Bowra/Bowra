@@ -1,4 +1,6 @@
 import { apiFetch, readApiError, type ApiError } from "./api-client";
+import type { TeamRole } from "./admin-members-api";
+import type { SpaceRole } from "./space-roles";
 
 export type TeamSpaceStatus = "active" | "archived";
 
@@ -15,18 +17,15 @@ export interface TeamSpaceRow {
   revision: number;
 }
 
-export interface SpaceAdminRow {
+/** One person in a Space's roster, as Team governance reads it: their Space role and their Team role. */
+export interface SpaceMemberRow {
   user_id: string;
   email: string;
   display_name: string | null;
-  role: "admin";
-  joined_at: string;
-}
-
-export interface TeamMemberCandidate {
-  user_id: string;
-  email: string;
-  display_name: string | null;
+  role: SpaceRole;
+  joined_at: string | null;
+  /** Null when the person is no longer an active member of the team. */
+  team_role: TeamRole | null;
 }
 
 export class AdminSpacesError extends Error {
@@ -104,25 +103,14 @@ export function createTeamSpace(body: {
   });
 }
 
-export function fetchTeamSpaceAdmins(workspaceId: string): Promise<{
-  admins: SpaceAdminRow[];
-  team_members: TeamMemberCandidate[];
-}> {
-  return request(`/api/v1/admin/spaces/${encodeURIComponent(workspaceId)}/admins`);
+/** One Space of the team, for a link that opens its details. */
+export function fetchTeamSpace(workspaceId: string): Promise<TeamSpaceRow> {
+  return request(`/api/v1/admin/spaces/${encodeURIComponent(workspaceId)}`);
 }
 
-export function grantTeamSpaceAdmin(workspaceId: string, userId: string): Promise<void> {
-  return request(`/api/v1/admin/spaces/${encodeURIComponent(workspaceId)}/admins`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id: userId }),
-  });
-}
-
-export function revokeTeamSpaceAdmin(workspaceId: string, userId: string): Promise<void> {
-  return request(`/api/v1/admin/spaces/${encodeURIComponent(workspaceId)}/admins/${encodeURIComponent(userId)}`, {
-    method: "DELETE",
-  });
+/** A Space's members with their Space and Team roles; Team owners and administrators read any Space of the team. */
+export function fetchTeamSpaceMembers(workspaceId: string): Promise<{ items: SpaceMemberRow[] }> {
+  return request(`/api/v1/admin/spaces/${encodeURIComponent(workspaceId)}/members`);
 }
 
 export function archiveTeamSpace(

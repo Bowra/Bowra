@@ -132,11 +132,11 @@ async def test_exact_run_admission_derives_methods_without_rewriting_the_revisio
     assert snapshot["definition_json"] == original
 
 
-@pytest.mark.parametrize("disabled_by", ["team", "user"])
-def test_system_profile_removes_plugin_methods_but_preserves_direct_reads(method_plugin, disabled_by):
+def test_system_profile_removes_plugin_methods_but_preserves_direct_reads(method_plugin):
     manifest = AgentRegistry.bootstrap().get("lead").model_copy(update={"plugins": [method_plugin.plugin.ref], "skill_grants": []})
     profile = manifest_to_profile(manifest, prompt_loader=lambda _: "Synthetic profile")
-    state = DisableState(**{f"{disabled_by}_builtin_plugins": frozenset({"web-research"})})
+    # Every Tool of the Plugin is off for the Team, so the Plugin contributes nothing, its methods included.
+    state = DisableState(team_tools=frozenset(method_plugin.plugin.tools))
     stripped = _apply_resource_disable(profile, state)
     assert stripped.skill_runtime_grants == ()
     assert stripped.skill_runtime_scope.read_names == ()
@@ -167,9 +167,10 @@ async def test_custom_profile_provenance_removes_only_the_disabled_method_source
         skill_runtime_grants=parse_exact_skill_grants(resolved["skill_grants"]),
         resource_provenance=provenance,
     )
-    result = _apply_resource_disable(profile, DisableState(user_builtin_plugins=frozenset({"web-research"})))
+    result = _apply_resource_disable(profile, DisableState(team_tools=frozenset(method_plugin.plugin.tools)))
     assert bool(result.skill_runtime_grants) is direct
-    assert ("web_search" in result.tool_whitelist) is direct
+    # A Tool the Team turned off is removed from every source, also when selected directly.
+    assert "web_search" not in result.tool_whitelist
     assert result.skill_runtime_scope.invoke_names == ()
 
 
@@ -237,5 +238,5 @@ async def test_publication_validator_compiles_the_plugin_method_and_blocks_a_sta
 def test_catalog_reports_the_actual_method_count(method_plugin):
     from bowhead_gateway.routes.builtin_resources import _plugin_view
 
-    view = _plugin_view(method_plugin.plugin, team_disabled=frozenset(), my_disabled=frozenset(), unconfigured=set())
+    view = _plugin_view(method_plugin.plugin, team_disabled=frozenset(), my_disabled=frozenset(), unconfigured=frozenset())
     assert view["skill_count"] == 1

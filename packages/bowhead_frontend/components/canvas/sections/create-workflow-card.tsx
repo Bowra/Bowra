@@ -29,6 +29,7 @@ import {
 } from "@/lib/skill-workflow-error";
 import { getActiveSpaceId } from "@/lib/space-storage";
 import { appPath } from "@/lib/base-path";
+import { scheduledTasksPath } from "@/lib/scheduled-tasks-path";
 
 export interface CreateWorkflowCardProps {
   /** distill-target turn id; null on the conversational entry (resolved by the caller). */
@@ -347,7 +348,7 @@ export function CreateWorkflowCard({ turnId, sessionId, hint, onClose, onSaved }
         // to routines settings (?bind=<form>:<id>), which reads params to open creation drawer and preselect.
         savedRef && React.createElement("a", {
           "data-testid": "solidify-schedule",
-          href: appPath(`/team/settings/scheduled/?bind=${encodeURIComponent(`${savedRef.form}:${savedRef.id_or_name}`)}`),
+          href: appPath(scheduledTasksPath(`${savedRef.form}:${savedRef.id_or_name}`)),
           style: { ...btnGhost(), textDecoration: "none" },
         }, React.createElement(WfIcon, { name: "clock", s: 15, stroke: 2 }), t("schedule_it")),
         React.createElement("div", { style: { flex: 1 } }),

@@ -2,15 +2,16 @@
 
 /**
  * The Plugins page (`/capabilities/plugins/`) as one table. Design: docs/sprints/capabilities-center-2026-11-29/
- * tech-design.md (S4) and the shared list rules: "Team" and "Personal use" are named once in the header, a row shows only the
- * states it has (after the name), built-in, team and settings-assistant Plugins are groups, and one row at a time
- * opens to list what it brings and, for administrators, who uses it.
+ * tech-design.md (S4), docs/sprints/agent-resource-ia-2026-11-30/p1-tech-design.md §2.6 and the shared list rules:
+ * column names appear once in the header, a row shows only the states it has (after the name), team and
+ * settings-assistant Plugins are groups, and one row at a time opens to list what it brings and, for administrators,
+ * who uses it. Built-in Tool groups live on the Tools page with their switches; a line under the table says so.
  *
- * Administrators get a Team switch for built-in Plugins (team Plugins keep theirs on the management page) and the
- * "In use" column; everyone gets a Me switch, locked while the team has the Plugin off. Both are locked, off and
- * explained when the deployment does not provide the Plugin. A team-level change, on or off, previews
- * the Agents and scheduled tasks that include the Plugin first; a personal disable applies at once with Undo. Settings Plugins only
- * decide which settings forms the assistant may open (`form_plugin_disabled`), so their group starts collapsed.
+ * Team Plugins are turned on and off on the management page; administrators get the "In use" column. Only the
+ * settings assistant's Plugins keep switches here: a Team switch for administrators and a personal one for everyone,
+ * locked while the team has the Plugin off. They only decide which settings forms the assistant may open
+ * (`form_plugin_disabled`), so their group starts collapsed. A team-level change, on or off, previews who is affected
+ * first; a personal turn-off applies at once with Undo.
  */
 import { useEffect, useId, useState, type MouseEvent, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -31,7 +32,6 @@ import {
   fetchUsageSummary,
   setBuiltinPluginMyState,
   setBuiltinPluginTeamState,
-  setTeamPluginMyState,
   type BuiltinPluginState,
   type UsageCounts,
   type UsageSummary,
@@ -40,12 +40,13 @@ import type { DiscoveryPlugin } from "@/lib/capability-catalog-api";
 import type { Locale } from "@/lib/locale";
 import { toolDisplay } from "@/lib/tool-display";
 import { toast } from "@/lib/use-toast";
+import { CapabilityLink } from "./capability-link";
 import { CapabilityManagementLink } from "./capability-management-link";
 import { ImpactBody, ImpactSection, countAgents } from "./impact-body";
 import styles from "./capability-center.module.css";
 
-type Family = "builtin" | "team" | "settings";
-const STATES = ["ok", "not_ready", "off", "not_in_deployment"] as const;
+type Family = "team" | "settings";
+const STATES = ["ok", "off"] as const;
 type RowState = (typeof STATES)[number];
 
 interface Row {
@@ -57,35 +58,28 @@ interface Row {
   description: string;
   toolCount: number;
   skillCount: number;
-  /** Built-in Tool names it brings (team Plugins list theirs on the management page). */
+  /** Built-in Tool names it brings (settings Plugins bring none; team Plugins list theirs on the management page). */
   tools: string[];
   teamDisabled: boolean;
   myDisabled: boolean;
-  notReady: boolean;
-  notInDeployment: boolean;
-  toolsOff: boolean;
   state: RowState;
 }
 
 function stateOf(row: Omit<Row, "state">): RowState {
-  if (row.teamDisabled || row.myDisabled) return "off";
-  if (row.notInDeployment) return "not_in_deployment";
-  if (row.notReady || row.toolsOff) return "not_ready";
-  return "ok";
+  return row.teamDisabled || row.myDisabled ? "off" : "ok";
 }
 
 export function PluginsTable({
   me,
   builtin,
   team,
-  teamMyDisabled,
   admin,
   onChanged,
 }: {
   me: MeUser;
+  /** Built-in Plugins; only the settings assistant's are listed here. */
   builtin: BuiltinPluginState[];
   team: DiscoveryPlugin[];
-  teamMyDisabled: string[];
   admin: boolean;
   onChanged: () => void;
 }) {
@@ -120,11 +114,11 @@ export function PluginsTable({
     };
   }, [admin, usageRetry]);
 
-  const builtinRow = (plugin: BuiltinPluginState): Row => {
+  const settingsRow = (plugin: BuiltinPluginState): Row => {
     const row = {
       key: `builtin:${plugin.name}`,
       id: plugin.name,
-      family: plugin.family === "settings" ? ("settings" as const) : ("builtin" as const),
+      family: "settings" as const,
       name: plugin.listing[locale]?.name ?? (t.has(`system_plugins.${plugin.name}.name`) ? t(`system_plugins.${plugin.name}.name`) : plugin.name),
       version: plugin.version,
       description:
@@ -134,19 +128,11 @@ export function PluginsTable({
       tools: plugin.tools,
       teamDisabled: plugin.team_disabled,
       myDisabled: plugin.my_disabled,
-      notReady: plugin.ready === false,
-      notInDeployment: plugin.not_in_deployment === true,
-      toolsOff: plugin.tools_disabled_by_team === true,
     };
     return { ...row, state: stateOf(row) };
   };
-  // Registry order within each group, so rows never jump on state changes; Plugins this deployment does not provide
-  // go last because nobody here can make them work.
-  const builtinRows = builtin
-    .filter((plugin) => plugin.family !== "settings")
-    .map(builtinRow)
-    .sort((a, b) => Number(a.notInDeployment) - Number(b.notInDeployment));
-  const settingsRows = builtin.filter((plugin) => plugin.family === "settings").map(builtinRow);
+  // Registry order within each group, so rows never jump on state changes.
+  const settingsRows = builtin.filter((plugin) => plugin.family === "settings").map(settingsRow);
   const teamRows: Row[] = team.map((plugin) => {
     const row = {
       key: `team:${plugin.id}`,
@@ -159,15 +145,11 @@ export function PluginsTable({
       skillCount: plugin.skill_count,
       tools: [],
       teamDisabled: plugin.status === "disabled",
-      myDisabled: teamMyDisabled.includes(plugin.id),
-      notReady: false,
-      notInDeployment: false,
-      toolsOff: false,
+      myDisabled: false,
     };
     return { ...row, state: stateOf(row) };
   });
   const groups: { family: Family; title: string; rows: Row[] }[] = [
-    { family: "builtin", title: pt("group_builtin"), rows: builtinRows },
     { family: "team", title: pt("group_team"), rows: teamRows },
     { family: "settings", title: pt("group_settings"), rows: settingsRows },
   ];
@@ -203,7 +185,7 @@ export function PluginsTable({
           title: r("enable_title", { name: row.name }),
           description: (
             <>
-              <p>{r(row.family === "settings" ? "enable_settings_effect" : "enable_plugin_effect")}</p>
+              <p>{r("enable_settings_effect")}</p>
               <ImpactBody impact={impact} effect="enable" />
             </>
           ),
@@ -212,7 +194,7 @@ export function PluginsTable({
         })
       : await confirm({
           title: impact && countAgents(impact) > 0 ? r("disable_impact_title", { name: row.name, count: countAgents(impact) }) : r("disable_title", { name: row.name }),
-          description: <ImpactBody impact={impact} reportsWarning={row.id === "reports-canvas"} />,
+          description: <ImpactBody impact={impact} />,
           confirmLabel: r("disable"),
           tone: "danger",
         });
@@ -220,7 +202,7 @@ export function PluginsTable({
     await run(row.key, () => setBuiltinPluginTeamState(row.id, !enabled));
   };
   const setMine = async (row: Row, enabled: boolean) => {
-    const save = (disabled: boolean) => (row.family === "team" ? setTeamPluginMyState(row.id, disabled) : setBuiltinPluginMyState(row.id, disabled));
+    const save = (disabled: boolean) => setBuiltinPluginMyState(row.id, disabled);
     const saved = await run(row.key, () => save(!enabled));
     if (saved && !enabled) {
       toast({
@@ -250,33 +232,18 @@ export function PluginsTable({
     );
   };
   const badges = (row: Row): ReactNode => {
-    const off = row.teamDisabled || row.myDisabled;
-    const label = row.teamDisabled
-      ? r("team_disabled")
-      : row.myDisabled
-        ? r("my_disabled")
-        : row.notInDeployment
-          ? r("not_in_deployment")
-          : row.toolsOff
-            ? r("tools_disabled_by_team")
-            : row.notReady
-              ? r("not_ready")
-              : null;
-    if (!label) return null;
-    const tone = !off && row.notReady && !row.notInDeployment && !row.toolsOff ? "warning" : row.notInDeployment && !off ? "outline" : "neutral";
-    return (
-      <Badge tone={tone} size="sm" className={styles.badge}>
+    const label = row.teamDisabled ? r("team_disabled") : row.myDisabled ? r("my_disabled") : null;
+    return label ? (
+      <Badge tone="neutral" size="sm" className={styles.badge}>
         {label}
       </Badge>
-    );
+    ) : null;
   };
   const contents = (row: Row) => t("bundle_count", { tools: row.toolCount, skills: row.skillCount });
   // A switch that cannot be used stays focusable (aria-disabled) and is described by the visible reason under the
-  // row's description (DESIGN.md principle 6). A Plugin this deployment does not provide shows both switches off, since
-  // nothing here can make it work; a team-level disable locks only the personal switch.
+  // row's description (DESIGN.md principle 6): a team-level turn-off locks a settings Plugin's personal switch.
   const reasonId = (row: Row) => `${idBase}-reason-${row.family}-${row.id}`;
-  const lockReason = (row: Row): string | null =>
-    row.notInDeployment ? r("not_in_deployment_reason") : row.teamDisabled ? r("team_locked") : null;
+  const lockReason = (row: Row): string | null => (row.family === "settings" && row.teamDisabled ? r("team_locked") : null);
   const reasonLine = (row: Row): ReactNode => {
     const reason = lockReason(row);
     return reason ? (
@@ -287,19 +254,17 @@ export function PluginsTable({
   };
   const ignoreLocked = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
   const teamSwitch = (row: Row): ReactNode =>
-    admin && row.family !== "team" ? (
+    admin && row.family === "settings" ? (
       <Switch
-        checked={!row.notInDeployment && !row.teamDisabled}
+        checked={!row.teamDisabled}
         busy={busy === row.key}
         aria-label={r("team_switch", { name: row.name })}
-        aria-disabled={row.notInDeployment || undefined}
-        aria-describedby={row.notInDeployment ? reasonId(row) : undefined}
-        onClick={row.notInDeployment ? ignoreLocked : undefined}
         onCheckedChange={(enabled) => void setTeam(row, enabled)}
       />
     ) : null;
   const meSwitch = (row: Row): ReactNode => {
-    const locked = row.notInDeployment || row.teamDisabled;
+    if (row.family !== "settings") return null;
+    const locked = row.teamDisabled;
     return (
       <Switch
         checked={!locked && !row.myDisabled}
@@ -325,12 +290,13 @@ export function PluginsTable({
     </button>
   );
   const usageColumn = admin && summary !== null;
-  const columnCount = 4 + (usageColumn ? 1 : 0) + (admin ? 1 : 0);
   const settingsVisible = (family: Family) => family !== "settings" || settingsOpen || filtering;
+  // Only settings-assistant rows have switches, so their columns show only while such a row is on screen.
+  const switchColumns = shownGroups.some((group) => group.family === "settings" && settingsVisible("settings"));
+  const columnCount = 3 + (usageColumn ? 1 : 0) + (switchColumns ? (admin ? 2 : 1) : 0);
 
   const sourceOptions = [
     { value: "all" as const, label: tt("option_all") },
-    { value: "builtin" as const, label: pt("group_builtin") },
     { value: "team" as const, label: pt("group_team") },
     { value: "settings" as const, label: pt("group_settings") },
   ];
@@ -376,9 +342,12 @@ export function PluginsTable({
         }}
       />
       {shown === 0 ? (
-        <p role="status" className={styles.emptyNote}>
-          {pt("no_results")}
-        </p>
+        // Without a filter the notes under the table say what is (not) here.
+        filtering ? (
+          <p role="status" className={styles.emptyNote}>
+            {pt("no_results")}
+          </p>
+        ) : null
       ) : phone ? (
         shownGroups.map((group) => (
           <section key={group.family} aria-label={group.title} className={styles.phoneGroup}>
@@ -427,8 +396,8 @@ export function PluginsTable({
               <th scope="col">{pt("col_plugin")}</th>
               <th scope="col">{pt("col_contents")}</th>
               {usageColumn ? <th scope="col">{tt("col_usage")}</th> : null}
-              {admin ? <th scope="col">{r("team")}</th> : null}
-              <th scope="col">{r("me")}</th>
+              {switchColumns && admin ? <th scope="col">{r("team")}</th> : null}
+              {switchColumns ? <th scope="col">{r("me")}</th> : null}
               <th scope="col" className="ui-table-actions">
                 <span className="sr-only">{pt("col_expand")}</span>
               </th>
@@ -469,8 +438,8 @@ export function PluginsTable({
                       </td>
                       <td className={styles.nowrap}>{contents(row)}</td>
                       {usageColumn ? <td>{summary === undefined ? null : usageCell(row)}</td> : null}
-                      {admin ? <td>{teamSwitch(row)}</td> : null}
-                      <td>{meSwitch(row)}</td>
+                      {switchColumns && admin ? <td>{teamSwitch(row)}</td> : null}
+                      {switchColumns ? <td>{meSwitch(row)}</td> : null}
                       <TableActionsCell>{expandButton(row)}</TableActionsCell>
                     </TableRow>,
                     ...(open === row.key
@@ -498,6 +467,9 @@ export function PluginsTable({
       ) : null}
       {/* Text only: administrators manage team Plugins from the page head's one management action. */}
       {!filtering && teamRows.length === 0 ? <p className={styles.cellSub}>{pt("team_empty")}</p> : null}
+      <p className={styles.cellSub} data-testid="plugins-builtin-on-tools">
+        {pt("builtin_on_tools")} <CapabilityLink href="/capabilities/tools/">{t("open", { name: t("tools_catalog") })}</CapabilityLink>
+      </p>
       {dialog}
     </section>
   );

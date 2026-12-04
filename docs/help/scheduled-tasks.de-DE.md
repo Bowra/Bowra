@@ -1,6 +1,6 @@
 # Geplante Aufgaben erstellen und verwalten
 
-Öffnen Sie geplante Aufgaben im Capability Center, wenn sie verfügbar sind. Die Verwaltungsseite zeigt die Aufgaben und ihre nächsten Läufe.
+Öffnen Sie **Geplante Aufgaben** in der Hauptseitenleiste unter **Meine Berichte**. Die Seite zeigt die Aufgaben und ihre nächsten Läufe; die Zahl neben dem Eintrag gibt an, wie viele Aufgaben aktiv sind.
 
 1. Legen Sie eine Aufgabe mit erkennbarem Namen an. Wählen Sie den Bereich und beschreiben Sie die Frage, das gewünschte Ergebnis und den Datenumfang. Prüfen Sie bei einem ausgewählten Agent oder Workflow dessen Zugriff auf die benötigten Quellen.
 2. Wählen Sie beispielsweise täglich, werktags, wöchentlich oder manuell. Prüfen Sie Zeitzone und nächsten Lauf. Für andere Zeitpläne können Sie unter den erweiterten Einstellungen einen fünfteiligen Cron-Ausdruck angeben.

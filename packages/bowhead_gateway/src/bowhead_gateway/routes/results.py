@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from bowhead_core.space_governance import SpaceOperation
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 
 from bowhead_gateway.document_edit_service import DocumentEditsRequestV1, DocumentInventoryRequestV1
 from bowhead_gateway.presentation_edit_service import PresentationEditsRequestV1, PresentationInventoryRequestV1
@@ -338,10 +339,11 @@ async def owner_result_versions(
 __all__ = ["owner_router", "router"]
 
 
-async def _presentation_edit_session(request: Request, session_id: str, user: User) -> Any:
+async def _presentation_edit_session(request: Request, session_id: str, user: User, operation: SpaceOperation = SpaceOperation.WRITE) -> Any:
     """The owner fences of the Results routes, with write access to the Space (pptx-inline-edit design §6).
 
-    The Word editor's routes use the same fences (docx inline edit design §7.1)."""
+    The Word editor's routes use the same fences (docx inline edit design §7.1); comment anchors need
+    only read access (office-comments design §10)."""
     session_store = getattr(request.app.state, "session_store", None)
     if session_store is None or getattr(request.app.state, "artifact_store", None) is None:
         raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable")
@@ -351,12 +353,83 @@ async def _presentation_edit_session(request: Request, session_id: str, user: Us
     from bowhead_gateway.routes.sessions import _require_workspace_access
 
     try:
-        await _require_workspace_access(request, user_id=user.id, workspace_id=session.workspace_id, operation=SpaceOperation.WRITE)
+        await _require_workspace_access(request, user_id=user.id, workspace_id=session.workspace_id, operation=operation)
     except HTTPException as exc:
         if exc.status_code in {status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND}:
             raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable") from exc
         raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable") from exc
     return session
+
+
+class CommentAnchorsRequestV1(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: str = Field(min_length=1, max_length=128)
+
+
+def _anchor_excerpt(element: Any) -> str:
+    """The start of an element's text, so the comment mode can name it by what it says rather than its shape name."""
+    if element.get("kind") == "text":
+        text = " ".join(str(paragraph.get("text") or "") for paragraph in element.get("paragraphs") or [])
+    elif element.get("kind") == "table":
+        text = next((str(cell.get("text") or "") for row in element.get("rows") or [] for cell in row if str(cell.get("text") or "").strip()), "")
+    else:
+        text = ""
+    return " ".join(text.replace("\ufffc", " ").split())[:60]
+
+
+@owner_router.post("/sessions/{session_id}/results/comment-anchors")
+async def owner_comment_anchors(
+    session_id: str,
+    body: CommentAnchorsRequestV1,
+    request: Request,
+    response: Response,
+    user: User = Depends(_current_user),
+) -> dict[str, Any]:
+    """Where a comment can be anchored in any live version of a deck or Word file in the owner's Results
+    (office-comments design §10): slides and their element boxes, or the paragraphs the browser locates."""
+    from bowhead_core.document_edit import is_word_document
+    from bowhead_core.document_store_inventory import DocumentUnavailable, document_inventory
+    from bowhead_core.office_comments import comments_enabled
+    from bowhead_core.presentation_deck import DeckUnavailable, deck_inventory
+    from bowhead_core.presentation_edit import is_presentation
+
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie"
+    if not comments_enabled():
+        raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
+    session = await _presentation_edit_session(request, session_id, user, SpaceOperation.READ_HISTORY)
+    store = request.app.state.artifact_store
+    versions = await store.list_result_versions(session_id=session.id, user_id=user.id, artifact_id=body.artifact_id)
+    artifact = next((item for item in versions if item.id == body.artifact_id), None)
+    if artifact is None:
+        raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
+    head = {"artifact_id": artifact.id, "version_no": artifact.version_no or 1, "filename": artifact.filename}
+    try:
+        if is_presentation(artifact.mime, artifact.filename):
+            deck = await deck_inventory(store, artifact)
+            slides = [
+                {
+                    "slide_id": slide["slide_id"],
+                    "index": slide["index"],
+                    "title": slide.get("title"),
+                    "elements": [
+                        {**{key: element.get(key) for key in ("key", "shape_id", "name", "kind", "box")}, "excerpt": _anchor_excerpt(element)}
+                        for element in slide.get("elements") or []
+                    ],
+                }
+                for slide in deck.get("slides") or []
+            ]
+            return {**head, "kind": "deck", "slide_width": deck.get("slide_width"), "slide_height": deck.get("slide_height"), "slides": slides}
+        if is_word_document(artifact.mime, artifact.filename):
+            document = await document_inventory(store, artifact)
+            paragraphs = [
+                {key: paragraph.get(key) for key in ("key", "kind", "table", "text", "heading_level") if paragraph.get(key) is not None}
+                for paragraph in document.get("paragraphs") or []
+            ]
+            return {**head, "kind": "document", "paragraphs": paragraphs}
+    except (DeckUnavailable, DocumentUnavailable) as exc:
+        raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable") from exc
+    raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
 
 
 @owner_router.post("/sessions/{session_id}/results/presentation-edit/inventory")

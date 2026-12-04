@@ -102,6 +102,46 @@ def guaranteed_node_packages() -> list[dict[str, str]]:
     return out
 
 
+def guaranteed_python_packages() -> list[dict[str, str]]:
+    """Image contract: top-level Python packages pinned in ``catalog/python_sandbox/Dockerfile`` ``{name, version}``.
+
+    Names are spelled as pinned there. Only listed packages are the contract; their transitive
+    dependencies are not promised. A UT keeps the list equal to the Dockerfile pins.
+    """
+    out: list[dict[str, str]] = []
+    for e in _raw_spec().get("guaranteed_python_packages", []):
+        if isinstance(e, dict) and e.get("name") and e.get("version"):
+            out.append({"name": str(e["name"]), "version": str(e["version"])})
+    return out
+
+
+def sandbox_environment_facts() -> str:
+    """What the code sandbox contains, rendered from this contract for model-facing text.
+
+    Without it the model could not tell whether a package was installed and probed for it
+    (`npm root -g`, searches for `node_modules`) or wrote install commands that cannot run.
+    """
+    if _raw_spec().get("runtime_environment") == "operator-provided":
+        return (
+            "Sandbox environment: an operator-provided compatible executor is required. "
+            "Installed libraries, versions, commands and fonts are not certified by this source build. "
+            "Use the configured runtime's verified capabilities; do not assume private image packages are installed. "
+            "The execution contract is offline: do not install packages or fetch dependencies from the network."
+        )
+    runtimes = guaranteed_runtimes()
+
+    def _listed(entries: list[dict[str, str]]) -> str:
+        return ", ".join(f"{e['name']} {e['version']}" for e in entries)
+
+    commands = ", ".join(e["cmd"] for e in guaranteed_cli())
+    return (
+        f"Sandbox environment: Python {runtimes.get('python3', '3')} with {_listed(guaranteed_python_packages())}. "
+        f"Node {runtimes.get('node', '')} with {_listed(guaranteed_node_packages())} in /node_modules; require() them directly. "
+        f"Commands: {commands}. Fonts: Noto Sans CJK and Noto Serif CJK. "
+        "There is no network: nothing can be installed, and npm is not present."
+    )
+
+
 def guaranteed_browser_libraries() -> list[dict[str, str]]:
     """Image contract: single-file browser builds baked into the sandbox for offline HTML deliverables.
 

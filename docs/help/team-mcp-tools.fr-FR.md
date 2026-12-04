@@ -79,7 +79,7 @@ Lorsque votre déploiement active les outils de workflow n8n, une source MCP con
 3. Sélectionnez **Examiner** à côté d’un workflow. Choisissez sa catégorie selon ce qu’il fait aux données, rédigez la description que lit le modèle et vérifiez le schéma d’entrée : les champs du corps de la requête webhook. Le brouillon liste les champs que lit la version publiée ; ajoutez les types et marquez les champs obligatoires.
 4. Sélectionnez **Approuver**. Le workflow devient un outil à partir de la tâche suivante.
 
-L’assistant peut utiliser les workflows approuvés dans n’importe quelle tâche. Pour donner à un Agent personnalisé les workflows d’une source, créez un Plugin à partir du modèle **Workflows n8n** dans **Centre des capacités → Plugins → Gérer les plugins de l’équipe**, puis sélectionnez ce Plugin dans l’Agent.
+L’assistant peut utiliser les workflows approuvés dans n’importe quelle tâche. Pour donner à un Agent personnalisé les workflows d’une source, créez un Plugin à partir du modèle **Workflows n8n** dans **Centre des capacités → Plugins → Plugins d’équipe**, puis sélectionnez ce Plugin dans l’Agent.
 
 À savoir :
 

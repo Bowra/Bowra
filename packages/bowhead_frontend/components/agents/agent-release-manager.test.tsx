@@ -663,7 +663,8 @@ describe("AgentReleaseManager", () => {
   });
 
   it("keeps the Agent and the management return in the URL when switching tabs", async () => {
-    const returnHref = "/agents/manage/governance/";
+    // return_view=team is the 团队智能体 tab (025fd8dba); 待审批 is return_view=pending.
+    const returnHref = "/agents/manage/team/";
     window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&return_view=team");
     renderIntl(<AgentReleaseManager agentId="osa_1" returnHref={returnHref} />);
     fireEvent.click(await screen.findByRole("tab", { name: "发布" }));
@@ -722,7 +723,6 @@ describe("AgentReleaseManager", () => {
           selectable: true,
           locked_reason: null,
           team_disabled: false,
-          my_disabled: false,
           family: "general",
           listing: { "zh-CN": { name: "代码计算", description: "运行代码完成计算" } },
           prompt_modules: [],
@@ -754,7 +754,6 @@ describe("AgentReleaseManager", () => {
           selectable: true,
           locked_reason: null,
           team_disabled: false,
-          my_disabled: false,
           family: "general",
           listing: { "zh-CN": { name: "邮件", description: "发邮件", use_when: "要把结果发邮件给别人时", example: "「发给 sales@example.com」" } },
           prompt_modules: [],
@@ -1778,7 +1777,7 @@ describe("AgentReleaseManager", () => {
       expect(document.querySelector(".am-config-resource-guide")).toBeNull();
     });
 
-    it("groups Tools by where they come from, lists Plugin-brought Tools last and counts an overlap once", async () => {
+    it("groups built-in Tools by their Plugin, then connections, and counts an overlap once", async () => {
       const withPlugin = detail();
       withPlugin.live.definition.builtin_plugin_ids = JSON.stringify(["builtin:code"]);
       vi.mocked(getAgentWorkingCopy).mockResolvedValue(withPlugin);
@@ -1788,7 +1787,7 @@ describe("AgentReleaseManager", () => {
         plugins: {
           builtin: [{
             id: "builtin:code", name: "code", version: 1, tools: ["python_sandbox", "bi_query"], ready: true, unavailable_tools: [],
-            selectable: true, locked_reason: null, team_disabled: false, my_disabled: false, family: "general",
+            selectable: true, locked_reason: null, team_disabled: false, family: "general",
             listing: { "zh-CN": { name: "代码计算", description: "运行代码完成计算" } }, prompt_modules: [],
           }],
           team: [],
@@ -1797,16 +1796,16 @@ describe("AgentReleaseManager", () => {
       renderIntl(<AgentReleaseManager agentId="osa_1" />);
       const rows = await screen.findByRole("group", { name: "它能用的插件、工具和技能" });
       const toolList = await within(rows).findByRole("list", { name: /^工具/ });
-      // Sources in order; the Owner's own connections before the Plugin-brought Tools, which come last.
+      // Built-in Tools under their Plugin's group (like the Tools page), then the Owner's own connections; a Plugin's own
+      // Tools are listed in its row, not again here.
       expect([...toolList.querySelectorAll(".am-cfg2-subhead")].map((node) => node.textContent)).toEqual([
-        "来自内置工具", "来自我的连接 · 只在你自己运行时", "插件带来的 · 随插件加入和移除",
+        "内置 · 代码计算", "我的连接 · 只在你自己运行时",
       ]);
       // bi_query is added on its own and brought by the Plugin: two usable Tools, not three.
       expect(within(rows).getByRole("heading", { level: 4, name: /^工具/ }).textContent).toBe("工具能用 2 个");
       // The section summary counts Tools the same way.
       expect(screen.getByRole("button", { name: /^它能用什么/ }).textContent).toContain("能用 2 个工具");
       expect(within(toolList).getByText(/插件「代码计算」也带了它，这一行可以移除/)).toBeTruthy();
-      expect(within(toolList).getByText("代码计算 带来 2 个")).toBeTruthy();
       // The Plugin row shows what it brings on request.
       expect(within(within(rows).getByRole("list", { name: /^插件/ })).getByText("看看带来什么")).toBeTruthy();
     });
@@ -1830,7 +1829,7 @@ describe("AgentReleaseManager", () => {
       fireEvent.click(within(picker).getByRole("button", { name: /^北极九章 - 全功能/ }));
       fireEvent.click(within(within(picker).getByRole("region", { name: "详情" })).getByRole("button", { name: "加入整条连接" }));
       fireEvent.click(within(picker).getByRole("button", { name: "加入 1 项" }));
-      // The connection now reads as one row under 来自团队工具连接.
+      // The connection now reads as one row under 团队连接.
       const toolList = within(screen.getByRole("group", { name: "它能用的插件、工具和技能" })).getByRole("list", { name: /^工具/ });
       expect(within(toolList).getByText("北极九章 - 全功能")).toBeTruthy();
       // Its two Tools count with the built-in one (saving then pins them, as the connection save test covers).
@@ -1931,7 +1930,7 @@ describe("AgentReleaseManager", () => {
         plugins: {
           builtin: [{
             id: "builtin:knowledge-base", name: "knowledge-base", version: 2, tools: ["kb_list_sources", "kb_search"], ready: true, unavailable_tools: [],
-            selectable: true, locked_reason: null, team_disabled: false, my_disabled: false, family: "general",
+            selectable: true, locked_reason: null, team_disabled: false, family: "general",
             listing: { "zh-CN": { name: "知识库", description: "搜索和查询团队知识库，读取附件正文。" } }, prompt_modules: [],
           }],
           team: [],
@@ -1941,6 +1940,14 @@ describe("AgentReleaseManager", () => {
       const rows = await screen.findByRole("group", { name: "它能用的插件、工具和技能" });
       await screen.findByText("当前上下文中能读到的知识 · 每次搜索结果数用团队默认值");
       expect(screen.queryByTestId("knowledge-search-warning")).toBeNull();
+      // Knowledge sources sit under the Knowledge base Plugin they narrow; the Plugin group still counts one Plugin.
+      const plugins = within(rows).getByRole("list", { name: /^插件/ });
+      expect(within(plugins).getByText("知识来源")).toBeTruthy();
+      expect(within(rows).getByRole("heading", { level: 4, name: /^插件/ }).textContent).toBe("插件1");
+      // Optional methods are a sub-list of Skills, opened from their own row.
+      const skills = within(rows).getByRole("list", { name: /^技能/ });
+      expect([...skills.querySelectorAll(".am-cfg2-subhead")].map((node) => node.textContent)).toEqual(["只在任务里指定时使用"]);
+      expect(within(skills).getByRole("button", { name: "配置可选只读方法" })).toBeTruthy();
       // Removing the Plugin is enough, before any save: the draft being edited decides.
       fireEvent.click(within(rows).getByRole("button", { name: "移除 知识库" }));
       const warning = "这个智能体没有「知识库」插件，不会检索知识，这里的知识来源设置不会生效。要让它检索知识，请在「它能用什么」里点「添加插件、工具或技能」，添加「知识库」插件。";

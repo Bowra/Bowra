@@ -13,13 +13,14 @@ import hashlib
 import json
 import logging
 import sqlite3
+import sys
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from bowhead_router.errors import InvocationOutcomeUnknownError, LLMTargetFailure
+from bowhead_router.errors import InvocationOutcomeUnknownError, LLMTargetFailure, sanitize_upstream_text
 from bowhead_router.input_admission import LLMInputAdmissionError, admit_dispatch_input
 from bowhead_router.request_record import record_request
 from bowhead_router.types import LLMRequest, TokenUsage
@@ -527,6 +528,7 @@ async def fail_physical_invocation(
 ) -> None:
     if attempt is None:
         return
+    _log_unknown_outcome(attempt, reason_code, failure)
     try:
         try:
             observer = _CURRENT_FAILURE_OBSERVER.get()
@@ -547,6 +549,35 @@ async def fail_physical_invocation(
     except Exception as exc:
         raise InvocationOutcomeUnknownError(reason_code, failure=failure) from exc
     raise InvocationOutcomeUnknownError(reason_code, failure=failure)
+
+
+def _log_unknown_outcome(attempt: object, reason_code: str, failure: LLMTargetFailure | None) -> None:
+    """Name what made a physical call's outcome unknown.
+
+    Adapters settle the attempt from inside the handler of the failure, so the handled exception is
+    the cause. Callers only see `InvocationOutcomeUnknownError`, so this line is the one record of it.
+    """
+    try:
+        cause = sys.exception()
+        identity = getattr(attempt, "identity", None)
+        logger.warning(
+            "llm.physical_outcome_unknown reason=%s usage_event=%s provider=%s model=%s mode=%s status=%s "
+            "upstream_type=%s upstream_code=%s upstream_request=%s upstream_message=%s cause=%s detail=%s",
+            reason_code,
+            identity if isinstance(identity, str) else "",
+            failure.provider if failure else "",
+            failure.model if failure else "",
+            failure.mode if failure else "",
+            failure.status_code if failure and failure.status_code is not None else "",
+            (failure.upstream_error_type or "") if failure else "",
+            (failure.upstream_error_code or "") if failure else "",
+            (failure.upstream_request_id or "") if failure else "",
+            (failure.upstream_message or "") if failure else "",
+            type(cause).__name__ if cause is not None else "",
+            (sanitize_upstream_text(str(cause), max_length=300) or "") if cause is not None else "",
+        )
+    except Exception:  # noqa: BLE001 — a diagnostic line must never change how the failure settles
+        logger.debug("llm.physical_outcome_unknown_log_failed reason=%s", reason_code, exc_info=True)
 
 
 async def abandon_physical_invocation(

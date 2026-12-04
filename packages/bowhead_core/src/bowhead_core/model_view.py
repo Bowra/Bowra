@@ -6,7 +6,7 @@
 就是一句 `json.dumps(inv.result)`，零过滤。于是"模型面"是**被每个工具隐式定义**的，
 没有任何一处能回答「模型到底看得见哪些标识」。
 
-artifact-addressing 调研（`docs/sprints/artifact-addressing-2026-08-19/research.md`）
+artifact-addressing 调研（now `docs/design/file-references.md` §7）
 量出来的后果：116 全量 282 次沙箱取数失败里 **≈95% 是"选错了命名空间 / 自己造一个"**，
 而模型眼前同时摆着六套标识（`art_xxx` / 简单整数 / 文件名 / INPUTS key / `sec_xxx` /
 `call_id`）。离线 2×2 对照进一步把有效成分钉死了：同一个任务、同一个模型，
@@ -82,7 +82,7 @@ def enabled() -> bool:
 #     changing each also duplicates work and requires another update for every new custom agent.
 #   · **Every agent necessarily reads** tool results, independent of prompt source.
 # Regression check evidence: giving the list to Lead was useless; `_chat_direct_delivery` short-circuits Lead
-# in chat turns, with no writing iteration (t_6787e8159e94 / t_752998836ac7 both had 0 anchors).
+# in chat turns, with no writing iteration (an observed task / an observed task both had 0 anchors).
 #
 # Add hints only when a section was **actually created** (`section_id` in result), never for failure/skip results.
 _FIGURE_ANCHOR_TOOLS = frozenset(

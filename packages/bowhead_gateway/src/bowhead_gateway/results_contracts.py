@@ -26,6 +26,7 @@ ResultCapability = Literal[
     "feedback_unsupported",
     "edit_presentation",
     "edit_document",
+    "comment_in_chat",
 ]
 ResultRelationRole = Literal[
     "report_chart_data",

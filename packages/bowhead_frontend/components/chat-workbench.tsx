@@ -117,6 +117,7 @@ import {
 } from "@/lib/canvas-workspace-focus";
 import { dismissToast, toast } from "@/lib/use-toast";
 import { canonicalizeDocumentSelection, type DocumentSelection } from "@/lib/document-selection";
+import type { DocumentComments, PresentationComments } from "@/lib/office-comments";
 import { canonicalizePresentationSelection, MAX_REFERENCED_SLIDES, type PresentationSelection, type SlideToggleOutcome } from "@/lib/presentation-selection";
 import { useCopyDiagnosticsToastAction } from "@/components/error-notice";
 import { reportHeaderActionFailedKey } from "@/lib/report-header-errors";
@@ -644,6 +645,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [runner.traceSteps?.length, runner.answer, stick]);
   const resultsT = useTranslations("results_workspace");
   const viewerT = useTranslations("artifact_viewer");
+  const commentsT = useTranslations("comments");
   const authSession = useOptionalAuthSession();
   // chat-redesign Phase 1.7-B (tech-design §4.6): SteerMessage relocates
   // OUT of TurnContainer's BotTurn flow and pins above the composer per
@@ -2388,9 +2390,69 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const [referencedSlides, setReferencedSlides] = useState<Record<string, number[]>>({});
   const referencedSlidesRef = useRef(referencedSlides);
   useEffect(() => { referencedSlidesRef.current = referencedSlides; }, [referencedSlides]);
+  // Each file's comment batch in the Composer (office-comments design §11.3); the comment mode draws its pins from it.
+  const [referencedComments, setReferencedComments] = useState<Record<string, PresentationComments | DocumentComments>>({});
+  const referencedCommentsRef = useRef(referencedComments);
+  useEffect(() => { referencedCommentsRef.current = referencedComments; }, [referencedComments]);
+  const sendFileReference = useCallback((file: AttachmentRef, batch: PresentationComments | DocumentComments | null | undefined, pages?: number[]) => {
+    const word = isWordFile(file);
+    slideToggleNonceRef.current += 1;
+    const nonce = slideToggleNonceRef.current;
+    if (batch !== undefined) {
+      setSlideToggleRequest(word ? { file, page: 0, nonce, documentSelection: batch as DocumentComments | null } : { file, page: 0, nonce, selection: batch as PresentationComments | null });
+      return;
+    }
+    const restore = word
+      ? canonicalizeDocumentSelection({ version: 2, artifactId: file.fileId, pages: (pages ?? []).map((page) => ({ page })) })
+      : canonicalizePresentationSelection({ version: 2, artifactId: file.fileId, slides: (pages ?? []).map((slideIndex) => ({ slideIndex })) });
+    setSlideToggleRequest(word ? { file, page: 0, nonce, documentSelection: restore as DocumentSelection | null } : { file, page: 0, nonce, selection: restore as PresentationSelection | null });
+  }, []);
+  const changeFileComments = useCallback((file: AttachmentRef, batch: PresentationComments | DocumentComments | null) => {
+    // One reference per file (design D9): a first comment replaces the file's referenced pages, with an undo.
+    const replaced = batch && !referencedCommentsRef.current[file.fileId] ? referencedSlidesRef.current[file.fileId] ?? [] : [];
+    const { [file.fileId]: _previous, ...others } = referencedCommentsRef.current;
+    void _previous;
+    referencedCommentsRef.current = batch ? { ...others, [file.fileId]: batch } : others;
+    if (batch) referencedSlidesRef.current = { ...referencedSlidesRef.current, [file.fileId]: [] };
+    sendFileReference(file, batch);
+    if (replaced.length) {
+      toast({
+        kind: "info",
+        text: commentsT("replaced_pages", { pages: replaced.join(viewerT("page_list_separator")) }),
+        action: {
+          label: viewerT("undo"),
+          onAction: () => {
+            referencedSlidesRef.current = { ...referencedSlidesRef.current, [file.fileId]: replaced };
+            const { [file.fileId]: _dropped, ...rest } = referencedCommentsRef.current;
+            void _dropped;
+            referencedCommentsRef.current = rest;
+            sendFileReference(file, undefined, replaced);
+          },
+        },
+      });
+    }
+  }, [commentsT, sendFileReference, viewerT]);
+  const handOffComments = useCallback(() => {
+    // 「交给 AI 修改」: the Composer comes forward and, when empty, starts with a line the person can type over.
+    setComposerPrefill(commentsT("hand_off_prefill"));
+    setChartFollowupReveal((count) => count + 1);
+    if (isDesktop) setPanelMode((mode) => (mode === "canvas" ? "split" : mode));
+  }, [commentsT, isDesktop]);
   const togglePresentationSlide = useCallback((file: AttachmentRef, page: number, options?: { stay?: boolean }): SlideToggleOutcome => {
     const pages = referencedSlidesRef.current[file.fileId] ?? [];
     const present = pages.includes(page);
+    // A page replaces the file's comment batch (one reference per file); the toast offers it back.
+    const comments = present ? undefined : referencedCommentsRef.current[file.fileId];
+    if (comments) {
+      const { [file.fileId]: _dropped, ...rest } = referencedCommentsRef.current;
+      void _dropped;
+      referencedCommentsRef.current = rest;
+      toast({
+        kind: "info",
+        text: commentsT("replaced_by_page", { count: comments.comments.length }),
+        action: { label: viewerT("undo"), onAction: () => changeFileComments(file, comments) },
+      });
+    }
     if (!present && pages.length >= MAX_REFERENCED_SLIDES) {
       toast({ kind: "warning", text: viewerT("page_reference_limit", { max: MAX_REFERENCED_SLIDES }) });
       return "limit";
@@ -2415,7 +2477,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       }
     }
     return present ? "removed" : "added";
-  }, [isDesktop, viewerT]);
+  }, [changeFileComments, commentsT, isDesktop, viewerT]);
   const referencePresentationElement = useCallback((reference: AttachmentRef, options?: { quiet?: boolean; stay?: boolean }) => {
     if (readOnly || reportOnly || !runner.sessionId) return;
     if (options?.stay) {
@@ -3429,6 +3491,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           prefillAttachments={composerAttach}
           slideToggleRequest={slideToggleRequest}
           onReferencedSlidesChange={setReferencedSlides}
+          onReferencedCommentsChange={setReferencedComments}
           onPrefillAttachmentsConsumed={(consumed) => {
             setConsumedComposerPrefillKeys((current) => Array.from(new Set([
               ...current,
@@ -4150,6 +4213,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
         onReferenceElement: referencePresentationElement,
         onToggleSlide: togglePresentationSlide,
         referencedSlides,
+        comments: { referenced: referencedComments, onChange: changeFileComments, onHandOff: handOffComments },
       } : undefined}
     />
   );
@@ -4783,4 +4847,10 @@ export function CodeRunCard({
       </details>
     </article>
   );
+}
+
+
+/** A Word file's references travel as documentSelection, a deck's as presentationSelection. */
+function isWordFile(file: AttachmentRef): boolean {
+  return /wordprocessingml/.test(file.mime ?? "") || /\.docx$/i.test(file.filename ?? "");
 }

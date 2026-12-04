@@ -429,7 +429,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     window.history.replaceState(
       {},
       "",
-      "/team/settings/scheduled/?bind=team_skill%3Ask_month",
+      "/scheduled/?bind=team_skill%3Ask_month",
     );
 
     renderIntl(<HeadedScheduled />);

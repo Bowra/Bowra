@@ -65,6 +65,20 @@ export const MAX_SELECTED_KNOWLEDGE_BASES = 32;
  * its Plugins', lack it never searches, whatever its knowledge sources say.
  */
 export const KNOWLEDGE_SEARCH_TOOL = "kb_search";
+/**
+ * The Tools a knowledge-source setting narrows (the knowledge-base Plugin's Tools; `knowledge_source_runtime.KNOWLEDGE_TOOLS`
+ * plus attachment reads): the setting takes effect when the Agent has any of them.
+ */
+export const KNOWLEDGE_TOOLS: ReadonlySet<string> = new Set([
+  "kb_search",
+  "kb_list_tables",
+  "kb_query_records",
+  "kb_get_record",
+  "kb_list_sources",
+  "attachment_read",
+]);
+/** The built-in Plugin that brings the knowledge Tools; the Agent editor shows knowledge sources under it. */
+export const KNOWLEDGE_PLUGIN_ID = "builtin:knowledge-base";
 
 const POLICY_KEYS = ["schema_version", "mode", "file_ids", "knowledge_base_ids", "defaults"];
 const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.every((id) => typeof id === "string");

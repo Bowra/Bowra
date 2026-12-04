@@ -7,7 +7,7 @@
   - **降级不失败**：列缺失时 put_bytes 照常成功（provenance 丢了也不该断数据交付）
   - **负对照**：改动没有顺带动 BI 工具的模型面返回形状（那是批 2b 的事）
 
-设计：docs/sprints/artifact-addressing-2026-08-19/tech-design-batch2.md §3.3
+Design: docs/design/file-references.md §2 (origin) and §10
 """
 
 from __future__ import annotations

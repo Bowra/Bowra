@@ -46,7 +46,7 @@ def test_scheduled_failed_owner_action_required(tmp_path):
         ),
     )
     assert item is not None and item.type == "scheduled.failed"
-    assert item.action_url == "/team/settings/scheduled/"
+    assert item.action_url == "/scheduled/"
     assert "scheduled.failed" in ACTION_REQUIRED_TYPES  # drives bell badge
     assert "日报" in (item.body or "")
     assert "raw-secret" not in (item.body or "")
@@ -65,7 +65,7 @@ def test_scheduled_paused_notifies_owner_and_admin(tmp_path):
     svc, store = _svc(tmp_path)
     item = _run(svc.emit_scheduled_paused(_job()))
     assert item.type == "scheduled.paused" and "scheduled.paused" in ACTION_REQUIRED_TYPES
-    assert item.action_url == "/team/settings/scheduled/"
+    assert item.action_url == "/scheduled/"
     assert _run(store.notification_count(user_id="u_owner")).action_required == 1
     assert _run(store.notification_count(user_id="u_admin")).action_required == 1
 
@@ -76,7 +76,7 @@ def test_scheduled_recovered_resolves_failed(tmp_path):
     assert _run(store.notification_count(user_id="u_owner")).action_required == 1
     rec = _run(svc.emit_scheduled_recovered(_job(), "sr_1"))
     assert rec is not None and rec.type == "scheduled.recovered"
-    assert rec.action_url == "/team/settings/scheduled/"
+    assert rec.action_url == "/scheduled/"
     # failed item resolved → badge cleared; recovered itself is non-badge (informational)
     assert _run(store.notification_count(user_id="u_owner")).action_required == 0
 
@@ -145,7 +145,7 @@ def test_routine_needs_input_without_session_falls_back_to_job_page(tmp_path):
     """两个调用方的 RunOutcome 都允许 session_id 为 None——别拼出 `/?session=None` 死链。"""
     svc, store = _svc(tmp_path)
     item = _run(svc.emit_routine_needs_input(_job(), run_id="sr_1", session_id=None))
-    assert item is not None and item.action_url == "/team/settings/scheduled/"
+    assert item is not None and item.action_url == "/scheduled/"
     assert "None" not in (item.action_url or "")
     assert _run(store.notification_count(user_id="u_owner")).action_required == 1
 

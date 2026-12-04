@@ -19,6 +19,18 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from bowhead_core._db import open_pooled_read_ctx
+from bowhead_core.office_comments import (
+    ANCHOR_FACT_BYTES,
+    ANCHORS_BUDGET_BYTES,
+    MAX_COMMENTS,
+    MAX_COMMENTS_BYTES,
+    CommentPoint,
+    SelectionUnavailable,
+    check_numbers,
+    clean_note,
+    comments_block,
+    comments_enabled,
+)
 
 MAX_SELECTION_BYTES = 1_024
 _EXCERPT = 120
@@ -101,13 +113,72 @@ class PresentationSlides(BaseModel):
         return self
 
 
-#: The wire accepts either version. Both are closed and pin their ``version`` exactly, so at most
-#: one of them validates a given value.
-AnyPresentationSelection = Annotated[PresentationSelection | PresentationSlides, Field(union_mode="left_to_right")]
-_ANY_SELECTION: TypeAdapter[PresentationSelection | PresentationSlides] = TypeAdapter(AnyPresentationSelection)
+class PresentationComment(BaseModel):
+    """One comment of a version 3 batch: a place on a slide and the person's note (office-comments §6)."""
+
+    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+    n: int = Field(strict=True, ge=1, le=MAX_COMMENTS)
+    slide_index: int = Field(alias="slideIndex", strict=True, ge=1, le=64)
+    slide_id: int = Field(alias="slideId", strict=True, ge=1, le=2**31 - 1)
+    anchor: Literal["element", "slide"]
+    element_key: str | None = Field(default=None, alias="elementKey", pattern=r"^[0-9]{1,10}:[0-9]{1,10}$")
+    element_name: str | None = Field(default=None, alias="elementName", max_length=200)
+    element_kind: Literal["text", "table", "chart", "picture", "smartart", "ole", "other"] | None = Field(default=None, alias="elementKind")
+    point: CommentPoint | None = None
+    note: str
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def clean(cls, value: Any) -> str:
+        return clean_note(value)
+
+    @model_validator(mode="after")
+    def anchored(self) -> PresentationComment:
+        element_fields = (self.element_key, self.element_name, self.element_kind)
+        if self.anchor == "element":
+            if any(value is None for value in element_fields):
+                raise ValueError("an element comment needs the element's key, name and kind")
+            if self.element_key.split(":", 1)[0] != str(self.slide_id):  # type: ignore[union-attr]
+                raise ValueError("the element belongs to another slide")
+        else:
+            if any(value is not None for value in element_fields):
+                raise ValueError("a slide comment names no element")
+            if self.point is None:
+                raise ValueError("a slide comment needs the point that was clicked")
+        return self
 
 
-def presentation_selection(ref: Mapping[str, Any]) -> PresentationSelection | PresentationSlides | None:
+class PresentationComments(BaseModel):
+    """Version 3: a batch of comments on one version of a deck, numbered in order (office-comments §6)."""
+
+    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+    version: Literal[3]
+    artifact_id: str = Field(alias="artifactId", min_length=1, max_length=128)
+    comments: list[PresentationComment] = Field(min_length=1, max_length=MAX_COMMENTS)
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def exact_version(cls, value: Any) -> Any:
+        if type(value) is not int:
+            raise ValueError("selector version must be an integer")
+        return value
+
+    @model_validator(mode="after")
+    def bounded(self) -> PresentationComments:
+        check_numbers([comment.n for comment in self.comments])
+        wire = self.model_dump(by_alias=True, exclude_none=True)
+        if len(json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_COMMENTS_BYTES:
+            raise ValueError("a comment batch exceeds its byte budget")
+        return self
+
+
+#: The wire accepts any version. Each is closed and pins its ``version`` exactly, so at most one of
+#: them validates a given value.
+AnyPresentationSelection = Annotated[PresentationSelection | PresentationSlides | PresentationComments, Field(union_mode="left_to_right")]
+_ANY_SELECTION: TypeAdapter[PresentationSelection | PresentationSlides | PresentationComments] = TypeAdapter(AnyPresentationSelection)
+
+
+def presentation_selection(ref: Mapping[str, Any]) -> PresentationSelection | PresentationSlides | PresentationComments | None:
     """The selection a reference carries; raises ``ValueError`` when the reference cannot carry one."""
     value = ref.get("presentationSelection")
     if value is None:
@@ -117,6 +188,8 @@ def presentation_selection(ref: Mapping[str, Any]) -> PresentationSelection | Pr
     selection = _ANY_SELECTION.validate_python(value)
     if selection.artifact_id != ref.get("fileId"):
         raise ValueError("presentation_selection_unavailable")
+    if isinstance(selection, PresentationComments) and not comments_enabled():
+        raise SelectionUnavailable("presentation_selection_unavailable", {"artifact_id": selection.artifact_id, "reason": "comments_unavailable"})
     return selection
 
 
@@ -165,6 +238,9 @@ async def resolve_presentation_selections(
             raise ValueError("presentation_selection_unavailable") from exc
         slides = inventory.get("slides") or []
         token = str(inventory.get("field_token") or "￼")
+        if isinstance(selection, PresentationComments):
+            facts.append({"presentationComments": await _comments_fact(store, artifact, selection, slides, token), "artifactId": artifact.id})
+            continue
         if isinstance(selection, PresentationSlides):
             # The pages share one budget, so ten pages of a typical deck stay whole.
             share = min(_SLIDE_FACT_BYTES, _SLIDES_BUDGET_BYTES // len(selection.slides))
@@ -194,6 +270,77 @@ async def resolve_presentation_selections(
         }
         facts.append({"presentationSelection": fact, "artifactId": artifact.id})
     return facts
+
+
+async def revision_facts(store: Any, artifact: Any) -> dict[str, Any]:
+    """The newest live version of the file when it is newer than ``artifact``, and the artifact a revision names."""
+    facts: dict[str, Any] = {"revisionTarget": artifact.id}
+    lineage = getattr(artifact, "lineage_id", None) or artifact.id
+    latest_id = await store.latest_live_version_id_for_lineage(lineage) if hasattr(store, "latest_live_version_id_for_lineage") else None
+    if latest_id and latest_id != artifact.id:
+        latest = await store.get(latest_id)
+        if latest is not None and (latest.version_no or 1) > (artifact.version_no or 1):
+            facts.update(latestVersion=latest.version_no or 1, latestArtifactId=latest.id, revisionTarget=latest.id)
+    return facts
+
+
+def _near(slide: Mapping[str, Any], point: CommentPoint, limit: int = 3) -> list[str]:
+    """Names of the elements whose boxes hold the point, else the nearest ones (geometry, not wording)."""
+    scored: list[tuple[float, int, str]] = []
+    for order, element in enumerate(slide.get("elements") or []):
+        box = element.get("box")
+        if not isinstance(box, list | tuple) or len(box) != 4:
+            continue
+        left, top, width, height = (float(value) for value in box)
+        dx = max(left - point.x, 0.0, point.x - (left + width))
+        dy = max(top - point.y, 0.0, point.y - (top + height))
+        scored.append((dx * dx + dy * dy, order, str(element.get("name") or "")))
+    return [name for _, _, name in sorted(scored)[:limit]]
+
+
+async def _comments_fact(
+    store: Any, artifact: Any, selection: PresentationComments, slides: Sequence[Mapping[str, Any]], token: str
+) -> dict[str, Any]:
+    """Every comment's place, checked against this version; refuses with the numbers of those not found."""
+    missing: list[int] = []
+    comments: list[dict[str, Any]] = []
+    share = min(ANCHOR_FACT_BYTES, ANCHORS_BUDGET_BYTES // len(selection.comments))
+    omitted = 0
+    for comment in selection.comments:
+        slide = slides[comment.slide_index - 1] if comment.slide_index <= len(slides) else None
+        if slide is None or slide.get("slide_id") != comment.slide_id:
+            missing.append(comment.n)
+            continue
+        item: dict[str, Any] = {"n": comment.n, "slide": slide["index"], "slideId": comment.slide_id, "anchor": comment.anchor}
+        if comment.anchor == "element":
+            element = next((value for value in slide.get("elements") or [] if value.get("key") == comment.element_key), None)
+            if element is None:
+                missing.append(comment.n)
+                continue
+            fact = {**_element_fact(element, token), "key": element["key"]}
+            if _fact_bytes(fact) > share and "textExcerpt" in fact:
+                fact.pop("textExcerpt")
+                omitted += 1
+            item["element"] = fact
+        else:
+            item["slideTitle"] = slide.get("title") or ""
+            item["nearElements"] = _near(slide, comment.point) if comment.point is not None else []
+        if comment.point is not None:
+            item["point"] = comment.point.model_dump()
+        item["note"] = comment.note
+        comments.append(item)
+    if missing:
+        raise SelectionUnavailable("presentation_selection_unavailable", {"artifact_id": artifact.id, "comments": missing})
+    return {
+        "artifactId": artifact.id,
+        "file": artifact.filename,
+        "version": artifact.version_no or 1,
+        "slideCount": len(slides),
+        **(await revision_facts(store, artifact)),
+        "comments": comments,
+        # Stated also when 0, so that nothing reads as cut when nothing was.
+        "anchorTextOmitted": omitted,
+    }
 
 
 def _element_fact(element: Mapping[str, Any], token: str) -> dict[str, Any]:
@@ -240,7 +387,7 @@ def _slide_fact(artifact: Any, slide: Mapping[str, Any], slide_count: int, token
 
 
 def is_presentation_fact(fact: Mapping[str, Any]) -> bool:
-    return "presentationSelection" in fact or "presentationSlide" in fact
+    return "presentationSelection" in fact or "presentationSlide" in fact or "presentationComments" in fact
 
 
 def render_presentation_selections(facts: Sequence[Mapping[str, Any]]) -> str:
@@ -272,4 +419,6 @@ def render_presentation_selections(facts: Sequence[Mapping[str, Any]]) -> str:
             "elementsOmitted counts elements left out of this list (0: every element is listed).\n"
             + json.dumps(slides, ensure_ascii=False, allow_nan=False)
         )
+    for batch in (fact["presentationComments"] for fact in facts if "presentationComments" in fact):
+        blocks.append(comments_block(batch, "presentation"))
     return "\n".join(blocks)

@@ -19,6 +19,6 @@ describe("legacy Team Plugins settings redirect", () => {
   it("opens Team Plugins at its plugins route and keeps the return context", async () => {
     window.history.replaceState(null, "", "/team/settings/capabilities/?capability_return=team#list");
     render(<LegacyRedirect />);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/team/settings/plugins/?capability_return=team#list"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/capabilities/plugins/team/?capability_return=team#list"));
   });
 });

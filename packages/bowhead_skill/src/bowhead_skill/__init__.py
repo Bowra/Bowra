@@ -27,9 +27,11 @@ from bowhead_skill.script_langs import (
     guaranteed_browser_libraries,
     guaranteed_cli,
     guaranteed_node_packages,
+    guaranteed_python_packages,
     guaranteed_runtimes,
     interpreter_for,
     multiruntime_enabled,
+    sandbox_environment_facts,
 )
 
 __all__ = [
@@ -46,12 +48,14 @@ __all__ = [
     "guaranteed_browser_libraries",
     "guaranteed_cli",
     "guaranteed_node_packages",
+    "guaranteed_python_packages",
     "guaranteed_runtimes",
     "interpreter_for",
     "load_skill",
     "multiruntime_enabled",
     "project_catalog_dir",
     "render_index",
+    "sandbox_environment_facts",
     "substitute_args",
     "user_catalog_dir",
 ]

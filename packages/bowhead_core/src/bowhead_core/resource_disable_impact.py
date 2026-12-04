@@ -1,7 +1,9 @@
-"""Impact preview before disabling a built-in Plugin, team Plugin or built-in Tool.
+"""Impact preview before turning off a built-in Tool, a built-in Plugin's group of Tools, or a team Plugin.
 
-Capability Center tech design §8.6: which Agents (system and team) and active scheduled tasks would
-lose something. Display only; never used as an authorization decision.
+Capability Center tech design §8.6 and IA P1 tech design §2.3: which Agents (system and team) and active
+scheduled tasks would lose something. A general built-in Plugin has no switch of its own; its preview is the
+group's: every Agent that can call any of its Tools, from any source. Display only; never used as an
+authorization decision.
 """
 
 from __future__ import annotations
@@ -156,9 +158,11 @@ def _affects(agent: _TeamAgent, kind: ImpactKind, ident: str) -> bool:
         return ident in agent.team_plugins
     if kind == "builtin_tool":
         return ident in agent.tools
-    # Team Agents that selected the built-in Plugin lose what it brought; Tools they also selected directly
-    # survive, but the Agent still counts as affected.
-    return ident in agent.builtin_plugins
+    # A general built-in Plugin's group: the Tools go from every source, so any Agent that can call one of them
+    # is affected, whether it selected the Plugin or the Tool. Team Agents cannot select settings Plugins.
+    found = _builtin_plugin_tools(ident)
+    tools = found[0] if found is not None and found[1] == "general" else frozenset()
+    return ident in agent.builtin_plugins or bool(agent.tools & tools)
 
 
 async def _active_schedules(db: Any, team_id: str) -> dict[str, list[tuple[str, str]]]:

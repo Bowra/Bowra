@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * The Tools page (`/capabilities/tools/`) and the Plugins page (`/capabilities/plugins/`): one route each, with the
- * team-management link in the page header. Design: docs/sprints/capabilities-center-2026-11-29/tech-design.md (S1).
+ * The Tools page (`/capabilities/tools/`) and the Plugins page (`/capabilities/plugins/`): one route each. The Tools page
+ * has the team-management link in its header; the Plugins page has route tabs instead, 全部插件 and, for owners and
+ * team administrators, 团队插件 where team Plugins are managed. Design: docs/sprints/capabilities-center-2026-11-29/
+ * tech-design.md (S1), docs/sprints/agent-resource-ia-2026-11-30/p1-tech-design.md §6.
  */
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -14,6 +16,7 @@ import { fetchCapabilityDiscoveryCatalog, type CapabilityDiscoveryCatalog } from
 import { teamRoleForUser } from "@/lib/settings-navigation";
 import { CapabilityManagementLink } from "./capability-management-link";
 import { CapabilityMeGate } from "./capability-me";
+import { PluginsPageTabs } from "./plugins-page-tabs";
 import { PluginsTable } from "./plugins-table";
 import { ToolsTable } from "./tools-table";
 import styles from "./capability-center.module.css";
@@ -31,8 +34,9 @@ export function CapabilityCatalogPage({ type }: { type: CatalogType }) {
             <PageHeader
               title={title}
               description={t(type === "tools" ? "catalog_description_tools" : "catalog_description_plugins")}
-              secondary={<CapabilityManagementLink resource={type} me={me} />}
+              secondary={type === "tools" ? <CapabilityManagementLink resource="tools" me={me} /> : undefined}
             />
+            {type === "plugins" ? <PluginsPageTabs current="all" me={me} /> : null}
             <DiscoveryCatalog key={`${me.id}|${me.team_id}|${me.auth_session_generation ?? ""}|${type}`} me={me} type={type} />
           </section>
         )}
@@ -105,7 +109,6 @@ function DiscoveryCatalog({ me, type }: { me: MeUser; type: CatalogType }) {
             me={me}
             builtin={plugins.plugins}
             team={catalog.capabilities}
-            teamMyDisabled={plugins.team_plugins_my_disabled}
             admin={admin}
             onChanged={reloadState}
           />

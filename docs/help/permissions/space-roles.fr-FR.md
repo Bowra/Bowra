@@ -4,11 +4,11 @@ Un espace définit la collaboration au sein d’une équipe. Ses rôles détermi
 
 ## Rôles de l’espace
 
-| Rôle                       | Usage                                                                                                 |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Administrateur de l’espace | Gère l’espace, ses membres et ses paramètres pris en charge.                                          |
-| Collaborateur              | Travaille avec les ressources partagées selon leur public et leurs autorisations de données.          |
-| Lecteur                    | Consulte les contenus partagés en lecture sans les actions habituelles de modification ou de gestion. |
+| Rôle           | Usage                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------- |
+| Administrateur | Gère l’espace, ses membres et ses paramètres pris en charge.                                          |
+| Membre         | Travaille avec les ressources partagées selon leur public et leurs autorisations de données.          |
+| Lecteur        | Consulte les contenus partagés en lecture sans les actions habituelles de modification ou de gestion. |
 
 ## Rejoindre et gérer
 

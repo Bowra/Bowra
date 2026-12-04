@@ -66,12 +66,13 @@ async def test_team_plugin_impact_lists_agents_that_select_it(tmp_path):
     assert [item["id"] for item in impact["scheduled_tasks"]] == ["job_1"]
 
 
-async def test_builtin_plugin_impact_follows_tool_membership_of_system_agents(tmp_path):
+async def test_builtin_plugin_impact_is_its_tool_group_from_every_source(tmp_path):
     path = await _db(tmp_path)
     impact = await disable_impact(path, "t1", "builtin_plugin", "web-research")
     assert {item["name"] for item in impact["system_agents"]} == {"compute", "lead", "marketing-analyst"}
-    # Team Agents that selected the built-in Plugin are affected; others are not.
-    assert [item["id"] for item in impact["team_agents"]] == ["ts_builtin"]
+    # The group's Tools go from every source: the Plugin, a direct selection, or a team Plugin bringing one.
+    assert [item["id"] for item in impact["team_agents"]] == ["ts_builtin", "ts_direct", "ts_plugin"]
+    assert [item["id"] for item in impact["scheduled_tasks"]] == ["job_3", "job_1"]
     settings = await disable_impact(path, "t1", "builtin_plugin", "settings-space-preferences")
     assert [item["name"] for item in settings["system_agents"]] == ["configuration-agent"]
 

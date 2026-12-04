@@ -13,7 +13,7 @@ from pathlib import Path
 import anyio
 import pytest
 from bowhead_core._db import SQLiteStoreBusy
-from bowhead_core.resource_disable import KEY_BUILTIN_PLUGINS_DISABLED, KEY_TEAM_PLUGINS_DISABLED
+from bowhead_core.resource_disable import KEY_BUILTIN_PLUGINS_DISABLED
 from bowhead_core.sqlite_domain_runtime import connect_sync
 from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_core.sqlite_mutation_guards import _FENCED_KEYS
@@ -41,7 +41,7 @@ def _running_turn(core: Path) -> Iterator[None]:
 
 
 def test_the_fenced_keys_are_the_privacy_and_access_settings() -> None:
-    assert set(_FENCED_KEYS["user_settings"][1]) == {SETTINGS_KEY_DREAMING_PAUSED, KEY_BUILTIN_PLUGINS_DISABLED, KEY_TEAM_PLUGINS_DISABLED}
+    assert set(_FENCED_KEYS["user_settings"][1]) == {SETTINGS_KEY_DREAMING_PAUSED, KEY_BUILTIN_PLUGINS_DISABLED}
 
 
 @pytest.mark.asyncio
@@ -65,7 +65,7 @@ async def test_a_privacy_setting_still_waits_for_the_core_lease(domain_directory
     store = UserSettingsStore(core)
     monkeypatch.setattr(_db, "AUTHORITY_BUSY_WAIT_SECONDS", 0.3)
     with _running_turn(core):
-        for key, value in ((SETTINGS_KEY_DREAMING_PAUSED, "true"), (KEY_TEAM_PLUGINS_DISABLED, '["plugin"]')):
+        for key, value in ((SETTINGS_KEY_DREAMING_PAUSED, "true"), (KEY_BUILTIN_PLUGINS_DISABLED, '["settings-personal-appearance"]')):
             with pytest.raises(SQLiteStoreBusy):
                 await store.set("u_1", key, value)
     await store.set("u_1", SETTINGS_KEY_DREAMING_PAUSED, "true")

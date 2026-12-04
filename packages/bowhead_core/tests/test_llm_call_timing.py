@@ -54,6 +54,15 @@ async def test_invoke_and_stream_timing_are_persisted_with_distinct_first_chunk_
     assert result.ok, result.error
     timings = [event.payload for event in recorded if event.event_type == "llm.call_timing"]
     assert len(timings) == 2
+    starts = [event for event in recorded if event.event_type == "llm.call_started"]
+    assert len(starts) == 2
+    for start, timing in zip(starts, timings, strict=True):
+        assert start.payload["trace_call_id"] == timing["trace_call_id"]
+        assert start.payload["started_at"] == timing["started_at"]
+        assert start.seq < timing["seq"]
+    prose = [event for event in recorded if event.event_type == "partial_answer" and event.payload.get("delta")]
+    assert prose
+    assert all(event.payload["trace_call_id"] == starts[-1].payload["trace_call_id"] for event in prose)
     assert [timing["mode"] for timing in timings] == ["invoke", "stream"]
     assert timings[0]["first_chunk_ms"] is None
     assert timings[0]["first_text_ms"] is None

@@ -19,7 +19,7 @@ Para usar un método en una tarea, selecciónelo desde `/` en el cuadro de mensa
 1. Abra **Mis Skills** y termine de editar y guardar su versión personal.
 2. Elija **Enviar al equipo** cuando esté disponible.
 3. Revise nombre, descripción, instrucciones, dependencias y uso previsto, y envíe.
-4. Cuando se requiera aprobación, un propietario o administrador del equipo revisa el envío en el flujo correspondiente.
+4. Cuando se requiera aprobación, un propietario o administrador del equipo revisa el envío en **Centro de capacidades → Skills → Skills del equipo**.
 
 Tras la aprobación, los miembros pueden encontrar la versión del equipo. La disponibilidad para todo el equipo y la activación personal de cada uno siguen determinando si puede usarse en una sesión.
 

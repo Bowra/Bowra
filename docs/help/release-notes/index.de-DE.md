@@ -2,6 +2,7 @@
 
 Community-Quellstände haben eine eigene Historie. Eine Anwendungsversion bedeutet nicht, dass Images oder ein gehosteter Dienst veröffentlicht wurden.
 
+- [v1.8.29](releases/v1.8.29.de-DE.md) — Teamressourcen und Spaces verwalten, Aufgabenzeiten prüfen und optionale Präsentationskommentare nutzen.
 - [v1.8.27](releases/v1.8.27.de-DE.md) — Frühere Gesprächsergebnisse nutzen, Office-Dateien bearbeiten und reichere Feishu-Antworten erhalten.
 - [v1.8.5](releases/v1.8.5.de-DE.md) — Eine Ergebnisliste nutzen, benannte Wissensdatenbanken organisieren und Bowra auf Spanisch verwenden.
 - [v1.7.95](releases/v1.7.95.de-DE.md) — Bibliotheksdateien anhängen, laufende Ergebnisse verfolgen und Notion- sowie n8n-Tools verbinden.

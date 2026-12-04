@@ -1,6 +1,8 @@
-"""Built-in Plugin and Tool state: team and personal disabling (Capability Center tech design §8.5).
+"""Built-in Plugin and Tool state (Capability Center tech design §8.5, IA P1 tech design §2.3).
 
-Endpoints require their existing authorization and resource guards.
+Built-in Tools have one Team switch each, and a general built-in Plugin's Tools can be switched as a group.
+Only the settings assistant's Plugins keep a Team and a personal switch of their own (they decide which
+settings forms the assistant may open). Endpoints require their existing authorization and resource guards.
 """
 
 from __future__ import annotations
@@ -12,7 +14,6 @@ from bowhead_core.audit_actions import AuditAction
 from bowhead_core.authoring_plugin_catalog import tools_all_turned_off
 from bowhead_core.resource_disable import (
     KEY_BUILTIN_PLUGINS_DISABLED,
-    KEY_TEAM_PLUGINS_DISABLED,
     KEY_TEAM_TOOL_STATES,
     disabled_names,
     tool_states,
@@ -20,7 +21,6 @@ from bowhead_core.resource_disable import (
     with_tool_state,
 )
 from bowhead_core.system_plugins import BuiltinPlugin, builtin_plugin_listing, builtin_plugins
-from bowhead_core.team_plugin_store import TeamPluginStore
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 
@@ -75,9 +75,10 @@ def _latest_plugins() -> dict[str, BuiltinPlugin]:
     return latest
 
 
-def _plugin(name: str) -> BuiltinPlugin:
+def _plugin(name: str, family: Literal["general", "settings"]) -> BuiltinPlugin:
+    """The latest version of a built-in Plugin of ``family``; any other name is not found."""
     plugin = _latest_plugins().get(name)
-    if plugin is None:
+    if plugin is None or plugin.family != family:
         raise HTTPException(404, detail={"error": {"code": "plugin_not_found"}})
     return plugin
 
@@ -126,15 +127,16 @@ def _plugin_view(
         "skill_count": len(plugin.exact_skill_grants),
         "prompt_modules": list(plugin.prompt_modules),
         "availability": list(plugin.availability),
-        "team_disabled": plugin.name in team_disabled,
-        "my_disabled": plugin.name in my_disabled,
+        # Only the settings assistant's Plugins have switches of their own.
+        "team_disabled": plugin.family == "settings" and plugin.name in team_disabled,
+        "my_disabled": plugin.family == "settings" and plugin.name in my_disabled,
         # Same readiness rule as the authoring catalog: ready while at least one Tool is available.
         "ready": not plugin.tools or len(unavailable) < len(plugin.tools),
         "unavailable_tools": unavailable,
         # Every Tool it brings is left out by a deployment switch: the page says so instead of "not ready".
         "not_in_deployment": bool(plugin.tools) and set(plugin.tools) <= absent,
-        # Every Tool it brings is turned off for the team on the Tools page: selecting it would add nothing.
-        "tools_disabled_by_team": tools_all_turned_off(plugin.tools, team_off) and not plugin.exact_skill_grants,
+        # Every Tool it brings is turned off for the team on the Tools page: it contributes nothing, Skills included.
+        "tools_disabled_by_team": tools_all_turned_off(plugin.tools, team_off),
     }
 
 
@@ -148,7 +150,6 @@ async def list_builtin_plugins(
     team_disabled = disabled_names(await _team_store(request).get(user.team_id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
     settings = _user_settings(request)
     my_disabled = disabled_names(await settings.get(user.id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
-    my_team_disabled = disabled_names(await settings.get(user.id, KEY_TEAM_PLUGINS_DISABLED), KEY_TEAM_PLUGINS_DISABLED)
     from bowhead_core.capability_resolver import deployment_absent_tools, resolve_capability_readiness, team_unavailable_tools
 
     # One readiness rule with the Tools page and the Agent editor (the team email service included).
@@ -162,8 +163,6 @@ async def list_builtin_plugins(
     team_off = await team_turned_off_tools(_user_store(request), user.team_id)
     return {
         "plugins": [_plugin_view(plugin, team_disabled, my_disabled, unconfigured, absent, team_off) for plugin in _latest_plugins().values()],
-        # Team Plugins this user disabled for themselves; team-level state stays on the team Plugin itself.
-        "team_plugins_my_disabled": sorted(my_team_disabled),
     }
 
 
@@ -175,7 +174,7 @@ async def put_builtin_plugin_team_state(
     user_store: UserStore = Depends(_user_store),
     user: User = Depends(_REQUIRE_TEAM_ADMIN),
 ) -> dict[str, Any]:
-    _plugin(name)
+    _plugin(name, "settings")
     key = KEY_BUILTIN_PLUGINS_DISABLED
     before, after = await _team_update(_team_store(request), user.team_id, key, user.id, lambda raw: with_name(raw, key, name, body.disabled))
     await _audit(request, user_store, user, key, name, before, after)
@@ -189,7 +188,7 @@ async def put_builtin_plugin_my_state(
     request: Request,
     user: User = Depends(_current_user),
 ) -> dict[str, Any]:
-    _plugin(name)
+    _plugin(name, "settings")
     key = KEY_BUILTIN_PLUGINS_DISABLED
     if not body.disabled and name in disabled_names(await _team_store(request).get(user.team_id, key), key):
         raise HTTPException(409, detail={"error": {"code": "disabled_by_team"}})
@@ -197,21 +196,33 @@ async def put_builtin_plugin_my_state(
     return {"name": name, "my_disabled": body.disabled}
 
 
-@router.put("/team-capabilities/{plugin_id}/my-state", dependencies=[Depends(require_not_readonly)])
-async def put_team_plugin_my_state(
-    plugin_id: str,
-    body: DisabledBody,
+@router.put("/builtin-plugins/{name}/tool-states", dependencies=[Depends(require_not_readonly)])
+async def put_builtin_plugin_tool_states(
+    name: str,
+    body: ToolStateBody,
     request: Request,
-    user: User = Depends(_current_user),
+    user_store: UserStore = Depends(_user_store),
+    user: User = Depends(_REQUIRE_TEAM_ADMIN),
 ) -> dict[str, Any]:
-    plugin = await TeamPluginStore(_user_store(request).db_path).get(user.team_id, plugin_id)
-    if plugin is None:
-        raise HTTPException(404, detail={"error": {"code": "plugin_not_found"}})
-    if not body.disabled and plugin["status"] != "active":
-        raise HTTPException(409, detail={"error": {"code": "disabled_by_team"}})
-    key = KEY_TEAM_PLUGINS_DISABLED
-    await _user_settings(request).update_value(user.id, key, lambda raw: with_name(raw, key, plugin_id, body.disabled))
-    return {"id": plugin_id, "my_disabled": body.disabled}
+    """Turn every Tool of a general built-in Plugin on or off for the Team in one write and one audit row."""
+    tools = [tool for tool in _plugin(name, "general").tools if tool in USER_VISIBLE_TOOLS]
+    store = _team_store(request)
+    key = KEY_TEAM_TOOL_STATES
+    current = tool_states(await store.get(user.team_id, key))
+    turning_on_high_risk = body.enabled and any(
+        not current[tool]["enabled"] and TOOL_RISKS[tool] == "external_write" for tool in tools if tool in current
+    )
+    if turning_on_high_risk and not body.acknowledge_risk:
+        raise HTTPException(422, detail={"error": {"code": "risk_acknowledgement_required"}})
+
+    def mutate(raw: str | None) -> str:
+        for tool in tools:
+            raw = with_tool_state(raw, tool, enabled=body.enabled)
+        return raw or "{}"
+
+    before, after = await _team_update(store, user.team_id, key, user.id, mutate)
+    await _audit(request, user_store, user, key, f"builtin_plugin:{name}", before, after)
+    return {"name": name, "enabled": body.enabled, "tools": tools}
 
 
 @router.get("/builtin-tools")

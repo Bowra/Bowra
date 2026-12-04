@@ -175,6 +175,10 @@ async def test_revise_files_targets_are_classified_and_report_recorded_versions(
     # Regression check N10: the same filename is recorded automatically; revises is only for a renamed file.
     assert "original's filename is recorded as its next version automatically" in line
     assert f'`revises={{"<new name>": "{first.id}"}}`' in line and "《input.csv》 cannot be versioned" in line
+    # office-comments tech design §5: the style-keeping writer is named only for decks and Word files.
+    assert "office_edit" not in line
+    deck = FileTarget(artifact_id=first.id, name="review.pptx", type="pptx", versionable=True, lineage_root=first.id)
+    assert "`office_edit` in the sandbox writes text, table cells and chart values" in file_target_context_line([deck])
     listed = await store.list_session_deliverables(session_id="s1", user_id="u")
     assert f"artifact_id={second.id}" in render_delivered_files_block(listed) and "version=2" in render_delivered_files_block(listed)
 

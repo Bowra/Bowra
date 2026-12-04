@@ -19,6 +19,7 @@ Each function edits the presentation in memory; nothing is saved until `prs.save
 from __future__ import annotations
 
 import copy
+import difflib
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -165,8 +166,67 @@ def find_text(prs: Any, needle: str) -> list[dict[str, Any]]:
 
 
 def _write(text_frame: Any, text: Any) -> None:
-    """Replace the text, keeping the first paragraph's and first run's formatting for every line."""
+    """Replace the text, one paragraph per line, keeping the formatting of what does not change.
+
+    A line equal to a current paragraph leaves that paragraph as it is. A changed line is written by
+    the inline editor's writer (`bh_presentation_edit.write_keep_styles`): unchanged characters keep
+    their runs, new ones take the style around them. An added line copies the paragraph before it (the
+    one after it at the start); a removed line removes its paragraph. When a paragraph holds a line
+    break, or the writer refuses the text, every line takes the first paragraph's and first run's
+    format instead. Emptying the text keeps one empty run in that format, so text written later
+    looks like the text that was there.
+    """
+    lines = ("" if text is None else str(text)).split("\n")
     body = text_frame._txBody
+    if lines == [""] or not _write_keeping_styles(body, lines):
+        _write_flat(body, lines)
+
+
+def _write_keeping_styles(body: Any, lines: list[str]) -> bool:
+    try:
+        from bh_presentation_edit import EditRefused, paragraph_text, write_keep_styles
+    except ImportError:
+        return False
+    paragraphs = body.findall(qn("a:p"))
+    if not paragraphs or any(paragraph.find(qn("a:br")) is not None for paragraph in paragraphs):
+        return False
+    backup = copy.deepcopy(body)
+    try:
+        current = [paragraph_text(paragraph) for paragraph in paragraphs]
+        matcher = difflib.SequenceMatcher(a=current, b=lines, autojunk=False)
+        # Back to front, so the positions of the blocks still to come stay valid.
+        for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
+            if tag == "equal":
+                continue
+            pairs = min(i2 - i1, j2 - j1)
+            for offset in range(pairs):
+                write_keep_styles(paragraphs[i1 + offset], lines[j1 + offset])
+            for offset in range(i1 + pairs, i2):
+                body.remove(paragraphs[offset])
+            added = lines[j1 + pairs : j2]
+            if not added:
+                continue
+            after = paragraphs[i1 + pairs - 1] if pairs else (paragraphs[i1 - 1] if i1 > 0 else None)
+            model = after if after is not None else paragraphs[i1]
+            for line in added:
+                paragraph = copy.deepcopy(model)
+                write_keep_styles(paragraph, line)
+                if after is not None:
+                    after.addnext(paragraph)
+                else:
+                    model.addprevious(paragraph)
+                after = paragraph
+    except EditRefused:
+        for child in list(body):
+            body.remove(child)
+        for child in list(backup):
+            body.append(child)
+        return False
+    return True
+
+
+def _write_flat(body: Any, lines: list[str]) -> None:
+    """Every line takes the first paragraph's and first run's format."""
     paragraphs = body.findall(qn("a:p"))
     first = paragraphs[0] if paragraphs else None
     paragraph_properties = first.find(qn("a:pPr")) if first is not None else None
@@ -181,7 +241,7 @@ def _write(text_frame: Any, text: Any) -> None:
     run_properties = copy.deepcopy(run_properties) if run_properties is not None else None
     for paragraph in paragraphs:
         body.remove(paragraph)
-    for line in ("" if text is None else str(text)).split("\n"):
+    for line in lines:
         paragraph = body.add_p()
         if paragraph_properties is not None:
             paragraph.insert(0, copy.deepcopy(paragraph_properties))
@@ -194,7 +254,7 @@ def _write(text_frame: Any, text: Any) -> None:
 
 
 def set_text(prs: Any, slide: int, shape_id: int, text: str) -> None:
-    """Replace a text shape's text; each line keeps the format of the shape's first paragraph and run."""
+    """Replace a text shape's text, one paragraph per line; what does not change keeps its format (see `_write`)."""
     shape = _shape(prs, slide, shape_id)
     if not getattr(shape, "has_text_frame", False) or not shape.has_text_frame:
         raise ValueError(f"shape {shape_id} '{shape.name}' on slide {slide} has no text frame; use set_table for a table.")

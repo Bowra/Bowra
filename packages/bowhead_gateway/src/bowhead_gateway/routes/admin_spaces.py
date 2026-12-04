@@ -194,10 +194,6 @@ class RestoreSpaceBody(RevisionBody):
     recovery_admin_user_id: str | None = Field(None, min_length=1, max_length=128)
 
 
-class SpaceAdminBody(BaseModel):
-    user_id: str = Field(..., min_length=1, max_length=128)
-
-
 @router.get("")
 async def list_team_spaces(
     status: Literal["active", "archived", "all"] = "active",
@@ -286,15 +282,16 @@ async def get_team_space(
         _raise_space_error(exc)
 
 
-@router.get("/{workspace_id}/admins")
-async def list_team_space_admins(
+@router.get("/{workspace_id}/members")
+async def list_team_space_members(
     workspace_id: str,
     caller: User = Depends(_current_user),
     store: UserStore = Depends(_store),
 ) -> dict[str, Any]:
-    """List assignable Team members and current Space administrators.
+    """List a Space's members with their Space and Team roles for Team governance.
 
-    This is governance data only; a caller does not need to be a Space member.
+    The Team owner and Team administrators may read any Space in their Team, archived ones included, without being a
+    member; membership grants and removals go through the member workspace-grant routes.
     """
     try:
         await store.get_team_workspace_governance(
@@ -304,71 +301,12 @@ async def list_team_space_admins(
         )
     except SpaceGovernanceError as exc:
         _raise_space_error(exc)
-    members = await store.list_members(workspace_id)
     return {
-        "admins": [member for member in members if member["role"] == "admin"],
-        "team_members": await store.list_active_team_members_for_governance(caller.team_id),
+        "items": await store.list_space_members_for_governance(
+            team_id=caller.team_id,
+            workspace_id=workspace_id,
+        )
     }
-
-
-@router.put(
-    "/{workspace_id}/admins",
-    dependencies=[Depends(require_not_readonly)],
-)
-async def grant_team_space_admin(
-    workspace_id: str,
-    body: SpaceAdminBody,
-    caller: User = Depends(_current_user),
-    store: UserStore = Depends(_store),
-) -> dict[str, Any]:
-    try:
-        await store.get_team_workspace_governance(
-            team_id=caller.team_id,
-            caller_user_id=caller.id,
-            workspace_id=workspace_id,
-        )
-        team_members = await store.list_active_team_members_for_governance(caller.team_id)
-        if body.user_id not in {str(member["user_id"]) for member in team_members}:
-            raise HTTPException(422, {"code": "space_admin_not_active_team_member"})
-        role = await store.get_member_role(workspace_id, body.user_id)
-        if role is None:
-            await store.add_member(
-                workspace_id=workspace_id,
-                user_id=body.user_id,
-                role="admin",
-                invited_by=caller.id,
-            )
-        elif role != "admin":
-            await store.update_member_role(workspace_id, body.user_id, "admin")
-    except SpaceGovernanceError as exc:
-        _raise_space_error(exc)
-    return {"ok": True, "workspace_id": workspace_id, "user_id": body.user_id}
-
-
-@router.delete(
-    "/{workspace_id}/admins/{user_id}",
-    dependencies=[Depends(require_not_readonly)],
-)
-async def revoke_team_space_admin(
-    workspace_id: str,
-    user_id: str,
-    caller: User = Depends(_current_user),
-    store: UserStore = Depends(_store),
-) -> dict[str, Any]:
-    try:
-        await store.get_team_workspace_governance(
-            team_id=caller.team_id,
-            caller_user_id=caller.id,
-            workspace_id=workspace_id,
-        )
-    except SpaceGovernanceError as exc:
-        _raise_space_error(exc)
-    if await store.get_member_role(workspace_id, user_id) != "admin":
-        raise HTTPException(404, {"code": "space_admin_not_found"})
-    if await store.count_active_workspace_admins(workspace_id) <= 1:
-        raise HTTPException(409, {"code": "last_space_admin"})
-    await store.update_member_role(workspace_id, user_id, "member")
-    return {"ok": True, "workspace_id": workspace_id, "user_id": user_id}
 
 
 @router.post(

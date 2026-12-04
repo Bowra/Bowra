@@ -57,8 +57,8 @@ describe("styles/ui-refresh-pages-settings.css: every rule starts with the :root
 describe("共用：分区标题、卡片列表", () => {
   it("页头是共享的 SettingsPageHeader，这一组不再自写页头", () => {
     // The routes draw the head; the pages add their actions and meta through the settings head slot.
-    for (const route of ["datasource", "scheduled", "tools"]) {
-      const src = read(`app/(app)/team/settings/${route}/page.tsx`);
+    for (const route of ["team/settings/datasource", "scheduled", "team/settings/tools"]) {
+      const src = read(`app/(app)/${route}/page.tsx`);
       expect(src, route).toMatch(/header=\{<(SettingsPageHeader|ToolsSettingsHeader) /);
     }
     expect(read("components/settings/tools/tools-manager.tsx")).toContain("<SettingsPageHeader");
@@ -128,7 +128,7 @@ describe("系统内置智能体与团队流程", () => {
     // The row binds the localized agent name once (4886dd248) and reuses it for every accessible label.
     expect(sa).toContain("const name = builtinName(item, agentLabels);");
     expect(sa).toContain('label={t("more_actions_for", { name })}');
-    const wf = read("app/(app)/team/settings/workflows/page.tsx");
+    const wf = read("components/settings/team-skills-content.tsx");
     expect(wf).toContain('{ id: "delete", label: t("action_delete"), danger: true, onSelect: () => onDelete(r) }');
     expect(wf).toContain('...(r.approval === "approved" ? [{ id: "share", label: t("action_share"), onSelect: () => onShare(r) }] : [])');
     expect(wf).not.toMatch(/fg: "#7a5e1c"/);

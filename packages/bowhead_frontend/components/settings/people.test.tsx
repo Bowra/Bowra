@@ -365,7 +365,6 @@ describe("SettingsPeople", () => {
 
     fireEvent.change(search, { target: { value: "no-match" } });
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("请调整搜索词或团队角色"));
-    expect(screen.getByRole("tab", { name: "成员 · 匹配 0" })).toBeTruthy();
 
     fireEvent.change(search, { target: { value: "" } });
     await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(4));
@@ -419,7 +418,7 @@ describe("SettingsPeople", () => {
     expect(screen.getAllByRole("navigation", { name: /列表.*分页/ })).toHaveLength(2);
   });
 
-  it("shows labels for member tier and last activity", async () => {
+  it("shows the plan and last activity as two labelled columns", async () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
@@ -427,8 +426,37 @@ describe("SettingsPeople", () => {
 
     const row = (await screen.findByText("member@example.com")).closest("tr");
     expect(row).not.toBeNull();
-    expect(within(row!).getByText("套餐")).toBeTruthy();
-    expect(within(row!).getByText("最后活跃")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "套餐" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "最后活跃" })).toBeTruthy();
+    expect(row!.querySelector(".team-members-table__tier")?.getAttribute("data-label")).toBe("套餐");
+    expect(row!.querySelector(".team-members-table__activity")?.getAttribute("data-label")).toBe("最后活跃");
+  });
+
+  it("puts the member list straight under the head when there can be no invites, and keeps both tabs in SaaS", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    const { unmount } = renderIntl(<PeopleWithHead />);
+    await screen.findByText("member@example.com");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    unmount();
+
+    arrangeInviteAvailable();
+    renderIntl(<PeopleWithHead />);
+    await screen.findByText("member@example.com");
+    expect(screen.getByRole("tab", { name: /成员/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /待接受邀请/ })).toBeTruthy();
+  });
+
+  it("keeps one pager with the page size, under the list, when every member fits on one page", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue({ ...members, total: 11 });
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    renderIntl(<PeopleWithHead />);
+    await screen.findByText("member@example.com");
+    // 11 people fit one page of 25; the size can still go down to 10, so the bottom bar stays, and the top one goes.
+    expect(screen.getAllByRole("navigation", { name: /分页/ })).toHaveLength(1);
+    expect(screen.getByRole("combobox", { name: "每页显示" })).toBeTruthy();
   });
 
   it("clears selected members and hides old rows as soon as search changes", async () => {
@@ -448,7 +476,7 @@ describe("SettingsPeople", () => {
   });
 
   it("does not show a filtered count as the team total while clearing a role filter", async () => {
-    arrangeCommon();
+    arrangeInviteAvailable();
     let unfilteredRequests = 0;
     vi.mocked(fetchAdminMembers).mockImplementation(async (opts) => {
       if (opts?.role === "team_admin") return { ...members, items: [members.items[1]], total: 1 };
@@ -614,7 +642,7 @@ describe("SettingsPeople", () => {
 
     renderIntl(<PeopleWithHead />);
 
-    await screen.findByRole("tab", { name: /成员/ });
+    await screen.findByText("member@example.com");
     expect(screen.getByRole("button", { name: "添加成员" })).toBeTruthy();
     expect(screen.getAllByText("管理员").length).toBeGreaterThan(0);
     expect(screen.queryAllByText("修改角色").length).toBe(0);
@@ -638,7 +666,7 @@ describe("SettingsPeople", () => {
 
     renderIntl(<PeopleWithHead />);
 
-    await screen.findByRole("tab", { name: /成员/ });
+    await screen.findByText("member@example.com");
     openMemberMoreMenu("Member");
     fireEvent.click(screen.getByRole("menuitem", { name: "转让负责人…" }));
     expect(screen.getByText(/确认将团队负责人转让给 Member/)).toBeTruthy();
@@ -855,46 +883,6 @@ describe("SettingsPeople", () => {
     },
   );
 
-
-  it("lets audit_admin view workspace grants as read-only", async () => {
-    arrangeCommon();
-    vi.mocked(fetchAdminMembers).mockResolvedValue({
-      ...members,
-      your_role: "audit_admin",
-    });
-    vi.mocked(fetchMe).mockResolvedValue({
-      ...baseMe,
-      team_role: "audit_admin",
-      is_team_admin: false,
-    });
-    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
-      user_id: "u_member",
-      items: [
-        {
-          workspace_id: "ws_people",
-          name: "People Space",
-          description: null,
-          status: "active",
-          role: null,
-          joined_at: null,
-        },
-      ],
-    });
-
-    renderIntl(<PeopleWithHead />);
-
-    await screen.findByRole("searchbox", { name: "搜索成员" });
-    openMemberMoreMenu("Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: "管理空间权限" }));
-
-    fireEvent.click(await screen.findByRole("button", { name: "查看其他空间" }));
-    await screen.findByText("People Space");
-    expect(screen.getByText(/你可以查看空间授权/)).toBeTruthy();
-    expect(screen.getByText("未授权")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "授权" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
-    expect(screen.queryByRole("dialog", { name: "Member 的空间授权" })).toBeNull();
-  });
 
   it("does not auto-grant a workspace when choosing a role for an empty grant", async () => {
     arrangeCommon();

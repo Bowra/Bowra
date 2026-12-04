@@ -33,8 +33,7 @@ async def validate_resource_binding(resources: AgentCoachResources, *, target: d
             selected = detail.get("can_select") is True and reference["id"] in definition.get("tool_refs", [])
         elif kind == "capability":
             if detail.get("can_select") is not True:
-                reason = "disabled_by_me" if detail.get("restriction") == "disabled_by_me" else "not_ready"
-                raise ValueError(f"resource_binding_plugin_{reason}")
+                raise ValueError("resource_binding_plugin_not_ready")
             selected = reference["id"] in definition.get("capability_ids", [])
         else:
             # A Skill not offered for selection has no exact grant to copy, but a candidate may still keep it.

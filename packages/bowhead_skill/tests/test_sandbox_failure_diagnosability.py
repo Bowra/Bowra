@@ -201,6 +201,37 @@ def test_artifact_404_points_at_the_gateway_base_path(tmp_path) -> None:
     assert "https://host.example" in msg  # Include the actual base so operations can immediately spot the missing part.
 
 
+def test_files_api_404_names_the_id_and_not_the_gateway(tmp_path) -> None:
+    """The files API's own 404 (JSON `file_not_found`) means no readable file has the id. It used to be
+    explained as an existing file behind a wrong gateway address, and the model resent the same call."""
+    import io
+    import urllib.error
+
+    r = _runner()
+    body = b'{"detail": {"error": {"code": "file_not_found"}}}'
+
+    class _Opener:
+        def open(self, *_a, **_kw):
+            raise urllib.error.HTTPError(
+                "http://h/api/v1/files/art_5bd45dfd3d40", 404, "Not Found", {"Content-Type": "application/json"}, io.BytesIO(body)
+            )
+
+    orig = r.urllib.request.build_opener
+    r.urllib.request.build_opener = lambda *_a, **_kw: _Opener()
+    try:
+        try:
+            r._fetch_artifact("art_5bd45dfd3d40", "https://host.example", tmp_path / "file", max_bytes=1024)
+        except RuntimeError as e:
+            msg = str(e)
+        else:
+            raise AssertionError("expected RuntimeError")
+    finally:
+        r.urllib.request.build_opener = orig
+
+    assert "file_not_found" in msg and "art_5bd45dfd3d40" in msg
+    assert "BOWHEAD_GATEWAY_URL" not in msg and "base path" not in msg
+
+
 def test_non_404_http_error_is_not_reinterpreted(tmp_path) -> None:
     """负对照：401/500 不是前缀问题，别硬套这套说辞。"""
     import urllib.error
@@ -320,7 +351,7 @@ def test_declared_but_unfetched_does_not_blame_the_caller(tmp_path) -> None:
     )
     assert "KeyError" in err
     assert "没有声明任何输入" not in err, "把平台取不到说成了调用方没声明"
-    assert "rows" in err and "没能取到" in err
+    assert "rows" in err and "could not be fetched" in err
     assert "input errors" in err, "没把人指向真正写着原因的那一行"
 
 
@@ -331,7 +362,7 @@ def test_partial_fetch_failure_names_both_sides(tmp_path) -> None:
         "INPUTS['rows']\n",
         {"inputs": {"ok1": {"path": "/x/ok1.csv"}}, "_unresolved_inputs": ["rows"]},
     )
-    assert "rows" in err and "没能取到" in err
+    assert "rows" in err and "could not be fetched" in err
     assert "ok1" in err, "没列出仍然可用的 key"
 
 
@@ -339,9 +370,9 @@ def test_no_unresolved_keeps_the_original_two_branches(tmp_path) -> None:
     """★ 负对照：没有取失败时，原来两条话术一个字都不许变。"""
     shape = 'python_exec(code="<python>", inputs={"rows": {"artifact_id": "art_..."}})'
     empty = _run_scaffold(tmp_path, "INPUTS['rows']\n", {"inputs": {}, "_call_shape": shape})
-    assert "没有声明任何输入" in empty and "没能取到" not in empty
+    assert "没有声明任何输入" in empty and "could not be fetched" not in empty
     mism = _run_scaffold(tmp_path, "INPUTS['rows']\n", {"inputs": {"d16": {"path": "/x/d16.csv"}}})
-    assert "自己起的名字" in mism and "没能取到" not in mism
+    assert "自己起的名字" in mism and "could not be fetched" not in mism
 
 
 def test_runner_wires_unresolved_names_end_to_end(tmp_path, monkeypatch) -> None:
@@ -372,7 +403,7 @@ def test_runner_wires_unresolved_names_end_to_end(tmp_path, monkeypatch) -> None
 
     result = _json.loads((workdir / "result.json").read_text(encoding="utf-8"))
     assert result["ok"] is False
-    assert "没能取到" in result["stderr"], "真跑一遍拿到的仍是旧话术"
+    assert "could not be fetched" in result["stderr"], "真跑一遍拿到的仍是旧话术"
     assert "没有声明任何输入" not in result["stderr"]
 
 

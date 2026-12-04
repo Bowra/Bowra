@@ -81,7 +81,7 @@ import type { TestChangeState } from "./agent-version-validation";
 import { PluginUpdateNotice } from "./plugin-update-notice";
 import { AgentLocalizationPanel } from "./agent-localization-panel";
 import { AgentKnowledgeSourcesPanel } from "./agent-knowledge-sources-panel";
-import { KNOWLEDGE_SEARCH_TOOL } from "@/lib/agent-knowledge-sources";
+import { KNOWLEDGE_PLUGIN_ID, KNOWLEDGE_SEARCH_TOOL, KNOWLEDGE_TOOLS } from "@/lib/agent-knowledge-sources";
 import { AgentOptionalSkillsPanel } from "./agent-optional-skills-panel";
 import { optionalSkillsNeedPrivateAudience } from "@/lib/agent-runtime-extensions";
 import { agentReleaseBlockedText, agentReleaseErrorKey, agentReleaseReasonKey } from "./agent-release-reason";
@@ -97,7 +97,7 @@ import type { ReleaseBarTrialHost } from "./agent-version-validation";
 import { useAgentTrialLayout } from "./agent-trial-layout";
 import { toast } from "@/lib/use-toast";
 import { copyTextWithFallback } from "@/lib/clipboard";
-import { type PickerPlugin, ResourcePluginPicker, ResourceSummary, ResourceToolPicker, pluginMatches, pluginToolOwners, pluginsFromCatalog, visiblePlugins } from "@/components/ui/resource-picker";
+import { OTHER_TOOL_GROUP, type PickerPlugin, ResourcePluginPicker, ResourceSummary, ResourceToolPicker, pluginMatches, pluginToolOwners, pluginsFromCatalog, toolGroupOrder, toolGroups, visiblePlugins } from "@/components/ui/resource-picker";
 import { randomUuid } from "@/lib/random-id";
 import { releaseNoteText } from "@/lib/agent-release-notes";
 import { type HttpFailureReasonOptions, withHttpFailureReason } from "@/lib/user-facing-error";
@@ -1487,14 +1487,14 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
   }
 
   const archived = detail.aggregate.lifecycle_state === "archived";
-  // Knowledge sources take effect only when the draft being edited (unsaved changes count) can search: its own Tools or
-  // its Plugins' carry the knowledge search Tool. Otherwise the knowledge row and panel say so, and where it is added.
+  // Knowledge sources take effect only when the draft being edited (unsaved changes count) has a knowledge Tool: its own
+  // Tools or its Plugins' (IA P1 tech design §8). Otherwise the knowledge row and panel say so, and where it is added.
   const draftToolRefs = new Set([
     ...draft.toolRefs,
     ...pluginToolOwner.keys(),
     ...(pickerPlugins.length ? [] : teamPlugins.filter((plugin) => draft.pluginIds.includes(plugin.id)).flatMap((plugin) => plugin.tool_refs)),
   ]);
-  const knowledgeSearchWarning = draftToolRefs.has(KNOWLEDGE_SEARCH_TOOL) ? null : t("knowledge_sources_search_missing", {
+  const knowledgeSearchWarning = [...draftToolRefs].some((ref) => KNOWLEDGE_TOOLS.has(ref)) ? null : t("knowledge_sources_search_missing", {
     plugin: pickerPlugins.find((plugin) => plugin.kind === "builtin" && plugin.tools.includes(KNOWLEDGE_SEARCH_TOOL))?.name ?? t("knowledge_sources_search_plugin"),
     section: configV2 ? v2t("section_uses") : t("version_config_section_uses"),
     action: configV2 ? v2t("uses_add") : t("version_config_resources_add_action"),
@@ -1800,19 +1800,41 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
       </ul>
     </Disclosure>
   ) : null;
-  const pluginsWithTools = pickedPlugins.filter((plugin) => plugin.tools.length > 0);
-  const usesGroups: Array<{ key: string; title: string; countLabel?: string; rows: ReactNode[] }> = [
-    { key: "plugins", title: v2t("kind_plugin"), rows: [
-      ...pickedPlugins.map((plugin) => <ConfigRow key={`plugin:${plugin.id}`} title={plugin.name} meta={v2t(plugin.guidance ? "plugin_meta_guidance" : "plugin_meta", { count: plugin.tools.length })} action={!archived ? <RemoveButton name={plugin.name} onRemove={() => togglePlugin(plugin)} /> : null}>{pluginContents(plugin)}</ConfigRow>),
+  // Built-in Tools sit in their built-in Plugin's group, like the Tools page (IA P1 tech design §8); a Plugin's own Tools
+  // are listed in its row's 包含, so they get no rows of their own here.
+  const toolGroupOf = toolGroups(pickerPlugins);
+  const toolGroupTitles = new Map(pickerPlugins.filter((plugin) => plugin.kind === "builtin").map((plugin) => [plugin.id.replace(/^builtin:/, ""), plugin.name]));
+  const builtinToolGroups = toolGroupOrder(pickerPlugins)
+    .map((key) => ({ key, tools: selectedTools.filter((tool) => toolGroupOf(tool.stable_ref) === key) }))
+    .filter((group) => group.tools.length > 0);
+  // Knowledge sources narrow the knowledge Tools, so they sit with them: under the Knowledge base Plugin's row when it is
+  // picked, else under the knowledge Tool group; with neither they stay in the settings list below, with the warning.
+  const knowledgeGroupKey = KNOWLEDGE_PLUGIN_ID.replace(/^builtin:/, "");
+  const knowledgeHome: "plugin" | "tools" | null = pickedPlugins.some((plugin) => plugin.id === KNOWLEDGE_PLUGIN_ID) ? "plugin"
+    : builtinToolGroups.some((group) => group.key === knowledgeGroupKey) ? "tools" : null;
+  const knowledgeRow = knowledgeSummary.available ? <ConfigRow key="knowledge" title={t("knowledge_sources_title")} meta={knowledgeSummary.line} tone={knowledgeSearchWarning ? "warning" : undefined} action={<Button size="sm" variant="ghost" aria-label={v2t("edit_named", { name: t("knowledge_sources_title") })} onClick={() => setDrawer("knowledge")}>{v2t("edit")}</Button>}>
+    {knowledgeSearchWarning ? <small role="note" data-testid="knowledge-search-warning">{knowledgeSearchWarning}</small> : null}
+  </ConfigRow> : null;
+  const toolRow = (tool: (typeof selectedTools)[number]) => {
+    const plugin = pluginBroughtBy.get(tool.stable_ref);
+    const meta = [toolMeta(tool), plugin ? v2t("tool_also_in_plugin", { name: plugin }) : null].filter(Boolean).join(" · ") || undefined;
+    return <ConfigRow key={`tool:${tool.stable_ref}`} title={localizedToolText(tool).name} meta={meta} action={!archived ? <RemoveButton name={localizedToolText(tool).name} onRemove={() => toggle("toolRefs", tool.stable_ref)} /> : null} />;
+  };
+  // `count` is what the group holds; subheads and the rows of settings that sit with a group are not counted.
+  const usesGroups: Array<{ key: string; title: string; count: number; countLabel?: string; rows: ReactNode[] }> = [
+    { key: "plugins", title: v2t("kind_plugin"), count: pickedPlugins.length + legacyPickedTeamPlugins.length, rows: [
+      ...pickedPlugins.flatMap((plugin) => [
+        <ConfigRow key={`plugin:${plugin.id}`} title={plugin.name} meta={v2t(plugin.guidance ? "plugin_meta_guidance" : "plugin_meta", { count: plugin.tools.length })} action={!archived ? <RemoveButton name={plugin.name} onRemove={() => togglePlugin(plugin)} /> : null}>{pluginContents(plugin)}</ConfigRow>,
+        ...(plugin.id === KNOWLEDGE_PLUGIN_ID && knowledgeHome === "plugin" && knowledgeRow ? [knowledgeRow] : []),
+      ]),
       ...legacyPickedTeamPlugins.map((plugin) => <ConfigRow key={`team-plugin:${plugin.id}`} title={plugin.name} meta={plugin.description} action={!archived ? <RemoveButton name={plugin.name} onRemove={() => update({ pluginIds: draft.pluginIds.filter((id) => id !== plugin.id) })} /> : null} />),
     ] },
-    { key: "tools", title: v2t("kind_tool"), countLabel: v2t("tools_usable", { count: usableToolCount }), rows: [
-      ...(selectedTools.length || missingTools.length ? [<ConfigSubhead key="sub:builtin">{v2t("tools_from_builtin")}</ConfigSubhead>] : []),
-      ...selectedTools.map((tool) => {
-        const plugin = pluginBroughtBy.get(tool.stable_ref);
-        const meta = [toolMeta(tool), plugin ? v2t("tool_also_in_plugin", { name: plugin }) : null].filter(Boolean).join(" · ") || undefined;
-        return <ConfigRow key={`tool:${tool.stable_ref}`} title={localizedToolText(tool).name} meta={meta} action={!archived ? <RemoveButton name={localizedToolText(tool).name} onRemove={() => toggle("toolRefs", tool.stable_ref)} /> : null} />;
-      }),
+    { key: "tools", title: v2t("kind_tool"), count: selectedTools.length + missingTools.length + selectedToolConnections.length + missingToolConnections.length, countLabel: v2t("tools_usable", { count: usableToolCount }), rows: [
+      ...builtinToolGroups.flatMap((group) => [
+        <ConfigSubhead key={`sub:builtin:${group.key}`}>{group.key === OTHER_TOOL_GROUP ? v2t("tools_group_builtin_other") : v2t("tools_group_builtin", { group: toolGroupTitles.get(group.key) ?? group.key })}</ConfigSubhead>,
+        ...group.tools.map(toolRow),
+        ...(group.key === knowledgeGroupKey && knowledgeHome === "tools" && knowledgeRow ? [knowledgeRow] : []),
+      ]),
       ...missingTools.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={t("release_remove_to_publish")} action={!archived ? <RemoveButton name={ref} onRemove={() => toggle("toolRefs", ref)} /> : null} />),
       ...(selectedToolConnections.length || missingToolConnections.length ? [<ConfigSubhead key="sub:connections">{v2t("tools_from_connections")}</ConfigSubhead>] : []),
       ...selectedToolConnections.map((connection) => <ConfigRow key={`connection:${connection.id}`} title={connection.name} meta={toolConnectionSummary(connection)} action={!archived ? <RemoveButton name={connection.name} onRemove={() => toggleToolConnection(connection)} /> : null}>
@@ -1826,12 +1848,8 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
         <ConfigSubhead key="sub:personal">{v2t("tools_from_personal")}</ConfigSubhead>,
         <ConfigRow key="personal" title={v2t("personal_row_title")} meta={v2t("personal_row_meta")} action={<Button size="sm" variant="ghost" aria-label={v2t("manage_named", { name: v2t("personal_row_title") })} onClick={() => setDrawer("connections")}>{v2t("manage")}</Button>} />,
       ] : []),
-      ...(pluginsWithTools.length ? [
-        <ConfigSubhead key="sub:plugins">{v2t("tools_from_plugins")}</ConfigSubhead>,
-        ...pluginsWithTools.map((plugin) => <ConfigRow key={`plugin-tools:${plugin.id}`} title={v2t("plugin_brings", { name: plugin.name, count: plugin.tools.length })} meta={listFormatter.format(plugin.tools.map(refName))} />),
-      ] : []),
     ] },
-    { key: "skills", title: v2t("kind_skill"), rows: [
+    { key: "skills", title: v2t("kind_skill"), count: selectedSkills.length + missingSkills.length, rows: [
       ...selectedSkills.map((skill) => {
         const requiredByNames = selectedSkills.filter((candidate) => (candidate.required_skills ?? []).includes(skill.name)).map((candidate) => authoringSkillTitle(candidate));
         const name = authoringSkillTitle(skill, locale);
@@ -1840,6 +1858,10 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
         </ConfigRow>;
       }),
       ...missingSkills.map((name) => <ConfigRow key={`missing-skill:${name}`} tone="warning" title={name} meta={t("release_remove_to_publish")} action={!archived ? <RemoveButton name={name} onRemove={() => toggleSkill(name)} /> : null} />),
+      // Optional read-only methods are Skills loaded only when someone picks one for a single task (owner decision 5,
+      // 2026-12-04): a sub-list of 技能 with its own add and remove in the methods panel, not an option on each Skill.
+      <ConfigSubhead key="sub:optional-methods">{v2t("methods_subhead")}</ConfigSubhead>,
+      <ConfigRow key="optional-methods" title={v2t("methods_title")} meta={optionalMethodsLine} action={<Button size="sm" variant="ghost" aria-label={v2t("configure_named", { name: v2t("methods_title") })} onClick={() => setDrawer("methods")}>{v2t("configure")}</Button>} />,
     ] },
   ];
   const unresolvedPrincipals = draft ? [...draft.groupIds.filter((id) => !groups.some((group) => group.id === id)), ...draft.userIds.filter((id) => !users.some((user) => user.id === id))] : [];
@@ -1916,13 +1938,8 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
       {audienceBlockedSkills.length ? <p className="am-release-inline-error">{t("release_personal_skill_private_only")}</p> : null}
       {/* Config-form R3: rows of one kind sit under one title with their count, instead of a kind column on every row. */}
       <div className="am-cfg2-groups" role="group" aria-label={v2t("uses_selected")}>
-        {usesGroups.map((group) => group.rows.length ? <ConfigGroup key={group.key} id={`agent-uses-${group.key}`} title={group.title} count={group.rows.length} countLabel={group.countLabel}>{group.rows}</ConfigGroup> : null)}
-        <ul className="am-cfg2-rows am-cfg2-settings-rows">
-          {knowledgeSummary.available ? <ConfigRow title={t("knowledge_sources_title")} meta={knowledgeSummary.line} tone={knowledgeSearchWarning ? "warning" : undefined} action={<Button size="sm" variant="ghost" aria-label={v2t("edit_named", { name: t("knowledge_sources_title") })} onClick={() => setDrawer("knowledge")}>{v2t("edit")}</Button>}>
-            {knowledgeSearchWarning ? <small role="note" data-testid="knowledge-search-warning">{knowledgeSearchWarning}</small> : null}
-          </ConfigRow> : null}
-          <ConfigRow title={v2t("methods_title")} meta={optionalMethodsLine} action={<Button size="sm" variant="ghost" aria-label={v2t("configure_named", { name: v2t("methods_title") })} onClick={() => setDrawer("methods")}>{v2t("configure")}</Button>} />
-        </ul>
+        {usesGroups.map((group) => group.rows.length ? <ConfigGroup key={group.key} id={`agent-uses-${group.key}`} title={group.title} count={group.count} countLabel={group.countLabel}>{group.rows}</ConfigGroup> : null)}
+        {knowledgeHome === null && knowledgeRow ? <ul className="am-cfg2-rows am-cfg2-settings-rows">{knowledgeRow}</ul> : null}
       </div>
       {!hasResources && !pickedPlugins.length && !legacyPickedTeamPlugins.length ? (
         <EmptyState layout="list" title={v2t("empty_title")} body={v2t("empty_body")} announce="off"

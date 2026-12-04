@@ -1168,7 +1168,7 @@
   gap: 12px;
 }
 /* Body lead: matches descriptions (13 --c-ink-2), no independent paragraph spacing */
-:root:root :is(.legacy-tools-dialog-lead, .legacy-tsa-admins-hint) {
+:root:root .legacy-tools-dialog-lead {
   margin: 0;
   color: var(--c-ink-2);
   font-family: var(--font-control);
@@ -1543,28 +1543,6 @@
 :root:root button.legacy-usage-summary:focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
-}
-
-/* ── Space · administrators dialog: existing admin list uses hairline groups, rows minimum 44 ── */
-:root:root .legacy-tsa-admins-add {
-  gap: 8px;
-}
-:root:root .legacy-tsa-admins-list {
-  border: 0;
-  border-radius: var(--r-3);
-  background: var(--c-surface);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-  overflow: hidden;
-}
-:root:root .legacy-tsa-admins-row {
-  min-height: 44px;
-  padding: 6px 8px 6px 12px;
-  border-bottom: var(--hairline) solid var(--c-separator);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-}
-:root:root .legacy-tsa-admins-row:last-child {
-  border-bottom: 0;
 }
 
 /* ── Scheduled-task drawer (.routine-drawer; same form embedded in chat excluded, retains original appearance) ──

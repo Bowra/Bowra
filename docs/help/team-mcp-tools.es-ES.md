@@ -80,7 +80,7 @@ Cuando la instalación activa las herramientas de flujos de n8n, una fuente MCP 
 3. Seleccione **Revisar** junto a un flujo. Elija su categoría según lo que hace con los datos, escriba la descripción que leerá el modelo y compruebe el esquema de entrada: los campos del cuerpo de la solicitud webhook. El borrador enumera los campos que lee la versión publicada; añada tipos y marque los obligatorios.
 4. Seleccione **Aprobar**. El flujo se convierte en una herramienta a partir de la siguiente tarea.
 
-El asistente puede usar flujos aprobados en cualquier tarea. Para dar a un Agent personalizado los flujos de una fuente, cree un Plugin a partir de la plantilla **Flujos de trabajo de n8n** en **Centro de capacidades → Plugins → Administrar Plugins del equipo** y selecciónelo en el Agent.
+El asistente puede usar flujos aprobados en cualquier tarea. Para dar a un Agent personalizado los flujos de una fuente, cree un Plugin a partir de la plantilla **Flujos de trabajo de n8n** en **Centro de capacidades → Plugins → Plugins del equipo** y selecciónelo en el Agent.
 
 Tenga en cuenta:
 

@@ -423,9 +423,12 @@ surfaces:
       - /me/**
       - /memory
       - /onboarding/**
+      # Scheduled tasks (2026-12-04): a work page drawn by components/settings/scheduled.tsx.
+      - /scheduled
       - /settings/**
       - /setup
       - /skills
+      - /skills/team
       - /space/**
       - /team/**
     owners:
@@ -437,6 +440,7 @@ surfaces:
       - packages/bowhead_frontend/app/(app)/me
       - packages/bowhead_frontend/app/(app)/memory
       - packages/bowhead_frontend/app/(app)/onboarding
+      - packages/bowhead_frontend/app/(app)/scheduled
       - packages/bowhead_frontend/app/(app)/settings
       - packages/bowhead_frontend/app/(app)/setup
       - packages/bowhead_frontend/app/(app)/skills
@@ -446,6 +450,7 @@ surfaces:
       - packages/bowhead_frontend/components/settings
     guard_roots:
       - packages/bowhead_frontend/app/(app)/settings
+      - packages/bowhead_frontend/app/(app)/scheduled
       - packages/bowhead_frontend/app/(app)/connections
       - packages/bowhead_frontend/app/(app)/skills
       - packages/bowhead_frontend/components/capabilities

@@ -42,6 +42,7 @@ export type ResultCapability =
   | "feedback_unsupported"
   | "edit_presentation"
   | "edit_document"
+  | "comment_in_chat"
   /** Pin to the sidebar (result pins): readable files outside a shared-report view, and the report; reading is enough. */
   | "pin_result";
 

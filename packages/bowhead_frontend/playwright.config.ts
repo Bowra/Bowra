@@ -98,6 +98,7 @@ const SSE_E2E_SPECS = [
   "**/chat-web-links.spec.ts",
   "**/model-failure-replay.spec.ts",
   "**/chat-held-reply.spec.ts",
+  "**/turn-execution-trace.spec.ts",
   "**/office-context-replay.spec.ts",
   "**/steer-live-sse.spec.ts",
   "**/composer-ordinary-draft-storage.spec.ts",

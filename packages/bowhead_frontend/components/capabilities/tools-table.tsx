@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * The Tools page (`/capabilities/tools/`) as one table: built-in Tools grouped like the Agent editor, the always-on
- * system capabilities, then external Tools grouped by their source. Design: docs/sprints/capabilities-center-2026-11-29/
- * tech-design.md (S3) and the shared list rules: the header appears once, a row shows only what it has (risk, a
+ * The Tools page (`/capabilities/tools/`) as one table: built-in Tools in one group per built-in Plugin (like the
+ * Agent editor), then 其他, the always-on system capabilities, then external Tools grouped by their source. Design:
+ * docs/sprints/capabilities-center-2026-11-29/tech-design.md (S3), docs/sprints/agent-resource-ia-2026-11-30/
+ * p1-tech-design.md §2.5 and the shared list rules: the header appears once, a row shows only what it has (risk, a
  * Team-off or setup state, a locked reason follow the name), the kind goes in the group title, every row is named.
- * Owners and administrators also get "In use" and the Team switch; members get neither column.
+ * Owners and administrators also get "In use" and the Team switch, for each Tool and for a built-in Plugin's group;
+ * members get neither column.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -17,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
-import { TOOL_GROUP_ORDER, toolGroups } from "@/components/ui/resource-picker";
+import { OTHER_TOOL_GROUP, toolGroupOrder, toolGroups } from "@/components/ui/resource-picker";
 import { SearchField } from "@/components/ui/search-field";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
@@ -28,7 +30,17 @@ import type { Locale } from "@/lib/locale";
 import { listSources, type TeamToolSourcePublic } from "@/lib/team-tool-sources-api";
 import { localizedToolText, systemCapabilities } from "@/lib/tool-display";
 import { CapabilityManagementLink } from "./capability-management-link";
-import { ReadinessNote, RiskTag, ToolDetails, builtinToolRows, readinessFix, useBuiltinToolToggle, type ToolRow } from "./tool-state-list";
+import {
+  ReadinessNote,
+  RiskTag,
+  ToolDetails,
+  builtinToolRows,
+  readinessFix,
+  useBuiltinGroupToggle,
+  useBuiltinToolToggle,
+  type ToolGroupSwitch,
+  type ToolRow,
+} from "./tool-state-list";
 import styles from "./capability-center.module.css";
 
 const LOCKED_REASONS = new Set(["approval_executor_unavailable", "risk_metadata_unknown", "mcp_feature_unlicensed"]);
@@ -57,6 +69,8 @@ interface Group {
   title: string;
   note?: string;
   rows: Row[];
+  /** A built-in Plugin's group, switched as a whole by owners and administrators. */
+  plugin?: { name: string; label: string; skillCount: number };
 }
 
 /** Admin-only counts for the "In use" column: undefined while loading, null when they cannot be read. */
@@ -114,12 +128,15 @@ export function ToolsTable({
   const [usageRetry, setUsageRetry] = useState(0);
   const { summary, sources } = useUsage(admin, usageRetry);
   const { busy, toggle, dialog } = useBuiltinToolToggle(onChanged);
+  const groupToggle = useBuiltinGroupToggle(onChanged);
   const stateKnown = states !== null;
   const canSwitch = admin && stateKnown;
   const googleWorkspace = Boolean(me.capabilities?.google_workspace);
 
   const groups = useMemo<Group[]>(() => {
-    const groupOf = toolGroups((plugins ?? []).map((plugin) => ({ kind: "builtin" as const, id: plugin.name, tools: plugin.tools })));
+    const general = (plugins ?? []).filter((plugin) => plugin.family === "general");
+    const grouping = general.map((plugin) => ({ kind: "builtin" as const, id: plugin.name, tools: plugin.tools }));
+    const groupOf = toolGroups(grouping);
     const builtin = builtinToolRows(states, googleWorkspace, locale, "").all;
     const builtinRows: Row[] = builtin.map((tool) => ({
       key: `builtin:${tool.name}`,
@@ -132,11 +149,19 @@ export function ToolsTable({
       state: stateKnown && !tool.enabled ? "team_off" : stateKnown && readinessFix(tool.readiness, true) ? "needs_setup" : "ok",
       builtin: tool,
     }));
-    const result: Group[] = TOOL_GROUP_ORDER.map((key) => ({
-      key: `builtin:${key}`,
-      title: tt("group_builtin", { group: r(`groups.${key}`) }),
-      rows: builtinRows.filter((row) => row.groupKey === `builtin:${key}`),
-    }));
+    const result: Group[] = toolGroupOrder(grouping).map((key) => {
+      const plugin = general.find((item) => item.name === key);
+      const rows = builtinRows.filter((row) => row.groupKey === `builtin:${key}`);
+      if (!plugin || key === OTHER_TOOL_GROUP) return { key: `builtin:${key}`, title: r("groups.other"), note: tt("group_other_note"), rows };
+      const label = plugin.listing[locale]?.name ?? plugin.listing["en-US"]?.name ?? plugin.name;
+      return {
+        key: `builtin:${key}`,
+        title: tt("group_plugin", { plugin: label }),
+        note: plugin.skill_count ? tt("group_plugin_note_skills", { count: plugin.skill_count }) : tt("group_plugin_note"),
+        rows,
+        plugin: { name: plugin.name, label, skillCount: plugin.skill_count },
+      };
+    });
     result.push({
       key: "system",
       title: r("system_capabilities"),
@@ -271,6 +296,24 @@ export function ToolsTable({
         onCheckedChange={(enabled) => void toggle(row.builtin as ToolRow, enabled)}
       />
     ) : null;
+  const groupSwitch = (group: Group): ReactNode => {
+    if (!group.plugin || !canSwitch) return null;
+    const tools = group.rows.flatMap((row) => (row.builtin ? [row.builtin] : []));
+    if (!tools.length) return null;
+    const on = tools.filter((tool) => tool.enabled).length;
+    const target: ToolGroupSwitch = { plugin: group.plugin.name, label: group.plugin.label, tools, skillCount: group.plugin.skillCount };
+    return (
+      <span className={styles.groupSwitch}>
+        <Switch
+          checked={on === tools.length}
+          busy={groupToggle.busy === group.plugin.name}
+          aria-label={tt("group_switch", { name: group.plugin.label })}
+          onCheckedChange={(enabled) => void groupToggle.toggle(target, enabled)}
+        />
+        {on > 0 && on < tools.length ? <span className={styles.cellSub}>{tt("group_partly_on", { on, total: tools.length })}</span> : null}
+      </span>
+    );
+  };
   const detailsButton = (row: Row): ReactNode => (
     <button type="button" className="v2-icon-btn" aria-label={r("details_label", { name: row.name })} onClick={() => setDetails(row.key)}>
       <LucideGlyph icon={ChevronRight} size={16} aria-hidden="true" />
@@ -340,6 +383,8 @@ export function ToolsTable({
           <section key={group.key} aria-label={group.title} className={styles.phoneGroup}>
             <h3 className={styles.groupTitle}>
               {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
+              {/* A filter shows part of a group; the group switch acts on all of it, so it waits for the whole list. */}
+              {filtering ? null : groupSwitch(group)}
             </h3>
             {group.note ? <p className={styles.groupNote}>{group.note}</p> : null}
             <ListRows label={group.title}>
@@ -378,10 +423,21 @@ export function ToolsTable({
           {shownGroups.map((group) => (
             <tbody key={group.key} aria-label={group.title}>
               <TableRow className={styles.groupRow}>
-                <th scope="rowgroup" colSpan={columnCount}>
-                  {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
-                  {group.note ? <span className={styles.groupNoteInline}>{group.note}</span> : null}
-                </th>
+                {admin && group.plugin && !filtering ? (
+                  <>
+                    <th scope="rowgroup" colSpan={columnCount - 2}>
+                      {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
+                      {group.note ? <span className={styles.groupNoteInline}>{group.note}</span> : null}
+                    </th>
+                    <td>{groupSwitch(group)}</td>
+                    <td />
+                  </>
+                ) : (
+                  <th scope="rowgroup" colSpan={columnCount}>
+                    {group.title} <span className={styles.headingCount}>{group.rows.length}</span>
+                    {group.note ? <span className={styles.groupNoteInline}>{group.note}</span> : null}
+                  </th>
+                )}
               </TableRow>
               {group.rows.map((row) => (
                 <TableRow key={row.key} onOpen={() => setDetails(row.key)} className={row.state === "team_off" ? styles.rowOff : undefined}>
@@ -440,6 +496,7 @@ export function ToolsTable({
         </Dialog>
       ) : null}
       {dialog}
+      {groupToggle.dialog}
     </section>
   );
 }

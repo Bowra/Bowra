@@ -105,7 +105,7 @@ describe("Capability Center overview", () => {
     state.router.replace.mockReset();
     authenticate(member);
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockReset().mockResolvedValue({ tools: [], capabilities: [], builtin_plugins: [] });
-    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [], team_plugins_my_disabled: [] });
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [] });
     vi.mocked(fetchBuiltinTools).mockResolvedValue([]);
     vi.mocked(fetchScheduledJobs).mockResolvedValue({ items: [] } as never);
     vi.mocked(personalMcpApi).mockResolvedValue({ connections: [] });
@@ -126,10 +126,9 @@ describe("Capability Center overview", () => {
       "Tools",
       "Plugins",
       "My Connections",
-      "Scheduled Tasks",
-      "Agents",
     ]);
-    expect(screen.getByRole("link", { name: "My Agents" }).getAttribute("href")).toBe("/bowhead/agents/manage/created/");
+    // Scheduled tasks are a Work item and Agents have their own sidebar group, so neither has a tile.
+    expect(fetchScheduledJobs).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /Open Tools/ }).getAttribute("href")).toBe("/bowhead/capabilities/tools/");
     expect(screen.getByRole("link", { name: /Open Plugins/ }).getAttribute("href")).toBe("/bowhead/capabilities/plugins/");
     expect(screen.queryByRole("link", { name: "Manage team Tool connections" })).toBeNull();
@@ -145,8 +144,6 @@ describe("Capability Center overview", () => {
     await screen.findAllByRole("article");
     expect(screen.getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/?capability_return=team");
     expect(screen.getByRole("link", { name: "Manage team Plugins" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Agent Governance" }).getAttribute("href")).toBe("/agents/manage/governance/");
-    expect(screen.getByRole("link", { name: "Manage built-in Agents" })).toBeTruthy();
   });
 
   it("lists only what the viewer can fix now under Needs attention", async () => {
@@ -193,10 +190,11 @@ describe("Capability Center overview", () => {
     });
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
       plugins: [
-        { name: "web-research", family: "general", team_disabled: false, my_disabled: true },
-        { name: "settings-space-preferences", family: "settings", team_disabled: false, my_disabled: false },
+        { name: "web-research", family: "general", team_disabled: false, my_disabled: false },
+        // The settings assistant's Plugins keep a team switch; one the team turned off counts as off.
+        { name: "settings-space-preferences", family: "settings", team_disabled: true, my_disabled: false },
+        { name: "settings-space-metadata", family: "settings", team_disabled: false, my_disabled: true },
       ] as never,
-      team_plugins_my_disabled: [],
     });
     // Google Workspace Tools are left out while the feature is off, as on the Tools page.
     vi.mocked(fetchBuiltinTools).mockResolvedValue([
@@ -208,7 +206,8 @@ describe("Capability Center overview", () => {
     const tools = await screen.findByTestId("capability-tile-tools");
     await waitFor(() => expect(within(tools).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 built-in", "3 external · 2 sources", "1 turned off by the team"]));
     const plugins = screen.getByTestId("capability-tile-plugins");
-    expect(within(plugins).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1 built-in", "2 team", "2 off"]);
+    // Built-in Tool groups are counted on the Tools tile.
+    expect(within(plugins).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 team", "2 turned off by the team"]);
   });
 
   it("hides Needs attention when nothing needs the viewer, and says when counts cannot be read", async () => {
@@ -253,7 +252,7 @@ describe("Tools and Plugins pages", () => {
     authenticate(member);
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockReset();
     // The Plugin catalog lists its rows from the Plugin state; the Tool catalog keeps its read-only list without it.
-    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [], team_plugins_my_disabled: [] });
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [] });
     vi.mocked(fetchBuiltinTools).mockResolvedValue(null);
   });
   afterEach(() => {
