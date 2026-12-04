@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from bowhead_core.session_lifecycle import (
     SESSION_LIFECYCLE_ERROR_CODES,
     SessionLifecycleError,
 )
-from bowhead_core.session_store import SessionProtocolManagedError
 from fastapi import HTTPException, status
 
 
@@ -17,12 +15,6 @@ from fastapi import HTTPException, status
 class SessionLifecyclePublicError:
     status_code: int
     code: str
-
-
-@dataclass(frozen=True, slots=True)
-class IMSessionReviveResult:
-    changed: bool
-    error_code: str | None = None
 
 
 SESSION_LIFECYCLE_PUBLIC_CODES = frozenset(
@@ -77,10 +69,6 @@ _SESSION_LIFECYCLE_PROJECTION: dict[str, SessionLifecyclePublicError] = {
         status.HTTP_409_CONFLICT,
         "terminal_protocol_admission_rejected",
     ),
-    "session_revive_blocked": SessionLifecyclePublicError(
-        status.HTTP_409_CONFLICT,
-        "terminal_dependency_recovering",
-    ),
     "session_visibility_epoch_changed": SessionLifecyclePublicError(
         status.HTTP_409_CONFLICT,
         "session_transitioning",
@@ -125,57 +113,9 @@ def session_lifecycle_http_error(exc: SessionLifecycleError) -> HTTPException:
     )
 
 
-async def revive_session_for_im(
-    app: Any,
-    orchestrator: Any,
-    *,
-    session_id: str,
-    user_id: str,
-    request_id: str,
-) -> IMSessionReviveResult:
-    """Revive an IM-bound Session and return only a finite public failure."""
-
-    coordinator = getattr(app.state, "session_lifecycle_coordinator", None)
-    if coordinator is not None:
-        try:
-            result = await coordinator.revive(
-                session_id=session_id,
-                actor_audit_ref=user_id,
-                request_id=request_id,
-                expected_user_id=user_id,
-            )
-        except SessionLifecycleError as exc:
-            return IMSessionReviveResult(
-                changed=False,
-                error_code=project_session_lifecycle_error(exc).code,
-            )
-        return IMSessionReviveResult(changed=result.changed)
-    if getattr(app.state, "legacy_session_lifecycle_allowed", None) is not True:
-        return IMSessionReviveResult(
-            changed=False,
-            error_code="terminal_protocol_writer_not_ready",
-        )
-    store = getattr(orchestrator, "session_store", None)
-    if store is None:
-        return IMSessionReviveResult(
-            changed=False,
-            error_code="terminal_protocol_writer_not_ready",
-        )
-    try:
-        changed = await store.revive_session(session_id, user_id=user_id)
-    except SessionProtocolManagedError:
-        return IMSessionReviveResult(
-            changed=False,
-            error_code="terminal_protocol_writer_not_ready",
-        )
-    return IMSessionReviveResult(changed=changed)
-
-
 __all__ = [
-    "IMSessionReviveResult",
     "SESSION_LIFECYCLE_PUBLIC_CODES",
     "SessionLifecyclePublicError",
     "project_session_lifecycle_error",
-    "revive_session_for_im",
     "session_lifecycle_http_error",
 ]

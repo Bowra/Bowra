@@ -52,11 +52,14 @@ describe("AgentTrace Results navigation", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /运行代码/ }));
-    const log = screen.getByRole("link", { name: "下载 sandbox-stdout.txt" });
+    // The chip reads 运行输出; the stored filename stays in its name, its tooltip and the download.
+    const log = screen.getByRole("link", { name: "下载运行输出（sandbox-stdout.txt）" });
+    expect(log).toHaveTextContent("运行输出");
+    expect(log).not.toHaveTextContent("sandbox-stdout.txt");
     expect(log).toHaveAttribute("href", "/api/v1/files/art_stdout");
     expect(log).toHaveAttribute("download", "sandbox-stdout.txt");
     expect(mocks.focus).not.toHaveBeenCalled();
-    expect(log).toHaveAttribute("title", "下载 sandbox-stdout.txt");
+    expect(log).toHaveAttribute("title", "下载运行输出（sandbox-stdout.txt）");
     expect(screen.queryByTitle("Download the wrong file")).not.toBeInTheDocument();
     expect(screen.queryByTitle("Misleading fallback")).not.toBeInTheDocument();
 

@@ -131,7 +131,7 @@ function TrialBand({ trial }: { trial: AgentTrialChatValue }) {
       {notice ? (
         <p className="bh-trial-notice" data-tone={notice.tone} role={notice.tone === "error" ? "alert" : "status"}>
           <span>{notice.text}</span>
-          <button type="button" className="bh-trial-notice-close" onClick={trial.dismissNotice}>{t("notice_dismiss")}</button>
+          <Button size="sm" variant="plain" onClick={trial.dismissNotice}>{t("notice_dismiss")}</Button>
         </p>
       ) : null}
     </>
@@ -307,7 +307,7 @@ function FirstQuestions({ agentId, onPick }: { agentId: string; onPick: (questio
         <p className="bh-trial-first-meta">{t("first_from_cases")}</p>
         <div className="bh-trial-first-list">
           {questions.map((question) => (
-            <Button key={question} size="sm" variant="secondary" onClick={() => onPick(question)}>{question}</Button>
+            <Button key={question} size="sm" variant="secondary" wrap onClick={() => onPick(question)}>{question}</Button>
           ))}
         </div>
       </> : null}

@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,7 +91,10 @@ describe("AccessRequestsContent", () => {
     });
     renderIntl(<AccessRequestsContent />);
     await screen.findByTestId("acr-row-r");
-    for (const name of ["待我处理", "已处理", "我发起的"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    // The scope switch is a segmented control: one radio group, the current scope checked.
+    const scopes = screen.getByRole("radiogroup");
+    expect(within(scopes).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["待我处理", "已处理", "我发起的"]);
+    expect(within(scopes).getByRole("radio", { name: "待我处理" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByTestId("acr-row-r")).getByText("· 批准后可阅读")).toBeTruthy();
     expect(within(screen.getByTestId("acr-row-s")).getByText("技能")).toBeTruthy();
     expect(within(screen.getByTestId("acr-row-g")).getByText("智能体")).toBeTruthy();
@@ -117,7 +121,8 @@ describe("AccessRequestsContent", () => {
     api.listAccessRequests.mockResolvedValue({ items: [item("g", "team_subagent")] });
     renderIntl(<AccessRequestsContent />);
     const row = await screen.findByTestId("acr-row-g");
-    expect(within(row).queryByLabelText(/30 天内不再接收/)).toBeNull();
+    // Closed, the extra choice is hidden (out of the page and the tab order).
+    expect(within(row).getByLabelText(/30 天内不再接收/)).not.toBeVisible();
     fireEvent.click(within(row).getByRole("button", { name: "更多选项" }));
     fireEvent.click(within(row).getByLabelText("拒绝时，30 天内不再接收此人对该内容的申请"));
     fireEvent.click(within(row).getByRole("button", { name: "拒绝" }));
@@ -134,7 +139,7 @@ describe("AccessRequestsContent", () => {
       ],
     });
     renderIntl(<AccessRequestsContent />);
-    fireEvent.click(await screen.findByRole("button", { name: "我发起的" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "我发起的" }));
     const pending = await screen.findByTestId("acr-mine-p");
     expect(within(pending).getByText("处理中")).toBeTruthy();
     const approved = screen.getByTestId("acr-mine-a");
@@ -158,7 +163,7 @@ describe("AccessRequestsContent", () => {
       items: [{ ...mine("x", { state: "denied" }), decided_by: "Alice Approver", decided_by_name: "Alice Approver" }],
     });
     renderIntl(<AccessRequestsContent />);
-    fireEvent.click(await screen.findByRole("button", { name: "我发起的" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "我发起的" }));
     await screen.findByTestId("acr-mine-x");
     expect(screen.getByTestId("access-requests-page").textContent).not.toContain("Alice");
   });
@@ -168,7 +173,7 @@ describe("AccessRequestsContent", () => {
       items: [mine("old", { state: "approved", grant_expires_at: "2020-01-01T00:00:00Z" })],
     });
     renderIntl(<AccessRequestsContent />);
-    fireEvent.click(await screen.findByRole("button", { name: "我发起的" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "我发起的" }));
     const row = await screen.findByTestId("acr-mine-old");
     expect(within(row).getByText("已失效")).toBeTruthy();
     expect(within(row).queryByRole("button", { name: "打开" })).toBeNull();
@@ -179,8 +184,12 @@ describe("AccessRequestsContent", () => {
     renderIntl(<AccessRequestsContent />);
     const row = await screen.findByTestId("acr-row-r");
     const toggle = within(row).getByRole("button", { name: "更多选项" });
-    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     const panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(panel).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toBeVisible();
     expect(panel?.textContent).toContain("30 天内不再接收");
     expect(toggle.compareDocumentPosition(panel as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -210,7 +219,7 @@ describe("AccessRequestsContent", () => {
     api.listMyAccessRequests.mockResolvedValue({ items: [mine("p")] });
     api.withdrawAccessRequest.mockRejectedValue(new ApiError(500, "raw backend text"));
     renderIntl(<AccessRequestsContent />);
-    fireEvent.click(await screen.findByRole("button", { name: "我发起的" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "我发起的" }));
     fireEvent.click(within(await screen.findByTestId("acr-mine-p")).getByRole("button", { name: "撤回" }));
     expect(await screen.findByText("撤回没有成功，请刷新后重试。")).toBeTruthy();
   });
@@ -235,7 +244,7 @@ describe("AccessRequestsContent", () => {
         : [],
     }));
     renderIntl(<AccessRequestsContent />);
-    fireEvent.click(await screen.findByRole("button", { name: "已处理" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "已处理" }));
     const row = await screen.findByTestId("acr-row-h");
     expect(within(row).getByText("附言：请勿外传")).toBeTruthy();
     expect(within(row).getByText(/权限到 .+ 为止/)).toBeTruthy();

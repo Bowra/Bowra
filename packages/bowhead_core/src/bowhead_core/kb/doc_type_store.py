@@ -1,17 +1,6 @@
-"""KbDocType store — workspace 级 文档表 (Document Tables) 配置.
+"""Space-scoped document table definitions.
 
-kb-knowledge-tables sprint v1.0 (替代 kb-doctype-config V1+V2+V3 的语义错误).
-
-文档表 = 用户从一类文档 (合同/回单/简历) 抽结构化字段, 形成虚拟表格. 用户:
-1. 创文档表 + 描述要抽什么字段 (合同金额/起止日/对方/付款条件)
-2. 上传 N 份 PDF 选该文档表
-3. LLM 自动抽 → 形成 N 行 records
-4. chat 走 SQL aggregate 查 ("金额最大的 5 笔")
-
-Per `docs/kb-knowledge-tables-prd.md` v3.2 + `docs/kb-knowledge-tables-tech-design.md` v1.0.
-
-V1+V2+V3 的 chunk_strategy / columns_json 语义砍 (那条路是装饰). dev 阶段 DROP+CREATE
-schema, 老 dt_xxx 测试数据无成本砍.
+Fields, extraction modes, and record compatibility are documented in docs/design/knowledge-document-tables.md.
 """
 
 from __future__ import annotations

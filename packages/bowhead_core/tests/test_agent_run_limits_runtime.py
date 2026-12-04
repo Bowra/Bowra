@@ -252,9 +252,32 @@ async def test_identical_repeats_get_notices_then_are_refused_and_wrap_up(monkey
     assert router.requests[-1].tool_choice == "none"
     final_tools = _tool_messages(router.requests[-1])
     notices = [message for message in final_tools if "[repeat notice]" in message]
-    assert [notice.split("This is call ")[1].split(" ")[0] for notice in notices] == ["3", "5"]
+    assert [notice.split("has now run ")[1].split(" ")[0] for notice in notices] == ["3", "5"]
     refusals = [message for message in final_tools if message.startswith("not_run:")]
-    assert [refusal.split("this is call ")[1].split(" ")[0] for refusal in refusals] == ["8", "9", "10"]
+    assert [refusal.split("already ran ")[1].split(" ")[0] for refusal in refusals] == ["7", "7", "7"]
+
+
+async def test_identical_repeats_are_refused_with_other_calls_in_between(monkeypatch):
+    """The 116 loop shape (sandbox-workdir-repeat-loops spike §3): the same call returns between
+    other calls. It is counted across the run and refused from the 8th time; the other calls run."""
+
+    class AlternatingRouter(_LoopingRouter):
+        def _next(self):
+            step = len(self.requests)
+            if self.requests[-1].tool_choice == "none" or step > self.steps_before_return:
+                return super()._next()
+            key = "same" if step % 2 else str(step)
+            return LLMResponse(content="", tool_calls=[ToolCall(id=f"c{step}", name="read", arguments={"key": key})])
+
+    router = AlternatingRouter(steps_before_return=24, distinct=False)
+    result = await _run(monkeypatch, router, rl.AgentRunLimits(tool_call_limit=1000), max_iterations=12)
+    assert result.ok, result.error
+    same = [inv for inv in result.tool_invocations if inv.tool_name == "read" and inv.arguments == {"key": "same"}]
+    assert len(same) == rl.REPEAT_REFUSE_FROM - 1
+    final_tools = _tool_messages(router.requests[-1])
+    refusals = [message for message in final_tools if message.startswith("not_run:")]
+    assert len(refusals) == 12 - (rl.REPEAT_REFUSE_FROM - 1)
+    assert all("already ran 7 times in this run" in refusal for refusal in refusals)
 
 
 async def test_identical_calls_with_changing_results_stay_advisory(monkeypatch):

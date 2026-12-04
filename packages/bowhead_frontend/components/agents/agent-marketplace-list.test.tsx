@@ -69,6 +69,10 @@ const INCLUDED = agent("system:coach", "Coach", {
   capabilities: [{ id: "cap_skill", label_key: "cap_skill", label: "Skills", category: "analysis" }],
   facets: { domains: [], jobs: [], outputs: [] },
 });
+const MEDIUM = agent("osa_writer", "Report Writer", {
+  risk: { level: "medium", reasons: [] },
+  facets: { domains: [], jobs: [], outputs: [] },
+});
 
 function catalog(items: AgentCatalogItem[], options: { recommended?: string[]; featured?: AgentCatalogItem[] } = {}) {
   return {
@@ -175,7 +179,8 @@ describe("AgentMarketplace list view", () => {
   it("shows one row per Agent with the design's columns and exactly one action", async () => {
     const table = await openList();
     const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
-    expect(headers).toEqual(["智能体", "能做什么", "团队标签", "风险", "状态", "操作"]);
+    // No row is medium, high or unknown risk, so there is no risk column.
+    expect(headers).toEqual(["智能体", "能做什么", "团队标签", "状态", "操作"]);
 
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
@@ -189,7 +194,7 @@ describe("AgentMarketplace list view", () => {
     expect(within(finance).queryByText("制作图表")).toBeNull();
     expect(within(finance).getByText("+1")).toBeTruthy();
     expect(within(finance).getByText("Retail")).toBeTruthy();
-    expect(within(finance).getByText("低")).toBeTruthy();
+    expect(finance.textContent).not.toContain("低");
 
     // A hireable Agent: Hire is the only control besides the name, and it is secondary.
     const hire = within(finance).getByRole("button", { name: "聘用 Finance Partner" });
@@ -199,21 +204,48 @@ describe("AgentMarketplace list view", () => {
 
     // Not hireable: one View link, and the card's status wording.
     expect(within(hired).queryByRole("button")).toBeNull();
-    expect(within(hired).getByRole("link", { name: "查看 Hired Partner" }).className).toContain("settings-button--secondary");
+    // The visible 查看 is for the pointer; the row itself opens the details under "查看 Hired Partner".
+    const view = within(hired).getByText("查看", { selector: "a" });
+    expect(view.className).toContain("settings-button--secondary");
+    expect(view.getAttribute("aria-hidden")).toBe("true");
+    expect(view.getAttribute("tabindex")).toBe("-1");
     expect(within(hired).getByText("已聘用")).toBeTruthy();
     expect(within(hired).getByText("—")).toBeTruthy();
-    expect(within(coach).getByText("已包含")).toBeTruthy();
-    expect(within(coach).getByText("系统管理")).toBeTruthy();
+    // A built-in row: no 已包含 status and no risk.
+    expect(coach.textContent).not.toContain("已包含");
+    expect(coach.textContent).not.toContain("系统管理");
+    expect(coach.querySelector(".am-status")).toBeNull();
     expect(coach.textContent).toContain("由 Bowhead 提供");
 
     expect(table.querySelector(".settings-button--primary")).toBeNull();
+  });
+
+  it("shows the risk column only when some row is medium, high or unknown, with the effect sentence", async () => {
+    vi.mocked(listAgentCatalog).mockResolvedValue(catalog([HIREABLE, INCLUDED, MEDIUM]));
+    const table = await openList();
+    const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(headers).toEqual(["智能体", "能做什么", "团队标签", "风险", "状态", "操作"]);
+
+    const [finance, coach, writer] = within(table).getAllByRole("row").slice(1);
+    const riskCell = (row: HTMLElement) => row.querySelectorAll("td")[3];
+    expect(riskCell(writer).textContent).toBe("会生成或修改报告和文件");
+    expect(riskCell(finance).textContent).toBe("");
+    expect(riskCell(coach).textContent).toBe("");
+  });
+
+  it("shows the team-tag column only when some row has tags", async () => {
+    vi.mocked(listAgentCatalog).mockResolvedValue(catalog([HIRED, INCLUDED]));
+    const table = await openList();
+    const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(headers).toEqual(["智能体", "能做什么", "状态", "操作"]);
+    expect(table.querySelectorAll("col")).toHaveLength(4);
   });
 
   it("opens the detail page from the row or the name, and Hire does not open it", async () => {
     const table = await openList();
     const finance = within(table).getAllByRole("row")[1];
 
-    fireEvent.click(within(finance).getByText("低"));
+    fireEvent.click(within(finance).getByText("Retail"));
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenLastCalledWith("/agents/detail/?id=osa_finance");
 
@@ -254,15 +286,20 @@ describe("AgentMarketplace list view", () => {
   it("uses list rows on phones, hides the switch, and keeps the row open and Hire apart", async () => {
     mockPhone(true);
     window.localStorage.setItem(MARKETPLACE_VIEW_STORAGE_KEY, "list");
+    vi.mocked(listAgentCatalog).mockResolvedValue(catalog([HIREABLE, HIRED, INCLUDED, MEDIUM]));
     renderIntl(<AgentMarketplace />);
 
     const list = await screen.findByRole("list", { name: "全部智能体" });
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "显示方式" })).toBeNull();
     const rows = within(list).getAllByRole("listitem");
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(within(rows[1]).getByText("已聘用")).toBeTruthy();
-    expect(rows[0].textContent).toContain("风险：低");
+    // Risk meta only for medium, high and unknown team Agents, as the effect sentence.
+    expect(rows[0].textContent).not.toContain("风险");
+    expect(rows[2].textContent).not.toContain("风险");
+    expect(rows[2].textContent).not.toContain("系统管理");
+    expect(rows[3].textContent).toContain("会生成或修改报告和文件");
 
     fireEvent.click(within(rows[0]).getByRole("button", { name: "查看 Finance Partner" }));
     expect(push).toHaveBeenCalledWith("/agents/detail/?id=osa_finance");

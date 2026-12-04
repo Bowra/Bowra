@@ -520,7 +520,7 @@ function useMenuInternal({
       // Host positions bottom sheets / drill-down (CSS in ui-refresh.css section 行为批 A); omit floating-ui placement styles.
       const placed = presentation === "popover";
       const modifier = presentation === "sheet" ? " is-sheet" : presentation === "drill" ? " is-drill" : "";
-      return interactions.getFloatingProps({
+      const props = interactions.getFloatingProps({
         tabIndex: -1,
         ...rest,
         // Appearance batch three unifies menu appearance through .ui-menu.
@@ -534,6 +534,11 @@ function useMenuInternal({
         },
         style: placed ? { zIndex, ...floatingStyles, ...style } : { ...style },
       });
+      // useRole names a menu by its trigger (aria-labelledby), which would outrank an aria-label. A label the caller
+      // gives (FilterMenuButton's "排序方式", a ⋯ menu's "更多操作") names the menu instead; an explicit
+      // aria-labelledby, even undefined, is the caller's choice and stays as merged.
+      if (rest["aria-label"] != null && !("aria-labelledby" in rest)) delete props["aria-labelledby"];
+      return props;
     },
     [interactions, floatingStyles, consumeEscape, zIndex, presentation, parent],
   );

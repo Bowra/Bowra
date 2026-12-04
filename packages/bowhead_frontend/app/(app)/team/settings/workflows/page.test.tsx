@@ -1,10 +1,11 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import type { TeamSkillPublic } from "@/lib/workflow-solidify-api";
 
 const listTeamSkillsMock = vi.fn();
+const rejectTeamSkillMock = vi.fn();
 vi.mock("@/components/settings/settings-shell", () => ({
   SettingsShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -18,6 +19,7 @@ vi.mock("@/lib/auth-api", () => ({
 vi.mock("@/lib/workflow-solidify-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/workflow-solidify-api")>()),
   listTeamSkills: (...args: unknown[]) => listTeamSkillsMock(...args),
+  rejectTeamSkill: (...args: unknown[]) => rejectTeamSkillMock(...args),
 }));
 
 import WorkflowsSettingsPage from "./page";
@@ -88,5 +90,29 @@ describe("WorkflowsSettingsPage approval risk chips", () => {
     expect(card.textContent).toContain("sudo");
     expect(card.textContent).not.toContain("curl");
     expect(card.textContent).not.toContain(".py×1");
+  });
+});
+
+describe("WorkflowsSettingsPage approval reject dialog", () => {
+  it("asks for a reason in a dialog and sends it with the reviewed content", async () => {
+    listTeamSkillsMock.mockResolvedValue({
+      items: [skill("pending-recipe", { approval: "pending", source_sha256: "sha_1" })],
+    });
+    rejectTeamSkillMock.mockResolvedValue({});
+    renderIntl(<WorkflowsSettingsPage />, { locale: "en-US" });
+
+    const card = await screen.findByTestId("wf-approval-pending-recipe");
+    fireEvent.click(within(card).getByRole("button", { name: "Reject" }));
+    const dialog = screen.getByRole("dialog", { name: "Reject “pending-recipe”" });
+    const confirm = within(dialog).getByRole("button", { name: "Confirm reject" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason (required; the author will be notified)" }), {
+      target: { value: "  Uses an unapproved host  " },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(rejectTeamSkillMock).toHaveBeenCalledWith("oskill_pending-recipe", { source_sha256: "sha_1" }, "Uses an unapproved host"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

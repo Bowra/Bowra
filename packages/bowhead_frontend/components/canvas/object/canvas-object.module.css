@@ -824,58 +824,7 @@
   }
 }
 
-/* ── C10 · state block ─────────────────────────────────────────── */
-.stateBlock {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 28px 16px;
-  text-align: center;
-  min-width: 0;
-}
-.stateIcon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--c-fill-2);
-  color: var(--c-ink-3);
-}
-.stateIcon[data-tone="error"] {
-  background: var(--c-err-soft);
-  color: var(--c-err);
-}
-.stateIcon[data-tone="success"] {
-  background: var(--c-pos-soft);
-  color: var(--c-pos);
-}
-.stateIcon[data-tone="progress"] {
-  background: var(--c-accent-soft);
-  color: var(--c-accent-text);
-}
-.stateTitle {
-  font-size: 0.875rem;
-  font-weight: 650;
-}
-.stateBody {
-  max-width: 320px;
-  font-size: 0.78125rem;
-  line-height: 1.55;
-  color: var(--c-ink-3);
-  text-wrap: pretty;
-}
-.stateActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-.stateNote {
-  font-size: 0.75rem;
-  color: var(--c-ink-3);
-}
+/* C10 · state block: moved to styles/ui-refresh.css (.ui-state, components/ui/state-block.tsx). */
 
 /* ── shared spinner (reduced motion keeps a still ring) ────────── */
 .spinner {

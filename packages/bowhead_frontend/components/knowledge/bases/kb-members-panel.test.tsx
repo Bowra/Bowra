@@ -28,7 +28,7 @@ vi.mock("@/lib/knowledge-bases-api", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/content-share-api", () => ({
-  fetchTeamDirectory: vi.fn(async () => ({ items: [{ id: "usr_me", display_name: "张敏", email_masked: "z***@example.com" }], next_cursor: null })),
+  searchTeamDirectory: vi.fn(async () => ({ items: [{ id: "usr_me", display_name: "张敏", email_masked: "z***@example.com" }], next_cursor: null })),
   fetchTeamGroups: vi.fn(async () => ({ items: [] })),
 }));
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -40,7 +40,7 @@ vi.mock("@/lib/use-space", () => ({
 }));
 const session = vi.hoisted(() => ({ teamRole: "member" as string }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { id: "usr_me", team_role: session.teamRole, capabilities: { knowledge_bases: true } } }),
+  useOptionalAuthSession: () => ({ me: { id: "usr_me", team_role: session.teamRole } }),
 }));
 vi.mock("@/lib/use-toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/use-toast")>();
@@ -345,8 +345,8 @@ describe("KbMembersPanel", () => {
 
   it("opens the picker from the list head and adds the chosen person", async () => {
     vi.mocked(putKnowledgeBaseMembers).mockResolvedValue(TEAM_MEMBERS);
-    const { fetchTeamDirectory } = await import("@/lib/content-share-api");
-    vi.mocked(fetchTeamDirectory).mockResolvedValue({
+    const { searchTeamDirectory } = await import("@/lib/content-share-api");
+    vi.mocked(searchTeamDirectory).mockResolvedValue({
       items: [{ id: "usr_wang", display_name: "王医生", email_masked: "w***@example.com" }],
       next_cursor: null,
     });

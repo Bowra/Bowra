@@ -52,6 +52,7 @@ import { renderRefreshSvg } from "@/components/icon-refresh";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { listTeamPlugins, type TeamPlugin } from "@/lib/team-plugins-api";
 import { agentResourceCounts, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, type AgentResourceCounts } from "@/lib/agent-tool-selection";
+import { groupToolsByConnection, type NamedToolConnection } from "@/lib/agent-tool-connections";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { useAppRouter } from "@/lib/use-app-router";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
@@ -60,8 +61,15 @@ import { confirmCanvasNavigation } from "@/lib/canvas-navigation-guard";
 import { randomUuid } from "@/lib/random-id";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { Button } from "@/components/ui/button";
-import { Field, fieldDescribedBy, SuggestionBadge } from "@/components/ui/field";
-import { Notice } from "@/components/ui/notice";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Disclosure } from "@/components/ui/disclosure";
+import { Field, SuggestionBadge } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input, Textarea } from "@/components/ui/input";
+import { Radio, RadioGroup } from "@/components/ui/radio-group";
+import { SearchField } from "@/components/ui/search-field";
+import { Banner } from "@/components/ui/banner";
 import { Badge } from "@/components/ui/badge";
 import { SegmentedControl, Segment } from "@/components/ui/segmented-control";
 import { CanvasSection, FieldRow, SectionHeading } from "@/components/ui/section-heading";
@@ -99,8 +107,11 @@ import {
   getAgentAuthoringCatalog,
   getAgentWorkingCopy,
   type AgentAuthoringPluginSection,
+  type AgentAuthoringTool,
 } from "@/lib/agents-api";
-import { ResourcePluginPicker, ResourceToolPicker, pluginsFromCatalog } from "@/components/ui/resource-picker";
+import { ResourcePluginPicker, ResourceToolPicker, pluginsFromCatalog, visiblePlugins } from "@/components/ui/resource-picker";
+import { CapabilityPicker, type CapabilityPickerStaged, type PickerConnectionItem } from "@/components/agents/capability-picker";
+import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
 
 import {
   createSubagent,
@@ -220,7 +231,6 @@ const MAX_DISPLAY = 40; // server caps display_name at 40 (team_subagents._valid
 const MIN_ITER = 1;
 const MAX_ITER = 50;
 const NAME_RE = /^[a-z][a-z0-9_-]{1,31}$/;
-const MODELS = ["analyst"] as const;
 
 // ── icons (merged from icons.jsx + the card's local SP set) ────────────────────
 
@@ -258,37 +268,6 @@ function Icon({ name, s = 18, style }: { name: string; s?: number; style?: React
 }
 
 // ── shared visual primitives (verbatim from the design) ────────────────────────
-
-function methodStyle(m: string): { bg: string; bd: string; fg: string } {
-  const mm = (m || "").toUpperCase();
-  if (mm === "GET") return { bg: "var(--c-pos-soft)", bd: "var(--c-pos-line)", fg: "var(--c-pos-ink)" };
-  if (mm === "DELETE") return { bg: "var(--c-err-soft)", bd: "var(--c-err-line)", fg: "var(--c-err-ink)" };
-  return { bg: "var(--c-accent-soft)", bd: "var(--c-accent-line)", fg: "var(--c-accent)" };
-}
-
-function MethodBadge({ m }: { m: string }) {
-  const c = methodStyle(m);
-  return (
-    <span className="bh-mono" style={{
-      fontSize: "0.625rem", fontWeight: 700, letterSpacing: ".04em", color: c.fg, background: c.bg,
-      border: `1px solid ${c.bd}`, borderRadius: 5, padding: "2px 6px", lineHeight: 1.2,
-      flex: "0 0 auto", minWidth: 42, textAlign: "center",
-    }}>{(m || "").toUpperCase()}</span>
-  );
-}
-
-function RiskTag({ label, warning }: { label: string; warning: boolean }) {
-  return (
-    <span style={{
-      fontSize: "0.625rem", fontWeight: 600, color: warning ? "var(--c-warn)" : "var(--c-ink-3)",
-      background: warning ? "var(--c-warn-soft)" : "var(--c-surface-2)",
-      border: `1px solid ${warning ? "var(--c-warn-line)" : "var(--c-line)"}`, borderRadius: 5, padding: "1px 6px",
-      display: "inline-flex", alignItems: "center", gap: 3,
-    }}>
-      {warning ? <Icon name="alertTriangle" s={10} /> : null}{label}
-    </span>
-  );
-}
 
 function Stepper({ active, t }: { active: number; t: T }) {
   const steps: [string, string][] = [
@@ -348,67 +327,6 @@ function Callout({ tone, icon, children }: {
         <Icon name={icon} s={16} />
       </span>
       <div style={{ flex: 1, fontSize: "0.75rem", lineHeight: 1.55, color: map.fg }}>{children}</div>
-    </div>
-  );
-}
-
-function Check({ on, onToggle, disabled = false }: { on: boolean; onToggle: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" role="checkbox" aria-checked={on} disabled={disabled}
-      onClick={(e) => { e.preventDefault(); onToggle(); }}
-      style={{
-        width: 19, height: 19, flex: "0 0 19px", borderRadius: 6, cursor: disabled ? "not-allowed" : "pointer",
-        border: `1.5px solid ${on ? "var(--c-accent)" : "var(--c-line)"}`,
-        background: on ? "var(--c-accent)" : "var(--c-surface)", color: "var(--c-accent-ink)",
-        display: "grid", placeItems: "center", padding: 0, transition: "all .14s var(--ease-v2)",
-      }}>
-      {on ? <Icon name="check" s={12} /> : null}
-    </button>
-  );
-}
-
-function btnPrimary(disabled?: boolean): React.CSSProperties {
-  return {
-    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, fontSize: "0.84375rem",
-    fontWeight: 600, padding: "10px 18px", borderRadius: "var(--r-1)", border: "none",
-    cursor: disabled ? "default" : "pointer",
-    background: disabled ? "var(--c-surface-3)" : "var(--c-accent)",
-    color: disabled ? "var(--c-ink-4)" : "var(--c-accent-ink)", transition: "background .15s",
-  };
-}
-
-function btnGhost(): React.CSSProperties {
-  return {
-    display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.84375rem", fontWeight: 600,
-    padding: "10px 16px", borderRadius: "var(--r-1)", border: "1px solid var(--c-line)",
-    cursor: "pointer", background: "var(--c-surface)", color: "var(--c-ink-2)",
-  };
-}
-
-function linkBtn(): React.CSSProperties {
-  return {
-    fontSize: "0.78125rem", fontWeight: 500, color: "var(--c-ink-3)", background: "transparent",
-    border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5,
-    padding: "8px 2px", textDecorationLine: "underline", textDecorationColor: "var(--c-line)",
-    textUnderlineOffset: 3,
-  };
-}
-
-function fieldInput(): React.CSSProperties {
-  return {
-    width: "100%", border: "1.5px solid var(--c-line)", borderRadius: "var(--r-1)", padding: "10px 12px",
-    fontSize: "0.84375rem", color: "var(--c-ink)", background: "var(--c-surface)", outline: "none",
-    fontFamily: "var(--f-sans)",
-  };
-}
-
-/** `htmlFor` ties the visible label to its control so the control's accessible name is the
- * field label, not its placeholder example. */
-function FieldLabel({ children, hint, htmlFor }: { children: React.ReactNode; hint?: string; htmlFor?: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
-      <label htmlFor={htmlFor} style={{ fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)" }}>{children}</label>
-      {hint ? <span style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{hint}</span> : null}
     </div>
   );
 }
@@ -494,35 +412,6 @@ function teamToolRiskLabelKey(risk: TeamToolPickerEntry["risk"]) {
   }
 }
 
-function TeamToolRow({ t, on, onToggle }: { t: TeamToolPickerEntry; on: boolean; onToggle: () => void }) {
-  const toolT = useTranslations("settings.subagents");
-  const locked = t.selectable === false || Boolean(t.locked_reason);
-  const disabled = locked && !on;
-  return (
-    <label style={{
-      display: "flex", gap: 11, alignItems: "flex-start", padding: "10px 12px",
-      borderRadius: "var(--r-2)", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.62 : 1,
-      background: on ? "var(--c-accent-tint)" : "transparent",
-      border: `1px solid ${on ? "var(--c-accent-line)" : "transparent"}`, transition: "background .14s",
-    }}>
-      <div style={{ marginTop: 1 }}><Check on={on} onToggle={onToggle} disabled={disabled} /></div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--c-ink)" }}>
-            {teamToolLabel(t)}
-          </span>
-          {t.method ? <MethodBadge m={t.method} /> : null}
-          <RiskTag label={toolT(teamToolRiskLabelKey(t.risk))} warning={t.risk !== "read" && t.risk !== "compute" && t.risk !== "artifact_write"} />
-        </div>
-        <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 3 }}>
-          {t.description || t.tool_name}
-          {locked ? ` · ${toolT(toolSelectionLockedReasonKey(t.locked_reason ?? ""))}` : null}
-        </div>
-      </div>
-    </label>
-  );
-}
-
 function SkillToggleRow({ entry, badge, on, onToggle, disabled = false, issue }: {
   entry: TeamSubagentSkillEntry; badge: string; on: boolean; onToggle: () => void;
   disabled?: boolean; issue?: string;
@@ -531,28 +420,23 @@ function SkillToggleRow({ entry, badge, on, onToggle, disabled = false, issue }:
   const title = authoringSkillTitle({ ...entry, display_name: entry.display_name || entry.name }, locale);
   const description = authoringSkillDescription({ ...entry, display_name: title }, locale);
   return (
-    <label style={{
-      display: "flex", gap: 11, alignItems: "flex-start", padding: "10px 12px",
-      borderRadius: "var(--r-2)", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.62 : 1,
-      background: on ? "var(--c-accent-tint)" : "transparent",
-      border: `1px solid ${on ? "var(--c-accent-line)" : "transparent"}`, transition: "background .14s",
-    }}>
-      <div style={{ marginTop: 1 }}><Check on={on} onToggle={onToggle} disabled={disabled} /></div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <Checkbox className={`${canvasStyles.checkTile} ${canvasStyles.checkTileTinted}`} checked={on} onCheckedChange={() => onToggle()}
+      disabled={disabled}
+      label={(
+        <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--c-ink)" }}>{title}</span>
           {title !== entry.name ? <code className="bh-mono" style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{entry.name}</code> : null}
           <span style={{
             fontSize: "0.59375rem", fontWeight: 600, color: "var(--c-info-ink)", background: "var(--c-info-soft)",
             border: "1px solid var(--c-info-line)", borderRadius: 5, padding: "1px 6px",
           }}>{badge}</span>
-        </div>
-        {description ? (
-          <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 3 }}>{description}</div>
-        ) : null}
-        {issue ? <div style={{ fontSize: "0.71875rem", color: "var(--c-warn)", marginTop: 3 }}>{issue}</div> : null}
-      </div>
-    </label>
+        </span>
+      )}
+      description={description || issue ? <>
+        {description}
+        {issue ? <span style={{ display: "block", color: "var(--c-warn)" }}>{issue}</span> : null}
+      </> : undefined}
+    />
   );
 }
 
@@ -571,6 +455,57 @@ function RiskBadge({ risk }: { risk: TeamToolPickerEntry["risk"] }) {
   return <Badge tone={warning ? "warning" : "neutral"} size="sm">{toolT(teamToolRiskLabelKey(risk))}</Badge>;
 }
 
+const isWriteRisk = (risk: TeamToolPickerEntry["risk"]) => risk === "external_write" || risk === "destructive";
+const isSelectableTeamTool = (tool: TeamToolPickerEntry) => tool.selectable !== false && !tool.locked_reason;
+
+/**
+ * One Team Tool connection, selected as a whole (概念术语: the connection is the unit an Agent picks). Checking it
+ * selects every selectable Tool of the connection, which is the set the Agent workbench saves for a connection. A
+ * draft that holds only some of them (made before this rule, or keeping a Tool that became locked) shows as partly
+ * selected; clicking a connection that has any selected Tool removes the whole connection, never widens it.
+ */
+function TeamConnectionRow({ connection, selected, onChange, className }: {
+  connection: NamedToolConnection<TeamToolPickerEntry>;
+  selected: ReadonlySet<string>;
+  onChange: (connection: NamedToolConnection<TeamToolPickerEntry>, select: boolean) => void;
+  className?: string;
+}) {
+  const t = useTranslations("create_subagent");
+  const toolT = useTranslations("settings.subagents");
+  const selectable = connection.tools.filter(isSelectableTeamTool);
+  const picked = connection.tools.filter((tool) => selected.has(tool.tool_name)).length;
+  const full = selectable.length > 0 && selectable.every((tool) => selected.has(tool.tool_name));
+  const partial = picked > 0 && !full;
+  const writes = connection.tools.filter((tool) => isWriteRisk(tool.risk)).length;
+  const lockedTool = connection.tools.find((tool) => tool.selectable === false || tool.locked_reason);
+  const lockedReason = lockedTool ? toolT(toolSelectionLockedReasonKey(lockedTool.locked_reason ?? "")) : null;
+  const disabled = selectable.length === 0 && picked === 0;
+  const name = connection.name ?? t("connection_unnamed");
+  const meta = writes
+    ? t("connection_meta_writes", { n: connection.tools.length, w: writes })
+    : t("connection_meta", { n: connection.tools.length });
+  return (
+    <div className={className}>
+      <Checkbox
+        checked={full}
+        indeterminate={partial}
+        disabled={disabled}
+        disabledReason={disabled ? lockedReason : undefined}
+        onCheckedChange={() => onChange(connection, picked === 0)}
+        label={<span className={canvasStyles.optionTitle}>{name}</span>}
+        description={<>{meta}{partial ? ` · ${t("connection_partial", { k: picked })}` : null}{lockedReason && !disabled ? ` · ${lockedReason}` : null}</>}
+      />
+      <Disclosure summary={t("connection_tools_toggle")}>
+        <ul className={canvasStyles.connectionTools}>
+          {connection.tools.map((tool) => (
+            <li key={tool.tool_name}><span>{teamToolLabel(tool)}</span><RiskBadge risk={tool.risk} /></li>
+          ))}
+        </ul>
+      </Disclosure>
+    </div>
+  );
+}
+
 // ── component ──────────────────────────────────────────────────────────────────
 
 export function CreateSubagentCard({
@@ -582,6 +517,8 @@ export function CreateSubagentCard({
   onClose, onCreated, onReceiptLabel, onSaved, aiSuggestions = null, externalBusy = false, onCanvasState,
 }: CreateSubagentCardProps) {
   const t = useTranslations("create_subagent");
+  // Team Tool risk labels live with the Tool lock reasons in settings.subagents.
+  const riskT = useTranslations("settings.subagents");
   const tMarket = useTranslations("agents_marketplace");
   const locale = useLocale();
   const router = useAppRouter();
@@ -592,6 +529,8 @@ export function CreateSubagentCard({
   const descId = `${fieldId}-desc`;
   const personaId = `${fieldId}-persona`;
   const modelId = `${fieldId}-model`;
+  const visibilityId = `${fieldId}-visibility`;
+  const schemaHintId = `${fieldId}-schema-hint`;
   const toolsRequiredId = `${fieldId}-tools-required`;
   const isEditing = !!editing;
   const [step, setStep] = useState<Step>(initialManualDraft?.result ? "success" : "describe");
@@ -697,10 +636,15 @@ export function CreateSubagentCard({
     () => initialManualDraft?.definition.builtin_plugin_ids ?? [],
   );
   const [pluginSection, setPluginSection] = useState<AgentAuthoringPluginSection | undefined>(undefined);
+  // The authoring catalog names Team Tool connections; the card's own Tool catalog only has flat Tool names.
+  const [authoringTools, setAuthoringTools] = useState<AgentAuthoringTool[]>([]);
   useEffect(() => {
-    if (!unifiedDraftEnabled || isEditing) return;
     let active = true;
-    void Promise.resolve().then(() => getAgentAuthoringCatalog()).then((value) => { if (active) setPluginSection(value?.plugins); }).catch(() => { if (active) setPluginSection(undefined); });
+    void Promise.resolve().then(() => getAgentAuthoringCatalog()).then((value) => {
+      if (!active) return;
+      setAuthoringTools(Array.isArray(value?.tools) ? value.tools : []);
+      if (unifiedDraftEnabled && !isEditing) setPluginSection(value?.plugins);
+    }).catch(() => { if (active) setPluginSection(undefined); });
     return () => { active = false; };
   }, [unifiedDraftEnabled, isEditing]);
   const [pluginCatalog, setPluginCatalog] = useState<TeamPlugin[]>([]);
@@ -753,6 +697,9 @@ export function CreateSubagentCard({
   const canvasIdBase = useId().replace(/[^A-Za-z0-9_-]/g, "_");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolPickerOpen, setToolPickerOpen] = useState(false);
+  // Capability design P4: with the Agent page redesign on, the card's 添加 opens the same picker as the workbench.
+  const sharedPickerOn = useAgentReleaseBarCapability() && unifiedDraftEnabled;
+  const [capabilityPickerOpen, setCapabilityPickerOpen] = useState(false);
   const [triedCreate, setTriedCreate] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(() => {
     const at = initialManualDraft?.updated_at ? Date.parse(initialManualDraft.updated_at) : Number.NaN;
@@ -778,6 +725,14 @@ export function CreateSubagentCard({
     return () => { live = false; };
   }, []);
 
+  const setConnection = useCallback((connection: NamedToolConnection<TeamToolPickerEntry>, select: boolean) => {
+    setSel((s) => {
+      const n = new Set(s);
+      for (const tool of connection.tools) n.delete(tool.tool_name);
+      if (select) for (const tool of connection.tools.filter(isSelectableTeamTool)) n.add(tool.tool_name);
+      return n;
+    });
+  }, []);
   const toggle = useCallback((id: string) => {
     setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     setTextOnlyConfirmed(false);
@@ -791,6 +746,10 @@ export function CreateSubagentCard({
   const nativeTools = catalog?.native_tools ?? [];
   const filt = useCallback((s: string) => filter.trim() === "" || s.toLowerCase().includes(filter.trim().toLowerCase()), [filter]);
   const teamF = teamTools.filter((tool) => filt(tool.tool_name + (tool.operation_id || "") + (tool.description || "") + (tool.method || "")));
+  const teamConnections = useMemo(() => groupToolsByConnection(teamTools, authoringTools), [teamTools, authoringTools]);
+  const riskByRef = useMemo(() => new Map(authoringTools.map((tool) => [tool.stable_ref, tool.risk])), [authoringTools]);
+  // Search matches a connection by its name or any of its Tools, and always offers the whole connection.
+  const teamConnectionsF = teamConnections.filter((connection) => filt(connection.name ?? "") || connection.tools.some((tool) => teamF.includes(tool)));
   // Search recognizes human-readable names too: customers seeking "运行代码" should not need to enter python_sandbox.
   const natF = nativeTools.filter((n) => {
     const m = nativeMeta(n);
@@ -888,7 +847,11 @@ export function CreateSubagentCard({
   );
   const manualDirty = unifiedDraftEnabled && !isEditing && step !== "success" && (
     manualDraft === null ? hasManualInput : manualDraft.purpose !== manualPurpose
-    || (manualDraft.definition.name ?? "") !== manualDefinition.name
+    // The Canvas editor generates an identifier until one is typed; while the server has none, that generated value
+    // is not an edit. Saving it on open moved a draft Coach had just started past the version Coach was writing to,
+    // so Coach's work was refused.
+    || ((manualDraft.definition.name ?? "") !== manualDefinition.name
+      && (!canvasMode || slugEdited || Boolean(manualDraft.definition.name)))
     || (manualDraft.definition.display_name ?? "") !== manualDefinition.display_name
     || (manualDraft.definition.description ?? "") !== manualDefinition.description
     || (manualDraft.definition.system_prompt ?? "") !== manualDefinition.system_prompt
@@ -923,6 +886,10 @@ export function CreateSubagentCard({
     savedManualSnapshotRef.current = null;
     setManualDraft(latest);
     setSlug(latest.definition.name ?? "");
+    // A saved identifier other than the generated one was chosen (by the Owner or an accepted Coach suggestion):
+    // keep it instead of regenerating it from the display name.
+    const savedName = latest.definition.name ?? "";
+    setSlugEdited(Boolean(savedName) && savedName !== identifierFromName(latest.definition.display_name ?? "", latest.draft_id));
     setDisplayName(latest.definition.display_name ?? "");
     setDesc(latest.definition.description ?? "");
     setPersona(latest.definition.system_prompt ?? "");
@@ -1384,7 +1351,7 @@ export function CreateSubagentCard({
           <span className="bh-mono" style={{
             fontSize: "0.625rem", color: "var(--c-ink-4)", background: "var(--c-surface-2)",
             border: "1px solid var(--c-line)", borderRadius: 999, padding: "2px 8px",
-          }}>{isEditing ? "edit_subagent" : t("header_badge_create")}</span>
+          }}>{t(isEditing ? "header_badge_edit" : "header_badge_create")}</span>
         </div>
         <p style={{ margin: "4px 0 0", fontSize: "0.8125rem", color: "var(--c-ink-3)" }}>
           {isEditing ? t("header_sub_edit") : t("header_sub_create")}
@@ -1401,86 +1368,57 @@ export function CreateSubagentCard({
         ) : null}
       </div>
       {unifiedDraftEnabled && !isEditing && step !== "success" ? (
-        <button type="button" disabled={busy || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || manualDraft?.actions.edit === false}
-          onClick={() => void persistManual().catch((cause: unknown) => showError(cause))}
-          style={{ ...btnGhost(), whiteSpace: "nowrap" }}>{t("draft_save")}</button>
+        <Button disabled={busy || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || manualDraft?.actions.edit === false}
+          onClick={() => void persistManual().catch((cause: unknown) => showError(cause))}>{t("draft_save")}</Button>
       ) : null}
-      <button type="button" disabled={busy || manualSaveStatus === "saving"}
-        aria-label={t("close_aria")} onClick={closeManual} style={{
-        width: 28, height: 28, flex: "0 0 28px", border: "none", background: "transparent",
-        color: "var(--c-ink-4)", cursor: "pointer", borderRadius: 8, display: "grid", placeItems: "center",
-      }}><Icon name="x" s={17} /></button>
+      <IconButton label={t("close_aria")} icon={<XIcon />} disabled={busy || manualSaveStatus === "saving"} onClick={closeManual} />
     </div>
   );
 
   // ===== STEP ① DESCRIBE =====
+  const slugError = (!!slug || triedDescribeNext) && !nameValid ? t("slug_invalid") : undefined;
   function renderDescribe() {
     return (
       <div style={{ padding: "16px 18px 18px", display: "flex", flexDirection: "column", gap: 16 }}>
+        {isEditing ? (
+          // The identifier cannot change after creation: shown as text with the reason, not as a disabled input.
+          <Field id={slugId} label={t("slug_label")} readOnly={{ reason: t("hint_immutable") }} error={slugError}>
+            <span className="bh-mono">{slug}</span>
+          </Field>
+        ) : (
+          <Field id={slugId} label={t("slug_label")} hint={t("slug_hint")} error={slugError}>
+            <Input mono prefix="#" value={slug} placeholder="sales-analysis"
+              onValueChange={(value) => setSlug(value.replace(/\s+/g, "-").toLowerCase())} />
+          </Field>
+        )}
+        <Field id={displayId} label={t("display_label")} marker="optional" hint={t("display_hint")}>
+          <Input value={displayName} maxLength={MAX_DISPLAY} placeholder={t("display_placeholder")} onValueChange={setDisplayName} />
+        </Field>
         <div>
-          <FieldLabel htmlFor={slugId} hint={isEditing ? t("hint_immutable") : t("slug_hint")}>{t("slug_label")}</FieldLabel>
-          <div style={{
-            display: "flex", alignItems: "center", gap: 8, border: "1.5px solid var(--c-line)",
-            borderRadius: "var(--r-1)", background: isEditing ? "var(--c-surface-2)" : "var(--c-surface)", padding: "0 12px",
-          }}>
-            <Icon name="hash" s={14} style={{ color: "var(--c-ink-4)", flex: "0 0 auto" }} />
-            <input id={slugId} className="bh-mono" value={slug} spellCheck={false} placeholder="sales-analysis"
-              disabled={isEditing} readOnly={isEditing}
-              onChange={(e) => { if (!isEditing) setSlug(e.target.value.replace(/\s+/g, "-").toLowerCase()); }}
-              style={{ flex: 1, border: "none", outline: "none", background: "transparent",
-                padding: "10px 0", fontSize: "0.8125rem", color: isEditing ? "var(--c-ink-3)" : "var(--c-ink)",
-                cursor: isEditing ? "not-allowed" : "text" }} />
-          </div>
-          {(!!slug || triedDescribeNext) && !nameValid ? (
-            <div style={{ fontSize: "0.6875rem", color: "var(--c-err)", marginTop: 5 }}>
-              {t("slug_invalid")}
-            </div>
-          ) : null}
-        </div>
-        <div>
-          <FieldLabel htmlFor={displayId} hint={t("display_hint")}>{t("display_label")}</FieldLabel>
-          <input id={displayId} value={displayName} maxLength={MAX_DISPLAY} onChange={(e) => { setDisplayName(e.target.value); }}
-            placeholder={t("display_placeholder")} style={fieldInput()} />
-        </div>
-        <div>
-          <FieldLabel htmlFor={descId} hint={t("desc_hint")}>{t("desc_label")}</FieldLabel>
-          <input id={descId} value={desc} maxLength={MAX_DESC} onChange={(e) => { setDesc(e.target.value); }}
-            placeholder={t("desc_placeholder")} style={fieldInput()} />
-          {triedDescribeNext && !desc.trim() ? (
-            <div style={{ fontSize: "0.6875rem", color: "var(--c-err)", marginTop: 5 }}>
-              {t("desc_required")}
-            </div>
-          ) : null}
+          <Field id={descId} label={t("desc_label")} hint={t("desc_hint")}
+            error={triedDescribeNext && !desc.trim() ? t("desc_required") : undefined}>
+            <Input value={desc} maxLength={MAX_DESC} placeholder={t("desc_placeholder")} onValueChange={setDesc} />
+          </Field>
           <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 6, fontSize: "0.71875rem", color: "var(--c-ink-4)" }}>
             <Icon name="route" s={13} style={{ color: "var(--c-info)" }} />
             {t("desc_router_hint")}
           </div>
         </div>
-        <div>
-          <FieldLabel htmlFor={personaId} hint={t("persona_hint")}>{t("persona_label")}</FieldLabel>
-          <textarea id={personaId} className="bh-scroll" value={persona} rows={5} maxLength={MAX_PROMPT}
-            onChange={(e) => { setPersona(e.target.value); }}
-            onBlur={() => setPersonaTouched(true)}
-            placeholder={t("persona_placeholder")}
-            style={{ width: "100%", resize: "vertical", border: "1.5px solid var(--c-line)",
-              borderRadius: "var(--r-1)", padding: "11px 12px", fontSize: "0.8125rem", lineHeight: 1.65,
-              color: "var(--c-ink)", background: "var(--c-surface)", outline: "none", fontFamily: "var(--f-sans)" }} />
-          {!persona.trim() && (personaTouched || triedDescribeNext) ? (
-            <div style={{ fontSize: "0.6875rem", color: "var(--c-err)", marginTop: 5 }}>
-              {t("persona_required")}
-            </div>
-          ) : null}
-        </div>
+        <Field id={personaId} label={t("persona_label")} hint={t("persona_hint")}
+          error={!persona.trim() && (personaTouched || triedDescribeNext) ? t("persona_required") : undefined}>
+          <Textarea className="bh-scroll" value={persona} rows={5} maxLength={MAX_PROMPT} placeholder={t("persona_placeholder")}
+            onValueChange={setPersona} onBlur={() => setPersonaTouched(true)} />
+        </Field>
         {!continuous ? <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
-          {/* aria-disabled (not disabled) keeps the button focusable/clickable so an attempt
-              to continue can reveal which required field is missing. */}
-          <button type="button" aria-disabled={!canNextDescribe} style={btnPrimary(!canNextDescribe)}
+          {/* Missing input keeps the button enabled (config-form D1): a click names each missing field under it and
+              moves focus to the first one. */}
+          <Button variant="primary"
             onClick={() => {
-              if (!canNextDescribe) { setTriedDescribeNext(true); return; }
+              if (!canNextDescribe) { setTriedDescribeNext(true); focusFirstInvalid(); return; }
               setStep("tools");
             }}>
             {t("next_tools")}<Icon name="chevronRight" s={16} />
-          </button>
+          </Button>
         </div> : null}
       </div>
     );
@@ -1499,7 +1437,44 @@ export function CreateSubagentCard({
       counts.skills ? t("chip_skills", { n: counts.skills }) : null,
       counts.tools ? t("chip_tools", { n: counts.tools }) : null,
     ].filter((part): part is string => Boolean(part));
-    return parts.length ? parts.join(" · ") : t("resources_none");
+    // "Text answers only" is true only where the team allows an Agent without resources.
+    return parts.length ? parts.join(" · ") : t(emptyToolsAllowed ? "resources_none" : "resources_none_required");
+  };
+  const cardPickerPlugins = visiblePlugins(pluginsFromCatalog(pluginSection, locale), {
+    canManage: Boolean(pluginSection?.viewer_can_manage),
+    selected: new Set([...builtinPlugins, ...boundPlugins]),
+  });
+  const cardPickerConnections: PickerConnectionItem[] = teamConnections.map((connection) => {
+    const selectable = connection.tools.some(isSelectableTeamTool);
+    const lockedTool = connection.tools.find((tool) => tool.locked_reason);
+    return {
+      id: connection.id,
+      name: connection.name ?? t("connection_unnamed"),
+      selectable,
+      lockedLabel: selectable ? null : riskT(toolSelectionLockedReasonKey(lockedTool?.locked_reason ?? "")),
+      tools: connection.tools.map((tool) => ({
+        ref: tool.tool_name,
+        name: teamToolLabel(tool),
+        description: tool.description,
+        risk: tool.risk ?? "unknown",
+        selectable: isSelectableTeamTool(tool),
+        lockedLabel: isSelectableTeamTool(tool) ? null : riskT(toolSelectionLockedReasonKey(tool.locked_reason ?? "")),
+      })),
+    };
+  });
+  const applyCardPicks = (staged: CapabilityPickerStaged) => {
+    const kinds = new Map(cardPickerPlugins.map((plugin) => [plugin.id, plugin.kind]));
+    setBuiltinPlugins((items) => [...new Set([...items, ...staged.pluginIds.filter((id) => kinds.get(id) === "builtin")])].sort());
+    setBoundPlugins((items) => [...new Set([...items, ...staged.pluginIds.filter((id) => kinds.get(id) === "team")])]);
+    setSel((current) => {
+      const next = new Set(current);
+      for (const ref of staged.toolRefs) next.add(ref);
+      // A Team Tool connection is saved as its selectable Tools, the set the workbench saves for it.
+      for (const id of staged.connectionIds) {
+        for (const tool of teamConnections.find((connection) => connection.id === id)?.tools.filter(isSelectableTeamTool) ?? []) next.add(tool.tool_name);
+      }
+      return next;
+    });
   };
   const builtinPluginPicker = (unifiedDraftEnabled && !isEditing && pluginSection) ? (
     <ResourcePluginPicker
@@ -1530,14 +1505,7 @@ export function CreateSubagentCard({
     return (
       <div className="bh-scroll" style={{ padding: "16px 18px 16px", display: "flex", flexDirection: "column", gap: 13 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, border: "1.5px solid var(--c-line)",
-            borderRadius: "var(--r-1)", padding: "0 11px", background: "var(--c-surface)" }}>
-            <Icon name="search" s={14} style={{ color: "var(--c-ink-4)" }} />
-            <input type="search" aria-label={t("search_tools")} value={filter}
-              onChange={(e) => setFilter(e.target.value)} placeholder={t("search_tools")}
-              style={{ flex: 1, border: "none", background: "transparent",
-                padding: "9px 0", fontSize: "0.8125rem", color: "var(--c-ink)" }} />
-          </div>
+          <SearchField className={canvasStyles.searchGrow} label={t("search_tools")} value={filter} onChange={setFilter} />
           <span className="bh-mono" style={{ fontSize: "0.6875rem", fontWeight: 600, color: "var(--c-accent)",
             background: "var(--c-accent-tint)", border: "1px solid var(--c-accent-line)", borderRadius: 999,
             padding: "5px 11px", flex: "0 0 auto" }}>{t("selected_count", { n: sel.size })}</span>
@@ -1552,21 +1520,18 @@ export function CreateSubagentCard({
         ) : null}
         {builtinPluginPicker}
         {unifiedDraftEnabled && !isEditing && sel.size === 0 && !hasBoundResources && emptyToolsAllowed ? (
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.75rem", color: "var(--c-ink-2)" }}>
-            <input type="checkbox" checked={textOnlyConfirmed} onChange={(event) => setTextOnlyConfirmed(event.target.checked)} />
-            {t("draft_text_only_confirm")}
-          </label>
+          <Checkbox checked={textOnlyConfirmed} onCheckedChange={setTextOnlyConfirmed} label={t("draft_text_only_confirm")} />
         ) : null}
         {unifiedDraftEnabled && !isEditing && hasBoundResources ? (
           <div style={{ display: "grid", gap: 8 }}>
             <p style={{ margin: 0, fontSize: "0.75rem" }}>{t("bound_resources_hint")}</p>
             {boundSkills.map((grant) => <div key={`${grant.skill_ref.kind}:${grant.skill_ref.id}`}>
               <span>{t("suggestion_field_skill_grants")}: {grant.skill_ref.name} ({t(`bound_skill_source_${grant.skill_ref.kind}`)}, {grant.permissions.map((permission) => t(`bound_skill_${permission}`)).join(", ")})</span>{" "}
-              <button type="button" onClick={() => setBoundSkills((items) => items.filter((item) => item !== grant))}>{t("bound_resource_remove")}</button>
+              <Button size="sm" variant="plain" onClick={() => setBoundSkills((items) => items.filter((item) => item !== grant))}>{t("bound_resource_remove")}</Button>
             </div>)}
             {boundPlugins.map((id) => <div key={id}>
               <span>{t("suggestion_field_capability_ids")}: {pluginCatalog.find((item) => item.id === id)?.name ?? t("bound_resource_unavailable")}</span>{" "}
-              <button type="button" onClick={() => setBoundPlugins((items) => items.filter((item) => item !== id))}>{t("bound_resource_remove")}</button>
+              <Button size="sm" variant="plain" onClick={() => setBoundPlugins((items) => items.filter((item) => item !== id))}>{t("bound_resource_remove")}</Button>
             </div>)}
           </div>
         ) : null}
@@ -1584,10 +1549,10 @@ export function CreateSubagentCard({
         ) : null}
 
         <div style={{ border: "1px solid var(--c-line)", borderRadius: "var(--r-3)", background: "var(--c-surface)", padding: 6 }}>
-          <GroupHeader icon="folder" title={t("group_team_tools")} sub={t("tool_count", { n: teamF.length })} />
+          <GroupHeader icon="folder" title={t("group_team_connections")} sub={t("connection_count", { n: teamConnectionsF.length })} />
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            {teamF.length ? teamF.map((tool) => (
-              <TeamToolRow key={tool.tool_name} t={tool} on={sel.has(tool.tool_name)} onToggle={() => toggle(tool.tool_name)} />
+            {teamConnectionsF.length ? teamConnectionsF.map((connection) => (
+              <TeamConnectionRow key={connection.id} className={canvasStyles.connectionRow} connection={connection} selected={sel} onChange={setConnection} />
             )) : (
               <div style={{ fontSize: "0.75rem", color: "var(--c-ink-4)", padding: "8px 12px" }}>
                 {catalog ? t("no_match") : t("loading")}
@@ -1612,25 +1577,28 @@ export function CreateSubagentCard({
             <GroupHeader icon="alertTriangle" title={t("group_stale_tools")} sub={t("stale_tools_sub")} />
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               {staleSel.map((n) => (
-                <label key={n} style={{ display: "flex", gap: 11, alignItems: "center", padding: "10px 12px", borderRadius: "var(--r-2)", cursor: "pointer" }}>
-                  <div><Check on onToggle={() => toggle(n)} /></div>
-                  <code className="bh-mono" style={{ fontSize: "0.78125rem", color: "var(--c-ink-3)", textDecoration: "line-through" }}>{n}</code>
-                  <span style={{ fontSize: "0.625rem", fontWeight: 600, color: "var(--c-warn)" }}>{t("stale_badge")}</span>
-                </label>
+                <Checkbox key={n} className={canvasStyles.checkTile} checked onCheckedChange={() => toggle(n)}
+                  label={(
+                    <span style={{ display: "flex", alignItems: "center", gap: 11, flexWrap: "wrap" }}>
+                      <code className="bh-mono" style={{ fontSize: "0.78125rem", color: "var(--c-ink-3)", textDecoration: "line-through" }}>{n}</code>
+                      <span style={{ fontSize: "0.625rem", fontWeight: 600, color: "var(--c-warn)" }}>{t("stale_badge")}</span>
+                    </span>
+                  )} />
               ))}
             </div>
           </div>
         ) : null}
 
         {!continuous ? <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 3, paddingTop: 14, borderTop: "1px solid var(--c-line-2)" }}>
-          <button type="button" style={btnGhost()} onClick={() => setStep("describe")}>
+          <Button onClick={() => setStep("describe")}>
             <Icon name="chevronLeft" s={15} />{t("back")}
-          </button>
+          </Button>
           <div style={{ flex: 1 }} />
-          <button type="button" disabled={!toolSelectionValid} style={btnPrimary(!toolSelectionValid)}
-            aria-describedby={toolRequiredBlocking ? toolsRequiredId : undefined} onClick={() => setStep("configure")}>
+          {/* Blocked with a visible reason (the hint, the stale list, the catalog callout): stays focusable. */}
+          <Button variant="primary" aria-disabled={!toolSelectionValid || undefined}
+            aria-describedby={toolRequiredBlocking ? toolsRequiredId : undefined} onClick={() => { if (toolSelectionValid) setStep("configure"); }}>
             {t("next_configure")}<Icon name="chevronRight" s={16} />
-          </button>
+          </Button>
         </div> : null}
       </div>
     );
@@ -1640,34 +1608,20 @@ export function CreateSubagentCard({
   function renderConfigure() {
     return (
       <div className="bh-scroll" style={{ padding: "16px 18px 16px", display: "flex", flexDirection: "column", gap: 16 }}>
-        <div style={{ display: "flex", gap: 14 }}>
-          <div style={{ flex: 1 }}>
-            <FieldLabel htmlFor={modelId}>{t("model_label")}</FieldLabel>
-            <div style={{ position: "relative" }}>
-              <select id={modelId} value={model} disabled style={{ ...fieldInput(), appearance: "none",
-                WebkitAppearance: "none", cursor: "default", paddingRight: 36, color: "var(--c-ink-2)" }}>
-                {MODELS.map((m) => <option key={m} value={m}>{t("model_analyst_option")}</option>)}
-              </select>
-              <span style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)",
-                pointerEvents: "none", color: "var(--c-ink-4)" }}>
-                <Icon name="chevronDown" s={16} />
-              </span>
-            </div>
-            <div style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)", marginTop: 6 }}>{t("model_only_tier")}</div>
-          </div>
-        </div>
+        {/* Neither can be changed here: each is shown as a value with the reason. */}
+        <Field id={modelId} label={t("model_label")} readOnly={{ reason: t("model_only_tier") }}>
+          {t("model_analyst_option")}
+        </Field>
 
-        <div>
-          <FieldLabel hint={isEditing ? t("hint_immutable") : undefined}>{t("visibility_label")}</FieldLabel>
-          <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "12px 13px", background: "var(--c-surface-2)",
-            borderRadius: "var(--r-2)", border: "1px solid var(--c-line)", color: "var(--c-ink-2)" }}>
+        <Field id={visibilityId} label={t("visibility_label")}
+          readOnly={{ reason: isEditing ? t("hint_immutable") : t("create_private_hint") }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 9, color: "var(--c-ink-2)" }}>
             <Icon name={editing?.visibility === "team_wide" ? "globe" : "user"} s={17} />
-            <span style={{ fontSize: "0.78125rem", fontWeight: 600 }}>
+            <span style={{ fontWeight: 600 }}>
               {editing?.visibility === "team_wide" ? t("vis_team") : t("vis_me")}
             </span>
-            {!isEditing ? <span style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{t("create_private_hint")}</span> : null}
-          </div>
-        </div>
+          </span>
+        </Field>
 
         <section aria-label={t("permission_summary_title")} style={{ border: "1px solid var(--c-line)", borderRadius: "var(--r-2)", padding: "12px 13px" }}>
           <strong style={{ fontSize: "0.78125rem" }}>{t("permission_summary_title")}</strong>
@@ -1678,135 +1632,107 @@ export function CreateSubagentCard({
                 const teamTool = teamTools.find((tool) => tool.tool_name === ref);
                 return <li key={ref} style={{ fontSize: "0.75rem" }}>
                   {teamTool ? teamToolLabel(teamTool) : nativeTools.includes(ref) ? nativeMeta(ref).title : ref}
-                  {" · "}{teamTool ? t(teamToolRiskLabelKey(teamTool.risk)) : nativeTools.includes(ref) ? t("badge_builtin") : t("stale_badge")}
+                  {" · "}{teamTool ? riskT(teamToolRiskLabelKey(teamTool.risk)) : nativeTools.includes(ref) ? t("badge_builtin") : t("stale_badge")}
                 </li>;
               })}
             </ul>
           )}
         </section>
 
-        <div style={{ border: "1px solid var(--c-line)", borderRadius: "var(--r-2)", background: "var(--c-surface)", overflow: "hidden" }}>
-          <button type="button" onClick={() => setSchemaOpen((o) => !o)} style={{
-            width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "11px 13px",
-            border: "none", background: "transparent", cursor: "pointer", textAlign: "left",
-          }}>
-            <span style={{ color: "var(--c-ink-4)", transition: "transform .15s",
-              transform: schemaOpen ? "rotate(90deg)" : "none", display: "inline-flex" }}>
-              <Icon name="chevronRight" s={15} />
-            </span>
-            <span style={{ fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)" }}>{t("schema_label")}</span>
-            <span style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{t("optional_advanced")}</span>
-            <div style={{ flex: 1 }} />
-            {!schemaOpen ? <span style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{t("schema_default")}</span> : null}
-          </button>
-          {schemaOpen ? (
-            <div style={{ padding: "0 13px 13px" }}>
-              <textarea className="bh-mono bh-scroll" spellCheck={false} rows={6} value={schemaText} aria-label={t("schema_label")}
-                onChange={(e) => { setSchemaText(e.target.value); }}
-                placeholder={'{\n  "type": "object",\n  "properties": {\n    "summary": { "type": "string" }\n  },\n  "required": ["summary"]\n}'}
-                style={{ width: "100%", resize: "vertical", border: `1px solid ${schemaValid ? "var(--c-line)" : "var(--c-err)"}`,
-                  borderRadius: "var(--r-1)", padding: "11px 12px", fontSize: "0.75rem", lineHeight: 1.6,
-                  color: "var(--c-ink)", background: "var(--c-bg)", outline: "none" }} />
-              <div style={{ fontSize: "0.6875rem", color: schemaValid ? "var(--c-ink-4)" : "var(--c-err)", marginTop: 7 }}>
-                {schemaValid ? t("schema_valid_hint") : t("schema_invalid_hint")}
-              </div>
-            </div>
-          ) : null}
-        </div>
+        <Disclosure appearance="card" open={schemaOpen} onOpenChange={setSchemaOpen}
+          summary={<><span>{t("schema_label")}</span> <span className="settings-field__marker">{t("optional")}</span></>}
+          meta={!schemaOpen ? t("schema_default") : undefined}>
+          {/* Named by the disclosure's own label. */}
+          <Textarea mono className="bh-scroll" rows={6} value={schemaText} aria-label={t("schema_label")}
+            invalid={!schemaValid} aria-describedby={schemaHintId} onValueChange={setSchemaText}
+            placeholder={'{\n  "type": "object",\n  "properties": {\n    "summary": { "type": "string" }\n  },\n  "required": ["summary"]\n}'} />
+          <div id={schemaHintId} style={{ fontSize: "0.6875rem", color: schemaValid ? "var(--c-ink-4)" : "var(--c-err)", marginTop: 7 }}>
+            {schemaValid ? t("schema_valid_hint") : t("schema_invalid_hint")}
+          </div>
+        </Disclosure>
 
-        {(!unifiedDraftEnabled || isEditing) ? <div style={{ border: "1px solid var(--c-line)", borderRadius: "var(--r-2)", background: "var(--c-surface)", overflow: "hidden" }}>
-          <button type="button" onClick={() => setSkillsOpen((o) => !o)} style={{
-            width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "11px 13px",
-            border: "none", background: "transparent", cursor: "pointer", textAlign: "left",
-          }}>
-            <span style={{ color: "var(--c-ink-4)", transition: "transform .15s",
-              transform: skillsOpen ? "rotate(90deg)" : "none", display: "inline-flex" }}>
-              <Icon name="chevronRight" s={15} />
+        {(!unifiedDraftEnabled || isEditing) ? <Disclosure appearance="card" open={skillsOpen} onOpenChange={setSkillsOpen}
+          summary={<><span>{t("skills_label")}</span> <span className="settings-field__marker">{t("optional")}</span></>}
+          meta={skillSel.size ? (
+            <span className="bh-mono" style={{ fontSize: "0.6875rem", fontWeight: 600, color: "var(--c-accent)",
+              background: "var(--c-accent-tint)", border: "1px solid var(--c-accent-line)", borderRadius: 999, padding: "2px 9px" }}>
+              {t("selected_count", { n: skillSel.size })}
             </span>
-            <span style={{ fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)" }}>{t("skills_label")}</span>
-            <span style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{t("optional")}</span>
-            <div style={{ flex: 1 }} />
-            {skillSel.size ? (
-              <span className="bh-mono" style={{ fontSize: "0.6875rem", fontWeight: 600, color: "var(--c-accent)",
-                background: "var(--c-accent-tint)", border: "1px solid var(--c-accent-line)", borderRadius: 999, padding: "2px 9px" }}>
-                {t("selected_count", { n: skillSel.size })}
-              </span>
-            ) : <span style={{ fontSize: "0.6875rem", color: "var(--c-ink-4)" }}>{t("none")}</span>}
-          </button>
-          {skillsOpen ? (
-            <div style={{ padding: "0 13px 13px", display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", lineHeight: 1.5 }}>
-                {t.rich("skills_hint", { code: (chunks) => <code className="bh-mono">{chunks}</code> })}
-              </div>
-              {skillsCatErr ? (
-                <>
-                  <Callout tone="warn" icon="alertTriangle">{skillsCatErr.message}</Callout>
-                  <ErrorDiagnosticsInline error={skillsCatErr.error} surface="settings" />
-                </>
-              ) : null}
-              {teamSkills.length ? (
-                <div>
-                  <GroupHeader icon="folder" title={t("group_team_skills")} sub={t("count_n", { n: teamSkills.length })} />
-                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                    {teamSkills.map((s) => (
-                      <SkillToggleRow key={s.name} entry={s} badge={t("badge_team")} on={skillSel.has(s.name)} onToggle={() => toggleSkill(s.name)} />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {builtinSkills.length ? (
-                <div>
-                  <GroupHeader icon="sparkles" title={t("group_builtin_skills")} sub={t("count_n", { n: builtinSkills.length })} />
-                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                    {builtinSkills.map((s) => (
-                      <SkillToggleRow key={s.name} entry={s} badge={t("badge_builtin")} on={skillSel.has(s.name)} onToggle={() => toggleSkill(s.name)} />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {extraSkills.length ? (
-                <div style={skillsLoading ? undefined : { border: "1px solid var(--c-warn-line)", borderRadius: "var(--r-3)", background: "var(--c-warn-soft)", padding: 6 }}>
-                  <GroupHeader
-                    icon={skillsLoading ? "sparkles" : "alertTriangle"}
-                    title={skillsLoading ? t("skills_selected") : t("skills_extra_title")}
-                    sub={skillsLoading ? t("skills_loading_dir") : t("skills_extra_sub")}
-                  />
-                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                    {extraSkills.map((n) => (
-                      <label key={n} style={{ display: "flex", gap: 11, alignItems: "center", padding: "10px 12px", borderRadius: "var(--r-2)", cursor: "pointer" }}>
-                        <div><Check on onToggle={() => toggleSkill(n)} /></div>
-                        <code className="bh-mono" style={{ fontSize: "0.78125rem", color: "var(--c-ink-3)" }}>{n}</code>
-                        {!skillsLoading ? <span style={{ fontSize: "0.625rem", fontWeight: 600, color: "var(--c-warn)" }}>{t("not_in_catalog")}</span> : null}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {!teamSkills.length && !builtinSkills.length && !extraSkills.length ? (
-                <div style={{ fontSize: "0.75rem", color: "var(--c-ink-4)", padding: "4px 2px" }}>
-                  {skillsCatalog ? t("no_skills_available") : t("loading")}
-                </div>
-              ) : null}
+          ) : t("none")}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", lineHeight: 1.5 }}>
+              {t.rich("skills_hint", { code: (chunks) => <code className="bh-mono">{chunks}</code> })}
             </div>
-          ) : null}
-        </div> : null}
+            {skillsCatErr ? (
+              <>
+                <Callout tone="warn" icon="alertTriangle">{skillsCatErr.message}</Callout>
+                <ErrorDiagnosticsInline error={skillsCatErr.error} surface="settings" />
+              </>
+            ) : null}
+            {teamSkills.length ? (
+              <div>
+                <GroupHeader icon="folder" title={t("group_team_skills")} sub={t("count_n", { n: teamSkills.length })} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {teamSkills.map((s) => (
+                    <SkillToggleRow key={s.name} entry={s} badge={t("badge_team")} on={skillSel.has(s.name)} onToggle={() => toggleSkill(s.name)} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {builtinSkills.length ? (
+              <div>
+                <GroupHeader icon="sparkles" title={t("group_builtin_skills")} sub={t("count_n", { n: builtinSkills.length })} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {builtinSkills.map((s) => (
+                    <SkillToggleRow key={s.name} entry={s} badge={t("badge_builtin")} on={skillSel.has(s.name)} onToggle={() => toggleSkill(s.name)} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {extraSkills.length ? (
+              <div style={skillsLoading ? undefined : { border: "1px solid var(--c-warn-line)", borderRadius: "var(--r-3)", background: "var(--c-warn-soft)", padding: 6 }}>
+                <GroupHeader
+                  icon={skillsLoading ? "sparkles" : "alertTriangle"}
+                  title={skillsLoading ? t("skills_selected") : t("skills_extra_title")}
+                  sub={skillsLoading ? t("skills_loading_dir") : t("skills_extra_sub")}
+                />
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {extraSkills.map((n) => (
+                    <Checkbox key={n} className={canvasStyles.checkTile} checked onCheckedChange={() => toggleSkill(n)}
+                      label={(
+                        <span style={{ display: "flex", alignItems: "center", gap: 11, flexWrap: "wrap" }}>
+                          <code className="bh-mono" style={{ fontSize: "0.78125rem", color: "var(--c-ink-3)" }}>{n}</code>
+                          {!skillsLoading ? <span style={{ fontSize: "0.625rem", fontWeight: 600, color: "var(--c-warn)" }}>{t("not_in_catalog")}</span> : null}
+                        </span>
+                      )} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {!teamSkills.length && !builtinSkills.length && !extraSkills.length ? (
+              <div style={{ fontSize: "0.75rem", color: "var(--c-ink-4)", padding: "4px 2px" }}>
+                {skillsCatalog ? t("no_skills_available") : t("loading")}
+              </div>
+            ) : null}
+          </div>
+        </Disclosure> : null}
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 3, paddingTop: 14, borderTop: "1px solid var(--c-line-2)" }}>
-          {!continuous ? <button type="button" style={btnGhost()} onClick={() => setStep("tools")}>
+          {!continuous ? <Button onClick={() => setStep("tools")}>
             <Icon name="chevronLeft" s={15} />{t("back")}
-          </button> : null}
+          </Button> : null}
           <div style={{ flex: 1 }} />
           {error ? (
             <span style={{ fontSize: "0.71875rem", color: "var(--c-err)", maxWidth: 240, textAlign: "right", lineHeight: 1.4 }}>{error.message}</span>
           ) : null}
           {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
-          <button type="button" disabled={busy || !canSubmit || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || manualDraft?.actions.edit === false}
-            style={btnPrimary(busy || !canSubmit || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null)} onClick={doSubmit}>
+          <Button variant="primary" loading={busy}
+            disabled={busy || !canSubmit || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || manualDraft?.actions.edit === false}
+            onClick={doSubmit}>
             {busy
-              ? <><span className="animate-spin" style={{ width: 13, height: 13, borderRadius: "50%",
-                  border: "1.6px solid currentColor", borderRightColor: "transparent", display: "inline-block" }} />{isEditing ? t("saving") : t("creating")}</>
+              ? isEditing ? t("saving") : t("creating")
               : <><Icon name="bot" s={16} />{isEditing ? t("save_changes") : t(continuous ? "canvas_private_create" : "create_subagent")}</>}
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -1902,8 +1828,8 @@ export function CreateSubagentCard({
               visibility: savedAgent.visibility,
             }} readFailed={receiptReadFailed} onRetry={() => setReceiptReadEpoch((value) => value + 1)}
             onManage={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}`)}
-            onOpenEvaluate={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=evaluate`)}
-            onOpenWho={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config&config_section=who`)}
+            evaluateHref={`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=evaluate`}
+            whoHref={`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config&config_section=who`}
             onUse={canDirectUse && (!recoveredAgent || recoveredAgent.actions.bring_to_web_chat) ? () => { void confirmCanvasNavigation().then((allowed) => {
               if (allowed && mountedRef.current) handoffAgentToNewChat({ agentId: savedAgent.id, label: savedAgent.label || t("canvas_created_agent") });
             }); } : undefined} /> : null}
@@ -1915,7 +1841,7 @@ export function CreateSubagentCard({
       !desc.trim() ? t("desc_label") : null,
       !persona.trim() ? t("persona_label") : null,
       !nameValid ? t("slug_label") : null,
-      toolRequiredBlocking ? t("conflict_tools") : null,
+      toolRequiredBlocking ? t("missing_resources") : null,
       !schemaValid ? t("schema_label") : null,
     ].filter((item): item is string => Boolean(item));
     const confirmationNeeded = !missing.length && unifiedDraftEnabled && (
@@ -1943,7 +1869,10 @@ export function CreateSubagentCard({
       />
     );
     const selectedRefs = [...sel].sort();
-    const searchId = `${canvasIdBase}-search`;
+    const selectedConnections = teamConnections
+      .map((connection) => ({ connection, picked: connection.tools.filter((tool) => sel.has(tool.tool_name)).length }))
+      .filter(({ picked }) => picked > 0);
+    const connectionRefs = new Set(selectedConnections.flatMap(({ connection }) => connection.tools.map((tool) => tool.tool_name)));
     return (
       <CanvasObjectSurface labelledBy={titleId} toolbar={toolbar} footer={footer} busy={busy || externalBusy}>
         <CanvasObjectHeader
@@ -1964,7 +1893,7 @@ export function CreateSubagentCard({
             secondaryActions={[{ label: t("draft_check_save"), onClick: () => void checkSavedDraft(), busy }]}
           />
         ) : null}
-        {error ? <Notice tone="error">{error.message}<ErrorDiagnosticsInline error={error.error} surface="settings" /></Notice> : null}
+        {error ? <Banner tone="error" layout="inline" actions={<ErrorDiagnosticsInline error={error.error} surface="settings" />}>{error.message}</Banner> : null}
         {manualConflict && latestConflictValues ? (
           <CanvasSection label={t("conflict_title")}>
             <ChangeRow state="conflict" location={<><AlertTriangle size={14} aria-hidden />{t("conflict_title")}</>}>
@@ -1995,23 +1924,17 @@ export function CreateSubagentCard({
           <CanvasSection labelledBy={`${canvasIdBase}-basic`}>
             <SectionHeading id={`${canvasIdBase}-basic`} title={t("section_basic")} />
             <div className={canvasStyles.fields}>
-              <Field id={displayId} label={t("display_label")} suggestion={suggestionFor(["display_name"])}>
-                <input id={displayId} className="settings-input" value={displayName} maxLength={MAX_DISPLAY}
-                  placeholder={t("display_placeholder")}
-                  onChange={(event) => { setDisplayName(event.target.value); }} />
+              <Field id={displayId} label={t("display_label")} marker="optional" hint={t("display_hint")} suggestion={suggestionFor(["display_name"])}>
+                <Input value={displayName} maxLength={MAX_DISPLAY} placeholder={t("display_placeholder")} onValueChange={setDisplayName} />
               </Field>
               <Field id={descId} label={t("desc_label")} hint={t("desc_hint")} suggestion={suggestionFor(["description"])}
                 error={triedDescribeNext && !desc.trim() ? t("desc_required") : undefined}>
-                <textarea id={descId} className={`settings-input ${canvasStyles.textarea}`} rows={2} value={desc} maxLength={MAX_DESC}
-                  placeholder={t("desc_placeholder")} aria-describedby={fieldDescribedBy(descId, { hint: true, error: triedDescribeNext && !desc.trim() })}
-                  onChange={(event) => { setDesc(event.target.value); }} />
+                <Textarea rows={2} value={desc} maxLength={MAX_DESC} placeholder={t("desc_placeholder")} onValueChange={setDesc} />
               </Field>
               <Field id={personaId} label={t("persona_label")} suggestion={suggestionFor(["system_prompt"])}
                 error={!persona.trim() && (personaTouched || triedDescribeNext) ? t("persona_required") : undefined}>
-                <textarea id={personaId} className={`settings-input ${canvasStyles.textarea}`} rows={5} value={persona} maxLength={MAX_PROMPT}
-                  placeholder={t("persona_placeholder")} aria-describedby={fieldDescribedBy(personaId, { error: !persona.trim() && (personaTouched || triedDescribeNext) })}
-                  onBlur={() => setPersonaTouched(true)}
-                  onChange={(event) => { setPersona(event.target.value); }} />
+                <Textarea rows={5} value={persona} maxLength={MAX_PROMPT} placeholder={t("persona_placeholder")}
+                  onBlur={() => setPersonaTouched(true)} onValueChange={setPersona} />
               </Field>
             </div>
           </CanvasSection>
@@ -2021,7 +1944,11 @@ export function CreateSubagentCard({
               id={`${canvasIdBase}-tools`}
               title={t("section_tools")}
               count={resourceSummary(localResourceCounts)}
-              action={(
+              action={sharedPickerOn ? (
+                <Button size="sm" variant="secondary" onClick={() => setCapabilityPickerOpen(true)}>
+                  <PlusIcon size={14} aria-hidden />{t("tools_add")}
+                </Button>
+              ) : (
                 <Button size="sm" variant="ghost" aria-expanded={toolPickerOpen} aria-controls={`${canvasIdBase}-picker`} onClick={() => setToolPickerOpen((value) => !value)}>
                   {toolPickerOpen ? t("tools_done") : <><PlusIcon size={14} aria-hidden />{t("tools_add")}</>}
                 </Button>
@@ -2033,68 +1960,82 @@ export function CreateSubagentCard({
             })()}
             {selectedRefs.length || boundSkills.length || boundPlugins.length || builtinPlugins.length ? (
               <div className={canvasStyles.chips}>
-                {selectedRefs.map((ref) => (
+                {selectedConnections.map(({ connection, picked }) => {
+                  const name = connection.name ?? t("connection_unnamed");
+                  const label = picked === connection.tools.length
+                    ? t("connection_chip", { name, n: picked })
+                    : t("connection_chip_partial", { name, k: picked, n: connection.tools.length });
+                  return (
+                    <span key={`connection:${connection.id}`} className={canvasStyles.chip}>
+                      {label}
+                      <IconButton size="sm" label={t("tool_remove", { name })} icon={<XIcon />} onClick={() => setConnection(connection, false)} />
+                    </span>
+                  );
+                })}
+                {selectedRefs.filter((ref) => !connectionRefs.has(ref)).map((ref) => (
                   <span key={ref} className={canvasStyles.chip} data-tone={staleSel.includes(ref) ? "warning" : undefined}>
                     {toolLabel(ref)}
-                    <button type="button" className={canvasStyles.chipRemove} aria-label={t("tool_remove", { name: toolLabel(ref) })} onClick={() => toggle(ref)}>
-                      <XIcon size={14} aria-hidden />
-                    </button>
+                    <IconButton size="sm" label={t("tool_remove", { name: toolLabel(ref) })} icon={<XIcon />} onClick={() => toggle(ref)} />
                   </span>
                 ))}
                 {boundSkills.map((grant) => (
                   <span key={`${grant.skill_ref.kind}:${grant.skill_ref.id}`} className={canvasStyles.chip}>
                     {grant.skill_ref.name}
-                    <button type="button" className={canvasStyles.chipRemove} aria-label={t("tool_remove", { name: grant.skill_ref.name })}
-                      onClick={() => setBoundSkills((items) => items.filter((item) => item !== grant))}><XIcon size={14} aria-hidden /></button>
+                    <IconButton size="sm" label={t("tool_remove", { name: grant.skill_ref.name })} icon={<XIcon />}
+                      onClick={() => setBoundSkills((items) => items.filter((item) => item !== grant))} />
                   </span>
                 ))}
                 {builtinPlugins.map((id) => (
                   <span key={id} className={canvasStyles.chip}>
                     {pluginLabel(id) ?? t("bound_resource_unavailable")}
-                    <button type="button" className={canvasStyles.chipRemove} aria-label={t("tool_remove", { name: pluginLabel(id) ?? t("bound_resource_unavailable") })}
-                      onClick={() => setBuiltinPlugins((items) => items.filter((item) => item !== id))}><XIcon size={14} aria-hidden /></button>
+                    <IconButton size="sm" label={t("tool_remove", { name: pluginLabel(id) ?? t("bound_resource_unavailable") })} icon={<XIcon />}
+                      onClick={() => setBuiltinPlugins((items) => items.filter((item) => item !== id))} />
                   </span>
                 ))}
                 {boundPlugins.map((id) => (
                   <span key={id} className={canvasStyles.chip}>
                     {pluginLabel(id) ?? t("bound_resource_unavailable")}
-                    <button type="button" className={canvasStyles.chipRemove} aria-label={t("tool_remove", { name: pluginLabel(id) ?? t("bound_resource_unavailable") })}
-                      onClick={() => setBoundPlugins((items) => items.filter((item) => item !== id))}><XIcon size={14} aria-hidden /></button>
+                    <IconButton size="sm" label={t("tool_remove", { name: pluginLabel(id) ?? t("bound_resource_unavailable") })} icon={<XIcon />}
+                      onClick={() => setBoundPlugins((items) => items.filter((item) => item !== id))} />
                   </span>
                 ))}
               </div>
             ) : hasBoundResources ? null : (
               <p className={canvasStyles.hint}>{emptyToolsAllowed ? t("text_only_hint") : catalog ? t("tool_required_hint") : t("loading")}</p>
             )}
-            {builtinPluginPicker}
-            {unifiedDraftEnabled && sel.size === 0 && !hasBoundResources && emptyToolsAllowed ? (
-              <label className={canvasStyles.checkRow}>
-                <input type="checkbox" checked={textOnlyConfirmed} onChange={(event) => setTextOnlyConfirmed(event.target.checked)} />
-                {t("draft_text_only_confirm")}
-              </label>
+            {sharedPickerOn ? null : builtinPluginPicker}
+            {capabilityPickerOpen ? (
+              <CapabilityPicker
+                tabs={cardPickerPlugins.length ? ["plugins", "tools"] : ["tools"]}
+                plugins={cardPickerPlugins}
+                builtinTools={nativeTools.map((name) => ({ ref: name, name: nativeMeta(name).title, description: nativeMeta(name).desc, risk: riskByRef.get(name) ?? "read", selectable: true }))}
+                connections={cardPickerConnections}
+                skills={[]}
+                selected={{
+                  pluginIds: new Set([...builtinPlugins, ...boundPlugins]),
+                  toolRefs: sel,
+                  connectionIds: new Set(teamConnections.filter((connection) => connection.tools.some((tool) => sel.has(tool.tool_name))).map((connection) => connection.id)),
+                  skillNames: new Set(),
+                }}
+                manageLinks={{ plugins: "/capabilities/plugins/", connections: "/capabilities/tools/" }}
+                onConfirm={applyCardPicks}
+                onClose={() => setCapabilityPickerOpen(false)}
+              />
             ) : null}
-            {approvalLockedSelected ? <Notice tone="muted">{t("retained_approval_warning")}</Notice> : null}
+            {unifiedDraftEnabled && sel.size === 0 && !hasBoundResources && emptyToolsAllowed ? (
+              <Checkbox checked={textOnlyConfirmed} onCheckedChange={setTextOnlyConfirmed} label={t("draft_text_only_confirm")} />
+            ) : null}
+            {approvalLockedSelected ? <Banner layout="inline">{t("retained_approval_warning")}</Banner> : null}
             {writeSelected ? <p className={canvasStyles.consequence}>{writeConsequence}</p> : null}
-            {catalogErr ? <Notice tone="error">{catalogErr.message}<ErrorDiagnosticsInline error={catalogErr.error} surface="settings" /></Notice> : null}
-            {toolPickerOpen ? (
+            {catalogErr ? <Banner tone="error" layout="inline" actions={<ErrorDiagnosticsInline error={catalogErr.error} surface="settings" />}>{catalogErr.message}</Banner> : null}
+            {toolPickerOpen && !sharedPickerOn ? (
               <div id={`${canvasIdBase}-picker`} className={canvasStyles.picker}>
-                <Field id={searchId} label={t("search_tools")}>
-                  <input id={searchId} type="search" className="settings-input" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t("search_tools")} />
-                </Field>
-                <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_team_tools")}>
-                  <span className={canvasStyles.pickerGroupTitle}>{t("group_team_tools")}</span>
-                  {teamF.length ? teamF.map((tool) => {
-                    const locked = tool.selectable === false || Boolean(tool.locked_reason);
-                    return (
-                      <label key={tool.tool_name} className={canvasStyles.option}>
-                        <input type="checkbox" checked={sel.has(tool.tool_name)} disabled={locked && !sel.has(tool.tool_name)} onChange={() => toggle(tool.tool_name)} />
-                        <span className={canvasStyles.optionText}>
-                          <span className={canvasStyles.optionTitle}>{teamToolLabel(tool)}<RiskBadge risk={tool.risk} /></span>
-                          <span className={canvasStyles.optionDescription}>{tool.description}</span>
-                        </span>
-                      </label>
-                    );
-                  }) : <span className={canvasStyles.hint}><SearchIcon size={14} aria-hidden /> {catalog ? t("no_match") : t("loading")}</span>}
+                <SearchField label={t("search_tools")} value={filter} onChange={setFilter} />
+                <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_team_connections")}>
+                  <span className={canvasStyles.pickerGroupTitle}>{t("group_team_connections")}</span>
+                  {teamConnectionsF.length ? teamConnectionsF.map((connection) => (
+                    <TeamConnectionRow key={connection.id} className={canvasStyles.connectionRow} connection={connection} selected={sel} onChange={setConnection} />
+                  )) : <span className={canvasStyles.hint}><SearchIcon size={14} aria-hidden /> {catalog ? t("no_match") : t("loading")}</span>}
                 </div>
                 <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_native_tools")}>
                   <span className={canvasStyles.pickerGroupTitle}>{t("group_native_tools")}</span>
@@ -2121,14 +2062,12 @@ export function CreateSubagentCard({
               <div id={`${canvasIdBase}-advanced-body`} className={canvasStyles.fields}>
                 <Field id={slugId} label={t("slug_label")} hint={t("slug_hint")} suggestion={suggestionFor(["name"])}
                   error={(slugEdited || triedCreate) && !nameValid ? t("slug_invalid") : undefined}>
-                  <input id={slugId} className="settings-input" value={slug} spellCheck={false}
-                    aria-describedby={fieldDescribedBy(slugId, { hint: true, error: (slugEdited || triedCreate) && !nameValid })}
-                    onChange={(event) => { setSlugEdited(true); setSlug(event.target.value.replace(/\s+/g, "-").toLowerCase()); }} />
+                  <Input mono value={slug}
+                    onValueChange={(value) => { setSlugEdited(true); setSlug(value.replace(/\s+/g, "-").toLowerCase()); }} />
                 </Field>
-                <Field id={`${canvasIdBase}-schema`} label={t("schema_label")} suggestion={suggestionFor(["output_schema_text"])}
+                <Field id={`${canvasIdBase}-schema`} label={t("schema_label")} marker="optional" suggestion={suggestionFor(["output_schema_text"])}
                   hint={schemaValid ? t("schema_valid_hint") : undefined} error={schemaValid ? undefined : t("schema_invalid_hint")}>
-                  <textarea id={`${canvasIdBase}-schema`} className={`settings-input ${canvasStyles.textarea}`} rows={6} spellCheck={false} value={schemaText}
-                    onChange={(event) => { setSchemaText(event.target.value); }} />
+                  <Textarea mono rows={6} value={schemaText} onValueChange={setSchemaText} />
                 </Field>
               </div>
             ) : null}
@@ -2183,26 +2122,26 @@ export function CreateSubagentCard({
           ))}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 24 }}>
-          {canDirectUse && !isEditing && savedAgent ? <button type="button" style={btnPrimary()}
-            onClick={() => { void confirmCanvasNavigation().then((allowed) => { if (allowed && mountedRef.current) handoffAgentToNewChat({ agentId: savedAgent.id, label: savedAgent.label }); }); }}>{t("canvas_start_use")}</button> : null}
+          {canDirectUse && !isEditing && savedAgent ? <Button variant="primary"
+            onClick={() => { void confirmCanvasNavigation().then((allowed) => { if (allowed && mountedRef.current) handoffAgentToNewChat({ agentId: savedAgent.id, label: savedAgent.label }); }); }}>{t("canvas_start_use")}</Button> : null}
           {savedAgent?.id ? (
-            <button type="button" style={{ ...btnPrimary(false), padding: "10px 26px" }}
+            <Button variant="primary"
               onClick={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}`)}>
               <Icon name="sliders" s={16} />{t("manage_agent")}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" style={savedAgent?.id ? linkBtn() : { ...btnPrimary(false), padding: "10px 26px" }} onClick={onClose}>
+          <Button variant={savedAgent?.id ? "plain" : "primary"} onClick={onClose}>
             {t("done")}
-          </button>
+          </Button>
           {!isEditing && !unifiedDraftEnabled ? (
-            <button type="button" style={linkBtn()} onClick={() => {
+            <Button variant="plain" onClick={() => {
               setStep("describe"); setSlug(""); setDisplayName(""); setDesc(""); setPersona(""); setSel(new Set());
               setPersonaTouched(false); setTriedDescribeNext(false);
               setSkillSel(new Set()); setSkillsOpen(false);
               setIters(12); setSchemaOpen(false); setSchemaText(""); setError(null); setSavedAgent(null);
             }}>
               <Icon name="plus" s={14} />{t("create_another")}
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -2216,7 +2155,7 @@ export function CreateSubagentCard({
       {step !== "success" ? header : null}
       {unknownSave ? <div role="alert" style={{ margin: "10px 18px", fontSize: "0.8125rem" }}>
         <p>{t(unknownSave.creating ? "draft_unknown_create" : "draft_unknown_save")}</p>
-        <button type="button" disabled={busy} className="settings-btn settings-btn--secondary" onClick={() => void checkSavedDraft()}>{t("draft_check_save")}</button>
+        <Button disabled={busy} onClick={() => void checkSavedDraft()}>{t("draft_check_save")}</Button>
       </div> : null}
       {unifiedDraftEnabled && !isEditing && step !== "success" && manualSaveFailed ? (
         <p role="alert" style={{ margin: "10px 18px", color: "var(--c-err)", fontSize: "0.75rem" }}>{t("draft_save_failed")}</p>
@@ -2226,19 +2165,18 @@ export function CreateSubagentCard({
           <strong>{t("draft_leave_title")}</strong>
           <p style={{ margin: "6px 0 12px", fontSize: "0.75rem" }}>{t("draft_leave_description")}</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button type="button" disabled={busy || manualConflict !== null}
-              style={btnPrimary(busy || manualConflict !== null)}
-              onClick={() => void saveAndLeave()}>{t("draft_save_leave")}</button>
-            <button type="button" style={btnGhost()} onClick={() => {
+            <Button variant="primary" disabled={busy || manualConflict !== null}
+              onClick={() => void saveAndLeave()}>{t("draft_save_leave")}</Button>
+            <Button onClick={() => {
               finishLeave(false);
-            }}>{t("draft_continue_editing")}</button>
-            <button type="button" disabled={busy || manualSaveStatus === "saving"}
-              style={btnGhost()} onClick={() => {
+            }}>{t("draft_continue_editing")}</Button>
+            <Button disabled={busy || manualSaveStatus === "saving"}
+              onClick={() => {
                 if (manualSavesInFlightRef.current === 0 && !externalMutationRef.current) {
                   if (!closeAfterLeaveRef.current && manualDraftRef.current) installManualDraft(manualDraftRef.current);
                   finishLeave(true);
                 }
-              }}>{t("draft_discard_changes")}</button>
+              }}>{t("draft_discard_changes")}</Button>
           </div>
         </div>
       ) : null}
@@ -2248,26 +2186,28 @@ export function CreateSubagentCard({
           <p style={{ margin: "6px 0 12px", fontSize: "0.75rem" }}>{t("conflict_description")}</p>
           {conflictFields.map(({ key, label }) => (
             <fieldset key={key} style={{ border: "1px solid var(--c-line)", borderRadius: 6, marginBottom: 8, padding: 8 }}>
-              <legend>{t(label as never)}</legend>
+              <legend id={`${fieldId}-manual-conflict-${key}`}>{t(label as never)}</legend>
               {baselineConflictValues ? <div style={{ fontSize: "0.6875rem", color: "var(--c-ink-3)", marginBottom: 6 }}>
                 {t("conflict_baseline")}
                 <pre style={{ maxHeight: 100, overflow: "auto", whiteSpace: "pre-wrap", margin: "4px 0" }}>{baselineConflictValues[key]}</pre>
               </div> : null}
-              {(["mine", "latest"] as const).map((choice) => (
-                <label key={choice} style={{ display: "block", marginBottom: 6, fontSize: "0.75rem" }}>
-                  <input type="radio" name={`${fieldId}-manual-conflict-${key}`} checked={manualConflict.choices[key] === choice}
-                    onChange={() => setManualConflict((current) => current ? { ...current, choices: { ...current.choices, [key]: choice } } : null)} />
-                  {t(choice === "mine" ? "conflict_mine" : "conflict_latest")}
-                  <pre style={{ maxHeight: 140, overflow: "auto", whiteSpace: "pre-wrap", margin: "4px 0 0 20px" }}>
-                    {choice === "mine" ? localConflictValues[key] : latestConflictValues[key]}
-                  </pre>
-                </label>
-              ))}
+              <RadioGroup className="ui-choice-list" orientation="vertical" aria-labelledby={`${fieldId}-manual-conflict-${key}`}
+                value={manualConflict.choices[key] ?? null}
+                onValueChange={(choice: "mine" | "latest") => setManualConflict((current) => current ? { ...current, choices: { ...current.choices, [key]: choice } } : null)}>
+                {(["mine", "latest"] as const).map((choice) => (
+                  <Radio key={choice} value={choice} className="ui-choice">
+                    <span className="ui-choice__title">{t(choice === "mine" ? "conflict_mine" : "conflict_latest")}</span>
+                    {/* A radio is a button, so the value is a pre-wrapped span rather than a pre. */}
+                    <span className="bh-mono" style={{ display: "block", maxHeight: 140, overflow: "auto", whiteSpace: "pre-wrap", fontSize: "0.75rem" }}>
+                      {choice === "mine" ? localConflictValues[key] : latestConflictValues[key]}
+                    </span>
+                  </Radio>
+                ))}
+              </RadioGroup>
             </fieldset>
           ))}
-          <button type="button" disabled={conflictFields.some(({ key }) => !manualConflict.choices[key])}
-            style={btnPrimary(conflictFields.some(({ key }) => !manualConflict.choices[key]))}
-            onClick={resolveManualConflict}>{t("conflict_apply")}</button>
+          <Button variant="primary" disabled={conflictFields.some(({ key }) => !manualConflict.choices[key])}
+            onClick={resolveManualConflict}>{t("conflict_apply")}</Button>
         </div>
       ) : null}
       <fieldset disabled={busy || manualDraft?.actions.edit === false} aria-busy={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>

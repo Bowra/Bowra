@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD Q5): delete a named knowledge base. The confirmation names the
+ * Knowledge bases (PRD Q5): delete a named knowledge base. The confirmation names the
  * file count; the files leave knowledge through today's "Remove from knowledge base" and their originals stay in
  * Files. The server compares the count: when files were added or removed meanwhile it answers 409
  * `knowledge_base_files_changed` with the current count, which this dialog shows for a second confirmation.

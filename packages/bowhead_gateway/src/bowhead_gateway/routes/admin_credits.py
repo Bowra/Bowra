@@ -4,8 +4,7 @@
 聚合查询走 in-process LRU cache (1min TTL).
 写操作 invalidate team cache + audit log.
 
-设计文档: docs/V3-admin-credits-page-design.md (PRD v2)
-        + docs/V3-admin-credits-tech-design.md (技术 v1).
+Credits administration: docs/design/credits-administration.md.
 """
 
 from __future__ import annotations

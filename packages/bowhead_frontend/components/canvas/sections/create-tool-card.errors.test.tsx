@@ -35,7 +35,7 @@ async function openOauthConfigure() {
   renderIntl(<CreateToolCard onClose={() => {}} />);
   fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
   fireEvent.change(screen.getByPlaceholderText(/https:\/\//), { target: { value: "https://mcp.example.com/mcp" } });
-  fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+  fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
   fireEvent.click(await screen.findByRole("button", { name: new RegExp(zh.create_tool.detect_oauth_cta) }));
   fireEvent.click(await screen.findByRole("button", { name: new RegExp(zh.create_tool.create_and_authorize.replace(/[→\s]+$/, "")) }));
 }
@@ -69,7 +69,7 @@ describe("create tool card parse failure", () => {
     previewSource.mockRejectedValue(new TeamToolApiError(422, "spec fetch failed: 404 Not Found", "spec_invalid", "0123456789abcdef0123456789abcdef"));
     renderIntl(<CreateToolCard onClose={() => {}} />, { locale });
     fireEvent.change(screen.getByPlaceholderText(/https:\/\//), { target: { value: "https://api.example.com/openapi.json" } });
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse|Analysieren|Auslesen/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools|Tools lesen/ }));
 
     const reason = await screen.findByText((text) => text.includes(catalog.create_tool.parse_failed_invalid));
     expect(document.body.textContent).not.toMatch(/spec fetch failed|404 Not Found/);

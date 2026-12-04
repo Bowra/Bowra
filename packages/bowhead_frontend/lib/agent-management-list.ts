@@ -139,7 +139,7 @@ export function viewRows(items: readonly AgentManagementItem[], view: AgentManag
 export interface RowText {
   name: (item: AgentCatalogItem) => string;
   summary: (item: AgentCatalogItem) => string;
-  /** The owner as the 所有者 column shows it (searched on 团队审批). */
+  /** The owner as the 所有者 column shows it (searched on 团队智能体). */
   owner: (item: AgentCatalogItem) => string;
   locale: string;
 }

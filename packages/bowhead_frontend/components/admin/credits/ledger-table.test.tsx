@@ -65,9 +65,9 @@ describe.each([
     expect(document.body.textContent).not.toContain("ledger_type_subagent");
     expect(document.body.textContent).not.toContain("unknown_future_type");
 
-    fireEvent.change(screen.getByRole("combobox", { name: filter }), {
-      target: { value: "subagent_draft_reservation_refund" },
-    });
+    // The type filter is a menu button ("Type: All"); choosing an entry type refetches page 1 with it.
+    fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(filter) }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: labels[1] }));
     await waitFor(() => {
       expect(fetchUserLedger).toHaveBeenLastCalledWith("usr_member", {
         page: 1,

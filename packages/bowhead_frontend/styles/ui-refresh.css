@@ -22,6 +22,8 @@
   --r-2: 8px;
   --r-3: 10px;
   --r-4: 14px;
+  /* Rows inside lists and menus (menu items, sidebar rows, the LoadMore row, Combobox options): 7, between r1 and r2 */
+  --r-item: 7px;
   --radius-sm: var(--r-1);
   --radius-md: var(--r-1);
   --radius-lg: var(--r-2);
@@ -45,12 +47,14 @@
   --r-2: 6px;
   --r-3: 8px;
   --r-4: 10px;
+  --r-item: 5px;
 }
 :root:root[data-theme-radius="soft"] {
   --r-1: 8px;
   --r-2: 10px;
   --r-3: 14px;
   --r-4: 20px;
+  --r-item: 9px;
 }
 /* Density → control height: compact 24, comfortable 28 (default), spacious 32 */
 :root:root[data-theme-density="compact"] {
@@ -75,16 +79,15 @@
  *
  * Text-button families:
  *   .settings-button (components/ui/button.tsx), .btn-primary/-secondary/-danger,
- *   .profile-security-page .btn, .admin-audit-page .btn (.btn--*),
+ *   .profile-security-page .btn,
  *   files .btn (.files-main / .dr / .modal / .bulkbar), .sset .btn, .mset .btn,
  *   .kb-btn*, .memory-v2-button, .memory-v2-text-button, .credits-btn (credits dialogs), .ui-btn (admin in-page buttons, acceptance B),
- *   .report-edit-btn (report edit / done / exit), .ws-export (workbench export),
- *   .reports-filter-toggle (report-library filters)
+ *   .report-edit-btn (report edit / done / exit), .ws-export (workbench export)
  * Icon-button families:
- *   .v2-icon-btn, .kb-iconbtn, .mset .iconbtn, .memory-v2-icon-button, .memory-v2-refresh
+ *   .v2-icon-btn, .mset .iconbtn
  */
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export) {
   /* Default secondary: filled background, body-text color */
   --ui-btn-bg: var(--c-fill-2);
   --ui-btn-bg-hover: var(--c-fill-3);
@@ -127,7 +130,7 @@
 
 /* Primary buttons */
 :root:root
-  :is(.settings-button--primary, .btn-primary, .profile-security-page .btn--primary, .files-main .btn.pri, .dr .btn.pri, .modal .btn.pri, .sset .btn.pri, .mset .btn.pri, .kb-btn-primary, .memory-v2-button.primary, .memory-v2-icon-button.approve, .credits-btn--primary, .ui-btn--primary, .report-edit-btn--active) {
+  :is(.settings-button--primary, .btn-primary, .profile-security-page .btn--primary, .files-main .btn.pri, .dr .btn.pri, .modal .btn.pri, .sset .btn.pri, .mset .btn.pri, .kb-btn-primary, .memory-v2-button.primary, .credits-btn--primary, .ui-btn--primary, .report-edit-btn--active) {
   --ui-btn-bg: var(--c-accent);
   --ui-btn-bg-hover: var(--c-accent-hover);
   --ui-btn-bg-press: var(--c-accent-press);
@@ -165,6 +168,14 @@
   --ui-btn-bg-press: var(--c-fill-2);
   --ui-btn-fg: var(--c-ink-2);
   --ui-btn-press-shadow: none;
+}
+
+/* Accent (Button / ButtonLink `variant="accent"`): the one emphasized action in a toolbar of secondary buttons (the result
+ * toolbar's edit, reference or download) keeps the secondary fill and its hover and press, with accent text at 600
+ * (--c-accent-text keeps 4.5:1 on the fill). Doubled class, as plain. */
+:root:root .settings-button.settings-button--accent {
+  --ui-btn-fg: var(--c-accent-text);
+  --ui-btn-weight: 600;
 }
 
 /* Destructive text on a secondary fill: Canvas close guard “Discard changes” (Canvas Objects Spec C14 `.btn.dng`) */
@@ -228,12 +239,6 @@
   --ui-btn-press-filter: brightness(0.92);
 }
 
-/* Open report-library filter is selected state */
-:root:root .reports-filter-toggle[data-active="true"] {
-  --ui-btn-bg: var(--c-accent-soft);
-  --ui-btn-bg-hover: var(--c-accent-soft);
-  --ui-btn-fg: var(--c-accent);
-}
 /* Workbench report editing toolbar button already has !important radius (globals.css); !important also needed here */
 :root:root .results-report-edit-controls .v2-edit-toggle-btn {
   border-radius: var(--r-2) !important;
@@ -253,20 +258,28 @@
   border-radius: var(--r-1);
   font-size: var(--fs-sm);
 }
-:root:root .settings-button--lg {
+/* lg pairs its class with .settings-button to reach (0,4,0): the family rule above counts as its most specific argument
+ * (`.profile-security-page .btn`), so a single-class lg rule never applied and lg rendered at the md height. */
+:root:root .settings-button.settings-button--lg {
   min-height: var(--control-h-lg);
   padding: 0 14px;
+}
+/* Wrapping label (Button / ButtonLink `wrap`): a sentence-long choice, such as an example prompt or a case name, wraps
+ * inside its box and reads from the start. The size keeps its horizontal padding and minimum height; a few pixels of
+ * block padding keep wrapped lines off the edges. The doubled class reaches (0,5,0), so it follows the size rules above. */
+:root:root .settings-button.settings-button--wrap.settings-button--wrap {
+  max-width: 100%;
+  padding-block: 5px;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-normal);
 }
 
 /* ── Icon buttons: square, transparent background, description-color icon ── */
 :root:root
-  :is(
-    .v2-icon-btn,
-    .kb-iconbtn,
-    .mset .iconbtn,
-    .memory-v2-icon-button,
-    .memory-v2-refresh
-  ) {
+  :is(.v2-icon-btn, .mset .iconbtn) {
   --ui-btn-bg: transparent;
   --ui-btn-bg-hover: var(--c-fill-1);
   --ui-btn-bg-press: var(--c-fill-2);
@@ -295,10 +308,6 @@
     background-color var(--dur-fast) linear,
     color var(--dur-fast) linear;
 }
-/* Memory approval check button is primary action */
-:root:root .memory-v2-icon-button.approve {
-  --ui-btn-fg-hover: var(--c-accent-ink);
-}
 /* Open state for expandable icon buttons (notifications etc.) */
 :root:root .v2-icon-btn.active {
   --ui-btn-bg: var(--c-fill-2);
@@ -312,7 +321,8 @@
 /* ── IconButton (components/ui/icon-button.tsx; controls standard 操作 · 图标按钮) ──
  * Own rules, not part of the shared :is() lists above and below: those lists contain `.mset .iconbtn`, so their
  * specificity would beat component rules such as `.ui-row-more.is-busy`. These rules sit before every component-specific
- * rule (`.ui-row-more`, `.ui-dialog-sheet-close`, the drawer head), which keep winning where they differ. */
+ * rule (`.ui-row-more`, `.ui-dialog-sheet-close`, the drawer head), which keep winning where they differ.
+ * IconButtonLink draws the same class on an <a>, so the base rule also drops the link underline. */
 :root:root .ui-icon-btn {
   --ui-btn-bg: transparent;
   --ui-btn-bg-hover: var(--c-fill-1);
@@ -335,6 +345,7 @@
   background: var(--ui-btn-bg);
   color: var(--ui-btn-fg);
   font-family: var(--font-control);
+  text-decoration: none;
   vertical-align: middle;
   cursor: pointer;
   box-shadow: none;
@@ -463,7 +474,7 @@
 
 /* ── States: hover / press / focus / disabled / loading (shared by text/icon buttons) ── */
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle, .v2-icon-btn, .kb-iconbtn, .mset .iconbtn, .memory-v2-icon-button, .memory-v2-refresh):hover:not(:disabled, [aria-disabled="true"], .dis) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):hover:not(:disabled, [aria-disabled="true"], .dis) {
   background: var(--ui-btn-bg-hover);
   border-color: transparent;
   color: var(--ui-btn-fg-hover, var(--ui-btn-fg));
@@ -472,20 +483,20 @@
   opacity: 1;
 }
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle, .v2-icon-btn, .kb-iconbtn, .mset .iconbtn, .memory-v2-icon-button, .memory-v2-refresh):active:not(:disabled, [aria-disabled="true"], .dis) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):active:not(:disabled, [aria-disabled="true"], .dis) {
   background: var(--ui-btn-bg-press);
   box-shadow: var(--ui-btn-press-shadow);
   filter: var(--ui-btn-press-filter);
   transform: none;
 }
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle, .v2-icon-btn, .kb-iconbtn, .mset .iconbtn, .memory-v2-icon-button, .memory-v2-refresh):focus-visible {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
   box-shadow: none;
 }
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle, .v2-icon-btn, .kb-iconbtn, .mset .iconbtn, .memory-v2-icon-button, .memory-v2-refresh):is(:disabled, [aria-disabled="true"], .dis) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):is(:disabled, [aria-disabled="true"], .dis) {
   background: var(--ui-btn-bg);
   color: var(--ui-btn-fg);
   cursor: not-allowed;
@@ -516,7 +527,7 @@
 /* Touch: buttons 44 high, radius --r-3, text 15px */
 @media (pointer: coarse) {
   :root:root
-    :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .reports-filter-toggle) {
+    :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export) {
     padding: 0 18px;
     border-radius: var(--r-3);
     font-size: 0.9375rem;
@@ -753,6 +764,16 @@
   box-shadow:
     inset 0 0 0 1px var(--c-accent),
     0 0 0 3px var(--c-accent-soft);
+}
+/* SearchField `disabled`: the same dimmed look as a disabled Input */
+:root:root .reports-search:has(> input:disabled) {
+  background: var(--c-fill-1);
+  color: var(--c-ink-4);
+  cursor: not-allowed;
+}
+:root:root .reports-search > input:disabled {
+  color: var(--c-ink-4);
+  cursor: not-allowed;
 }
 :root:root
   :is(.v2-sr-search input, .kb-search input, .sset .searchbox input) {
@@ -1032,8 +1053,8 @@
   opacity: 0.4;
   cursor: default;
 }
-/* Custom checkboxes (KB table .kb-cb, skills enabled-only .tk) use same shape */
-:root:root :is(.kb-cb, .sset .fchip.toggle .tk) {
+/* Custom checkbox (KB table .kb-cb); the filter chip check box is .ui-filter-chip__check */
+:root:root .kb-cb {
   box-sizing: border-box;
   width: 16px;
   height: 16px;
@@ -1043,16 +1064,13 @@
   box-shadow: inset 0 0 0 1px var(--c-control-line);
   color: var(--c-accent-ink);
 }
-:root:root :is(.kb-cb.on, .kb-cb.mixed, .sset .fchip.toggle.on .tk) {
+:root:root :is(.kb-cb.on, .kb-cb.mixed) {
   background: var(--c-accent);
   box-shadow: none;
   color: var(--c-accent-ink);
 }
 :root:root .kb-cb:hover:not(.on):not(.mixed) {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-ink) 32%, transparent);
-}
-:root:root .sset .fchip.toggle:not(.on) .tk {
-  color: transparent;
 }
 /* Indeterminate bar retains on-accent color */
 :root:root .kb-cb-mixed {
@@ -1377,7 +1395,6 @@
   :is(
     .ui-badge,
     .team-role-badge,
-    .people-role-pill,
     .ap-team-pill,
     .mset .pill,
     .mset .cap-chip,
@@ -1488,7 +1505,6 @@
 :root:root
   :where(
     .ui-badge--outline,
-    .people-role-pill,
     .ap-team-pill,
     .cbadge.export,
     .sugchip,
@@ -1533,13 +1549,11 @@
     .ui-badge--accent,
     .team-role-badge--creator,
     .team-role-badge--founder,
-    .people-role-pill--edit,
     .ap-team-pill.all,
     .legacy-badge-tool-kind.is-mcp,
     .kb-pill:is(.proc, .extracting),
     .cbadge:is(.result, .kb),
     .kbbadge.proc,
-    .am-status-included,
     .notification-row__chip.normal
   ) {
   --ui-badge-bg: var(--c-accent-soft);
@@ -1653,9 +1667,9 @@
 }
 
 /* ── Filter chips (clickable, radio or toggle): 28 high, --r-2, filled background; selected light accent (Misc Spec filter bar) ──
- * Covers skill categories .sset .fchip and the KB filter dropdown .kb-filterchip. */
-:root:root
-  :is(.sset .fchip, .kb-filterchip) {
+ * .kb-filterchip: the knowledge base phone "Filters · N" button and the matrix value-filter chips; plain filter chips are
+ * .ui-filter-chip (components/ui/filter-chip.tsx) and filter menus FilterMenuButton. */
+:root:root .kb-filterchip {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -1676,13 +1690,11 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) linear;
 }
-:root:root
-  :is(.sset .fchip, .kb-filterchip):hover:not(:disabled) {
+:root:root .kb-filterchip:hover:not(:disabled) {
   background: var(--c-fill-3);
   border-color: transparent;
 }
-:root:root
-  :is(.sset .fchip.on, .kb-filterchip.active) {
+:root:root .kb-filterchip.active {
   background: var(--c-accent-soft);
   /* Pure accent on accent-soft is 4.47:1 in the default warm palette (and lower on served palettes with a
      deeper soft fill); the accent/ink mix keeps selected chip text at body contrast in every palette. */
@@ -1692,17 +1704,12 @@
 }
 /* Hover on a selected chip keeps the accent fill, eased toward the surface so the label only gains contrast (the generic hover above outranked the selected
    rule, so selected chips flashed to the neutral fill). */
-:root:root
-  :is(.sset .fchip.on, .kb-filterchip.active):hover:not(:disabled) {
+:root:root .kb-filterchip.active:hover:not(:disabled) {
   background: color-mix(in srgb, var(--c-accent-soft) 82%, var(--c-surface));
 }
-:root:root
-  :is(.sset .fchip, .kb-filterchip):focus-visible {
+:root:root .kb-filterchip:focus-visible {
   outline: 2px solid var(--c-focus);
   outline-offset: 2px;
-}
-:root:root .kb-filterchip.active .kb-chevron {
-  color: inherit;
 }
 /* "Label: Value ⌄" menu buttons (components/ui/filter-menu-button.tsx): the filter-chip look (28 high, filled,
  * accent-soft while narrowing); label in secondary ink, value in body ink, ellipsized past 240px. */
@@ -1772,24 +1779,63 @@
     min-height: 44px;
   }
 }
+/* Leading icon (a sort menu's arrows) in secondary ink; it follows the accent while the value narrows the list. */
+:root:root .ui-filter-menu-button__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--c-ink-3);
+}
+:root:root .ui-filter-menu-button[data-active="true"] .ui-filter-menu-button__icon {
+  color: inherit;
+}
+/* Its menu: group titles 11/600 ink-3 and 0.5px separators as in the shared menu (sheets hide separators), two-line
+ * options (title 13/500, description 12 ink-3, 44 high) and the trailing action in accent text. The item rules carry
+ * .ui-filter-menu so they outrank the shared menu-item rules later in this file. */
+:root:root .ui-filter-menu .ui-filter-menu__group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.35;
+}
+:root:root .ui-menu.is-sheet .ui-filter-menu__group-label {
+  padding: 8px 12px 4px;
+}
+:root:root .ui-filter-menu .ui-filter-menu__separator {
+  display: block;
+  height: var(--hairline);
+  margin: 4px 8px;
+  background: var(--c-separator);
+}
+:root:root .ui-menu.ui-filter-menu .ui-filter-menu-item--described {
+  min-height: 44px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+:root:root .ui-filter-menu-item__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+:root:root .ui-filter-menu-item--described .ui-filter-menu-item__label {
+  font-weight: 500;
+}
+:root:root .ui-filter-menu-item__description {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+:root:root .ui-menu.ui-filter-menu .ui-filter-menu__action {
+  color: var(--c-accent-text);
+}
 
 /* ── Avatars: neutral background, only self accent (decision 22) ── */
-:root:root :is(.member-cell__avatar, .target-info__avatar) {
-  box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--c-fill-3);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-:root:root .member-cell__avatar[data-self="true"] {
-  background: var(--c-accent);
-  color: var(--c-accent-ink);
-}
 /* Sidebar/account-menu avatars can only be self */
 :root:root :is(.v2-sb-avatar, .unified-sidebar .v2-sb-avatar, .v2-user-menu-avatar) {
   border: 0;
@@ -1934,7 +1980,7 @@
   margin: 0;
   padding: 0 10px 0 var(--ui-menu-item-pl);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-item);
   background: transparent;
   box-shadow: none;
   color: var(--c-ink);
@@ -2184,7 +2230,7 @@
 /* ── Group title 11/600 ink4, top 6 bottom 2; separator 0.5px, horizontal 8 ── */
 :root:root
   .ui-menu
-  :is(.v2-user-menu-label, .unified-sidebar-flyout-title, .legacy-menu-model-group-title, .kb-pop-label) {
+  :is(.v2-user-menu-label, .unified-sidebar-flyout-title, .legacy-menu-model-group-title) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2236,11 +2282,6 @@
   margin: 0;
   padding: 0;
   border: 0;
-}
-:root:root .ui-menu .unified-sidebar-flyout-item.is-overview {
-  margin-bottom: 0;
-  border-bottom: 0;
-  border-radius: 7px;
 }
 :root:root .ui-menu .rc-export-history {
   border-top: var(--hairline) solid var(--c-separator);
@@ -2323,19 +2364,10 @@
 
 /* ── Dialogs: solid surface, r4 radius 14, overlay shadow, title 15/650, body 13 ink2, right footer gap 8 ──
  * Families: Dialog / ConfirmDialog / PromptDialog (.settings-dialog), KB .kb-modal, models .mset-modal,
- * skills .sset .modal (including create/upload), files .files-main .modal, memory .memory-modal-box,
- * rule conflict .v29-modal.
+ * skills .sset .modal (including create/upload), files .files-main .modal, rule conflict .v29-modal.
  * Family padding/width unchanged (content layout in page batches); only shell/title/description/footer unified. */
 :root:root
-  :is(
-    .settings-dialog,
-    .kb-modal,
-    .mset-modal,
-    .sset .modal,
-    .files-main .modal,
-    .memory-modal-box,
-    .v29-modal
-  ) {
+  :is(.settings-dialog, .kb-modal, .mset-modal, .sset .modal, .files-main .modal, .v29-modal) {
   border: 0;
   border-radius: var(--r-4);
   background: var(--c-surface);
@@ -2348,15 +2380,7 @@
   animation: ui-overlay-in var(--dur-base) var(--ease-standard);
 }
 :root:root
-  :is(
-    .settings-dialog__title,
-    .kb-modal-head h3,
-    .mset-modal .modal-title,
-    .sset .modal-title,
-    .files-main .modal h3,
-    .memory-modal-box h2,
-    .v29-modal-title
-  ) {
+  :is(.settings-dialog__title, .kb-modal-head h3, .mset-modal .modal-title, .sset .modal-title, .files-main .modal h3, .v29-modal-title) {
   color: var(--c-ink);
   font-family: var(--font-control);
   font-size: var(--fs-dialog-title);
@@ -2364,8 +2388,32 @@
   line-height: 1.35;
   letter-spacing: normal;
 }
-:root:root .settings-dialog:not(.settings-dialog--drawer) > .settings-dialog__title {
+:root:root .settings-dialog:not(.settings-dialog--drawer) > :is(.settings-dialog__title, .settings-dialog__heading) {
   margin: 0 0 8px;
+}
+/* Dialog `eyebrow`: the dialog's kind or context above the title, 12 regular ink3 as on the page head; the heading takes
+ * the title's place (and its flex share in the drawer and sheet heads) */
+:root:root .settings-dialog__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:root:root .settings-dialog__heading > .settings-dialog__title {
+  margin: 0;
+}
+:root:root .settings-dialog__eyebrow {
+  margin-bottom: 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  line-height: 1.4;
+}
+/* ConfirmDialog `confirmDisabledReason`: why the confirm action cannot run yet, under the content, linked to the button */
+:root:root .settings-dialog__reason {
+  margin: 12px 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
 }
 :root:root
   :is(
@@ -2381,15 +2429,7 @@
   line-height: 1.55;
 }
 :root:root
-  :is(
-    .settings-dialog__footer,
-    .kb-modal-foot,
-    .sset .modal-foot,
-    .mset-modal .modal-foot,
-    .files-main .modal .mrow,
-    .memory-modal-actions,
-    .v29-modal-foot
-  ) {
+  :is(.settings-dialog__footer, .kb-modal-foot, .sset .modal-foot, .mset-modal .modal-foot, .files-main .modal .mrow, .v29-modal-foot) {
   justify-content: flex-end;
   gap: 8px;
 }
@@ -2407,21 +2447,7 @@
 
 /* ── Backdrops: unified --c-scrim (light rgba(6,18,35,.28), dark rgba(0,0,0,.45)), no blur ── */
 :root:root
-  :is(
-    .settings-dialog-backdrop,
-    .kb-overlay,
-    .kb-drawer-overlay,
-    .kb-upload-overlay,
-    .mset-scrim,
-    .sset .scrim,
-    .sset .drawer-scrim,
-    .files-main .scrim,
-    .memory-modal-overlay,
-    .v29-modal-backdrop,
-    .rc-drawer-scrim,
-    .rc-inspect-backdrop,
-    .reference-parameter-overlay
-  ) {
+  :is(.settings-dialog-backdrop, .kb-overlay, .kb-drawer-overlay, .kb-upload-overlay, .mset-scrim, .sset .scrim, .sset .drawer-scrim, .files-main .scrim, .v29-modal-backdrop, .rc-drawer-scrim, .rc-inspect-backdrop, .reference-parameter-overlay) {
   background: var(--c-scrim);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -2490,9 +2516,11 @@
 }
 
 /* ── Toast: control material, r3 radius 10, 13px body-text color; error icon+text (decision 4) ──
- * Desktop top-right, width 320; mobile (<640) top, 10 each side (decision 13). */
+ * Desktop top-right, width 320; mobile (<640) top, 10 each side (decision 13). A row of controls that sits where the
+ * stack appears (the Results header) publishes its bottom edge as --toast-top-clearance (lib/toast-clearance.ts), and
+ * the stack starts below it instead of covering those controls. */
 :root:root .legacy-toast-container {
-  top: calc(var(--theme-topbar-height, 52px) + 8px);
+  top: calc(max(var(--theme-topbar-height, 52px), var(--toast-top-clearance, 0px)) + 8px);
   width: min(320px, calc(100vw - 2rem));
   max-width: none;
 }
@@ -2517,7 +2545,16 @@
   font-size: var(--fs-md);
   line-height: 1.4;
 }
-:root:root .rho-toast > span:not([class]) {
+/* The message (title or text, description, repeat count) is the Toast's live region; buttons and close sit beside it.
+ * In one line the text takes the room, so the count stays at the end beside the close button. */
+:root:root .rho-toast > .ui-toast__message {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:root:root .rho-toast .ui-toast__text {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -2596,8 +2633,8 @@
 }
 @media (max-width: 639px) {
   :root:root .legacy-toast-container {
-    /* Mobile topbar (.v2-mobile-topbar) ~57px high, Toast 8px below */
-    top: calc(env(safe-area-inset-top, 0px) + 64px);
+    /* Mobile topbar (.v2-mobile-topbar) ~57px high, Toast 8px below it or below --toast-top-clearance */
+    top: max(calc(env(safe-area-inset-top, 0px) + 64px), calc(var(--toast-top-clearance, 0px) + 8px));
     right: 10px;
     left: 10px;
     width: auto;
@@ -2609,8 +2646,8 @@
 
 /* ── Tooltip: dark background/light text (reversed in dark), 12px, padding 6 9, radius 7, max 240; hidden on touch ──
  * Families: compact sidebar .unified-sidebar-tooltip, composer model/send .composer-v2__tooltip,
- * file KB badge .tipbody, Agent card "+N" capability list .am-capability-more-tip. KB matrix other-template .kb-otpl-tip is a content overlay, treated as a small solid overlay. */
-:root:root :is(.unified-sidebar-tooltip, .composer-v2__tooltip, .files-main .tip > .tipbody, .am-capability-more-tip) {
+ * Agent card "+N" capability list .am-capability-more-tip. KB matrix other-template .kb-otpl-tip is a content overlay, treated as a small solid overlay. */
+:root:root :is(.unified-sidebar-tooltip, .composer-v2__tooltip, .am-capability-more-tip) {
   max-width: 240px;
   padding: 6px 9px;
   border-radius: 7px;
@@ -2625,10 +2662,6 @@
 :root:root .unified-sidebar-tooltip::before {
   border-right-color: var(--c-tooltip);
 }
-:root:root .tipbody .tipact {
-  color: var(--c-tooltip-ink);
-  font-size: var(--fs-sm);
-}
 :root:root .kb-otpl-tip {
   border: 0;
   border-radius: var(--r-3);
@@ -2640,6 +2673,40 @@
   :root:root :is(.unified-sidebar-tooltip, .composer-v2__tooltip) {
     display: none;
   }
+}
+
+/* Shared Tooltip (components/ui/tooltip.tsx; controls standard 浮层 · 工具提示): the same look as the families above,
+ * in a portal at the tooltip layer, never a pointer target, fading in over 100ms. The component renders only on
+ * hover-capable pointers, so no (hover: none) rule is needed. */
+:root:root .ui-tooltip {
+  z-index: var(--z-tooltip);
+  box-sizing: border-box;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--c-tooltip);
+  color: var(--c-tooltip-ink);
+  box-shadow: var(--shadow-tooltip);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  animation: ui-tooltip-in var(--dur-fast) linear;
+}
+@keyframes ui-tooltip-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-tooltip {
+    animation: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-tooltip {
+  animation: none;
 }
 
 /* ═════════════════════════════════════════════════════════════
@@ -2724,11 +2791,11 @@
   line-height: 1.5;
 }
 /* Descriptions in header containers lose independent bottom margin (spacing container-owned) */
-:root:root :is(.ui-page-head, header, .settings-people-hero, .memory-v2-hero, .admin-config-page__header) .ui-page-desc {
+:root:root :is(.ui-page-head, header) .ui-page-desc {
   margin-bottom: 0;
 }
 /* Breadcrumb / header eyebrow: mono uppercase small text → regular auxiliary 12px */
-:root:root :is(.settings-people-hero__eyebrow, .memory-v2-eyebrow, .ph-eyebrow) {
+:root:root :is(.ph-eyebrow) {
   margin-bottom: 0;
   color: var(--c-ink-4);
   font-family: var(--font-control);
@@ -2737,11 +2804,6 @@
   letter-spacing: normal;
   line-height: 1.4;
   text-transform: none;
-}
-/* Large memory/member headers use same sizes (original serif / large 28–40px) */
-:root:root .memory-v2-hero {
-  padding: 0 0 24px;
-  border-bottom: var(--hairline) solid var(--c-separator);
 }
 
 /* ── Sections: title 16/650, description 12.5 ink3; content-surface hairline cards, --r-4 ── */
@@ -3235,68 +3297,6 @@
   align-self: center;
 }
 
-/* ── Pagination: 28 high, current light accent; left display x–y / total n in 12.5 ink3 tabular digits ──
- * Families: KB .kb-pagination / .kb-pagebtn, files .f-pager .pgb, members .people-pagination,
- * spaces .team-spaces-pagination, audit .audit-pagination, credits users .ui-pager. */
-:root:root :is(.kb-pagination, .f-pager, .people-pagination, .team-spaces-pagination, .ui-pager) {
-  gap: 2px 12px;
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: 0.78125rem;
-  font-variant-numeric: tabular-nums;
-}
-:root:root .kb-pagination-num {
-  color: var(--c-ink);
-  font-weight: 600;
-}
-:root:root .f-pager {
-  border-top: var(--hairline) solid var(--c-separator);
-}
-:root:root :is(.kb-pagebtn, .f-pager .pgb, .ui-pager-btn) {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: var(--control-h-md);
-  width: auto;
-  height: var(--control-h-md);
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: transparent;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  opacity: 1;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) linear;
-}
-:root:root :is(.kb-pagebtn, .f-pager .pgb, .ui-pager-btn):hover:not(:disabled, .active) {
-  border-color: transparent;
-  background: var(--c-fill-1);
-}
-:root:root :is(.kb-pagebtn, .f-pager .pgb, .ui-pager-btn):focus-visible {
-  outline: 2px solid var(--c-focus);
-  outline-offset: 2px;
-}
-:root:root .kb-pagebtn.active {
-  border-color: transparent;
-  background: var(--c-accent-soft);
-  color: var(--c-accent-text);
-  font-weight: 600;
-}
-:root:root :is(.kb-pagebtn, .f-pager .pgb, .ui-pager-btn):disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-:root:root .kb-pagedots {
-  padding: 0 4px;
-  color: var(--c-ink-4);
-}
-
 /* ── Filter bar: search/filters same row, gap 8, vertically centered; count right 12 ink4 ── */
 :root:root :is(.f-tools, .people-list-toolbar, .memory-v2-filters) {
   gap: var(--space-2);
@@ -3304,7 +3304,7 @@
 :root:root .f-tools {
   border-bottom: var(--hairline) solid var(--c-separator);
 }
-:root:root :is(.ui-empty, .team-members-empty, .people-pending-empty, .memory-v2-empty) {
+:root:root :is(.ui-empty, .people-pending-empty) {
   padding: 22px 16px;
   border: 0;
   border-radius: var(--r-4);
@@ -3315,73 +3315,6 @@
   font-size: 0.78125rem;
   line-height: 1.5;
   text-align: center;
-}
-:root:root :is(.kb-empty .big, .memory-v2-empty strong) {
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  font-weight: 600;
-}
-:root:root :is(.kb-empty .sub, .memory-v2-empty span) {
-  color: var(--c-ink-3);
-  font-size: 0.78125rem;
-}
-
-/* ── File drop area: dashed 1.5px, --r-4; dragging accent border + light accent background ──
- * Families: KB upload .kb-upload .drop (.active), skills .sset .dropzone (.hot). */
-:root:root .kb-upload .drop,
-:root:root .sset .dropzone {
-  min-height: 120px;
-  padding: 18px 14px;
-  border: 1.5px dashed var(--c-control-line);
-  border-radius: var(--r-4);
-  background: transparent;
-  font-family: var(--font-control);
-  text-align: center;
-}
-:root:root .kb-upload .drop {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 4px;
-  /* A flex item of the upload sheet body: never shrink below its text (large text sizes) */
-  flex-shrink: 0;
-}
-:root:root .kb-upload .drop:hover,
-:root:root .sset .dropzone:hover {
-  border-color: var(--c-accent);
-  background: transparent;
-}
-:root:root .kb-upload .drop.active,
-:root:root .sset .dropzone.hot {
-  border-color: var(--c-accent);
-  background: var(--c-accent-soft);
-}
-:root:root :is(.kb-upload .drop b, .sset .dropzone .dz-t) {
-  color: var(--c-ink);
-  font-size: var(--fs-md);
-  font-weight: 600;
-}
-:root:root :is(.kb-upload .drop.active b, .sset .dropzone.hot .dz-t) {
-  color: var(--c-accent-text);
-}
-:root:root :is(.kb-upload .drop .fmt, .sset .dropzone .dz-s) {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-:root:root .sset .dropzone .dz-ico {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--c-fill-2);
-  color: var(--c-ink-3);
-}
-:root:root .sset .dropzone.hot .dz-ico {
-  background: var(--c-accent);
-  color: var(--c-accent-ink);
 }
 
 /* ── Composer: prioritize input, reduce tool prominence; existing editing/sending behavior retained ── */
@@ -4041,16 +3974,7 @@
 :root:root
   .ui-dialog-sheet
   > [data-dialog-presentation="sheet"]
-  :is(
-    .kb-modal-foot,
-    .modal-foot,
-    .memory-modal-actions,
-    .v29-modal-foot,
-    .legacy-credits-modal-foot,
-    .legacy-share-foot,
-    .connect-foot,
-    .md-ft
-  ) {
+  :is(.kb-modal-foot, .modal-foot, .v29-modal-foot, .legacy-credits-modal-foot, .legacy-share-foot, .connect-foot, .md-ft) {
   position: sticky;
   z-index: 1;
   bottom: 0;
@@ -4065,16 +3989,7 @@
     :has(
       > .settings-dialog,
       > [data-dialog-presentation="sheet"]
-        :is(
-          .kb-modal-foot,
-          .modal-foot,
-          .memory-modal-actions,
-          .v29-modal-foot,
-          .legacy-credits-modal-foot,
-          .legacy-share-foot,
-          .connect-foot,
-          .md-ft
-        )
+        :is(.kb-modal-foot, .modal-foot, .v29-modal-foot, .legacy-credits-modal-foot, .legacy-share-foot, .connect-foot, .md-ft)
     )
   ) {
   padding-bottom: var(--ui-sheet-safe-bottom);
@@ -4209,6 +4124,26 @@
   font-size: var(--fs-md);
   overflow-wrap: anywhere;
 }
+/* Read-only value with actions (copy, dismiss) on its line; a long value wraps before the actions move. */
+:root:root .settings-field__value-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:root:root .settings-field__value-row > .settings-field__value-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:root:root .settings-field__value-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+:root:root .settings-field__value-text.settings-field__value-text--mono {
+  font-family: var(--font-v2-mono);
+}
 :root:root .settings-field__reason {
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
@@ -4227,11 +4162,70 @@
   height: max(var(--control-h-sm), 1.6em);
   min-height: var(--control-h-sm);
 }
+/* Input with a prefix: the box takes the ui-input look and its focus, error and disabled states; the input inside is bare. */
+:root:root .ui-input.ui-input-affix {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: text;
+}
+:root:root .ui-input.ui-input-affix:not(.ui-input--full, .ui-input--compact) {
+  display: inline-flex;
+}
+:root:root .ui-input-affix__prefix {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--c-ink-4);
+}
+:root:root .ui-input-affix > input.ui-input-affix__control {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+:root:root .ui-input-affix > input.ui-input-affix__control::placeholder {
+  color: var(--c-ink-4);
+}
+:root:root .ui-input.ui-input-affix:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--c-accent),
+    0 0 0 3px var(--c-accent-soft);
+}
+:root:root .ui-input.ui-input-affix:has(> .ui-input-affix__control[aria-invalid="true"]) {
+  box-shadow:
+    inset 0 0 0 1px var(--c-err),
+    0 0 0 3px var(--c-err-soft);
+}
+:root:root .ui-input.ui-input-affix:has(> .ui-input-affix__control:disabled) {
+  background: var(--c-fill-1);
+  box-shadow: none;
+  color: var(--c-ink-4);
+  cursor: not-allowed;
+}
+/* A select disabled with a reason stays focusable (aria-disabled): disabled look, focus ring kept for keyboard users. */
+:root:root select.ui-input.ui-input[aria-disabled="true"] {
+  background: var(--c-fill-1);
+  color: var(--c-ink-4);
+  cursor: not-allowed;
+}
 :root:root textarea.ui-textarea {
   resize: vertical;
 }
 :root:root textarea.ui-textarea.ui-input--fixed {
   resize: none;
+}
+/* Busy (being rewritten): read-only look, still focusable and selectable; the focus ring stays. */
+:root:root textarea.ui-textarea.ui-textarea[aria-busy="true"] {
+  background: var(--c-fill-1);
+  color: var(--c-ink-3);
+  cursor: progress;
 }
 
 /* NumberInput: compact, right-aligned, tabular; the unit follows the input. */
@@ -4499,4 +4493,1345 @@
   :root:root .ui-list-editor .ui-table.ui-table tr.ui-list-editor__row > td.ui-table-actions {
     text-align: start;
   }
+}
+
+/* ── Notice refresh (components/ui/notice.tsx; controls standard 反馈 · 提示条 "Notice 同步刷新") ──
+ * Colours, line and radius only. Padding, size and margins stay as in app/globals.css, so the 220 call sites keep
+ * their layout. Success is green (not the accent); errors keep a light fill with the error line, never a solid red
+ * block; warning is new. */
+:root:root .settings-notice {
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+}
+:root:root .settings-notice--success {
+  border-color: var(--c-pos-line);
+  background: var(--c-pos-soft);
+  color: var(--c-pos-ink);
+}
+:root:root .settings-notice--warning {
+  border-color: var(--c-warn-line);
+  background: var(--c-warn-soft);
+  color: var(--c-warn-ink);
+}
+:root:root .settings-notice--error {
+  border-color: var(--c-err-line);
+  background: var(--c-err-soft);
+  color: var(--c-err-ink);
+}
+:root:root .settings-notice--muted {
+  color: var(--c-ink-3);
+}
+
+/* ── Banner (components/ui/banner.tsx; controls standard 反馈 · 提示条) ──
+ * Tone fill with a matching hairline, radius 8, no shadow and no coloured edge bar. Info and neutral are neutral
+ * surfaces. Only the message line is a live region; actions and the close button sit outside it. */
+:root:root .ui-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+:root:root .ui-banner--page {
+  margin: 0 0 var(--space-4);
+}
+:root:root .ui-banner--inline {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+/* Strip: a full-width condition directly under a toolbar or top bar (layout="strip", decided 2026-11-30). No radius and
+ * no side margin, only a bottom hairline; 12px text centred in a 36-high row. Neutral and info take the light tint of
+ * the bar above, so the line reads as part of it. */
+:root:root .ui-banner--strip {
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 12px 6px 16px;
+  border-width: 0 0 var(--hairline);
+  border-radius: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+:root:root .ui-banner--strip:is([data-tone="neutral"], [data-tone="info"]) {
+  background: var(--c-surface-2);
+}
+:root:root .ui-banner[data-tone="success"] {
+  border-color: var(--c-pos-line);
+  background: var(--c-pos-soft);
+  color: var(--c-pos-ink);
+}
+:root:root .ui-banner[data-tone="warning"] {
+  border-color: var(--c-warn-line);
+  background: var(--c-warn-soft);
+  color: var(--c-warn-ink);
+}
+:root:root .ui-banner[data-tone="error"] {
+  border-color: var(--c-err-line);
+  background: var(--c-err-soft);
+  color: var(--c-err-ink);
+}
+:root:root .ui-banner__icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 2px;
+  color: inherit;
+}
+:root:root .ui-banner:is([data-tone="neutral"], [data-tone="info"]) .ui-banner__icon {
+  color: var(--c-ink-3);
+}
+:root:root .ui-banner__icon svg {
+  width: 16px;
+  height: 16px;
+}
+:root:root :is(.ui-banner--inline, .ui-banner--strip) .ui-banner__icon svg {
+  width: 14px;
+  height: 14px;
+}
+:root:root .ui-banner--strip .ui-banner__icon {
+  margin-top: 0;
+}
+:root:root .ui-banner__copy {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+:root:root .ui-banner__title {
+  font-weight: 600;
+}
+:root:root .ui-banner:is([data-tone="neutral"], [data-tone="info"]) .ui-banner__title {
+  color: var(--c-ink);
+}
+:root:root .ui-banner__message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+:root:root .ui-banner__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: -4px 0;
+}
+/* An action that renders nothing (a who-can-help aside while access requests are off) leaves no gap */
+:root:root .ui-banner__actions:empty {
+  display: none;
+}
+:root:root .ui-banner__dismiss {
+  margin: -4px -8px -4px 0;
+}
+/* On tone fills the close icon takes the tone's ink, like the text */
+:root:root .ui-banner[data-tone="success"] .ui-banner__dismiss {
+  --ui-btn-fg: var(--c-pos-ink);
+  --ui-btn-fg-hover: var(--c-pos-ink);
+}
+:root:root .ui-banner[data-tone="warning"] .ui-banner__dismiss {
+  --ui-btn-fg: var(--c-warn-ink);
+  --ui-btn-fg-hover: var(--c-warn-ink);
+}
+:root:root .ui-banner[data-tone="error"] .ui-banner__dismiss {
+  --ui-btn-fg: var(--c-err-ink);
+  --ui-btn-fg-hover: var(--c-err-ink);
+}
+/* Below 640 the actions drop under the message, aligned with its text; the close button stays top right. */
+@media (max-width: 639.98px) {
+  :root:root .ui-banner__actions {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0;
+    padding-left: 24px;
+  }
+  :root:root .ui-banner--inline .ui-banner__actions {
+    padding-left: 22px;
+  }
+  /* A strip stays one row: its short actions keep their place after the message, which wraps. */
+  :root:root .ui-banner--strip .ui-banner__actions {
+    order: 0;
+    flex-basis: auto;
+    margin: -4px 0;
+    padding-left: 0;
+  }
+}
+
+/* ── EmptyState / StateBlock (components/ui/state-block.tsx; controls standard 反馈 · 空状态) ──
+ * One centred block: 40 round icon, 14/650 title, one 13px line, actions with the secondary before the primary.
+ * Page layout is a hairline card; plain is the same inside a frame that already has one (canvas object bodies);
+ * list sits inside a table frame; inline is one 12px line. Loading uses the accent tint, errors the error tint.
+ * The inline line sets no margin or padding (its root is a div), so one page class places it. */
+:root:root .ui-state {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--c-ink-3);
+  text-align: center;
+}
+:root:root :is(.ui-state--page, .ui-state--plain) {
+  padding: 28px 16px;
+}
+:root:root .ui-state--page {
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+}
+:root:root .ui-state--list {
+  gap: var(--space-2);
+  padding: 22px 16px;
+}
+:root:root .ui-state--inline {
+  display: block;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  text-align: start;
+}
+/* Its one small action follows the line, and drops under it when the line is long. */
+:root:root .ui-state--inline:has(> .ui-state__line) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+:root:root .ui-state__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--c-fill-2);
+  color: var(--c-ink-3);
+}
+:root:root .ui-state__icon svg {
+  width: 20px;
+  height: 20px;
+}
+:root:root .ui-state[data-kind="error"] .ui-state__icon {
+  background: var(--c-err-soft);
+  color: var(--c-err);
+}
+:root:root .ui-state[data-kind="success"] .ui-state__icon {
+  background: var(--c-pos-soft);
+  color: var(--c-pos);
+}
+:root:root .ui-state[data-kind="loading"] .ui-state__icon {
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
+}
+:root:root .ui-state--list .ui-state__icon {
+  width: auto;
+  height: auto;
+  background: none;
+}
+:root:root .ui-state__copy {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+:root:root .ui-state--list .ui-state__copy {
+  gap: 4px;
+}
+:root:root .ui-state__title {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  font-weight: 650;
+  line-height: 1.45;
+}
+:root:root .ui-state--list .ui-state__title {
+  font-weight: 600;
+}
+:root:root .ui-state__body {
+  max-width: 320px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+:root:root .ui-state--list .ui-state__body {
+  font-size: var(--fs-sm);
+}
+:root:root .ui-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: 6px;
+}
+:root:root .ui-state__aside {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+/* An aside that renders nothing (who can help while access requests are off, diagnostics without details) leaves no
+ * gap in the state */
+:root:root .ui-state__aside:empty {
+  display: none;
+}
+:root:root .ui-state__spinner {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--c-fill-3);
+  border-top-color: var(--c-accent);
+  border-radius: 50%;
+  animation: ui-row-more-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-state__spinner {
+    width: 8px;
+    height: 8px;
+    border: 0;
+    background: var(--c-accent);
+    animation: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-state__spinner {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--c-accent);
+  animation: none;
+}
+
+/* ── Popover (components/ui/popover.tsx; controls standard 浮层 · 气泡) ──
+ * The menu material on the menu layer: radius 12, overlay shadow with the material edge, 14 16 padding; width from
+ * --ui-popover-width (320 by default), never wider than the screen; scrolls when the size middleware caps its height. */
+:root:root .ui-popover {
+  z-index: var(--z-menu);
+  box-sizing: border-box;
+  display: grid;
+  gap: 10px;
+  width: min(var(--ui-popover-width, 320px), calc(100vw - 16px));
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--ui-material-bg);
+  -webkit-backdrop-filter: var(--ui-material-filter);
+  backdrop-filter: var(--ui-material-filter);
+  box-shadow:
+    var(--shadow-overlay),
+    inset 0 0 0 1px var(--material-edge);
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  outline: none;
+}
+:root:root .ui-popover__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
+}
+:root:root .ui-popover__title svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--c-ink-3);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:root .ui-popover {
+    animation: ui-overlay-in var(--dur-menu) var(--ease-standard);
+  }
+}
+
+
+/* ── Disclosure (components/ui/disclosure.tsx; controls standard 页面结构 · 折叠区) ──
+ * One trigger with a leading 14px chevron (right closed, down open, turning in 180ms unless motion is reduced),
+ * no native marker. text: small 12px ink-2 trigger; row: full-width 28 row with a hover fill; card: hairline card. */
+:root:root .ui-disclosure {
+  min-width: 0;
+}
+:root:root .ui-disclosure__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-md);
+  list-style: none;
+  cursor: pointer;
+  color: var(--c-ink);
+}
+:root:root .ui-disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+:root:root .ui-disclosure__summary::marker {
+  content: "";
+}
+:root:root .ui-disclosure__summary:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .ui-disclosure__chevron {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--c-ink-3);
+  transition: transform var(--dur-base) var(--ease-standard);
+}
+:root:root .ui-disclosure__chevron svg {
+  width: 14px;
+  height: 14px;
+}
+:root:root .ui-disclosure[open] > .ui-disclosure__summary > .ui-disclosure__chevron,
+:root:root .ui-disclosure__chevron[data-open="true"] {
+  transform: rotate(90deg);
+}
+/* The optional leading glyph after the chevron (14px, quiet like the chevron). */
+:root:root .ui-disclosure__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--c-ink-3);
+}
+:root:root .ui-disclosure__icon svg {
+  width: 14px;
+  height: 14px;
+}
+:root:root .ui-disclosure__label {
+  min-width: 0;
+}
+:root:root .ui-disclosure__meta {
+  margin-inline-start: 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+:root:root .ui-disclosure__panel {
+  margin-top: var(--space-2);
+}
+/* A useDisclosure panel stays hidden while closed even when a page class sets its display (grid, flex). */
+:root:root [data-ui-disclosure-panel][hidden] {
+  display: none !important;
+}
+/* text: a small inline trigger */
+:root:root .ui-disclosure--text > .ui-disclosure__summary {
+  display: inline-flex;
+  gap: 4px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+/* row: full width, the text aligned with the content above and below */
+:root:root .ui-disclosure--row > .ui-disclosure__summary {
+  margin: 0 -4px;
+  padding: 0 4px;
+  border-radius: var(--r-2);
+}
+:root:root .ui-disclosure--row > .ui-disclosure__summary:hover {
+  background: var(--c-fill-1);
+}
+:root:root .ui-disclosure--row > .ui-disclosure__summary:focus-visible {
+  outline-offset: 0;
+}
+/* card: a hairline card whose header is the trigger */
+:root:root .ui-disclosure--card {
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+}
+:root:root .ui-disclosure--card > .ui-disclosure__summary {
+  min-height: var(--control-h-touch);
+  padding: 12px 16px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+:root:root .ui-disclosure--card > .ui-disclosure__panel {
+  margin: 0;
+  padding: 0 16px 16px;
+}
+@media (pointer: coarse) {
+  :root:root .ui-disclosure__summary {
+    min-height: var(--control-h-touch);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-disclosure__chevron {
+    transition: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-disclosure__chevron {
+  transition: none;
+}
+
+/* ── BackLink (components/ui/back-link.tsx; controls standard 页面结构 · 返回链接) ──
+ * "‹ Parent": 12px ink-4, hover ink-2, 28 high (44 on coarse pointers), no outer margin; the header owns the rhythm. */
+:root:root .ui-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--control-h-md);
+  border-radius: var(--r-1);
+  color: var(--c-ink-4);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+:root:root .ui-back-link svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+:root:root .ui-back-link:hover {
+  color: var(--c-ink-2);
+  text-decoration: none;
+}
+:root:root .ui-back-link:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  :root:root .ui-back-link {
+    min-height: var(--control-h-touch);
+  }
+}
+
+/* ── Avatar (components/ui/avatar.tsx; controls standard 筛选与身份 · 头像; decision 22) ──
+ * A neutral circle with the first character; accent only for the current user; a people icon for groups and the Space
+ * switcher's building icon for Spaces, both on fill-2; a picture fills and crops the circle. 20 / 24 / 28 / 32 with
+ * initials 11 / 11 / 12 / 13. Not a target: no hover or focus. */
+:root:root .ui-avatar {
+  box-sizing: border-box;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--c-fill-3);
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+:root:root .ui-avatar--20 {
+  width: 20px;
+  height: 20px;
+  font-size: var(--fs-xs);
+}
+:root:root .ui-avatar--24 {
+  width: 24px;
+  height: 24px;
+  font-size: var(--fs-xs);
+}
+:root:root .ui-avatar--32 {
+  width: 32px;
+  height: 32px;
+  font-size: var(--fs-md);
+}
+:root:root .ui-avatar[data-self="true"] {
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+:root:root .ui-avatar:is([data-kind="group"], [data-kind="space"]) {
+  background: var(--c-fill-2);
+  color: var(--c-ink-2);
+}
+:root:root .ui-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ── FilterChip / FilterChipGroup (components/ui/filter-chip.tsx; controls standard 筛选与身份 · 筛选 chip) ──
+ * The former .sset .fchip contract (skills page), now one family: 28 high (24 sm, 44 coarse), fill-2, selected accent-soft with
+ * accent-text (>= 4.5:1, see ui-refresh-filter-chip-contrast.test.ts), count in ink-2 (ink-3 is 4.0:1 on fill-2 in dark).
+ * A leading 16 check box or icon sits 6 before the label. */
+:root:root .ui-filter-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+:root:root .ui-filter-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-md);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: var(--c-fill-2);
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) linear;
+}
+:root:root .ui-filter-chip:hover:not([aria-disabled="true"]) {
+  background: var(--c-fill-3);
+}
+:root:root .ui-filter-chip:active:not([aria-disabled="true"]) {
+  background: var(--c-fill-3);
+  box-shadow: var(--shadow-press);
+}
+:root:root .ui-filter-chip:is([aria-pressed="true"], [aria-checked="true"]) {
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
+  font-weight: 500;
+}
+:root:root .ui-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--c-accent-soft) 82%, var(--c-surface));
+}
+:root:root .ui-filter-chip:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .ui-filter-chip[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+:root:root .ui-filter-chip[aria-busy="true"] {
+  cursor: progress;
+}
+:root:root .ui-filter-chip--sm {
+  min-height: var(--control-h-sm);
+  padding: 0 8px;
+  border-radius: var(--r-1);
+  font-size: var(--fs-sm);
+}
+:root:root .ui-filter-chip__check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--c-surface);
+  box-shadow: inset 0 0 0 1px var(--c-control-line);
+}
+:root:root .ui-filter-chip[aria-pressed="true"] .ui-filter-chip__check {
+  background: var(--c-accent);
+  box-shadow: none;
+  color: var(--c-accent-ink);
+}
+:root:root .ui-filter-chip__check svg {
+  width: 14px;
+  height: 14px;
+}
+/* Leading icon (icon prop): 16 square in the label's colour; the check box takes its place when both are set */
+:root:root .ui-filter-chip__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+:root:root .ui-filter-chip__icon svg {
+  width: 16px;
+  height: 16px;
+}
+:root:root .ui-filter-chip__count {
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+:root:root .ui-filter-chip:is([aria-pressed="true"], [aria-checked="true"]) .ui-filter-chip__count {
+  color: inherit;
+}
+:root:root .ui-filter-chip__spinner {
+  box-sizing: border-box;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ui-row-more-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-filter-chip__spinner {
+    width: 8px;
+    height: 8px;
+    border: 0;
+    background: var(--c-accent);
+    animation: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-filter-chip__spinner {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--c-accent);
+  animation: none;
+}
+:root:root .ui-filter-chip-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* ── ProgressBar / Meter (components/ui/progress.tsx; controls standard 反馈 · 进度条) ──
+ * Track fill-2, radius half the height (2 / 4 / 6), fill by tone; the width moves in 100 ms. An unknown total sweeps a
+ * 30% segment with the ChatCard keyframes; under reduced motion the segment rests at the start and stays visible
+ * (the global reduced-motion rule would otherwise run it once and park it out of view). */
+:root:root .ui-progress {
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c-fill-2);
+}
+:root:root .ui-progress[data-size="2"] {
+  height: 2px;
+  border-radius: 1px;
+}
+:root:root .ui-progress[data-size="6"] {
+  height: 6px;
+  border-radius: 3px;
+}
+:root:root .ui-progress.ui-progress--edge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  border-radius: 0;
+}
+:root:root .ui-progress__fill {
+  display: block;
+  width: var(--ui-progress, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-accent);
+  transition: width var(--dur-fast) linear;
+}
+:root:root .ui-progress[data-tone="warning"] .ui-progress__fill {
+  background: var(--c-warn);
+}
+:root:root .ui-progress[data-tone="danger"] .ui-progress__fill {
+  background: var(--c-err);
+}
+:root:root .ui-progress[data-indeterminate="true"] .ui-progress__fill {
+  width: 30%;
+  transition: none;
+  animation: ui-card-progress-sweep 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-progress__fill {
+    transition: none;
+  }
+  :root:root .ui-progress[data-indeterminate="true"] .ui-progress__fill {
+    animation: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-progress__fill {
+  transition: none;
+}
+:root:root[data-theme-motion="reduced"] .ui-progress[data-indeterminate="true"] .ui-progress__fill {
+  animation: none;
+}
+/* A banner with progress carries the 2px edge bar along its bottom, clipped to its corners. */
+:root:root .ui-banner[data-progress] {
+  position: relative;
+  overflow: hidden;
+}
+
+/* ── Pagination (components/ui/pagination.tsx; controls standard 列表 · 分页) ──
+ * The mapped pager look as one component: 12 ink-3 tabular text with the range in ink 600, 28 buttons (44 on touch and
+ * below 640) 4 apart, current page accent-soft with accent text. Only a truly unavailable step (first or last page) is
+ * dimmed; while loading the buttons are aria-disabled without dimming, so the bar does not flash on every page. */
+:root:root .ui-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-top: var(--space-3);
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+:root:root .ui-pagination[aria-busy="true"] {
+  cursor: progress;
+}
+:root:root .ui-pagination__num {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+:root:root .ui-pagination__range-short {
+  display: none;
+}
+:root:root .ui-pagination__size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+:root:root .ui-pagination__size-select {
+  width: auto;
+  min-height: var(--control-h-md);
+}
+:root:root .ui-pagination__nav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+:root:root .ui-pagination__btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--control-h-md);
+  height: var(--control-h-md);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--c-ink-2);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) linear;
+}
+:root:root .ui-pagination__btn:hover:not([aria-disabled="true"], [aria-current="page"]) {
+  background: var(--c-fill-1);
+}
+:root:root .ui-pagination__btn:active:not([aria-disabled="true"], [aria-current="page"]) {
+  background: var(--c-fill-2);
+}
+:root:root .ui-pagination__btn:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .ui-pagination__btn[aria-current="page"] {
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
+  font-weight: 600;
+  cursor: default;
+}
+:root:root .ui-pagination__btn[aria-disabled="true"] {
+  cursor: default;
+}
+:root:root .ui-pagination__btn[data-unavailable="true"] {
+  opacity: 0.4;
+}
+:root:root .ui-pagination__gap {
+  padding: 0 4px;
+  color: var(--c-ink-4);
+}
+:root:root .ui-pagination__status {
+  padding: 0 6px;
+  white-space: nowrap;
+}
+@media (max-width: 639.98px) {
+  :root:root .ui-pagination__step-label,
+  :root:root .ui-pagination__range {
+    display: none;
+  }
+  :root:root .ui-pagination__range-short {
+    display: inline;
+  }
+}
+@media (pointer: coarse), (max-width: 639.98px) {
+  :root:root .ui-pagination__btn {
+    min-width: var(--control-h-touch);
+    height: var(--control-h-touch);
+  }
+}
+
+/* ── LoadMore (components/ui/load-more.tsx; controls standard 列表 · 加载更多) ──
+ * footer: centered progress (12 ink-3) and a secondary button at least 112 wide, 16 above and 8 below; below 768 the
+ * button goes full width at 44. row: a quiet 32 text row (44 on touch) with a 14 chevron in ink-4; its end line has
+ * the row's height and inset. row size="touch" (.ui-load-more--touch): always 44 with base text (the phone drawer).
+ * The row radius stays the literal 7 of menu items and sidebar rows (no token yet; theme-frame squares them all). */
+:root:root .ui-load-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px 0 8px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+:root:root .ui-load-more__progress {
+  font-variant-numeric: tabular-nums;
+}
+:root:root .ui-load-more__button {
+  min-width: 112px;
+}
+:root:root .ui-load-more__end {
+  margin: 0;
+  color: var(--c-ink-4);
+}
+:root:root .ui-load-more__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  color: var(--c-ink-2);
+}
+:root:root .ui-load-more--row {
+  justify-content: stretch;
+  padding: 0;
+}
+:root:root .ui-load-more__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) linear;
+}
+:root:root .ui-load-more__row svg {
+  flex: none;
+  color: var(--c-ink-4);
+}
+:root:root .ui-load-more__row:hover:not([aria-disabled="true"]) {
+  background: var(--c-fill-1);
+}
+:root:root .ui-load-more__row:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+:root:root .ui-load-more__row[aria-busy="true"] {
+  cursor: progress;
+}
+:root:root .ui-load-more--row .ui-load-more__end {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+}
+:root:root .ui-load-more--touch :is(.ui-load-more__row, .ui-load-more__end) {
+  min-height: var(--control-h-touch);
+  font-size: var(--fs-base);
+}
+@media (pointer: coarse) {
+  :root:root :is(.ui-load-more__row, .ui-load-more--row .ui-load-more__end) {
+    min-height: var(--control-h-touch);
+  }
+}
+@media (max-width: 767.98px) {
+  :root:root .ui-load-more--footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  :root:root .ui-load-more__button {
+    width: 100%;
+    min-height: var(--control-h-touch);
+  }
+}
+
+/* ── FileDropzone (components/ui/file-dropzone.tsx; controls standard 操作 · 拖放区) ──
+ * One button with a 1.5 dashed border at --r-4, at least 120 high: hover turns the border accent, a drag it can take adds
+ * the accent-soft fill (.is-active), a drag it refuses turns it red with the reason (.is-rejected). Only colours move,
+ * in 100 ms. The compact form (a file is chosen) is a 44-high "choose another file" row. */
+:root:root .ui-dropzone-field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+:root:root .ui-dropzone {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 120px;
+  padding: 18px 14px;
+  border: 1.5px dashed var(--c-control-line);
+  border-radius: var(--r-4);
+  background: transparent;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) linear,
+    background-color var(--dur-fast) linear;
+}
+:root:root .ui-dropzone:hover:not([aria-disabled="true"], [aria-busy="true"]) {
+  border-color: var(--c-accent);
+}
+:root:root .ui-dropzone:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+:root:root .ui-dropzone.is-active {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+}
+:root:root .ui-dropzone.is-rejected {
+  border-color: var(--c-err);
+  background: var(--c-err-soft);
+}
+:root:root .ui-dropzone[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+:root:root .ui-dropzone[aria-busy="true"] {
+  cursor: progress;
+}
+:root:root .ui-dropzone__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--c-fill-2);
+  color: var(--c-ink-3);
+}
+:root:root .ui-dropzone.is-active .ui-dropzone__icon {
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+:root:root .ui-dropzone__title {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+:root:root .ui-dropzone.is-active .ui-dropzone__title {
+  color: var(--c-accent-text);
+}
+:root:root .ui-dropzone.is-rejected .ui-dropzone__title {
+  color: var(--c-err-ink);
+}
+:root:root .ui-dropzone__hint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+:root:root .ui-dropzone.is-rejected .ui-dropzone__hint {
+  color: var(--c-ink-2);
+}
+:root:root .ui-dropzone__spinner {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--c-fill-3);
+  border-top-color: var(--c-accent);
+  border-radius: 50%;
+  animation: ui-row-more-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-dropzone__spinner {
+    animation: none;
+  }
+}
+:root:root[data-theme-motion="reduced"] .ui-dropzone__spinner {
+  animation: none;
+}
+:root:root .ui-dropzone.ui-dropzone--compact {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-touch);
+  padding: 0 14px;
+  color: var(--c-ink-2);
+}
+:root:root .ui-dropzone--compact .ui-dropzone__title {
+  color: inherit;
+  font-weight: 500;
+}
+
+/* ── Combobox (components/ui/combobox.tsx; controls standard 浮层 · 搜索选择) ──
+ * The input is the shared .ui-input. The popup uses the menu material (padding 6, radius 12, overlay shadow) at the
+ * input's width, at most 360 high; inline (phones, always-visible results) it is an opaque surface without a shadow.
+ * Options are 32 high (44 on touch), radius 7, 13/400 (14 inline on phones); the highlight is the full accent row; an
+ * unavailable option stays secondary and only gets the fill-2 row when highlighted. Group labels 11/600, the status
+ * row 12/1.5 outside the listbox. */
+:root:root .ui-combobox {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+:root:root .ui-combobox__input {
+  width: 100%;
+}
+:root:root .ui-combobox__popup {
+  box-sizing: border-box;
+  z-index: var(--z-menu);
+  overflow: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--ui-material-bg);
+  -webkit-backdrop-filter: var(--ui-material-filter);
+  backdrop-filter: var(--ui-material-filter);
+  box-shadow:
+    var(--shadow-overlay),
+    inset 0 0 0 1px var(--material-edge);
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  line-height: 1.35;
+  animation: ui-overlay-in var(--dur-menu) var(--ease-standard);
+}
+:root:root .ui-combobox__popup--inline {
+  max-height: 360px;
+  background: var(--c-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 var(--hairline) var(--c-separator);
+  animation: none;
+}
+:root:root .ui-combobox__list {
+  display: grid;
+  gap: 1px;
+}
+:root:root .ui-combobox__group {
+  display: grid;
+  gap: 1px;
+}
+:root:root .ui-combobox__group-label {
+  padding: 6px 10px 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+:root:root .ui-combobox__option {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--menu-item-h);
+  padding: 0 10px;
+  border-radius: var(--r-item);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 400;
+  cursor: default;
+  user-select: none;
+}
+:root:root .ui-combobox__option--two-line {
+  min-height: var(--control-h-touch);
+  padding-block: 4px;
+}
+:root:root .ui-combobox__leading {
+  display: inline-flex;
+  flex: none;
+}
+:root:root .ui-combobox__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+:root:root .ui-combobox__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root .ui-combobox__option--two-line .ui-combobox__label {
+  font-weight: 500;
+}
+:root:root .ui-combobox__description {
+  overflow: hidden;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root .ui-combobox__meta {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root .ui-combobox__option[data-active="true"] {
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+:root:root .ui-combobox__option[data-active="true"] :is(.ui-combobox__meta, .ui-combobox__description) {
+  color: inherit;
+}
+:root:root .ui-combobox__option[aria-disabled="true"] {
+  color: var(--c-ink-3);
+}
+:root:root .ui-combobox__option[aria-disabled="true"][data-active="true"] {
+  background: var(--c-fill-2);
+  color: var(--c-ink-2);
+}
+:root:root .ui-combobox__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 14px 10px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+:root:root .ui-combobox__action {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-md);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-item);
+  background: transparent;
+  color: var(--c-accent-text);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+:root:root .ui-combobox__action:hover:not([aria-busy="true"]) {
+  background: var(--c-fill-1);
+}
+:root:root .ui-combobox__action:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+:root:root .ui-combobox__action[aria-busy="true"] {
+  color: var(--c-ink-3);
+  cursor: progress;
+}
+:root:root .ui-combobox__more {
+  width: 100%;
+  min-height: var(--menu-item-h);
+}
+@media (pointer: coarse) {
+  :root:root .ui-combobox__option {
+    min-height: var(--control-h-touch);
+  }
+}
+@media (max-width: 639.98px) {
+  :root:root .ui-combobox__popup--inline .ui-combobox__option {
+    font-size: var(--fs-base);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:root .ui-combobox__popup {
+    animation: none;
+  }
+}
+
+/* ── Global toast, rich form (lib/use-toast.ts description / actions / link / progress / icon / diagnostics / task;
+ * audit README §7 “Global toast”): icon or state marker, a body with the title, a 12px second line, a decorative 4px
+ * progress bar and a row of up to two buttons, one link and diagnostics. A single-line toast keeps the rules above. ── */
+:root:root .rho-toast.ui-toast--rich {
+  align-items: flex-start;
+}
+/* Top-aligned, the 16px marker sits on the first line (13px / 1.4 ≈ 18px); the icon slot is 20 high (a 16px glyph or a
+ * 20px format badge) and centres on that line too. */
+:root:root .rho-toast.ui-toast--rich > .legacy-toast-dot {
+  margin-top: 1px;
+}
+:root:root .rho-toast.ui-toast--rich > .ui-toast__icon {
+  margin-top: -1px;
+}
+:root:root .rho-toast .ui-toast__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 16px;
+  max-width: 20px;
+  height: 20px;
+}
+:root:root .rho-toast .ui-toast__body {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root:root .rho-toast .ui-toast__body > .ui-toast__message {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+:root:root .rho-toast .ui-toast__description {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+:root:root .rho-toast .ui-toast__progress {
+  margin-top: 6px;
+}
+:root:root .rho-toast .ui-toast__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+/* In the row the buttons sit in line with the link, not pushed right as beside a single line; the first button or
+ * link starts its text under the title (its 8px padding hangs into the gap). */
+:root:root .rho-toast .ui-toast__actions .rho-toast-action {
+  margin: 0;
+}
+:root:root .rho-toast .ui-toast__actions > :is(.rho-toast-action, .ui-toast__link):first-child {
+  margin-inline-start: -8px;
+}
+/* The link looks like .rho-toast-action. */
+:root:root .rho-toast .ui-toast__link {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+  min-height: var(--control-h-sm);
+  padding: 0 8px;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--c-accent-text);
+  font: 600 var(--fs-sm) / 1 var(--font-control);
+  text-decoration: none;
+  cursor: pointer;
+}
+:root:root .rho-toast .ui-toast__link:hover {
+  background: var(--c-fill-1);
+}
+:root:root .rho-toast .ui-toast__link:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
 }

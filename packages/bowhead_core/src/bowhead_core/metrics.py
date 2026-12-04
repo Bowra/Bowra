@@ -3,7 +3,7 @@
 Zero-dep counter / histogram collection. Renders Prometheus text format v0.0.4
 so a future scraper or the gateway `/metrics` endpoint can expose it.
 
-设计要点（见 docs/metrics-outlet-design.md）:
+See deploy/deploy.en-US.md#gateway-metrics for collection and exposure settings.
 - 纯 python dict + threading.Lock，gateway / orchestrator 共用单例 registry
 - labels 无界风险：每个 metric 超过 LABEL_COMBO_LIMIT 个 combination 时 drop
 - 全局 `BOWHEAD_METRICS_ENABLED=0` 环境变量可整体关掉（no-op 路径）

@@ -20,6 +20,11 @@ from bowhead_gateway.routes import files
 
 View = Literal["deliverables", "uploads", "run", "all", "trash"]
 READ = SpaceOperation.READ_HISTORY
+UPLOAD_SOURCES = ("kb_upload", "kb_bundle_upload")
+# Lineages with a version that can make the newest one an upload: an uploaded file, a knowledge base upload,
+# or a file attached to a message. Inventory still decides; this only skips the run outputs around them.
+UPLOAD_CANDIDATE_SQL = f"""MAX(kind='user_upload' OR source IN ({",".join(f"'{s}'" for s in UPLOAD_SOURCES)})
+    OR EXISTS(SELECT 1 FROM turn_attachments ta WHERE ta.artifact_id=artifacts.id))"""
 
 
 def require_library():
@@ -180,7 +185,7 @@ async def inventory(
                 views = {"all"}
                 if delivery:
                     views.add("deliverables")
-                if a.kind == "user_upload" or sent or a.source in {"kb_upload", "kb_bundle_upload"}:
+                if a.kind == "user_upload" or sent or a.source in UPLOAD_SOURCES:
                     views.add("uploads")
                 if a.kind in library.RUNTIME:
                     views.add("run")
@@ -246,10 +251,7 @@ async def serialize(request, entries):
             version_count=len(member_ids),
             kb_outdated=in_kb and a.id not in kb,
             kb_artifact_id=indexed,
-            uncertain_upload=a.kind == "user_upload"
-            and not e.sent
-            and not e.source.get("session_id")
-            and a.source not in {"kb_upload", "kb_bundle_upload"},
+            uncertain_upload=a.kind == "user_upload" and not e.sent and not e.source.get("session_id") and a.source not in UPLOAD_SOURCES,
             delivered_at=e.delivery.delivered_at if e.delivery else None,
             recover_until=library.recover_until(a.deleted_at),
             views=sorted(e.views),
@@ -314,9 +316,16 @@ async def listing(request: Request, filters: Annotated[Filters, Query()]):
             query = f"""SELECT MAX({column}),COALESCE(lineage_id,id) AS root FROM artifacts
                 WHERE created_by=? AND status='ready' AND deleted_at {trash} GROUP BY root"""
             args = [owner]
+            having = []
             if boundary is not None:
-                query += f" HAVING (MIN({column}),root)<(?,?)"
+                having.append(f"(MIN({column}),root)<(?,?)")
                 args.extend(boundary)
+            if filters.view == "uploads":
+                # Uploads are a few percent of an active member's files; reading every run output
+                # in batches before a page fills took 20 batches and about 8 s on 116.
+                having.append(UPLOAD_CANDIDATE_SQL)
+            if having:
+                query += " HAVING " + " AND ".join(having)
             async with db.execute(query + " ORDER BY 1 DESC,2 DESC", args) as cur:
                 bounds = await cur.fetchall()
 
@@ -404,7 +413,19 @@ async def listing(request: Request, filters: Annotated[Filters, Query()]):
 @router.get("/sources")
 async def source_conversations(request: Request, view: View = "deliverables"):
     sources: dict[str, str] = {}
-    await inventory(request, view=view, source_options=sources)
+    roots = None
+    if view == "uploads":
+        owner = files._user_id(request)
+        async with (
+            open_pooled_read_ctx(files._store(request).db_path) as db,
+            db.execute(
+                f"""SELECT COALESCE(lineage_id,id) AS root FROM artifacts WHERE created_by=? AND status='ready'
+                AND deleted_at IS NULL GROUP BY root HAVING {UPLOAD_CANDIDATE_SQL}""",
+                (owner,),
+            ) as cur,
+        ):
+            roots = {row[0] for row in await cur.fetchall()}
+    await inventory(request, view=view, source_options=sources, roots=roots)
     return [{"id": key, "title": title} for key, title in sorted(sources.items(), key=lambda pair: (pair[1].casefold(), pair[0]))]
 
 

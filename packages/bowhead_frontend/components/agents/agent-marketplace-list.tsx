@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import { LayoutGrid as LucideLayoutGrid, List as LucideList } from "lucide-react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
+import { AlertTriangle } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ListRow, ListRows } from "@/components/ui/list-rows";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
@@ -107,15 +108,44 @@ export function StatusPill({ item }: { item: AgentCatalogItem }) {
   const t = useTranslations("agents_marketplace");
   const reason = useAvailabilityReason(item);
   const status = item.assignment.status;
+  // Every built-in is included, so that label tells nothing apart; a built-in that cannot run keeps its reason chip.
+  if (status === "system_required") return reason && reason.code !== "not_hired" ? <ReasonChip view={reason} /> : null;
   // A hire that cannot run says so; not hired / turned off keep their own labels and buttons.
   // Not on it yet: the chip only where there is no Hire button next to it to contradict.
   const onIt = status === "active" || status === "access_revoked";
   if (reason && reason.code !== "not_hired" && (onIt || ((status === "not_hired" || status === "removed") && !item.actions.hire))) return <ReasonChip view={reason} />;
-  if (status === "system_required") return <span className="am-status am-status-included">{t("included")}</span>;
   if (status === "active") return <span className="am-status am-status-active">{t("hired")}</span>;
   if (status === "personal_disabled") return <span className="am-status">{t("paused")}</span>;
   if (status === "access_revoked") return <span className="am-status am-status-warning">{t("access_changed")}</span>;
   return null;
+}
+
+const RISK_EFFECT_KEYS = {
+  medium: "listing_risk_medium",
+  high: "listing_risk_high",
+  unknown: "listing_risk_unknown",
+} as const;
+
+/**
+ * The effect sentence for a team Agent whose risk is medium, high or unknown; null for low risk and built-ins
+ * (every built-in is system managed, so the line would be the same on each).
+ */
+export function riskEffectKey(item: AgentCatalogItem): (typeof RISK_EFFECT_KEYS)[keyof typeof RISK_EFFECT_KEYS] | null {
+  if (item.source.kind === "system") return null;
+  return Object.hasOwn(RISK_EFFECT_KEYS, item.risk.level) ? RISK_EFFECT_KEYS[item.risk.level as keyof typeof RISK_EFFECT_KEYS] : null;
+}
+
+/** The risk effect sentence with a warning icon, or nothing when the risk tells nothing apart. */
+export function RiskEffect({ item }: { item: AgentCatalogItem }) {
+  const t = useTranslations("agents_marketplace");
+  const key = riskEffectKey(item);
+  if (!key) return null;
+  return (
+    <span className="am-risk am-risk-effect" data-risk={item.risk.level}>
+      <AlertTriangle size={14} aria-hidden="true" />
+      <span>{t(key)}</span>
+    </span>
+  );
 }
 
 type RowHandlers = {
@@ -132,7 +162,7 @@ function useProviderLabel() {
   return useCallback((item: AgentCatalogItem) => (
     item.source.kind === "system"
       ? t("by_bowhead")
-      : `${t("by_creator", { name: item.source.owner_label ?? t("team_member") })} · ${t("creator_listing_original")}`
+      : t("by_creator", { name: item.source.owner_label ?? t("team_member") })
   ), [t]);
 }
 
@@ -211,15 +241,23 @@ function ListAction({ item, pending, onHire, onNavigate }: RowHandlers & { item:
       className="settings-button settings-button--secondary settings-button--sm am-detail-link"
       href={appPath(path)}
       onClick={(event) => onNavigate(event, path)}
-      aria-label={t("view_agent", { name })}
+      // The row opens the same details under "查看 X"; this copy is for the pointer only (one keyboard stop per row).
+      tabIndex={-1}
+      aria-hidden="true"
     >
       {t("view_short")}
     </a>
   );
 }
 
-function MarketplaceTableRow({ item, pending, onHire, onNavigate }: RowHandlers & { item: AgentCatalogItem; pending: boolean }) {
-  const t = useTranslations("agents_marketplace");
+function MarketplaceTableRow({
+  item,
+  pending,
+  showRisk,
+  showTags,
+  onHire,
+  onNavigate,
+}: RowHandlers & { item: AgentCatalogItem; pending: boolean; showRisk: boolean; showTags: boolean }) {
   const { displayName, summary } = useAgentListingText();
   const provider = useProviderLabel();
   const name = displayName(item);
@@ -241,8 +279,8 @@ function MarketplaceTableRow({ item, pending, onHire, onNavigate }: RowHandlers 
         </div>
       </td>
       <td><ListCapabilities item={item} /></td>
-      <td><span className="am-market-list-meta">{tags.length ? tags.join(" · ") : "—"}</span></td>
-      <td><span className={`am-risk am-risk-${item.risk.level}`}>{t(`risk_${item.risk.level}` as never)}</span></td>
+      {showTags ? <td><span className="am-market-list-meta">{tags.length ? tags.join(" · ") : "—"}</span></td> : null}
+      {showRisk ? <td><RiskEffect item={item} /></td> : null}
       <td><ListStatus item={item} /></td>
       <TableActionsCell>
         <ListAction item={item} pending={pending} onHire={onHire} onNavigate={onNavigate} />
@@ -259,9 +297,10 @@ function MarketplacePhoneRow({ item, pending, onHire, onNavigate }: RowHandlers 
   const reason = useAvailabilityReason(item);
   const limited = useLimitedAvailability(item);
   const name = displayName(item);
+  const riskKey = riskEffectKey(item);
   const meta = [
     provider(item),
-    t("risk_label", { level: t(`risk_${item.risk.level}` as never) }),
+    riskKey ? t(riskKey) : null,
     reason && reason.code !== "not_hired"
       ? reasonText(t, reason.shortKey, reason.values)
       : limited
@@ -282,8 +321,13 @@ function MarketplacePhoneRow({ item, pending, onHire, onNavigate }: RowHandlers 
   );
 }
 
-/** Name takes the rest; capabilities, team tags, risk, status and the one action keep their widths. */
-const LIST_COLUMNS: readonly TableColumnWidth[] = [null, "15rem", "8rem", "6rem", "8.5rem", "7.5rem"];
+/**
+ * Name takes the rest; capabilities, team tags, risk, status and the one action keep their widths. Team tags and
+ * risk are columns only when some row has a value for them.
+ */
+function listColumns(showTags: boolean, showRisk: boolean): TableColumnWidth[] {
+  return [null, "15rem", ...(showTags ? ["8rem"] : []), ...(showRisk ? ["11rem"] : []), "8.5rem", "7.5rem"];
+}
 
 export function MarketplaceList({
   items,
@@ -300,6 +344,8 @@ export function MarketplaceList({
 }) {
   const t = useTranslations("agents_marketplace");
   const label = t("all_agents");
+  const showTags = items.some((item) => (item.facets.team_tags?.length ?? 0) > 0);
+  const showRisk = items.some((item) => riskEffectKey(item) !== null);
   if (phone) {
     return (
       <ListRows label={label} className="am-market-list-rows">
@@ -310,20 +356,20 @@ export function MarketplaceList({
     );
   }
   return (
-    <Table label={label} className="am-market-list-table" fixed columns={LIST_COLUMNS} aria-busy={busy || undefined}>
+    <Table label={label} className="am-market-list-table" fixed columns={listColumns(showTags, showRisk)} aria-busy={busy || undefined}>
       <thead>
         <tr>
           <th scope="col">{t("list_col_agent")}</th>
           <th scope="col">{t("list_col_capabilities")}</th>
-          <th scope="col">{t("taxonomy_team_tags")}</th>
-          <th scope="col">{t("list_col_risk")}</th>
+          {showTags ? <th scope="col">{t("taxonomy_team_tags")}</th> : null}
+          {showRisk ? <th scope="col">{t("list_col_risk")}</th> : null}
           <th scope="col">{t("list_col_status")}</th>
           <th scope="col" className="ui-table-actions"><span className="sr-only">{t("list_col_actions")}</span></th>
         </tr>
       </thead>
       <tbody>
         {items.map((item) => (
-          <MarketplaceTableRow key={item.agent_id} item={item} pending={pendingId === item.agent_id} onHire={onHire} onNavigate={onNavigate} />
+          <MarketplaceTableRow key={item.agent_id} item={item} pending={pendingId === item.agent_id} showRisk={showRisk} showTags={showTags} onHire={onHire} onNavigate={onNavigate} />
         ))}
       </tbody>
     </Table>

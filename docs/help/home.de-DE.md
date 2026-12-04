@@ -13,7 +13,7 @@ Die Anleitung hat drei Ebenen: diese Startseite, Themenbereiche und Anleitungen 
 ## Drei Grenzen, die Sie beachten sollten
 
 1. **Teams und Bereiche** legen fest, wo Personen zusammenarbeiten. Sie gewähren nicht automatisch Zugriff auf externe Geschäftsdaten.
-2. **Agents, Capabilities, Skills und Tools** legen fest, wie die Arbeit erledigt wird. Einen Agent verwenden zu dürfen, bedeutet nicht, dass Sie ihn bearbeiten oder veröffentlichen dürfen.
+2. **Agents, Plugins, Ergebnisse, Skills und Tools** legen fest, wer die Arbeit erledigt, welche Ressourcen genutzt werden, welches Ergebnis zugesagt wird und wie die Arbeit erledigt wird. Einen Agent verwenden zu dürfen, bedeutet nicht, dass Sie ihn bearbeiten oder veröffentlichen dürfen.
 3. **Ihre Datenidentität** bestimmt, welche Daten eine Abfrage sehen kann. Wenn ein Agent, Bericht oder Bereich geteilt wird, werden dadurch nicht die Datenberechtigungen der erstellenden Person übertragen.
 
 Wenn eine Seite meldet, dass Sie keinen Zugriff haben, prüfen Sie zuerst Konto, Team und Bereich. Notieren Sie die Meldung und den Namen der Ressource und folgen Sie dann der Anleitung [Zugriffsprobleme beheben](permissions/troubleshoot-access.de-DE.md). Wenn Ihr Kontingent aufgebraucht ist, lesen Sie [Kontingent prüfen und zuweisen](credits.de-DE.md).

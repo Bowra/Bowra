@@ -207,7 +207,10 @@ def render_pinned_datasets_block(pinned: list[dict[str, Any]], pinned_total: int
             head = f"- ({mime}, {size}B)"
         position = p.get("current_message_position")
         position_text = f" · current_message_position={position}" if position is not None else ""
-        lines.append(f"{head} → artifact_id={aid} · origin={origin_txt}{position_text}")
+        # Snapshots taken before the Datarc workspace was recorded have no key and render as before.
+        workspace = str(p.get("datarc_workspace") or "").strip()
+        workspace_text = f" · workspace={workspace}" if workspace else ""
+        lines.append(f"{head} → artifact_id={aid} · origin={origin_txt}{workspace_text}{position_text}")
     if pinned_total > len(shown):
         lines.append(f"- ... and {pinned_total - len(shown)} more pinned (use list_pinned_attachments_full if relevant)")
     lines.append("")
@@ -1461,7 +1464,7 @@ async def _flatten_turn_posters(
     """M3 (report-pipeline-reliability): deterministically flatten this turn's
     un-flattened ``design`` sections so EVERY poster turn persists a finished raster
     + a ``deliverable`` artifact (→ chat chip), instead of relying on the LLM to call
-    ``canvas_flatten_design``. Fixes prod s_5675241ee4 / t_11a83a44 (a design-only
+    ``canvas_flatten_design``. Fixes prod an observed conversation / an observed task (a design-only
     turn had no finished poster → reload confusion). Emits ``canvas.section_patched``
     per flattened design so the live canvas re-renders. Best-effort: a flatten
     failure on one design never blocks the turn or the other designs.
@@ -3406,7 +3409,7 @@ async def _run_plan_execution_turn(
         if getattr(bus, "_lead_canvas_mode", None) is not None:
             logger.info("lead.canvas_mode_reset turn=%s reason=plan_execution was=%s", sctx.turn_id, getattr(bus, "_lead_canvas_mode", None))
             bus._lead_canvas_mode = None
-    # canvas-elements Regression check (1.2.32, s_bb40f9cf41b6): _d6_is_plan_execution set only at turn entry from
+    # canvas-elements Regression check (1.2.32, an observed conversation): _d6_is_plan_execution set only at turn entry from
     # sctx.plan_execution_id; Auto auto_run executes **within proposal turn**, before sctx has plan id ⇒ remains
     # False: every leg eagerly persists chapter_mode=False (N legs = N complete docs with h1/byline/KPI/recommendations/limits);
     # α folding, revision finalizer, is_report_worthy also treat as nonplan. Sole criterion for plan execution:
@@ -6067,7 +6070,7 @@ async def _lead_loop(
         # General no-re-clarify guard — fires on EVERY resume (not only when the resolved-token
         # glossary is non-empty). The prior guard only protected the SPECIFIC tokens the user
         # resolved, so the Lead could still open a SECOND clarification round about DIFFERENT
-        # things right after the first resolved (prod s_33399c04309a: "做海报" asked 主题/风格/尺寸,
+        # things right after the first resolved (prod an observed conversation: "做海报" asked 主题/风格/尺寸,
         # user answered, then 6s later asked 产品名/文案/配色 → user perceives the card "reappearing").
         # On a resume the user has already answered once; gather-everything-or-proceed, don't re-prompt.
         _glossary_lines = [
@@ -6510,7 +6513,7 @@ async def _lead_loop(
                     _revise_hint = _revise_on_hint() and await _has_prior_report(
                         getattr(getattr(runtime, "parent_ctx", None), "canvas_store", None), getattr(sctx, "session_id", None), sctx.turn_id
                     )
-                    # ⚠ Reverted (Regression check s_f3f23fd0a472 turn7): gave recent digest key_facts to overclaim guard as sources;
+                    # ⚠ Reverted (Regression check an observed conversation turn7): gave recent digest key_facts to overclaim guard as sources;
                     # Lead copied prior July–August numbers into January–March revision chat (canvas correct, chat wrong);
                     # numbers were in prior key_facts ⇒guard admitted own supplied source. Prior sourced numbers **not current evidence**;
                     # history encourages restating prior numbers, exactly what guard must stop. Same [[feedback_payload_content_not_tool_proof]].
@@ -6607,12 +6610,10 @@ async def _lead_loop(
     #
     # Replacement semantics: **write_report itself decides report creation**, action is decision,
     # like Claude creates file only when asked for document. No separate declaration tool/output gate.
-    # Basis: docs/sprints/canvas-summon-2026-08-03/tech-design-remove-autochop.md,
-    # and eval-report-open-v2.md (48 turns: voluntary model declaration recall ~20%;
-    # using as gate suppresses 80% needed reports).
+    # Report creation and legacy compatibility: docs/design/report-writing.en-US.md#report-opening-and-provisional-canvas.
     #
     # BOWHEAD_LEAD_CANVAS_AUTOCHOP=1 **pure rollback lever**, not rollout flag, restores old behavior;
-    # unset default=new behavior. Next version removes it and canvas_composers/streaming.py.
+    # The default leaves Lead prose unsplit.
     #
     # ⚠ **Do not change streaming_enabled incidentally**: also controls stream_cb, which
     # emits narrative.delta (chat token stream) besides splitting. Turning off removes chat streaming
@@ -8305,7 +8306,7 @@ async def _lead_loop(
     # discovery.md design fix: peer-returned payload with `error.kind` set
     # bypasses the entire canvas composer + clarification path. Lead emits
     # final_answer prose with the message + done. No clarification_ask
-    # (kind=domain_mismatch case from t_32f0b221 disaster solved here).
+    # (kind=domain_mismatch case from an observed task disaster solved here).
     aggregated_payload = _aggregate_subagent_payloads(runtime.parent_ctx)
 
     # ─── chat-v4 CHANGE-W4.1 — lead.final.payload emit-once-validated ────
@@ -10215,6 +10216,36 @@ async def _collect_turn_outputs(parent_ctx: Any, turn_id: str) -> list[dict[str,
         return []
 
 
+async def _presented_earlier_files(art_store: Any, parent_ctx: Any, turn_id: str, delivered: list[Any]) -> list[Any]:
+    """Files this Turn showed with ``present_artifacts`` that an earlier Turn or conversation made.
+
+    ``list_deliverables_for_turn`` lists only files the Turn wrote, so such a file had a card while the Turn
+    ran and none once it ended, although the Tool says the runtime renders the file list (116, 1.8.27: "where
+    is my earlier PPT" ended with "the card is below" and no card). The receipts are read again through Results
+    access. A file this Turn wrote stays with ``_current_turn_deliverables`` and its hiding rules, and a file
+    whose lineage this Turn wrote a version of shows that version only. Best-effort: a failed read adds nothing.
+    """
+    reader = getattr(art_store, "list_presented_result_artifacts_for_turn", None)
+    session_id = str(getattr(parent_ctx, "session_id", "") or "")
+    user_id = str(getattr(parent_ctx, "user_id", "") or "")
+    if not callable(reader) or not session_id or not user_id:
+        return []
+    try:
+        presented = await reader(turn_id, session_id=session_id, user_id=user_id)
+    except Exception:
+        logger.warning("inline_artifacts.presented_lookup_failed turn=%s", turn_id, exc_info=True)
+        return []
+    shown = {item.id for item in delivered}
+    written = {getattr(item, "lineage_id", None) or item.id for item in delivered}
+    return [
+        item
+        for item in presented
+        if getattr(item, "created_by_turn", None) != turn_id
+        and item.id not in shown
+        and (getattr(item, "lineage_id", None) or item.id) not in written
+    ]
+
+
 async def _collect_inline_artifacts(
     parent_ctx: Any,
     turn_id: str,
@@ -10237,7 +10268,7 @@ async def _collect_inline_artifacts(
         canvas_store = getattr(parent_ctx, "canvas_store", None)
         if canvas_store is None:
             return []
-        # D6/G4 mutual-exclusivity (prod t_2e569479 dup fix): a chart/kpi/table
+        # D6/G4 mutual-exclusivity (prod an observed task dup fix): a chart/kpi/table
         # renders EITHER in the canvas surface (report-worthy turn) OR inline in
         # the chat bubble (chat-mode turn) — never both. Report-worthy turns keep
         # their sections in canvas (the done chokepoint emits no
@@ -10263,6 +10294,7 @@ async def _collect_inline_artifacts(
         _has_deliverable = False
         _art_store = getattr(parent_ctx, "artifact_store", None)
         if _art_store is not None:
+            _delivs: list[Any] = []
             try:
                 _delivs, _has_deliverable = await _current_turn_deliverables(_art_store, turn_id)
                 for _d in _delivs:
@@ -10271,6 +10303,12 @@ async def _collect_inline_artifacts(
                         out.append(_chip)
             except Exception:
                 _has_deliverable = False
+            # Files an earlier Turn or conversation made keep their card once shown; they are not this Turn's
+            # deliverables, so the keep decision and the finished line's counts stay as they were.
+            for _shown in await _presented_earlier_files(_art_store, parent_ctx, turn_id, _delivs):
+                _chip = await _deliverable_inline_artifact(_art_store, _shown, require_deliverable_kind=False)
+                if _chip is not None:
+                    out.append(_chip)
         # review R5-12: plan signal must share done chokepoint source; otherwise viz-only plan
         # inlines all with keep=False here, terminal keeps canvas by plan exception ⇒all sections duplicated.
         _bus = getattr(parent_ctx, "parent_bus", None)
@@ -10286,7 +10324,7 @@ async def _collect_inline_artifacts(
         )
         if keep:
             # delivery-surface C7: report turns no longer **wholly exclusive** with chat inline.
-            # Original dup fix (prod t_2e569479) prevents full duplication—every figure once on
+            # Original dup fix (prod an observed task) prevents full duplication—every figure once on
             # canvas and once in chat, not appearance twice itself. Different roles:
             # canvas figure part of report (body [figure:id] reference), chat figure
             # evidence for answer (key figure visible without opening canvas).

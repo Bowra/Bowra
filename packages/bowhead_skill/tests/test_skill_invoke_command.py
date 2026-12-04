@@ -223,6 +223,23 @@ async def test_command_mode_no_script_required(monkeypatch, tmp_path) -> None:
     assert rt.calls[0]["spec_name"] == "python_sandbox"
 
 
+async def test_uploaded_skill_bare_artifact_id_input_normalized(monkeypatch, tmp_path) -> None:
+    """An uploaded Skill runs as python_sandbox, so its bare art_ id inputs get the python_sandbox entry shape."""
+    monkeypatch.setenv(_MR, "1")
+    monkeypatch.setenv(_CMD, "1")
+    rt = _CaptureRuntime()
+    tool, ctx, _ = _setup(tmp_path, rt)
+
+    await tool.handler(
+        {"name": "myskill", "command": _CMD_ARGV, "input": {"inputs": {"spec": "art_4ec161abde4f", "data": {"artifact_id": "art_0123456789ab"}}}},
+        ctx,
+    )
+
+    inputs = rt.calls[0]["input_data"]["inputs"]
+    assert inputs["spec"] == {"artifact_id": "art_4ec161abde4f"}
+    assert inputs["data"] == {"artifact_id": "art_0123456789ab"}
+
+
 def test_command_param_schema_flag_gated(monkeypatch, tmp_path) -> None:
     """`command` 参数只在两 flag 都 ON 时出现在 tool schema（SRE P2：免空传浪费 token；
     且 command 是 multiruntime 子门——单开 INVOKE_COMMAND 不广告，免误导模型撞子门 loud error）。"""
@@ -432,6 +449,23 @@ def test_main_command_bad_argv_fails_before_run(monkeypatch, tmp_path) -> None:
     result = _run_main(runner, monkeypatch, wd, payload, create_file=None, ok=True, exit_code=0)
     assert result["ok"] is False
     assert "nope" in result["error"]
+
+
+def test_main_command_reports_unavailable_input_before_token_error(monkeypatch, tmp_path) -> None:
+    """A declared input that was not materialized is named as the cause, not only as an unknown token."""
+    runner = _load_runner()
+    skill = _stage_skill_under_data(tmp_path)
+    wd = tmp_path / "wd"
+    wd.mkdir()
+    payload = _cmd_payload(skill)
+    payload["_skill_command"] = ["python3", "scripts/run_pipeline.py", "--spec", "{inputs.spec}", "--output", "{output_dir}/deck.pptx"]
+    payload["inputs"] = {"spec": {"content": '{"slides": []}'}}
+    result = _run_main(runner, monkeypatch, wd, payload, create_file="deck.pptx", ok=True, exit_code=0)
+    assert result["ok"] is False
+    assert result["error"].startswith("Declared inputs were not available: input 'spec' missing artifact_id")
+    assert '{"artifact_id": "art_..."}' in result["error"]
+    assert result["outputs"] == []
+    assert not (wd / "deck.pptx").exists()  # The command never ran.
 
 
 def test_main_ignores_command_without_server_marker(monkeypatch, tmp_path) -> None:

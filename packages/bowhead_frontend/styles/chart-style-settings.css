@@ -44,8 +44,7 @@
 .cs-library__header p,
 .cs-member__header p,
 .cs-library__section-heading p,
-.cs-editor-section header p,
-.cs-page__header p {
+.cs-editor-section header p {
   margin: 5px 0 0;
   color: var(--c-ink-3);
   font-size: 0.75rem;
@@ -53,7 +52,6 @@
 }
 
 .cs-library__section-heading,
-.cs-page__heading-row,
 .cs-preview__heading,
 .cs-member__header {
   display: flex;
@@ -351,25 +349,6 @@
 
 .cs-page--narrow {
   max-width: 560px;
-}
-
-.cs-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-}
-
-.cs-page__heading-row h1 {
-  margin: 6px 0 0;
-  font-family: var(--font-v2-serif);
-  font-size: clamp(1.625rem, 3vw, 2.125rem);
-  font-weight: 430;
-  letter-spacing: -0.025em;
 }
 
 .cs-editor-layout {
@@ -773,12 +752,6 @@
   font-size: 0.625rem;
 }
 
-.cs-danger-zone {
-  display: flex;
-  justify-content: flex-end;
-  padding: 4px 0 12px;
-}
-
 .cs-library-error,
 .cs-member-error {
   display: grid;
@@ -790,7 +763,6 @@
   padding: 12px;
 }
 
-button:focus-visible.cs-back,
 .cs-member-card:focus-visible,
 .cs-choice-group button:focus-visible,
 .cs-segment button:focus-visible,
@@ -830,7 +802,6 @@ button:focus-visible.cs-back,
 
   .cs-style-row,
   .cs-policy-row,
-  .cs-page__heading-row,
   .cs-member__header,
   .cs-control-row {
     align-items: stretch;

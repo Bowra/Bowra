@@ -1,7 +1,7 @@
 "use client";
 
 import { staticTranslator } from "@/lib/locale-messages";
-import { appPath } from "@/lib/base-path";
+import { appPath, unprefixAppPath } from "@/lib/base-path";
 import { copyShareLink } from "@/lib/share-link";
 
 // Internal <Link>/router paths omit the public-entry prefix (browser history/fetch patches outside Next
@@ -57,6 +57,27 @@ export function reportAutoExportReadiness(
 /** Opens the workbench to run a one-time export after the report can supply the rendered surface receipt. Sharing uses reportHrefForSession. */
 export function reportExportHrefForSession(sessionId: string, fmt: AutoExportFmt): string {
   return `${reportHrefForSession(sessionId)}&export=${encodeURIComponent(fmt)}`;
+}
+
+/** `?exports=<canvasId>`: the page that started an export opens that canvas's export history (the export toast's link). */
+export const EXPORT_HISTORY_PARAM = "exports";
+
+/**
+ * The unprefixed route (path and query) of the page that starts an export, for the history link. One-time intents
+ * (`?export=`, `?exports=`) are dropped, so following the link back cannot start an export or reopen history twice.
+ */
+export function exportOriginRoute(url: URL): string {
+  const route = new URL(url.href);
+  consumeReportExportParam(route);
+  route.searchParams.delete(EXPORT_HISTORY_PARAM);
+  return unprefixAppPath(`${route.pathname}${route.search}`);
+}
+
+/** The export history link for a canvas: its origin route with `?exports=<canvasId>` (internal, unprefixed). */
+export function exportHistoryHref(originRoute: string, canvasId: string): string {
+  const url = new URL(originRoute, "http://bowhead.invalid");
+  url.searchParams.set(EXPORT_HISTORY_PARAM, canvasId);
+  return `${url.pathname}${url.search}`;
 }
 
 // External sharing: copied links leave this page, recipients load a fresh page, requiring

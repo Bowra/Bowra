@@ -48,7 +48,7 @@ Team owners and administrators can set up an SMTP service for the team in **Team
 4. Under **Sender identity**, enter the sender address and display name. Once you change something, a save bar appears at the bottom of the page: choose **Save**, or **Save and test** to save and send a test email right away. A missing or invalid value is named under its field, and leaving the page with unsaved changes asks first.
 5. Under **Effective delivery configuration**, choose **Send test email**. The test email goes to your own mailbox, and the result appears below with the time of the test. If it arrives, the configuration works; if not, also check your spam folder.
 
-When the team no longer needs its own configuration, choose **Clear config** under **Effective delivery configuration** (shown only when the team has saved its own configuration). System email then uses the instance default configuration, if there is one, and sending email from chats becomes unavailable.
+When the team no longer needs its own configuration, choose **Clear configuration…** at the bottom of **Effective delivery configuration** (shown only when the team has saved its own configuration; it asks before clearing). System email then uses the instance default configuration, if there is one, and sending email from chats becomes unavailable.
 
 ### Notes
 

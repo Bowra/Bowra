@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type MouseEvent } from "react";
 import { useFormatter, useLocale, useTimeZone, useTranslations } from "next-intl";
-import { ChartNoAxesColumnIncreasing, ChevronRight, TrendingUp } from "lucide-react";
+import { ChartNoAxesColumnIncreasing, TrendingUp } from "lucide-react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,8 @@ import { useAppRouter } from "@/lib/use-app-router";
 import { useAgentListingText } from "./agent-listing-text";
 import { AgentPageHeader } from "./agent-page-frame";
 import { AgentMarksContext, distinctAgentMarks, useAgentMark } from "./agent-mark";
+import { EmptyState } from "@/components/ui/state-block";
+import { Disclosure } from "@/components/ui/disclosure";
 
 type CatalogState = { key: string; result: AgentCatalogCollection | null; error: boolean };
 type RankingState = { key: string; result: AgentRankingCollection | null; error: boolean; loaded: boolean };
@@ -59,9 +61,7 @@ export function AgentCharts() {
   const pageT = useTranslations("agents_page");
   const locale = useLocale();
   const timeZone = useTimeZone();
-  const methodId = useId();
   const { displayName: listingName } = useAgentListingText();
-  const [methodOpen, setMethodOpen] = useState(false);
   const router = useAppRouter();
   const session = useAuthSession();
   const [filters, setFilters] = useState<{ view: AgentChartView; domain: string }>({ view: "popular", domain: "all" });
@@ -151,18 +151,20 @@ export function AgentCharts() {
     </div>
     <div className="ac-context"><span>{t("charts_team_scope")} · {t(filters.view === "updated" ? "charts_updated_period" : filters.view === "trending" ? "charts_trending_period" : "charts_popular_period")}</span>{generatedAt && rows.length ? <span>{t("charts_generated", { date: formatShortDateTime(generatedAt, locale, new Date(), timeZone) })}</span> : null}</div>
     {filters.view !== "updated" ? <div className="ac-method">
-      <button type="button" className="ac-method-toggle" aria-expanded={methodOpen} aria-controls={methodId} onClick={() => setMethodOpen(open => !open)}>
-        <LucideGlyph icon={ChevronRight} size={14} aria-hidden="true" className="ac-method-chevron" />
-        <span>{t("charts_method")}</span>
-      </button>
-      <div id={methodId} className="ac-method-panel" hidden={!methodOpen}><p>{t("charts_method_popular")}</p><p>{t("charts_method_trending")}</p><p>{t("charts_method_exclusions")}</p><p>{t("charts_method_privacy")}</p></div>
+      <Disclosure summary={t("charts_method")}><div className="ac-method-panel"><p>{t("charts_method_popular")}</p><p>{t("charts_method_trending")}</p><p>{t("charts_method_exclusions")}</p><p>{t("charts_method_privacy")}</p></div></Disclosure>
     </div> : null}
     <section aria-label={t(`charts_${filters.view}`)} aria-busy={loading} className="ac-results">
       {loading ? <><p className="ac-status" role="status">{t("charts_loading")}</p><div className="ac-grid" aria-hidden="true">{[0,1,2,3,4,5].map(value => <div className="ac-skeleton" key={value} />)}</div></>
-        : error ? <div className="ac-empty" role="alert"><h2>{t("charts_error_title")}</h2><p>{t("charts_error_body")}</p><Button onClick={() => setRetry(value => value + 1)}>{t("retry")}</Button></div>
-        : filters.view === "updated" ? updatedItems.length ? <ul className="ac-grid">{updatedItems.map(item => card(item))}</ul> : <div className="ac-empty"><h2>{t("charts_updated_empty")}</h2><p>{t("charts_updated_empty_body")}</p><a className="settings-button settings-button--secondary settings-button--sm" href={appPath("/agents/marketplace/")} onClick={event => navigate(event, "/agents/marketplace/")}>{t("charts_browse")}</a></div>
+        : error ? <EmptyState kind="error" title={t("charts_error_title")} body={t("charts_error_body")} primaryAction={{ label: t("retry"), onClick: () => setRetry(value => value + 1) }} />
+        : filters.view === "updated" ? updatedItems.length ? <ul className="ac-grid">{updatedItems.map(item => card(item))}</ul> : <EmptyState title={t("charts_updated_empty")} body={t("charts_updated_empty_body")} secondaryActions={[{ label: t("charts_browse"), href: "/agents/marketplace/" }]} />
         : rows.length ? <ol className="ac-grid">{rows.map(row => card(row.item, row))}</ol>
-        : <div className="ac-empty" role="status"><LucideGlyph icon={ChartNoAxesColumnIncreasing} size={32} aria-hidden="true" /><h2>{t(collecting ? "charts_collecting_title" : lowSample ? "charts_insufficient_title" : state === "stale" ? "charts_stale_title" : "charts_unavailable_title")}</h2><p>{t(collecting ? "charts_collecting_body" : lowSample ? "charts_insufficient_body" : state === "stale" ? "charts_stale_body" : "charts_unavailable_body")}</p>{collectingDate ? <p>{t("charts_collecting_date", { date: collectingDate })}</p> : null}<div className="ac-empty-actions"><Button onClick={() => select({ ...filters, view: "updated" })}>{t("charts_view_updated")}</Button><a href={appPath("/agents/marketplace/")} onClick={event => navigate(event, "/agents/marketplace/")}>{t("charts_browse")}</a></div></div>}
+        : <EmptyState
+          icon={<LucideGlyph icon={ChartNoAxesColumnIncreasing} size={20} aria-hidden="true" />}
+          title={t(collecting ? "charts_collecting_title" : lowSample ? "charts_insufficient_title" : state === "stale" ? "charts_stale_title" : "charts_unavailable_title")}
+          body={<>{t(collecting ? "charts_collecting_body" : lowSample ? "charts_insufficient_body" : state === "stale" ? "charts_stale_body" : "charts_unavailable_body")}{collectingDate ? <><br />{t("charts_collecting_date", { date: collectingDate })}</> : null}</>}
+          // Two separate ways on: the recently updated list here, or the marketplace.
+          secondaryActions={[{ label: t("charts_view_updated"), onClick: () => select({ ...filters, view: "updated" }) }, { label: t("charts_browse"), href: "/agents/marketplace/" }]}
+        />}
     </section>
     {filters.view !== "updated" && !loading && updatedItems.length ? <section className="ac-recent"><header><h2>{t("charts_updated")}</h2><Button variant="ghost" onClick={() => select({ ...filters, view: "updated" })}>{t("charts_view_all")}</Button></header><ul className="ac-grid">{updatedItems.slice(0,4).map(item => card(item))}</ul></section> : null}
     {filters.view !== "updated" && visibleCatalog?.error ? <div className="ac-catalog-error" role="status"><span>{t("charts_recent_error")}</span><Button variant="ghost" onClick={() => setRetry(value => value + 1)}>{t("retry")}</Button></div> : null}

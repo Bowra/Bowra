@@ -195,6 +195,7 @@ export function ResourceGrantForm({ me, groups, onSaved, onStart, onError }: {
 }) {
   const t = useTranslations("admin.access");
   const locale = useLocale();
+  const permissionHintId = useId();
   const [resourceKind, setResourceKind] = useState<ResourceKind>("kb_scope");
   const [principalType, setPrincipalType] = useState<PrincipalType>("group");
   const [resource, setResource] = useState<Option | null>(null);
@@ -270,11 +271,16 @@ export function ResourceGrantForm({ me, groups, onSaved, onStart, onError }: {
                 value={principal} onChange={setPrincipal} load={loadPrincipal} />
             )}
           </div>
-          <AccessField label={t("grant.permission_label")}>
-            <select className={INPUT_CLASS} value={permission} onChange={(event) => setPermission(event.target.value as Permission)}>
-              {permissionsForResource(resourceKind).map((item) => <option key={item} value={item}>{t(`grant.permission.${item}`)}</option>)}
-            </select>
-          </AccessField>
+          {/* What the chosen level covers, from the backend permission lattice (resource_access / access_control). */}
+          <div className="resource-grant-target">
+            <AccessField label={t("grant.permission_label")}>
+              <select className={INPUT_CLASS} value={permission} aria-describedby={permissionHintId}
+                onChange={(event) => setPermission(event.target.value as Permission)}>
+                {permissionsForResource(resourceKind).map((item) => <option key={item} value={item}>{t(`grant.permission.${item}`)}</option>)}
+              </select>
+            </AccessField>
+            <div id={permissionHintId} className="settings-field__hint">{t(`grant.permission_hint_${permission}`)}</div>
+          </div>
           <AccessField label={t("grant.effect_label")}>
             <select className={INPUT_CLASS} value={effect} onChange={(event) => setEffect(event.target.value)}>
               <option value="allow">{t("effect_allow")}</option>

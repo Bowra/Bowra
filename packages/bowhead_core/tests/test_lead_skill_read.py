@@ -30,7 +30,7 @@ async def test_lead_reads_an_indexed_skill_and_its_method_file():
     body = await _read("pptx", lead=True)
     assert "references/edit-existing-deck.md" in body["body"]
     method = await _read("pptx", lead=True, file="references/edit-existing-deck.md")
-    assert "Each sandbox call gets a new working directory" in method["body"]
+    assert "## Facts about the sandbox" in method["body"]
 
 
 @pytest.mark.unit

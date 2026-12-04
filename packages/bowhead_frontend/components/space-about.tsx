@@ -2,28 +2,13 @@
 
 import { spaceSettingsPath } from "@/lib/space-settings-paths";
 
-import {
-  autoUpdate,
-  flip,
-  FloatingFocusManager,
-  FloatingPortal,
-  offset,
-  shift,
-  size,
-  useClick,
-  useDismiss,
-  useFloating,
-  useInteractions,
-  useRole,
-} from "@floating-ui/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Info } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { ListTime } from "@/components/ui/list-time";
-import { useNarrowViewport } from "@/components/ui/sheet";
+import { PopoverSurface, usePopover } from "@/components/ui/popover";
 import { getSpaceInstructions, type SpaceInstructions } from "@/lib/api";
 import { useAppRouter } from "@/lib/use-app-router";
 import { useSpace } from "@/lib/use-space";
@@ -117,66 +102,30 @@ export function SpaceAboutButton() {
   const t = useTranslations("space_about");
   const space = useSpace();
   const router = useAppRouter();
-  const narrow = useNarrowViewport(true);
-  const [open, setOpen] = useState(false);
-  const titleId = useId();
-  const { refs, floatingStyles, context } = useFloating({
-    open: open && !narrow,
-    onOpenChange: setOpen,
-    placement: "bottom-end",
-    whileElementsMounted: autoUpdate,
-    middleware: [
-      offset(8),
-      flip(),
-      shift({ padding: 12 }),
-      size({
-        padding: 12,
-        apply({ availableHeight, elements }) {
-          elements.floating.style.maxHeight = `${Math.max(240, availableHeight)}px`;
-        },
-      }),
-    ],
-  });
-  const { getReferenceProps, getFloatingProps } = useInteractions([useClick(context), useDismiss(context), useRole(context, { role: "dialog" })]);
+  const popover = usePopover({ placement: "bottom-end" });
   const workspaceId = space.activeId;
   if (!workspaceId) return null;
 
   const title = t("title", { name: space.activeName });
   const edit = () => {
-    setOpen(false);
+    popover.setOpen(false);
     router.push(spaceSettingsPath("instructions"));
   };
   return (
     <>
       <button
-        ref={refs.setReference}
+        ref={popover.refs.setReference}
         type="button"
         className={styles.trigger}
         aria-label={t("button")}
         title={t("button")}
-        aria-expanded={open}
-        {...getReferenceProps()}
+        {...popover.getReferenceProps()}
       >
         <Info size={16} aria-hidden />
       </button>
-      {open && narrow ? (
-        <Dialog title={title} presentation="sheet" onClose={() => setOpen(false)}>
-          <AboutBody key={workspaceId} workspaceId={workspaceId} onEdit={edit} />
-        </Dialog>
-      ) : null}
-      {open && !narrow ? (
-        <FloatingPortal>
-          <FloatingFocusManager context={context} modal={false} initialFocus={-1}>
-            <div ref={refs.setFloating} className={styles.popover} style={floatingStyles} aria-labelledby={titleId} {...getFloatingProps()}>
-              <h2 id={titleId} className={styles.title}>
-                <Info size={14} aria-hidden />
-                {title}
-              </h2>
-              <AboutBody key={workspaceId} workspaceId={workspaceId} onEdit={edit} />
-            </div>
-          </FloatingFocusManager>
-        </FloatingPortal>
-      ) : null}
+      <PopoverSurface popover={popover} title={title} icon={<Info size={14} aria-hidden />} className={styles.popover}>
+        <AboutBody key={workspaceId} workspaceId={workspaceId} onEdit={edit} />
+      </PopoverSurface>
     </>
   );
 }

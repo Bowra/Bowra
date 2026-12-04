@@ -1,10 +1,9 @@
 /**
- * Knowledge bases (organization phase 1, behind FEATURE_KNOWLEDGE_BASES): typed client for
- * `/api/v1/kb/knowledge-bases` (gateway `routes/kb_knowledge_bases.py`, technical design §3 and §3.1).
+ * Knowledge bases (organization phase 1): typed client for `/api/v1/kb/knowledge-bases` (gateway
+ * `routes/kb_knowledge_bases.py`, technical design §3 and §3.1).
  *
- * Every route answers 404 `knowledge_base_not_found` while the switch is off, so callers render
- * these pages only when `/me` reports `capabilities.knowledge_bases`. Errors are `ApiError`s; map
- * them with `kbFileError` (`lib/kb-file-error.ts`), which knows every finite code of this API.
+ * Errors are `ApiError`s; map them with `kbFileError` (`lib/kb-file-error.ts`), which knows every finite code of
+ * this API.
  */
 import { appFetch as fetch } from "@/lib/base-path";
 import { readApiError } from "@/lib/api-client";
@@ -290,8 +289,8 @@ export function directoryKnowledgeBases(directory: KnowledgeBaseDirectory | null
 }
 
 /**
- * The knowledge base a file is in. A file response carries `knowledge_base_id` while the switch is on; a
- * missing value means the default of the file's scope (technical design §1.2 read safety rule).
+ * The knowledge base a file is in. A file response carries `knowledge_base_id`; a missing value means the
+ * default of the file's scope (technical design §1.2 read safety rule).
  */
 export function knowledgeBaseOfFile(
   file: Pick<KbFileDTO, "scope" | "scope_id"> & { knowledge_base_id?: string | null },

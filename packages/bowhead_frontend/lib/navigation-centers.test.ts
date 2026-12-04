@@ -24,6 +24,7 @@ describe("navigation ownership and authorization", () => {
     ["/agents/manage/versions/", "agent_id=sa_1", "work"],
     ["/agents/new/", "draft_id=draft_1", "work"],
     ["/team/settings/subagents/", "", "work"],
+    ["/team/settings/subagents/compute/", "", "work"],
     ["/team/settings/tools/", "", "capabilities"],
     ["/team/settings/scheduled/", "bind=sa_1", "capabilities"],
     ["/team/settings/models/connections/edit/", "connection_id=c_1", "settings"],
@@ -43,7 +44,7 @@ describe("navigation ownership and authorization", () => {
       user("member", { subagent_creator: true, subagent_management_v2: true, personal_mcp: true }),
     );
     expect(groups.map((group) => group.key)).toEqual(["capability_resources"]);
-    expect(groups[0].items.map((item) => item.route)).toEqual(["/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/", "/team/settings/scheduled/"]);
+    expect(groups[0].items.map((item) => item.route)).toEqual(["/capabilities/", "/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/", "/team/settings/scheduled/"]);
     expect(
       groups.flatMap((group) => group.items).some((item) => item.route === "/team/settings/tools/"),
     ).toBe(false);

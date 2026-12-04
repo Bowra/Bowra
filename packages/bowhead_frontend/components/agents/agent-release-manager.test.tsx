@@ -28,6 +28,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { agentManagementReturnHref } from "@/lib/agent-navigation";
 import { listTeamPlugins } from "@/lib/team-plugins-api";
+import { fetchTeamDirectory, fetchTeamGroups } from "@/lib/content-share-api";
 import { AgentReleaseManager, agentManagerLocation } from "./agent-release-manager";
 import { handoffAgentToNewChat } from "@/lib/composer-handoff";
 
@@ -73,6 +74,7 @@ vi.mock("@/lib/agents-api", () => ({
   getAgentAuthoringCatalog: vi.fn(),
   getAgentEvalManager: vi.fn(),
   getAgentKnowledgeSources: vi.fn().mockResolvedValue({ enabled: false, available: true, items: [], selected_items: [], total: 0, max_selected: 64 }),
+  getAgentKnowledgeBaseSources: vi.fn().mockResolvedValue({ enabled: false, state: "disabled", max_selected: 32, groups: [], selected_items: [] }),
   getAgentChangeProposal: vi.fn(),
   getAgentOptionalSkillCatalog: vi.fn().mockResolvedValue({ kind: "agent_optional_skill_catalog", schema_version: 1, agent_id: "osa_1", items: [], next_offset: null }),
   getAgentForkSettings: vi.fn(),
@@ -239,11 +241,11 @@ describe("AgentReleaseManager", () => {
 
   async function openResourceCatalog() {
     fireEvent.click(await screen.findByRole("button", { name: "添加…" }));
-    return screen.findByRole("dialog", { name: "从目录添加" });
+    return screen.findByRole("dialog", { name: "添加插件、工具或技能" });
   }
 
   function closeResourceCatalog() {
-    fireEvent.click(within(screen.getByRole("dialog", { name: "从目录添加" })).getByRole("button", { name: "取消" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "添加插件、工具或技能" })).getByRole("button", { name: "取消" }));
   }
 
   beforeEach(() => {
@@ -427,7 +429,7 @@ describe("AgentReleaseManager", () => {
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
 
     const save = await screen.findByRole("button", { name: "保存草稿" });
-    expect(screen.getByText("所需 Tool：Query data")).toBeTruthy();
+    expect(screen.getByText("需要的工具：Query data")).toBeTruthy();
     expect(save.hasAttribute("disabled")).toBe(false);
     fireEvent.click(save);
 
@@ -595,12 +597,12 @@ describe("AgentReleaseManager", () => {
     const view = renderIntl(<AgentReleaseManager agentId="osa_1" />);
     expect(await screen.findByRole("heading", { name: "工作说明" })).toBeTruthy();
     expect(screen.getByText("写清它负责什么、什么算做完、哪些事不能做。")).toBeTruthy();
-    const advanced = view.container.querySelector("details.am-config-advanced") as HTMLDetailsElement;
+    const advanced = view.container.querySelector(".am-config-advanced details") as HTMLDetailsElement;
     expect(advanced.open).toBe(false);
     expect(advanced.querySelector("summary")!.textContent).toBe("高级可选");
     // Nothing a private Owner needs at first: no Outcome, Lead, result contract, Live or working copy outside Advanced.
     const visible = [...view.container.querySelectorAll(".am-release-layout *")]
-      .filter((element) => !element.closest("details.am-config-advanced:not([open]) > :not(summary)") && element.children.length === 0)
+      .filter((element) => !element.closest(".am-config-advanced details:not([open]) > :not(summary)") && element.children.length === 0)
       .map((element) => element.textContent ?? "").join(" ");
     expect(visible).not.toMatch(/Outcome|Lead|结果契约|Live|工作副本|审批人/);
     const summary = view.container.querySelector(".am-config-summary")!;
@@ -614,7 +616,7 @@ describe("AgentReleaseManager", () => {
     }));
     const view = renderIntl(<AgentReleaseManager agentId="osa_1" />, { locale: "en-US" });
     await screen.findByRole("heading", { name: "Instructions" });
-    const advanced = view.container.querySelector("details.am-config-advanced") as HTMLDetailsElement;
+    const advanced = view.container.querySelector(".am-config-advanced details") as HTMLDetailsElement;
     await waitFor(() => expect(advanced.open).toBe(true));
     expect(advanced.querySelector("summary")!.textContent).toBe("AdvancedMain responsibility: Write reports");
     const note = within(advanced).getByRole("note");
@@ -807,7 +809,11 @@ describe("AgentReleaseManager", () => {
     const frameworkCheckbox = screen.getAllByRole("checkbox").find((element) => (
       element.closest("label")?.querySelector("strong")?.textContent === "分析师框架"
     )) as HTMLInputElement;
-    expect(frameworkCheckbox.disabled).toBe(true);
+    // Needed by the selected method: it stays focusable with its reason, and removing it is ignored.
+    expect(frameworkCheckbox.getAttribute("aria-disabled")).toBe("true");
+    expect(frameworkCheckbox.closest("label")?.textContent).toContain("被这些 Skill 使用：ROE 杜邦归因");
+    fireEvent.click(frameworkCheckbox);
+    expect(frameworkCheckbox.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
     await waitFor(() => expect(saveAgentWorkingCopy).toHaveBeenCalled());
     const savedGrants = vi.mocked(saveAgentWorkingCopy).mock.calls[0][1].definition.skill_grants as AgentExactSkillGrant[];
@@ -907,7 +913,11 @@ describe("AgentReleaseManager", () => {
   it("opens Chat with @Coach and the request staged in the composer from Ask Coach to change this", async () => {
     versionWorkbenchMock.availability = "enabled";
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
-    fireEvent.click(await screen.findByRole("button", { name: "让 Coach 帮我改" }));
+    const ask = await screen.findByRole("button", { name: "让 Coach 帮我改" });
+    // It sits with the Agent's own actions in the page head, emphasized, not at the end of the task tabs.
+    expect(ask.closest(".am-release-hero")).toBeTruthy();
+    expect(ask.className).toContain("settings-button--accent");
+    fireEvent.click(ask);
     await waitFor(() => expect(handoffAgentToNewChat).toHaveBeenCalledWith({
       agentId: "system:agent-coach",
       label: "Coach",
@@ -1094,7 +1104,12 @@ describe("AgentReleaseManager", () => {
     await openResourceCatalog();
     const unavailableCheckbox = screen.getByRole("checkbox", { name: "CRM" }) as HTMLInputElement;
     expect(unavailableCheckbox.checked).toBe(false);
-    expect(unavailableCheckbox.disabled).toBe(true);
+    // Its summary line says why it cannot be added, so the box stays focusable, is described by that line and ignores clicks.
+    expect(unavailableCheckbox.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(unavailableCheckbox.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toContain("当前部署无法执行此工具所需的审批流程");
+    fireEvent.click(unavailableCheckbox);
+    expect(unavailableCheckbox.checked).toBe(false);
     closeResourceCatalog();
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
     await waitFor(() => expect(saveAgentWorkingCopy).toHaveBeenCalledWith("osa_1", expect.objectContaining({
@@ -1118,10 +1133,10 @@ describe("AgentReleaseManager", () => {
     vi.mocked(getAgentWorkingCopy).mockResolvedValue(primaryDetail);
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
 
-    expect(await screen.findByText("由团队模型策略固定；发布时服务端会再次校验。")).toBeTruthy();
-    expect(screen.queryByRole("combobox", { name: "模型角色" })).toBeNull();
     await openConfigView("职责承诺");
-    expect((screen.getByRole("radio", { name: /撰写报告/ }) as HTMLInputElement).checked).toBe(true);
+    // One allowed role is no choice: the page shows no model line at all.
+    expect(screen.queryByText("模型角色")).toBeNull();
+    expect(screen.getByRole("radio", { name: /撰写报告/ }).getAttribute("aria-checked")).toBe("true");
 
     await openConfigView("Prompt");
     fireEvent.change(screen.getByRole("textbox", { name: "一句话介绍" }), {
@@ -1173,7 +1188,11 @@ describe("AgentReleaseManager", () => {
     await openConfigView("职责承诺");
     fireEvent.click(screen.getByText("查看 1 项正在验证的职责"));
     const responsibility = screen.getByRole("radio", { name: /撰写报告/ });
-    expect(responsibility.hasAttribute("disabled")).toBe(true);
+    // Its card says why it cannot be chosen yet, so it stays focusable; choosing it is ignored.
+    expect(responsibility.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(responsibility);
+    expect(responsibility.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("radio", { name: /^暂不指定/ }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("平台正在逐项验证可承诺的主职责。你仍可继续配置 Tool 与 Skill；未验证能力不会被包装成已可用。")).toBeTruthy();
   });
 
@@ -1215,8 +1234,11 @@ describe("AgentReleaseManager", () => {
     await openResourceCatalog();
     const unavailableSkill = screen.getByRole("checkbox", {
       name: /My method/, description: /当前智能体的使用范围为“全团队”/,
-    });
-    expect(unavailableSkill.hasAttribute("disabled")).toBe(true);
+    }) as HTMLInputElement;
+    // The reason is read with the box, which stays focusable; adding the Skill is ignored.
+    expect(unavailableSkill.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(unavailableSkill);
+    expect(unavailableSkill.checked).toBe(false);
   });
 
   it("saves the catalog grant, which carries run permission, in place of an older stored grant", async () => {
@@ -1380,9 +1402,10 @@ describe("AgentReleaseManager", () => {
       fireEvent.click(screen.getByRole("button", { name: /的更多操作$/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "停用智能体" }));
 
-      const banner = screen.getByRole("alert");
-      expect(banner.textContent).toContain("请先保存当前修改");
-      await waitFor(() => expect(scrolled).toContain(banner));
+      const message = screen.getByRole("alert");
+      expect(message.textContent).toContain("请先保存当前修改");
+      // The whole banner, not only its message line, comes into view.
+      await waitFor(() => expect(scrolled).toContain(message.closest(".ui-banner")));
     } finally {
       if (original) proto.scrollIntoView = original;
       else delete proto.scrollIntoView;
@@ -1741,32 +1764,148 @@ describe("AgentReleaseManager", () => {
     beforeEach(() => setAgentReleaseBarCapabilityForTest(true));
     afterEach(() => setAgentReleaseBarCapabilityForTest(null));
 
-    const sectionTitles = () => [...document.querySelectorAll(".am-config-disclosure > header > button strong")].map((node) => node.textContent);
+    const sectionTitles = () => [...document.querySelectorAll(".am-config-disclosure-toggle strong")].map((node) => node.textContent);
 
     it("orders Configure into its sections with Coach's slot first, every section open", async () => {
       renderIntl(<AgentReleaseManager agentId="osa_1" />);
       await screen.findByDisplayValue("Analyze the monthly result.");
       expect(sectionTitles()).toEqual(["它做什么", "它能用什么", "谁能用", "更多设置"]);
       expect(document.querySelector(".am-cfg2-coach-slot")).not.toBeNull();
-      expect([...document.querySelectorAll(".am-config-disclosure > header > button")].every((node) => node.getAttribute("aria-expanded") === "true")).toBe(true);
+      expect([...document.querySelectorAll(".am-config-disclosure-toggle")].every((node) => node.getAttribute("aria-expanded") === "true")).toBe(true);
       expect(screen.getByTestId("version-workbench-view").dataset.layout).toBe("v2");
       // 谁能用 says the private path in one line; the old inline catalogs are gone.
       expect(screen.getByText("仅自己：改完就能发布，测试只是参考，不需要审批。")).toBeTruthy();
       expect(document.querySelector(".am-config-resource-guide")).toBeNull();
     });
 
-    it("lists what the Agent uses as rows that remove through the same toggles; the drawer adds them back", async () => {
+    it("groups Tools by where they come from, lists Plugin-brought Tools last and counts an overlap once", async () => {
+      const withPlugin = detail();
+      withPlugin.live.definition.builtin_plugin_ids = JSON.stringify(["builtin:code"]);
+      vi.mocked(getAgentWorkingCopy).mockResolvedValue(withPlugin);
+      vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({
+        ...CATALOG,
+        tools: [...CATALOG.tools, { ...CATALOG.tools[0], stable_ref: "python_sandbox", display_name: "Run code", description: "Run code." }],
+        plugins: {
+          builtin: [{
+            id: "builtin:code", name: "code", version: 1, tools: ["python_sandbox", "bi_query"], ready: true, unavailable_tools: [],
+            selectable: true, locked_reason: null, team_disabled: false, my_disabled: false, family: "general",
+            listing: { "zh-CN": { name: "代码计算", description: "运行代码完成计算" } }, prompt_modules: [],
+          }],
+          team: [],
+        },
+      } as never);
       renderIntl(<AgentReleaseManager agentId="osa_1" />);
-      const rows = await screen.findByRole("list", { name: "它能用的插件、工具和技能" });
+      const rows = await screen.findByRole("group", { name: "它能用的插件、工具和技能" });
+      const toolList = await within(rows).findByRole("list", { name: /^工具/ });
+      // Sources in order; the Owner's own connections before the Plugin-brought Tools, which come last.
+      expect([...toolList.querySelectorAll(".am-cfg2-subhead")].map((node) => node.textContent)).toEqual([
+        "来自内置工具", "来自我的连接 · 只在你自己运行时", "插件带来的 · 随插件加入和移除",
+      ]);
+      // bi_query is added on its own and brought by the Plugin: two usable Tools, not three.
+      expect(within(rows).getByRole("heading", { level: 4, name: /^工具/ }).textContent).toBe("工具能用 2 个");
+      // The section summary counts Tools the same way.
+      expect(screen.getByRole("button", { name: /^它能用什么/ }).textContent).toContain("能用 2 个工具");
+      expect(within(toolList).getByText(/插件「代码计算」也带了它，这一行可以移除/)).toBeTruthy();
+      expect(within(toolList).getByText("代码计算 带来 2 个")).toBeTruthy();
+      // The Plugin row shows what it brings on request.
+      expect(within(within(rows).getByRole("list", { name: /^插件/ })).getByText("看看带来什么")).toBeTruthy();
+    });
+
+    it("adds a whole Team Tool connection from the picker in one draft update", async () => {
+      const connectionTools = [["datarc_schema", "查看数据结构"], ["datarc_query", "查询数据"]].map(([operation, displayName]) => ({
+        ...CATALOG.tools[0],
+        stable_ref: `teammcp.ibt_full.${operation}`,
+        display_name: displayName,
+        description: `${displayName}说明`,
+        source_kind: "team_mcp" as const,
+        source_display_name: "北极九章 - 全功能",
+        connection_id: "ibt_full",
+      }));
+      vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({ ...CATALOG, tools: [...CATALOG.tools, ...connectionTools] });
+      renderIntl(<AgentReleaseManager agentId="osa_1" />);
+      await screen.findByRole("group", { name: "它能用的插件、工具和技能" });
+      fireEvent.click(screen.getAllByRole("button", { name: "添加插件、工具或技能" })[0]);
+      const picker = await screen.findByRole("dialog", { name: "添加插件、工具或技能" });
+      fireEvent.click(within(picker).getByRole("tab", { name: /^工具/ }));
+      fireEvent.click(within(picker).getByRole("button", { name: /^北极九章 - 全功能/ }));
+      fireEvent.click(within(within(picker).getByRole("region", { name: "详情" })).getByRole("button", { name: "加入整条连接" }));
+      fireEvent.click(within(picker).getByRole("button", { name: "加入 1 项" }));
+      // The connection now reads as one row under 来自团队工具连接.
+      const toolList = within(screen.getByRole("group", { name: "它能用的插件、工具和技能" })).getByRole("list", { name: /^工具/ });
+      expect(within(toolList).getByText("北极九章 - 全功能")).toBeTruthy();
+      // Its two Tools count with the built-in one (saving then pins them, as the connection save test covers).
+      expect(within(screen.getByRole("group", { name: "它能用的插件、工具和技能" })).getByRole("heading", { level: 4, name: /^工具/ }).textContent).toBe("工具能用 3 个");
+    });
+
+    it("shows an empty state that repeats the add action when the Agent uses nothing", async () => {
+      const empty = detail();
+      empty.live.definition.tool_refs_json = JSON.stringify([]);
+      empty.live.definition.skills_json = JSON.stringify([]);
+      vi.mocked(getAgentWorkingCopy).mockResolvedValue(empty);
+      renderIntl(<AgentReleaseManager agentId="osa_1" />);
+      expect(await screen.findByText("还没选插件、工具或技能")).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "添加插件、工具或技能" })).toHaveLength(2);
+    });
+
+    it("lists what the Agent uses as rows that remove through the same toggles; the picker adds them back", async () => {
+      renderIntl(<AgentReleaseManager agentId="osa_1" />);
+      const rows = await screen.findByRole("group", { name: "它能用的插件、工具和技能" });
       expect(within(rows).getByText("Query data")).toBeTruthy();
+      // Grouped by kind (config-form R3): the kind and count head each group; rows no longer repeat the kind.
+      const titles = within(rows).getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent);
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) expect(title).toMatch(/^(插件\d+|工具能用 \d+ 个|技能\d+)$/);
+      expect(rows.querySelector(".am-cfg2-row-kind")).toBeNull();
+      const toolList = within(rows).getByRole("list", { name: /^工具/ });
+      expect(within(toolList).getByText("Query data")).toBeTruthy();
+      // 只读 is the common case and is not repeated on every Tool row.
+      expect(within(toolList).queryByText("只读")).toBeNull();
       fireEvent.click(within(rows).getByRole("button", { name: "移除 Presentations" }));
       expect(within(rows).queryByText("Presentations")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "添加插件、工具或技能" }));
-      const drawer = await screen.findByRole("dialog", { name: "从目录添加" });
-      fireEvent.click(within(drawer).getByRole("checkbox", { name: /Presentations/ }));
-      fireEvent.click(within(drawer).getByRole("button", { name: "取消" }));
+      const add = screen.getByRole("button", { name: "添加插件、工具或技能" });
+      // The add action sits in the section header with its own button look, apart from the help sentence.
+      expect(add.closest(".am-config-disclosure > header")).toBeTruthy();
+      expect(add.classList.contains("am-config-disclosure-toggle")).toBe(false);
+      expect(add.closest("header")!.textContent).not.toContain("插件、工具、技能有什么区别？");
+      fireEvent.click(add);
+      // With the switch on, the add button opens the capability picker: look first, stage, then confirm.
+      let picker = await screen.findByRole("dialog", { name: "添加插件、工具或技能" });
+      fireEvent.click(within(picker).getByRole("tab", { name: /^技能/ }));
+      fireEvent.click(within(picker).getByRole("button", { name: /^Presentations/ }));
+      const detailPane = within(picker).getByRole("region", { name: "详情" });
+      fireEvent.click(within(detailPane).getByRole("button", { name: "加入" }));
+      // 取消 drops what was staged.
+      fireEvent.click(within(picker).getAllByRole("button", { name: "取消" })[0]);
+      expect(within(rows).queryByText("Presentations")).toBeNull();
+      fireEvent.click(add);
+      picker = await screen.findByRole("dialog", { name: "添加插件、工具或技能" });
+      fireEvent.click(within(picker).getByRole("tab", { name: /^技能/ }));
+      fireEvent.click(within(picker).getByRole("button", { name: /^Presentations/ }));
+      fireEvent.click(within(within(picker).getByRole("region", { name: "详情" })).getByRole("button", { name: "加入" }));
+      fireEvent.click(within(picker).getByRole("button", { name: "加入 1 项" }));
+      expect(screen.queryByRole("dialog", { name: "添加插件、工具或技能" })).toBeNull();
       expect(within(rows).getByText("Presentations")).toBeTruthy();
       expect(screen.getByText("会对外写入或删除：无")).toBeTruthy();
+    });
+
+    it("lists the custom audience's groups and members under their own titles with counts", async () => {
+      vi.mocked(fetchTeamGroups).mockResolvedValue({ items: [{ id: "grp_sales", name: "销售部", member_count: 12 }] });
+      vi.mocked(fetchTeamDirectory).mockResolvedValue({ items: [
+        { id: "user_2", display_name: "王五", email_masked: "w***@example.com" },
+        { id: "user_3", display_name: "赵六", email_masked: "z***@example.com" },
+      ], next_cursor: null });
+      vi.mocked(getAgentWorkingCopy).mockResolvedValue(detail({
+        working_copy: { ...WORKING_COPY, audience: { schema_version: 1, effective_mode: "custom", user_ids: ["user_2", "user_gone"], group_ids: [] } },
+      }));
+      renderIntl(<AgentReleaseManager agentId="osa_1" />);
+
+      const groups = await screen.findByRole("group", { name: "群组1" });
+      expect(within(groups).getByRole("checkbox", { name: /销售部/ })).toBeTruthy();
+      const members = screen.getByRole("group", { name: "成员2" });
+      expect((within(members).getByRole("checkbox", { name: /王五/ }) as HTMLInputElement).checked).toBe(true);
+      // A selected member the directory no longer returns stays listed, under its own title, so it can be removed.
+      const other = screen.getByRole("group", { name: "其他已选1" });
+      expect(within(other).getByRole("checkbox", { name: /user_gone/ })).toBeTruthy();
     });
 
     it("opens knowledge sources and optional methods from their rows", async () => {
@@ -1775,7 +1914,7 @@ describe("AgentReleaseManager", () => {
       expect(await screen.findByText("当前上下文中能读到的知识 · 每次搜索结果数用团队默认值")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "修改知识来源" }));
       const knowledge = await screen.findByRole("dialog", { name: "知识来源" });
-      expect(await within(knowledge).findByRole("combobox", { name: "来源范围" })).toBeTruthy();
+      expect(await within(knowledge).findByRole("radiogroup", { name: "来源范围" })).toBeTruthy();
       fireEvent.click(within(knowledge).getByRole("button", { name: "完成" }));
       expect(screen.getByText("没有配置 · 用户可以在单个任务里指定使用")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "配置可选只读方法" }));
@@ -1799,7 +1938,7 @@ describe("AgentReleaseManager", () => {
         },
       });
       renderIntl(<AgentReleaseManager agentId="osa_1" />);
-      const rows = await screen.findByRole("list", { name: "它能用的插件、工具和技能" });
+      const rows = await screen.findByRole("group", { name: "它能用的插件、工具和技能" });
       await screen.findByText("当前上下文中能读到的知识 · 每次搜索结果数用团队默认值");
       expect(screen.queryByTestId("knowledge-search-warning")).toBeNull();
       // Removing the Plugin is enough, before any save: the draft being edited decides.

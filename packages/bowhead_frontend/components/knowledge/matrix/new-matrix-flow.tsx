@@ -8,7 +8,7 @@
  * retired FE constants); prefill columns from dt.fields (fieldsToColumns); `preset` (Templates-page
  * Apply as matrix handoff) fixes columns → skip step 1, choose files directly.
  *
- * Step 1 S8 (`privateOption`, FEATURE_KB_MATRIX_PRIVATE): "谁能看到" in the step with the create button — Space
+ * Step 1 S8: "谁能看到" in the step with the create button — Space
  * members (default) or only me. Only me also lists the viewer's personal files; switching back unchecks them.
  * Open as matrix with personal files (`preselectedPersonal`) starts at only me and says why: Space matrices refuse
  * personal files.
@@ -18,6 +18,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { LucideGlyph } from "@/components/icon-refresh";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/state-block";
 import { fileTypeIcon } from "@/lib/file-type-icon";
 import { fetchKbFiles } from "@/lib/kb-api";
 import type { KbDocTypeDTO } from "@/lib/kb-knowledge-tables-api";
@@ -44,8 +46,6 @@ export interface NewMatrixFlowProps {
   preset?: { name: string; columns: NewColumnIn[] };
   /** Template-card source (matrix-tab loaded space doc_types; only column-group template kinds become cards). */
   docTypes?: KbDocTypeDTO[];
-  /** Step 1 S8: only-me matrices are enabled (`/me` `capabilities.kb_matrix_private`); offers "谁能看到". */
-  privateOption?: boolean;
   onCancel: () => void;
   onCreated: (matrixId: string) => void;
   onError: (message: string) => void;
@@ -57,7 +57,6 @@ export function NewMatrixFlow({
   preselectedPersonal = false,
   preset,
   docTypes,
-  privateOption = false,
   onCancel,
   onCreated,
   onError,
@@ -76,19 +75,12 @@ export function NewMatrixFlow({
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [creating, setCreating] = useState(false);
   // Personal files cannot go into a Space matrix, so Open as matrix with them starts at only me.
-  const personalPreselected = privateOption && skipFiles && preselectedPersonal;
+  const personalPreselected = skipFiles && preselectedPersonal;
   const [visibility, setVisibility] = useState<MatrixVisibility>(personalPreselected ? "private" : "space");
-  // The only-me capability can arrive after the first render: default to only me once it does.
-  const personalDefaulted = useRef(personalPreselected);
-  useEffect(() => {
-    if (!personalPreselected || personalDefaulted.current) return;
-    personalDefaulted.current = true;
-    setVisibility("private");
-  }, [personalPreselected]);
   // The viewer's personal files: loaded once "仅自己" is chosen (null until then).
   const [personalFiles, setPersonalFiles] = useState<FileOption[] | null>(null);
   const [personalFailed, setPersonalFailed] = useState(false);
-  const isPrivate = privateOption && visibility === "private";
+  const isPrivate = visibility === "private";
 
   // M4: column-group cards (seeds first in seed order; user templates by updated_at descending).
   const templates = useMemo(() => {
@@ -175,12 +167,12 @@ export function NewMatrixFlow({
   const create = async () => {
     setCreating(true);
     try {
-      const res = await createMatrix(workspaceId, name.trim() || defaultName, fileIds, columns, privateOption ? visibility : undefined);
+      const res = await createMatrix(workspaceId, name.trim() || defaultName, fileIds, columns, visibility);
       onCreated(res.matrix_id);
     } catch (e) {
       const message = kbMatrixMutationError(e);
-      // With only-me matrices on, the fix is right here: choose "仅自己" (moving the files stays an alternative).
-      const key = privateOption && message.key === "err_create_personal_files" ? "err_create_personal_files_private" : message.key;
+      // The fix is right here: choose "仅自己" (moving the files stays an alternative).
+      const key = message.key === "err_create_personal_files" ? "err_create_personal_files_private" : message.key;
       onError(message.values ? t(key, message.values) : t(key));
       setCreating(false);
     }
@@ -190,7 +182,7 @@ export function NewMatrixFlow({
   const showStep1 = !preset;
 
   // S8: shown once, in the step that holds the create button (the file step when files are chosen here).
-  const visibilityControl = privateOption ? (
+  const visibilityControl = (
     <fieldset className="mx-visibility" data-testid="kb-matrix-newflow-visibility">
       <legend className="mx-visibility-legend">{t("newflow_visibility")}</legend>
       {(["space", "private"] as const).map((value) => (
@@ -208,7 +200,7 @@ export function NewMatrixFlow({
         </p>
       )}
     </fieldset>
-  ) : null;
+  );
 
   const fileRow = (f: FileOption) => (
     <label key={f.fileId} className="mx-filepick-row">
@@ -302,17 +294,17 @@ export function NewMatrixFlow({
               onChange={(e) => setName(e.target.value)}
             />
             <span className="grow" />
-            <button type="button" className="kb-btn kb-btn-ghost" onClick={onCancel}>
+            <Button variant="ghost" onClick={onCancel}>
               {t("cancel")}
-            </button>
+            </Button>
             {skipFiles ? (
-              <button type="button" className="kb-btn kb-btn-primary" disabled={creating} onClick={create}>
+              <Button variant="primary" loading={creating} onClick={() => { if (!creating) void create(); }}>
                 {t("newflow_create", { n: fileIds.length })}
-              </button>
+              </Button>
             ) : (
-              <button type="button" className="kb-btn kb-btn-primary" onClick={() => setStep(2)}>
+              <Button variant="primary" onClick={() => setStep(2)}>
                 {t("newflow_next")}
-              </button>
+              </Button>
             )}
           </div>
         </>
@@ -323,35 +315,42 @@ export function NewMatrixFlow({
           {visibilityControl}
           <div className="mx-filepick">
             {loadingFiles ? (
-              <div style={{ padding: 24, textAlign: "center", color: "var(--c-ink-3)" }}>{t("loading")}</div>
+              <EmptyState kind="loading" layout="list" announce="off" title={t("loading")} />
             ) : filesFailed ? (
-              <div style={{ padding: 24, textAlign: "center", color: "var(--c-ink-3)" }}>
-                <button type="button" className="kb-btn kb-btn-secondary" onClick={() => setFilesFailed(false)}>
-                  {t("matrix_unavailable_retry")}
-                </button>
-              </div>
+              <EmptyState
+                kind="error"
+                layout="list"
+                title={t("add_files_load_failed")}
+                primaryAction={{ label: t("matrix_unavailable_retry"), onClick: () => setFilesFailed(false) }}
+              />
             ) : isPrivate ? (
               // Only me: this Space's files, then the viewer's personal files.
               <>
                 <div className="mx-filepick-group">{t("add_files_group_space")}</div>
-                {files.length === 0 ? <div className="mx-filepick-empty">{t("newflow_no_files")}</div> : files.map(fileRow)}
+                {files.length === 0 ? (
+                  <EmptyState className="mx-filepick-empty" layout="inline" announce="off" title={t("newflow_no_files")} />
+                ) : (
+                  files.map(fileRow)
+                )}
                 <div className="mx-filepick-group">{t("add_files_group_personal")}</div>
                 {personalFiles === null && !personalFailed ? (
-                  <div className="mx-filepick-empty">{t("loading")}</div>
+                  <EmptyState className="mx-filepick-empty" kind="loading" layout="inline" announce="off" title={t("loading")} />
                 ) : personalFailed ? (
-                  <div className="mx-filepick-empty">
-                    <button type="button" className="kb-btn kb-btn-secondary" onClick={() => setPersonalFailed(false)}>
-                      {t("matrix_unavailable_retry")}
-                    </button>
-                  </div>
+                  <EmptyState
+                    className="mx-filepick-empty"
+                    kind="error"
+                    layout="inline"
+                    title={t("add_files_load_failed")}
+                    primaryAction={{ label: t("matrix_unavailable_retry"), onClick: () => setPersonalFailed(false) }}
+                  />
                 ) : personalFiles?.length ? (
                   personalFiles.map(fileRow)
                 ) : (
-                  <div className="mx-filepick-empty">{t("newflow_no_files")}</div>
+                  <EmptyState className="mx-filepick-empty" layout="inline" announce="off" title={t("newflow_no_files")} />
                 )}
               </>
             ) : files.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: "var(--c-ink-3)" }}>{t("newflow_no_files")}</div>
+              <EmptyState layout="list" announce="off" title={t("newflow_no_files")} />
             ) : (
               files.map(fileRow)
             )}
@@ -370,17 +369,22 @@ export function NewMatrixFlow({
             <span style={{ fontSize: "0.78125rem", color: "var(--c-ink-3)" }}>{t("newflow_selected", { n: checked.size })}</span>
             <span className="grow" />
             {preset ? (
-              <button type="button" className="kb-btn kb-btn-ghost" onClick={onCancel}>
+              <Button variant="ghost" onClick={onCancel}>
                 {t("cancel")}
-              </button>
+              </Button>
             ) : (
-              <button type="button" className="kb-btn kb-btn-ghost" onClick={() => setStep(1)}>
+              <Button variant="ghost" onClick={() => setStep(1)}>
                 {t("back_step")}
-              </button>
+              </Button>
             )}
-            <button type="button" className="kb-btn kb-btn-primary" disabled={creating || checked.size === 0} onClick={create}>
+            <Button
+              variant="primary"
+              loading={creating}
+              disabled={checked.size === 0}
+              onClick={() => { if (!creating) void create(); }}
+            >
               {t("newflow_create", { n: checked.size })}
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -397,12 +401,12 @@ export function NewMatrixFlow({
             onChange={(e) => setName(e.target.value)}
           />
           <span className="grow" />
-          <button type="button" className="kb-btn kb-btn-ghost" onClick={onCancel}>
+          <Button variant="ghost" onClick={onCancel}>
             {t("cancel")}
-          </button>
-          <button type="button" className="kb-btn kb-btn-primary" disabled={creating} onClick={create}>
+          </Button>
+          <Button variant="primary" loading={creating} onClick={() => { if (!creating) void create(); }}>
             {t("newflow_create", { n: fileIds.length })}
-          </button>
+          </Button>
         </div>
       )}
     </div>

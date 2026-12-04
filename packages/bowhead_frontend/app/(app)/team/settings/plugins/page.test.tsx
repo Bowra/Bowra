@@ -8,11 +8,18 @@ import { createTeamPlugin, deleteTeamPlugin, listTeamPlugins, type TeamPlugin } 
 
 import TeamPluginsPage from "./page";
 
-vi.mock("@/components/settings/settings-shell", () => ({
-  SettingsShell: ({ children, title }: { children: ReactNode; title?: string }) => (
-    <div data-testid="settings-shell" data-title={title}>{children}</div>
-  ),
-}));
+// The shell without the role check: the route's head with the page's slot content, then the page.
+vi.mock("@/components/settings/settings-shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/settings/settings-shell")>();
+  return {
+    ...actual,
+    SettingsShell: ({ children, title, header }: { children: ReactNode; title?: string; header?: ReactNode }) => (
+      <div data-testid="settings-shell" data-title={title}>
+        <actual.SettingsHeaderHost header={header}>{children}</actual.SettingsHeaderHost>
+      </div>
+    ),
+  };
+});
 vi.mock("@/lib/agents-api", () => ({ getAgentAuthoringCatalog: vi.fn() }));
 vi.mock("@/lib/team-plugins-api", () => ({
   listTeamPlugins: vi.fn(),
@@ -54,6 +61,11 @@ describe("TeamPluginsPage", () => {
     expect(await screen.findByText("当前没有插件")).toBeTruthy();
     // The page and browser titles name the page, not the Capability Center it belongs to.
     expect(screen.getByTestId("settings-shell").getAttribute("data-title")).toBe("团队插件");
+    // The route draws the head; the page's New plugin action sits in it.
+    const head = screen.getByRole("banner");
+    expect(within(head).getByRole("heading", { level: 1, name: "团队插件" })).toBeTruthy();
+    expect(within(head).getByRole("button", { name: "新建插件" })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "新建插件" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "新建插件" }));

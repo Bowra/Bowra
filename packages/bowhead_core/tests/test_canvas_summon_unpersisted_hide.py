@@ -1,6 +1,6 @@
 """canvas-summon 止血 —— 「纯聊天轮闪一下 canvas」的终态裁决必须总是发得出来。
 
-现场（116 prod 1.0.48 实测，见 docs/sprints/canvas-summon-2026-08-03/discovery.md）：
+Historical reproduction: private Git 9990886e8ddb:docs/sprints/canvas-summon-2026-08-03/discovery.md. Current contract: docs/design/report-writing.en-US.md#report-opening-and-provisional-canvas.
 
     canvas.section_streaming …            Lead 把终答拆成 sec_lead_* 段流给前端（前端 buffer-hide）
     canvas.done  section_count = 0        一条都没落库
@@ -168,7 +168,7 @@ async def test_persisted_but_chat_mode_still_hides_by_db_ids() -> None:
 
 @pytest.mark.asyncio
 async def test_done_surface_uses_materialized_report_signal_not_spawn_classifier() -> None:
-    """116 t_6f95d818d6ad：code_block 会被 D6 藏，done 也必须持久化为 chat。
+    """A hidden code block must still persist as chat when execution finishes.
 
     调用方传进来的 ``canvas`` 模拟旧 spawn(compute) 分类结果；终态 chokepoint
     必须在 persist/live 共用 payload 形成前按实际 sections 覆盖它。

@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 from bowhead_core.kb import matrix_engine
 from bowhead_core.kb.eligibility import KbUseDecision
-from bowhead_core.kb.matrix_store import KbMatrixStore, MatrixVisibilityError, private_matrices_enabled
+from bowhead_core.kb.matrix_store import KbMatrixStore, MatrixVisibilityError
 from test_kb_matrix_engine import TEAM, USER, WS, Env, _mk_env, _wait_run
 
 if TYPE_CHECKING:
@@ -67,14 +67,6 @@ async def _matrix(env: Env, file_ids: list[str], *, visibility: str = "space", c
         columns=columns or COLUMNS,
         visibility=visibility,
     )
-
-
-def test_the_switch_is_on_unless_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("FEATURE_KB_MATRIX_PRIVATE", raising=False)
-    assert private_matrices_enabled() is True
-    for off in ("0", "false", "no", "off"):
-        monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", off)
-        assert private_matrices_enabled() is False
 
 
 # ─── store ─────────────────────────────────────────────────

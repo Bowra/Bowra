@@ -11,8 +11,8 @@
  * flow column prefill; manual (extraction table) → existing from_template endpoint (record materialization).
  * M5 team library: kind=template cards add publish/unpublish/republish (canManageTemplate gate); discovery
  * copies into this Space (rename on conflict + [去套用] deep link).
- * Render as Knowledge sidebar's "模板" view (interaction design 2b): view header + [新建模板], flat groups
- * built-in → personal templates → team template library → extraction tables (kind=manual).
+ * Rendered as the Knowledge page's Templates tab (matrix templates: built-in → personal → team template library) and
+ * the Extraction tables tab (extraction tables, kind=manual), each with its own view header and New button.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -20,6 +20,8 @@ import { useTranslations } from "next-intl";
 
 import { sidePanelEscape } from "@/components/knowledge/side-panel-escape";
 import { DialogShell } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/state-block";
+import { IconButton } from "@/components/ui/icon-button";
 import { type KbDocTypeDTO, listDocTypesWithStats } from "@/lib/kb-knowledge-tables-api";
 import { kbDocTypeError } from "@/lib/kb-doc-type-error";
 import {
@@ -44,11 +46,10 @@ import { type MatrixListItem, listMatrices } from "@/lib/kb-matrix/snapshot-api"
 import { createMatrixFromTemplate } from "@/lib/kb-matrix/run-api";
 import { canManageTemplate } from "@/lib/kb-matrix/template-view";
 import { useIsMobile } from "@/lib/kb-matrix/use-is-mobile";
-import type { NotifyFn } from "@/lib/use-toast";
+import { toast as globalToast, type NotifyFn } from "@/lib/use-toast";
 
 import {
   CopyCollisionDialog,
-  CopyToast,
   DriftFlag,
   MobileTeamLibrary,
   TeamLibraryView,
@@ -58,7 +59,7 @@ import {
 } from "./team-template-library";
 import { DraftWizard } from "@/components/knowledge/extraction-template-wizard";
 
-import { ExtractionTemplateGroup, TemplatePurposeDialog } from "./extraction-templates";
+import { ExtractionTemplateGroup } from "./extraction-templates";
 import { OptionsEditor } from "./options-editor";
 import { TYPE_GLYPH } from "./matrix-grid";
 import { IcClock, IcDots, IcGrid, IcRefresh, IcShare, IcX } from "./matrix-icons";
@@ -89,12 +90,11 @@ export interface TemplateManagerProps {
   /** Extraction-table [查看提取结果] opens that table's result view. */
   onViewRecords: (dt: KbDocTypeDTO) => void;
   /**
-   * Which groups this view shows (knowledge bases switch on, Q1). "all" (default): today's Templates view.
-   * "matrix": the Templates tab with matrix templates only (built-in, mine, Team library); New template opens the
-   * new-matrix flow directly. "extraction": the extraction-table definitions of the Extraction tables tab; its New
-   * button opens the extraction-table wizard directly.
+   * Which groups this view shows (Q1). "matrix": the Templates tab with matrix templates only (built-in, mine, Team
+   * library); New template opens the new-matrix flow directly. "extraction": the extraction-table definitions of the
+   * Extraction tables tab; its New button opens the extraction-table wizard directly.
    */
-  groups?: "all" | "matrix" | "extraction";
+  groups: "matrix" | "extraction";
   /** Rendered after the groups (the Extraction tables tab puts the extraction results here). */
   trailing?: ReactNode;
   /** Called after a change this view made (save, delete, publish, copy) has been reloaded. */
@@ -115,7 +115,7 @@ export function TemplateManager({
   toast,
   onNewMatrix,
   onViewRecords,
-  groups = "all",
+  groups,
   trailing,
   onChanged,
 }: TemplateManagerProps) {
@@ -123,11 +123,10 @@ export function TemplateManager({
   const td = useTranslations("kt");
   const tn = useTranslations("knowledge_base.nav_v2");
   const tTabs = useTranslations("knowledge_bases.tabs");
-  const showMatrixGroups = groups !== "extraction";
-  const showExtraction = groups !== "matrix";
+  const showMatrixGroups = groups === "matrix";
+  const showExtraction = groups === "extraction";
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
-  const [purposeOpen, setPurposeOpen] = useState(false);
   const [wizard, setWizard] = useState<{ mode: "create" | "edit"; dt?: KbDocTypeDTO } | null>(null);
   // Wizard focus-return target: "New template" for create, the edit control (or the row menu trigger) for edit.
   const wizardTriggerRef = useRef<HTMLElement | null>(null);
@@ -150,11 +149,12 @@ export function TemplateManager({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pubBusy, setPubBusy] = useState(false);
   const [copyingId, setCopyingId] = useState<string | null>(null);
-  const [copyToast, setCopyToast] = useState<{ name: string; dt: KbDocTypeDTO } | null>(null);
   // Review P3: late in-flight responses from the previous Space must not replace new-Space data (generation token).
   const reloadGen = useRef(0);
   const teamGen = useRef(0);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The copy toast stays at least 8 seconds and can outlive this view, so its [去套用] calls the latest handler.
+  const onApplyTemplateRef = useRef(onApplyTemplate);
+  onApplyTemplateRef.current = onApplyTemplate;
 
   // The template panel sits at the page edge without a backdrop to click, so Esc closes it (not while it saves).
   const drawerOpen = drawer !== null;
@@ -168,17 +168,16 @@ export function TemplateManager({
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen, busy]);
 
-  const flashCopy = useCallback((c: { name: string; dt: KbDocTypeDTO }) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setCopyToast(c);
-    toastTimer.current = setTimeout(() => setCopyToast(null), 6000);
-  }, []);
-  // Clear Toast timers on unmount/Space changes (review P3: avoid setState-on-unmounted).
-  useEffect(
-    () => () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
+  // M5 copy success: a global toast whose [去套用] opens the apply flow (?from_dt=).
+  const toastCopied = useCallback(
+    (dt: KbDocTypeDTO) => {
+      globalToast({
+        kind: "success",
+        text: t.rich("otpl_toast_copied", { name: dt.name ?? "", b: (c) => <b>{c}</b> }),
+        action: { label: t("otpl_toast_copied_cta"), onAction: () => onApplyTemplateRef.current(dt) },
+      });
     },
-    [],
+    [t],
   );
 
   const reload = useCallback(async () => {
@@ -348,7 +347,7 @@ export function TemplateManager({
       setCopyingId(e.entry_id);
       try {
         const dt = await copyTeamTemplate(workspaceId, e.entry_id);
-        flashCopy({ name: dt.name ?? "", dt });
+        toastCopied(dt);
         await refresh();
       } catch (err) {
         if (err instanceof MatrixApiError && err.code === "doc_type_name_taken") {
@@ -360,7 +359,7 @@ export function TemplateManager({
         setCopyingId(null);
       }
     },
-    [workspaceId, refresh, toast, t, flashCopy],
+    [workspaceId, refresh, toast, t, toastCopied],
   );
 
   const confirmCopy = useCallback(
@@ -369,7 +368,7 @@ export function TemplateManager({
       try {
         const dt = await copyTeamTemplate(workspaceId, entryId, name);
         setDialog(null);
-        flashCopy({ name: dt.name ?? "", dt });
+        toastCopied(dt);
         await refresh();
       } catch (err) {
         if (err instanceof MatrixApiError && err.code === "doc_type_name_taken") {
@@ -387,7 +386,7 @@ export function TemplateManager({
         setPubBusy(false);
       }
     },
-    [workspaceId, refresh, toast, t, flashCopy],
+    [workspaceId, refresh, toast, t, toastCopied],
   );
 
   // Publication-state actions (for TplCard/TplDrawer).
@@ -461,7 +460,7 @@ export function TemplateManager({
                   onEdit={() => undefined}
                   onDelete={() => undefined}
                   onViewRecords={onViewRecords}
-                  emptyText={groups === "extraction" ? tTabs("extraction_empty_readonly") : undefined}
+                  emptyText={tTabs("extraction_empty_readonly")}
                 />
               </div>
             ) : null}
@@ -479,7 +478,7 @@ export function TemplateManager({
     <div className="mx-tpl-page nav" data-testid="kb-matrix-tplmgr" style={{ position: "relative" }}>
       <div className="viewhd">
         <span className="d">
-          {groups === "matrix" ? tTabs("templates_desc") : groups === "extraction" ? tTabs("records_desc") : tn("templates_desc")}
+          {groups === "matrix" ? tTabs("templates_desc") : tTabs("records_desc")}
         </span>
         {canEdit && (
           <span className="a">
@@ -489,12 +488,12 @@ export function TemplateManager({
               className="kb-btn kb-btn-primary"
               data-testid="kb-tpl-new"
               onClick={() => {
-                // Q1: each tab creates its own kind; only today's combined view asks for the purpose first.
+                // Q1: each tab creates its own kind.
                 if (groups === "matrix") onNewMatrix();
-                else if (groups === "extraction") {
+                else {
                   wizardTriggerRef.current = newTemplateRef.current;
                   setWizard({ mode: "create" });
-                } else setPurposeOpen(true);
+                }
               }}
             >
               {groups === "extraction" ? tTabs("new_extraction_table") : tn("new_template")}
@@ -504,7 +503,7 @@ export function TemplateManager({
       </div>
 
       {loading ? (
-        <div className="emptyline">{t("loading")}</div>
+        <EmptyState kind="loading" layout="inline" announce="off" title={t("loading")} />
       ) : (
         <div data-testid="kb-tpl-flat">
           {/* Knowledge sidebar "模板" (interaction design 05 · C): flat groups built-in → personal templates → team template library → extraction templates. */}
@@ -512,7 +511,7 @@ export function TemplateManager({
           <section className="tgrp" data-testid="kb-tpl-group-seed">
             <GroupHead title={t("tpl_group_seed")} count={seeds.length} desc={tn("group_seed_desc")} />
             {seeds.length === 0 ? (
-              <div className="emptyline">{tn("group_seed_empty")}</div>
+              <EmptyState layout="inline" announce="off" title={tn("group_seed_empty")} />
             ) : (
               <div className="kb-tpl-grid">
                 {seeds.map((dt) => (
@@ -543,7 +542,7 @@ export function TemplateManager({
           <section className="tgrp" id="kb-tpl-group-mine" data-testid="kb-tpl-group-mine">
             <GroupHead title={t("tpl_tab_mine")} count={mine.length} desc={tn("group_mine_desc")} />
             {mine.length === 0 ? (
-              <div className="emptyline">{tn("group_mine_empty")}</div>
+              <EmptyState layout="inline" announce="off" title={tn("group_mine_empty")} />
             ) : (
               <div className="kb-tpl-grid">
                 {mine.map((dt) => (
@@ -596,7 +595,7 @@ export function TemplateManager({
               onEdit={(dt, trigger) => { wizardTriggerRef.current = trigger; setWizard({ mode: "edit", dt }); }}
               onDelete={setDel}
               onViewRecords={onViewRecords}
-              emptyText={groups === "extraction" ? tTabs(canEdit ? "extraction_empty" : "extraction_empty_readonly") : undefined}
+              emptyText={tTabs(canEdit ? "extraction_empty" : "extraction_empty_readonly")}
             />
           ) : null}
           {trailing}
@@ -604,16 +603,6 @@ export function TemplateManager({
         </div>
       )}
 
-      {purposeOpen && (
-        <TemplatePurposeDialog
-          onClose={() => setPurposeOpen(false)}
-          onPick={(purpose) => {
-            setPurposeOpen(false);
-            if (purpose === "matrix") onNewMatrix();
-            else { wizardTriggerRef.current = newTemplateRef.current; setWizard({ mode: "create" }); }
-          }}
-        />
-      )}
       {wizard && (
         <DraftWizard
           mode={wizard.mode}
@@ -723,19 +712,6 @@ export function TemplateManager({
             />
           )}
         </>
-      )}
-
-      {/* M5 copy-success Toast ([去套用] → ?from_dt= apply flow). */}
-      {copyToast && (
-        <CopyToast
-          message={t.rich("otpl_toast_copied", { name: copyToast.name, b: (c) => <b>{c}</b> })}
-          cta={t("otpl_toast_copied_cta")}
-          onCta={() => {
-            const dt = copyToast.dt;
-            setCopyToast(null);
-            onApplyTemplate(dt);
-          }}
-        />
       )}
     </div>
   );
@@ -1027,9 +1003,7 @@ function TplDrawer({
             {canPublish && pubState === "drift" && <DriftFlag />}
           </div>
         </div>
-        <button type="button" className="kb-x" aria-label={t("close")} onClick={onClose}>
-          <IcX s={16} />
-        </button>
+        <IconButton label={t("close")} icon={<IcX s={16} />} onClick={onClose} />
       </div>
       <div className="mx-panel-body">
         {canPublish && pubState === "drift" && (

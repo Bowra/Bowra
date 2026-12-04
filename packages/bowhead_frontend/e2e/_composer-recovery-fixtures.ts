@@ -43,6 +43,7 @@ export async function routeTerminalChatExecution(
   page: Page,
   writeProtocol: () => "terminal_v1" | "legacy_v0" = () => "terminal_v1",
   attachmentRefsWireVersion: 1 | null = 1,
+  referenceInput = false,
 ) {
   await page.route("**/api/v1/auth/me", async (route) => {
     const terminalCapable = route.request().headers()[
@@ -77,6 +78,7 @@ export async function routeTerminalChatExecution(
             model_panel_v2: false,
             thinking_effort: false,
             submission_protocol: false,
+            ...(referenceInput && { reference_input: true }),
           },
           planning: true,
         },

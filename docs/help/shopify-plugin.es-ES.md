@@ -8,7 +8,7 @@ El propietario o administrador del equipo gestiona la conexión. Los miembros us
 
 1. Cree o use una aplicación de Shopify en la misma organización propietaria de la tienda. Publique su configuración e instálela en la tienda.
 2. Conceda los permisos de lectura necesarios: productos, pedidos, inventario, ubicaciones y contenido de la tienda en línea. Los pedidos de más de 60 días también requieren acceso aprobado a todos los pedidos. Este Plugin no necesita permisos de clientes.
-3. Abra **Centro de capacidades → Tools**, elija **Gestionar fuentes de herramientas** y **Añadir servicio integrado** en la pestaña **Servicios integrados**, seleccione **Shopify** e introduzca un nombre de conexión, el dominio `store.myshopify.com`, Client ID y Client secret.
+3. Abra **Centro de capacidades → Tools**, elija **Administrar conexiones de Tools del equipo** y **Añadir servicio integrado** en la pestaña **Servicios integrados**, seleccione **Shopify** e introduzca un nombre de conexión, el dominio `store.myshopify.com`, Client ID y Client secret.
 4. Elija **Probar y guardar**. La aplicación verifica la tienda y guarda las credenciales cifradas. Los secretos guardados nunca vuelven a mostrarse.
 5. Abra **Centro de capacidades → Plugins → Gestionar Plugins del equipo**, elija **Crear Plugin** y, en **Empezar desde una plantilla**, seleccione **Análisis de Shopify · <nombre de tienda>**. El formulario rellena nombre, presentación, Tools de esa tienda y Skill de análisis de Shopify; cambie lo necesario y guarde. En el editor del Agent seleccione el Plugin y siga los pasos existentes de validación y publicación.
 

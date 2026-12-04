@@ -92,11 +92,14 @@ function show(section: "overview" | "connection" | "external", path = "/team/set
 describe("connection list", () => {
   it("explains a label that needs attention and verifies just that item", async () => {
     show("overview");
-    const label = await screen.findByRole("button", { name: /model-a 工具调用: 连接设置改过/ });
-    expect(label.getAttribute("title")).toContain("原来的验证结果已不适用");
-    expect(screen.queryByRole("button", { name: /对话: / })).toBeNull();
+    // The state stays a status with its reason; the 验证 button beside it carries the action.
+    const status = await screen.findByText(/工具调用 · 需重新验证/);
+    expect(status.tagName).toBe("SPAN");
+    expect(status.getAttribute("title")).toContain("原来的验证结果已不适用");
+    const verify = screen.getByRole("button", { name: "验证 model-a 的工具调用（连接设置改过，原来的验证结果已不适用。）" });
+    expect(screen.queryByRole("button", { name: /的对话（/ })).toBeNull();
 
-    fireEvent.click(label);
+    fireEvent.click(verify);
 
     const dialog = await screen.findByRole("dialog", { name: "验证 corp" });
     await waitFor(() => expect(v2Mocks.createVerificationPlan).toHaveBeenCalledOnce());
@@ -122,13 +125,13 @@ describe("external capabilities", () => {
   it("names the model and connection and tests the service after confirmation", async () => {
     configMocks.verifyDraftProviderCapability.mockResolvedValue({ ok: true, code: "ok" });
     show("external", "/team/settings/models/external/");
-    const row = (await screen.findByText("图片生成")).closest(".overview-external-rows > div") as HTMLElement;
+    const row = (await screen.findByText("图像生成")).closest(".overview-external-rows > div") as HTMLElement;
     expect(row.textContent).toContain("image-a · corp");
     expect(screen.getAllByText("外部能力").filter((node) => node.tagName === "H2")).toHaveLength(0);
 
     fireEvent.click(within(row).getByRole("button", { name: "测试" }));
     // The confirmation names the cost before anything is sent.
-    expect(await screen.findByText("测试图片生成？")).toBeTruthy();
+    expect(await screen.findByText("测试图像生成？")).toBeTruthy();
     expect(screen.getByText("测试会用 image-a 生成一张图片，可能产生费用。")).toBeTruthy();
     expect(configMocks.verifyDraftProviderCapability).not.toHaveBeenCalled();
     fireEvent.click(screen.getAllByRole("button", { name: "测试" }).at(-1) as HTMLElement);

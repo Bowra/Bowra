@@ -13,7 +13,9 @@ from types import SimpleNamespace
 import pytest
 from bowhead_core.artifact_store import ArtifactStore, LocalBackend
 from bowhead_core.canvas_store import CanvasStore
+from bowhead_core.session_lifecycle import SessionLifecycleCoordinator
 from bowhead_core.session_store import SessionStore
+from bowhead_core.terminal_protocol_store import TerminalProtocolStore
 from bowhead_core.user_store import UserStore
 from bowhead_gateway.routes import result_pins
 from fastapi import FastAPI, HTTPException
@@ -159,6 +161,27 @@ async def test_an_upload_without_a_conversation_opens_in_files(ctx) -> None:
     assert _pin(ctx, "file", up.id).json()["opens"] == "files"
     (item,) = _list(ctx)
     assert (item["opens"], item["session_id"]) == ("files", None)
+
+
+async def test_deleting_a_conversation_hides_its_report_pin_and_keeps_its_file_pin(ctx) -> None:
+    c = ctx
+    file = await _deck(c, b"deck")
+    canvas = await c.canvases.ensure_canvas(session_id=c.session_id, workspace_id=c.ws, user_id=c.owner, title=None)
+    await c.canvases.append_section(canvas_id=canvas.id, kind="narrative", payload={"h1": "Q3 review", "markdown": "text"})
+    assert _pin(c, "file", file.id).status_code == 200
+    assert _pin(c, "report", canvas.id).status_code == 200
+    assert {item["opens"] for item in _list(c)} == {"session"}
+    assert await c.sessions.mark_completed(turn_id=_TURN, intent=None, final_answer="Done", tokens_input=0, tokens_output=0, cost_usd=0.0)
+    await c.sessions.finalize_turn(session_id=c.session_id, current_turn_id=_TURN, next_turn_id=None)
+
+    lifecycle = SessionLifecycleCoordinator(c.sessions, TerminalProtocolStore(c.sessions.db_path))
+    result = await lifecycle.soft_delete(
+        session_id=c.session_id, actor_audit_ref=c.owner, request_id="delete-pinned-conversation", expected_user_id=c.owner, require_idle=True
+    )
+
+    assert result.changed
+    (pin,) = _list(c)
+    assert (pin["pin_id"], pin["opens"], pin["session_id"]) == (file.id, "files", None)
 
 
 async def test_unreadable_and_missing_targets_answer_alike_and_write_nothing(ctx) -> None:

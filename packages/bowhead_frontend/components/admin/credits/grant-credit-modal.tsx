@@ -7,10 +7,13 @@
  * to prevent accidental double clicks. The backend deduplicates for 24h.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { DialogShell } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 
 import {
   grantCredit,
@@ -31,13 +34,19 @@ export function GrantCreditModal({ user, onClose, onSuccess }: Props) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Config-form: an invalid amount is named under the amount field; the request error stays at the foot.
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const idBase = useId();
+  const { requestClose, guardDialog } = useDirtyCloseGuard(!busy && (amount !== "1000" || Boolean(reason.trim())), onClose);
 
   const submit = async () => {
     const n = parseInt(amount, 10);
     if (isNaN(n) || n < 1 || n > 1_000_000) {
-      setError(t("grant_amount_invalid"));
+      setAmountError(t("grant_amount_invalid"));
+      focusFirstInvalid();
       return;
     }
+    setAmountError(null);
     setBusy(true);
     setError(null);
     try {
@@ -52,7 +61,7 @@ export function GrantCreditModal({ user, onClose, onSuccess }: Props) {
 
   return (
     <DialogShell
-      onClose={onClose}
+      onClose={requestClose}
       busy={busy}
       label={t("grant_aria")}
       backdropClassName="legacy-credits-modal-backdrop"
@@ -63,20 +72,24 @@ export function GrantCreditModal({ user, onClose, onSuccess }: Props) {
         {user.email} {t("grant_current_balance", { balance: user.credit_balance.toLocaleString() })}
       </p>
 
-      <Field label={t("grant_amount_label")}>
+      <Field id={`${idBase}-amount`} label={t("grant_amount_label")} error={amountError} className="legacy-credits-grant-field">
         <input
+          id={`${idBase}-amount`}
           type="number"
           min={1} max={1_000_000}
+          aria-invalid={amountError ? true : undefined}
+          aria-describedby={amountError ? `${idBase}-amount-error` : undefined}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={(e) => { setAmount(e.target.value); setAmountError(null); }}
           disabled={busy}
           className="ui-input legacy-input-credits-modal"
           autoFocus
         />
       </Field>
 
-      <Field label={t("grant_reason_label")}>
+      <Field id={`${idBase}-reason`} label={t("grant_reason_label")} marker="optional" className="legacy-credits-grant-field">
         <input
+          id={`${idBase}-reason`}
           type="text"
           maxLength={200}
           value={reason}
@@ -95,7 +108,7 @@ export function GrantCreditModal({ user, onClose, onSuccess }: Props) {
 
       <div className="credits-modal-foot legacy-credits-modal-foot">
         <button
-          type="button" onClick={onClose} disabled={busy}
+          type="button" onClick={requestClose} disabled={busy}
           className="credits-btn credits-btn--secondary"
         >{t("cancel_button")}</button>
         <button
@@ -103,16 +116,8 @@ export function GrantCreditModal({ user, onClose, onSuccess }: Props) {
           className="credits-btn credits-btn--primary"
         >{busy ? "..." : t("grant_button")}</button>
       </div>
+      {guardDialog}
     </DialogShell>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="legacy-credits-grant-field">
-      <label className="legacy-credits-field-label">{label}</label>
-      {children}
-    </div>
   );
 }
 

@@ -693,7 +693,7 @@ async def _persist_turn_state(
     # Sprint ψ-H Phase 1 monitor (P0-5 from CTO/SRE review): emit
     # pipeline_status_divergence_total counter when turns.status (about to be
     # written) differs from the last done event status. π Phase A modeled this
-    # but t_19ef6e77 (0.13.x prod) still showed divergence → not fully fixed.
+    # but an observed task (0.13.x prod) still showed divergence → not fully fixed.
     # Counter signals when DB is still lying for follow-up Phase 2 spike.
     # Phase 3a frontend coalesce: TODO ψ+1 (frontend does not read turn.status directly, separate spike needed).
     try:
@@ -1608,6 +1608,8 @@ async def _require_admitted_legacy_bus(orch: Any, turn_id: str) -> Any:
 
 async def build_pinned_snapshot(astore: Any, artifact_ids: list[str]) -> list[dict[str, Any]]:
     """ψ-F：固定附件的元数据快照（注入 Lead 系统提示）。取不到的与原文件已丢失（对账标为 missing）的跳过。"""
+    from bowhead_core.artifact_store import datarc_workspace_label
+
     snapshot: list[dict[str, Any]] = []
     if astore is None:
         return snapshot
@@ -1634,6 +1636,8 @@ async def build_pinned_snapshot(astore: Any, artifact_ids: list[str]) -> list[di
                     # Batch 2d: identify user-owned material; uploads/KB keep filenames
                     # (decision 10), machine outputs do not.
                     "source": getattr(_art, "source", None),
+                    # The Datarc workspace a query result was read from (name, else ID), or None.
+                    "datarc_workspace": datarc_workspace_label(_art) or None,
                 }
             )
         except Exception:  # noqa: S110
@@ -1948,7 +1952,7 @@ class TurnRunner:
                             raise ValueError("reference_runtime_invalid")
                         await reference_runtime.validate(request)
                         self._reference_runtime = reference_runtime
-            # M2.1: register cancel event, unregister finally; docs/M157-cancel-turn-design.md.
+            # M2.1: register cancel event, unregister finally; docs/design/chat-pipeline.en-US.md#explicit-stop-request.
             # Tests mock orch with SimpleNamespace; tolerate absent _cancel_events.
             from bowhead_core.orchestrator import TurnCancelledError  # avoid circular at module import
             from bowhead_core.state import (
@@ -2969,7 +2973,7 @@ class TurnRunner:
         # after the centralized Gateway adapter has committed Session + Turn.
         # Any attachment used in a
         # turn becomes durable for the next turn, so a template uploaded in
-        # turn 1 survives to turn 5 with NO re-upload (the s_a9b693829c3d fix).
+        # turn 1 survives to turn 5 with NO re-upload (the an observed conversation fix).
         # Default-ON, best-effort (a pin failure must not break the turn).
         _prelead_marks.append(("pinned", time.monotonic()))
         if orch.session_store is not None and request.session_id and request.attachments:
@@ -3040,7 +3044,7 @@ class TurnRunner:
             # fully parsed/extracted. 'list'/'stub' assets (tool_data CSVs,
             # web_clips, deliverable decks) stay metadata-only in the pinned
             # bullet list and emit ZERO parse-step events — this stops the
-            # CSV-flood that buried the user's PPT in s_a9b693829c3d. Items with
+            # CSV-flood that buried the user's PPT in an observed conversation. Items with
             # no inject (missing/synthesized) default to 'full' so a missing
             # artifact still surfaces a parse-with-error step.
             #
@@ -3352,7 +3356,7 @@ class TurnRunner:
         """M2.1: tool loop boundary 检查 cancel signal. 用户点 Stop → 抛 TurnCancelledError.
 
         外层 (run) catch 此异常 → 走 _finish_cancelled 路径.
-        设计: docs/M157-cancel-turn-design.md §3
+        Stop contract: docs/design/chat-pipeline.en-US.md#explicit-stop-request.
         """
         ev = getattr(self, "_cancel_event", None)
         if ev is not None and ev.is_set():

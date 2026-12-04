@@ -4,10 +4,11 @@ Three rules hide a file from the answer; the run trace, Results and Files keep e
 
 - A successful sandbox call that read exactly one same-name file and wrote one replaces that input.
 - A helper that writes a file with the same name, type and folder path again in one Turn rewrote it: a
-  sandbox call starts in an empty directory, so a rewrite is a new file of that name. Only its newest
+  sandbox call saves each file it writes as a new file of that name. Only its newest
   copy is shown. Copies from different helpers stay, because parallel helpers may deliver independent
   files, and so do same-name files of different declared folders (``site/a/index.html``,
-  ``site/b/index.html``).
+  ``site/b/index.html``). ``present_artifacts`` lists the files it presents but writes none, so
+  presenting a file is not a copy.
 - Once the Turn selected a file explicitly (its sandbox call declared it as a deliverable, or
   ``present_artifacts`` named a version of it), a sandbox file nobody selected is a draft. Files from
   other producers (Canvas exports, render Tools) have no declaration step and always stay.
@@ -87,6 +88,10 @@ def superseded_deliverable_ids(
     return superseded
 
 
+#: The presentation Tool: it reads existing files and saves none.
+_PRESENT_STEP = "present_artifacts"
+
+
 def rewritten_deliverable_ids(
     identities: dict[str, tuple[str, str]],
     events: list[tuple[str, dict[str, Any]]],
@@ -97,6 +102,11 @@ def rewritten_deliverable_ids(
     ``step_started``/``step_done`` events in order. A file no step reports as its output, or whose
     reported name or type differs from the stored file, is never hidden. The reported ``path`` of a
     declared nested file is part of the key; steps recorded before it was kept have none.
+
+    A ``present_artifacts`` step reports the files it presents in ``output_artifacts`` without writing
+    them. Counted as copies, two presentations of different versions of one file hid the newer one, and
+    the version rule then hid the older one, so the answer lost the file the run had shown (116, 1.8.8,
+    ``t_09e175e3730444a32e5897055a30d573``).
     """
     helper_of: dict[str, str] = {}
     copies: dict[tuple[str, tuple[str, str], str], list[str]] = {}
@@ -105,6 +115,8 @@ def rewritten_deliverable_ids(
         if not isinstance(step_id, str):
             continue
         if event_type == "step_started":
+            if payload.get("tool_name") == _PRESENT_STEP:
+                continue
             helper = payload.get("subagent_id")
             helper_of[step_id] = helper if isinstance(helper, str) else ""
             continue

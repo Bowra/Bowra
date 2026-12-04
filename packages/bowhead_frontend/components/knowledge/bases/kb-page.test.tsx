@@ -1,5 +1,5 @@
 /**
- * One knowledge base's page (FEATURE_KNOWLEDGE_BASES, PRD §4.2 / §4.11, mockups ② ⑩ ⑫).
+ * One knowledge base's page (PRD §4.2 / §4.11, mockups ② ⑩ ⑫).
  *
  * Contract:
  *   1. An unknown or inaccessible ID (404 or 403) shows exactly the same not-found state, keeping the page title.
@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   setActiveId: vi.fn(),
-  session: { status: "authenticated", me: { id: "u_me", capabilities: { knowledge_bases: true } } } as unknown,
+  session: { status: "authenticated", me: { id: "u_me" } } as unknown,
   space: { activeId: "ws_main" as string | null },
   directory: { directory: null as unknown, loading: false, error: null as Error | null },
   managerProps: [] as Array<Record<string, unknown>>,
@@ -191,7 +191,7 @@ function notFound(status: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.session = { status: "authenticated", me: { id: "u_me", capabilities: { knowledge_bases: true } } };
+  mocks.session = { status: "authenticated", me: { id: "u_me" } };
   mocks.space.activeId = "ws_main";
   mocks.directory = { directory: null, loading: false, error: null };
   mocks.managerProps = [];
@@ -222,13 +222,6 @@ describe("KbPage · not found without disclosure", () => {
     expect(denied.outerHTML).toBe(unknownHtml);
     fireEvent.click(within(denied).getByRole("button", { name: zhCommon.back_to_directory }));
     expect(mocks.push).toHaveBeenCalledWith("/knowledge/");
-  });
-
-  it("shows not-found without asking the server while the switch is off", async () => {
-    mocks.session = { status: "authenticated", me: { id: "u_me", capabilities: { knowledge_bases: false } } };
-    renderPage();
-    expect(await screen.findByTestId("kb-page-not-found")).toBeInTheDocument();
-    expect(mocks.getKnowledgeBase).not.toHaveBeenCalled();
   });
 
   it("offers a retry with an actionable message for other failures", async () => {
@@ -449,12 +442,5 @@ describe("KbPage · file-only links", () => {
     renderPage({ knowledgeBaseId: null, fileId: "kbf_gone", viewQuery: "file_id=kbf_gone" });
     expect(await screen.findByTestId("kb-page-not-found")).toBeInTheDocument();
     expect(mocks.replace).not.toHaveBeenCalled();
-  });
-
-  it("sends file-only links to today's Knowledge page while the switch is off", async () => {
-    mocks.session = { status: "authenticated", me: { id: "u_me", capabilities: { knowledge_bases: false } } };
-    renderPage({ knowledgeBaseId: null, fileId: "kbf_1", chunkId: "c_7", spaceId: "ws_main", viewQuery: "" });
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/knowledge/?file_id=kbf_1&chunk_id=c_7&space=ws_main", { scroll: false }));
-    expect(mocks.getKbFile).not.toHaveBeenCalled();
   });
 });

@@ -84,12 +84,12 @@ function deferred() {
 
 describe("independent representations", () => {
   it.each([
-    ["session", "export_copy_legacy_source_missing"],
-    ["report", "export_copy_legacy_source_missing"],
-    ["session", "export_copy_current"],
-    ["session", "unverified"],
-    ["session", undefined],
-  ] as const)("keeps catalog trust %s/%s when an older Details response carries storage trust", async (scope, trust) => {
+    ["session", "export_copy_legacy_source_missing", "trust_value.legacy_export"],
+    ["report", "export_copy_legacy_source_missing", "trust_value.legacy_export"],
+    ["session", "export_copy_current", "trust_value.export_current"],
+    ["session", "unverified", "trust_value.unverified"],
+    ["session", undefined, "—"],
+  ] as const)("keeps catalog trust %s/%s when an older Details response carries storage trust", async (scope, trust, shown) => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
       representation: "details", revision: "details-1", family: "pdf",
       details: { ...item, filename: "renamed.pdf", trust: "trusted" },
@@ -97,7 +97,7 @@ describe("independent representations", () => {
     vi.stubGlobal("fetch", fetcher);
     render(<FilePreviewer item={{ ...item, trust }} sessionId="s_1" scope={scope} viewerMode="details" />);
     const trustRow = (await screen.findByText("detail_trust")).closest("div")!;
-    expect(within(trustRow).getByText(trust ?? "—")).toBeInTheDocument();
+    expect(within(trustRow).getByText(shown)).toBeInTheDocument();
     const filenameRow = screen.getByText("detail_filename").closest("div")!;
     expect(within(filenameRow).getByText("renamed.pdf")).toBeInTheDocument();
     expect(fetcher.mock.calls).toHaveLength(1);
@@ -208,7 +208,7 @@ describe("independent representations", () => {
     expect(fetcher).toHaveBeenCalledTimes(calls);
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(screen.getByRole("tab", { name: "mode_details" }));
-    expect(await screen.findByText(item.id)).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(`.artifact-details[data-artifact-details-id="${item.id}"]`)).not.toBeNull());
     expect(
       fetcher.mock.calls.some(([url]) =>
         String(url).endsWith("/representations/raw"),

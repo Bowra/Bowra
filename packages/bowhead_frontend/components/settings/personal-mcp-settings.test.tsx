@@ -16,11 +16,12 @@ vi.mock("next-intl", () => ({
 vi.mock("@/lib/personal-mcp-api", () => ({ personalMcpApi: mocks.api }));
 // The add wizard is the shared CreateToolCard, tested with the personal backend in its own file.
 vi.mock("@/components/canvas/sections/create-tool-card", () => ({
-  CreateToolCard: (props: { onCreated?: (name: string, count: number) => void; onClose: () => void }) => {
+  CreateToolCard: (props: { onCreated?: (name: string, count: number) => void; onClose: () => void; onDirtyChange?: (dirty: boolean) => void }) => {
     mocks.wizard = props;
     return (
       <div data-testid="create-tool-card">
         <button type="button" onClick={() => props.onCreated?.("Docs", 1)}>wizard-created</button>
+        <button type="button" onClick={() => props.onDirtyChange?.(true)}>wizard-edit</button>
         <button type="button" onClick={props.onClose}>wizard-close</button>
       </div>
     );
@@ -106,6 +107,24 @@ describe("personal MCP connection form", () => {
     expect(screen.getByTestId("create-tool-card")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "wizard-close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks before closing the add wizard once something was entered or read", async () => {
+    catalog([]);
+    render(<PersonalMcpSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "addConnection" }));
+    await screen.findByRole("dialog", { name: "addConnection" });
+
+    fireEvent.click(screen.getByRole("button", { name: "wizard-edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "wizard-close" }));
+    expect(await screen.findByText("discard_changes_title")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "keep_editing" }));
+    await waitFor(() => expect(screen.queryByText("discard_changes_title")).toBeNull());
+    expect(screen.getByTestId("create-tool-card")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "wizard-close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "discard_changes" }));
+    await waitFor(() => expect(screen.queryByTestId("create-tool-card")).toBeNull());
   });
 
   it("shows each connection's state on its switch and turns a connection back on", async () => {
@@ -697,3 +716,49 @@ describe("choosing a connection's Tools", () => {
   });
 });
 
+
+it("edits one connection's Tools for the capability picker and keeps the Tools bound from other connections", async () => {
+  mocks.api.mockImplementation(async (path: string) => {
+    if (path === "/capabilities") return { enabled: true };
+    if (path === "/agents/bindings") {
+      return {
+        agents: [{
+          id: "osa_one",
+          display_name: "Researcher",
+          revision_id: "rev_1",
+          tool_ids_json: '["tool_search","tool_calendar"]',
+          binding_version: 4,
+        }],
+      };
+    }
+    if (path === "") {
+      return {
+        connections: [
+          { id: "pmc_search", name: "Search MCP", endpoint: "https://search.example/mcp", status: "ready",
+            tools: [{ id: "tool_search", remote_name: "web_search", description: "Search the web", selected: 1 },
+              { id: "tool_news", remote_name: "news_search", description: "Search the news", selected: 1 }] },
+          { id: "pmc_calendar", name: "Calendar MCP", endpoint: "https://calendar.example/mcp", status: "ready",
+            tools: [{ id: "tool_calendar", remote_name: "get_events", description: "List events", selected: 1 }] },
+        ],
+      };
+    }
+    return {};
+  });
+  render(<PersonalMcpAgentBindings agentId="osa_one" connectionId="pmc_search" />);
+  await screen.findByRole("heading", { name: "Search MCP" });
+  // Only this connection, and no "unavailable" row for the Calendar Tool bound elsewhere.
+  expect(screen.queryByRole("heading", { name: "Calendar MCP" })).toBeNull();
+  expect(screen.queryByText("unavailableBindings")).toBeNull();
+  // The picker explains personal Tools above it, and removing names only this connection.
+  expect(screen.queryByRole("heading", { name: "agentMcpTitle" })).toBeNull();
+  expect(screen.getByRole("button", { name: "removeConnectionBindings" })).toBeTruthy();
+  expect((screen.getByRole("checkbox", { name: /web_search/ }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /web_search/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /news_search/ }));
+  fireEvent.click(screen.getByRole("button", { name: "saveBinding" }));
+  await waitFor(() => expect(mocks.api).toHaveBeenCalledWith("/agents/osa_one/binding", "PUT", {
+    revision_id: "rev_1",
+    tool_ids: ["tool_calendar", "tool_news"],
+    version: 4,
+  }));
+});

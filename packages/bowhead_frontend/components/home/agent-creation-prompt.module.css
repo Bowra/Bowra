@@ -29,22 +29,15 @@
 .manual {
   margin-inline-start: auto;
 }
-.link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--c-accent-text);
-  font: inherit;
-  cursor: pointer;
-  overflow-wrap: anywhere;
+/* A chat draft's title is its purpose sentence; keep each button to one short line (full title on hover). */
+.draftLink {
+  max-width: 16em;
 }
-.link:hover {
-  text-decoration: underline;
-}
-.link:focus-visible {
-  outline: 2px solid var(--c-focus);
-  outline-offset: 2px;
-  border-radius: 2px;
+.draftTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .connection {
   display: flex;

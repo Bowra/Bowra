@@ -109,6 +109,33 @@ describe("Dialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("stays open on a backdrop click with closeOnBackdrop off, and still closes on Escape", () => {
+    const onClose = vi.fn();
+    renderIntl(
+      <Dialog title="Clear" onClose={onClose} closeOnBackdrop={false}>
+        <button type="button">Inside</button>
+      </Dialog>,
+    );
+    const backdrop = screen.getByRole("dialog", { name: "Clear" }).closest<HTMLElement>("[data-settings-dialog-portal]")!;
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Inside" }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the eyebrow above the title, outside the dialog's name", () => {
+    renderIntl(
+      <Dialog title="清空已保存的记忆？" eyebrow="可以恢复" onClose={vi.fn()}>
+        <p>正文</p>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "清空已保存的记忆？" });
+    const heading = dialog.querySelector(".settings-dialog__heading")!;
+    expect(heading.firstElementChild?.textContent).toBe("可以恢复");
+    expect(heading.lastElementChild?.tagName).toBe("H3");
+  });
+
   it("does not close when a press starts inside the panel and is released on the backdrop", () => {
     // Press in input, drag-select text, release on backdrop: browser dispatches click to common ancestor (backdrop).
     const onClose = vi.fn();

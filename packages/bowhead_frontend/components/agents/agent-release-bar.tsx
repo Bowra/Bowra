@@ -118,13 +118,13 @@ export function AgentReleaseBar({
               {meta}
               {meta && results ? t("version_list_separator") : null}
               {results ? (
-                <button
-                  type="button"
-                  className="am-rb-link"
+                <Button
+                  variant="plain"
+                  size="sm"
                   onClick={results.onSelect}
                 >
                   {results.label}
-                </button>
+                </Button>
               ) : null}
             </p>
           ) : null}
@@ -171,9 +171,9 @@ export function AgentReleaseBar({
         ) : null}
       </div>
       {state.steps.length ? (
-        <button type="button" className="am-rb-steps-toggle" aria-expanded={stepsOpen} aria-controls={stepsId} onClick={() => setStepsOpen((open) => !open)}>
+        <Button variant="plain" size="sm" className="am-rb-steps-toggle" aria-expanded={stepsOpen} aria-controls={stepsId} onClick={() => setStepsOpen((open) => !open)}>
           {t(stepsOpen ? "release_bar_steps_hide" : "release_bar_steps_show")}
-        </button>
+        </Button>
       ) : null}
       {state.steps.length ? (
         <ol id={stepsId} className="am-rb-steps" data-open={stepsOpen || undefined}>

@@ -1260,6 +1260,9 @@ def _builtin_bases() -> list[dict[str, Any]]:
                         )
                     ),
                     "team_overrides": [field for field in TEAM_OVERRIDE_FIELDS if field in listing["team_overrides"]],
+                    # The manifest allowlist holds exact Tool names (no patterns); the settings page
+                    # shows them read-only, grouped by built-in Plugin, and leaves out system parts.
+                    "tools": sorted(m.tools.allow),
                 }
             )
         _BUILTIN_BASE_CACHE = items
@@ -1384,6 +1387,8 @@ def _builtin_public(base: dict[str, Any], ov: Any | None) -> dict[str, Any]:
         # Fields a Team may change for this Agent (manifest listing.team_overrides); the
         # settings page shows only these.
         "team_overrides": list(_team_override_fields(base)),
+        # Read-only: Teams cannot change a built-in Agent's Tools.
+        "tools": list(base.get("tools", ())),
         # ⚠ Raw delta: **FE must write this back**, never effective values above (review P1-2);
         # effective description has passed sanitization (hijack wording becomes placeholders; NFKC collapses
         # whitespace). Writing it back permanently replaces admin text with placeholders on the next enable/disable/model edit.

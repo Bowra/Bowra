@@ -204,5 +204,40 @@ test("a phone shows the list and the viewer one at a time", async ({ page }) => 
   await expect(page).toHaveURL(/result=art_stdout/);
   // One pane at a time on a phone: no maximize.
   await expect(page.getByRole("button", { name: /^放大|退出放大/ })).toHaveCount(0);
+  // The file's toolbar takes the header's place under the top bar; toasts start below it.
+  const toolbarBottom = await page.locator(".result-file-toolbar").evaluate((element) => Math.ceil(element.getBoundingClientRect().bottom));
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--toast-top-clearance")))
+    .toBe(`${toolbarBottom}px`);
   await shoot(page, "7-phone-file");
+});
+
+test("an export failure's toast leaves the Results header reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // The export cannot start (116, 1.8.9: the page no longer showed the saved report). Its error toast stays until
+  // closed, so it must not sit on the header's buttons. The mock has no V2 export, so its copy is covered by
+  // lib/use-canvas-export.test.tsx instead.
+  await page.route(/\/api\/v1\/canvas\/[^/]+\/exports?$/, (route) => (
+    route.request().method() === "POST" ? route.fulfill({ status: 409, json: { detail: "conflict" } }) : route.fallback()
+  ));
+  await openConversation(page);
+  await page.locator(".v2-ws-right .ws-export").click();
+  await page.getByRole("menuitem", { name: /Excel 表格/ }).click();
+  await expect(page.locator(".rho-toast-error")).toBeVisible();
+  await shoot(page, "10-export-failed");
+
+  // The toast stack starts below the Results header, so its buttons are not covered.
+  const clearance = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--toast-top-clearance"));
+  expect(await clearance()).not.toBe("");
+  for (const name of ["编辑此报告", "分享报告", "更多操作", "放大成果（隐藏对话）", "关闭成果并返回对话独占视图"]) {
+    const box = (await page.locator(".v2-ws-right-head").getByRole("button", { name, exact: true }).boundingBox())!;
+    const hit = await page.evaluate(([x, y]) => {
+      const button = document.elementFromPoint(x, y)?.closest("button");
+      return button?.getAttribute("aria-label") ?? button?.textContent?.trim();
+    }, [box.x + box.width / 2, box.y + box.height / 2]);
+    expect(hit, name).toBe(name);
+  }
+
+  // With Results closed there is no header to clear and the stack returns under the top bar.
+  await page.getByRole("button", { name: "关闭成果并返回对话独占视图" }).click();
+  await expect.poll(clearance).toBe("");
 });

@@ -157,7 +157,7 @@ def test_failed_installation_leaves_no_table_or_column(tmp_path, monkeypatch):
 def test_registries_and_the_erasure_policy_match_the_migrated_schema(tmp_path):
     assert APPENDED_TABLES["kb_matrix_cell_events"] == ("matrix", MIGRATION.revision)
     assert "kb_matrix_cell_events" in DOMAIN_TABLES["matrix"]
-    assert APPENDED_COLUMNS["kb_matrices"] == (("visibility",), MIGRATION.revision)
+    assert APPENDED_COLUMNS["kb_matrices"] == ((("visibility",), MIGRATION.revision),)
     path = tmp_path / "kb_matrix.db"
     command.upgrade(_config(path, "matrix"), MIGRATION.revision)
     policy_path = Path(matrix_store.__file__).parents[1] / "account_erasure_policy.json"

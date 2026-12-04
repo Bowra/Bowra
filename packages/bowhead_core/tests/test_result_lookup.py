@@ -220,7 +220,7 @@ def _sync_registration() -> None:
 
     spec = build_default_registry().get(FIND_RESULTS)
     assert spec.needs_approval is False and spec.effect_spec is TOOL_EFFECT_READ_ONLY
-    assert set(spec.schema.input_schema["properties"]) == {"name", "kind", "versions_of"}
+    assert set(spec.schema.input_schema["properties"]) == {"name", "kind", "versions_of", "scope"}
 
 
 async def test_the_tool_is_registered_read_only_and_old_answers_are_read_again() -> None:

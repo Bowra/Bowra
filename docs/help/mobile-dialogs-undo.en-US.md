@@ -22,7 +22,7 @@ After the actions below, a message with **Undo** on the right appears at the top
 
 | Action                                                                                                              | Where                                        | After undo                                                                      |
 | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
-| Delete or archive a conversation                                                                                    | The conversation's “⋯” in the sidebar        | The conversation returns to the list                                            |
+| Archive a conversation                                                                                              | The conversation's “⋯” in the sidebar        | The conversation returns to the list                                            |
 | Delete knowledge base files (selected in the list or from the row menu); the undo message appears after you confirm | Knowledge base file list                     | The files are not deleted and stay in the list                                  |
 | Delete a file                                                                                                       | Files page                                   | The file returns from the trash to the list                                     |
 | Move a memory to the trash                                                                                          | **Settings › Memory**                        | The memory returns to the saved list                                            |
@@ -32,7 +32,8 @@ After the actions below, a message with **Undo** on the right appears at the top
 
 Notes:
 
-- Finish or stop running work before deleting or archiving its conversation. If deletion or Undo is temporarily blocked, follow the reason shown in the message; a failed deletion keeps the conversation in the list.
+- Confirm before deleting a conversation. Deletion cannot be undone.
+- Finish or stop running work before deleting or archiving its conversation. If the action fails, follow the reason shown in the message. A failed deletion keeps the conversation in the list.
 - If you miss the undo message, deleted files and memories moved to the trash can be restored from the trash within 30 days, and cleared memories can be restored from **Recent clears**.
 - Moving a memory to the trash and deleting a file on the Files page don't ask for confirmation; they run immediately and show **Undo**. A file that a report links to still shows a warning first that downloads in the report will stop working.
 - Archiving a space doesn't ask for confirmation; it runs immediately and shows **Undo**. If you miss the undo message, choose **Restore** in the space list. Archiving pauses the scheduled tasks in that space; undoing or restoring turns them back on (they follow their schedule from the moment of restoring), and tasks you paused yourself stay paused. Members may need to choose the space again the next time they open it.

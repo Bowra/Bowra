@@ -41,7 +41,7 @@ export default function AccessRequiredPage() {
           type="button"
           className="pub-button pub-button--ghost"
           onClick={() => {
-            void logoutUser().finally(() => window.location.replace(appPath("/login/")));
+            void logoutUser().finally(() => window.location.replace(appPath("/login/?wecom_auto=off")));
           }}
         >
           {t("switch_account")}

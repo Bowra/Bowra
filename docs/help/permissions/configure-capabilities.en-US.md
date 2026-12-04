@@ -1,6 +1,6 @@
 # Configure Agent capabilities
 
-In **Capability Center**, open **Tools** or **Team Plugins** to browse their catalogs. Eligible team administrators can choose **Manage Tool Sources** or **Manage Team Plugins** on that page. Use the return link to go back to the catalog; the same resource stays selected in the sidebar. Management opened from the overview's **Team Management** view returns to that view instead. Browsing does not grant execution access.
+In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team Tool connections** or **Manage team Plugins** on that page. Use the return link to go back to the catalog; the same resource stays selected in the sidebar. Management opened from the overview returns to the overview. Browsing does not grant execution access.
 
 Use this guide when a team needs to enable a built-in subagent or configure its supported behavior. Member-created Agents are maintained and published by their authors.
 
@@ -28,7 +28,7 @@ If the hint is unavailable, follow the requirements shown on your page. Without 
 
 Team owners and administrators open **Agents → Manage Built-in Agents**, find the target row, and use its enablement switch. Read any impact confirmation before submitting. Wait for the row to update and check its **Enabled** or **Disabled** label. The list also shows which Agents follow **System defaults** and which are **Customized**.
 
-This page lists only the Agents that ship with the product; manage Agents you created, that were shared with you, or that came from elsewhere on their own management pages. Some Agents provide key team capabilities (for example, the only Agent that can write canvas reports), so disabling them first explains the impact. Disabling affects only the current team, and you can enable the Agent again at any time.
+This page lists only the Agents that ship with the product; manage Agents you created, that were shared with you, or that came from elsewhere on their own management pages. Some Agents provide key team capabilities (for example, the only Agent that can write canvas reports), so disabling them first explains the impact. Disabling affects only the current team, and you can enable the Agent again at any time. When the **Strategy Deck Consultant** is turned off, the **Data & Compute Analyst** makes new presentations.
 
 The list includes **Coach** and the **Configuration Agent**. For these two you can only turn them on or off and change their name and description. The configuration dialog doesn't show the other fields, because their model, Skills and instructions are set by the product. A built-in Agent that is turned off no longer appears in the Agent marketplace or the Chat mention list, and the system doesn't hand new work to it. If you try to change a field an Agent doesn't allow, saving fails and the message names that field.
 
@@ -81,9 +81,23 @@ If saving fails: when the configuration version has changed, retry on the latest
 
 Responsibility and Skill choices help the system select an Agent. They do not grant members data permissions or guarantee an external tool is configured. Product-defined tools, output contracts, and peer calls cannot be arbitrarily replaced in this configuration.
 
-## Find your saved workflows
+### Configure on the Agent's own page
 
-Open **Capability Center → Skills and Workflows → Mine** to find workflows saved for yourself. The personal-workflow link on the team workflow page opens this same filtered list. Your switches affect your own sessions; team administration is a separate action.
+If choosing a row in the list opens that Agent's own page instead of a configuration window, follow these steps:
+
+1. In **Agents → Built-in agents**, choose the row of the Agent to adjust. The page head shows its name, with **Customized** or **Disabled** under it when your team changed or disabled it.
+2. Under **Name and Purpose**, change **Display name** and **When to call on it**. The main assistant uses **When to call on it** to decide whether to ask the Agent for help; it can be up to 200 characters.
+3. Under **What It Can Use**, review its Tools. They are grouped by the Plugin they come from and can't be changed; to use other Tools, create a new Agent in **My Agents**.
+4. Next to **Skills**, choose **Add Skills**, search or filter by **Built-in Skill** or **Team Skill**, select the Skills and choose **Done**. Only Skills available to the whole team are listed, and **Cancel** leaves the selected Skills unchanged. Choose **Remove** for a Skill the Agent no longer needs.
+5. If needed, adjust **Primary responsibility** and **Model tier** under **Execution**, and **Team addendum** under **Team Guidance** (it is added after the Agent's original instructions and doesn't replace them).
+6. When the save bar appears at the bottom of the page, choose **Save**; **Discard** returns to the last saved values. If you leave the page with unsaved changes, it asks whether to discard them first.
+7. **Disable**, **Enable** and **Reset to Default** are in the **⋯** menu in the page head. Save or discard unsaved changes before resetting.
+
+Items left empty follow the system default, including future updates. If saving fails, the save bar says why; when one item needs changing, the explanation appears under it, for example when **When to call on it** uses words like "prefer" or "must" that push the main assistant toward the Agent.
+
+## Find your saved Skills
+
+Open **Capability Center → Skills → Mine** to find Skills you saved for yourself. The personal link on the Team Skills page opens this same filtered list. Your switches affect your own sessions; team administration is a separate action.
 
 ## Choose a document Skill
 
@@ -109,8 +123,8 @@ In the Trace, **Create New Presentation** means a new basic editable PPTX is bei
 | A member-created Agent's instructions or Skills  | That Agent's author                                                                                              |
 | A platform capability not offered by the product | Product maintainer                                                                                               |
 
-An Outcome describes the result an Agent promises and may show evidence or availability. A team Plugin groups Tools and Skills for Agent authors to select. Neither replaces feature, tool, or data authorization.
+An Agent's details page starts with what it can do for you, questions you can ask it, who provides it, whose permissions it uses and what it can change. The verification state, implementation evidence and availability of each responsibility (Outcome) sit in **Technical details** at the bottom of the page, collapsed by default, for admins and creators. A team Plugin groups Tools and Skills for Agent authors to select. Neither a responsibility nor a Plugin replaces feature, tool, or data authorization.
 
-## Manage shared workflows
+## Manage team Skills
 
-Where team workflows are enabled, open their management page from the workflow catalog. Inspect pending sharing approvals and the published list. Use the offered share, enable, disable, or delete action for the selected workflow. Before disabling or deleting one, review any listed impact on active work or schedules. For your own workflows, return to **Skills and Workflows → Mine**.
+Owners and administrators open **Capability Center → Skills** and choose **Manage team Skills** from the **⋯** menu in the page header. Inspect pending sharing approvals and the published list. Use the offered share, enable, disable, or delete action for the selected Skill. Before disabling or deleting one, review any listed impact on active work or schedules. Your own Skills stay under **Skills → Mine**.

@@ -1,4 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): the "Add to" / move target picker (PRD §4.6, §4.7).
+// Knowledge bases: the "Add to" / move target picker (PRD §4.6, §4.7).
 import "@testing-library/jest-dom/vitest";
 
 import { useState } from "react";

@@ -45,6 +45,8 @@ import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { SettingsHeaderSlot } from "@/components/settings/settings-shell";
+import { EmptyState } from "@/components/ui/state-block";
 import { DatarcMark } from "@/components/settings/data-source-icons";
 import {
   projectTransportFailure,
@@ -219,24 +221,11 @@ export function SettingsDatarcConnections() {
       {t("add_btn")}
     </Button>
   );
-  const pageTitle = (
-    <>
-      <h1 className="ui-page-title legacy-datarc-title">
-        {t("title")}
-      </h1>
-      <p className="ui-page-desc legacy-datarc-desc">
-        {t("subtitle")}
-      </p>
-    </>
-  );
-
   return (
     <div className="legacy-ai-ds-root ai-ds">
-      {/* Add Data Source is the only primary action at the page header's right. */}
-      <div className="ui-page-head ai-page-head">
-        <div className="ai-page-head-text">{pageTitle}</div>
-        <div className="ai-page-head-actions">{addButton}</div>
-      </div>
+      {/* The route draws the head (title, description) through the role check; Add Data Source is its only primary
+       * action. */}
+      <SettingsHeaderSlot actions={addButton} />
       {showActiveRule ? (
         <Notice tone="info">
           {t("active_rule")}
@@ -272,9 +261,7 @@ export function SettingsDatarcConnections() {
         ) : loadFailed && items.length === 0 ? (
           null
         ) : items.length === 0 ? (
-          <div className="legacy-ai-ds-empty ui-empty">
-            {t("empty")}
-          </div>
+          <EmptyState layout="list" title={t("empty")} />
         ) : (
           items.map((c) => (
             <ConnectionCard

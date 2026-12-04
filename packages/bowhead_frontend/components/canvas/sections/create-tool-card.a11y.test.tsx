@@ -48,26 +48,27 @@ describe("CreateToolCard accessibility", () => {
       <CreateToolCard manageStepFocus onClose={vi.fn()} />,
     );
 
+    // Every input has a visible name (config-form S8): the address field is 文档地址, not the tab's name.
     const sourceUrl = screen.getByRole("textbox", {
-      name: "接口文档 (OpenAPI)",
+      name: "文档地址",
     });
     expect(new Set(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-controls"))).size).toBe(3);
     await waitFor(() => expect(document.activeElement).toBe(sourceUrl));
     fireEvent.change(sourceUrl, {
       target: { value: "https://api.example.com/openapi.json" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "解析" }));
+    fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
 
     const sourceName = await screen.findByLabelText("来源名称");
     await waitFor(() => expect(document.activeElement).toBe(sourceName));
-    expect(screen.getByLabelText("接口地址 (Base URL)")).toBeTruthy();
+    expect(screen.getByLabelText("接口地址 Base URL")).toBeTruthy();
     expect(screen.getByLabelText("认证方式")).toBeTruthy();
     expect(
       screen.getByRole("checkbox", { name: "选择要导入的操作: listWidgets" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("textbox", {
-        name: "给这个操作一句清晰的描述（可用时，智能体会据此判断何时调用）: listWidgets",
+        name: "给智能体看的说明: listWidgets",
       }),
     ).toBeTruthy();
 

@@ -81,12 +81,13 @@ async function verifyKnowledgeTheme(
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      // The Templates view requests `include_stats=1`; the gateway then always returns `stats`.
+      // The Extraction tables tab requests `include_stats=1`; the gateway then always returns `stats`.
       body: JSON.stringify({ items: [DOC_TYPE], stats: {} }),
     });
   });
 
-  await page.goto("/knowledge/?tab=templates", { waitUntil: "domcontentloaded" });
+  // Extraction tables (`?tab=records`) list the extraction-table definitions and create new ones.
+  await page.goto("/knowledge/?tab=records", { waitUntil: "domcontentloaded" });
   const row = page.getByTestId(`kb-tpl-extraction-${DOC_TYPE.doc_type_id}`);
   await expect(row).toBeVisible();
 
@@ -107,11 +108,10 @@ async function verifyKnowledgeTheme(
   await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
   await expect(page.locator("body")).toHaveCSS("background-color", expected.background);
   await expect(row).toHaveCSS("background-color", expected.surface);
-  // Since the in-page Knowledge navigation release, "New template" asks for the purpose first.
+  // 新建提取表 opens the extraction-table wizard directly; only matrix templates live on the Templates tab.
   await expect(page.getByTestId("kb-tpl-new")).toHaveCSS("color", expected.accentInk);
 
   await page.getByTestId("kb-tpl-new").click();
-  await page.getByTestId("kb-tpl-purpose-extraction").click();
   const wizard = page.getByTestId("kt-wizard");
   const nameInput = page.getByTestId("kt-name");
   await expect(wizard).toHaveCSS("background-color", expected.surface);

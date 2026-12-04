@@ -42,7 +42,7 @@ const FILES = [
   file("kbf_wait", "scan.pdf", { parse_status: "parsing" }),
 ];
 
-function renderDialog(onAdd = vi.fn(), personalFiles?: "allowed" | "space_matrix" | "unavailable") {
+function renderDialog(onAdd = vi.fn(), personalFiles?: "allowed" | "space_matrix") {
   render(
     <NextIntlClientProvider locale="en-US" messages={messagesEn}>
       <AddFilesDialog
@@ -76,7 +76,7 @@ describe("add files dialog", () => {
     expect(reasonOf("kbf_in").getByRole("checkbox")).toBeDisabled();
     expect(reasonOf("kbf_in").getByText(m.add_files_reason_present)).toBeInTheDocument();
     expect(reasonOf("kbf_mine").getByRole("checkbox")).toBeDisabled();
-    expect(reasonOf("kbf_mine").getByText(m.add_files_reason_personal)).toBeInTheDocument();
+    expect(reasonOf("kbf_mine").getByText(m.add_files_reason_personal_space)).toBeInTheDocument();
     expect(reasonOf("kbf_wait").getByRole("checkbox")).toBeDisabled();
     expect(reasonOf("kbf_wait").getByText(m.add_files_reason_not_ready)).toBeInTheDocument();
     expect(reasonOf("kbf_new").getByRole("checkbox")).toBeEnabled();

@@ -24,6 +24,8 @@ export interface DiscoveryPlugin {
   description: string;
   tool_count: number;
   skill_count: number;
+  /** Team Plugins only. Owners and team admins also receive disabled ones; members get active ones only. */
+  status?: "active" | "disabled";
 }
 export interface CapabilityDiscoveryCatalog {
   tools: DiscoveryTool[];

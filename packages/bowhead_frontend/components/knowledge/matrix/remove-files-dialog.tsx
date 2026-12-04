@@ -14,6 +14,7 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui/notice";
 import type { MatrixRowVM } from "@/lib/kb-matrix/types";
 import { rowRemovalCounts } from "@/lib/kb-matrix/types";
 
@@ -74,13 +75,11 @@ export function RemoveFilesDialog({
         {reviewed && <p>{t("remove_reviewed", { edited, verified })}</p>}
         {hasActiveRun && <p>{t("remove_running")}</p>}
         {error ? (
-          <p className="mx-inlineerr" role="alert">
-            {error}
-          </p>
+          <Notice tone="error">{error}</Notice>
         ) : blocked ? (
-          <p className="mx-inlineerr" role="note">
+          <Notice tone="warning" announce="off">
             {t("remove_blocked")}
-          </p>
+          </Notice>
         ) : null}
       </div>
     </Dialog>

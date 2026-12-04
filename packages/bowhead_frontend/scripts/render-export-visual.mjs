@@ -22,6 +22,10 @@ try {
     fail("frontend_origin_invalid");
   }
   const routeUrl = new URL("/internal/canvas-export/visual", baseUrl);
+  const width = request.messagePreview ? 880 : 1600;
+  const height = request.messagePreview ? 720 : 900;
+  const spec = request.payload.payload?.spec;
+  const compactTable = request.messagePreview && spec?.kind === "table" && !spec.views?.length;
 
   browser = await chromium.launch({
     headless: true,
@@ -35,7 +39,7 @@ try {
     ],
   });
   const context = await browser.newContext({
-    viewport: { width: 1600, height: 900 },
+    viewport: { width, height },
     deviceScaleFactor: 1,
     colorScheme: "light",
     locale: request.locale,
@@ -64,6 +68,23 @@ try {
   });
   const root = page.getByTestId("canvas-export-visual-root");
   await root.waitFor({ state: "visible", timeout: request.timeoutMs });
+  if (request.messagePreview) {
+    await page.addStyleTag({ content: `
+      main:has([data-testid="canvas-export-visual-root"]),
+      [data-testid="canvas-export-visual-root"] {
+        width: 880px !important;
+        height: ${compactTable ? "auto" : "720px"} !important;
+      }
+      [data-testid="canvas-export-visual-root"] {
+        padding: 24px !important;
+      }
+      [data-testid="canvas-export-visual-root"] .v2-chart-table th,
+      [data-testid="canvas-export-visual-root"] .v2-chart-table td {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+    ` });
+  }
   await page.waitForFunction(
     () => {
       const element = document.querySelector(
@@ -116,12 +137,23 @@ try {
     fail("visual_route_receipt_mismatch");
   }
   const bounds = await root.boundingBox();
+  const heightPx = compactTable ? Math.ceil(bounds?.height ?? 0) : Math.round(bounds?.height ?? 0);
+  const validHeight = compactTable ? heightPx > 0 && heightPx <= height : heightPx === height;
   if (
     !bounds
-    || Math.round(bounds.width) !== 1600
-    || Math.round(bounds.height) !== 900
+    || Math.round(bounds.width) !== width
+    || !validHeight
   ) {
     fail("visual_route_dimensions_invalid");
+  }
+  if (request.messagePreview && await root.evaluate((element) => {
+    const containers = [element, ...element.querySelectorAll(".v2-chart-table-scroll")];
+    return containers.some((container) => (
+      container.scrollWidth > container.clientWidth + 1
+      || container.scrollHeight > container.clientHeight + 1
+    ));
+  })) {
+    fail("visual_message_preview_overflow");
   }
   await root.screenshot({
     path: outputPath,
@@ -136,8 +168,8 @@ try {
       mime: "image/png",
       rendererVersion: request.payload.rendererVersion,
       visualInputSha256: receipt.visualInputSha256,
-      width: 1600,
-      height: 900,
+    width,
+    height: heightPx,
       warnings: [],
   };
   if (request.payload.theme?.schemaVersion === 2) {
@@ -164,6 +196,7 @@ function validateRequest(request) {
     || request.timeoutMs > 120_000
     || !["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"].includes(request.locale)
     || typeof request.timezone !== "string"
+    || (request.messagePreview !== undefined && typeof request.messagePreview !== "boolean")
     || !request.payload
     || typeof request.payload !== "object"
   ) {

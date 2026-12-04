@@ -6,11 +6,7 @@ import { getAgentKnowledgeBaseSources, getAgentKnowledgeSources } from "@/lib/ag
 import type { KnowledgeBaseSourceCatalog } from "@/lib/agent-knowledge-sources";
 import { AgentKnowledgeSourcesPanel } from "./agent-knowledge-sources-panel";
 
-const session = vi.hoisted(() => ({ knowledgeBases: false }));
 vi.mock("@/lib/agents-api", () => ({ getAgentKnowledgeSources: vi.fn(), getAgentKnowledgeBaseSources: vi.fn() }));
-vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ status: "authenticated", me: { id: "u_me", capabilities: { knowledge_bases: session.knowledgeBases } } }),
-}));
 const changed = vi.fn();
 const selected = { schema_version: 1, mode: "selected_files", file_ids: ["kbf_one"] };
 const catalog = { enabled: true, available: true, items: [{ id: "kbf_one", name: "Source One", scope: "personal" }], selected_items: [{ id: "kbf_one", name: "Source One", scope: "personal" }], total: 1, max_selected: 64, top_k_min: 1, top_k_max: 50 };
@@ -38,9 +34,13 @@ function Harness({ initial = selected, searchWarning }: { initial?: unknown; sea
 }
 const modes = () => within(screen.getByTestId("knowledge-source-modes"));
 const radio = (name: RegExp) => modes().getByRole("radio", { name });
+const radioDisabled = (name: RegExp) => {
+  const option = radio(name);
+  return (option as HTMLButtonElement).disabled || option.getAttribute("aria-disabled") === "true";
+};
+const CONTEXT = /当前上下文中可读的知识/;
 describe("Knowledge source selection", () => {
   beforeEach(() => {
-    session.knowledgeBases = false;
     changed.mockReset();
     vi.mocked(getAgentKnowledgeSources).mockReset().mockResolvedValue(catalog);
     vi.mocked(getAgentKnowledgeBaseSources).mockReset().mockResolvedValue(bases);
@@ -50,17 +50,14 @@ describe("Knowledge source selection", () => {
     renderIntl(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: "移除 Source One" }));
     expect(changed.mock.lastCall![0]).toEqual({ ...selected, file_ids: [] });
-    await waitFor(() => expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(false));
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "context_readable" } });
+    await waitFor(() => expect(radioDisabled(CONTEXT)).toBe(false));
+    fireEvent.click(radio(CONTEXT));
     expect(changed.mock.lastCall![0]).toEqual({ schema_version: 1, mode: "context_readable" });
-    // With knowledge bases off nothing new is offered or requested.
-    expect(screen.queryByRole("option", { name: "指定知识库" })).toBeNull();
-    expect(getAgentKnowledgeBaseSources).not.toHaveBeenCalled();
   });
   it("preserves unavailable identities without exposing their names", async () => {
     vi.mocked(getAgentKnowledgeSources).mockResolvedValue({ ...catalog, items: [], selected_items: [] });
     renderIntl(<Harness />);
-    await waitFor(() => expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(false));
+    await waitFor(() => expect(radioDisabled(CONTEXT)).toBe(false));
     expect(screen.getByText("第 1 个已选来源当前不可用")).toBeTruthy();
     // It stays without blocking other saves, and can be removed.
     expect(screen.getByText(/你现在读不到这个文件，但不影响保存其他修改/)).toBeTruthy();
@@ -77,7 +74,7 @@ describe("Knowledge source selection", () => {
     renderIntl(<Harness />);
     await waitFor(() => expect(getAgentKnowledgeSources).toHaveBeenCalledOnce());
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "new" } });
-    await waitFor(() => expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(false));
+    await waitFor(() => expect(radioDisabled(CONTEXT)).toBe(false));
     await act(async () => complete(catalog));
     expect(screen.queryByText("Source One")).toBeNull();
     expect(changed).not.toHaveBeenCalled();
@@ -86,18 +83,17 @@ describe("Knowledge source selection", () => {
     vi.mocked(getAgentKnowledgeSources).mockResolvedValue({ ...catalog, available: false, items: [], selected_items: [] });
     renderIntl(<Harness />);
     expect((await screen.findByRole("alert")).textContent).toContain("无法加载来源");
-    expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(true);
+    expect(radioDisabled(CONTEXT)).toBe(true);
     expect(changed).not.toHaveBeenCalled();
   });
   it("keeps unknown policy fields unchanged", async () => {
     renderIntl(<Harness initial={{ ...selected, future: true }} />);
     expect(screen.getByRole("alert")).toBeTruthy();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByTestId("knowledge-source-modes")).toBeNull();
     expect(changed).not.toHaveBeenCalled();
   });
 
   describe("selected knowledge bases", () => {
-    beforeEach(() => { session.knowledgeBases = true; });
     it("offers the mode and lists usable knowledge bases grouped My / each Space / Team", async () => {
       renderIntl(<Harness initial={{ schema_version: 1, mode: "context_readable", defaults: { top_k: 4 } }} />);
       await waitFor(() => expect(radio(/指定知识库/).getAttribute("aria-disabled") === "true" || (radio(/指定知识库/) as HTMLButtonElement).disabled).toBe(false));
@@ -136,7 +132,7 @@ describe("Knowledge source selection", () => {
       expect(legends()).toEqual(["空间「门店」"]);
       expect(picker.getAllByRole("checkbox")).toHaveLength(2);
       fireEvent.change(search, { target: { value: "运营" } });
-      expect(picker.getAllByRole("checkbox").map((box) => box.closest("label")!.querySelector("strong")!.textContent)).toEqual(["门店运营手册"]);
+      expect(picker.getAllByRole("checkbox").map((box) => box.closest("label")!.querySelector(".ui-check__label")!.textContent)).toEqual(["门店运营手册"]);
       fireEvent.click(picker.getByRole("checkbox", { name: /门店运营手册/ }));
       // The hidden selection (公司制度) stays selected.
       expect(changed.mock.lastCall![0]).toEqual({ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL, PAYROLL].sort() });
@@ -165,8 +161,14 @@ describe("Knowledge source selection", () => {
       await waitFor(() => expect((screen.getByRole("button", { name: "添加知识库" }) as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(screen.getByRole("button", { name: "添加知识库" }));
       const picker = within(screen.getByTestId("knowledge-base-picker"));
-      expect(picker.getByText("最多可以选择 2 个知识库。要添加其他知识库，请先移除一个。")).toBeTruthy();
-      expect((picker.getByRole("checkbox", { name: /我的知识/ }) as HTMLInputElement).disabled).toBe(true);
+      const limit = picker.getByText("最多可以选择 2 个知识库。要添加其他知识库，请先移除一个。");
+      // A row blocked by the limit stays focusable and is described by the one limit line; a click changes nothing.
+      const blocked = picker.getByRole("checkbox", { name: /我的知识/ }) as HTMLInputElement;
+      expect(blocked.getAttribute("aria-disabled")).toBe("true");
+      expect(blocked.getAttribute("aria-describedby")?.split(" ")).toContain(limit.id);
+      changed.mockClear();
+      fireEvent.click(blocked);
+      expect(changed).not.toHaveBeenCalled();
       expect((picker.getByRole("checkbox", { name: /门店运营手册/ }) as HTMLInputElement).disabled).toBe(false);
       expect(screen.getByText("已选择 2 个知识库（最多 2 个）")).toBeTruthy();
     });
@@ -180,17 +182,16 @@ describe("Knowledge source selection", () => {
       fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
       await waitFor(() => expect(getAgentKnowledgeBaseSources).toHaveBeenCalledTimes(2));
     });
-    it("keeps a saved selection visible with the switch off, says it does not apply, and lets the owner leave it", async () => {
-      session.knowledgeBases = false;
+    it("keeps a saved selection visible while the catalog is disabled, says it does not apply, and lets the owner leave it", async () => {
       vi.mocked(getAgentKnowledgeBaseSources).mockResolvedValue({ enabled: false, state: "disabled", max_selected: 32, groups: [], selected_items: [] });
       renderIntl(<Harness initial={{ schema_version: 2, mode: "selected_knowledge_bases", knowledge_base_ids: [MANUAL] }} />);
-      expect(await screen.findByText(/知识库功能没有开启/)).toBeTruthy();
+      expect(await screen.findByText(/这个部署关闭了智能体知识来源/)).toBeTruthy();
       expect(screen.getByText("第 1 个已选知识库当前不可用")).toBeTruthy();
       // Without a readable catalog nothing is claimed about the editor's access.
       expect(screen.queryByText(/你现在用不了这个知识库/)).toBeNull();
       expect(radio(/指定知识库/).getAttribute("aria-checked")).toBe("true");
-      await waitFor(() => expect((radio(/当前上下文中可读的知识/) as HTMLButtonElement).disabled).toBe(false));
-      fireEvent.click(radio(/当前上下文中可读的知识/));
+      await waitFor(() => expect(radioDisabled(CONTEXT)).toBe(false));
+      fireEvent.click(radio(CONTEXT));
       expect(changed.mock.lastCall![0]).toEqual({ schema_version: 1, mode: "context_readable" });
     });
   });

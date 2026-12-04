@@ -85,9 +85,8 @@ CREATE INDEX IF NOT EXISTS idx_memory_notes_deleted_at
     ON memory_notes(subject_type, subject_id, deleted_at);
 """
 
-# V4 PRD-D-5: per-row verification_anchor + verification_status. Per-row
-# (not per-bullet) is V4 limitation — UI shows row-level header anchor when set,
-# Sprint 2+ adds per-bullet structure. See V4-sprint-1-tech-design.md §4.5.
+# Keep row-level verification fields readable for older notes. Current
+# Canvas verification writes per-bullet anchors in memory_note_anchors.py.
 _VALID_VERIFICATION_STATUS = ("valid", "stale", "unknown")
 
 

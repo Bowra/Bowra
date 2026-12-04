@@ -15,20 +15,22 @@ afterEach(() => {
 });
 
 describe("who can help on role pages", () => {
-  it("admin console forbidden state: off renders the legacy card unchanged", () => {
+  it("admin console forbidden state: off adds nothing to the state", () => {
     const { container: withSlot } = renderIntl(
       <AdminRouteState title="Audit" tone="forbidden" aside={<AccessWhoCanHelpWhenEnabled scope="team" />}>
         Not allowed
       </AdminRouteState>,
     );
-    const slotted = withSlot.innerHTML;
+    const slotted = withSlot.textContent;
+    // The aside slot stays empty (the admin stylesheet hides an empty slot).
+    expect(withSlot.querySelector(".ui-state__aside")?.childNodes.length ?? 0).toBe(0);
     cleanup();
-    const { container: legacy } = renderIntl(
+    const { container: plain } = renderIntl(
       <AdminRouteState title="Audit" tone="forbidden">
         Not allowed
       </AdminRouteState>,
     );
-    expect(slotted).toBe(legacy.innerHTML);
+    expect(slotted).toBe(plain.textContent);
   });
 
   it("admin console forbidden state: on explains that the team owner can change the role, with no request button", () => {

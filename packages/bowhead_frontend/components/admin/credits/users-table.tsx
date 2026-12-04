@@ -9,8 +9,8 @@
  * [⋯]: edit quota/tier/balance · Grant credit · usage details · reset this user's balance
  */
 
-import { useEffect, useId, useState } from "react";
-import { MenuFloating, MenuItemReason, useMenu, useMenuItem, withConfirmEllipsis } from "@/components/ui/menu";
+import { useEffect, useState } from "react";
+import { Pagination } from "@/components/ui/pagination";
 import { useTranslations } from "next-intl";
 
 import {
@@ -20,16 +20,25 @@ import {
   type CreditUserRow,
 } from "@/lib/admin-credits-api";
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
+import { Banner } from "@/components/ui/banner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { FilterChip } from "@/components/ui/filter-chip";
+import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
+import { ListTime } from "@/components/ui/list-time";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { SearchField } from "@/components/ui/search-field";
+import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
 import type { CreditCapabilities } from "@/lib/auth-api";
 import { useAppRouter } from "@/lib/use-app-router";
 
+import { AttentionSeverityBadge, CreditTierBadge } from "./credit-badges";
 import { EditUserModal } from "./edit-user-modal";
 import { GrantCreditModal } from "./grant-credit-modal";
-import { CharIcon } from "@/components/char-icon";
 
 interface Props {
   refreshTick: number;
@@ -64,7 +73,6 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
   const [resetUser, setResetUser] = useState<CreditUserRow | null>(null);
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   // Mobile (<640): the table becomes list rows (decision 12).
   const listLayout = useListRowsLayout();
 
@@ -126,20 +134,11 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
 
   const rowProps = (u: CreditUserRow): UserRowProps => ({
     user: u,
-    menuOpen: openMenuId === u.user_id,
-    onMenuOpenChange: (open) =>
-      setOpenMenuId((current) => (open ? u.user_id : current === u.user_id ? null : current)),
-    onEdit: () => { setEditingUser(u); setOpenMenuId(null); },
-    onGrant: () => { setGrantingUser(u); setOpenMenuId(null); },
-    onDrilldown: () => {
-      router.push(`/admin/credits/users?user_id=${encodeURIComponent(u.user_id)}`);
-      setOpenMenuId(null);
-    },
-    onAdjustTeamQuota: () => {
-      onAdjustTeamQuota();
-      setOpenMenuId(null);
-    },
-    onResetBalance: () => { setResetUser(u); setOpenMenuId(null); },
+    onEdit: () => setEditingUser(u),
+    onGrant: () => setGrantingUser(u),
+    onDrilldown: () => router.push(`/admin/credits/users?user_id=${encodeURIComponent(u.user_id)}`),
+    onAdjustTeamQuota,
+    onResetBalance: () => setResetUser(u),
     capabilities,
     t,
   });
@@ -150,57 +149,62 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
 
       {/* Filter toolbar. */}
       <div className="legacy-credits-toolbar">
-        <input
+        <SearchField
           type="text"
-          placeholder={t("search_placeholder")}
+          label={t("search_placeholder")}
           value={q}
-          onChange={(e) => { setQ(e.target.value); setPage(1); }}
-          className="ui-input legacy-input-credits-table legacy-credits-search"
+          onChange={(next) => { setQ(next); setPage(1); }}
+          className="legacy-credits-search"
         />
-        <SelectFilter
+        <FilterMenuButton<"" | "pro" | "ultra">
           value={tier}
-          onChange={(v) => { setTier(v as "" | "pro" | "ultra"); setPage(1); }}
+          onChange={(next) => { setTier(next); setPage(1); }}
           options={[
-            { value: "", label: t("filter_tier") },
+            { value: "", label: t("filter_tier_all") },
             { value: "pro", label: t("tier_pro") },
             { value: "ultra", label: t("tier_ultra") },
           ]}
+          format={(value) => t("filter_tier_value", { value })}
+          menuLabel={t("filter_tier")}
+          active={tier !== ""}
         />
-        <SelectFilter
+        <FilterMenuButton<SortKey>
           value={sort}
-          onChange={(v) => { setSort(v as SortKey); setPage(1); }}
+          onChange={(next) => { setSort(next); setPage(1); }}
           options={[
-            { value: "attention", label: `${t("sort_label")}: ${t("sort_attention")}` },
+            { value: "attention", label: t("sort_attention") },
             { value: "spend", label: t("sort_spend") },
             { value: "balance_pct", label: t("sort_balance_pct") },
             { value: "email", label: t("sort_email") },
             { value: "last_activity", label: t("sort_last_activity") },
           ]}
+          format={(value) => t("sort_value", { value })}
+          menuLabel={t("sort_label")}
+          active={false}
         />
-        <label className="legacy-credits-removed-toggle">
-          <input
-            type="checkbox"
-            checked={includeRemoved}
-            onChange={(e) => { setIncludeRemoved(e.target.checked); setPage(1); }}
-          />
+        <FilterChip
+          check
+          pressed={includeRemoved}
+          onPressedChange={(next) => { setIncludeRemoved(next); setPage(1); }}
+        >
           {t("filter_show_removed")}
-        </label>
+        </FilterChip>
       </div>
 
       {/* table */}
       {resetError ? (
-        <div role="alert" className="legacy-credits-error-banner">
+        <Banner tone="error" layout="inline">
           {resetError}
-        </div>
+        </Banner>
       ) : null}
       {listLayout ? (
         <div className="ui-table-frame legacy-credits-users-frame">
           {loading ? (
             <LoadingSkeleton rows={4} label={t("loading")} />
           ) : error ? (
-            <div role="alert" className="legacy-credits-state legacy-credits-state--error">{error}</div>
+            <EmptyState kind="error" layout="list" title={error} />
           ) : items.length === 0 ? (
-            <div className="legacy-credits-state legacy-credits-state--empty">{t("empty_users")}</div>
+            <EmptyState layout="list" title={t("empty_users")} />
           ) : (
             <ListRows label={t("users_table_title")} className="credits-user-rows">
               {items.map((u) => <UserListRow key={u.user_id} {...rowProps(u)} />)}
@@ -227,12 +231,12 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
                     <LoadingSkeleton rows={4} label={t("loading")} />
                   </td></tr>
                 ) : error ? (
-                  <tr><td colSpan={7} className="legacy-credits-state legacy-credits-state--error">
-                    {error}
+                  <tr><td colSpan={7}>
+                    <EmptyState kind="error" layout="list" title={error} />
                   </td></tr>
                 ) : items.length === 0 ? (
-                  <tr><td colSpan={7} className="legacy-credits-state legacy-credits-state--empty">
-                    {t("empty_users")}
+                  <tr><td colSpan={7}>
+                    <EmptyState layout="list" title={t("empty_users")} />
                   </td></tr>
             ) : (
               items.map((u) => <UserRow key={u.user_id} {...rowProps(u)} />)
@@ -242,16 +246,7 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
       </div>
       )}
 
-      {/* pagination */}
-      {totalPages > 1 ? (
-        <div className="ui-pager legacy-credits-pager">
-          <PageBtn disabled={page <= 1} onClick={() => setPage(page - 1)}><CharIcon ch="‹" /></PageBtn>
-          <span className="ui-pager-summary legacy-credits-pager-summary">
-            {page} / {totalPages}
-          </span>
-          <PageBtn disabled={page >= totalPages} onClick={() => setPage(page + 1)}><CharIcon ch="›" /></PageBtn>
-        </div>
-      ) : null}
+      <Pagination mode="steps" page={page} pageCount={totalPages} onPageChange={setPage} loading={loading} />
 
       {editingUser ? (
         <EditUserModal
@@ -284,17 +279,17 @@ export function UsersTable({ refreshTick, onAfterMutate, capabilities, onAdjustT
   );
 }
 
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
 interface UserRowProps {
   user: CreditUserRow;
-  menuOpen: boolean;
-  onMenuOpenChange: (open: boolean) => void;
   onEdit: () => void;
   onGrant: () => void;
   onDrilldown: () => void;
   onAdjustTeamQuota: () => void;
   onResetBalance: () => void;
   capabilities: CreditCapabilities | null;
-  t: (key: string) => string;
+  t: Translate;
 }
 
 /** Email, removed/admin markers, and display name (first table column). */
@@ -304,12 +299,8 @@ function UserIdentity({ user, t }: { user: CreditUserRow; t: (key: string) => st
     <>
       <div className="legacy-credits-identity">
         <span className="legacy-credits-email">{user.email}</span>
-        {isRemoved ? (
-          <span className="legacy-credits-tag legacy-credits-tag--removed">{t("removed_user_badge")}</span>
-        ) : null}
-        {user.is_team_admin ? (
-          <span className="legacy-credits-tag legacy-credits-tag--admin">{t("admin_badge")}</span>
-        ) : null}
+        {isRemoved ? <Badge tone="outline" size="sm">{t("removed_user_badge")}</Badge> : null}
+        {user.is_team_admin ? <Badge size="sm">{t("admin_badge")}</Badge> : null}
       </div>
       {user.display_name ? (
         <div className="legacy-credits-display-name">
@@ -317,12 +308,6 @@ function UserIdentity({ user, t }: { user: CreditUserRow; t: (key: string) => st
         </div>
       ) : null}
     </>
-  );
-}
-
-function TierBadge({ tier }: { tier: CreditUserRow["tier"] }) {
-  return (
-    <span className={`legacy-credits-tier${tier === "ultra" ? " is-ultra" : ""}`}>{tier.toUpperCase()}</span>
   );
 }
 
@@ -354,8 +339,8 @@ function isLowBalance(user: CreditUserRow): boolean {
 }
 
 /**
- * Removed team users without any activity have no usage details: entire table-row “⋯” unavailable,
- * mobile whole-row click never navigates; show reason.
+ * Removed team users without any activity have no usage details: every “⋯” item is unavailable with its reason,
+ * and the mobile whole-row click never navigates (the reason shows under the row).
  */
 function hasNoUsageToView(user: CreditUserRow): boolean {
   return user.status === "removed" && !user.last_activity_at;
@@ -381,13 +366,9 @@ function UserListRow(props: UserRowProps) {
       title={<span title={user.email}>{user.email}</span>}
       subtitle={
         <span className="credits-user-listrow-sub">
-          <TierBadge tier={user.tier} />
-          {isRemoved ? (
-            <span className="legacy-credits-tag legacy-credits-tag--removed">{t("removed_user_badge")}</span>
-          ) : null}
-          {user.is_team_admin ? (
-            <span className="legacy-credits-tag legacy-credits-tag--admin">{t("admin_badge")}</span>
-          ) : null}
+          <CreditTierBadge tier={user.tier} size="sm" />
+          {isRemoved ? <Badge tone="outline" size="sm">{t("removed_user_badge")}</Badge> : null}
+          {user.is_team_admin ? <Badge size="sm">{t("admin_badge")}</Badge> : null}
           {user.display_name ? <span className="credits-user-listrow-name">{user.display_name}</span> : null}
         </span>
       }
@@ -398,11 +379,11 @@ function UserListRow(props: UserRowProps) {
           <span className={isLowBalance(user) ? "legacy-credits-balance-low" : undefined}>
             {user.credit_balance.toLocaleString()}
           </span>
-          {" / "}{user.credit_quota.toLocaleString()} <CharIcon ch="⚡" />
+          {" / "}{t("credit_amount", { amount: user.credit_quota.toLocaleString(), count: user.credit_quota })}
           {" · "}
           {user.spend_30d > 0 ? user.spend_30d.toLocaleString() : "—"}
           {" · "}
-          {user.last_activity_at ? formatRelative(user.last_activity_at) : "—"}
+          <ListTime value={user.last_activity_at} />
         </span>
       }
       actions={<UserRowMenu {...props} />}
@@ -451,7 +432,7 @@ function UserRow(props: UserRowProps) {
         />
       </td>
       <td className="legacy-credits-td">
-        <TierBadge tier={user.tier} />
+        <CreditTierBadge tier={user.tier} size="sm" />
       </td>
       <td className="legacy-credits-td legacy-credits-td--right ui-num">
         <UserBalance user={user} />
@@ -460,7 +441,7 @@ function UserRow(props: UserRowProps) {
         {user.spend_30d > 0 ? user.spend_30d.toLocaleString() : "—"}
       </td>
       <td className="legacy-credits-td legacy-credits-td--meta ui-tabular">
-        {user.last_activity_at ? formatRelative(user.last_activity_at) : "—"}
+        <ListTime value={user.last_activity_at} />
       </td>
       <TableActionsCell className="legacy-credits-td legacy-credits-td--right legacy-credits-td--rel">
         <UserRowMenu {...props} />
@@ -469,10 +450,13 @@ function UserRow(props: UserRowProps) {
   );
 }
 
+/**
+ * Row "⋯" (RowActionsMenu: portalled, closes once the whole row leaves view). Disabled items keep their reason on a
+ * second line: removed from the team first, then missing permission. A removed member without activity has no usage
+ * details, so every item is unavailable and says why.
+ */
 function UserRowMenu({
   user,
-  menuOpen,
-  onMenuOpenChange,
   onEdit,
   onGrant,
   onDrilldown,
@@ -481,68 +465,45 @@ function UserRowMenu({
   t,
 }: UserRowProps) {
   const isRemoved = user.status === "removed";
-  // Row “⋯” portals to body (design “图层”); old absolute overlay inside cell was clipped by table
-  // overflow-x:auto also making overflow-y auto; last-row menus fully clipped (real-browser 0% visible).
-  // No closeOnScroll (edge trigger may scroll container for focus); close only once whole row leaves view,
-  // avoiding menu clamped to viewport edge without identifiable row.
-  const menu = useMenu({
-    open: menuOpen,
-    onOpenChange: onMenuOpenChange,
-    placement: "bottom-end",
-    offset: 2,
-    closeWhenAnchorHidden: true,
-  });
   const canEdit = !!(
     capabilities?.credit_user_quota_write || capabilities?.credit_user_tier_write
   );
-
   return (
-    <>
-        <button
-          type="button"
-          ref={menu.refs.setReference}
-          aria-label={t("more_aria")}
-          disabled={hasNoUsageToView(user)}
-          {...menu.getReferenceProps({ onClick: (e) => e.stopPropagation() })}
-          className="legacy-credits-more"
-        ><CharIcon ch="⋯" /></button>
-        <MenuFloating menu={menu}>
-          <div
-            ref={menu.refs.setFloating}
-            {...menu.getFloatingProps({
-              "aria-label": t("more_aria"),
-              onClick: (e) => e.stopPropagation(),
-              className: "legacy-menu-credits",
-            })}
-          >
-            {/* Disabled reasons (MenuItem shows them): removed from team first, then missing permission. */}
-            <MenuItem
-              onClick={onEdit}
-              disabled={isRemoved || !canEdit}
-              reason={isRemoved ? t("row_reason_removed") : t("row_reason_no_edit")}
-            >
-              {t("row_action_edit")}
-            </MenuItem>
-            <MenuItem
-              onClick={onGrant}
-              disabled={isRemoved || !capabilities?.credit_grant}
-              reason={isRemoved ? t("row_reason_removed") : t("row_reason_no_grant")}
-            >
-              {t("row_action_grant")}
-            </MenuItem>
-            <MenuItem onClick={onDrilldown}>{t("row_action_drilldown")}</MenuItem>
-            {/* Behavior batch A: balance reset clears data, confirms first; red danger item with “…”. */}
-            <MenuItem
-              onClick={onResetBalance}
-              danger
-              disabled={isRemoved || !capabilities?.credit_user_quota_write}
-              reason={isRemoved ? t("row_reason_removed") : t("row_reason_no_reset")}
-            >
-              {t("row_action_reset_user_menu")}
-            </MenuItem>
-          </div>
-        </MenuFloating>
-    </>
+    <RowActionsMenu
+      label={t("more_actions_for", { name: user.email || user.display_name || user.user_id })}
+      actions={[
+        {
+          id: "edit",
+          label: t("row_action_edit"),
+          onSelect: onEdit,
+          disabled: isRemoved || !canEdit,
+          disabledReason: isRemoved ? t("row_reason_removed") : t("row_reason_no_edit"),
+        },
+        {
+          id: "grant",
+          label: t("row_action_grant"),
+          onSelect: onGrant,
+          disabled: isRemoved || !capabilities?.credit_grant,
+          disabledReason: isRemoved ? t("row_reason_removed") : t("row_reason_no_grant"),
+        },
+        {
+          id: "drilldown",
+          label: t("row_action_drilldown"),
+          onSelect: onDrilldown,
+          disabled: hasNoUsageToView(user),
+          disabledReason: t("row_reason_no_usage"),
+        },
+        // Balance reset clears data, so it confirms first: a red danger item with "…".
+        {
+          id: "reset",
+          label: t("row_action_reset_user_menu"),
+          onSelect: onResetBalance,
+          danger: true,
+          disabled: isRemoved || !capabilities?.credit_user_quota_write,
+          disabledReason: isRemoved ? t("row_reason_removed") : t("row_reason_no_reset"),
+        },
+      ]}
+    />
   );
 }
 
@@ -600,9 +561,7 @@ function AttentionCell({
   return (
     <div className="legacy-credits-attn-cell">
       <div className="legacy-credits-attn-cell-head">
-        <span className={`legacy-credits-severity legacy-credits-severity--cell ${attentionSeverityClass(item.severity)}`}>
-          {attentionSeverityLabel(t, item.severity)}
-        </span>
+        <AttentionSeverityBadge severity={item.severity} />
         <span className="legacy-credits-attn-policy">
           {attentionPolicyLabel(t, user.primary_segment ?? item.primary_segment ?? item.policy_key)}
         </span>
@@ -610,43 +569,17 @@ function AttentionCell({
       {flags.length ? (
         <div className="legacy-credits-attn-flags">
           {flags.map((flag) => (
-            <span key={flag} className="legacy-credits-attn-flag">
+            <Badge key={flag} size="sm">
               {attentionPolicyLabel(t, flag)}
-            </span>
+            </Badge>
           ))}
         </div>
       ) : null}
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={runAction}
-        className="ui-btn ui-btn--primary legacy-credits-attn-go"
-      >
+      <Button size="sm" disabled={disabled} onClick={runAction} className="legacy-credits-attn-go">
         {actionLabel}
-      </button>
+      </Button>
     </div>
   );
-}
-
-function attentionSeverityClass(
-  severity: NonNullable<CreditUserRow["activation_attention"]>["severity"],
-): string {
-  return severity === "critical"
-    ? "is-critical"
-    : severity === "warning"
-    ? "is-warning"
-    : "is-info";
-}
-
-function attentionSeverityLabel(
-  t: (key: string) => string,
-  severity: NonNullable<CreditUserRow["activation_attention"]>["severity"],
-): string {
-  return severity === "critical"
-    ? t("attention_severity_critical")
-    : severity === "warning"
-    ? t("attention_severity_warning")
-    : t("attention_severity_info");
 }
 
 function attentionActionLabel(
@@ -701,75 +634,6 @@ function Th({ children, align = "left", num = false }: { children: React.ReactNo
   return (
     <th className={`legacy-credits-th legacy-credits-th--${align}${num ? " ui-num" : ""}`}>{children}</th>
   );
-}
-
-function MenuItem({ onClick, disabled, reason, danger = false, children }: {
-  onClick: () => void; disabled?: boolean;
-  /** Confirmation-first danger: red with “…”. */
-  danger?: boolean;
-  /** Disabled reason: persistent second line/aria-describedby (behavior batch A). */
-  reason?: string;
-  children: React.ReactNode;
-}) {
-  const itemProps = useMenuItem({ onSelect: onClick, disabled });
-  const reasonId = useId();
-  const shownReason = disabled && reason ? reason : null;
-  return (
-    <>
-      {/* Inline styles and hover background rules moved to styles/ui-controls-legacy.css (appearance batch 3). */}
-      <button
-        type="button"
-        className="legacy-menu-credits-item"
-        aria-describedby={shownReason ? reasonId : undefined}
-        data-danger={danger ? "true" : undefined}
-        {...itemProps}
-      >
-        {danger && typeof children === "string" ? withConfirmEllipsis(children) : children}
-      </button>
-      {shownReason ? <MenuItemReason id={reasonId}>{shownReason}</MenuItemReason> : null}
-    </>
-  );
-}
-
-function SelectFilter({ value, onChange, options }: {
-  value: string; onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  return (
-    <select
-      value={value} onChange={(e) => onChange(e.target.value)}
-      className="ui-input legacy-input-credits-table"
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
-      ))}
-    </select>
-  );
-}
-
-function PageBtn({ disabled, onClick, children }: {
-  disabled: boolean; onClick: () => void; children: React.ReactNode;
-}) {
-  return (
-    // Inline styles moved to styles/ui-controls-legacy.css (appearance batch 4).
-    <button
-      type="button" disabled={disabled} onClick={onClick}
-      className="ui-pager-btn legacy-credits-pagebtn"
-    >{children}</button>
-  );
-}
-
-function formatRelative(iso: string): string {
-  try {
-    const t = new Date(iso).getTime();
-    const sec = Math.max(0, (Date.now() - t) / 1000);
-    if (sec < 60) return `${Math.round(sec)}s`;
-    if (sec < 3600) return `${Math.round(sec / 60)}m`;
-    if (sec < 86400) return `${Math.round(sec / 3600)}h`;
-    return `${Math.round(sec / 86400)}d`;
-  } catch {
-    return iso.slice(0, 10);
-  }
 }
 
 

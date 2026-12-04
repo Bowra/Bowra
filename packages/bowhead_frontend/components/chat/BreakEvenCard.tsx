@@ -1,13 +1,19 @@
 "use client";
 
-import { useId, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { createContext, useContext, useId, useState } from "react";
+import { Quote, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { Button } from "../ui/button";
+import { Notice } from "../ui/notice";
+import type { ComposerQuoteResult } from "./v2-composer";
 import styles from "./BreakEvenCard.module.css";
+
+export const AnswerCardQuoteContext = createContext<((text: string) => ComposerQuoteResult) | null>(null);
 
 const fields = ["unit_price", "unit_variable_cost", "fixed_costs"] as const;
 type Field = (typeof fields)[number];
+type BreakEvenDraft = Record<Field, string>;
 type Initial = Partial<Record<Field | "currency", string>>;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -15,7 +21,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 /** Parse decimal text into integer millionths, keeping the editable text untouched. */
-function millionths(text: string): bigint | null {
+export function parseBreakEvenAmount(text: string): bigint | null {
   if (text.length > 64 || !/^[0-9]+(?:\.[0-9]+)?$/.test(text)) return null;
   const [integer, fraction = ""] = text.split(".");
   const whole = integer.replace(/^0+/, "") || "0";
@@ -24,7 +30,7 @@ function millionths(text: string): bigint | null {
   return BigInt(whole + digits.padEnd(6, "0"));
 }
 
-function readInitial(payload: unknown, generation: number): Initial | null {
+export function readBreakEvenInitial(payload: unknown, generation: number): Initial | null {
   if (!record(payload) || (payload.execution_generation ?? 1) !== generation) return null;
   const card = payload.answer_card;
   if (!record(card) || card.kind !== "break_even" || card.version !== 1 || !record(card.initial)) return null;
@@ -32,7 +38,7 @@ function readInitial(payload: unknown, generation: number): Initial | null {
   for (const key of fields) {
     const value = card.initial[key];
     if (value === undefined) continue;
-    if (typeof value !== "string" || millionths(value) === null) return null;
+    if (typeof value !== "string" || parseBreakEvenAmount(value) === null) return null;
     initial[key] = value;
   }
   const currency = card.initial.currency;
@@ -41,11 +47,11 @@ function readInitial(payload: unknown, generation: number): Initial | null {
 }
 
 export function ChatAnswerCard({ payload, generation }: { payload: unknown; generation?: number | null }) {
-  const initial = readInitial(payload, generation ?? 1);
+  const initial = readBreakEvenInitial(payload, generation ?? 1);
   return initial ? <BreakEvenCard initial={initial} /> : null;
 }
 
-function quantity([price, cost, fixed]: (bigint | null)[]): bigint | null {
+export function breakEvenQuantity([price, cost, fixed]: (bigint | null)[]): bigint | null {
   if (price === null || cost === null || fixed === null) return null;
   if (fixed === 0n) return 0n;
   if (price <= cost) return null;
@@ -133,27 +139,46 @@ function AmountControl({
   );
 }
 
-function BreakEvenCard({ initial }: { initial: Initial }) {
-  const t = useTranslations("break_even");
-  const locale = useLocale();
-  const titleId = useId();
-  const statusId = useId();
-  const format = new Intl.NumberFormat(locale);
-  const decimal = format.formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
-  const original = fields.map((key) => millionths(initial[key] ?? ""));
-  const originalDraft = {
+function decimalSeparator(format: Intl.NumberFormat) {
+  return format.formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+}
+
+function initialDraft(initial: Initial, decimal: string): BreakEvenDraft {
+  return {
     unit_price: (initial.unit_price ?? "").replace(".", decimal),
     unit_variable_cost: (initial.unit_variable_cost ?? "").replace(".", decimal),
     fixed_costs: (initial.fixed_costs ?? "").replace(".", decimal),
   };
-  const [draft, setDraft] = useState(originalDraft);
+}
+
+function BreakEvenCard({ initial }: { initial: Initial }) {
+  const locale = useLocale();
+  const [draft, setDraft] = useState(() => initialDraft(initial, decimalSeparator(new Intl.NumberFormat(locale))));
+  return <BreakEvenView initial={initial} draft={draft} onDraftChange={(patch) => setDraft((previous) => ({ ...previous, ...patch }))} />;
+}
+
+export function BreakEvenView({ initial, draft, onDraftChange }: {
+  initial: Initial;
+  draft: BreakEvenDraft;
+  onDraftChange: (patch: Partial<BreakEvenDraft>) => void;
+}) {
+  const t = useTranslations("break_even");
+  const locale = useLocale();
+  const titleId = useId();
+  const statusId = useId();
+  const insertQuote = useContext(AnswerCardQuoteContext);
+  const [quoteError, setQuoteError] = useState<Exclude<ComposerQuoteResult, "inserted"> | null>(null);
+  const format = new Intl.NumberFormat(locale);
+  const decimal = decimalSeparator(format);
+  const original = fields.map((key) => parseBreakEvenAmount(initial[key] ?? ""));
+  const originalDraft = initialDraft(initial, decimal);
   const [anchors, setAnchors] = useState<Partial<Record<Field, bigint>>>({});
-  const values = fields.map((key) => millionths(draft[key].trim().replace(decimal, ".")));
+  const values = fields.map((key) => parseBreakEvenAmount(draft[key].trim().replace(decimal, ".")));
   const invalid = fields.filter((key, i) => draft[key].trim() && values[i] === null);
   const missing = fields.filter((_, i) => values[i] === null);
   const changed = fields.some((key) => draft[key] !== originalDraft[key]);
-  const units = quantity(values);
-  const baseline = quantity(original);
+  const units = breakEvenQuantity(values);
+  const baseline = breakEvenQuantity(original);
   let message = "";
   if (invalid.length) message = t("invalid", { fields: invalid.map((key) => t(key)).join(", ") });
   else if (missing.length) message = t("missing", { fields: missing.map((key) => t(key)).join(", ") });
@@ -192,7 +217,7 @@ function BreakEvenCard({ initial }: { initial: Initial }) {
             className={styles.reset}
             disabled={!changed}
             onClick={() => {
-              setDraft(originalDraft);
+              onDraftChange(originalDraft);
               setAnchors({});
             }}
           >
@@ -214,19 +239,45 @@ function BreakEvenCard({ initial }: { initial: Initial }) {
               invalid={invalid.includes(key)}
               statusId={statusId}
               onType={(text) => {
-                const next = millionths(text.trim().replace(decimal, "."));
+                const next = parseBreakEvenAmount(text.trim().replace(decimal, "."));
                 const base = original[index];
                 if (next !== null && next > 0n) {
                   const anchor = base && next <= 2n * base && next * 10n >= base ? base : next;
                   setAnchors((previous) => ({ ...previous, [key]: anchor }));
                 }
-                setDraft((previous) => ({ ...previous, [key]: text }));
+                onDraftChange({ [key]: text });
               }}
-              onChange={(text) => setDraft((previous) => ({ ...previous, [key]: text }))}
+              onChange={(text) => onDraftChange({ [key]: text })}
             />
           ))}
         </div>
       </div>
+      {insertQuote && (
+        <div className="break-even-card-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={Quote}
+            aria-disabled={missing.length > 0 || undefined}
+            aria-describedby={missing.length ? statusId : undefined}
+            onClick={() => {
+              if (missing.length) return;
+              const text = t("quote_text", {
+                currency: initial.currency ? ` (${initial.currency})` : "",
+                price: draft.unit_price.trim(),
+                cost: draft.unit_variable_cost.trim(),
+                fixed: draft.fixed_costs.trim(),
+                result: units === null ? t("unreachable") : t("quote_quantity", { units: format.format(units), count: Number(units) }),
+              });
+              const result = insertQuote(text);
+              setQuoteError(result === "inserted" ? null : result);
+            }}
+          >
+            {t("quote")}
+          </Button>
+          {quoteError && <Notice tone="error">{t(quoteError)}</Notice>}
+        </div>
+      )}
     </section>
   );
 }

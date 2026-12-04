@@ -111,7 +111,7 @@ describe("connection list", () => {
     const native = await connectionRow("native");
     expect(within(native).getByText("3 个模型")).toBeTruthy();
     expect(native.textContent).toContain("知识库在「模型分工」中修改rerank-x知识库重排重排 · 未验证");
-    expect(native.textContent).toContain("image-a图片生成未测试");
+    expect(native.textContent).toContain("image-a图像生成未测试");
     expect(native.textContent).toContain("search-a联网搜索未测试");
     // A knowledge-base declaration no role uses is not served.
     expect(native.textContent).not.toContain("unused-x");
@@ -125,10 +125,12 @@ describe("connection list", () => {
     expect(corp.textContent).toContain("embed-x知识库向量向量 · 未验证");
   });
 
-  it("verifies a knowledge-base model outside the catalog from its label, planning from the catalog-only draft", async () => {
+  it("verifies a knowledge-base model outside the catalog from the 验证 button beside its state, planning from the catalog-only draft", async () => {
     show("overview");
     const corp = await connectionRow("corp");
-    fireEvent.click(within(corp).getByRole("button", { name: /embed-x 向量: 还没有验证过/ }));
+    // The state is a status, not a button; the action beside it says what it verifies and why.
+    expect(within(corp).queryByRole("button", { name: /^向量 · 未验证/ })).toBeNull();
+    fireEvent.click(within(corp).getByRole("button", { name: "验证 embed-x 的向量（还没有验证过。）" }));
 
     await waitFor(() => expect(v2Mocks.createVerificationPlan).toHaveBeenCalledOnce());
     const body = v2Mocks.createVerificationPlan.mock.calls[0][0];
@@ -167,7 +169,7 @@ describe("connection editor", () => {
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["模型", "用途", "去修改"]);
     expect(useRows(table)).toEqual([
       ["rerank-x", "知识库重排", "在「模型分工」中修改"],
-      ["image-a", "图片生成", "在「外部能力」中修改"],
+      ["image-a", "图像生成", "在「外部能力」中修改"],
       ["search-a", "联网搜索", "在「外部能力」中修改"],
     ]);
     expect(within(uses).getAllByRole("link", { name: "在「外部能力」中修改" })[0].getAttribute("href")).toBe("/team/settings/models/external/");

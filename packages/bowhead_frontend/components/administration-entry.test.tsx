@@ -81,9 +81,11 @@ describe("AdministrationEntry", () => {
     vi.mocked(fetchMe).mockResolvedValue(USER);
     renderIntl(<AdministrationEntry />);
 
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "你没有可用的管理入口。",
+    // No destination is not an error: the state is announced politely, under the page title.
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("你没有可用的管理入口。"),
     );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("管理控制台");
     expect(replace).not.toHaveBeenCalled();
   });
 
@@ -97,8 +99,12 @@ describe("AdministrationEntry", () => {
       });
     renderIntl(<AdministrationEntry />);
 
-    await screen.findByRole("alert");
-    screen.getByRole("button", { name: "重试" }).click();
+    const alert = await screen.findByRole("alert");
+    // The page head keeps its title, and Retry is the state's action, outside the announced line.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("管理控制台");
+    const retry = screen.getByRole("button", { name: "重试" });
+    expect(alert.contains(retry)).toBe(false);
+    retry.click();
 
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/admin/turns/"),

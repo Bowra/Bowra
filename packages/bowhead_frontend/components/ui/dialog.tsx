@@ -39,12 +39,19 @@ import { liftedZIndex } from "@/lib/layer";
 
 export interface DialogProps {
   title: ReactNode;
+  /** A short line above the title: the dialog's kind or context ("Confirm", a memory's scope). Not part of the name. */
+  eyebrow?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   footer?: ReactNode;
   width?: number;
   /** While busy, Esc, backdrop clicks and the close button have no effect. */
   busy?: boolean;
+  /**
+   * A click on the backdrop closes the dialog (default). False keeps it open until Cancel, Close or Esc: for a choice
+   * that must be answered, such as clearing or deleting saved data.
+   */
+  closeOnBackdrop?: boolean;
   variant?: "center" | "drawer";
   closeLabel?: string;
   /** "top": keep confirmation above all layers (may open from drawers, other dialogs or editor overlays). */
@@ -532,11 +539,13 @@ function PortalOrInline({ mount, children }: { mount: "body" | "inline"; childre
 /** Standard dialog: settings-dialog title, body and footer around DialogShell. */
 export function Dialog({
   title,
+  eyebrow,
   children,
   onClose,
   footer,
   width = 520,
   busy = false,
+  closeOnBackdrop = true,
   variant = "center",
   closeLabel,
   layer = "base",
@@ -550,6 +559,7 @@ export function Dialog({
     <DialogShell
       onClose={onClose}
       busy={busy}
+      closeOnBackdrop={closeOnBackdrop}
       layer={layer}
       returnFocusRef={returnFocusRef}
       labelledBy={titleId}
@@ -564,6 +574,7 @@ export function Dialog({
     >
       <DialogFrame
         title={title}
+        eyebrow={eyebrow}
         titleId={titleId}
         variant={variant}
         busy={busy}
@@ -584,6 +595,7 @@ export function Dialog({
  */
 function DialogFrame({
   title,
+  eyebrow,
   titleId,
   variant,
   busy,
@@ -593,6 +605,7 @@ function DialogFrame({
   children,
 }: {
   title: ReactNode;
+  eyebrow?: ReactNode;
   titleId: string;
   variant: "center" | "drawer";
   busy: boolean;
@@ -604,11 +617,19 @@ function DialogFrame({
   const tCommon = useTranslations("common");
   const { sheet, dragHandlers } = useContext(DialogSheetContext);
   const closeName = closeLabel ?? tCommon("close");
+  const titleNode = <h3 id={titleId} className="settings-dialog__title">{title}</h3>;
+  // The eyebrow sits above the title in every presentation; the title alone names the dialog.
+  const heading = eyebrow ? (
+    <div className="settings-dialog__heading">
+      <div className="settings-dialog__eyebrow">{eyebrow}</div>
+      {titleNode}
+    </div>
+  ) : titleNode;
   let head: ReactNode;
   if (sheet) {
     head = (
       <div className="ui-dialog-sheet-head" {...dragHandlers}>
-        <h3 id={titleId} className="settings-dialog__title">{title}</h3>
+        {heading}
         <IconButton
           className="ui-dialog-sheet-close"
           label={closeName}
@@ -623,12 +644,12 @@ function DialogFrame({
   } else if (variant === "drawer") {
     head = (
       <div className="settings-dialog__drawer-head">
-        <h3 id={titleId} className="settings-dialog__title">{title}</h3>
+        {heading}
         <IconButton label={closeName} icon={<X size={16} />} disabled={busy} onClick={onClose} />
       </div>
     );
   } else {
-    head = <h3 id={titleId} className="settings-dialog__title">{title}</h3>;
+    head = heading;
   }
   return (
     <>

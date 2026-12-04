@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { Button } from "@/components/ui/button";
 import type { SubagentDraftRequestContext } from "@/lib/subagent-draft-context";
 import { listManualSubagentDrafts, type SubagentDraftListItem } from "@/lib/subagent-drafts-api";
 import styles from "./agent-creation-prompt.module.css";
@@ -52,24 +53,26 @@ export function AgentCreationComposerHint({
             {named.map((draft, index) => (
               <Fragment key={draft.draft_id}>
                 {index ? " · " : null}
-                <button type="button" className={`${styles.link}${index ? "" : ` ${styles.firstDraft}`}`} onClick={() => onOpenDraft(draft.draft_id)}>
-                  {draft.title || t("entry_untitled")}
-                </button>
+                {/* A long title is cut to one line; the native title keeps the whole of it for mouse users. */}
+                <Button size="sm" variant="ghost" className={`${styles.draftLink}${index ? "" : ` ${styles.firstDraft}`}`}
+                  title={draft.title || undefined} onClick={() => onOpenDraft(draft.draft_id)}>
+                  <span className={styles.draftTitle}>{draft.title || t("entry_untitled")}</span>
+                </Button>
               </Fragment>
             ))}
             {more > 0 ? (
               <>
                 {" · "}
-                <button type="button" className={styles.link} onClick={onShowAllDrafts}>
+                <Button size="sm" variant="ghost" onClick={onShowAllDrafts}>
                   {t("coach_entry_drafts_more", { count: more })}
-                </button>
+                </Button>
               </>
             ) : null}
           </span>
         ) : null}
-        <button type="button" className={`${styles.link} ${styles.manual}`} onClick={onNewDraft}>
+        <Button size="sm" variant="ghost" className={styles.manual} onClick={onNewDraft}>
           {t("coach_entry_manual")}
-        </button>
+        </Button>
       </div>
     </div>
   );

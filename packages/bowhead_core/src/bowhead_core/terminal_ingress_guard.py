@@ -18,7 +18,6 @@ _LEGACY_MUTATORS = frozenset(
         "mark_completed",
         "mark_failed",
         "record_turn",
-        "revive_session",
         "soft_delete_session",
     }
 )

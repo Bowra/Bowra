@@ -485,9 +485,13 @@ describe("AgentEvalPanel", () => {
       expect((await screen.findByTestId("held-out-1")).getAttribute("aria-checked")).toBe("true");
       const first = screen.getByTestId("held-out-0");
       expect(first.getAttribute("aria-checked")).toBe("false");
-      // One line under each switch; the details sit behind the question mark (decision 21).
-      expect(screen.getAllByText("Coach can't see this case, so it checks whether a change really helped.")).toHaveLength(2);
-      fireEvent.click(screen.getAllByRole("button", { name: "About held out" })[0]);
+      // What held out means is written once above the cases (config-form R1); each switch is described by that line,
+      // and the details sit behind its one question mark.
+      const intro = screen.getByText("Coach can't see cases switched to Held out, so they check whether a change really helped.");
+      expect(first.getAttribute("aria-describedby")).toBe(intro.id);
+      expect(screen.getByTestId("held-out-1").getAttribute("aria-describedby")).toBe(intro.id);
+      expect(screen.getAllByRole("button", { name: "About held out" })).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "About held out" }));
       const help = await screen.findByRole("dialog", { name: "What “held out” means" });
       expect(help.textContent).toContain("Release checks always run every case, held-out ones included.");
       fireEvent.keyDown(document, { key: "Escape" });

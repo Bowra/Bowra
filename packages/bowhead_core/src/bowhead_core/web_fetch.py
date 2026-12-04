@@ -1,20 +1,7 @@
-"""`web_fetch` tool — 抓取已知 URL 的网页正文（转 markdown）.
+"""Fetch the body of a known URL for the calling Agent.
 
-闭环: web_search 给 URL → web_fetch 读正文 → Lead 带 (来源: URL) 引用.
-也独立可用: 用户在 chat 贴 URL → 直接 fetch.
-
-设计 (docs/web-fetch-tool-design.md) + code-review 加固:
-- 安全核心**复用** ssrf_guard.build_guarded_async_client()（fail-closed, 每个 request 重解析 +
-  验 IP, 防 DNS rebinding/内网/元数据/危险端口）.
-- **流式 + 真字节预算** 读 body（_HARD_MAX_BYTES）——aiter_bytes 给的是解压后字节, 封死
-  gzip-bomb / 无 Content-Length 的无界缓冲（review P1）.
-- HTML→markdown: **正则预清洗** CDATA 危险块(script/style/svg/head/...)+ title 正则提取,
-  再用简化 html.parser 取正文 —— 不再用 skip-depth 计数器跳结构标签, 故未闭合 nav/header/
-  footer/form 不会再吞掉整页（review P1: 未闭合标签丢内容）. 零新依赖, `_extract` 可插拔.
-- 凭据 (Tier-1 header): 仅发给用户指定的 **origin(scheme+host+port)**, 跨 origin 重定向剥除,
-  值经 header-safe 清洗(去 CR/LF 防注入), 绝不持久化/日志/回显.
-- 解码: 优先 HTTP header charset, 否则嗅探 <meta charset>(GBK 中文页), 否则 utf-8.
-- 失败静默降级返 {"error": "<reason>"}, 不 raise.
+The search, retrieval, and source-link contract is documented in the private
+repository at docs/design/chat-web-links-tech-design.md#web-search-and-page-retrieval.
 """
 
 from __future__ import annotations

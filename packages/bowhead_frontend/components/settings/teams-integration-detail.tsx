@@ -10,13 +10,14 @@ import { SaveBar } from "@/components/ui/save-bar";
 import { SecretInput } from "@/components/ui/secret-input";
 import { usePageLeaveGuard } from "@/components/ui/use-dirty-close";
 import { ApiError } from "@/lib/api-client";
-import { useAppRouter } from "@/lib/use-app-router";
 import { toast } from "@/lib/use-toast";
 import { fetchTeamsAdminConfig, TeamsAdminConfig, updateTeamsAdminConfig } from "@/lib/teams-integration-api";
 
 import { withUiHooks } from "./ui-hook-classes";
 import rawStyles from "./integration-pages.module.css";
-import { CharIconText } from "@/components/char-icon";
+import { useSettingsHeaderSlot } from "@/components/settings/settings-shell";
+import { Button } from "@/components/ui/button";
+import { Banner } from "@/components/ui/banner";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
 // Append a global ui-integ-* hook to each class (new appearance in styles/ui-refresh-pages-settings.css).
@@ -46,7 +47,6 @@ function missingFields(cause: unknown): TeamsField[] {
 }
 
 export function TeamsIntegrationDetail() {
-  const router = useAppRouter();
   const t = useTranslations("settings.integrations.teams");
   const tCommon = useTranslations("settings.integrations.detail_common");
   const common = useTranslations("common");
@@ -148,6 +148,14 @@ export function TeamsIntegrationDetail() {
     } finally { setSaving(false); }
   };
 
+  // The setup guide toggle is the head's action; the route draws the rest of the head.
+  useSettingsHeaderSlot({
+    actions: (
+      <Button aria-expanded={helpOpen} onClick={() => setHelpOpen(!helpOpen)}>
+        {helpOpen ? t("help_hide") : t("help_show")}
+      </Button>
+    ),
+  });
   const problems = (Object.keys(errors) as TeamsField[]).filter((field) => errors[field]);
   const textField = (field: TextField, consoleKey: string | null, extra: { hint?: string; optional?: boolean } = {}) => (
     <Field
@@ -163,13 +171,8 @@ export function TeamsIntegrationDetail() {
   );
 
   return <div className={styles.page}>
-    <button className={styles.backButton} type="button" onClick={() => router.push("/team/settings/integrations/")}><CharIconText ch="←">{tCommon("back")}</CharIconText></button>
-    <header className={styles.pageHeader}>
-      <div><p className={styles.eyebrow}>{t("eyebrow")}</p><h1 className="ui-page-title">Microsoft Teams</h1><p className="ui-page-desc">{t("description")}</p></div>
-      <button className={styles.secondaryButton} type="button" onClick={() => setHelpOpen(!helpOpen)}>{helpOpen ? t("help_hide") : t("help_show")}</button>
-    </header>
     {helpOpen ? <TeamsHelp /> : null}
-    {loadError ? <div className={`${styles.statusBanner} ${styles.statusBannerWarn}`}><strong>{t("error_title")}</strong><p>{loadError}</p></div> : null}
+    {loadError ? <Banner tone="warning" title={t("error_title")}>{loadError}</Banner> : null}
     {config && draft ? <section className="ui-group ui-integ-form-group" aria-labelledby="teams-form-title">
       <div className="ui-group-head ui-group-head--aside">
         <div>

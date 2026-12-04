@@ -18,6 +18,7 @@ import {
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import type { ShellButton, ShellStatus } from "./editor-shell";
 import styles from "./phone-parts.module.css";
 
@@ -41,9 +42,12 @@ export function PhoneTopBar({ filename, status, onExit, onCloseFullView }: {
       </div>
       <Button variant="plain" className={styles.touch} onClick={onExit}>{t("exit")}</Button>
       {onCloseFullView ? (
-        <button type="button" className={`v2-icon-btn ${styles.iconTouch}`} aria-label={t("close_full_view")} title={t("close_full_view")} onClick={onCloseFullView}>
-          <LucideGlyph icon={LucideX} size={16} aria-hidden="true" />
-        </button>
+        <IconButton
+          className={styles.iconTouch}
+          label={t("close_full_view")}
+          icon={<LucideGlyph icon={LucideX} size={16} />}
+          onClick={onCloseFullView}
+        />
       ) : null}
     </header>
   );

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { BUILD_EDITION } from "@/lib/product-identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -5,15 +6,20 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { renderIntl } from "@/__tests__/intl-render";
 import { chooseRowAction, expectConfirmGate, menuItemNames, openRowMenu } from "@/__tests__/row-actions";
 import { SettingsPeople } from "./people";
+import { SettingsHeaderHost } from "./settings-shell";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import TeamPeopleSettingsPage from "@/app/(app)/team/settings/people/page";
 import * as accessApi from "@/lib/admin-access-api";
 import { fetchMe, type MeUser } from "@/lib/auth-api";
 import {
   AdminMembersError,
   createCredentialRecovery,
   createLocalMember,
+  downloadTeamMemberTemplate,
   fetchAdminMembers,
   fetchTeamInvitesPage,
   inviteTeamMember,
+  importTeamMembers,
   deactivateTeamMember,
   fetchMemberWorkspaceGrants,
   resendTeamInvite,
@@ -28,6 +34,7 @@ import { getAuthCapabilities } from "@/lib/invite-api";
 import { fetchTeamSpaces } from "@/lib/admin-spaces-api";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ replace }) }));
 
@@ -41,10 +48,12 @@ vi.mock("@/lib/admin-members-api", () => ({
     }
   },
   createLocalMember: vi.fn(),
+  downloadTeamMemberTemplate: vi.fn(),
   createCredentialRecovery: vi.fn(),
   fetchAdminMembers: vi.fn(),
   fetchTeamInvitesPage: vi.fn(),
   inviteTeamMember: vi.fn(),
+  importTeamMembers: vi.fn(),
   resendTeamInvite: vi.fn(),
   revokeTeamInvite: vi.fn(),
   changeTeamRole: vi.fn(),
@@ -132,6 +141,15 @@ const pendingInvite: TeamInviteRow = {
   revoked_at: null,
 };
 
+/** SettingsPeople under the head its route gives it: the page's role line and Add action land in that head. */
+function PeopleWithHead() {
+  return (
+    <SettingsHeaderHost header={<SettingsPageHeader title="成员" />}>
+      <SettingsPeople />
+    </SettingsHeaderHost>
+  );
+}
+
 async function openLocalNameField(label: string) {
   fireEvent.click(await screen.findByRole("button", { name: label === "Name" ? "Add Member" : "添加成员" }));
   return screen.findByLabelText(label);
@@ -170,6 +188,92 @@ describe("SettingsPeople", () => {
     });
   }
 
+  it("keeps the route's head with its title while the role is checked and when access is denied", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    let resolveMe: (me: MeUser) => void = () => {};
+    vi.mocked(fetchMe).mockReturnValue(new Promise<MeUser>((resolve) => { resolveMe = resolve; }));
+    renderIntl(<TeamPeopleSettingsPage />);
+    const head = screen.getByRole("banner");
+    expect(within(head).getByRole("heading", { level: 1, name: "成员" })).toBeTruthy();
+    expect(head.querySelector(".ui-page-header__eyebrow")?.textContent).toBe("团队访问");
+    expect(screen.getByRole("status").textContent).toContain("正在确认");
+    expect(head.querySelector(".ui-page-header__actions")).toBeNull();
+
+    resolveMe({ ...baseMe, team_role: "member", is_team_admin: false });
+    expect((await screen.findByRole("alert")).textContent).toContain("只有团队负责人或团队管理员");
+    expect(screen.getByRole("heading", { level: 1, name: "成员" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "添加成员" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "批量导入" })).toBeNull();
+    expect(fetchAdminMembers).not.toHaveBeenCalled();
+  });
+
+  it("adds the page's role line and Add action to the route's head once the page loads", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    renderIntl(<TeamPeopleSettingsPage />);
+    const add = await screen.findByRole("button", { name: "添加成员" });
+    const head = screen.getByRole("banner");
+    expect(head.querySelector(".ui-page-header__actions")?.contains(add)).toBe(true);
+    expect(head.querySelector(".ui-page-header__meta")?.textContent).toBe("你的角色： 管理员");
+    // One head: the page no longer draws its own H1.
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("previews a member import and submits it only when the admin starts it", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    const report = {
+      space_checks: ["a".repeat(32)],
+      counts: { created: 1, joined: 0, invited: 0, existing: 0, spaces: 1, skipped_spaces: 1, errors: 0 },
+      rows: [{ line: 2, email: "new@example.com", space: "Marketing；Missing", member_status: "created", spaces: [
+        { name: "Marketing", status: "space_added" }, { name: "Missing", status: "space_missing" },
+      ] }],
+    };
+    vi.mocked(importTeamMembers).mockResolvedValue(report);
+    renderIntl(<TeamPeopleSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "批量导入" }));
+    expect(screen.getByText(/市场部；客户支持/)).toBeTruthy();
+    const file = new File(["邮箱,空间\nnew@example.com,Marketing；Missing"], "members.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByTestId("team-member-import-file"), { target: { files: [file] } });
+    await screen.findByRole("list", { name: "导入预览" });
+    expect(importTeamMembers).toHaveBeenCalledTimes(1);
+    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "preview", file);
+    expect(screen.getByText(/Marketing · 授予只读成员权限/)).toBeTruthy();
+    expect(screen.getByText(/Missing · 找不到空间/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
+    await screen.findByRole("list", { name: "导入结果" });
+    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "apply", file, report.space_checks);
+    expect(screen.getByText(/通过邮箱自行设置密码/)).toBeTruthy();
+    await waitFor(() => expect(fetchAdminMembers).toHaveBeenCalledTimes(2));
+  });
+
+  it("explains when the space column expands beyond the import limit", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    vi.mocked(importTeamMembers).mockRejectedValue(new AdminMembersError(422, "space_data_size", ""));
+    renderIntl(<TeamPeopleSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "批量导入" }));
+    const file = new File(["workbook fixture"], "members.xlsx");
+    fireEvent.change(screen.getByTestId("team-member-import-file"), { target: { files: [file] } });
+    expect(await screen.findByText(/空间列的文本超过 2 MiB.*拆成更小的文件/)).toBeTruthy();
+  });
+
+  it("shows localized guidance when the member template cannot be generated", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    vi.mocked(downloadTeamMemberTemplate).mockRejectedValue(new AdminMembersError(503, "template_unavailable", ""));
+    renderIntl(<TeamPeopleSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "批量导入" }));
+    fireEvent.click(screen.getByRole("button", { name: "下载 Excel 模板（推荐）" }));
+    expect(await screen.findByText(/无法下载模板。模板暂时无法生成。请重新下载，或联系管理员。/)).toBeTruthy();
+    expect(downloadTeamMemberTemplate).toHaveBeenCalledWith(baseMe.team_id, "zh-CN", "xlsx");
+  });
+
   it("opens the Team organization profile from a member row when local directory management is enabled", async () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
@@ -177,7 +281,7 @@ describe("SettingsPeople", () => {
     const read = vi.spyOn(accessApi, "fetchOrganizationProfile").mockResolvedValue({
       department: "Sales", title: "Manager", manager_label: null, manager_id: null, revision: 1,
     });
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await screen.findByRole("button", { name: "Member 的更多操作" });
     openMemberMoreMenu("Member");
     fireEvent.click(await screen.findByRole("menuitem", { name: /任职资料/ }));
@@ -194,7 +298,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
       user_id: "u_other", display_name: "Alice", email: "alice@example.com", items: [],
     });
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await screen.findByRole("dialog", { name: "Alice 的空间授权" });
     expect(fetchMemberWorkspaceGrants).toHaveBeenCalledWith("u_other");
     expect(upsertMemberWorkspaceGrant).not.toHaveBeenCalled();
@@ -209,7 +313,7 @@ describe("SettingsPeople", () => {
     window.history.replaceState({}, "", "/team/settings/people/?member=u_other");
     vi.mocked(fetchAdminMembers).mockResolvedValue({ ...members, your_role: "member" });
     vi.mocked(fetchMe).mockResolvedValue({ ...baseMe, team_role: "member", is_team_admin: false });
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await screen.findByRole("searchbox", { name: "搜索成员" });
     expect(fetchMemberWorkspaceGrants).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -220,7 +324,7 @@ describe("SettingsPeople", () => {
     window.history.replaceState({}, "", "/team/settings/people/?member=u_other&team=team_other");
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await screen.findByText("请先切换至发出通知的团队，再打开此通知以管理该成员的空间权限。");
     expect(fetchMemberWorkspaceGrants).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -251,7 +355,7 @@ describe("SettingsPeople", () => {
       return { ...members, items, total: items.length };
     });
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     const search = await screen.findByRole("searchbox", { name: "搜索成员" });
     fireEvent.change(search, { target: { value: query } });
@@ -275,7 +379,7 @@ describe("SettingsPeople", () => {
       total: 26,
     }));
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "选择 Member" }));
     expect(screen.getByText("已选 1 人（仅当前页）")).toBeTruthy();
@@ -290,7 +394,7 @@ describe("SettingsPeople", () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
     vi.mocked(fetchAdminMembers).mockResolvedValue({ ...members, total: 26 });
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await waitFor(() => expect(fetchAdminMembers).toHaveBeenCalledWith(expect.objectContaining({ size: 10 })));
     expect((screen.getByRole("combobox", { name: "每页显示" }) as HTMLSelectElement).value).toBe("10");
@@ -307,7 +411,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue({ ...members, total: 80 });
     vi.mocked(fetchTeamInvitesPage).mockResolvedValue({ invites: [pendingInvite], total: 80, page: 2, size: 50 });
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await waitFor(() => expect(fetchAdminMembers).toHaveBeenCalledWith(expect.objectContaining({ page: 2, size: 50 })));
     await waitFor(() => expect(fetchTeamInvitesPage).toHaveBeenCalledWith(expect.objectContaining({ page: 2, size: 50 })));
@@ -319,7 +423,7 @@ describe("SettingsPeople", () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     const row = (await screen.findByText("member@example.com")).closest("tr");
     expect(row).not.toBeNull();
@@ -331,7 +435,7 @@ describe("SettingsPeople", () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "选择 Member" }));
     expect(screen.getByRole("button", { name: "批量移出" })).toBeTruthy();
@@ -353,7 +457,7 @@ describe("SettingsPeople", () => {
       return new Promise<AdminMembersListResp>(() => {});
     });
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByRole("tab", { name: "成员 10" });
     fireEvent.change(screen.getByRole("combobox", { name: "团队角色" }), {
@@ -377,7 +481,7 @@ describe("SettingsPeople", () => {
       email_sent: false,
       invite_url: `https://example.test/invite/${email}`,
     }));
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
     fireEvent.click(screen.getByRole("radio", { name: "批量邀请" }));
@@ -395,7 +499,7 @@ describe("SettingsPeople", () => {
     arrangeInviteAvailable();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
     fireEvent.click(screen.getByRole("radio", { name: "批量邀请" }));
@@ -405,14 +509,34 @@ describe("SettingsPeople", () => {
 
     expect(screen.getByText("已识别 2 个有效邮箱，已忽略 1 个重复邮箱")).toBeTruthy();
     expect(screen.getByText("请修正无效邮箱：broken")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "发送批量邀请" })).toHaveProperty("disabled", true);
+    // Not disabled for the invalid address (config-form D1): the click sends nothing and leaves the named problem.
+    const send = screen.getByRole("button", { name: "发送批量邀请" });
+    expect(send).toHaveProperty("disabled", false);
+    fireEvent.click(send);
+    expect(inviteTeamMember).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "邮箱列表" }).getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("names an empty invitation under its field and the drawer's close button as 关闭", async () => {
+    arrangeInviteAvailable();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    renderIntl(<PeopleWithHead />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
+    expect(screen.getByRole("button", { name: "关闭" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "发送邀请" }));
+    expect(inviteTeamMember).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("请填写「邮箱」。");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "邮箱" })));
   });
 
   it("imports CSV addresses into the batch invitation draft for review", async () => {
     arrangeInviteAvailable();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
     fireEvent.click(screen.getByRole("radio", { name: "批量邀请" }));
@@ -441,7 +565,7 @@ describe("SettingsPeople", () => {
       },
     });
     vi.mocked(deactivateTeamMember).mockResolvedValue({ ok: true });
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByText("Member");
     openMemberMoreMenu("Member");
@@ -470,7 +594,7 @@ describe("SettingsPeople", () => {
       if (userId === "u_second") throw new AdminMembersError(422, "last_workspace_admin", "blocked");
       return { ok: true };
     });
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "选择 Member" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "选择 Second" }));
@@ -488,7 +612,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByRole("tab", { name: /成员/ });
     expect(screen.getByRole("button", { name: "添加成员" })).toBeTruthy();
@@ -512,7 +636,7 @@ describe("SettingsPeople", () => {
     });
     vi.mocked(transferTeamOwnership).mockResolvedValue({ ok: true, owner_user_id: "u_member" });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByRole("tab", { name: /成员/ });
     openMemberMoreMenu("Member");
@@ -527,7 +651,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-    renderIntl(<SettingsPeople />, { locale: "en-US" });
+    renderIntl(<PeopleWithHead />, { locale: "en-US" });
 
     fireEvent.click(await screen.findByRole("button", { name: "Add Member" }));
     await screen.findByRole("heading", { name: "Add Member" });
@@ -563,7 +687,7 @@ describe("SettingsPeople", () => {
       value: { writeText },
     });
 
-    renderIntl(<SettingsPeople />, { locale: "en-US" });
+    renderIntl(<PeopleWithHead />, { locale: "en-US" });
 
     fireEvent.change(await openLocalNameField("Name"), {
       target: { value: "New Member" },
@@ -654,7 +778,7 @@ describe("SettingsPeople", () => {
         new AdminMembersError(409, code, code),
       );
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       const nameLabel = locale === "en-US" ? "Name" : "姓名";
       const emailLabel = locale === "en-US" ? "Email" : "邮箱";
@@ -677,7 +801,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.change(await openLocalNameField("姓名"), {
       target: { value: "New Member" },
@@ -716,7 +840,7 @@ describe("SettingsPeople", () => {
         ),
       );
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       fireEvent.change(await openLocalNameField(nameLabel), {
         target: { value: "New Member" },
@@ -757,7 +881,7 @@ describe("SettingsPeople", () => {
       ],
     });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByRole("searchbox", { name: "搜索成员" });
     openMemberMoreMenu("Member");
@@ -791,7 +915,7 @@ describe("SettingsPeople", () => {
     });
     vi.mocked(upsertMemberWorkspaceGrant).mockResolvedValue({ ok: true });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findAllByText("Member");
     openMemberMoreMenu("Member");
@@ -822,7 +946,7 @@ describe("SettingsPeople", () => {
         joined_at: "2026-06-03T00:00:00Z",
       }],
     });
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findAllByText("Member");
     openMemberMoreMenu("Member");
@@ -935,7 +1059,7 @@ describe("SettingsPeople", () => {
       vi.mocked(upsertMemberWorkspaceGrant).mockRejectedValue(actionError);
     }
 
-    renderIntl(<SettingsPeople />, { locale });
+    renderIntl(<PeopleWithHead />, { locale });
 
     await screen.findAllByText("Member");
     openMemberMoreMenu("Member", locale === "zh-CN" ? "Member 的更多操作" : "More actions for Member");
@@ -991,7 +1115,7 @@ describe("SettingsPeople", () => {
       new AdminMembersError(422, "error", "role: Input should match pattern"),
     );
 
-    renderIntl(<SettingsPeople />, { locale });
+    renderIntl(<PeopleWithHead />, { locale });
 
     await screen.findAllByText("Member");
     openMemberMoreMenu("Member", locale === "zh-CN" ? "Member 的更多操作" : "More actions for Member");
@@ -1017,7 +1141,7 @@ describe("SettingsPeople", () => {
       ),
     );
 
-    renderIntl(<SettingsPeople />, { locale: "en-US" });
+    renderIntl(<PeopleWithHead />, { locale: "en-US" });
 
     await screen.findAllByText("Member");
     openMemberMoreMenu("Member", "More actions for Member");
@@ -1046,7 +1170,7 @@ describe("SettingsPeople", () => {
       ),
     );
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByText("Owner");
     openMemberMoreMenu("Owner");
@@ -1066,7 +1190,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockRejectedValue(new Error("identity down"));
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByText(/暂时无法确认你的账号身份/);
     expect(screen.getByText("Admin")).toBeTruthy();
@@ -1078,7 +1202,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockRejectedValue(new Error("backend down"));
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByText(/成员加载失败/);
     expect(screen.queryByText("Admin")).toBeNull();
@@ -1091,7 +1215,7 @@ describe("SettingsPeople", () => {
       .mockRejectedValueOnce(new Error("network down"));
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByText("Admin");
     fireEvent.click(screen.getByText("刷新"));
@@ -1113,7 +1237,7 @@ describe("SettingsPeople", () => {
       email_sent: false,
     });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     const input = await openInviteEmail();
     fireEvent.change(input, { target: { value: "new@example.com" } });
@@ -1160,7 +1284,7 @@ describe("SettingsPeople", () => {
       ],
     });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     const input = await openInviteEmail();
     await screen.findByLabelText("Sales");
@@ -1168,10 +1292,15 @@ describe("SettingsPeople", () => {
     const spaceSearch = screen.getByRole("searchbox", { name: "搜索空间" });
     expect(teamOnly.compareDocumentPosition(spaceSearch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(input, { target: { value: "new@example.com" } });
-    expect(
-      (screen.getByRole("button", { name: "发送邀请" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    // 发送邀请 is not disabled for a missing space (config-form D1): the click names it under the space list.
+    const send = screen.getByRole("button", { name: "发送邀请" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(inviteTeamMember).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("请至少选择一个空间，或明确选择「仅加入团队」。");
+    expect(spaceSearch.getAttribute("aria-invalid")).toBe("true");
     fireEvent.click(screen.getByLabelText("Sales"));
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("接受后加入 1 个空间 · 空间角色：成员")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "发送邀请" }));
 
@@ -1202,7 +1331,7 @@ describe("SettingsPeople", () => {
       revision: 1,
     })));
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await openInviteEmail();
     fireEvent.click(await screen.findByLabelText("Sales"));
     const search = screen.getByRole("searchbox", { name: "搜索空间" });
@@ -1269,7 +1398,7 @@ describe("SettingsPeople", () => {
         new AdminMembersError(409, code, code),
       );
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       fireEvent.change(await openInviteEmail(), {
         target: { value: "new@example.com" },
@@ -1299,7 +1428,7 @@ describe("SettingsPeople", () => {
       vi.mocked(fetchAdminMembers).mockResolvedValue(members);
       vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       fireEvent.change(await openInviteEmail(), {
         target: { value: "invalid-email" },
@@ -1336,7 +1465,7 @@ describe("SettingsPeople", () => {
         ),
       );
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       fireEvent.change(await openInviteEmail(), {
         target: { value: "new@example.com" },
@@ -1461,7 +1590,7 @@ describe("SettingsPeople", () => {
         vi.mocked(resendTeamInvite).mockRejectedValue(error);
       }
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       fireEvent.click(await screen.findByRole("tab", { name: /待接受邀请|Pending Invites/ }));
       await screen.findByText("pending@example.com");
@@ -1611,7 +1740,7 @@ describe("SettingsPeople", () => {
         new AdminMembersError(409, code, code),
       );
 
-      renderIntl(<SettingsPeople />, { locale });
+      renderIntl(<PeopleWithHead />, { locale });
 
       await screen.findAllByText("Member");
       openMemberMoreMenu("Member", locale === "zh-CN" ? "Member 的更多操作" : "More actions for Member");
@@ -1631,7 +1760,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     vi.mocked(deactivateTeamMember).mockResolvedValue({ ok: true });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     await screen.findByText("Member");
     openMemberMoreMenu("Member");
@@ -1652,7 +1781,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     vi.mocked(fetchTeamInvitesPage).mockResolvedValue({ invites: [pendingInvite], total: 1, page: 1, size: 25 });
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     expect(await screen.findByRole("searchbox", { name: "搜索成员" })).toBeTruthy();
     expect(screen.queryByLabelText("姓名")).toBeNull();
@@ -1671,7 +1800,7 @@ describe("SettingsPeople", () => {
       page: 1,
       size: 25,
     }));
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
 
     fireEvent.click(await screen.findByRole("tab", { name: "待接受邀请 1" }));
     expect(screen.getByText("pending@example.com")).toBeTruthy();
@@ -1701,7 +1830,7 @@ describe("SettingsPeople", () => {
       revision: 1,
     })));
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await openInviteEmail();
     await screen.findByLabelText("Space 21");
     for (let index = 1; index <= 20; index += 1) {
@@ -1716,7 +1845,7 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
 
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     await screen.findByText("Member");
     openMemberMoreMenu("Member");
     fireEvent.click(screen.getByRole("menuitem", { name: "移出团队…" }));
@@ -1746,7 +1875,7 @@ describe("pending invite row actions menu", () => {
     vi.mocked(fetchTeamInvitesPage).mockResolvedValue({ invites: [pendingInvite], total: 1, page: 1, size: 25 });
     vi.mocked(resendTeamInvite).mockResolvedValue(undefined as never);
     vi.mocked(revokeTeamInvite).mockResolvedValue(undefined as never);
-    renderIntl(<SettingsPeople />);
+    renderIntl(<PeopleWithHead />);
     fireEvent.click(await screen.findByRole("tab", { name: /待接受邀请/ }));
     await screen.findByText("pending@example.com");
     expect(screen.queryByRole("button", { name: "重发" })).toBeNull();

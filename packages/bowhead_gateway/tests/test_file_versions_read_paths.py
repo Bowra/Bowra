@@ -165,6 +165,14 @@ async def test_the_versions_list_follows_the_owner_results_fences(stores, versio
         await db.commit()
     listed = client.post("/api/v1/sessions/s_v/results/versions", json={"artifact_id": third.id}).json()["versions"]
     assert [row["artifact_id"] for row in listed] == [third.id, first.id], "Deleted versions are not listed"
+    # A chat card naming the removed version still finds its file's live versions (critique D1).
+    from_removed = client.post("/api/v1/sessions/s_v/results/versions", json={"artifact_id": second.id})
+    assert from_removed.status_code == 200, from_removed.text
+    assert [(row["artifact_id"], row["latest"]) for row in from_removed.json()["versions"]] == [(third.id, True), (first.id, False)]
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE artifacts SET deleted_at='2026-11-13T00:00:00Z' WHERE id=?", (other.id,))
+        await db.commit()
+    assert client.post("/api/v1/sessions/s_v/results/versions", json={"artifact_id": other.id}).status_code == 404, "Nothing of it remains"
 
     viewer.id = "u_intruder"
     assert client.post("/api/v1/sessions/s_v/results/versions", json={"artifact_id": first.id}).status_code == 404

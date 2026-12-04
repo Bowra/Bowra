@@ -6,7 +6,10 @@ import { Download } from "lucide-react";
 
 import { CharIcon } from "@/components/char-icon";
 import { fmtSize } from "@/components/chat/step-list/ChatInlineFile";
+import { X } from "@/components/icons";
 import { DialogShell } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
+import { EmptyState } from "@/components/ui/state-block";
 import { appPath } from "@/lib/base-path";
 import { formatDateTime } from "@/lib/locale";
 import { listResultVersions, type ResultFileVersionDTO } from "@/lib/results-api";
@@ -66,21 +69,19 @@ export function FileVersionsDrawer({
       <div className="rc-exports-head">
         <span className="rc-exports-title">{t("file_versions_title")}</span>
         <span className="rc-exports-scope">{t("file_versions_scope")}</span>
-        <button type="button" className="rc-export-toast-x" onClick={onClose} aria-label={t("file_versions_close")}>
-          <CharIcon ch="✕" />
-        </button>
+        <IconButton label={t("file_versions_close")} icon={<X />} onClick={onClose} />
       </div>
       <div className="rc-exports-list bh-scroll" aria-busy={state === "loading" || undefined}>
         {state === "loading" ? <div className="rc-exports-empty">…</div> : null}
         {state === "failed" ? (
-          <div className="rc-exports-empty" role="alert">
-            {t("file_versions_failed")}{" "}
-            <button type="button" className="rc-pill-btn" onClick={() => setAttempt((value) => value + 1)}>
-              {t("file_versions_retry")}
-            </button>
-          </div>
+          <EmptyState
+            kind="error"
+            layout="list"
+            title={t("file_versions_failed")}
+            primaryAction={{ label: t("file_versions_retry"), onClick: () => setAttempt((value) => value + 1) }}
+          />
         ) : null}
-        {state === "ready" && versions.length === 0 ? <div className="rc-exports-empty">{t("file_versions_empty")}</div> : null}
+        {state === "ready" && versions.length === 0 ? <EmptyState layout="list" title={t("file_versions_empty")} /> : null}
         {state === "ready"
           ? versions.map((version) => {
               const label = t("file_version_label", { number: version.version_no });

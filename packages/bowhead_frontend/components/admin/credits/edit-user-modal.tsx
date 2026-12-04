@@ -12,7 +12,7 @@
  *   - balance change > 100,000 → second confirmation
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -22,6 +22,9 @@ import {
 } from "@/lib/admin-credits-api";
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import type { CreditCapabilities } from "@/lib/auth-api";
 import { CharIcon } from "@/components/char-icon";
 
@@ -56,24 +59,25 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
   const balanceLargeChange = balanceChanged
     && Math.abs(balanceNum - user.credit_balance) > 100_000;
 
-  const validate = (): string | null => {
-    if (quotaChanged) {
-      if (isNaN(quotaNum) || quotaNum < 1 || quotaNum > 999_999_999) {
-        return t("quota_invalid");
-      }
+  // Config-form: a value out of range is named under its own field; request failures stay at the foot.
+  const [fieldErrors, setFieldErrors] = useState<{ quota?: string; balance?: string }>({});
+  const idBase = useId();
+  const { requestClose, guardDialog } = useDirtyCloseGuard(hasChanges && !saving, onClose);
+  const validate = (): boolean => {
+    const found: { quota?: string; balance?: string } = {};
+    if (quotaChanged && (isNaN(quotaNum) || quotaNum < 1 || quotaNum > 999_999_999)) found.quota = t("quota_invalid");
+    if (balanceChanged && (isNaN(balanceNum) || balanceNum < 0 || balanceNum > 999_999_999)) found.balance = t("balance_invalid");
+    setFieldErrors(found);
+    if (found.quota || found.balance) {
+      focusFirstInvalid();
+      return false;
     }
-    if (balanceChanged) {
-      if (isNaN(balanceNum) || balanceNum < 0 || balanceNum > 999_999_999) {
-        return t("balance_invalid");
-      }
-    }
-    return null;
+    return true;
   };
 
   const performSave = async () => {
     if (!hasChanges) return;
-    const err = validate();
-    if (err) { setError(err); return; }
+    if (!validate()) return;
 
     setSaving(true);
     setError(null);
@@ -100,8 +104,7 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
 
   const save = async () => {
     if (!hasChanges) return;
-    const err = validate();
-    if (err) { setError(err); return; }
+    if (!validate()) return;
     if (balanceLargeChange) {
       setConfirmLargeSave(true);
       return;
@@ -113,7 +116,7 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
     <div
       role="dialog"
       aria-label={t("edit_aria")}
-      onClick={onClose}
+      onClick={requestClose}
       className="legacy-credits-modal-backdrop"
     >
       <div onClick={(e) => e.stopPropagation()} className="legacy-credits-modal legacy-credits-modal--edit">
@@ -122,8 +125,10 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
           {user.email}{user.display_name ? ` · ${user.display_name}` : ""}
         </p>
 
-        <Field label={t("edit_tier_label")}>
+        <Field id={`${idBase}-tier`} label={t("edit_tier_label")} className="legacy-credits-edit-field">
+          <div>
           <select
+            id={`${idBase}-tier`}
             value={tier}
             onChange={(e) => setTier(e.target.value as "pro" | "ultra")}
             disabled={saving || !canEditTier}
@@ -141,14 +146,19 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
               disabled={saving}
             />
           ) : null}
+          </div>
         </Field>
 
-        <Field label={t("edit_quota_label")}>
+        <Field id={`${idBase}-quota`} label={t("edit_quota_label")} error={fieldErrors.quota} className="legacy-credits-edit-field">
+          <div>
           <input
+            id={`${idBase}-quota`}
             type="number"
             min={1} max={999_999_999}
+            aria-invalid={fieldErrors.quota ? true : undefined}
+            aria-describedby={fieldErrors.quota ? `${idBase}-quota-error` : undefined}
             value={quota}
-            onChange={(e) => setQuota(e.target.value)}
+            onChange={(e) => { setQuota(e.target.value); setFieldErrors((current) => ({ ...current, quota: undefined })); }}
             disabled={saving || !canEditQuota}
             className="ui-input legacy-input-credits-modal"
           />
@@ -161,14 +171,19 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
               disabled={saving}
             />
           ) : null}
+          </div>
         </Field>
 
-        <Field label={t("edit_balance_label")}>
+        <Field id={`${idBase}-balance`} label={t("edit_balance_label")} error={fieldErrors.balance} className="legacy-credits-edit-field">
+          <div>
           <input
+            id={`${idBase}-balance`}
             type="number"
             min={0} max={999_999_999}
+            aria-invalid={fieldErrors.balance ? true : undefined}
+            aria-describedby={fieldErrors.balance ? `${idBase}-balance-error` : undefined}
             value={balance}
-            onChange={(e) => setBalance(e.target.value)}
+            onChange={(e) => { setBalance(e.target.value); setFieldErrors((current) => ({ ...current, balance: undefined })); }}
             disabled={saving || !canEditQuota}
             className="ui-input legacy-input-credits-modal"
           />
@@ -177,6 +192,7 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
               <CharIcon ch="⚠" /> {t("edit_balance_warning_overdraft")}
             </div>
           ) : null}
+          </div>
         </Field>
 
         {error ? (
@@ -185,7 +201,7 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
 
         <div className="credits-modal-foot legacy-credits-modal-foot legacy-credits-modal-foot--spaced">
           <button
-            type="button" onClick={onClose} disabled={saving}
+            type="button" onClick={requestClose} disabled={saving}
             className="credits-btn credits-btn--secondary"
           >{t("cancel_button")}</button>
           <button
@@ -205,16 +221,8 @@ export function EditUserModal({ user, capabilities, onClose, onSaved }: Props) {
             onConfirm={() => void performSave()}
           />
         ) : null}
+        {guardDialog}
       </div>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="legacy-credits-edit-field">
-      <label className="legacy-credits-field-label">{label}</label>
-      {children}
     </div>
   );
 }

@@ -104,33 +104,29 @@ describe("SessionTopbarMenu", () => {
       "置顶",
       "归档会话",
       "复制诊断信息",
-      "删除会话",
+      "删除会话…",
     ]);
     const separator = menu.querySelector("[role='separator']");
-    expect(separator?.nextElementSibling?.textContent).toBe("删除会话");
-    expect(screen.getByRole("menuitem", { name: "删除会话" }).getAttribute("data-danger")).toBe("true");
+    expect(separator?.nextElementSibling?.textContent).toBe("删除会话…");
+    expect(screen.getByRole("menuitem", { name: "删除会话…" }).getAttribute("data-danger")).toBe("true");
   });
 
-  it("deletes without confirmation and offers the same eight-second Undo as the row", async () => {
+  it("deletes after confirmation and reports success", async () => {
     const onDelete = vi.fn().mockResolvedValue("success");
-    const onUndelete = vi.fn().mockResolvedValue(undefined);
-    renderIntl(<SessionTopbarMenu sessionId="s_1" title="华东 Q3 下滑归因" onDelete={onDelete} onUndelete={onUndelete} />);
+    renderIntl(<SessionTopbarMenu sessionId="s_1" title="华东 Q3 下滑归因" onDelete={onDelete} />);
     fireEvent.click(screen.getByRole("button", { name: "更多会话操作：华东 Q3 下滑归因" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }));
-    await waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
-    const call = mocks.toast.mock.calls[0]![0] as { undo: boolean; durationMs: number; text: string; action: { onAction: () => Promise<void> } };
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话…" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith({ kind: "success", text: "已删除“华东 Q3 下滑归因”" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
-    expect(call).toMatchObject({ kind: "success", undo: true, durationMs: 8_000 });
-    expect(call.text).toContain("华东 Q3 下滑归因");
-    await call.action.onAction();
-    expect(onUndelete).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Delete unavailable with its reason while the session runs", () => {
     const onDelete = vi.fn();
     renderIntl(<SessionTopbarMenu sessionId="s_1" onDelete={onDelete} deleteDisabledReason="这项工作仍在运行，请先完成或停止。" />);
     fireEvent.click(screen.getByRole("button", { name: "更多会话操作" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话…" }));
     expect(onDelete).not.toHaveBeenCalled();
   });
 
@@ -138,7 +134,8 @@ describe("SessionTopbarMenu", () => {
     const onDelete = vi.fn().mockResolvedValue("cancelled");
     renderIntl(<SessionTopbarMenu sessionId="s_1" onDelete={onDelete} />);
     fireEvent.click(screen.getByRole("button", { name: "更多会话操作" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
     await waitFor(() => expect(onDelete).toHaveBeenCalled());
     expect(mocks.toast).not.toHaveBeenCalled();
   });
@@ -147,10 +144,13 @@ describe("SessionTopbarMenu", () => {
     let finish!: (value: "success") => void;
     const onDelete = vi.fn(() => new Promise<"success">((resolve) => { finish = resolve; }));
     renderIntl(<SessionTopbarMenu sessionId="s_1" onDelete={onDelete} />);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      fireEvent.click(screen.getByRole("button", { name: "更多会话操作" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }));
-    }
+    const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "更多会话操作" }));
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话…" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
     finish("success");
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
@@ -162,7 +162,8 @@ describe("SessionTopbarMenu", () => {
     const onDelete = vi.fn().mockRejectedValue(error);
     renderIntl(<SessionTopbarMenu sessionId="s_1" onDelete={onDelete} />);
     fireEvent.click(screen.getByRole("button", { name: "更多会话操作" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
     expect(mocks.toast.mock.calls[0]![0]).toMatchObject({ kind: "error" });
     expect((mocks.toast.mock.calls[0]![0] as { text: string }).text).toContain("仍在运行");

@@ -7,6 +7,7 @@ import { SettingsAccessBoundary } from "./access-boundary";
 import { fetchMe, type MeUser } from "@/lib/auth-api";
 
 vi.mock("@/lib/auth-api", () => ({ fetchMe: vi.fn() }));
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 
 const baseMe: MeUser = {
   id: "u_member",
@@ -45,10 +46,38 @@ describe("SettingsAccessBoundary", () => {
 
     await screen.findByText("你没有访问此设置页的权限");
     expect(screen.queryByText("protected sentinel")).toBeNull();
-    // Announce the hint explaining who can access via role=alert, and attach the UI-refresh hook
+    // The answer to the role check is announced (role=alert) with who can access; it is a neutral no-access state.
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("此页面需要");
-    expect(alert).toHaveClass("ui-access-state-body");
+    expect(screen.getByTestId("settings-access-denied")).toHaveAttribute("data-kind", "forbidden");
+  });
+
+  it("keeps the page title above the checking and denied states when the page has no head yet", async () => {
+    let resolveMe: (me: MeUser) => void = () => {};
+    vi.mocked(fetchMe).mockReturnValue(new Promise<MeUser>((resolve) => { resolveMe = resolve; }));
+    renderIntl(
+      <SettingsAccessBoundary tab="people" title="成员">
+        <div>protected sentinel</div>
+      </SettingsAccessBoundary>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "成员" })).toBeTruthy();
+    expect(screen.getByRole("status", { name: "正在确认权限…" })).toBeTruthy();
+
+    resolveMe(baseMe);
+    await screen.findByText("你没有访问此设置页的权限");
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["成员"]);
+  });
+
+  it("uses a section h2 for the denied title when the page head already has the H1", async () => {
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    renderIntl(
+      <SettingsAccessBoundary tab="people" headed>
+        <div>protected sentinel</div>
+      </SettingsAccessBoundary>,
+    );
+    await screen.findByText("你没有访问此设置页的权限");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 })).toBeTruthy();
   });
 
   it("keeps the system Agent configuration page team-admin only", async () => {
@@ -74,8 +103,11 @@ describe("SettingsAccessBoundary", () => {
     );
 
     await screen.findByText("暂时无法确认你的权限");
-    expect(screen.getByText("重试")).toBeTruthy();
-    expect(screen.getByText("重新登录")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
+    // Signing in again is a full page load to the sign-in page, returning here.
+    expect(screen.getByRole("link", { name: "重新登录" }).getAttribute("href")).toBe(
+      `/login/?next=${encodeURIComponent("/team/settings/people/")}`,
+    );
     expect(screen.queryByText("protected sentinel")).toBeNull();
   });
 

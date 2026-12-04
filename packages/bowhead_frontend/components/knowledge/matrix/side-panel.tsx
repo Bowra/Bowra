@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { ListTime } from "@/components/ui/list-time";
+import { IconButton } from "@/components/ui/icon-button";
 import { CROSS_CHECK_DISAGREE_AT_MOST } from "@/lib/kb-matrix/review";
 import type { MatrixCellEvent, MatrixCellLastEvent, MatrixCellVM, MatrixColumnVM, MatrixRowVM } from "@/lib/kb-matrix/types";
 import { AI_CELL_EVENT_KINDS, cellChoiceList } from "@/lib/kb-matrix/types";
@@ -341,9 +342,7 @@ export function SidePanel({
           <div className="col">{col.question || col.name}</div>
           <div className="file">{row.missing ? t("file_missing") : row.fileName}</div>
         </div>
-        <button type="button" className="mx-back" aria-label={t("close")} onClick={onClose}>
-          <IcX s={16} />
-        </button>
+        <IconButton label={t("close")} icon={<IcX s={16} />} onClick={onClose} />
       </div>
 
       {(cell.sourceCheckState === "source_temporarily_unavailable" || (cell.currentSourceState && cell.currentSourceState !== "eligible")) && <p className="mx-inlineerr" role="note">{t("current_source_warning")}</p>}

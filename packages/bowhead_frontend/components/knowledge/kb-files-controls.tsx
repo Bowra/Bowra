@@ -2,21 +2,21 @@
 
 /**
  * kb-management M1 · control bar — dual-mode search, status/type/date filters
- * (menu multi-select), sort, clear, upload. Drives server-side query params in the manager.
+ * (menu multi-select), sort, clear. Drives server-side query params in the manager.
  *
  * Knowledge base polish (1.5.0): every filter button says what it selects ("Status: Failed, Done") and carries a
- * chevron; the sort button is neutral with a sort icon and "Upload date · newest first"; with two or more selected
- * values (keyword, each status, each type, date — scope never counts) a selected-filters row appears below the
- * toolbar, each value removable on its own, "Clear all" last.
+ * chevron. All four are the shared FilterMenuButton: status and type pick several values (with descriptions and a
+ * clear action), date picks one, and sort has a field group and an order group; the sort button is neutral with a
+ * sort icon and "Upload date · newest first". With two or more selected values (keyword, each status, each type,
+ * date) a selected-filters row appears below the toolbar, each value removable on its own, "Clear all" last.
  */
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { ActiveFilterChips, type ActiveFilter } from "@/components/ui/active-filter-chips";
 import { Dialog } from "@/components/ui/dialog";
-import { MENU_DESCRIPTION_ATTR, MenuFloating, useMenu, useMenuItem } from "@/components/ui/menu";
-import type { KbListScope } from "@/lib/kb-api";
-import { IconCaret, IconCheck, IconMag, IconSliders, IconSort, IconUp } from "./kb-icons";
-import type { KbScopeFilterOption } from "./kb-scope-filter";
+import { FilterChip } from "@/components/ui/filter-chip";
+import { FilterMenuButton, type FilterMenuOption } from "@/components/ui/filter-menu-button";
+import { IconCheck, IconMag, IconSliders, IconSort } from "./kb-icons";
 
 export type SortKey = "uploadedAt" | "name" | "sizeMB";
 export type SortDir = "asc" | "desc";
@@ -25,6 +25,8 @@ export type StatusBucket = "processing" | "done" | "failed";
 export const STATUS_BUCKETS: readonly StatusBucket[] = ["processing", "done", "failed"];
 export const TYPE_GROUPS: readonly string[] = ["pdf", "doc", "sheet", "slide", "image"];
 export const DATE_DAYS: readonly (number | null)[] = [null, 7, 30, 90];
+type DateKey = "all" | "d7" | "d30" | "d90";
+const dateKey = (days: number | null): DateKey => (days ? (`d${days}` as DateKey) : "all");
 const SORT_KEYS: readonly SortKey[] = ["uploadedAt", "name", "sizeMB"];
 /** Menu items with a second line (what the bucket contains); the others are single-line. */
 const STATUS_DESC = new Set<StatusBucket>(["processing"]);
@@ -40,7 +42,7 @@ export interface KbFilesControlsProps {
   sortDir: SortDir;
   /** Narrow (≤ 640px): collapse filters into one Filter button (design 06). */
   narrow?: boolean;
-  /** Deep-search summary to search-box right: N files found in Scope. */
+  /** Deep-search summary to search-box right: N files found in the knowledge base. */
   deepSummary?: ReactNode;
   onQuery: (q: string) => void;
   /** Clear the keyword at once (selected-filters row); typing still debounces through onQuery. */
@@ -57,12 +59,6 @@ export interface KbFilesControlsProps {
   onClear: () => void;
   /** Phone sheet "Clear all": clears only what the sheet shows (status, type, date); falls back to onClear. */
   onClearSheet?: () => void;
-  /** Omitted = page header owns Upload; controls do not render it. */
-  onUpload?: () => void;
-  /** P2 batch 5: the scope filter button, rendered first among the filters. */
-  scopeFilter?: ReactNode;
-  /** Phone filter sheet: the scope group (same options as the scope filter). Absent = no scope group. */
-  scopeSheet?: { scope: KbListScope; options: KbScopeFilterOption[]; onSelect: (scope: KbListScope) => void };
   /** Phone filter sheet footer: "Show N files" (null while unknown). */
   resultCount?: number | null;
 }
@@ -77,35 +73,12 @@ export function filterValueText(t: Translator, values: string[]): string {
 
 /** Focus a filter button; on phones those live in the sheet, so fall back to the "Filters" sheet trigger. */
 function focusFilter(key: string) {
-  (document.querySelector<HTMLElement>(`[data-kb-filter="${key}"]`) ?? document.querySelector<HTMLElement>(".kb-filter-toggle"))?.focus();
+  (document.querySelector<HTMLElement>(`[data-testid="kb-filter-${key}"]`) ?? document.querySelector<HTMLElement>(".kb-filter-toggle"))?.focus();
 }
 
-/** Menu choice; `desc` makes a two-line item (title + description) per the menu contract. */
-function Choice({ label, desc, checked, multi = false, onSelect }: { label: string; desc?: string; checked: boolean; multi?: boolean; onSelect: () => void }) {
-  const item = useMenuItem({ label, checked, role: multi ? "menuitemcheckbox" : "menuitemradio", closeOnSelect: !multi, onSelect });
-  const descId = useId();
-  // The shared menu draws the check for checked items.
-  if (!desc) return <button type="button" {...item}><span>{label}</span></button>;
-  return (
-    <button type="button" className="kb-menu-opt" aria-label={label} aria-describedby={descId} {...item}>
-      <span className="txt">
-        <span className="nm">{label}</span>
-        <span className="desc" id={descId} {...{ [MENU_DESCRIPTION_ATTR]: "" }}>{desc}</span>
-      </span>
-    </button>
-  );
-}
-
-/** Plain action at the end of a filter menu ("Clear status"); closes the menu. */
-function MenuAction({ label, onSelect }: { label: string; onSelect: () => void }) {
-  const item = useMenuItem({ label, onSelect });
-  return <button type="button" className="kb-menu-clear" {...item}>{label}</button>;
-}
-
-/** Labelled group inside a menu (visible group title, per the menu contract). */
-function MenuGroup({ label, children }: { label: string; children: ReactNode }) {
-  const id = useId();
-  return <div role="group" aria-labelledby={id}><div className="kb-pop-label" id={id} role="presentation">{label}</div>{children}</div>;
+/** The one value that differs between the selected set and the menu's new value (a menu toggles one at a time). */
+function toggled<T extends string>(all: readonly T[], selected: Set<T>, next: readonly T[]): T | undefined {
+  return all.find((v) => next.includes(v) !== selected.has(v));
 }
 
 /** Row in the phone filter sheet: a checkbox (multi) or radio (single) with an optional second line. */
@@ -129,26 +102,6 @@ function SheetGroup({ label, single, children }: { label: string; single?: boole
   );
 }
 
-function Filter({ id, label, ariaLabel, icon, active, children }: { id: string; label: string; ariaLabel?: string; icon?: ReactNode; active?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const menu = useMenu({ open, onOpenChange: setOpen, placement: "bottom-start" });
-  return <>
-    <button
-      type="button"
-      className={`kb-filterchip ${active ? "active" : ""}`}
-      data-kb-filter={id}
-      title={label}
-      ref={menu.refs.setReference}
-      {...menu.getReferenceProps(ariaLabel ? { "aria-label": ariaLabel } : undefined)}
-    >
-      {icon}<span className="lbl">{label}</span><span className="kb-chevron" aria-hidden><IconCaret /></span>
-    </button>
-    <MenuFloating menu={menu}>
-      <div ref={menu.refs.setFloating} {...menu.getFloatingProps({ "aria-label": ariaLabel ?? label })}>{children}</div>
-    </MenuFloating>
-  </>;
-}
-
 export function KbFilesControls(p: KbFilesControlsProps) {
   const t = useTranslations("knowledge_base");
   const tc = useTranslations("common");
@@ -158,26 +111,44 @@ export function KbFilesControls(p: KbFilesControlsProps) {
   const count = p.fStatus.size + p.fTypes.size + (p.fDays === null ? 0 : 1);
   const statusValues = STATUS_BUCKETS.filter((v) => p.fStatus.has(v));
   const typeValues = TYPE_GROUPS.filter((v) => p.fTypes.has(v));
-  const statusLabel = statusValues.length
-    ? t("filter.chip", { label: t("filter.status_label"), value: filterValueText(t, statusValues.map((v) => t(`filter.status.${v}`))) })
-    : t("filter.status_label");
-  const typeLabel = typeValues.length
-    ? t("filter.chip", { label: t("filter.type_label"), value: filterValueText(t, typeValues.map((v) => t(`filter.type.${v}`))) })
-    : t("filter.type_label");
-  const dateLabel = p.fDays
-    ? t("filter.chip", { label: t("filter.date_label"), value: t("filter.last_days", { n: p.fDays }) })
-    : t("filter.date_label");
+  const statusOptions: FilterMenuOption<StatusBucket>[] = STATUS_BUCKETS.map((v) => ({
+    value: v,
+    label: t(`filter.status.${v}`),
+    description: STATUS_DESC.has(v) ? t(`filter.status_desc.${v as "processing"}`) : undefined,
+  }));
+  const typeOptions: FilterMenuOption[] = TYPE_GROUPS.map((v) => ({
+    value: v,
+    label: t(`filter.type.${v}`),
+    description: TYPE_DESC.has(v) ? t(`filter.type_desc.${v as "doc"}`) : undefined,
+  }));
   const sortValue = t("filter.sort_chip", { field: t(`filter.sort.${p.sortKey}`), order: t(`filter.sort_short.${p.sortKey}.${p.sortDir}`) });
 
   const sortButton = (
-    <Filter id="sort" label={sortValue} ariaLabel={t("filter.sort_button", { value: sortValue })} icon={<span className="kb-chipicon" aria-hidden><IconSort /></span>}>
-      <MenuGroup label={t("filter.sort_field")}>{SORT_KEYS.map((v) => <Choice key={v} label={t(`filter.sort.${v}`)} checked={p.sortKey === v} onSelect={() => p.onSetSort(v, p.sortDir)} />)}</MenuGroup>
-      <div role="separator" />
-      <MenuGroup label={t("filter.sort_order_label")}>{(["desc", "asc"] as SortDir[]).map((v) => <Choice key={v} label={t(`filter.sort_order.${p.sortKey}.${v}`)} checked={p.sortDir === v} onSelect={() => p.onSetSort(p.sortKey, v)} />)}</MenuGroup>
-    </Filter>
+    <FilterMenuButton
+      groups={[
+        {
+          label: t("filter.sort_field"),
+          value: p.sortKey,
+          options: SORT_KEYS.map((v) => ({ value: v, label: t(`filter.sort.${v}`) })),
+          onChange: (key) => p.onSetSort(key as SortKey, p.sortDir),
+        },
+        {
+          label: t("filter.sort_order_label"),
+          value: p.sortDir,
+          options: (["desc", "asc"] as SortDir[]).map((v) => ({ value: v, label: t(`filter.sort_order.${p.sortKey}.${v}`) })),
+          onChange: (dir) => p.onSetSort(p.sortKey, dir as SortDir),
+        },
+      ]}
+      valueText={sortValue}
+      format={(value) => t("filter.sort_button", { value })}
+      menuLabel={t("filter.sort_field")}
+      icon={<IconSort />}
+      active={false}
+      testId="kb-filter-sort"
+    />
   );
 
-  // Selected-filters row: every selected value is one token; scope is always set and never listed.
+  // Selected-filters row: every selected value is one token.
   const keyword = p.query.trim();
   const selected: ActiveFilter[] = [
     ...(keyword ? [{
@@ -214,9 +185,9 @@ export function KbFilesControls(p: KbFilesControlsProps) {
           <input type="search" aria-label={t("files_view.search_label")} placeholder={p.deep ? t("filter.deep_placeholder") : t("search_placeholder")}
             value={p.query} onChange={(e) => p.onQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") p.onSubmitDeep(); }} />
         </div>
-        <button type="button" className={`kb-filterchip kb-deep-toggle${p.deep ? " active" : ""}`} aria-pressed={p.deep} onClick={p.onToggleDeep}>
-          <span className="kb-chipicon" aria-hidden><IconSliders /></span>{t("filter.deep_search")}
-        </button>
+        <FilterChip className="kb-deep-toggle" icon={<IconSliders />} pressed={p.deep} onPressedChange={p.onToggleDeep}>
+          {t("filter.deep_search")}
+        </FilterChip>
         {p.deepSummary && <span className="kb-deep-count" data-testid="kb-deep-count">{p.deepSummary}</span>}
         {p.narrow && (
           <button type="button" ref={sheetTrigger} className={`kb-filterchip kb-filter-toggle${count > 0 ? " active" : ""}`} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>
@@ -224,26 +195,52 @@ export function KbFilesControls(p: KbFilesControlsProps) {
           </button>
         )}
         {!p.narrow && <>
-          {p.scopeFilter}
-          <Filter id="status" label={statusLabel} active={statusValues.length > 0}>
-            {STATUS_BUCKETS.map((v) => <Choice key={v} multi label={t(`filter.status.${v}`)} desc={STATUS_DESC.has(v) ? t(`filter.status_desc.${v as "processing"}`) : undefined} checked={p.fStatus.has(v)} onSelect={() => p.onToggleStatus(v)} />)}
-            {statusValues.length > 0 && p.onClearStatus && <><div role="separator" /><MenuAction label={t("filter.clear_status")} onSelect={p.onClearStatus} /></>}
-          </Filter>
-          <Filter id="type" label={typeLabel} active={typeValues.length > 0}>
-            {TYPE_GROUPS.map((v) => <Choice key={v} multi label={t(`filter.type.${v}`)} desc={TYPE_DESC.has(v) ? t(`filter.type_desc.${v as "doc"}`) : undefined} checked={p.fTypes.has(v)} onSelect={() => p.onToggleType(v)} />)}
-            {typeValues.length > 0 && p.onClearType && <><div role="separator" /><MenuAction label={t("filter.clear_type")} onSelect={p.onClearType} /></>}
-          </Filter>
-          <Filter id="date" label={dateLabel} active={p.fDays !== null}>
-            {DATE_DAYS.map((v) => <Choice key={String(v)} label={t(`filter.date.${v ? `d${v}` : "all"}`)} checked={p.fDays === v} onSelect={() => p.onSetDays(v)} />)}
-          </Filter>
+          <FilterMenuButton<StatusBucket>
+            multiple
+            value={statusValues}
+            options={statusOptions}
+            onChange={(next) => {
+              const v = toggled(STATUS_BUCKETS, p.fStatus, next);
+              if (v) p.onToggleStatus(v);
+            }}
+            valueText={filterValueText(t, statusValues.map((v) => t(`filter.status.${v}`)))}
+            format={(value) => t("filter.chip", { label: t("filter.status_label"), value })}
+            menuLabel={t("filter.status_label")}
+            active={statusValues.length > 0}
+            action={statusValues.length > 0 && p.onClearStatus ? { label: t("filter.clear_status"), onSelect: p.onClearStatus } : undefined}
+            testId="kb-filter-status"
+          />
+          <FilterMenuButton
+            multiple
+            value={typeValues}
+            options={typeOptions}
+            onChange={(next) => {
+              const v = toggled(TYPE_GROUPS, p.fTypes, next);
+              if (v) p.onToggleType(v);
+            }}
+            valueText={filterValueText(t, typeValues.map((v) => t(`filter.type.${v}`)))}
+            format={(value) => t("filter.chip", { label: t("filter.type_label"), value })}
+            menuLabel={t("filter.type_label")}
+            active={typeValues.length > 0}
+            action={typeValues.length > 0 && p.onClearType ? { label: t("filter.clear_type"), onSelect: p.onClearType } : undefined}
+            testId="kb-filter-type"
+          />
+          <FilterMenuButton<DateKey>
+            value={dateKey(p.fDays)}
+            options={DATE_DAYS.map((v) => ({ value: dateKey(v), label: t(`filter.date.${dateKey(v)}`) }))}
+            onChange={(key) => p.onSetDays(DATE_DAYS.find((v) => dateKey(v) === key) ?? null)}
+            format={(value) => t("filter.chip", { label: t("filter.date_label"), value })}
+            menuLabel={t("filter.date_label")}
+            active={p.fDays !== null}
+            testId="kb-filter-date"
+          />
         </>}
         {sortButton}
       </div>
-      {p.onUpload && <button type="button" className="kb-btn kb-btn-primary" onClick={p.onUpload}><IconUp />{t("upload_button")}</button>}
     </div>
     <ActiveFilterChips filters={selected} onClearAll={p.onClear} label={t("filter.selected_label")} className="kb-selrow" />
     {p.narrow && sheetOpen && (
-      // Phone: the filters open as a bottom sheet with Scope / Status / Type / Date groups; choices apply at once
+      // Phone: the filters open as a bottom sheet with Status / Type / Date groups; choices apply at once
       // (same as the desktop menus) and the primary button only closes the sheet with the current result count.
       <Dialog
         title={t("files_view.filters")}
@@ -258,13 +255,6 @@ export function KbFilesControls(p: KbFilesControlsProps) {
         </div>}
       >
         <div className="kb-filter-sheet" data-testid="kb-filter-sheet">
-          {p.scopeSheet && (
-            <SheetGroup label={t("filter.scope_label")} single>
-              {p.scopeSheet.options.map((o) => (
-                <SheetRow key={o.id} label={o.label} desc={o.hint} checked={p.scopeSheet!.scope === o.id} multi={false} testId={`kb-sheet-scope-${o.id}`} onToggle={() => p.scopeSheet!.onSelect(o.id)} />
-              ))}
-            </SheetGroup>
-          )}
           <SheetGroup label={t("filter.status_label")}>
             {STATUS_BUCKETS.map((v) => <SheetRow key={v} multi label={t(`filter.status.${v}`)} desc={STATUS_DESC.has(v) ? t(`filter.status_desc.${v as "processing"}`) : undefined} checked={p.fStatus.has(v)} onToggle={() => p.onToggleStatus(v)} />)}
           </SheetGroup>

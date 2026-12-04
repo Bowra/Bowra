@@ -266,7 +266,7 @@ def _user_candidate(
 ) -> CreditAttentionCandidate | None:
     if row.status == "removed":
         return None
-    flags = _user_segment_flags(row)
+    flags = _user_segment_flags(row, team_context)
     if not flags:
         return None
     policy = _primary_user_policy(flags, team_context.team_pool_pct)
@@ -302,10 +302,11 @@ def _user_candidate(
     )
 
 
-def _user_segment_flags(row: CreditUsageCandidate) -> list[str]:
+def _user_segment_flags(row: CreditUsageCandidate, team_context: CreditTeamContext) -> list[str]:
     flags: list[str] = []
     balance_pct = row.balance_pct
-    if row.exhausted_blocks_7d > 0 and row.meaningful_turns_30d > 0:
+    # A recent block only counts while it still holds: once credit is restored the item clears.
+    if row.exhausted_blocks_7d > 0 and row.meaningful_turns_30d > 0 and _is_currently_blocked(row, team_context):
         flags.append("blocked_valuable_user")
     if balance_pct is not None and balance_pct < 0.05 and row.meaningful_turns_7d >= 1:
         flags.append("critical_balance_active_user")
@@ -316,6 +317,17 @@ def _user_segment_flags(row: CreditUsageCandidate) -> list[str]:
     if row.is_new_user and row.meaningful_turns_7d >= 3 and (balance_pct is None or balance_pct < 0.50):
         flags.append("new_user_activated")
     return flags
+
+
+def _is_currently_blocked(row: CreditUsageCandidate, team_context: CreditTeamContext) -> bool:
+    """Whether new work is refused right now, by the same rule as credit admission.
+
+    Admission refuses a turn while the member's balance or the team pool is at or below zero.
+    """
+
+    if row.credit_balance is not None and row.credit_balance <= 0:
+        return True
+    return team_context.team_credit_balance <= 0
 
 
 def _is_low_balance_power_user(row: CreditUsageCandidate, balance_pct: float | None) -> bool:

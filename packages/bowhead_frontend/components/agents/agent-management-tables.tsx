@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, FilePenLine } from "lucide-react";
 
 import type { AgentArchivedItem, AgentCatalogItem, AgentManagementItem, AgentManagementView } from "@/lib/agents-api";
 import {
@@ -29,18 +29,17 @@ import {
   type ManageSortKey,
   type ManageTableQuery,
 } from "@/lib/agent-management-list";
+import { agentDashboardCounts } from "@/lib/agent-dashboard";
 import { withAgentReturnView } from "@/lib/agent-navigation";
 import { appPath } from "@/lib/base-path";
 import { formatDateTime } from "@/lib/locale";
 import { shouldHandleMenuLinkSelect } from "@/lib/navigation-click";
 import type { SubagentDraftListItem } from "@/lib/subagent-drafts-api";
 import { toast } from "@/lib/use-toast";
-import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { ActiveFilterChips, type ActiveFilter } from "@/components/ui/active-filter-chips";
 import { Badge } from "@/components/ui/badge";
 import { BulkActionBar, type BulkAction } from "@/components/ui/bulk-action-bar";
-import { Button } from "@/components/ui/button";
 import { FilterMenuButton, type FilterMenuOption } from "@/components/ui/filter-menu-button";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { useListDate } from "@/components/ui/list-time";
@@ -55,6 +54,9 @@ import { agentMark } from "./agent-mark";
 import { useAgentListingText } from "./agent-listing-text";
 import { LimitedStatus, ReasonLine, reasonText, useAvailabilityReason } from "./availability-reason";
 import { useCapabilityLabel } from "./capability-label";
+import { EmptyState } from "@/components/ui/state-block";
+import { Button } from "@/components/ui/button";
+import { AppLink, ButtonLink } from "@/components/ui/button-link";
 
 export type BulkKind = "pause" | "enable" | "archive" | "unhire" | "hire";
 
@@ -85,9 +87,19 @@ export interface ManageTableHost {
   onRetry: () => void;
   /** Runs one action on each row in turn (archive and unhire confirm first); null when the viewer cancelled. */
   onBulk: (kind: BulkKind, items: AgentCatalogItem[]) => Promise<BulkOutcome | null>;
+  /** How far a running bulk action has got: each Agent is its own request, so a long run says where it is. */
+  bulkProgress?: { kind: BulkKind; done: number; total: number } | null;
 }
 
 type FilterKey = "status" | "capability" | "tag" | "version" | "owner" | "hired" | "teamDefault";
+
+const BULK_PROGRESS_KEY = {
+  pause: "bulk_progress_pause",
+  enable: "bulk_progress_enable",
+  archive: "bulk_progress_archive",
+  unhire: "bulk_progress_unhire",
+  hire: "bulk_progress_hire",
+} as const satisfies Record<BulkKind, string>;
 
 /** The "Label: value" button text and the menu name of each filter. */
 const FILTER_COPY = {
@@ -146,7 +158,7 @@ function NameCell({ name, summary, identity, path, onNavigate }: {
     </span>
   </>;
   return path
-    ? <a className="am-mt-name" href={appPath(path)} onClick={(event) => onNavigate(event, path)}>{body}</a>
+    ? <AppLink className="am-mt-name" href={path} onClick={(event) => onNavigate(event, path)}>{body}</AppLink>
     : <span className="am-mt-name">{body}</span>;
 }
 
@@ -198,7 +210,7 @@ function useOwnerLabel() {
   };
 }
 
-/** 怎么来的: the assignment source in the words the rows used before. */
+/** 来源: the assignment source in the words the rows used before. */
 function sourceKey(item: AgentCatalogItem): string | null {
   const source = item.assignment.source;
   if (!source) return null;
@@ -208,7 +220,7 @@ function sourceKey(item: AgentCatalogItem): string | null {
 
 /** A row's actions: one inline (a link or a button) on wide screens, the rest in ⋯; phones put the inline one first in ⋯. */
 interface RowActions {
-  primary: { action: RowAction; ariaLabel: string } | null;
+  primary: { action: InlineRowAction; ariaLabel: string } | null;
   more: RowAction[];
 }
 
@@ -222,8 +234,8 @@ function useRowActions(host: ManageTableHost, onArchive: (item: AgentCatalogItem
     const canStart = host.canDirectUse && item.availability.runnable && item.assignment.status === "active";
     const disabled = host.pending;
     // A link inline or in ⋯ (the menu may already have prevented the click while closing): plain clicks navigate in place.
-    const link = (id: string, label: string, path: string): RowAction => ({
-      id, label, href: appPath(path), onSelect: (event) => {
+    const link = (id: string, label: string, path: string): InlineRowAction => ({
+      id, label, href: appPath(path), path, onSelect: (event) => {
         if (!shouldHandleMenuLinkSelect(event)) return;
         event.preventDefault();
         host.onOpen(path);
@@ -287,7 +299,7 @@ function useRowActions(host: ManageTableHost, onArchive: (item: AgentCatalogItem
         ],
       };
     }
-    // 团队审批: 配置与分享, and the team default (its preview dialog) in ⋯.
+    // 团队智能体: 管理 (as on the other tabs, for the viewer's own Agents), and the team default (its preview dialog) in ⋯.
     const manage = managePath(item, view);
     const teamDefault: RowAction = {
       id: "team_default",
@@ -296,18 +308,21 @@ function useRowActions(host: ManageTableHost, onArchive: (item: AgentCatalogItem
       onSelect: () => host.onTeamDefault(item, rowMoreTrigger(item.agent_id)),
     };
     return {
-      primary: manage ? { action: link("manage", t("configure"), manage), ariaLabel: `${t("configure")} ${name}` } : null,
+      primary: manage ? { action: link("manage", tList("manage"), manage), ariaLabel: tList("manage_named", { name }) } : null,
       more: [...(canStart ? [startUse] : []), ...(item.actions.manage_team_default ? [teamDefault] : [])],
     };
   };
 }
 
+/** A row action that can also show inline: `path` is the unprefixed route behind a link action's `href`. */
+type InlineRowAction = RowAction & { path?: string };
+
 /** The inline action as a link or a button; a button that opens a dialog hands itself over as the return target. */
-function InlineAction({ action, ariaLabel }: { action: RowAction; ariaLabel: string }) {
-  if (action.href) {
-    return <a className="am-mt-action" href={action.href} aria-label={ariaLabel} onClick={(event) => action.onSelect?.(event)}>{action.label}</a>;
+function InlineAction({ action, ariaLabel }: { action: InlineRowAction; ariaLabel: string }) {
+  if (action.path) {
+    return <ButtonLink href={action.path} aria-label={ariaLabel} onClick={(event) => action.onSelect?.(event)}>{action.label}</ButtonLink>;
   }
-  return <button type="button" className="am-mt-action" disabled={action.disabled} aria-label={ariaLabel} onClick={(event) => action.onSelect?.(event)}>{action.label}</button>;
+  return <Button disabled={action.disabled} aria-label={ariaLabel} onClick={(event) => action.onSelect?.(event)}>{action.label}</Button>;
 }
 
 function CatalogActions({ item, host, phone, rowActions }: {
@@ -366,9 +381,11 @@ export interface ManageTableProps {
   /** Shown when the view has no Agents at all. */
   emptyState: ReactNode;
   headingRef: RefObject<HTMLHeadingElement | null>;
-  /** 我创建的: the drafts strip above the toolbar, and the 已归档 pointer under the table. */
+  /** 我创建的: the drafts strip above the toolbar, and the 已归档 pointer under the table; 团队智能体: its summary line. */
   before?: ReactNode;
   after?: ReactNode;
+  /** An action of the whole tab at the right end of the toolbar, outside its search region (团队智能体 › 管理标签). */
+  toolbarEnd?: ReactNode;
   /** 我创建的 with only archived Agents: say so instead of the first-run empty state. */
   onlyArchived?: boolean;
 }
@@ -388,6 +405,7 @@ export function AgentManagementTable({
   headingRef,
   before,
   after,
+  toolbarEnd,
   onlyArchived = false,
 }: ManageTableProps) {
   const t = useTranslations("agents_marketplace");
@@ -409,7 +427,8 @@ export function AgentManagementTable({
   const archivedTotal = archivedView ? items.filter(isArchivedRow).length : 0;
   const shown = archivedView ? archivedRows.length : rows.length;
   const baseCount = archivedView ? archivedTotal : base.length;
-  const narrowed = tableQueryNarrowed(query, view);
+  // A tab's default filter (我聘用的 starts at 在用) also hides rows, so the count says how many show of how many.
+  const narrowed = tableQueryNarrowed(query, view) || shown < baseCount;
   const capped = Boolean(nextCursor) && items.length >= CREATED_SEARCH_ROW_CAP;
   const backgroundLoading = Boolean(nextCursor) && !capped;
   const bulkKinds = !phone && (view === "created" || view === "hired" || view === "shared") ? BULK[view] : [];
@@ -527,7 +546,9 @@ export function AgentManagementTable({
   const toolbar = selecting ? (
     <BulkActionBar
       count={selection.count}
-      countLabel={tList("bulk_selected", { count: selection.count })}
+      countLabel={host.bulkProgress
+        ? tList(BULK_PROGRESS_KEY[host.bulkProgress.kind], { done: host.bulkProgress.done, total: host.bulkProgress.total })
+        : tList("bulk_selected", { count: selection.count })}
       label={tList("bulk_label")}
       selectAll={selection.pageState !== "all" && rows.length > 0
         ? { label: tList("bulk_select_all", { count: rows.length }), onSelect: () => selection.setMany(rowIds, true) }
@@ -557,6 +578,7 @@ export function AgentManagementTable({
       <span className="am-mt-count" role="status">{countText}</span>
     </div>
   );
+  const toolbarRow = toolbarEnd && !selecting ? <div className="am-mt-toolbar-row">{toolbar}{toolbarEnd}</div> : toolbar;
 
   const header: Array<{ key: string; node: ReactNode }> = [];
   const col = (key: string, label: string, className?: string) => header.push({ key, node: <th key={key} scope="col" className={className}>{label}</th> });
@@ -645,23 +667,26 @@ export function AgentManagementTable({
   };
 
   const emptyFiltered = (
-    <div className="am-mt-empty">
-      <p className="am-mt-empty-title">{tList("empty_filtered_title")}</p>
-      {conditionText ? <p className="am-mt-meta">{tList("empty_filtered_body", { conditions: conditionText })}</p> : null}
-      <Button size="sm" onClick={() => onQueryChange(clearedTableQuery(query))}>{tList("clear_all_conditions")}</Button>
-    </div>
+    <EmptyState
+      kind="no-match"
+      layout="list"
+      title={tList("empty_filtered_title")}
+      body={conditionText ? tList("empty_filtered_body", { conditions: conditionText }) : undefined}
+      secondaryActions={[{ label: tList("clear_all_conditions"), onClick: () => onQueryChange(clearedTableQuery(query)) }]}
+    />
   );
 
-  // 我聘用的 opens on 在用; one line says how many others there are, and opens them.
+  // 我聘用的 opens on 在用; one line says how many others there are, and opens them. A half with nothing to open is left
+  // out, and each half is a button in accent text (ghost), so it reads as something to press.
   const hiredLine = (() => {
     if (view !== "hired" || loading || query.status !== defaultTableQuery("hired").status) return null;
     const counts = statusCounts(base, view);
     if (!counts.unavailable && !counts.disabled) return null;
     return (
       <p className="am-mt-footnote">
-        <button type="button" className="am-mt-link" onClick={() => set({ status: "unavailable" })}>{tList("hired_others_unavailable", { count: counts.unavailable })}</button>
-        <span aria-hidden="true"> · </span>
-        <button type="button" className="am-mt-link" onClick={() => set({ status: "disabled" })}>{tList("hired_others_disabled", { count: counts.disabled })}</button>
+        {counts.unavailable ? <Button variant="ghost" size="sm" onClick={() => set({ status: "unavailable" })}>{tList("hired_others_unavailable", { count: counts.unavailable })}</Button> : null}
+        {counts.unavailable && counts.disabled ? <span aria-hidden="true"> · </span> : null}
+        {counts.disabled ? <Button variant="ghost" size="sm" onClick={() => set({ status: "disabled" })}>{tList("hired_others_disabled", { count: counts.disabled })}</Button> : null}
       </p>
     );
   })();
@@ -672,7 +697,7 @@ export function AgentManagementTable({
   if (loading) {
     body = <div aria-hidden="true">{[0, 1, 2].map((value) => <div key={value} className="am-management-row am-skeleton" />)}</div>;
   } else if (emptyTab) {
-    body = onlyArchived ? <p className="am-list-v2-empty">{tList("created_none_active")}</p> : emptyState;
+    body = onlyArchived ? <EmptyState layout="inline" title={tList("created_none_active")} /> : emptyState;
   } else if (!loaded) {
     body = null;
   } else if (phone) {
@@ -712,7 +737,7 @@ export function AgentManagementTable({
               <td className="am-mt-meta">{tList("version_value", { version: item.release_sequence })}</td>
               <td className="am-mt-meta">{listDate(item.archived_at)?.label ?? "—"}</td>
               <TableActionsCell>
-                <CapabilityLink className="am-mt-action" href={archivedPath(item)} aria-label={`${t("release_review_and_restore")} ${item.display_name}`}>{t("release_review_and_restore")}</CapabilityLink>
+                <ButtonLink href={archivedPath(item)} aria-label={`${t("release_review_and_restore")} ${item.display_name}`}>{t("release_review_and_restore")}</ButtonLink>
               </TableActionsCell>
             </TableRow>
           )) : rows.map((item) => {
@@ -737,13 +762,36 @@ export function AgentManagementTable({
     <section className="am-mt" aria-busy={loading || backgroundLoading || undefined} data-view={view}>
       <h2 className="sr-only" ref={headingRef} tabIndex={-1}>{tableLabel}</h2>
       {before}
-      {emptyTab ? null : toolbar}
+      {emptyTab ? (toolbarEnd ? <div className="am-mt-toolbar-row am-mt-toolbar-row--end">{toolbarEnd}</div> : null) : toolbarRow}
       {!selecting && !emptyTab ? <ActiveFilterChips filters={conditions} minimum={query.only ? 1 : 2} onClearAll={() => onQueryChange(clearedTableQuery(query))} /> : null}
       {capped ? <p className="am-mt-note" role="status">{tList("search_capped", { count: CREATED_SEARCH_ROW_CAP })}</p> : null}
       {body}
       {hiredLine}
       {after}
     </section>
+  );
+}
+
+/**
+ * 团队智能体: the overview's numbers (the same count as `agentDashboardCounts`) over the tab's rows, once every page is
+ * loaded, and 查看概览 › when the viewer may open the overview.
+ */
+export function TeamAgentsSummary({ rows, complete, overviewHref }: {
+  rows: readonly AgentCatalogItem[];
+  /** Every page of the team view is loaded, so the numbers are the whole Team's. */
+  complete: boolean;
+  /** The overview, carrying this tab as its back link; null when the viewer may not open it. */
+  overviewHref: string | null;
+}) {
+  const tList = useTranslations("agent_list_v2");
+  const counts = agentDashboardCounts(rows);
+  if (!complete && !overviewHref) return null;
+  return (
+    <p className="am-mt-summary">
+      {complete ? <span>{tList.rich("team_summary", { count: counts.total, defaults: counts.defaults, blocked: counts.blocked, b: (chunks) => <b>{chunks}</b> })}</span> : null}
+      {complete && overviewHref ? <span aria-hidden="true">·</span> : null}
+      {overviewHref ? <AppLink href={overviewHref}>{tList("team_summary_overview")}</AppLink> : null}
+    </p>
   );
 }
 
@@ -800,20 +848,21 @@ export function CreatedDraftStrip({ drafts, busyDraftId, onNavigate, onDelete }:
           const title = draft.title || t("drafts_untitled");
           const expires = formatDateTime(draft.expires_at, locale, { dateStyle: "medium", timeStyle: "short" });
           return <li key={draft.draft_id}>
-            <span className="am-mt-mark am-mt-mark--draft" aria-hidden="true">{agentMark(title)}</span>
+            {/* A draft has no name yet (「未命名草稿」 or its purpose sentence), so its mark is a draft icon, not initials. */}
+            <span className="am-mt-mark am-mt-mark--draft" aria-hidden="true"><LucideGlyph icon={FilePenLine} size={14} /></span>
             <span className="am-mt-draft-text">
-              <span className="am-mt-name-title">{title}</span>
+              <span className="am-mt-name-title" title={title}>{title}</span>
               <span className="am-mt-meta">
                 {" · "}{tList(draft.source_mode === "manual" ? "draft_source_form" : "draft_source_chat")}
                 {" · "}{tList("draft_saved", { date: listDate(draft.updated_at)?.label ?? "—" })}
                 {expires ? <>{" · "}{tList("draft_expires_at", { date: expires })}</> : null}
               </span>
             </span>
-            <button type="button" className="am-mt-action am-mt-action--quiet" disabled={busyDraftId !== null}
+            <Button variant="plain" disabled={busyDraftId !== null} loading={busyDraftId === draft.draft_id}
               aria-label={tList("draft_delete_named", { name: title })} onClick={(event) => onDelete(draft, event.currentTarget)}>
               {busyDraftId === draft.draft_id ? tList("draft_deleting") : tList("draft_delete")}
-            </button>
-            <a className="am-mt-action" href={appPath(path)} aria-label={tList("draft_continue_named", { name: title })} onClick={(event) => onNavigate(event, path)}>{tList("draft_continue")}</a>
+            </Button>
+            <ButtonLink href={path} aria-label={tList("draft_continue_named", { name: title })} onClick={(event) => onNavigate(event, path)}>{tList("draft_continue")}</ButtonLink>
           </li>;
         })}
       </ul>

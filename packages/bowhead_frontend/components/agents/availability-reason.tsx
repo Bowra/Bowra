@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { Button } from "@/components/ui/button";
 import type { AgentCatalogItem } from "@/lib/agents-api";
 import { availabilityReason, limitedAvailability, type AvailabilityReasonView, type LimitedView } from "@/lib/agent-availability";
 
@@ -72,9 +73,9 @@ export function ReasonRetry({ item, disabled, onRetry }: { item: AgentCatalogIte
   const view = useAvailabilityReason(item);
   if (view?.action !== "retry") return null;
   return (
-    <button type="button" disabled={disabled} onClick={onRetry}>
+    <Button size="sm" disabled={disabled} onClick={onRetry}>
       {t("reason_retry")}
-    </button>
+    </Button>
   );
 }
 

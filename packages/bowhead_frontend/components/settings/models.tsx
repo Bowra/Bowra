@@ -48,7 +48,8 @@ import { DiscoveryPicker } from "@/components/settings/models/discovery-picker";
 import { Dialog, DialogShell } from "@/components/ui/dialog";
 import { MODEL_ADMIN_ROLES, teamRoleForUser } from "@/lib/settings-navigation";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
-import { Field } from "@/components/ui/field";
+import { ConsoleKeyLabel, Field } from "@/components/ui/field";
+import { Disclosure } from "@/components/ui/disclosure";
 import { KeyValueTable, type KeyValueRow, type KeyValueView } from "@/components/ui/key-value-table";
 import { ListEditor } from "@/components/ui/list-editor";
 import { Table } from "@/components/ui/table";
@@ -2075,6 +2076,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
     [baseConfig, config, retryIndexRequested],
   );
   const deletingConnection = Object.keys(baseConfig.providers).some((key) => !config.providers[key]);
+  const [kbOptionsOpen, setKbOptionsOpen] = useState(false);
   const localIssues = useMemo(() => validateDraftLocally(config, t, assignmentMaintenance || deletingConnection).filter((issue) =>
     !(scoped && section !== "assignments" && ((!config.tiers.primary?.provider && issue.path === "tiers.primary") || (assignmentMaintenance && !issue.path.startsWith("providers"))))),
   [config, scoped, section, assignmentMaintenance, deletingConnection, t]);
@@ -4654,12 +4656,11 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       {(!scoped || connectionEditor) ? <section className="block">
         <div className="block-head">
           <span className="block-n">①</span>
-          <h3 className="block-title">{t("sources.title")}</h3>
+          <h2 className="block-title">{t("sources.title")}</h2>
           <div className="block-sub">{t("sources.sub")}</div>
         </div>
         <DraftIssueList issues={localIssues} prefixes={scoped ? ["providers"] : ["providers", "kb", "media", "search"]} />
 
-        {scoped && connect?.mode === "edit" && connect.origKey && baseConfig.providers[connect.origKey] ? <button type="button" className="btn ghost sm" disabled={verificationWorkflowOpen} onClick={(e) => { delReturnFocusRef.current = e.currentTarget; setDel(connect.origKey || null); }}><Trash size={14} /> {t("sections.delete_connection")}</button> : null}
         {providerEntries.length === 0 && !connect ? (
           <div className="empty big">
             <span className="ei"><Plug size={20} /></span>
@@ -4899,6 +4900,12 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
             onClick={openAdd}
           ><Plus size={16} /> {t("sources.add")}</button>
         ) : null}
+        {/* Deleting the connection is destructive, so it comes last and in the danger colour, after everything you edit. */}
+        {scoped && connect?.mode === "edit" && connect.origKey && baseConfig.providers[connect.origKey] ? (
+          <div className="connection-danger">
+            <button type="button" className="btn danger sm connection-danger__delete" disabled={verificationWorkflowOpen} onClick={(e) => { delReturnFocusRef.current = e.currentTarget; setDel(connect.origKey || null); }}><Trash size={14} /> {t("sections.delete_connection")}</button>
+          </div>
+        ) : null}
       </section> : null}
 
       {(!scoped || section === "assignments") ? <>
@@ -4906,7 +4913,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       <section className="block">
         <div className="block-head">
           {!scoped ? <span className="block-n">②</span> : null}
-          <h3 className="block-title">{t("tier.title")}</h3>
+          <h2 className="block-title">{t("tier.title")}</h2>
           <div className="block-sub">{t("tier.sub")}</div>
         </div>
         <p className="block-desc">{t("tier.desc")}</p>
@@ -5092,7 +5099,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       <section className="block">
         <div className="block-head">
           {!scoped ? <span className="block-n">③</span> : null}
-          <h3 className="block-title">{t("kb.title")}</h3>
+          <h2 className="block-title">{t("kb.title")}</h2>
         </div>
         <p className="block-desc">{t("kb.desc")}</p>
         <DraftIssueList issues={localIssues} prefixes={["kb"]} />
@@ -5129,8 +5136,15 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
             ) : reindexing ? (
               <div className="kb-inflight"><span className="spin" /><span>{t("kb.inflight")}</span><span className="bar" /></div>
             ) : null}
-            <details className="assignment-options" open={localIssues.some((issue) => /^kb\.(?!active.embed)/.test(issue.path)) || undefined}>
-              <summary>{t("overview.kb_options")}<span>{assignmentRows.filter((row) => row.role.startsWith("kb.") && row.role !== "kb.embed").map((row) => `${t(`overview.${roleTranslationKey(row.role)}`)}: ${row.target || t(`overview.selection_${row.mode}`)}`).join(" · ")}</span></summary>
+            <Disclosure
+              appearance="row"
+              className="assignment-options"
+              // Opens by itself while one of these settings has a problem to fix, as the native details did.
+              open={kbOptionsOpen || localIssues.some((issue) => /^kb\.(?!active.embed)/.test(issue.path))}
+              onOpenChange={setKbOptionsOpen}
+              summary={t("overview.kb_options")}
+              meta={assignmentRows.filter((row) => row.role.startsWith("kb.") && row.role !== "kb.embed").map((row) => `${t(`overview.${roleTranslationKey(row.role)}`)}: ${row.target || t(`overview.selection_${row.mode}`)}`).join(" · ")}
+            >
             <div className="kb-row">
               <div className="kbl"><div className="n"><Layers size={14} /> {t("kb.rerank")}<ConfigurationFieldHelp includeChildren field="team_model_config.kb.active.rerank" label={t("kb.rerank")} /></div><div className="opt">{t("kb.rerank_opt")}</div></div>
               <div className="selbox">
@@ -5186,8 +5200,8 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
                 </select><span className="chev"><ChevronDown size={15} /></span>
               </div>
             </div>
-            </details>
-            <details className="assignment-options"><summary>{t("kb.retrieval_count")}</summary>
+            </Disclosure>
+            <Disclosure appearance="row" className="assignment-options" summary={t("kb.retrieval_count")}>
         <div className="kb-sel">
           <div className="kb-row kb-retrieval-row">
             <div className="kbl">
@@ -5215,7 +5229,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
             </div>
           </div>
         </div>
-            </details>
+            </Disclosure>
           </div>
 
       </section>
@@ -5233,7 +5247,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       <section className="block">
         <div className="block-head">
           <span className="block-n">④</span>
-          <h3 className="block-title">{t("media.title")}</h3>
+          <h2 className="block-title">{t("media.title")}</h2>
           <div className="block-sub">{t("media.sub")}</div>
         </div>
         <p className="block-desc">{t("media.desc")}</p>
@@ -5274,7 +5288,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
       <section className="block">
         <div className="block-head">
           <span className="block-n">⑤</span>
-          <h3 className="block-title">{t("search.title")}</h3>
+          <h2 className="block-title">{t("search.title")}</h2>
           <div className="block-sub">{t("search.sub")}</div>
         </div>
         <p className="block-desc">{t("search.desc")}</p>
@@ -6076,7 +6090,7 @@ export function ConnectPanel(props: {
         {aiFill ? <div className="ccp">{aiFill}</div> : null}
         {/* Configuration form (tech design S5): groups of label-left rows; only optional fields are marked. */}
         <section className="ui-group connect-group" aria-labelledby="mset-connect-basic">
-          <div className="ui-group-head"><h4 className="ui-group-title" id="mset-connect-basic">{t("connect.group_basic")}</h4></div>
+          <div className="ui-group-head"><h3 className="ui-group-title" id="mset-connect-basic">{t("connect.group_basic")}</h3></div>
           <div className="ui-group-card">
             {nameLocked ? (
               <Field
@@ -6108,7 +6122,7 @@ export function ConnectPanel(props: {
         </section>
         <section className="ui-group connect-group" aria-labelledby="mset-connect-connection">
           <div className="ui-group-head">
-            <h4 className="ui-group-title" id="mset-connect-connection">{t("connect.group_connection")}</h4>
+            <h3 className="ui-group-title" id="mset-connect-connection">{t("connect.group_connection")}</h3>
             <p className="ui-group-desc">{t("connect.group_connection_desc")}</p>
           </div>
           <div className="ui-group-card">
@@ -6222,9 +6236,9 @@ export function ConnectPanel(props: {
             {draft.protocol === "anthropic_compatible" ? (
               <Field
                 id="mset-provider-messages-path"
-                label="messages_path"
+                label={<ConsoleKeyLabel label={t("connect.messages_path_label")} consoleKey="messages_path" />}
                 marker="optional"
-                help={<ConfigurationFieldHelp field="team_model_config.providers.*.messages_path" label="messages_path" />}
+                help={<ConfigurationFieldHelp field="team_model_config.providers.*.messages_path" label={t("connect.messages_path_label")} />}
                 hint={t("connect.messages_path_hint")}
               >
                 <Input
@@ -6239,7 +6253,7 @@ export function ConnectPanel(props: {
           </div>
         </section>
         <section className="ui-group connect-group" aria-labelledby="mset-connect-auth">
-          <div className="ui-group-head"><h4 className="ui-group-title" id="mset-connect-auth">{t("connect.group_auth")}</h4></div>
+          <div className="ui-group-head"><h3 className="ui-group-title" id="mset-connect-auth">{t("connect.group_auth")}</h3></div>
           <div className="ui-group-card">
             {draft.protocol === "azure_openai" || draft.protocol === "custom_http" ? (
               <Field id="mset-provider-auth-type" label={t("connect.auth_type")}>
@@ -6302,7 +6316,7 @@ export function ConnectPanel(props: {
         {draft.protocol === "custom_http" ? (
           <section className="ui-group connect-group custom-http-contract" aria-labelledby="mset-connect-custom-http">
             <div className="ui-group-head">
-              <h4 className="ui-group-title" id="mset-connect-custom-http">{t("connect.group_custom_http")}</h4>
+              <h3 className="ui-group-title" id="mset-connect-custom-http">{t("connect.group_custom_http")}</h3>
               <p className="ui-group-desc">{t("connect.custom_http_safety_hint")}</p>
             </div>
             <div className="ui-group-card">
@@ -6399,10 +6413,10 @@ export function ConnectPanel(props: {
         {/* Every model must declare capabilities; independent external-service connections may save URL and authentication first. */}
         <section className="ui-group connect-group" aria-labelledby="mset-connect-catalog">
           <div className="ui-group-head">
-            <h4 className="ui-group-title configuration-field-label" id="mset-connect-catalog">
+            <h3 className="ui-group-title configuration-field-label" id="mset-connect-catalog">
               <span>{t("connect.catalog")}{modelsOptional ? <> <span className="settings-field__marker">{tCommon("optional")}</span></> : null}</span>
               <ConfigurationFieldHelp field="team_model_config.providers.*.models" label={t("connect.catalog")} />
-            </h4>
+            </h3>
             <p className="ui-group-desc">{t("connect.catalog_hint")}</p>
           </div>
           <div className="connect-catalog">
@@ -6752,7 +6766,7 @@ export function ConnectPanel(props: {
           {uses.length ? (
             <section className="ui-group connect-group connect-uses" aria-labelledby="mset-connect-uses">
               <div className="ui-group-head">
-                <h4 className="ui-group-title" id="mset-connect-uses">{t("connect.uses_title")}</h4>
+                <h3 className="ui-group-title" id="mset-connect-uses">{t("connect.uses_title")}</h3>
                 <p className="ui-group-desc">{t("connect.uses_body")}</p>
               </div>
               {/* One table, headers once (config-form R1); each use links to the page where it is changed. */}

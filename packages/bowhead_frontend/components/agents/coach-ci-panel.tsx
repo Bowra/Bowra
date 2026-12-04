@@ -15,7 +15,7 @@
 
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ForwardedRef } from "react";
 import { useTranslations } from "next-intl";
-import { Bot, ChevronDown, CircleCheck, CircleHelp, CirclePause, Clock, Gauge, History } from "lucide-react";
+import { Bot, CircleCheck, CircleHelp, CirclePause, Clock, Gauge, History } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ import {
   useCiFormat,
   type CardStatusValue,
 } from "./agent-ci-shared";
+import { DisclosureChevron } from "@/components/ui/disclosure";
 
 const ACTIVE = new Set(["queued", "running", "finalizing"]);
 const COLLAPSE_KEY = "bowhead.agent_ci.coach_panel_collapsed";
@@ -422,13 +423,12 @@ function CoachCIPanelInner({
     <section ref={ref} tabIndex={-1} className="am-ci-coll" aria-labelledby={`${bodyId}-title`}>
       {dialog}
       <button type="button" className="am-ci-collh" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+        <DisclosureChevron open={open} />
         <Bot size={16} aria-hidden className="am-ci-c-mut" />
         <span id={`${bodyId}-title`}>{t("coach_ci_title")}</span>
         {pending ? <Badge tone="warning">{t("coach_ci_pending_count", { count: pending })}</Badge>
           : running ? <Badge tone="accent">{t("coach_ci_badge_running")}</Badge>
             : items.length ? <span className="am-ci-cnt">{format.count(items.length)}</span> : null}
-        <span className="am-ci-sp" />
-        <ChevronDown size={16} aria-hidden className="am-ci-chev" data-open={open || undefined} />
       </button>
       <div id={bodyId} className="am-ci-collb" hidden={!open}>
         {shown.map(renderCard)}

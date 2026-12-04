@@ -4,15 +4,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import { fetchMe } from "@/lib/auth-api";
-import { appPath } from "@/lib/base-path";
 import { isTeamSettingsPathTab, teamSettingsPath } from "@/lib/team-settings-paths";
 import {
   SETTINGS_TAB_REQUIRED_TEAM_ROLES,
   type TeamRole,
   type Tab,
 } from "@/components/settings/settings-shell";
-import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/notice";
+import { PageHeader, SettingsPageHeader, usePageFrameTitle } from "@/components/shell/page-frame";
+import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { EmptyState } from "@/components/ui/state-block";
 import { AccessWhoCanHelp } from "@/components/access/access-request-panel";
 import { accessRequestsEnabledFrom } from "@/lib/use-access-requests-enabled";
 
@@ -33,11 +33,21 @@ const ROLE_LABEL_KEYS: Record<TeamRole | "unknown", string> = {
 export function SettingsAccessBoundary({
   tab,
   children,
+  headed = false,
+  title,
 }: {
   tab: Tab;
   children: ReactNode;
+  /** The page already has its head (H1) above this boundary, so the checking, denied and error states draw none. */
+  headed?: boolean;
+  /**
+   * Without a head above, the page title these states draw a head with, so the title stays in every state (the page
+   * draws its own head once it loads). Inside a `PageFrame` it defaults to the frame's title.
+   */
+  title?: string;
 }) {
   const t = useTranslations("settings.access_boundary");
+  const frameTitle = usePageFrameTitle();
   const required = SETTINGS_TAB_REQUIRED_TEAM_ROLES[tab];
   const [retryTick, setRetryTick] = useState(0);
   const [accessRequestsEnabled, setAccessRequestsEnabled] = useState(false);
@@ -78,43 +88,55 @@ export function SettingsAccessBoundary({
   const nextPath = isTeamSettingsPathTab(tab)
     ? teamSettingsPath(tab)
     : `/settings/${tab}/`;
-  const signInUrl = appPath(`/login/?next=${encodeURIComponent(nextPath)}`);
 
-  if (state.tab !== tab || state.status === "checking") {
-    return <Notice tone="muted">{t("checking")}</Notice>;
-  }
-
-  if (state.status === "allowed") {
+  if (state.status === "allowed" && state.tab === tab) {
     return <>{children}</>;
   }
 
+  // The page's own head has not rendered yet: keep its title above the state (one H1 in every state).
+  const pageTitle = headed ? null : title ?? frameTitle;
+  const head = pageTitle === null || pageTitle === undefined ? null
+    : frameTitle !== null && title === undefined ? <PageHeader /> : <SettingsPageHeader title={pageTitle} />;
+  const retry = { label: t("retry"), onClick: () => setRetryTick((value) => value + 1) };
+
+  if (state.tab !== tab || state.status === "checking") {
+    return (
+      <>
+        {head}
+        <LoadingSkeleton variant="form" label={t("checking")} />
+      </>
+    );
+  }
+
   return (
-    <div className="legacy-access-boundary ui-access-state">
-      <h1 className="ui-page-title legacy-access-boundary-title">
-        {state.status === "denied" ? t("denied_title") : t("error_title")}
-      </h1>
-      <Notice tone={state.status === "denied" ? "error" : "muted"} className="ui-access-state-body">
-        {state.status === "denied"
-          ? t("denied_body", { roles, role: labelRole(state.role) })
-          : t("error_body", { roles })}
-      </Notice>
-      {state.status === "denied" && accessRequestsEnabled ? <AccessWhoCanHelp scope="team" /> : null}
-      <Button
-        variant="secondary"
-        onClick={() => setRetryTick((value) => value + 1)}
-        className="legacy-access-boundary-action"
-      >
-        {t("retry")}
-      </Button>
-      {state.status === "error" ? (
-        <Button
-          variant="secondary"
-          onClick={() => { window.location.href = signInUrl; }}
-          className="legacy-access-boundary-action legacy-access-boundary-action--next"
-        >
-          {t("sign_in")}
-        </Button>
-      ) : null}
-    </div>
+    <>
+      {head}
+      {state.status === "denied" ? (
+        // Announced as an alert: the answer to the role check that replaced the page.
+        <EmptyState
+          kind="forbidden"
+          announce="assertive"
+          title={t("denied_title")}
+          body={t("denied_body", { roles, role: labelRole(state.role) })}
+          secondaryActions={[retry]}
+          aside={accessRequestsEnabled ? <AccessWhoCanHelp scope="team" /> : null}
+          data-testid="settings-access-denied"
+        />
+      ) : (
+        <EmptyState
+          kind="error"
+          title={t("error_title")}
+          body={t("error_body", { roles })}
+          primaryAction={retry}
+          // Signing in again is a full page load through the public sign-in page, back to this page afterwards.
+          secondaryActions={[{
+            label: t("sign_in"),
+            href: `/login/?next=${encodeURIComponent(nextPath)}`,
+            navigation: "document",
+          }]}
+          data-testid="settings-access-error"
+        />
+      )}
+    </>
   );
 }

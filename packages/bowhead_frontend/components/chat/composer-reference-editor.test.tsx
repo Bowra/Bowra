@@ -273,10 +273,10 @@ describe("real React reference editor and catalog", () => {
     await type("/");
     const option = await screen.findByRole("option");
     expect(option.getAttribute("aria-disabled")).toBe("true");
-    expect(option.textContent).toContain("你已停用此技能。可在“能力中心 → 技能与流程”中重新启用。");
+    expect(option.textContent).toContain("你已关闭此技能。可在“能力中心 → 技能”中重新打开。");
     const inputBefore = props.onChange.mock.calls.length;
     fireEvent.click(option);
-    expect(document.body.textContent).toContain("你已停用此技能。可在“能力中心 → 技能与流程”中重新启用。");
+    expect(document.body.textContent).toContain("你已关闭此技能。可在“能力中心 → 技能”中重新打开。");
     expect(props.onChange.mock.calls.length).toBe(inputBefore);
   });
   it("explains the missing compatible receiver without suggesting a new permission path", async () => {

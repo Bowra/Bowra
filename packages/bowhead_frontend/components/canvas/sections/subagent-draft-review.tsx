@@ -26,7 +26,11 @@ import {
   type SubagentDraftTool,
 } from "@/lib/subagent-drafts-api";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
+import { Input, Textarea } from "@/components/ui/input";
+import { SearchField } from "@/components/ui/search-field";
+import { Banner } from "@/components/ui/banner";
 import { Notice } from "@/components/ui/notice";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { subagentDraftFailureKey } from "./subagent-draft-errors";
@@ -45,6 +49,7 @@ import { CharIcon } from "@/components/char-icon";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { requestConfirm } from "@/lib/confirm-dialog-store";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import canvasStyles from "./agent-draft-canvas.module.css";
 
 type Props = {
   draftId: string;
@@ -165,7 +170,7 @@ export function SubagentDraftReview({
   const [busyAction, setBusyAction] = useState<
     "loading" | "clarifying" | "saving" | "creating" | "discarding" | "manualizing" | null
   >(initialDraft?.draft_id === draftId ? null : "loading");
-  // Show only localized explanations; raw API messages, status codes and request IDs go into Copy Diagnostics (outside Notice's alert).
+  // Show only localized explanations; raw API messages, status codes and request IDs go into Copy Diagnostics (outside the Banner's alert).
   const [error, setErrorState] = useState<ShownError | null>(null);
   const setError = useCallback((message: string | null) => {
     setErrorState(message === null ? null : shownError(message));
@@ -692,8 +697,8 @@ export function SubagentDraftReview({
   if (expired) {
     return (
       <CardShell title={t("draft_expired_title")} onClose={onClose} embedded={embedded}>
-        <Notice tone="muted">{t("draft_expired_body")}</Notice>
-        {error ? <Notice tone="error">{error.message}</Notice> : null}
+        <Banner layout="inline">{t("draft_expired_body")}</Banner>
+        {error ? <Banner tone="error" layout="inline">{error.message}</Banner> : null}
         {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
           {onManual ? (
@@ -725,7 +730,7 @@ export function SubagentDraftReview({
   if (!draft && busyAction !== "loading") {
     return (
       <CardShell title={t("draft_review_title")} onClose={onClose} embedded={embedded}>
-        {error ? <Notice tone="error">{error.message}</Notice> : null}
+        {error ? <Banner tone="error" layout="inline">{error.message}</Banner> : null}
         {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
         <Button onClick={() => void load()}>{t("draft_reload")}</Button>
       </CardShell>
@@ -738,7 +743,7 @@ export function SubagentDraftReview({
         <div role="status" aria-live="polite" style={{ color: "var(--c-ink-3)", fontSize: "0.8125rem" }}>
           {t("draft_loading")}
         </div>
-        {error ? <Notice tone="error">{error.message}</Notice> : null}
+        {error ? <Banner tone="error" layout="inline">{error.message}</Banner> : null}
         {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
       </CardShell>
     );
@@ -752,7 +757,7 @@ export function SubagentDraftReview({
   if (draft.draft_status === "generating") {
     return (
       <CardShell title={t("draft_review_title")} onClose={onClose} embedded={embedded}>
-        <Notice tone="muted">{t("draft_generating")}</Notice>
+        <Banner layout="inline">{t("draft_generating")}</Banner>
         <div style={{ display: "flex", gap: 8 }}>
           <Button onClick={() => void load()}>{t("draft_reload")}</Button>
           {onManual ? <Button disabled={busyAction !== null} onClick={() => void moveToManual(manualHint)}>{t("manual_create")}</Button> : null}
@@ -768,7 +773,7 @@ export function SubagentDraftReview({
         embedded={embedded}
         busy={busyAction === "clarifying"}
       >
-        <Notice tone="muted">{t(chatDraftEditEnabled && draft && ["ready", "blocked"].includes(draft.draft_status) ? (dirty ? "draft_chat_save_first" : "draft_chat_bound") : "draft_chat_unbound")}</Notice>
+        <Banner layout="inline">{t(chatDraftEditEnabled && draft && ["ready", "blocked"].includes(draft.draft_status) ? (dirty ? "draft_chat_save_first" : "draft_chat_bound") : "draft_chat_unbound")}</Banner>
         <p style={{ margin: 0, color: "var(--c-ink-2)", fontSize: "0.875rem", lineHeight: 1.65 }}>
           {clarification.question}
         </p>
@@ -777,17 +782,15 @@ export function SubagentDraftReview({
           label={t("draft_clarify_label")}
           hint={t("draft_clarify_hint")}
         >
-          <textarea
-            id={clarificationId}
-            className="settings-input"
+          <Textarea
             rows={4}
             maxLength={2000}
             value={clarificationAnswer}
-            onChange={(event) => setClarificationAnswer(event.target.value)}
+            onValueChange={setClarificationAnswer}
             placeholder={t("draft_clarify_placeholder")}
           />
         </Field>
-        {error ? <Notice tone="error">{error.message}</Notice> : null}
+        {error ? <Banner tone="error" layout="inline">{error.message}</Banner> : null}
         {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
         {conflict ? (
           <Button onClick={() => void load()} disabled={busyAction !== null}>
@@ -823,8 +826,8 @@ export function SubagentDraftReview({
   if (!definition) {
     return (
       <CardShell title={t("draft_blocked_title")} onClose={onClose} embedded={embedded}>
-        <Notice tone="error">{t("draft_blocked_body")}</Notice>
-        {error ? <Notice tone="error">{error.message}</Notice> : null}
+        <Banner tone="error" layout="inline">{t("draft_blocked_body")}</Banner>
+        {error ? <Banner tone="error" layout="inline">{error.message}</Banner> : null}
         {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
           {onManual ? (
@@ -852,7 +855,7 @@ export function SubagentDraftReview({
       embedded={embedded}
       busy={isBusy}
     >
-      <Notice tone="muted">{t(chatDraftEditEnabled && draft && ["ready", "blocked"].includes(draft.draft_status) ? (dirty ? "draft_chat_save_first" : "draft_chat_bound") : "draft_chat_unbound")}</Notice>
+      <Banner layout="inline">{t(chatDraftEditEnabled && draft && ["ready", "blocked"].includes(draft.draft_status) ? (dirty ? "draft_chat_save_first" : "draft_chat_bound") : "draft_chat_unbound")}</Banner>
       <div
         style={{
           display: "flex",
@@ -939,10 +942,8 @@ export function SubagentDraftReview({
           </div>
         ) : null}
         {unavailableSelectedRefs.map((toolRef) => (
-          <label key={toolRef} style={{ display: "flex", gap: 9, padding: 10, border: "1px solid var(--c-warn-line)", borderRadius: 7 }}>
-            <input type="checkbox" checked onChange={() => removeUnavailableTool(toolRef)} />
-            <span>{t("draft_tool_catalog_unavailable")}</span>
-          </label>
+          <Checkbox key={toolRef} className={`${canvasStyles.checkTile} ${canvasStyles.checkTileWarning}`} checked
+            onCheckedChange={() => removeUnavailableTool(toolRef)} label={t("draft_tool_catalog_unavailable")} />
         ))}
         <div style={{ display: "grid", gap: 9, marginTop: 4 }}>
           <Button size="sm" onClick={() => {
@@ -953,21 +954,12 @@ export function SubagentDraftReview({
           </Button>
           {catalogOpen ? (
             <div style={{ display: "grid", gap: 9, padding: 12, border: "1px solid var(--c-line)", borderRadius: 8 }}>
-              <Field id={`${nameId}-tool-search`} label={t("draft_tool_catalog_search")}>
-                <input
-                  id={`${nameId}-tool-search`}
-                  className="settings-input"
-                  type="search"
-                  value={toolQuery}
-                  onChange={(event) => setToolQuery(event.target.value)}
-                />
-              </Field>
+              <SearchField label={t("draft_tool_catalog_search")} value={toolQuery} onChange={setToolQuery} />
               {catalogLoading ? <Notice tone="muted">{t("draft_tool_catalog_loading")}</Notice> : null}
               {catalogError ? (
-                <Notice tone="error">
+                <Banner tone="error" layout="inline" actions={<Button size="sm" onClick={() => void openToolCatalog(true)}>{t("draft_reload")}</Button>}>
                   {t("draft_tool_catalog_error")}
-                  <Button size="sm" onClick={() => void openToolCatalog(true)}>{t("draft_reload")}</Button>
-                </Notice>
+                </Banner>
               ) : null}
               {catalogTools && !catalogError && !catalogLoading && otherCatalogTools.length === 0 ? (
                 <Notice tone="muted">{t("draft_tool_catalog_empty")}</Notice>
@@ -1058,41 +1050,35 @@ export function SubagentDraftReview({
         >
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             <Field id={displayNameId} label={t("draft_display_name")}>
-              <input
-                id={displayNameId}
-                className="settings-input"
+              <Input
                 maxLength={40}
                 value={definition.display_name}
-                onChange={(event) => setField("display_name", event.target.value)}
+                onValueChange={(value) => setField("display_name", value)}
               />
             </Field>
             <Field id={nameId} label={t("draft_slug")}>
-              <input
-                id={nameId}
-                className="settings-input bh-mono"
+              <Input
+                mono
                 value={definition.name}
-                onChange={(event) => setField("name", event.target.value)}
+                onValueChange={(value) => setField("name", value)}
               />
             </Field>
           </div>
           <Field id={descriptionId} label={t("draft_description")}>
-            <textarea
-              id={descriptionId}
-              className="settings-input"
+            <Textarea
               rows={2}
               maxLength={200}
               value={definition.description}
-              onChange={(event) => setField("description", event.target.value)}
+              onValueChange={(value) => setField("description", value)}
             />
           </Field>
           <Field id={promptId} label={t("draft_prompt")}>
-            <textarea
-              id={promptId}
-              className="settings-input bh-mono"
+            <Textarea
+              mono
               rows={8}
               maxLength={MAX_PROMPT_CHARS_TEAM}
               value={definition.system_prompt}
-              onChange={(event) => setField("system_prompt", event.target.value)}
+              onValueChange={(value) => setField("system_prompt", value)}
             />
             <PromptBudgetHint text={definition.system_prompt} t={t} />
           </Field>
@@ -1104,51 +1090,39 @@ export function SubagentDraftReview({
       {draft.warnings.length > 0 ? (
         <div style={{ display: "grid", gap: 8 }}>
           {draft.warnings.map((warning) => (
-            <label
+            <Checkbox
               key={warning.code}
-              style={{
-                display: "flex",
-                gap: 9,
-                padding: 10,
-                border: "1px solid var(--c-warn-line, var(--c-line))",
-                borderRadius: 7,
-                background: "var(--c-warn-soft, var(--c-surface-2))",
-                color: "var(--c-ink-2)",
-                fontSize: "0.78125rem",
-                lineHeight: 1.5,
+              className={`${canvasStyles.checkTile} ${canvasStyles.checkTileWarning}`}
+              checked={acknowledged.has(warning.code)}
+              onCheckedChange={(checked) => {
+                setAcknowledged((current) => {
+                  const next = new Set(current);
+                  if (checked) next.add(warning.code);
+                  else next.delete(warning.code);
+                  return next;
+                });
               }}
-            >
-              <input
-                type="checkbox"
-                checked={acknowledged.has(warning.code)}
-                onChange={(event) => {
-                  setAcknowledged((current) => {
-                    const next = new Set(current);
-                    if (event.target.checked) next.add(warning.code);
-                    else next.delete(warning.code);
-                    return next;
-                  });
-                }}
-              />
-              <span>{warning.message}</span>
-            </label>
+              label={warning.message}
+            />
           ))}
         </div>
       ) : null}
 
       {error ? (
-        <Notice tone="error">
-          {error.message}
-          {conflict ? (
+        <Banner
+          tone="error"
+          layout="inline"
+          actions={conflict ? (
             <Button
               size="sm"
-              style={{ marginLeft: 10 }}
               onClick={() => void load()}
             >
               {t("draft_reload")}
             </Button>
-          ) : null}
-        </Notice>
+          ) : undefined}
+        >
+          {error.message}
+        </Banner>
       ) : null}
       {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
 
@@ -1323,50 +1297,25 @@ function ToolGroup({
       <div style={{ color: "var(--c-ink-3)", fontSize: "0.71875rem", fontWeight: 650 }}>
         {title}
       </div>
-      {tools.map((tool) => (
-        <label
-          key={tool.tool_ref}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "18px minmax(0, 1fr) auto",
-            gap: 9,
-            alignItems: "start",
-            padding: "9px 10px",
-            border: "1px solid var(--c-line)",
-            borderRadius: 7,
-            background: "var(--c-surface-2)",
-            opacity: tool.locked_reason ? 0.62 : 1,
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={selected.has(tool.tool_ref)}
-            disabled={Boolean(tool.locked_reason) && !selected.has(tool.tool_ref)}
-            onChange={(event) => onChange(tool, event.target.checked)}
+      {tools.map((tool) => {
+        const checked = selected.has(tool.tool_ref);
+        const disabled = Boolean(tool.locked_reason) && !checked;
+        const lockedReason = tool.locked_reason ? lockedReasonLabel(tool.locked_reason, t) : null;
+        // A locked Tool that is still selected can be removed, so its reason follows the description; once it is off,
+        // the reason is the disabled reason, which keeps the box focusable.
+        return (
+          <Checkbox
+            key={tool.tool_ref}
+            className={`${canvasStyles.checkTile} ${canvasStyles.checkTileBordered}`}
+            checked={checked}
+            disabled={disabled}
+            disabledReason={disabled ? lockedReason : undefined}
+            onCheckedChange={(next) => onChange(tool, next)}
+            label={<ToolRowTitle name={tool.display_name} risk={riskLabel(tool.risk, t)} warning={isRisky(tool)} />}
+            description={<>{tool.reason}{lockedReason && !disabled ? ` · ${lockedReason}` : ""}</>}
           />
-          <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", color: "var(--c-ink)", fontSize: "0.78125rem", fontWeight: 600 }}>
-              {tool.display_name}
-            </span>
-            <span style={{ display: "block", marginTop: 2, color: "var(--c-ink-3)", fontSize: "0.71875rem", lineHeight: 1.45 }}>
-              {tool.reason}
-              {tool.locked_reason
-                ? ` · ${lockedReasonLabel(tool.locked_reason, t)}`
-                : ""}
-            </span>
-          </span>
-          <span
-            className="bh-mono"
-            style={{
-              color: isRisky(tool) ? "var(--c-warn, var(--c-ink-3))" : "var(--c-ink-4)",
-              fontSize: "0.59375rem",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {riskLabel(tool.risk, t)}
-          </span>
-        </label>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -1385,34 +1334,30 @@ function CatalogToolRow({
   t: ReturnType<typeof useTranslations>;
 }) {
   const { name, description } = localizedToolText(tool, locale);
+  const disabled = !tool.selectable && !selected;
+  const lockedReason = !tool.selectable ? lockedReasonLabel(tool.locked_reason || "", t) : null;
   return (
-    <label style={{
-      display: "grid",
-      gridTemplateColumns: "18px minmax(0, 1fr) auto",
-      alignItems: "start",
-      gap: 9,
-      padding: "9px 10px",
-      border: "1px solid var(--c-line)",
-      borderRadius: 7,
-      background: selected ? "var(--c-accent-tint)" : "var(--c-surface-2)",
-    }}>
-      <input
-        type="checkbox"
-        checked={selected}
-        disabled={!tool.selectable && !selected}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span style={{ minWidth: 0 }}>
-        <span style={{ display: "block", color: "var(--c-ink)", fontSize: "0.78125rem", fontWeight: 600 }}>{name}</span>
-        <span style={{ display: "block", marginTop: 2, color: "var(--c-ink-3)", fontSize: "0.71875rem", lineHeight: 1.45 }}>
-          {selected ? `${t("draft_tool_user_selected")} · ` : ""}{description}
-          {!tool.selectable ? ` · ${lockedReasonLabel(tool.locked_reason || "", t)}` : ""}
-        </span>
+    <Checkbox
+      className={`${canvasStyles.checkTile} ${canvasStyles.checkTileBordered} ${canvasStyles.checkTileTinted}`}
+      checked={selected}
+      disabled={disabled}
+      disabledReason={disabled ? lockedReason : undefined}
+      onCheckedChange={onChange}
+      label={<ToolRowTitle name={name} risk={riskLabel(tool.risk, t)} />}
+      description={<>{selected ? `${t("draft_tool_user_selected")} · ` : ""}{description}{lockedReason && !disabled ? ` · ${lockedReason}` : ""}</>}
+    />
+  );
+}
+
+/** A Tool row's name with its risk label at the end of the line. */
+function ToolRowTitle({ name, risk, warning = false }: { name: string; risk: string; warning?: boolean }) {
+  return (
+    <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 9 }}>
+      <span style={{ minWidth: 0, color: "var(--c-ink)", fontSize: "0.78125rem", fontWeight: 600 }}>{name}</span>
+      <span className="bh-mono" style={{ flex: "none", color: warning ? "var(--c-warn, var(--c-ink-3))" : "var(--c-ink-4)", fontSize: "0.59375rem", whiteSpace: "nowrap" }}>
+        {risk}
       </span>
-      <span className="bh-mono" style={{ color: "var(--c-ink-4)", fontSize: "0.59375rem", whiteSpace: "nowrap" }}>
-        {riskLabel(tool.risk, t)}
-      </span>
-    </label>
+    </span>
   );
 }
 

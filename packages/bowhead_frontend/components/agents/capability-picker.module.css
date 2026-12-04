@@ -1,0 +1,494 @@
+/* CapabilityPicker (components/agents/capability-picker.tsx; capability picker tech design §4 S3, canvas boards ⑲–㉔).
+ * A centered Dialog about 960 wide: search, underline tabs, the list (at least 300 wide) on the left and the detail on
+ * the right, the 待加入 tray in the footer. Below 640 the Dialog is a bottom sheet and the list and the detail take
+ * turns (data-narrow). Tokens only. */
+
+/* The wide dialog's × is placed in the title row, so the panel is its positioning box and the title leaves it room. */
+:global(:root:root .settings-dialog):has(.root) {
+  position: relative;
+}
+:global(:root:root .settings-dialog):has(.root) > :global(.settings-dialog__title) {
+  padding-inline-end: 40px;
+}
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: 0;
+  height: min(540px, calc(92vh - 190px));
+  min-height: 280px;
+}
+.root[data-narrow="true"] {
+  height: auto;
+  min-height: 0;
+}
+
+/* The shared icon button sets `position: relative` at :root:root specificity; the panel-scoped selector outranks it. */
+:global(:root:root .settings-dialog) .close {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 12px;
+}
+
+.search {
+  flex: none;
+}
+
+.tabs {
+  flex: none;
+}
+.tabCount {
+  color: var(--c-ink-3);
+  font-weight: 400;
+}
+
+.panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.root[data-narrow="true"] .pane {
+  display: block;
+}
+
+/* ── List ── */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  min-width: 300px;
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) var(--space-3) 0;
+  border-inline-end: var(--hairline) solid var(--c-separator);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.root[data-narrow="true"] .list {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+
+.chips {
+  margin: 0 0 var(--space-1);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.groupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.groupBody[data-indent="true"] {
+  padding-inline-start: var(--space-3);
+}
+.caption {
+  margin: var(--space-3) 0 0;
+  padding: 0 var(--space-3);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-normal);
+}
+.group:first-child > .caption,
+.chips + .group > .caption {
+  margin-top: var(--space-1);
+}
+.groupHint {
+  margin: 0;
+  padding: 0 var(--space-3) 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.groupNote {
+  margin: 0;
+  padding: 4px var(--space-3);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+
+/* A collapsible group without a subject: a full-width disclosure row. */
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--space-2);
+  padding: 6px var(--space-3) 6px var(--space-1);
+  border: 0;
+  border-radius: var(--r-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.groupToggle:hover {
+  background: var(--c-fill-1);
+}
+.groupToggle:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+.groupTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A collapsible group with a subject: the chevron toggles, the row shows the subject's detail. */
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.toggle {
+  flex: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px var(--space-3);
+  border: 0;
+  border-radius: var(--r-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.row:hover {
+  background: var(--c-fill-1);
+}
+.row[aria-current="true"] {
+  background: var(--c-accent-tint);
+}
+.row:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+.rowMain {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rowTitle {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.row[data-header="true"] .rowTitle {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+.row[data-muted="true"] .rowTitle {
+  color: var(--c-ink-3);
+}
+.rowMeta {
+  overflow: hidden;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowMeta[data-reason="true"] {
+  white-space: normal;
+}
+.rowBadge {
+  flex: none;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  list-style: none;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 3px var(--space-3);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.lineName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  align-self: flex-start;
+  margin-inline-start: var(--space-2);
+}
+
+.manage {
+  align-self: flex-start;
+  margin: var(--space-2) var(--space-3) 0;
+  color: var(--c-accent-text);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+.manage:hover {
+  text-decoration: underline;
+}
+.manage:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+
+/* ── Detail ── */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-3) var(--space-1) var(--space-3) var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.root[data-narrow="true"] .detail {
+  padding: 0;
+  overflow: visible;
+}
+.back {
+  align-self: flex-start;
+}
+.detailHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.detailTitle {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.detailTitle:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.text {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+}
+.muted {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.label {
+  margin: 0 0 var(--space-1);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.brings {
+  min-width: 0;
+}
+.toolList {
+  margin: 0;
+  padding: 0;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-3);
+  list-style: none;
+}
+.toolItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 7px var(--space-3);
+  border-top: var(--hairline) solid var(--c-separator);
+}
+.toolItem:first-child {
+  border-top: 0;
+}
+.toolText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.toolName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.toolMark {
+  flex: none;
+}
+.toolDesc {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.box {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.actionHint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+.personal {
+  min-width: 0;
+}
+
+/* ── Footer: the 待加入 tray, 取消 and 加入 N 项 ── */
+.footer {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.footerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.tray {
+  display: flex;
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+.trayLabel {
+  flex: none;
+}
+.trayEmpty {
+  color: var(--c-ink-3);
+}
+.trayChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trayChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 2px 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--c-accent-soft);
+  color: var(--c-accent-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.trayChipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trayChipRemove {
+  flex: none;
+}
+.footerActions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+.footer[data-narrow="true"] .footerActions {
+  flex: 1 1 100%;
+}
+.footer[data-narrow="true"] .footerActions > * {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.notes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.noteLine {
+  display: block;
+}
+.hint {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}

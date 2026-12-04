@@ -4,7 +4,7 @@ The routes live with the owner Results routes and follow the deck editor's route
 owner fences, version write, refusal with the newer version's facts, upload saved as a new file
 and edited-copy offer (pptx-inline-edit design §6). Every failure carries a stable code and,
 where the cause cannot be shown, a diagnostic reference that is logged next to the underlying
-error. Behind ``FEATURE_DOCX_INLINE_EDIT``.
+error.
 """
 
 from __future__ import annotations
@@ -46,13 +46,6 @@ def _diagnostic(event: str, **fields: Any) -> str:
     reference = f"de_{secrets.token_hex(5)}"
     logger.warning("document_edit.%s diagnostic=%s %s", event, reference, " ".join(f"{key}={value}" for key, value in fields.items()))
     return reference
-
-
-def require_enabled() -> None:
-    from bowhead_core.docx_inline_edit_flag import docx_inline_edit_enabled
-
-    if not docx_inline_edit_enabled():
-        raise edit_error(status.HTTP_404_NOT_FOUND, "document_edit_disabled")
 
 
 def document_editable(artifact: object) -> bool:

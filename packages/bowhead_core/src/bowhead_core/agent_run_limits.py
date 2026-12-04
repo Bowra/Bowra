@@ -51,9 +51,9 @@ NO_PROGRESS_STOP_STEPS = 12
 # A new successful call already counts through its arguments
 # (docs/sprints/agent-repeat-guard-2026-11-16/tech-design.md §3.1).
 PROGRESS_REFERENCE_KINDS = frozenset({"chart", "image", "design"})
-# Repeated identical calls with identical results (agent_repeat_guard): a notice is appended to
-# the result at these chain positions, and from REPEAT_REFUSE_FROM the call is refused before
-# execution, which feeds the refused-decision bound below.
+# Repeated identical calls with identical results (agent_repeat_guard), counted per call across
+# the run: a notice is appended to the result at these counts, and from REPEAT_REFUSE_FROM the call
+# is refused before execution, which feeds the refused-decision bound below.
 REPEAT_NOTICE_AT = (3, 5)
 REPEAT_REFUSE_FROM = 8
 # Bounded Tool-error policy for calls refused before execution (whitelist, Skill scope,

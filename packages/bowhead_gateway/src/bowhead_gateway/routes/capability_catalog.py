@@ -79,7 +79,10 @@ async def get_catalog(
             continue
         public = tool.to_public_dict()
         tools.append({key: public[key] for key in _TOOL_FIELDS})
-    plugins = await TeamPluginStore(store.db_path).list(user.team_id, include_disabled=False)
+    # Owners and team admins also see disabled team Plugins, so the catalog agrees with the management page;
+    # members see only the Plugins they can select.
+    admin = await store.is_team_admin(user.id, user.team_id)
+    plugins = await TeamPluginStore(store.db_path).list(user.team_id, include_disabled=admin)
     return {
         "tools": tools,
         "builtin_plugins": await anyio.to_thread.run_sync(_enabled_builtin_plugins),
@@ -90,8 +93,9 @@ async def get_catalog(
                 "description": item["description"],
                 "tool_count": len(item["tool_refs"]),
                 "skill_count": len(item["skill_grants"]),
+                "status": item["status"],
             }
             for item in plugins
-            if item["status"] == "active"
+            if admin or item["status"] == "active"
         ],
     }

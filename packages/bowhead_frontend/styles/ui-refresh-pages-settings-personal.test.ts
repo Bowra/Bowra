@@ -111,15 +111,16 @@ describe("安全（security.tsx）：纯 CSS 映射", () => {
     expect(exact(".personal-security-session + .personal-security-session")).toMatchObject({ "box-shadow": "inset 0 var(--hairline) 0 var(--c-separator)" });
   });
 
-  it("call site: the loading skeleton replaces the content and keeps the header", () => {
+  it("call site: the shared settings head stays while the skeleton or the load failure replaces the content", () => {
     const src = read("components/settings/security.tsx");
-    expect(src).toMatch(/if \(!me && !error\) \{\s+return <div className="personal-security-page">\{header\}<LoadingSkeleton variant="form"/);
+    expect(src).toContain('const header = <SettingsPageHeader title={securityT("title")} description={securityT("subtitle")} />;');
+    expect(src).toMatch(/\{header\}\s+\{error \? <Notice tone="error">\{error\}<\/Notice> : <LoadingSkeleton variant="form"/);
   });
 });
 
 describe("外观（personal-appearance-settings.tsx）：pa-* 钩子", () => {
-  it("页头去掉范围图标；分区标题 16/650、眉题隐藏；分区内容一张卡片、行间发丝线", () => {
-    expect(exact(".pa-heading .pa-scope-icon")).toMatchObject({ display: "none" });
+  it("页头是共享设置页头（无范围图标）；分区标题 16/650、眉题隐藏；分区内容一张卡片、行间发丝线", () => {
+    expect(read("components/settings/personal-appearance-settings.tsx")).toMatch(/<SettingsPageHeader\s+titleRef=\{titleRef\}/);
     expect(exact(".pa-section-heading h2")).toMatchObject({ "font-size": "var(--fs-lg)", "font-weight": "650", "font-family": "var(--font-control)" });
     expect(exact(".pa-section-heading > span")).toMatchObject({ display: "none" });
     expect(exact(".pa-section-body")).toMatchObject({ background: "var(--c-surface)", "border-radius": "var(--r-4)" });
@@ -130,7 +131,7 @@ describe("外观（personal-appearance-settings.tsx）：pa-* 钩子", () => {
 
   it("call sites: hook classes sit beside the module classes; while loading the header stays and the content shows a skeleton", () => {
     const src = read("components/settings/personal-appearance-settings.tsx");
-    for (const hook of ["pa-page", "pa-heading", "pa-section", "pa-section-heading", "pa-section-body", "pa-setting-row", "pa-setting-head", "pa-inheritance", "pa-danger-zone", "pa-current-effect"]) {
+    for (const hook of ["pa-page", "pa-section", "pa-section-heading", "pa-section-body", "pa-setting-row", "pa-setting-head", "pa-inheritance", "pa-danger-zone", "pa-current-effect"]) {
       expect(src, hook).toContain(` ${hook}\``);
     }
     expect(src).toMatch(/if \(!errorCode\) \{[\s\S]{0,200}<LoadingSkeleton variant="form"/);
@@ -140,7 +141,7 @@ describe("外观（personal-appearance-settings.tsx）：pa-* 钩子", () => {
 describe("导出（export.tsx）", () => {
   it("uses the shared page heading and grouped export guidance", () => {
     const src = read("components/settings/export.tsx");
-    expect(src).toContain('<h1 className="ui-page-title legacy-export-title">');
+    expect(src).toContain('<SettingsPageHeader title={t("title")} description={t("subtitle")} />');
     expect(src).toContain('legacy-export-section ui-group');
     expect(src).not.toMatch(/style=\{\{(?! marginTop: 12 \}\})/);
   });

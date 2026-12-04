@@ -9,11 +9,17 @@ import {
   type AgentForkPreview,
   type AgentForkResult,
 } from "@/lib/agents-api";
+import { X } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { DialogShell } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api-client";
 import { randomUuid } from "@/lib/random-id";
 import { CharIcon } from "@/components/char-icon";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { Disclosure } from "@/components/ui/disclosure";
 
 interface AgentForkDialogProps {
   agentId: string;
@@ -96,14 +102,14 @@ export function AgentForkDialog({ agentId, onClose, onComplete }: AgentForkDialo
           <span>{t("fork_eyebrow")}</span>
           <h2 id="agent-fork-title">{t("fork_title")}</h2>
         </div>
-        <button type="button" aria-label={t("close")} disabled={state === "saving"} onClick={onClose}><CharIcon ch="×" aria-hidden /></button>
+        <IconButton label={t("close")} icon={<X />} disabled={state === "saving"} onClick={onClose} />
       </header>
 
       {state === "loading" ? <div className="am-fork-loading" aria-live="polite">{t("fork_loading")}</div> : null}
       {state === "error" && !preview ? (
         <div className="am-fork-error" role="alert">
           <p>{error}</p>
-          <button type="button" onClick={onClose}>{t("close")}</button>
+          <Button onClick={onClose}>{t("close")}</Button>
         </div>
       ) : null}
       {preview ? (
@@ -132,34 +138,29 @@ export function AgentForkDialog({ agentId, onClose, onComplete }: AgentForkDialo
           ) : (
             <section className="am-fork-ready"><strong><CharIcon ch="✓" /> {t("fork_dependencies_ready")}</strong><p>{t("fork_dependencies_ready_body")}</p></section>
           )}
-          <label className="am-fork-name">
-            <span id="agent-fork-name-label">{t("fork_name_label")}</span>
-            <input
+          <Field id="agent-fork-name" className="am-fork-name" label={t("fork_name_label")} hint={t("fork_name_help")}>
+            <Input
               ref={inputRef}
-              aria-labelledby="agent-fork-name-label"
-              aria-describedby="agent-fork-name-help"
               value={displayName}
               maxLength={40}
               disabled={state === "saving"}
-              onChange={(event) => setDisplayName(event.target.value)}
+              onValueChange={setDisplayName}
             />
-            <small id="agent-fork-name-help">{t("fork_name_help")}</small>
-          </label>
-          <details className="am-fork-excluded">
-            <summary>{t("fork_not_copied")}</summary>
+          </Field>
+          <Disclosure className="am-fork-excluded" summary={t("fork_not_copied")}>
             <ul>{preview.excluded.map((item) => <li key={item}>{t(`fork_excluded_${item}` as never)}</li>)}</ul>
-          </details>
+          </Disclosure>
           {error ? <p className="am-fork-inline-error" role="alert">{error}</p> : null}
           <footer>
-            <button type="button" disabled={state === "saving"} onClick={onClose}>{t("cancel")}</button>
-            <button
-              type="button"
-              className="am-action-primary"
+            <Button disabled={state === "saving"} onClick={onClose}>{t("cancel")}</Button>
+            <Button
+              variant="primary"
               disabled={state === "saving" || !displayName.trim()}
+              loading={state === "saving"}
               onClick={() => void submit()}
             >
               {state === "saving" ? t("fork_creating") : t("fork_create_private")}
-            </button>
+            </Button>
           </footer>
         </>
       ) : null}

@@ -82,7 +82,7 @@ describe("rowStatus and hiredState", () => {
     // The Owner took their own Agent off their list: off for them.
     const removed = item("osa_1", "A", { assignment: { status: "removed", source: null, row_version: 2 }, availability: { discoverable: true, hireable: true, runnable: false, reasons: [], public_reason: "not_hired" } });
     expect(rowStatus(removed, "created")).toBe("disabled");
-    // 团队审批 reads the Agent itself: an administrator's own pause is not the team's state.
+    // 团队智能体 reads the Agent itself: an administrator's own pause is not the team's state.
     expect(rowStatus(item("osa_1", "A", PAUSED), "team")).toBe("active");
     expect(rowStatus(item("osa_1", "A", { lifecycle_state: "archived" }), "team")).toBe("unavailable");
   });
@@ -147,7 +147,7 @@ describe("filterTableRows", () => {
     expect(statusCounts(viewRows(items, "hired"), "hired")).toEqual({ active: 1, disabled: 1, unavailable: 2 });
   });
 
-  it("searches the owner only on 团队审批", () => {
+  it("searches the owner only on 团队智能体", () => {
     const team = item("osa_t", "Team helper", { relationship: "team", source: { kind: "team", owner_label: "王敏", owner_user_id: "usr_2" } });
     expect(filterTableRows([team], { ...defaultTableQuery("team"), query: "王敏" }, "team", text)).toHaveLength(1);
     expect(filterTableRows([team], { ...defaultTableQuery("shared"), query: "王敏" }, "shared", text)).toHaveLength(0);

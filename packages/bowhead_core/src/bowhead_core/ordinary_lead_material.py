@@ -238,6 +238,9 @@ async def revalidate_material_authority_in_connection(
                 await session_input_artifact(ctx, db, art.id)
 
 
+DATARC_SOURCE_FIELDS = ("datarc_workspace_id", "datarc_workspace_name")
+
+
 def _artifact_metadata_hash(art, *, contract: str) -> str:
     if contract not in {
         "ordinary-lead-loop.v1",
@@ -259,6 +262,10 @@ def _artifact_metadata_hash(art, *, contract: str) -> str:
         raise OrdinaryContinuationUnavailable()
     metadata = asdict(art)
     metadata.pop("last_used_at", None)  # A read's access timestamp is not content.
+    # Write-once provenance added after every contract (migration 0248). Leaving it out keeps the
+    # digests of proofs captured before it existed; the file's content and owner stay covered.
+    for field in DATARC_SOURCE_FIELDS:
+        metadata.pop(field, None)
     if contract in {
         "ordinary-lead-loop.v3",
         "ordinary-lead-loop.v4",

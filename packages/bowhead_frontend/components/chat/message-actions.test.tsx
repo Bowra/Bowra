@@ -85,7 +85,8 @@ describe("MessageActions — 复制", () => {
 
     fireEvent.click(screen.getByTestId("msg-action-copy"));
     await waitFor(() => expect(writes).toEqual(["营业额约 9.10 亿"]));
-    expect(screen.getByTestId("msg-action-copy").textContent).toContain("已复制");
+    // The receipt sits beside the button and is announced (shared copy feedback).
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已复制"));
   });
 
   it("★ 复制的文本不带 [figure:] 锚行（渲染指令≠给人看的正文）", async () => {
@@ -113,7 +114,10 @@ describe("MessageActions — 复制", () => {
 
     fireEvent.click(screen.getByTestId("msg-action-copy"));
     await waitFor(() => expect(prompt).toHaveBeenCalledWith(expect.any(String), "结论文本"));
-    expect(screen.getByTestId("msg-action-copy").textContent).not.toContain("已复制");
+    // The prompt is not a successful copy: the outcome says it failed and stays until the next attempt.
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("复制失败"));
+    expect(screen.getByRole("status").className).toContain("ui-copy__status--failed");
+    expect(screen.getByTestId("msg-action-copy").querySelector("svg.lucide-check")).toBeNull();
   });
 });
 
@@ -173,15 +177,19 @@ describe("icon buttons, with the latest answer's actions always shown", () => {
     expect(older.container.querySelector(".bh-msg-actions")?.hasAttribute("data-latest")).toBe(false);
   });
 
-  it("copy has a tooltip name; after copying the button carries data-state=copied", async () => {
+  it("copy is a named IconButton (shared tooltip, no native title) that takes no extra room idle and shows a check after copying", async () => {
     stubClipboard(() => Promise.resolve());
     mount({ answerText: "答案" });
     const btn = screen.getByTestId("msg-action-copy");
-    expect(btn.getAttribute("title")).toBe(zh.chat.msg_copy);
-    expect(btn.hasAttribute("data-state")).toBe(false);
-    fireEvent.click(btn);
-    await waitFor(() => expect(btn.getAttribute("data-state")).toBe("copied"));
+    expect(btn.getAttribute("aria-label")).toBe(zh.chat.msg_copy);
+    expect(btn.className).toContain("ui-icon-btn");
     expect(btn.hasAttribute("title")).toBe(false);
+    expect(btn.querySelector("svg.lucide-copy")).not.toBeNull();
+    // Idle, the outcome is visually hidden, so it adds no width to the row.
+    expect(screen.getByRole("status").className).toBe("sr-only");
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn.querySelector("svg.lucide-check")).not.toBeNull());
+    expect(screen.getByRole("status").textContent).toBe("已复制");
   });
 
   it("edit and resend uses the pencil icon with the same name and action", () => {

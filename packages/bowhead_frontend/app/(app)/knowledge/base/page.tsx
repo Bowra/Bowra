@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * /knowledge/base/ — one knowledge base's page (FEATURE_KNOWLEDGE_BASES, PRD §4.2).
+ * /knowledge/base/ — one knowledge base's page (PRD §4.2).
  *
  * Static export: one page with the knowledge base in the query (`?id=<kbase_…>&tab=files|members|settings
  * [&file_id][&chunk_id]`), or a file-only link (`?file_id=X[&chunk_id=Y][&space=Z]`) that the page resolves to the

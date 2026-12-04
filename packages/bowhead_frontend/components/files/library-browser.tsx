@@ -10,8 +10,10 @@ import { SearchField } from "@/components/ui/search-field";
 import { SlidersHorizontal } from "lucide-react";
 import { DialogShell } from "@/components/ui/dialog";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { Notice } from "@/components/ui/notice";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
+import { EmptyState } from "@/components/ui/state-block";
 import { ActiveFilterChips } from "@/components/ui/active-filter-chips";
 import { ChevronLeft } from "@/components/icons";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
@@ -484,9 +486,16 @@ export function LibraryBrowser({
       )}
       <ActiveFilterChips minimum={1} filters={chips} onClearAll={() => applyFilters(defaultFilters, "")} />
       {focusError && (
-        <Notice tone="error">
-          {t("unavailable")} <Button onClick={() => changeView("all")}>{t("all")}</Button>
-        </Notice>
+        <Banner
+          tone="error"
+          actions={
+            <Button size="sm" onClick={() => changeView("all")}>
+              {t("all")}
+            </Button>
+          }
+        >
+          {t("unavailable")}
+        </Banner>
       )}
       <div className="library-split">
         <div className="library-list" ref={listRef} aria-busy={loading} aria-label={t(view)} role="region">
@@ -511,40 +520,44 @@ export function LibraryBrowser({
             </p>
           )}
           {error ? (
-            <Notice tone="error">
-              {f("state.error_title")} <Button onClick={() => setRetry((n) => n + 1)}>{f("state.retry")}</Button>
-            </Notice>
+            <EmptyState
+              kind="error"
+              layout="list"
+              title={f("state.error_title")}
+              primaryAction={{ label: f("state.retry"), onClick: () => setRetry((n) => n + 1) }}
+            />
           ) : !loading && data && !data.items.length ? (
-            <div className="f-state">
-              {filtered ? (
-                <>
-                  <p>
-                    {t("no_match", {
-                      conditions: [q, ...chips.map((chip) => chip.label)].filter(Boolean).join(", "),
-                    })}
-                  </p>
-                  {q && view !== "all" && (
-                    <Button onClick={() => changeView("all")}>{t("search_all", { query: q })}</Button>
-                  )}
-                  <Button onClick={clearFilters}>{t("clear")}</Button>
-                </>
-              ) : (
-                <>
-                  <p>{t("empty", { view: t(view) })}</p>
-                  {view === "deliverables" ? (
-                    <>
-                      {(["uploads", "all"] as const).map((v) => (
-                        <Button key={v} onClick={() => changeView(v)}>
-                          {t(v)}
-                        </Button>
-                      ))}
-                    </>
-                  ) : (
-                    view !== "trash" && <Button onClick={onUpload}>{f("upload_btn")}</Button>
-                  )}
-                </>
-              )}
-            </div>
+            filtered ? (
+              <EmptyState
+                kind="no-match"
+                layout="list"
+                title={t("no_match", {
+                  conditions: [q, ...chips.map((chip) => chip.label)].filter(Boolean).join(", "),
+                })}
+                secondaryActions={[
+                  ...(q && view !== "all"
+                    ? [{ label: t("search_all", { query: q }), onClick: () => changeView("all") }]
+                    : []),
+                  { label: t("clear"), onClick: clearFilters },
+                ]}
+              />
+            ) : (
+              <EmptyState
+                layout="list"
+                announce="off"
+                title={t("empty", { view: t(view) })}
+                secondaryActions={
+                  view === "deliverables"
+                    ? (["uploads", "all"] as const).map((v) => ({ label: t(v), onClick: () => changeView(v) }))
+                    : undefined
+                }
+                primaryAction={
+                  view !== "deliverables" && view !== "trash"
+                    ? { label: f("upload_btn"), onClick: onUpload }
+                    : undefined
+                }
+              />
+            )
           ) : (
             <ListRows label={t(view)}>
               {data?.items.map((item) => {
@@ -632,27 +645,21 @@ export function LibraryBrowser({
               })}
             </ListRows>
           )}
-          {(trail.length > 1 || data?.next_cursor) && (
-            <nav className="library-pager">
-              {pageIds.length > 0 && (
-                <span role="status">
-                  {t("page_range", {
-                    first: (trail.length - 1) * pageSize + (pageIds.length ? 1 : 0),
-                    last: (trail.length - 1) * pageSize + pageIds.length,
-                  })}
-                </span>
-              )}
-              <Button disabled={loading || trail.length < 2} onClick={() => goToPage(trail.slice(0, -1))}>
-                {t("previous")}
-              </Button>
-              <Button
-                disabled={loading || !data?.next_cursor}
-                onClick={() => data?.next_cursor && goToPage([...trail, data.next_cursor])}
-              >
-                {t("next")}
-              </Button>
-            </nav>
-          )}
+          <Pagination
+            mode="cursor"
+            page={trail.length}
+            hasPrevious={trail.length > 1}
+            hasNext={Boolean(data?.next_cursor)}
+            // The cursor gives no total, but each earlier page held a full page: "显示 51–100".
+            range={
+              pageIds.length
+                ? { start: (trail.length - 1) * pageSize + 1, end: (trail.length - 1) * pageSize + pageIds.length }
+                : undefined
+            }
+            loading={loading}
+            onPrevious={() => goToPage(trail.slice(0, -1))}
+            onNext={() => data?.next_cursor && goToPage([...trail, data.next_cursor])}
+          />
         </div>
         {file &&
           (compact ? (

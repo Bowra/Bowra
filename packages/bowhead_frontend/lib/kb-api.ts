@@ -7,10 +7,9 @@ import { appFetch as fetch, appPath } from "@/lib/base-path";
  * Mirrors backend Pydantic schemas in packages/bowhead_core/src/bowhead_core/kb/schemas.py
  * - KbFileDTO: P0-P1 includes workspace_id / team_id (round 4 fix)
  * - KbSearchRequest / KbSearchResult / KbSearchResultChunk
- * - KbFileScopePatchRequest: P1-N4 admin override requires reason ≥ 10 char
  */
 
-import { getUserSettings, isMultipartUploadRequired, setUserSetting } from "./api";
+import { isMultipartUploadRequired } from "./api";
 import { AuthError } from "./auth-api";
 import {
   ApiError,
@@ -84,8 +83,7 @@ export interface KbFileDTO {
   /** File versions: the source file has a newer version (shown to the file's owner only). */
   newer_version?: { artifact_id: string; version_no: number } | null;
   /**
-   * Knowledge bases (FEATURE_KNOWLEDGE_BASES): the file's knowledge base, sent only while the switch is on.
-   * Absent or null means the default knowledge base of its scope.
+   * Knowledge bases: the file's knowledge base. Absent or null means the default knowledge base of its scope.
    */
   knowledge_base_id?: string | null;
 }
@@ -100,8 +98,6 @@ export interface KbFileListResponse {
 
 /** File-list scope filter: one scope, or "all" = every scope the caller can read. */
 export type KbListScope = KbScope | "all";
-
-export const KB_LIST_SCOPES: readonly KbListScope[] = ["all", "personal", "space", "team"];
 
 // kb-management REQ-1.1/1.2: paginated + filtered list params.
 export interface KbFileListParams {
@@ -210,21 +206,6 @@ export function fetchAllScopeKbFiles(opts: Omit<KbFileListParams, "scope"> = {})
   return fetchKbFiles({ ...opts, scope: "all" });
 }
 
-/** Per-user setting that remembers the last file-list scope filter (follows the account across browsers). */
-export const KB_FILE_SCOPE_SETTING = "kb_file_scope";
-
-export function parseKbListScope(value: unknown): KbListScope | null {
-  return typeof value === "string" && (KB_LIST_SCOPES as readonly string[]).includes(value) ? (value as KbListScope) : null;
-}
-
-export async function loadKbFileScopePreference(): Promise<KbListScope | null> {
-  return parseKbListScope((await getUserSettings())[KB_FILE_SCOPE_SETTING]);
-}
-
-export function saveKbFileScopePreference(scope: KbListScope): Promise<void> {
-  return setUserSetting(KB_FILE_SCOPE_SETTING, scope);
-}
-
 export async function getKbFile(file_id: string): Promise<KbFileDTO> {
   const r = await fetch(`/api/v1/kb/files/${encodeURIComponent(file_id)}`, {
     headers: { ...getWorkspaceHeader() },
@@ -329,8 +310,8 @@ export interface KbUploadOptions {
   /** Optional immutable caller context; generic KB callers keep their existing defaults. */
   spaceHeaders?: Record<string, string>;
   /**
-   * Knowledge bases (FEATURE_KNOWLEDGE_BASES): the target knowledge base, which must be in the scope's home.
-   * Omitted means the scope's default knowledge base, as today; the server ignores it while the switch is off.
+   * Knowledge bases: the target knowledge base, which must be in the scope's home. Omitted means the scope's
+   * default knowledge base.
    */
   knowledge_base_id?: string | null;
   use_llm?: boolean;
@@ -663,18 +644,6 @@ export async function deleteKbFile(file_id: string): Promise<void> {
   return jsonOrThrow<void>(r, "deleteKbFile");
 }
 
-export async function changeKbFileScope(
-  file_id: string,
-  body: { new_scope: KbScope; new_scope_id: string; reason?: string },
-): Promise<KbFileDTO> {
-  const r = await fetch(`/api/v1/kb/files/${encodeURIComponent(file_id)}/scope`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json", ...getWorkspaceHeader() },
-    body: JSON.stringify(body),
-  });
-  return jsonOrThrow<KbFileDTO>(r, "changeKbFileScope");
-}
-
 /** kb-management REQ-2.1: retry a failed parse. */
 export async function reparseKbFile(file_id: string): Promise<KbFileDTO> {
   const r = await fetch(`/api/v1/kb/files/${encodeURIComponent(file_id)}/reparse`, {
@@ -750,19 +719,6 @@ export async function bulkDeleteKbFiles(file_ids: string[]): Promise<KbBulkRespo
   return jsonOrThrow<KbBulkResponse>(r, "bulkDeleteKbFiles");
 }
 
-/** kb-management REQ-1.4: bulk scope change. */
-export async function bulkChangeKbFilesScope(
-  file_ids: string[],
-  body: { new_scope: KbScope; new_scope_id: string; reason?: string },
-): Promise<KbBulkResponse> {
-  const r = await fetch("/api/v1/kb/files/bulk_scope", {
-    method: "POST",
-    headers: { "content-type": "application/json", ...getWorkspaceHeader() },
-    body: JSON.stringify({ file_ids, ...body }),
-  });
-  return jsonOrThrow<KbBulkResponse>(r, "bulkChangeKbFilesScope");
-}
-
 /** kb-management REQ-1.4b + D5: bulk bind/unbind doc_type. Binding also triggers
  *  extraction server-side (rate-limited, async); unbind (null) does not. */
 export async function bulkBindKbFilesDocType(
@@ -788,7 +744,7 @@ export async function searchKb(
       query,
       ...(opts.top_k !== undefined ? { top_k: opts.top_k } : {}),
       ...(opts.scope_filter ? { scope_filter: opts.scope_filter } : {}),
-      // Knowledge bases: one knowledge base's deep search (ignored by the server while the switch is off).
+      // Knowledge bases: one knowledge base's deep search.
       ...(opts.knowledge_base_id ? { knowledge_base_id: opts.knowledge_base_id } : {}),
     }),
   });

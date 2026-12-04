@@ -40,7 +40,10 @@ describe("useSessionPythonSteps", () => {
         tool_name: "python_sandbox",
         result_inline: { stdout: "old\n", exit_code: 0 },
         result_meta: {
-          output_artifacts: [{ artifact_id: "art_old", filename: "old.csv" }],
+          output_artifacts: [
+            { artifact_id: "art_old", filename: "old.csv" },
+            { artifact_id: "art_old_stdout", filename: "sandbox-stdout.txt", data_role: "stdout" },
+          ],
         },
       });
       dispatchToTurnStore("step_started", {
@@ -64,8 +67,13 @@ describe("useSessionPythonSteps", () => {
       state: "done",
       codeInput: { code: "print('old')" },
       stdout: "old",
-      outputs: [{ artifactId: "art_old", filename: "old.csv" }],
+      // The runner's role rides along, so Results > Code labels the printed output like the chat step.
+      outputs: [
+        { artifactId: "art_old", filename: "old.csv" },
+        { artifactId: "art_old_stdout", filename: "sandbox-stdout.txt", dataRole: "stdout" },
+      ],
     });
+    expect(result.current[0]!.outputs[0]).not.toHaveProperty("dataRole");
     expect(result.current[1]).toMatchObject({
       turnId: "turn_current",
       state: "active",

@@ -11,7 +11,7 @@ import { renderIntl } from "@/__tests__/intl-render";
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/use-toast", async (orig) => ({ ...(await orig<Record<string, unknown>>()), toast: toastMock }));
 
-import { CopyButton } from "./copy-button";
+import { CopyButton, useCopyFeedback } from "./copy-button";
 
 const writeText = vi.fn<(text: string) => Promise<void>>();
 const prompt = vi.fn();
@@ -92,6 +92,50 @@ describe("CopyButton", () => {
     expect(screen.getByRole("button", { name: "复制 ID" }).className).toContain("ui-icon-btn");
   });
 
+  it("takes no room beside an idle icon button, and shows the outcome inline after a copy", async () => {
+    renderIntl(<CopyButton appearance="icon" text="ws_4f9c2a71" fallbackPrompt="复制 ID：" label="复制 ID" resetMs={40} />);
+    // Idle, the status is visually hidden (out of the flow), so the control is exactly the IconButton's size.
+    expect(screen.getByRole("status").className).toBe("sr-only");
+    fireEvent.click(screen.getByRole("button", { name: "复制 ID" }));
+    await waitFor(() => expect(screen.getByRole("status").className).toBe("ui-copy__status"));
+    expect(screen.getByRole("button", { name: "复制 ID" }).querySelector("svg.lucide-check")).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("status").className).toBe("sr-only"));
+  });
+
+  it("puts data-testid on the button itself, in every appearance", () => {
+    renderIntl(
+      <>
+        <CopyButton appearance="icon" text="a" fallbackPrompt="p" label="复制 ID" data-testid="copy-icon" />
+        <CopyButton text="b" fallbackPrompt="p" label="复制网址" data-testid="copy-button" />
+      </>,
+    );
+    expect(screen.getByTestId("copy-icon")).toBe(screen.getByRole("button", { name: "复制 ID" }));
+    expect(screen.getByTestId("copy-button")).toBe(screen.getByRole("button", { name: "复制网址" }));
+  });
+
+  it("without a prompt, a refusal fails at once and asks for a manual selection (multi-line values)", async () => {
+    writeText.mockRejectedValue(new Error("NotAllowedError"));
+    renderIntl(<CopyButton fallback="none" text={"line 1\nline 2"} label="复制代码" />);
+    fireEvent.click(screen.getByRole("button", { name: "复制代码" }));
+    await screen.findByRole("button", { name: "复制失败" });
+    expect(writeText).toHaveBeenCalledWith("line 1\nline 2");
+    expect(prompt).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("浏览器不允许自动复制。请手动选中文字后复制。");
+    // A failure stays until the next attempt, which can succeed.
+    writeText.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "复制失败" }));
+    await screen.findByRole("button", { name: "已复制" });
+  });
+
+  it("without a prompt, an icon button's failure says what to do, and a missing Clipboard API fails too", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    renderIntl(<CopyButton appearance="icon" fallback="none" text={"a\nb"} label="复制代码" />);
+    fireEvent.click(screen.getByRole("button", { name: "复制代码" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("浏览器不允许自动复制。请手动选中文字后复制。"));
+    expect(screen.getByRole("status").className).toContain("ui-copy__status--failed");
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
   it("reports through a toast instead when asked, without changing the button", async () => {
     renderIntl(<CopyButton feedback="toast" text="https://example.com/r/1" fallbackPrompt="复制链接：" label="复制链接" copiedLabel="已复制链接" />);
     fireEvent.click(screen.getByRole("button", { name: "复制链接" }));
@@ -102,5 +146,30 @@ describe("CopyButton", () => {
   it("renders the small plain text form", () => {
     renderIntl(<CopyButton appearance="text" text="x" fallbackPrompt="p" label="复制诊断信息" />);
     expect(screen.getByRole("button", { name: "复制诊断信息" }).className).toBe("settings-button settings-button--plain settings-button--sm");
+  });
+});
+
+describe("useCopyFeedback", () => {
+  function Trigger({ fallback }: { fallback?: "prompt" | "none" }) {
+    const { state, copy } = useCopyFeedback();
+    return (
+      <button type="button" data-state={state} onClick={() => void copy("a\nb", "请复制：", { fallback })}>
+        copy
+      </button>
+    );
+  }
+
+  it("opens the prompt by default and skips it with fallback none", async () => {
+    writeText.mockRejectedValue(new Error("NotAllowedError"));
+    renderIntl(<Trigger />);
+    fireEvent.click(screen.getByRole("button"));
+    await waitFor(() => expect(screen.getByRole("button").getAttribute("data-state")).toBe("failed"));
+    expect(prompt).toHaveBeenCalledWith("请复制：", "a\nb");
+    cleanup();
+    prompt.mockReset();
+    renderIntl(<Trigger fallback="none" />);
+    fireEvent.click(screen.getByRole("button"));
+    await waitFor(() => expect(screen.getByRole("button").getAttribute("data-state")).toBe("failed"));
+    expect(prompt).not.toHaveBeenCalled();
   });
 });

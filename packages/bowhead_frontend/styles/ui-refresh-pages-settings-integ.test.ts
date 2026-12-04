@@ -107,8 +107,8 @@ describe("集成页：页头、按钮、卡片、分组标题", () => {
     });
   });
 
-  it("模块自写按钮对齐共享按钮：控件高、--r-2、填充底；主按钮强调色；返回是强调色文字的幽灵按钮", () => {
-    expect(rulesFor(".ui-integ-refresh-button")).toMatchObject({
+  it("模块自写按钮对齐共享按钮：控件高、--r-2、填充底；主按钮强调色", () => {
+    expect(rulesFor(".ui-integ-secondary-button")).toMatchObject({
       "min-height": "var(--control-h-md)",
       "border-radius": "var(--r-2)",
       background: "var(--c-fill-2)",
@@ -116,7 +116,6 @@ describe("集成页：页头、按钮、卡片、分组标题", () => {
       border: "0",
     });
     expect(rulesFor(".ui-integ-primary-button")).toMatchObject({ background: "var(--c-accent)", color: "var(--c-accent-ink)" });
-    expect(rulesFor(".ui-integ-back-button")).toMatchObject({ background: "transparent", color: "var(--c-accent-text)", "justify-self": "start" });
   });
 
   it("卡片：内容面、--r-4、发丝线外框（去掉投影与强调色描边）", () => {

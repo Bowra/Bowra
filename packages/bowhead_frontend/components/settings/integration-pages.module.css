@@ -9,7 +9,6 @@
 
 .checkboxLabel{display:flex;align-items:center;gap:8px;min-height:42px;box-sizing:border-box;padding:0 11px;border:1px solid var(--c-line);border-radius:8px;color:var(--c-ink-2);font-weight:400;background:var(--c-bg);cursor:pointer}.teamsField .checkboxLabel input{width:16px;min-height:0;height:16px;margin:0;padding:0;flex:0 0 auto;border:initial;border-radius:initial;background:initial;accent-color:var(--c-accent)}.checkboxLabel:has(input:checked){border-color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 8%,var(--c-bg))}.checkboxLabel:has(input:focus-visible){outline:3px solid color-mix(in srgb,var(--c-accent) 46%,transparent);outline-offset:2px}.teamsHelpGrid a{color:var(--c-accent);text-underline-offset:2px}
 
-.pageHeader,
 .detailHeader {
   display: flex;
   align-items: flex-start;
@@ -26,7 +25,6 @@
   text-transform: uppercase;
 }
 
-.pageHeader h1,
 .detailHeader h1 {
   margin: 0;
   font-family: var(--font-v2-serif);
@@ -36,7 +34,6 @@
   line-height: 1.2;
 }
 
-.pageHeader p,
 .detailHeader p {
   max-width: 650px;
   margin: 6px 0 0;
@@ -45,8 +42,6 @@
   line-height: 1.6;
 }
 
-.refreshButton,
-.backButton,
 .primaryButton,
 .secondaryButton,
 .copyButton,
@@ -68,8 +63,6 @@
     color 140ms ease;
 }
 
-.refreshButton,
-.backButton,
 .secondaryButton,
 .copyButton,
 .stageAction {
@@ -83,8 +76,6 @@
   background: var(--c-accent);
 }
 
-.refreshButton:hover:not(:disabled),
-.backButton:hover:not(:disabled),
 .secondaryButton:hover:not(:disabled),
 .copyButton:hover:not(:disabled),
 .stageAction:hover:not(:disabled) {
@@ -97,8 +88,6 @@
   background: var(--c-accent-hover);
 }
 
-.refreshButton:focus-visible,
-.backButton:focus-visible,
 .primaryButton:focus-visible,
 .secondaryButton:focus-visible,
 .copyButton:focus-visible,
@@ -113,7 +102,6 @@
   outline-offset: 2px;
 }
 
-.refreshButton:disabled,
 .primaryButton:disabled,
 .secondaryButton:disabled,
 .copyButton:disabled,
@@ -145,28 +133,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
-}
-
-.callbackCard {
-  display: grid;
-  gap: 14px;
-  padding: 18px 20px;
-  border: 1px solid var(--c-line);
-  border-radius: 14px;
-  background: var(--c-surface);
-}
-
-.callbackCard strong {
-  font-family: var(--font-v2-serif);
-  font-size: 1.125rem;
-  font-weight: 470;
-}
-
-.callbackCard p {
-  margin: 4px 0 0;
-  color: var(--c-ink-3);
-  font-size: 0.75rem;
-  line-height: 1.55;
 }
 
 .callbackList {
@@ -1267,18 +1233,6 @@
   font: 0.625rem/1.55 var(--font-v2-mono);
 }
 
-.spinner {
-  width: 14px;
-  height: 14px;
-  animation: integration-spin 850ms linear infinite;
-}
-
-@keyframes integration-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @media (max-width: 900px) {
   .detailLayout {
     grid-template-columns: 1fr;
@@ -1296,7 +1250,6 @@
 }
 
 @media (max-width: 720px) {
-  .pageHeader,
   .detailHeader {
     align-items: stretch;
     flex-direction: column;
@@ -1323,13 +1276,6 @@
     border-left: 0;
   }
 
-  .detailHeader .backButton,
-  .pageHeader .refreshButton {
-    width: 100%;
-  }
-
-  .refreshButton,
-  .backButton,
   .copyButton,
   .input,
   .select {
@@ -1405,8 +1351,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .refreshButton,
-  .backButton,
   .primaryButton,
   .secondaryButton,
   .copyButton,
@@ -1419,10 +1363,6 @@
   .primaryButton:hover:not(:disabled),
   .providerCard:hover {
     transform: none;
-  }
-
-  .spinner {
-    animation: none;
   }
 }
 

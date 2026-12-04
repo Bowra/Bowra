@@ -83,14 +83,6 @@
 
 .sset .chips{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .sset .chips .sep{width:1px;height:18px;background:var(--c-line);margin:0 4px}
-.sset .fchip{font-family:var(--f-sans);font-size:0.75rem;font-weight:500;color:var(--c-ink-2);background:var(--c-surface);
-  border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--sset-rpill);padding:5px 12px;cursor:pointer;white-space:nowrap;
-  display:inline-flex;align-items:center;gap:6px;transition:background-color 130ms var(--sset-ease),border-color 130ms var(--sset-ease),color 130ms var(--sset-ease),box-shadow 130ms var(--sset-ease)}
-.sset .fchip:hover{border-color:var(--c-ink-4);color:var(--c-ink)}
-.sset .fchip.on{background:var(--c-accent);border-color:var(--c-accent);color:var(--c-accent-ink);font-weight:600}
-.sset .fchip.toggle .tk{width:13px;height:13px;border-radius:var(--radius-md);border:1.5px solid var(--c-ink-4);display:grid;place-items:center;color:transparent}
-.sset .fchip.toggle.on .tk{border-color:var(--c-accent-ink);color:var(--c-accent-ink)}
-.sset .fchip:focus-visible{outline:none;box-shadow:var(--sset-focus);border-color:var(--c-accent)}
 
 /* ═══════════ Groups ═══════════ */
 .sset .sgroup{display:flex;flex-direction:column;gap:10px}
@@ -327,13 +319,6 @@
 .sset .modal-foot{display:flex;align-items:center;gap:10px;justify-content:flex-end;padding-top:6px;border-top:var(--rule-w, 1px) solid var(--c-line-2)}
 
 /* Upload modal parts */
-.sset .dropzone{
-  display:flex;flex-direction:column;align-items:center;gap:10px;cursor:pointer;transition:background-color 140ms var(--sset-ease),border-color 140ms var(--sset-ease),box-shadow 140ms var(--sset-ease);width:100%}
-.sset .dropzone .dz-ico{
-  display:grid;place-items:center}
-.sset .dropzone.hot .dz-ico{border-color:var(--c-accent-soft)}
-.sset .dropzone .dz-t{font-size:0.8125rem;font-weight:600;color:var(--c-ink-2)}
-.sset .dropzone .dz-s{font-family:var(--f-mono);font-size:0.65625rem;color:var(--c-ink-4)}
 .sset .filecard{display:flex;align-items:center;gap:11px;padding:13px 14px;border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--sset-r1);background:var(--c-surface)}
 .sset .filecard .fc-ico{flex:none;width:34px;height:34px;border-radius:var(--radius-lg);background:var(--c-surface-2);border:var(--border-w, 1px) solid var(--c-line);
   display:grid;place-items:center;color:var(--c-ink-3)}
@@ -358,6 +343,10 @@
 .tool-source-card-action{flex:none;white-space:nowrap}
 .create-tool-compound-field:focus-within{border-color:var(--c-accent)!important;box-shadow:var(--focus-ring)}
 .create-tool-compound-field input:focus-visible{outline:none}
+/* Create-tool wizard (config-form S8): a missing or invalid value is named under its field; the selection list names its two lines once. */
+.create-tool-field-error{margin-top:5px;font-size:.6875rem;line-height:1.45;color:var(--c-err)}
+.create-tool-op-head{display:flex;align-items:baseline;gap:6px;padding:8px 12px 2px 39px;font-size:.6875rem;font-weight:600;color:var(--c-ink-3)}
+.create-tool-op-head>span+span::before{content:"·";margin-right:6px;color:var(--c-ink-4)}
 [data-testid="create-tool-card"] :is(input,textarea,select):focus-visible{outline:2px solid var(--c-focus);outline-offset:2px}
 
 /* ═══════════ Mobile ═══════════ */
@@ -370,7 +359,6 @@
   .tool-source-card-availability{grid-area:availability;align-self:center!important;min-width:0!important;margin:0;padding-left:0!important;border-left:0!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important}
   .tool-source-card-expand{grid-area:expand;justify-self:end}
   .sset .chips{flex-wrap:wrap;overflow:visible;padding-bottom:0}
-  .sset .fchip{flex:none}
   .sset .srow{gap:11px;padding:12px 13px}
   .sset .srow-actions{display:none}   /* No hover actions on mobile; tapping the whole row opens the drawer */
   .sset .srow-usage{display:none}
@@ -387,7 +375,7 @@
 .sset .sgroup-toggle:focus-visible{outline:none;box-shadow:var(--sset-focus);border-radius:var(--radius-md)}
 
 @media (prefers-reduced-motion: reduce){
-  .sset .btn,.sset .fchip,.sset .cta-card,.sset .dropzone,.sset .sgroup-head .caret,
+  .sset .btn,.sset .cta-card,.sset .sgroup-head .caret,
   .sset .srow-actions,.sset .sw,.sset .sw .knob{transition:none}
   .sset .spin,.sset .btn.loading::after,.sset .drawer-loading .spin,
   .sset .filecard .fc-prog .p,.sset .srow.flash{animation:none}

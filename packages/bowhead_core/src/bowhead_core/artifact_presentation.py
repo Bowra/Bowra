@@ -362,11 +362,19 @@ async def retained_failure_artifacts(invocations, ctx) -> list[dict[str, Any]]:
         await _require_scope(ctx)
     except Exception:  # noqa: BLE001 — optional recovery must not replace the original failure
         return []
-    retained = []
+    # Each file once, at the newest version its producer declared. Listing every version made the delivery review
+    # require presenting each one, so the Lead presented an older version after the newest (116, 1.8.8,
+    # t_09e175e3730444a32e5897055a30d573).
+    newest: dict[str, Any] = {}
     for artifact_id in candidates:
         try:
             artifact = await available_artifact(ctx, artifact_id)
         except Exception:  # noqa: BLE001, S112 — optional recovery omits unavailable references without exposing access details
             continue
-        retained.append({"artifact_id": artifact_id, "filename": artifact.filename, "mime": artifact.mime, "size_bytes": artifact.size})
-    return retained
+        kept = newest.get(artifact.lineage_root)
+        if kept is None or (artifact.version_no or 1) > (kept.version_no or 1):
+            newest[artifact.lineage_root] = artifact
+    return [
+        {"artifact_id": artifact.id, "filename": artifact.filename, "mime": artifact.mime, "size_bytes": artifact.size}
+        for artifact in newest.values()
+    ]

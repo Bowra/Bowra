@@ -12,7 +12,7 @@ import "../../styles/report-canvas.css";
 import "../../styles/save-to-memory.css";
 import "../../styles/kb-management.css";
 import "../../styles/kb-nav.css";
-// FEATURE_KNOWLEDGE_BASES: the directory, one knowledge base's page, its members and sharing, and moves.
+// Knowledge bases: the directory, one knowledge base's page, its members and sharing, and moves.
 import "../../styles/knowledge-bases.css";
 import "../../styles/knowledge-base-page.css";
 import "../../styles/knowledge-base-members.css";

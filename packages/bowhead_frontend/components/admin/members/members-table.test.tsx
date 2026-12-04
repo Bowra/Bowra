@@ -67,6 +67,44 @@ describe("MembersTable", () => {
     expect(screen.getByRole("button", { name: "More actions for Member" })).toBeTruthy();
   });
 
+  it("keeps the Owner's and the viewer's own boxes focusable with a visible reason", () => {
+    const onToggleSelected = vi.fn();
+    renderIntl(
+      <MembersTable
+        items={[
+          member,
+          { ...member, user_id: "u_owner", display_name: "Owner", is_owner: true, team_role: "owner" },
+          { ...member, user_id: "u_self", display_name: "Me" },
+        ]}
+        canEditRoles
+        canDeactivateMembers
+        currentUserId="u_self"
+        selectedIds={[]}
+        onToggleSelected={onToggleSelected}
+        onClickPromote={vi.fn()}
+      />,
+    );
+
+    const reasonOf = (box: HTMLElement) => document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent;
+    const owner = screen.getByRole("checkbox", { name: "选择 Owner" });
+    expect(owner.getAttribute("aria-disabled")).toBe("true");
+    expect((owner as HTMLInputElement).disabled).toBe(false);
+    expect(reasonOf(owner)).toBe("负责人不能移除，请先转让负责人");
+    const self = screen.getByRole("checkbox", { name: "选择 Me" });
+    expect(self.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText(reasonOf(self) ?? "missing")).toBeTruthy();
+    fireEvent.click(owner);
+    fireEvent.click(self);
+    expect(onToggleSelected).not.toHaveBeenCalled();
+    const other = screen.getByRole("checkbox", { name: "选择 Member" });
+    expect(other.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("shows an empty state when there are no members", () => {
+    renderIntl(<MembersTable items={[]} canEditRoles onClickPromote={vi.fn()} />);
+    expect(screen.getByText("尚无团队成员")).toBeTruthy();
+  });
+
   it("lets the mobile list select only removable members on this page", () => {
     const onSelectPage = vi.fn();
     renderIntl(
@@ -81,8 +119,12 @@ describe("MembersTable", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "选择本页可移出的成员" }));
+    // The phone row (first in the DOM) and the table header box are both checkboxes named by the same label.
+    const [phoneRow, header] = screen.getAllByRole("checkbox", { name: "选择本页可移出的成员" });
+    expect((phoneRow as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(phoneRow);
     expect(onSelectPage).toHaveBeenCalledWith(["u_member"]);
+    expect(header).toBeTruthy();
   });
 
   it("clears the mobile page selection without submitting removal", () => {
@@ -98,8 +140,30 @@ describe("MembersTable", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "取消选择本页" }));
+    const phoneRow = screen.getAllByRole("checkbox", { name: "选择本页可移出的成员" })[0] as HTMLInputElement;
+    expect(phoneRow.checked).toBe(true);
+    fireEvent.click(phoneRow);
     expect(onSelectPage).toHaveBeenCalledWith([]);
+  });
+
+  it("marks the page box mixed while only some removable members are selected", () => {
+    renderIntl(
+      <MembersTable
+        items={[member, { ...member, user_id: "u_other", display_name: "Other" }]}
+        canEditRoles
+        canDeactivateMembers
+        selectedIds={["u_member"]}
+        onSelectPage={vi.fn()}
+        onToggleSelected={vi.fn()}
+        onClickPromote={vi.fn()}
+      />,
+    );
+
+    for (const box of screen.getAllByRole("checkbox", { name: "选择本页可移出的成员" })) {
+      expect((box as HTMLInputElement).indeterminate).toBe(true);
+      expect((box as HTMLInputElement).checked).toBe(false);
+    }
+    expect((screen.getByRole("checkbox", { name: "选择 Member" }) as HTMLInputElement).checked).toBe(true);
   });
 });
 

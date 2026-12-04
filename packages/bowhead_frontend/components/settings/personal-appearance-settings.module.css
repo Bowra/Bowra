@@ -4,41 +4,6 @@
   color: var(--c-ink);
 }
 
-.pageHeading {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  align-items: start;
-  gap: 11px;
-}
-
-.scopeIcon {
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-1);
-  display: grid;
-  place-items: center;
-  color: var(--c-accent);
-  background: var(--c-accent-tint);
-}
-
-.pageHeading h1 {
-  margin: -2px 0 0;
-  font: 400 var(--fs-2xl) / 1.15 var(--font-v2-serif);
-  letter-spacing: -0.02em;
-}
-
-.pageHeading h1:focus {
-  outline: none;
-}
-
-.pageHeading p {
-  max-width: 570px;
-  margin: 6px 0 0;
-  color: var(--c-ink-3);
-  font: var(--fs-sm) / 1.55 var(--font-v2-sans);
-}
-
 .teamAppearanceLink {
   width: fit-content;
   margin-top: 8px;
@@ -59,63 +24,6 @@
   border-radius: 3px;
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 3px;
-}
-
-.loading {
-  min-height: 230px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 10px;
-  color: var(--c-ink-3);
-  text-align: center;
-  font: var(--fs-sm) var(--font-v2-sans);
-}
-
-.loadingMark {
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--c-line);
-  border-top-color: var(--c-accent);
-  border-radius: 50%;
-  animation: appearance-spin 700ms linear infinite;
-}
-
-.loading button,
-.issue button {
-  min-height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-1);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--c-ink-2);
-  background: var(--c-surface);
-  font: 600 var(--fs-xs) var(--font-v2-sans);
-  cursor: pointer;
-}
-
-.issue {
-  margin-top: 14px;
-  padding: 9px 10px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-1);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--c-ink-2);
-  background: var(--c-surface-2);
-  font: var(--fs-xs) / 1.45 var(--font-v2-sans);
-}
-
-.issue > svg {
-  flex: 0 0 auto;
-  color: var(--c-warn);
-}
-
-.issue > span {
-  flex: 1;
 }
 
 .currentEffect {
@@ -1136,17 +1044,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loadingMark,
   .paletteChoice,
   .customBackgroundToggle svg {
     animation: none;
     transition: none;
-  }
-}
-
-@keyframes appearance-spin {
-  to {
-    transform: rotate(360deg);
   }
 }
 

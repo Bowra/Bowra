@@ -1,6 +1,6 @@
 """M158 paradigm v2 · ToolRegistry role-based enforce 单测.
 
-设计文档 docs/M158-paradigm-shift-lead-as-manager.md §7.
+Tool role contract: docs/design/agent-runtime.en-US.md#lead-execution-compatibility.
 现 prod 行为 (ctx.role=None) 不变, paradigm v2 ctx.role="lead" 时 BI 工具被拒.
 """
 

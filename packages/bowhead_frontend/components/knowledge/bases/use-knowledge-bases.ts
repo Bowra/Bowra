@@ -1,23 +1,15 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES) hooks: the switch, the shared directory read of the current
- * Space and the display-name resolver. Everything new renders only when `useKnowledgeBasesEnabled()` is true;
- * with the switch off today's Knowledge page, Files dialogs, upload dialog and file details stay unchanged.
+ * Knowledge bases hooks: the shared directory read of the current Space and the display-name resolver.
  */
 import { useCallback } from "react";
 import { useTranslations } from "next-intl";
 
-import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { knowledgeBaseName, type KnowledgeBaseNameSource } from "@/lib/knowledge-base-display";
 import { knowledgeBaseDirectoryResource, type KnowledgeBaseDirectory } from "@/lib/knowledge-bases-api";
 import { useSharedResource } from "@/lib/shared-resource";
 import { useSpaceSelection } from "@/lib/use-space";
-
-/** `/me` `capabilities.knowledge_bases`; false until the session is known (fail closed to today's pages). */
-export function useKnowledgeBasesEnabled(): boolean {
-  return useOptionalAuthSession()?.me?.capabilities?.knowledge_bases === true;
-}
 
 export interface KnowledgeBaseDirectoryState {
   directory: KnowledgeBaseDirectory | null;

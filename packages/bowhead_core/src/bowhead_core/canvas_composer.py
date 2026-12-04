@@ -544,7 +544,7 @@ async def _try_auto_build_chart_section(
         # necessarily misses). With both producers absent, the frontend has only two fallbacks: a narrow name family
         # (`达成率|完成率|增长率|…`, none matching `利润率_环比变化`) and classifying a column with max ≤1
         # as fraction. The latter always misclassifies **percentage-point changes**, interpreting 0.55 points as 55%.
-        # 116 `s_a0093acfa9f3`: `利润率_环比变化` -0.2479 rendered as **-24.8%** (actual -0.25pp),
+        # 116 `an observed conversation`: `利润率_环比变化` -0.2479 rendered as **-24.8%** (actual -0.25pp),
         # while same-family `退款率_环比变化` in the same table (2.95, >1) was classified as points, correctly rendering 3.0%;
         # the same quantity type rendered in two different modes in one table must include an error.
         #
@@ -1118,8 +1118,7 @@ async def compose_canvas_from_payload(
         # Card skeleton -> document. Deliberately place it here: chart validation/automatic charting above has converted
         # evidence chart_section_id into real IDs usable as [figure:] anchors, while Phase-F below
         # binds [N] by the `markdown` key, equally covering document-shaped narrative.
-        # All three finalization paths pass through this function, so attach it only here. Design and side-by-side comparison:
-        # docs/sprints/canvas-elements-2026-09-04/doc-projection-spike.md
+        # All three finalization paths pass through this function, so attach it only here. See docs/design/report-writing.en-US.md#document-section-projection.
         _before_kinds = [str(x.get("kind")) for x in sections_to_emit if isinstance(x, dict)]
         _doc_lang = _chrome_lang(getattr(request, "language_context", None))
         # Writer header meta (updated time / N data systems / Bowhead-generated) uses the same logic,

@@ -24,14 +24,14 @@ import {
   Type as LucideType,
 } from "lucide-react";
 
-import { Check, ChevronLeft, ChevronRight, X } from "@/components/icons";
+import { Check, X } from "@/components/icons";
 import { ErrorNotice } from "@/components/error-notice";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useNarrowViewport } from "@/components/ui/sheet";
-import { Notice } from "@/components/ui/notice";
+import { Banner } from "@/components/ui/banner";
 import { ReviewLine } from "@/components/ui/review-line";
 import { SaveBar } from "@/components/ui/save-bar";
 import { PhoneSaveBar } from "@/components/canvas/edit-shell/phone-parts";
@@ -52,7 +52,6 @@ import {
   type ShellStatus,
   type ShellZoom,
 } from "@/components/canvas/edit-shell/editor-shell";
-import { useDocxInlineEditCapability } from "@/lib/use-docx-inline-edit-capability";
 import { ToolConfirmationNoticeSlot } from "@/components/chat/tool-confirmation/ToolConfirmationNotice";
 import { appPath } from "@/lib/base-path";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
@@ -269,28 +268,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   const tShell = useTranslations("edit_shell");
   const locale = useLocale();
   const { confirm, dialog: discardDialog } = useConfirmDialog();
-  // The page rail exists only where it shows (1200 px and wider); its thumbnails draw as they near view.
-  const [wideRail, setWideRail] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1200px)").matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(min-width: 1200px)");
-    const update = () => setWideRail(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  // Below 1024 px the list of elements moves under the slide; the guide says where it is.
-  const [listBelow, setListBelow] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(max-width: 1023px)");
-    const update = () => setListBelow(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
   const savedNoticeRef = useRef<HTMLDivElement>(null);
-  /** Set by a save: once the saved summary is on screen, it takes focus (the save bar went away). */
+  /** Set by a save: once 「继续修改」 or the saved summary is on screen, it takes focus (the save button went away). */
   const focusSavedRef = useRef(false);
 
   const [base, setBase] = useState<Base | null>(null);
@@ -346,15 +325,20 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [reapplied, setReapplied] = useState<{ version: number; applied: number; manual: ReapplyRow[] } | null>(null);
   const [saved, setSaved] = useState<SavedState | null>(null);
+  /**
+   * Whether the line under the toolbar shows while editing. A save keeps that row, saying what comes next, so the
+   * page does not move when the editing notice (the first-run guide, for one) goes away.
+   */
+  const noticeShownRef = useRef(false);
+  const keepNoticeRowRef = useRef(false);
   const [showSavedChanges, setShowSavedChanges] = useState(false);
   const [guideDismissed, setGuideDismissed] = useState(true);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const phone = useNarrowViewport(true);
-  // The shared editor shell (docx inline edit design §8.1, PPT design §13.8) replaces the inspector
-  // and the save bar on desktops while FEATURE_DOCX_INLINE_EDIT is on; phones keep their sheets.
-  const shellCapability = useDocxInlineEditCapability();
-  const shellLayout = shellCapability && !phone;
-  // Phones with the shell switch on: 「N 处未保存 · 查看修改记录」 opens 修改记录 as a sheet (canvas G9).
+  // Desktops edit in the shared editor shell (docx inline edit design §8.1, PPT design §13.8); phones
+  // keep their list of slides and their sheets.
+  const shellLayout = !phone;
+  // On phones 「N 处未保存 · 查看修改记录」 opens 修改记录 as a sheet (canvas G9).
   const [phoneChangesOpen, setPhoneChangesOpen] = useState(false);
   /** The open panel: closed by default; a refused save opens 修改记录 by itself. */
   const [panel, setPanel] = useState<ShellPanelId | null>(null);
@@ -370,7 +354,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const inspectorRef = useRef<HTMLElement>(null);
+  /** The fields of the popover beside an element not located on the render. */
+  const sideEditRef = useRef<HTMLElement>(null);
   const aliveRef = useRef(true);
   const pdfAbortRef = useRef<AbortController | null>(null);
   const inventoryAbortRef = useRef<AbortController | null>(null);
@@ -381,9 +366,9 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   /** Set while code moves focus to a hit, so that this focus does not select it. */
   const quietFocusRef = useRef(false);
   const pageRef = useRef<HTMLDivElement>(null);
-  /** A character typed to open an inspector field (an element not located on the render). */
+  /** A character typed to open the field beside an element not located on the render. */
   const typedRef = useRef<string | null>(null);
-  /** The table cell clicked to open the inspector grid. */
+  /** The table cell clicked to open the grid beside the table. */
   const [focusCell, setFocusCell] = useState<readonly [number, number] | null>(null);
   const focusHitRef = useRef<string | null>(null);
   const [focusTick, setFocusTick] = useState(0);
@@ -492,7 +477,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
         const layout = locateText(element, pageLayout.glyphs, fieldToken);
         if (layout) texts.set(element.key, layout);
       } else if (element.kind === "table") {
-        // A table whose rows cannot all be found keeps the inspector grid (spike §10: 98 % found).
+        // A table whose rows cannot all be found is edited in a grid beside it (spike §10: 98 % found).
         const layout = locateTable(element, pageLayout.glyphs);
         if (layout && layout.located >= 0.9) tables.set(element.key, layout);
       }
@@ -530,9 +515,9 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       field.setSelectionRange(end, end);
     };
     if (!phone) {
-      const field = inspectorRef.current?.isConnected ? inspectorRef.current.querySelector<HTMLElement>("[data-autofocus]") : null;
-      // The shell has no inspector: an element selected on another page takes focus on the page.
-      if (!field && shellLayout && selectedKey) {
+      const field = sideEditRef.current?.isConnected ? sideEditRef.current.querySelector<HTMLElement>("[data-autofocus]") : null;
+      // Without a field beside it (an element selected on another page), the element takes focus on the page.
+      if (!field && selectedKey) {
         const key = selectedKey;
         const frame = requestAnimationFrame(() => focusHitQuietly(key));
         return () => cancelAnimationFrame(frame);
@@ -586,8 +571,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
         return;
       }
     }
-    // Other elements, and those edited in the inspector, keep focus on their hit: Enter, typing or a
-    // second click starts editing, so Enter never lands in an inspector field as a new line.
+    // Other elements, and those edited beside them, keep focus on their hit: Enter, typing or a second
+    // click starts editing, so Enter never lands in the field beside them as a new line.
     focusHitRef.current = key;
   }, [editsInPlace, inventory, located, page, phone]);
 
@@ -830,7 +815,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
 
   useEffect(() => {
     if (!saved || !focusSavedRef.current) return;
-    // The save button went away: the shell's 「继续修改」 takes its place, else the saved summary.
+    // The save button went away: on a desktop the top bar's 「继续修改」 takes its place, on a phone the saved summary.
     const target = shellLayout ? rootRef.current?.querySelector<HTMLElement>("[data-shell-action='continue']") : savedNoticeRef.current;
     if (!target) return;
     focusSavedRef.current = false;
@@ -856,8 +841,6 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
 
   const save = useCallback(async () => {
     if (!base || !pending.length || saving || invalid || conflict) return;
-    // The save button is disabled while saving; keep focus in the editor instead of on the page body.
-    if (rootRef.current?.querySelector(".ui-savebar")?.contains(document.activeElement)) stageRef.current?.focus();
     setSaving(true);
     setSaveError(null);
     setRefusals({});
@@ -868,13 +851,14 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       const previousPdf = render?.artifactId === base.artifactId ? render.data : null;
       const state: SavedState = { result, changes: edits, previousVersion: base.versionNo, inventory: base.inventory, previousPdf, spills: null };
       newerRef.current = null;
+      keepNoticeRowRef.current = noticeShownRef.current;
       setSaved(state);
       onSaved?.(result.artifact_id);
       setShowSavedChanges(false);
       setSelectedKey(null);
       setInPlace(null);
       resetEditing();
-      // The save bar goes away: focus the saved summary, which says what was saved.
+      // The save button goes away: focus moves to 「继续修改」 or the saved summary.
       focusSavedRef.current = true;
       loadRender(result.artifact_id, (data) => {
         findSpills(state, data).then((spills) => {
@@ -1044,7 +1028,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
     return (rows.length > 1 ? scan(1) : null) ?? scan(0);
   };
 
-  /** Starts editing a selected element: on the slide when it is located there, else in the inspector. */
+  /** Starts editing a selected element: on the slide when it is located there, else in a popover beside it. */
   const beginEdit = (element: InventoryElement, options: { paragraph?: number; cell?: [number, number] | null; typed?: string } = {}) => {
     if (!element.editable || saved || conflict) return;
     if (selectedKey !== element.key) {
@@ -1068,8 +1052,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
         return;
       }
     }
-    // Not located on the render: the inspector's field (in the shell, a popover beside the element)
-    // opens with the caret at the end.
+    // Not located on the render: a popover beside the element opens its field with the caret at the end.
     if (shellLayout && element.kind !== "chart") setSideEditKey(element.key);
     typedRef.current = options.typed ?? null;
     setFocusCell(element.kind === "table" && options.cell ? options.cell : null);
@@ -1284,11 +1267,11 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       return (
         <div className={styles.panel}>
           <div ref={savedNoticeRef} tabIndex={-1} className={styles.savedNotice}>
-          <Notice tone="info">
+          <Banner tone="info" layout="inline">
             {savedState.result.new_file
               ? t("saved_summary_new_file", { count: savedState.changes.length, filename: savedState.result.filename })
               : t("saved_summary", { count: savedState.changes.length, version: savedState.result.version_no, previous })}
-          </Notice>
+          </Banner>
           </div>
           {renderState === "failed" || renderState === "busy" ? (
             <ErrorNotice
@@ -1393,55 +1376,79 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       );
   };
 
-  const inspector = (() => {
+  /**
+   * On phones: the loading, error, saved and conflict states above the slides, and the selected element's
+   * editor in its sheet, whose footer holds 「撤销这处」 and 「完成」.
+   */
+  const phonePanel = (() => {
     if (inventoryError && !saved) return inventoryErrorBlock(inventoryError);
     if (!base || (inventoryLoading && !saved)) return <StateBlock tone="progress" title={t("loading_inventory")} />;
     if (saved) return savedBody(saved, false);
     if (conflict) return conflictBody(conflict, false);
-    if (!slide) return null;
-    if (selected) {
-      const back = clearSelection;
-      if (!selected.editable) {
-        return <UnsupportedPanel element={selected} page={slide.index} fieldToken={fieldToken} downloadHref={downloadHref} phone={phone}
-          onReference={onReference ? () => { void requestExit(true, undefined, onReference); } : undefined}
-          onReferenceElement={referenceElement(selected, slide)} onBack={back} />;
-      }
-      const inPlaceHere = editsInPlace(selected);
-      if (selected.kind === "text") {
-        return <TextPanel element={selected} page={slide.index} pending={pending} refusals={refusals} fieldToken={fieldToken}
-          onChange={(paragraph, text) => updateText(selected, slide.slide_id, paragraph, text)} onUndo={undo} onBack={back}
-          onReference={referenceElement(selected, slide)} inPlace={inPlaceHere} sheet={phone} />;
-      }
-      if (selected.kind === "table") {
-        return <TablePanel element={selected} page={slide.index} pending={pending} refusals={refusals} fieldToken={fieldToken}
-          onChange={(row, col, text) => updateCell(selected, slide.slide_id, row, col, text)} onUndo={undo} onBack={back}
-          onReference={referenceElement(selected, slide)} inPlace={inPlaceHere} sheet={phone}
-          rowForm={phone && (selected.rows?.[0]?.length ?? 0) > PHONE_TABLE_COLUMNS} focusCell={focusCell} />;
-      }
-      if (selected.kind === "chart") {
-        return <ChartPanel element={selected} page={slide.index} slide={slide} pending={pending} drafts={chartDrafts[selected.key]}
-          invalid={chartInvalid[selected.key] ?? []} locale={locale} fieldToken={fieldToken}
-          onDraft={(series, category, text) => updateChart(selected, slide.slide_id, series, category, text)}
-          onUndo={undo} onBack={back} onSelect={select} onReference={referenceElement(selected, slide)} inPlace={inPlaceHere} sheet={phone} />;
-      }
+    if (!slide || !selected) return null;
+    if (!selected.editable) {
+      return <UnsupportedPanel element={selected} page={slide.index} fieldToken={fieldToken} downloadHref={downloadHref}
+        onReference={onReference ? () => { void requestExit(true, undefined, onReference); } : undefined}
+        onReferenceElement={referenceElement(selected, slide)} onBack={clearSelection} />;
     }
-    return <ElementList slide={slide} pending={pending} numbers={numbers} fieldToken={fieldToken} onSelect={select}
-      onReferencePage={referencePage(slide)} pageReferenced={pageReferenced(slide)} keyboardHint={t("keyboard_hint", { undo: undoKey, redo: redoKey, pages: pageKeys })} />;
+    if (selected.kind === "text") {
+      return <TextPanel element={selected} page={slide.index} pending={pending} refusals={refusals} fieldToken={fieldToken}
+        onChange={(paragraph, text) => updateText(selected, slide.slide_id, paragraph, text)} onReference={referenceElement(selected, slide)} />;
+    }
+    if (selected.kind === "table") {
+      return <TablePanel element={selected} page={slide.index} pending={pending} refusals={refusals} fieldToken={fieldToken}
+        onChange={(row, col, text) => updateCell(selected, slide.slide_id, row, col, text)} onReference={referenceElement(selected, slide)}
+        rowForm={(selected.rows?.[0]?.length ?? 0) > PHONE_TABLE_COLUMNS} focusCell={focusCell} />;
+    }
+    if (selected.kind === "chart") {
+      return <ChartPanel element={selected} page={slide.index} slide={slide} pending={pending} drafts={chartDrafts[selected.key]}
+        invalid={chartInvalid[selected.key] ?? []} locale={locale} fieldToken={fieldToken}
+        onDraft={(series, category, text) => updateChart(selected, slide.slide_id, series, category, text)}
+        onSelect={select} onReference={referenceElement(selected, slide)} />;
+    }
+    // Only text, tables and charts are editable (presentation_edit.py).
+    return null;
   })();
 
+  // Re-applied changes after a newer version (design §13.7): the rows left to redo by hand, with their text to copy.
+  const reappliedBanner = reapplied ? (
+    <Banner
+      tone="info"
+      layout="inline"
+      actions={reapplied.manual.length ? (
+        <Button size="sm" variant="plain" onClick={() => { void copyMyText(reapplied.manual.map((row) => row.edit)); }}>{t("copy_text")}</Button>
+      ) : undefined}
+    >
+      {t("reapplied", { version: reapplied.version, count: reapplied.applied })}
+      {reapplied.manual.length ? (
+        <span className={styles.manualList}>
+          {t("reapplied_manual", { count: reapplied.manual.length })}
+          {reapplied.manual.map((row) => {
+            const described = describeEdit(row.edit, inventory);
+            return <span key={pendingEditId(row.edit)}>{described.location}{t("label_separator")}{t("quoted", { text: excerpt(described.text, fieldToken, 60) })}</span>;
+          })}
+        </span>
+      ) : null}
+    </Banner>
+  ) : null;
+
+  // Above the phone's slides: the first-run guide, the upload and edited-copy notes, the AI-working note,
+  // re-applied changes and a failed save.
   const notices = editingMode && base && !inventoryError ? (
     <>
       {!guideDismissed ? (
         <div className="rc-guide" role="status">
           <LucideGlyph icon={LucideLightbulb} size={14} aria-hidden="true" />
-          <span className="rc-guide-text">{t(phone ? "guide_text_touch" : listBelow ? "guide_text_below" : "guide_text")}</span>
+          <span className="rc-guide-text">{t("guide_text_touch")}</span>
           <button type="button" className="rc-guide-dismiss" onClick={() => {
             setGuideDismissed(true);
             try { window.localStorage.setItem(GUIDE_KEY, "1"); } catch { /* Private mode: shown again next time. */ }
           }}>{t("guide_dismiss")}</button>
         </div>
       ) : null}
-      {newFile ? <Notice tone="info">{t("guide_upload", { filename: base.inventory.new_filename ?? filename })}</Notice> : null}
+      {newFile ? (
+        <Banner tone="info" layout="inline" announce="off">{t("guide_upload", { filename: base.inventory.new_filename ?? filename })}</Banner>
+      ) : null}
       {newFile && base.inventory.edited_copies[0] ? (
         <div className={styles.guide} role="note">
           <span>{t(base.inventory.edited_copies[0].made_by === "ai" ? "edited_copy_exists_ai" : "edited_copy_exists", { filename: base.inventory.edited_copies[0].filename })}</span>
@@ -1450,22 +1457,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
           </Button>
         </div>
       ) : null}
-      {agentRunning ? <Notice tone="muted">{t("agent_running")}</Notice> : null}
-      {reapplied ? (
-        <Notice tone="info">
-          {t("reapplied", { version: reapplied.version, count: reapplied.applied })}
-          {reapplied.manual.length ? (
-            <span className={styles.manualList}>
-              {t("reapplied_manual", { count: reapplied.manual.length })}
-              {reapplied.manual.map((row) => {
-                const described = describeEdit(row.edit, inventory);
-                return <span key={pendingEditId(row.edit)}>{described.location}{t("label_separator")}{t("quoted", { text: excerpt(described.text, fieldToken, 60) })}</span>;
-              })}
-              <Button size="sm" variant="plain" onClick={() => { void copyMyText(reapplied.manual.map((row) => row.edit)); }}>{t("copy_text")}</Button>
-            </span>
-          ) : null}
-        </Notice>
-      ) : null}
+      {agentRunning ? <Banner layout="inline">{t("agent_running")}</Banner> : null}
+      {reappliedBanner}
       {saveError && !conflict ? (
         <ErrorNotice
           message={saveErrorMessage(saveError)}
@@ -1616,20 +1609,20 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
       <ChartPopover label={t("side_edit_label", { name })} left={left} top={top} width={popoverWidth} title={name}
         meta={t("page_label", { page: slide.index })} hint={t(sideElement.kind === "table" ? "tool_hint_cell" : "tool_hint_text")}
         doneLabel={t("done")} onClose={close} onLeave={() => setSideEditKey(null)}>
-        <div className={styles.sideEdit} ref={(element) => { inspectorRef.current = element; }}>
+        <div className={styles.sideEdit} ref={(element) => { sideEditRef.current = element; }}>
           {sideElement.kind === "table" ? (
             <TablePanel bare element={sideElement} page={slide.index} pending={pending} refusals={refusals} fieldToken={fieldToken}
-              onChange={(row, col, text) => updateCell(sideElement, slide.slide_id, row, col, text)} onUndo={undo} onBack={close} focusCell={focusCell} />
+              onChange={(row, col, text) => updateCell(sideElement, slide.slide_id, row, col, text)} focusCell={focusCell} />
           ) : (
             <TextPanel bare element={sideElement} page={slide.index} pending={pending} refusals={refusals} fieldToken={fieldToken}
-              onChange={(paragraph, text) => updateText(sideElement, slide.slide_id, paragraph, text)} onUndo={undo} onBack={close} />
+              onChange={(paragraph, text) => updateText(sideElement, slide.slide_id, paragraph, text)} />
           )}
         </div>
       </ChartPopover>
     );
   })() : null;
 
-  /** The slide with its marks, the in-place layer, the hit areas and the chart data (both layouts). */
+  /** The slide on the desktop stage, with its marks, the in-place layer, the hit areas and the popovers beside them. */
   const pageView = showPage ? (
     <div ref={pageRef} className={styles.page} style={{ width: pageWidth, height: pageHeight }} data-editing={editingMode || undefined}
       data-layout-ready={pageLayout?.page === page || undefined}>
@@ -1659,7 +1652,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   ) : null;
 
   // Phones (design §7.3): the slides are a list; each slide opens a sheet of its elements, and an element opens its editor as a sheet.
-  const phoneInline = inventoryError || !base || inventoryLoading || saved || conflict ? inspector : null;
+  const phoneInline = inventoryError || !base || inventoryLoading || saved || conflict ? phonePanel : null;
   const phoneBody = (
     <div className={styles.phoneBody} ref={phoneBodyRef} tabIndex={-1} role="group" aria-label={t("stage_label", { page, count: slideCount })}>
       {notices}
@@ -1714,7 +1707,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
         <Dialog presentation="sheet" layer="top" title={t("page_list_title", { page: sheetSlide.index })} closeLabel={t("close")}
           onClose={() => setSheetPage(null)}>
           <div className={styles.phoneSheet}>
-            <ElementList slide={sheetSlide} pending={pending} numbers={numbers} fieldToken={fieldToken} onSelect={select} hideHeading />
+            <ElementList slide={sheetSlide} pending={pending} numbers={numbers} fieldToken={fieldToken} onSelect={select} />
           </div>
         </Dialog>
       ) : null}
@@ -1730,7 +1723,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
               <Button variant="primary" onClick={() => { setSelectedKey(null); setSheetPage(null); }}>{t("done")}</Button>
             </div>
           )}>
-          <div className={styles.phoneSheet} ref={phoneSheetRef} tabIndex={-1}>{inspector}</div>
+          <div className={styles.phoneSheet} ref={phoneSheetRef} tabIndex={-1}>{phonePanel}</div>
         </Dialog>
       ) : null}
     </>
@@ -1788,7 +1781,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
   ];
   if (shellLayout) {
     const editingLabel = newFile ? t("editing_new_file") : t("editing_version", { version: base?.versionNo ?? 1 });
-    const dropsText = base?.inventory.drops_on_save?.length ? t("save_drops_versions", { versions: base.inventory.drops_on_save.join(t("version_list_separator")) }) : undefined;
+    const dropVersions = base?.inventory.drops_on_save?.length ? base.inventory.drops_on_save.join(t("version_list_separator")) : undefined;
+    const dropsText = dropVersions ? t("save_drops_versions", { versions: dropVersions }) : undefined;
     const conflictApplicable = conflict?.rows?.filter((row) => row.applicable || (row.rebased && conflictChoices[pendingEditId(row.edit)] === "mine")).length ?? 0;
     const status: ShellStatus = saved
       ? { tone: renderState === "failed" || renderState === "busy" ? "danger" : "positive", icon: renderState === "failed" || renderState === "busy" ? "error" : "saved", text: statusLine }
@@ -1880,7 +1874,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
     };
 
     // One notice at a time under the toolbar (canvas G0: first-run guide, AI working, upload, edited copy).
-    const notice = !editingMode || !base || inventoryError ? null
+    const notice = saved ? (keepNoticeRowRef.current ? <EditorNoticeRow>{t("changes_footer_saved", { version: saved.result.version_no })}</EditorNoticeRow> : null)
+      : !base || inventoryError ? null
       : saveError && !conflict ? (
         <div className={styles.noticeSlot}>
           <ErrorNotice message={saveErrorMessage(saveError)} surface="task" diagnostics={saveError.diagnostics}
@@ -1889,19 +1884,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
         </div>
       ) : reapplied ? (
         <div className={styles.noticeSlot}>
-          <Notice tone="info">
-            {t("reapplied", { version: reapplied.version, count: reapplied.applied })}
-            {reapplied.manual.length ? (
-              <span className={styles.manualList}>
-                {t("reapplied_manual", { count: reapplied.manual.length })}
-                {reapplied.manual.map((row) => {
-                  const described = describeEdit(row.edit, inventory);
-                  return <span key={pendingEditId(row.edit)}>{described.location}{t("label_separator")}{t("quoted", { text: excerpt(described.text, fieldToken, 60) })}</span>;
-                })}
-                <Button size="sm" variant="plain" onClick={() => { void copyMyText(reapplied.manual.map((row) => row.edit)); }}>{t("copy_text")}</Button>
-              </span>
-            ) : null}
-          </Notice>
+          {reappliedBanner}
         </div>
       ) : firstInvalidValue && !conflict ? (
         <EditorNoticeRow action={<Button size="sm" variant="secondary" onClick={() => openInvalidValue()}>{t("go_edit")}</Button>}>
@@ -1923,6 +1906,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
               {t("guide_text_shell", { save: saveLabel })}
             </EditorNoticeRow>
           ) : null;
+
+    if (!saved) noticeShownRef.current = notice !== null;
 
     // The strip stays while a new render opens; its pages draw as they arrive.
     const strip = slideCount > 0 ? (
@@ -1954,14 +1939,15 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
           : conflict ? t("changes_footer_conflict", { next: conflict.latest.version_no + 1 })
             : !base ? undefined
               : newFile ? t("changes_footer_new_file", { filename: base.inventory.new_filename ?? filename })
-                : `${t("changes_footer_dirty", { next: base.versionNo + 1, base: base.versionNo })}${dropsText ? `${t("message_separator")}${dropsText}` : ""}`}>
+                : dropVersions ? t("changes_footer_dirty_drops", { next: base.versionNo + 1, base: base.versionNo, versions: dropVersions })
+                  : t("changes_footer_dirty", { next: base.versionNo + 1, base: base.versionNo })}>
         {saved ? savedBody(saved, true) : conflict ? conflictBody(conflict, true) : <PendingChangeList rows={changeRows} />}
       </EditorPanel>
     ) : panel === "items" && slide ? (
       <EditorPanel id="items" title={tShell("panel_items")} subtitle={t("items_subtitle", { page: slide.index, count: slide.elements.length })} focusOnOpen={panelFocus}
         onClose={() => closePanel("items")}>
         <p className={styles.panelHint}>{t("items_intro")}</p>
-        <ElementList slide={slide} pending={pending} numbers={numbers} fieldToken={fieldToken} onSelect={select} hideHeading />
+        <ElementList slide={slide} pending={pending} numbers={numbers} fieldToken={fieldToken} onSelect={select} />
         {pageReference ? (
           <Button size="sm" variant="secondary" className={styles.pageReference} onClick={pageReference} aria-pressed={pageReferenced(slide)}
             aria-label={t(pageReferenced(slide) ? "referenced_page_label" : "reference_page_label", { page: slide.index })}>
@@ -2041,56 +2027,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
           </button> : null}
         </div>
       </div>
-      {phone ? phoneBody : <div className={styles.body}>
-        {wideRail ? <nav className={styles.rail} aria-label={t("pages")}>
-          <span className={styles.railCount}>{t("page_count", { count: slideCount })}</span>
-          <ol className={styles.railList}>
-            {Array.from({ length: slideCount }, (_, index) => index + 1).map((number) => (
-              <li key={number}>
-                <button type="button" className={styles.railPage} aria-current={number === page ? "page" : undefined}
-                  aria-label={`${t("page_label", { page: number })}${pendingPages.has(number) ? ` · ${t("unsaved_badge")}` : ""}`}
-                  data-rail-page={number}
-                  tabIndex={number === page ? 0 : -1}
-                  onKeyDown={(event) => {
-                    // The rail is one Tab stop; the arrow keys, Home and End move between pages.
-                    const next = event.key === "ArrowDown" || event.key === "ArrowRight" ? number + 1
-                      : event.key === "ArrowUp" || event.key === "ArrowLeft" ? number - 1
-                        : event.key === "Home" ? 1 : event.key === "End" ? slideCount : null;
-                    if (next === null || next < 1 || next > slideCount) return;
-                    event.preventDefault();
-                    setPage(next);
-                    setSelectedKey(null);
-                    setInPlace(null);
-                    requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(`[data-rail-page="${next}"]`)?.focus());
-                  }}
-                  onClick={() => { setPage(number); setSelectedKey(null); setInPlace(null); }}>
-                  <LazyPdfPageCanvas pdf={pdf} pageNumber={number} width={104} aspectRatio={aspect} className={styles.railCanvas} />
-                  <span className={styles.railNumber}>{number}</span>
-                  {pendingPages.has(number) ? <span className={styles.railDot} aria-hidden="true" /> : null}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav> : null}
-        <div className={styles.stageColumn}>
-          <div className={styles.pageSwitcher}>
-            <Button size="sm" variant="ghost" aria-label={t("previous_page")} disabled={page <= 1} onClick={() => { setPage(page - 1); setSelectedKey(null); }}>
-              <ChevronLeft size={14} aria-hidden="true" />
-            </Button>
-            <span aria-live="polite">{t("page_of", { page, count: slideCount })}</span>
-            <Button size="sm" variant="ghost" aria-label={t("next_page")} disabled={page >= slideCount} onClick={() => { setPage(page + 1); setSelectedKey(null); }}>
-              <ChevronRight size={14} aria-hidden="true" />
-            </Button>
-          </div>
-          <div className={styles.stage} ref={stageRef} tabIndex={-1} role="group" aria-label={t("stage_label", { page, count: slideCount })}>
-            {pageView ?? stageState}
-          </div>
-        </div>
-        <aside className={styles.inspector} ref={inspectorRef} aria-label={t("inspector")}>
-          {notices}
-          {inspector}
-        </aside>
-      </div>}
+      {phoneBody}
       {/* A confirmation waiting elsewhere docks here, above the save bar, instead of floating over Save. */}
       <ToolConfirmationNoticeSlot active />
       {/* The footer keeps its height after a save, so the slide does not move (design §13.7). */}
@@ -2099,7 +2036,7 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
           <p className={styles.savedFooter}>{statusLine}</p>
         </div>
       ) : null}
-      {editingMode && phone && shellCapability && dirty && !conflict ? (
+      {editingMode && dirty && !conflict ? (
         <div className={styles.footer} data-covered={Boolean(sheetSlide || selected || phoneChangesOpen) || undefined}>
           <PhoneSaveBar
             summary={{ lead: t("changes_dirty", { count: pending.length }), tone: saveError && saveError.code !== "edit_refused" ? "danger" : "warning", onOpen: () => setPhoneChangesOpen(true) }}
@@ -2113,7 +2050,8 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
             }} />
         </div>
       ) : editingMode ? (
-        <div className={styles.footer} data-covered={(phone && Boolean(sheetSlide || selected)) || undefined}>
+        // Without unsaved changes the bar hides itself and keeps its space; after a refused save it offers 放弃我的修改.
+        <div className={styles.footer} data-covered={Boolean(sheetSlide || selected) || undefined}>
           <SaveBar
             dirty={dirty}
             saving={saving}
@@ -2124,14 +2062,11 @@ export const PresentationEditor = forwardRef<PresentationEditorHandle, {
             saveLabel={saveError && !conflict && saveError.code !== "edit_refused" ? tObject("retry_save") : saveLabel}
             discardLabel={conflict ? t("discard_mine") : t("discard")}
             message={saveMessage}
-            actions={firstInvalidValue && !conflict ? (
-              <Button size="sm" variant="secondary" onClick={() => openInvalidValue()}>{t("go_edit")}</Button>
-            ) : undefined}
           />
         </div>
       ) : null}
       {phoneSheets}
-      {phone && shellCapability && phoneChangesOpen && editingMode && !conflict ? (
+      {phoneChangesOpen && editingMode && !conflict ? (
         <Dialog presentation="sheet" layer="top" closeLabel={t("close")} onClose={() => setPhoneChangesOpen(false)}
           title={pending.length ? `${tShell("panel_changes")}${tShell("phone_summary_separator")}${t("changes_dirty", { count: pending.length })}` : tShell("panel_changes")}
           footer={dirty ? (

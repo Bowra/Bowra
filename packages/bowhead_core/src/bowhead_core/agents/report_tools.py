@@ -59,7 +59,7 @@ async def _emit_section_added(ctx: Any, canvas_id: str, stored: Any) -> None:
     M1 (report-pipeline-reliability): write_report was the ONE canvas writer that
     persisted (append_section / patch_section) without emitting
     canvas.section_added, so the report NARRATIVE body never reached the live bus
-    (prod t_feae6f38: narrative persisted, 0 turn_events → blank until F5, while
+    (prod an observed task: narrative persisted, 0 turn_events → blank until F5, while
     charts/kpi/sources — which DO emit — rendered live). Mirrors
     canvas_tools._add_image's emit. Best-effort — never breaks the write.
     """
@@ -243,7 +243,8 @@ def _read_report_schema() -> ToolSchema:
     return ToolSchema(
         name="read_report",
         description=(
-            "Read saved content in the current conversation without changing it. "
+            "Read saved content in the current conversation without changing it, or with conversation the report of one of "
+            "the user's other conversations in this Space (read only). "
             "The default returns the ordered outline, existing figure IDs, owners and revisions; "
             "an outline is not the body. Select section_ids for the needed text, or use include_full for a small report. "
             "Read current IDs/revisions before editing an existing section or citing a previously saved figure. "
@@ -262,9 +263,20 @@ def _read_report_schema() -> ToolSchema:
                     "type": "boolean",
                     "description": "Include text for all accessible sections. Default false; select sections for large reports.",
                 },
+                "conversation": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "A conversation id from find_results with scope my_conversations: read that conversation's report "
+                    "instead of this one's. Nothing in it can be changed from here.",
+                },
             },
         },
     )
+
+
+def _names_other_conversation(args: dict[str, Any], ctx: Any) -> bool:
+    conversation = args.get("conversation")
+    return isinstance(conversation, str) and bool(conversation.strip()) and conversation.strip() != (getattr(ctx, "session_id", None) or "")
 
 
 async def _read_report(args: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -276,7 +288,8 @@ async def _read_report(args: dict[str, Any], ctx: Any) -> dict[str, Any]:
         result, observation = await access.read(args, ctx)
         note_report_read(ctx, args, result, observation)
         return result
-    if getattr(ctx, "role", None) == "lead":
+    if getattr(ctx, "role", None) == "lead" or _names_other_conversation(args, ctx):
+        # The snapshot fallback reads only this conversation; another conversation needs the authorized reader.
         return {"ok": False, "error": "report_reader_unavailable", "message": "The current execution has no authorized report reader."}
     return await _read_report_snapshot(args, ctx)
 
@@ -371,7 +384,7 @@ async def _read_report_snapshot(args: dict[str, Any], ctx: Any) -> dict[str, Any
                 fig["note"] = "历史图:生成于之前轮次,数据未在本轮重算"
         figures.append(fig)
     # Without these the writer sees `figures: []` after a chat turn and redraws
-    # the same charts (116 `s_0571e73c586e`, 2026-10-01).
+    # the same charts (116 `an observed conversation`, 2026-10-01).
     try:
         _listed = {f["id"] for f in figures}
         for s in chat_hidden_figures(await canvas_store.list_sections(canvas.id, include_hidden=True), _listed):
@@ -661,7 +674,7 @@ async def _update_chapter_title(
 ) -> dict[str, Any]:
     """canvas-update-turn 批 B2-7：就地改**上一轮 plan 章的标题**（h1 + chapter meta）。
 
-    Regression check（1.3.49，`s_18c8b86f3003`）：整份改成 1-6 月后封面标题换了、章标题还是「2026年1-9月…」——写手对 h1 只拿到
+    Regression in 1.3.49: changing the report to January-June updated the cover but left chapter dates unchanged; the writer received only
     `kind_not_editable`，收尾器只管封面，时间窗又不是数字 token（残留扫描看不见），没有任何一环会动它。
     h1 渲染读 `payload.text`：这里只写这一个键，**不进正文的 bake**（bake 会把首行 `# 标题` 当文档标题剥掉、
     还会铸 [N]）。闸与 `_do_update` 的跨轮放行同一套：系统写手、修订范围、未折叠、rev CAS。"""
@@ -1490,7 +1503,7 @@ async def _write_report_section(args: dict[str, Any], ctx: Any) -> dict[str, Any
             # M1 (report-pipeline-reliability): emit the persisted section live so the
             # workspace canvas renders the narrative body DURING the turn, not only
             # after F5. write_report was the sole canvas writer that persisted silently
-            # (prod t_feae6f38: narrative in DB, 0 turn_events → blank until refresh).
+            # (prod an observed task: narrative in DB, 0 turn_events → blank until refresh).
             await _emit_section_added(ctx, canvas.id, sec)
         if my is not None:
             my[key] = sec.id

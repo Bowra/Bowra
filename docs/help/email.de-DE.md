@@ -38,7 +38,7 @@ Teamverantwortliche und Teamadministratoren können unter **Team-Einstellungen �
 4. Geben Sie unter **Absenderidentität** die Absenderadresse und den Anzeigenamen ein. Nach einer Änderung erscheint unten eine Speicherleiste: Wählen Sie **Speichern** oder **Speichern und testen**, um direkt zu speichern und eine Test-E-Mail zu senden. Fehlende oder ungültige Angaben werden unter dem jeweiligen Feld genannt; wer die Seite mit ungespeicherten Änderungen verlässt, wird vorher gefragt.
 5. Wählen Sie unter **Wirksame Versandkonfiguration** **Test-E-Mail senden**. Die Test-E-Mail geht an Ihr eigenes Postfach; das Ergebnis erscheint darunter mit der Uhrzeit des Tests. Kommt sie an, funktioniert die Konfiguration. Andernfalls prüfen Sie auch den Spam-Ordner.
 
-Benötigt das Team keine eigene Konfiguration mehr, wählen Sie unter **Wirksame Versandkonfiguration** **Konfiguration löschen**. Diese Option erscheint nur, wenn das Team eine eigene Konfiguration gespeichert hat. System-E-Mails verwenden danach gegebenenfalls den Instanzstandard. Das Senden von E-Mails aus Chats ist dann nicht verfügbar.
+Benötigt das Team keine eigene Konfiguration mehr, wählen Sie unten unter **Wirksame Versandkonfiguration** **Konfiguration löschen…** und bestätigen Sie. Diese Option erscheint nur, wenn das Team eine eigene Konfiguration gespeichert hat. System-E-Mails verwenden danach gegebenenfalls den Instanzstandard. Das Senden von E-Mails aus Chats ist dann nicht verfügbar.
 
 ### Hinweise
 

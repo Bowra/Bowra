@@ -4,10 +4,10 @@ Conecte un servicio MCP remoto para que un Agent de su propiedad use herramienta
 
 ## Añadir una conexión y elegir herramientas
 
-1. Abra **Centro de capacidades → Mis conexiones** (`/connections/`) y elija **Añadir una conexión MCP**. Se abre el mismo asistente que **Nueva herramienta** del equipo.
+1. Abra **Centro de capacidades → Mis conexiones** (`/connections/`) y elija **Añadir una conexión MCP**. Se abre el mismo asistente que **Añadir herramienta MCP** en **Administrar conexiones de Tools del equipo**.
 2. Elija un preajuste arriba (GitHub, DeepWiki, Context7; también Notion, Linear y Stripe cuando la dirección de la instalación usa HTTPS) o introduzca una dirección MCP remota. Si el servicio necesita un token, escríbalo en **Token de acceso** y elija **Bearer** o **API Key**; para una clave API, indique el nombre de cabecera que exige el servicio.
-3. Seleccione **Analizar**. Bowra lee la lista de herramientas del servicio; en este paso no se guarda nada.
-4. Marque las herramientas que va a usar (con 12 o menos, todas quedan marcadas), escriba un nombre y seleccione **Añadir conexión**. Al guardar se vuelve a leer la lista; si una herramienta marcada desapareció del servicio entretanto, el último paso indica cuántas no se eligieron.
+3. Seleccione **Leer herramientas**. Bowra lee la lista de herramientas del servicio; en este paso no se guarda nada.
+4. Marque las herramientas que va a usar (con 12 o menos, todas quedan marcadas), escriba un nombre y seleccione **Añadir conexión**. Al guardar se vuelve a leer la lista; si una herramienta marcada desapareció del servicio entretanto, el último paso indica cuántas no se eligieron. Si cierra el asistente después de escribir una dirección o leer las herramientas, primero pregunta **¿Descartar estos cambios?**
 5. Si la conexión se guardó pero la elección de herramientas no, el último paso explica el motivo. Seleccione entonces **Elegir herramientas** en la fila de la conexión.
 
 Las credenciales guardadas no se pueden volver a leer. Deje los campos vacíos al editar para conservarlas; el nombre de encabezado guardado de una clave API se muestra y puede cambiarse por separado; introduzca credenciales nuevas al cambiar de método de autenticación. Bowra admite servicios MCP remotos HTTP(S), no comandos locales. Las instalaciones en la nube requieren HTTPS público; las internas pueden usar direcciones internas. Use servicios confiables y credenciales con los privilegios mínimos.
@@ -16,7 +16,7 @@ Las credenciales guardadas no se pueden volver a leer. Deje los campos vacíos a
 
 Algunos servicios MCP piden iniciar sesión con su cuenta en vez de proporcionar un token, por ejemplo Notion, Linear, Sentry o n8n. Cuando el asistente detecta al leer las herramientas que el servicio pide iniciar sesión, lo indica y dice dónde iniciará sesión.
 
-1. Introduzca la dirección MCP remota, seleccione **Analizar** y después **Continuar**. Revise el nombre y seleccione **Guardar e iniciar sesión**.
+1. Introduzca la dirección MCP remota, seleccione **Leer herramientas** y después **Continuar**. Revise el nombre y seleccione **Guardar e iniciar sesión**.
 2. Inicie sesión en el servicio y apruebe el acceso solicitado. Algunos permiten limitar lo que Bowra puede hacer, por ejemplo a solo lectura; las herramientas que funcionen después seguirán esa elección.
 3. De vuelta en **Mis conexiones**, seleccione **Elegir herramientas** en la fila de la conexión y guarde. La conexión muestra dónde inició sesión.
 
@@ -26,12 +26,12 @@ Un inicio cancelado o incompleto muestra **Inicio de sesión sin terminar** y **
 
 Algunos servicios solo aceptan aplicaciones registradas por su administrador, por ejemplo GitHub, Google y Microsoft. Bowra aún no puede iniciar sesión en ellos; use un token personal o clave API si el servicio lo ofrece.
 
-| Situación                                                                   | Dónde conectar                                                    | Qué cuenta ve el servicio                             |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------- |
-| El equipo comparte una cuenta de servicio gestionada por un administrador   | Centro de capacidades → Tools → Gestionar fuentes de herramientas | La sesión del administrador, compartida por el equipo |
-| Cada persona debe actuar por sí misma y el servicio ofrece inicio de sesión | Mis conexiones → Iniciar sesión en el servicio                    | La suya                                               |
-| El servicio proporciona un token personal o clave API                       | Mis conexiones → Token Bearer / Clave API                         | La suya                                               |
-| Slack                                                                       | Mis conexiones → Conectar mi Slack                                | La suya, mediante la aplicación Slack del equipo      |
+| Situación                                                                   | Dónde conectar                                                             | Qué cuenta ve el servicio                             |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------- |
+| El equipo comparte una cuenta de servicio gestionada por un administrador   | Centro de capacidades → Tools → Administrar conexiones de Tools del equipo | La sesión del administrador, compartida por el equipo |
+| Cada persona debe actuar por sí misma y el servicio ofrece inicio de sesión | Mis conexiones → Iniciar sesión en el servicio                             | La suya                                               |
+| El servicio proporciona un token personal o clave API                       | Mis conexiones → Token Bearer / Clave API                                  | La suya                                               |
+| Slack                                                                       | Mis conexiones → Conectar mi Slack                                         | La suya, mediante la aplicación Slack del equipo      |
 
 ## Conectar Slack
 

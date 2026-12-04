@@ -12,7 +12,7 @@ Vérifiez que l’Agent vous appartient et que ses instructions, Skills, modèle
 2. Choisissez le public et enregistrez les paramètres de partage.
 3. Utilisez l’action proposée : **Lancer les contrôles de sécurité** ou **Préparer une version candidate** selon le parcours.
 4. Vérifiez les avertissements, effectuez les changements requis et soumettez la version.
-5. Si une approbation est nécessaire, le propriétaire ou un administrateur examine la version candidate et l’approuve ou la refuse. Il ouvre **Mes agents → Approbations de l’équipe** et choisit **Commencer l’examen** sur la demande. Lors d’un premier partage (jusqu’ici seul le propriétaire utilisait l’Agent), la configuration complète est dépliée, car l’approbation porte sur l’Agent entier. **Ce qui a changé** indique pour chaque élément seulement « Modifié » ou « Identique à la vN » ; la page d’approbation n’affiche pas le texte des consignes. Le résultat s’affiche sous les boutons ; **Copier le lien** permet d’envoyer le lien aux nouveaux membres, qui ne reçoivent pas de notification.
+5. Si une approbation est nécessaire, le propriétaire ou un administrateur examine la version candidate et l’approuve ou la refuse. Il ouvre **Mes agents → Approbations en attente** (dans le groupe **Équipe** ; le nombre de l’onglet compte les demandes en attente) et choisit **Commencer l’examen** sur la demande. **Retour aux approbations en attente**, ou **‹ Approbations en attente** en haut à gauche, ramène à la liste. Lors d’un premier partage (jusqu’ici seul le propriétaire utilisait l’Agent), la configuration complète est dépliée, car l’approbation porte sur l’Agent entier. **Ce qui a changé** indique pour chaque élément seulement « Modifié » ou « Identique à la vN » ; la page d’approbation n’affiche pas le texte des consignes. Le résultat s’affiche sous les boutons ; **Copier le lien** permet d’envoyer le lien aux nouveaux membres, qui ne reçoivent pas de notification.
 
 Sur la nouvelle page d’Agent, le seul bouton de test est **Tester cette modification** dans la barre de publication ; **Dernier test**, en haut de **Cas de test**, le résume. **Tester sur la vN publiée**, dans le « ⋯ » du groupe, exécute vos cas sur la seule version publiée et ne compte pas comme un test de cette modification. Avec des cas non enregistrés, **Tester cette modification** demande d’abord s’il faut enregistrer puis tester, ou tester avec les cas enregistrés uniquement.
 
@@ -24,7 +24,7 @@ Le collègue doit trouver l’Agent publié depuis un compte et un espace inclus
 
 ## Mettre à jour ou retirer
 
-Enregistrez et publiez une nouvelle version lorsque le comportement change. Les collègues peuvent continuer avec la précédente jusqu’à l’approbation et la disponibilité de la nouvelle. Retirez le partage ou désactivez l’Agent lorsqu’il ne doit plus être utilisé ; vérifiez d’abord Skills et workflows dépendants.
+Enregistrez et publiez une nouvelle version lorsque le comportement change. Les collègues peuvent continuer avec la précédente jusqu’à l’approbation et la disponibilité de la nouvelle. Retirez le partage ou désactivez l’Agent lorsqu’il ne doit plus être utilisé ; vérifiez d’abord les Skills dépendants.
 
 Modifier une Skill utilisée par l’Agent ne nécessite pas de nouvelle publication : dès l’appel suivant, l’Agent publié utilise la dernière version approuvée d’une Skill d’équipe, ou la version actuelle de votre Skill personnelle.
 

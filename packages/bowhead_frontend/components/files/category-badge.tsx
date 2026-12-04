@@ -16,6 +16,8 @@ import {
   Library as LucideLibrary,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
+import { Button } from "@/components/ui/button";
+import { PopoverSurface, usePopover } from "@/components/ui/popover";
 
 function BookIcon({ size = 11 }: { size?: number }) {
   return (
@@ -36,21 +38,43 @@ export function CategoryBadge({
   if (cls !== "kb") {
     return <span className={clsx("cbadge", cls)}>{t(`asset_class.${cls}`)}</span>;
   }
+  return <KnowledgeBaseBadge onRemove={onRemove} />;
+}
 
+/**
+ * The knowledge-base badge opens a short popover with what the badge means and, where allowed, the remove action.
+ * It used to be a hover-only tooltip, so keyboard and touch users could not reach the remove action.
+ */
+function KnowledgeBaseBadge({ onRemove }: { onRemove?: () => void }) {
+  const t = useTranslations("files_page");
+  const popover = usePopover({ narrow: "popover" });
   return (
-    <span className="tip" onClick={(e) => e.stopPropagation()}>
-      <span className="cbadge kb">
+    // The badge sits inside a clickable file row; presses here, in the portalled popover too, must not open the row.
+    <span className="cbadge-tip" onClick={(event) => event.stopPropagation()}>
+      <button
+        ref={popover.refs.setReference}
+        type="button"
+        className="cbadge kb"
+        {...popover.getReferenceProps()}
+      >
         <BookIcon />
         {t("asset_class.kb")}
-      </span>
-      <span className="tipbody" role="tooltip">
-        {t("kb.manual_tip")}
+      </button>
+      <PopoverSurface popover={popover} title={t("asset_class.kb")} className="cbadge-popover">
+        <p className="cbadge-popover__body">{t("kb.manual_tip")}</p>
         {onRemove ? (
-          <button type="button" className="tipact" onClick={onRemove}>
+          <Button
+            size="sm"
+            className="cbadge-popover__action"
+            onClick={() => {
+              popover.setOpen(false);
+              onRemove();
+            }}
+          >
             {t("kb.remove")}
-          </button>
+          </Button>
         ) : null}
-      </span>
+      </PopoverSurface>
     </span>
   );
 }

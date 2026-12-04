@@ -27,10 +27,13 @@ describe("team Subagent creation resources", () => {
         headers: { "content-type": "application/json" },
       })));
 
+    // An older server sends no availability lists; the catalog reads them as empty.
     await expect(getToolsCatalog()).resolves.toEqual({
       text_only_allowed: true,
       team_tools: [],
       native_tools: ["web_search"],
+      team_disabled_tools: [],
+      deployment_unavailable_tools: [],
     });
   });
 

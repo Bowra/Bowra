@@ -235,8 +235,8 @@ async def test_forged_space_header_cannot_read_status(env) -> None:
     assert r.status_code in (403, 404)
 
 
-async def test_kb_status_names_its_knowledge_base_only_while_knowledge_bases_are_on(env, monkeypatch) -> None:
-    """Knowledge bases (FEATURE_KNOWLEDGE_BASES): the Knowledge column names the knowledge base; off keeps today's fields."""
+async def test_kb_status_names_its_knowledge_base(env) -> None:
+    """The Knowledge column names the knowledge base (the home's default when none is stored)."""
     from bowhead_core.kb.knowledge_base_store import default_knowledge_base_id
 
     client, artifacts, kb = env
@@ -245,14 +245,6 @@ async def test_kb_status_names_its_knowledge_base_only_while_knowledge_bases_are
     await _kb_row(kb, personal, scope="personal", scope_id=_UID)
     await _kb_row(kb, space, scope="space", scope_id=_WS, ws=_WS)
 
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    off = _items(client, _h())
-    assert "knowledge_base_id" not in off[personal.id]["kb"]
-    assert "knowledge_base_id" not in off[space.id]["kb"]
-
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
-    on = _items(client, _h())
-    assert on[personal.id]["kb"]["knowledge_base_id"] == default_knowledge_base_id(_TEAM, "personal", _UID)
-    assert on[space.id]["kb"]["knowledge_base_id"] == default_knowledge_base_id(_TEAM, "space", _WS)
-    # Everything else is unchanged.
-    assert {key: value for key, value in on[space.id]["kb"].items() if key != "knowledge_base_id"} == off[space.id]["kb"]
+    items = _items(client, _h())
+    assert items[personal.id]["kb"]["knowledge_base_id"] == default_knowledge_base_id(_TEAM, "personal", _UID)
+    assert items[space.id]["kb"]["knowledge_base_id"] == default_knowledge_base_id(_TEAM, "space", _WS)

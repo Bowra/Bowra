@@ -110,8 +110,11 @@ for (const { storageTrust, completeList, trust } of [
     // The file's own title may sit in the Results header row; the details table always names it.
     const filename = details.locator("dl > div").filter({ has: page.locator("dt", { hasText: "文件名" }) }).locator("dd");
     await expect(filename).toHaveText("renamed-report.pdf");
+    // The evaluated trust reads in words; the stored value travels with 复制诊断信息.
     await expect(details.locator("dl > div").filter({ has: page.locator("dt", { hasText: "可信状态" }) }).locator("dd"))
-      .toHaveText(artifact.trust);
+      .toHaveText(trust === "export_copy_current" ? "按当前格式导出" : "旧版导出");
+    await expect(details.getByRole("button", { name: "复制诊断信息" })).toBeVisible();
+    await expect(details.locator("dl")).not.toContainText("art_delivery");
     // Download sits with the file's title, in the Results header row or above the details.
     await expect(page.locator(".v2-ws-right a[href='/api/v1/files/art_delivery']").first()).toBeVisible();
     if (completeList) {

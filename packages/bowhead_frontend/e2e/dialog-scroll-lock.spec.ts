@@ -3,13 +3,13 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * Lock page scrolling while dialogs are open (docs/design/组件统一-技术设计.md “行为批 A：菜单”, scroll-lock section).
  * Narrow (< 1200) globals.css allows body scrolling with `!important`; dialogs formerly used non-important
- * `overflow: hidden`, failing to override it, so the background still scrolled on phones. Test on the real knowledge-base Add knowledge dialog
+ * `overflow: hidden`, failing to override it, so the background still scrolled on phones. Test on the real knowledge-base Add files dialog
  * (`DialogShell`): wheel cannot scroll background while open; closing restores position/scrolling; desktop 1440 scrollbar compensation prevents jumps.
  */
 
 async function openKnowledge(page: Page) {
   await page.goto("/knowledge");
-  await expect(page.getByRole("button", { name: "添加知识" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "添加文件" }).first()).toBeVisible();
 }
 
 /** Page too short: append a body spacer to enable document scrolling (height only, no style-rule changes). */
@@ -29,7 +29,7 @@ const scrollY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 
 async function openDialog(page: Page) {
   // Avoid click(): it first scrolls the button into view, changing the page position configured by the test.
-  await page.getByRole("button", { name: "添加知识" }).first().dispatchEvent("click");
+  await page.getByRole("button", { name: "添加文件" }).first().dispatchEvent("click");
   const dialog = page.locator("[data-settings-dialog-portal] [role=dialog]");
   await expect(dialog).toBeVisible();
   return dialog;
@@ -67,7 +67,7 @@ test.describe("桌面 1440", () => {
 
   test("while the dialog is open the page is locked without a scrollbar-compensation jump; closing restores it", async ({ page }) => {
     await openKnowledge(page);
-    const anchor = page.getByRole("button", { name: "添加知识" }).first();
+    const anchor = page.getByRole("button", { name: "添加文件" }).first();
     const before = (await anchor.boundingBox())!;
     const dialog = await openDialog(page);
     expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe("hidden");

@@ -11,6 +11,10 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { AgentReleaseReview } from "./agent-release-review";
 
+const routerPush = vi.fn();
+vi.mock("@/lib/use-app-router", () => ({
+  useAppRouter: () => ({ push: routerPush, replace: vi.fn(), prefetch: vi.fn(), back: vi.fn(), forward: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock("@/lib/agents-api", () => ({
   approveAgentReleaseCandidate: vi.fn(),
   getAgentReleaseCandidate: vi.fn(),
@@ -105,6 +109,11 @@ describe("AgentReleaseReview", () => {
     renderIntl(<AgentReleaseReview agentId="osa_1" candidateId="arc_1" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Finance Helper" })).toBeTruthy();
+    // The return to the inbox is a full page load: this page predates client routing.
+    const back = screen.getByRole("link", { name: "待审批" });
+    expect(back.getAttribute("href")).toBe("/agents/manage/governance/");
+    fireEvent.click(back);
+    expect(routerPush).not.toHaveBeenCalled();
     expect(screen.getByText("智能体工作指令已修改")).toBeTruthy();
     expect(screen.getByText("Tool 集合已修改")).toBeTruthy();
     expect(screen.getByText("对使用者承诺的主职责已修改")).toBeTruthy();
@@ -176,8 +185,8 @@ describe("AgentReleaseReview", () => {
     const gate = container.querySelector(".am-eval-gate");
     expect(gate?.textContent).not.toContain("ready_with_risks");
     expect(gate?.getAttribute("data-ready")).toBe("neutral");
-    expect((container.querySelector(".am-danger-action") as HTMLButtonElement).disabled).toBe(true);
-    expect((container.querySelector(".am-action-primary") as HTMLButtonElement).disabled).toBe(false);
+    expect((container.querySelector(".am-review-actions .settings-button--danger") as HTMLButtonElement).disabled).toBe(true);
+    expect((container.querySelector(".am-review-actions .settings-button--primary") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("lists concrete resource changes and Plugin updates", async () => {

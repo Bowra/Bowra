@@ -7,6 +7,7 @@
  */
 
 import { apiFetch, readApiError, type ApiError } from "./api-client";
+import { saveBlobOrUrl } from "./use-file-download";
 
 
 export type TeamRole =
@@ -141,10 +142,7 @@ export class AdminMembersError extends Error {
 }
 
 
-async function _req<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
+async function request(path: string, init?: RequestInit): Promise<Response> {
   const r = await apiFetch(path, init);
   if (!r.ok) {
     const error = await readApiError(r);
@@ -155,7 +153,11 @@ async function _req<T>(
       error,
     );
   }
-  return r.json();
+  return r;
+}
+
+async function _req<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await request(path, init)).json();
 }
 
 
@@ -301,4 +303,34 @@ export function revokeMemberWorkspaceGrant(
     `/api/v1/admin/members/${encodeURIComponent(userId)}/workspace-grants/${encodeURIComponent(workspaceId)}`,
     { method: "DELETE" },
   );
+}
+
+export interface TeamMemberImportResult {
+  space_checks?: string[];
+  counts: { created: number; existing: number; joined: number; invited: number; spaces: number; skipped_spaces: number; errors: number };
+  rows: {
+    line: number;
+    email: string;
+    space: string;
+    nickname?: string | null;
+    member_status: string;
+    space_status?: string | null;
+    spaces?: { name: string; status: string | null }[];
+    invite_url?: string;
+  }[];
+}
+
+export async function downloadTeamMemberTemplate(teamId: string, locale: string, fileFormat: "csv" | "xlsx"): Promise<void> {
+  const query = new URLSearchParams({ team_id: teamId, locale, file_format: fileFormat });
+  const response = await request(`/api/v1/admin/members/import/template?${query}`);
+  const href = URL.createObjectURL(await response.blob());
+  saveBlobOrUrl(href, `team-members.${fileFormat}`, () => {
+    window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+  });
+}
+
+export async function importTeamMembers(teamId: string, phase: "preview" | "apply", file: File, spaceChecks?: string[]): Promise<TeamMemberImportResult> {
+  const query = new URLSearchParams({ team_id: teamId, file_format: file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv" });
+  for (const check of spaceChecks ?? []) query.append("space_checks", check);
+  return _req(`/api/v1/admin/members/import/${phase}?${query}`, { method: "POST", body: await file.arrayBuffer() });
 }

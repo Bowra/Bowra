@@ -28,13 +28,14 @@ import { chartFollowupReference, onChartFollowup } from "@/lib/chart/chart-follo
 import { chartSelectedScopeLabel } from "@/lib/chart/selected-context";
 import type {
   ComposerDraftControl,
+  ComposerQuoteResult,
   ComposerDraftSubmissionContext,
   ComposerDraftWriteProtocol,
   ComposerSubmissionShape,
 } from "./chat/v2-composer";
 
 import type { DocumentCanvasScope } from "@/lib/document-canvas-navigation";
-import { DataTabFiles, useArtifactItems, type ArtifactItem } from "./canvas/data-tab-files";
+import { DataTabFiles, useArtifactItems, type ArtifactItem, type FocusedMissing } from "./canvas/data-tab-files";
 import {
   ResultsNavigator,
   resultsSelectionTitle,
@@ -56,6 +57,7 @@ import resultsNavigatorStyles from "./canvas/results-navigator.module.css";
 import { ReportView, type ReportViewHandle } from "./canvas/report-view";
 import { SteerMessage, formatSteerTime } from "./chat/step-list/SteerMessage";
 import { TurnStream } from "./chat/turn-stream";
+import { AnswerCardQuoteContext } from "./chat/BreakEvenCard";
 import { V2Composer } from "./chat/v2-composer";
 import { AgentTrialBand } from "./chat/agent-trial-chat";
 import { ComposerRecoveryNotice } from "./chat/composer-recovery-notice";
@@ -68,6 +70,7 @@ import { useSteerAcks } from "@/lib/use-steer-acks";
 import { useTurnAwaitingPlanApproval } from "@/lib/use-proposed-plan-gate";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { itemsOnOneLine, noOverflow, writeFitTokens, type FitStep } from "@/lib/toolbar-fit";
+import { useToastClearance } from "@/lib/toast-clearance";
 import { useToolbarFit } from "@/lib/use-toolbar-fit";
 import { useRequestSidebarAutoCompact } from "@/lib/sidebar-auto-compact";
 import type { TurnRunnerState } from "@/lib/types";
@@ -82,7 +85,7 @@ import {
 } from "@/lib/canvas-store";
 import { useReportSurfaceSections, useVisibleSections } from "@/lib/use-canvas-derived-sections";
 import { useCanvasExport } from "@/lib/use-canvas-export";
-import { ExportMenu, ExportMenuItems, ExportToast, ExportsDrawer } from "@/components/canvas/export-ui";
+import { ExportHistoryParam, ExportMenu, ExportMenuItems, ExportsDrawer } from "@/components/canvas/export-ui";
 import { FileVersionsDrawer } from "@/components/canvas/file-versions-drawer";
 import { ActiveReportStatusMenuItems } from "@/components/canvas/report-status";
 import {
@@ -96,7 +99,6 @@ import {
 import { useMergeRefs } from "@floating-ui/react";
 import { Markdown } from "@/lib/md";
 import { copyPermissionedReportLink } from "@/lib/report-share";
-import { copyTextWithFallback } from "@/lib/clipboard";
 import { ShareDialog } from "@/components/share/share-dialog";
 import { ShIcon } from "@/components/share/share-ui";
 import { useReportAutoExport } from "@/lib/use-report-auto-export";
@@ -120,13 +122,16 @@ import { useCopyDiagnosticsToastAction } from "@/components/error-notice";
 import { reportHeaderActionFailedKey } from "@/lib/report-header-errors";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Tab as UiTab, TabList, Tabs } from "@/components/ui/tabs";
+import { useCopyFeedback } from "@/components/ui/copy-button";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   useResultsCapabilities,
   retryResultsCapabilities,
   type ResultsCapabilities,
 } from "@/lib/use-results-capabilities";
 import { useResultsQuery } from "@/lib/use-results-query";
-import { resultItemMatchesKey, type ResultItemDTO } from "@/lib/results-api";
+import { listResultVersions, ResultsApiError, resultItemMatchesKey, type ResultItemDTO } from "@/lib/results-api";
 import { resultsListConditionsActive } from "@/lib/results-list-model";
 import {
   isEarlierFileVersion,
@@ -138,6 +143,7 @@ import {
   isStableResultToken,
   normalizeCanonicalResultsUrl,
   parseResultsRoute,
+  savedVersionLocation,
   writeResultsExplorerRoute,
   writeResultsRoute,
   type ResultsRoute,
@@ -184,6 +190,7 @@ import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { viewerTimeZone } from "@/lib/time-zone";
 import {
   ArrowDown as LucideArrowDown,
+  ArrowLeft as LucideArrowLeft,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { CharIcon } from "@/components/char-icon";
@@ -832,8 +839,9 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   // Chat running state R2.2: the report section a chat report card asked to open at, until the report shows it.
   const [reportSectionTarget, setReportSectionTarget] = useState<{ sectionId: string; request: number } | null>(null);
   const reportScrollTopRef = useRef(0);
-  // WP1 export loop: shared hook (start/poll/timeout/retry) + export-record drawer
-  const exportCtl = useCanvasExport();
+  // WP1 export loop: shared export task (start/poll/timeout/retry, shown in the global toast) + export-record drawer.
+  // Following the report's canvas keeps `busy` and the completion refresh when an export outlives a remount.
+  const exportCtl = useCanvasExport(canvas.canvasId);
   const reportViewRef = useRef<ReportViewHandle | null>(null);
   const [reportEditControlsHost, setReportEditControlsHost] =
     useState<HTMLDivElement | null>(null);
@@ -870,6 +878,20 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       // Storage is an optional device preference.
     }
   }, []);
+  // Hiding the column removes its button and showing it removes the other one, so focus moves to the
+  // button that replaces the one just used instead of falling back to the page.
+  const resultsListColumnToggleFocusRef = useRef(false);
+  const resultsListColumnHideButtonRef = useRef<HTMLButtonElement | null>(null);
+  const resultsListColumnShowButtonRef = useRef<HTMLButtonElement | null>(null);
+  const toggleResultsListColumn = useCallback((hidden: boolean) => {
+    resultsListColumnToggleFocusRef.current = true;
+    setResultsListColumnHidden(hidden);
+  }, [setResultsListColumnHidden]);
+  useEffect(() => {
+    if (!resultsListColumnToggleFocusRef.current) return;
+    resultsListColumnToggleFocusRef.current = false;
+    (resultsListColumnHidden ? resultsListColumnShowButtonRef : resultsListColumnHideButtonRef).current?.focus();
+  }, [resultsListColumnHidden]);
   const [reportShareOpen, setReportShareOpen] = useState(false);
   const reportShareButtonRef = useRef<HTMLButtonElement | null>(null);
   // ReportView reports editing state; mobile reading toolbar applies only outside editing.
@@ -895,6 +917,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   }, [reportEditing]);
   const [exportPreparing, setExportPreparing] = useState(false);
   const [exportsDrawerOpen, setExportsDrawerOpen] = useState(false);
+  // The canvas named by the export toast's history link (`?exports=<canvasId>`); null shows this report's history.
+  const [exportsDrawerCanvasId, setExportsDrawerCanvasId] = useState<string | null>(null);
   // File versions (R2): the versions list of the selected Results file (owner Results only).
   const [fileVersionsArtifactId, setFileVersionsArtifactId] = useState<string | null>(null);
   // layout-redesign v10 canvas header: two header dropdowns (export · more).
@@ -1930,6 +1954,12 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     [completeCatalogItems, completeResultsActive, focusedEarlierFileVersion, resultArtifacts],
   );
   const [failedResultLocateKey, setFailedResultLocateKey] = useState<string | null>(null);
+  // Why a focused file was not found (owner Results): only its version was removed and the file lives on
+  // (`latest`), or nothing of it remains (`latest: null`). Unknown causes keep the generic message.
+  const [missingFocus, setMissingFocus] = useState<{
+    artifactId: string;
+    latest: { artifactId: string; number: number } | null;
+  } | null>(null);
   const locateFocusedArtifact = useCallback(async (
     artifactId: string,
     signal: AbortSignal,
@@ -1946,6 +1976,26 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     if (!located) {
       // The reason stays in the console so the next occurrence names its cause.
       console.info("[results] focused result not located", { artifactId, reason: outcome.reason });
+      // A chat card can name a version that was pruned or deleted while its file lives on. The owner's version
+      // list still finds the file from that version; the newer one is offered, never opened by itself.
+      if (resultsArtifactScope === "session" && resultsArtifactSessionId) {
+        try {
+          const versions = await listResultVersions({ sessionId: resultsArtifactSessionId, artifactId, signal });
+          if (signal.aborted) return;
+          const latest = versions[0];
+          setMissingFocus(!latest
+            ? { artifactId, latest: null }
+            : versions.some((version) => version.artifact_id === artifactId)
+              ? null
+              : { artifactId, latest: { artifactId: latest.artifact_id, number: latest.version_no } });
+        } catch (error) {
+          if (signal.aborted) return;
+          // A 404 means no live version of the file is left for this owner; any other failure stays unknown.
+          setMissingFocus(error instanceof ResultsApiError && error.code === "results_scope_unavailable"
+            ? { artifactId, latest: null }
+            : null);
+        }
+      }
       setFailedResultLocateKey(artifactId);
       return;
     }
@@ -1978,6 +2028,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     }
     const controller = new AbortController();
     setFailedResultLocateKey(null);
+    setMissingFocus(null);
     void locateFocusedArtifact(dataFocusArtifactId, controller.signal);
     return () => controller.abort();
   }, [
@@ -1999,6 +2050,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       return;
     }
     setFailedResultLocateKey(null);
+    setMissingFocus(null);
     // Retry reloads the list first, as a page reload would, then locates the file.
     const artifactId = dataFocusArtifactId;
     void completeResults.refreshBase().finally(() => {
@@ -2064,6 +2116,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   // editing, so leaving the editor opens it without a locate round trip that can be lost (116, 1.7.76).
   const prefetchSavedPresentation = useCallback((artifactId: string) => {
     if (completeResultsActive) void completeResults.locateResult(`artifact:${artifactId}`);
+    // The editor stays open on the shown file; only the address moves to the saved version (no route change, which
+    // would open a fresh viewer and close the editor), so a reload or Back then Forward shows what was saved.
+    const next = savedVersionLocation(new URL(window.location.href), artifactId);
+    if (next) window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", next.toString());
   }, [completeResults.locateResult, completeResultsActive]);
   // A saved deck edit (or a move to its newer version) opens that version once Results lists it.
   const openEditedPresentation = useCallback((artifactId: string, then?: () => void) => {
@@ -3190,6 +3246,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   // workbench needs the composer control even when the page did not pass one.
   const localComposerControlRef = useRef<ComposerDraftControl | null>(null);
   const composerControlRef = draftControlRef ?? localComposerControlRef;
+  const quoteAnswerCard = !readOnly && !reportOnly && !planAwaitingApproval && !submissionRecoveryLocked
+    && runner.sessionId && runner.sessionId === draftPersistenceScope?.requestedSessionId
+    ? (text: string): ComposerQuoteResult => composerControlRef.current?.appendQuote(text, composerDraftScopeSignature(draftPersistenceScope)) ?? "quote_locked"
+    : null;
   const chatPane = homePane ? <div className="v2-ws-left home-work-page-content">{homePane}</div> : (
       <div ref={chatColumnRef} className="v2-ws-left" style={hasRightPane && canvasMaximized ? { display: "none" } : undefined}>
         <div className="v2-ws-left-body">
@@ -3208,30 +3268,32 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                   .chat-panel / .tline / .ub / .bub / .ab are gone. HITL still
                   renders inline; SteerMessage now mounts in this shell above
                   the composer, OUTSIDE the BotTurn scroll body. */}
-              <TurnStream
-                runner={runner}
-                clarificationDraftScope={readOnly || reportOnly ? null : draftPersistenceScope}
-                onSend={sendAndFollow}
-                onContinue={readOnly || reportOnly ? undefined : onContinue}
-                onSolidify={onSolidify}
-                onSolidifySession={onSolidifySession}
-                onComposerPrefill={setComposerPrefill}
-                onRetryTurn={replayLastTurn ? () => { composerControlRef.current?.requestReplay(); } : undefined}
-                retryRestoresDraft={replayRestoresDraft}
-                /* 0.26.3: wire runner.attachStream so HITLPickerCard's
-                   /resume_turn flow reconnects to the same turn's SSE stream
-                   without page reload. Prod 0.26.2 dogfood proved backend
-                   resumed correctly (DB seq 12-19 with final_answer) but FE
-                   stuck at "已 confirm · 续 turn 中" forever because EventSource
-                   closed on done(clarification_pending) and was never reopened.
-                   Sprint phase-plan-removal post-dogfood r2 (2026-05-19) — fix
-                   arity mismatch: HITLPickerCard fires onResumed(turnId,
-                   streamUrl) with TWO args, but runner.attachStream only takes
-                   streamUrl. The naked wire silently treated turnId AS the
-                   streamUrl → EventSource opened on /t_xxxx → Next.js 404 →
-                   resume turn rendered nothing live. */
-                onAttachStream={(_turnId, streamUrl) => runner.attachStream?.(streamUrl)}
-              />
+              <AnswerCardQuoteContext.Provider value={quoteAnswerCard}>
+                <TurnStream
+                  runner={runner}
+                  clarificationDraftScope={readOnly || reportOnly ? null : draftPersistenceScope}
+                  onSend={sendAndFollow}
+                  onContinue={readOnly || reportOnly ? undefined : onContinue}
+                  onSolidify={onSolidify}
+                  onSolidifySession={onSolidifySession}
+                  onComposerPrefill={setComposerPrefill}
+                  onRetryTurn={replayLastTurn ? () => { composerControlRef.current?.requestReplay(); } : undefined}
+                  retryRestoresDraft={replayRestoresDraft}
+                  /* 0.26.3: wire runner.attachStream so HITLPickerCard's
+                     /resume_turn flow reconnects to the same turn's SSE stream
+                     without page reload. Prod 0.26.2 dogfood proved backend
+                     resumed correctly (DB seq 12-19 with final_answer) but FE
+                     stuck at "已 confirm · 续 turn 中" forever because EventSource
+                     closed on done(clarification_pending) and was never reopened.
+                     Sprint phase-plan-removal post-dogfood r2 (2026-05-19) — fix
+                     arity mismatch: HITLPickerCard fires onResumed(turnId,
+                     streamUrl) with TWO args, but runner.attachStream only takes
+                     streamUrl. The naked wire silently treated turnId AS the
+                     streamUrl → EventSource opened on /t_xxxx → Next.js 404 →
+                     resume turn rendered nothing live. */
+                  onAttachStream={(_turnId, streamUrl) => runner.attachStream?.(streamUrl)}
+                />
+              </AnswerCardQuoteContext.Provider>
             </div>
           </div>
           {/* chat-ux-2026-08 batch C: `回到最新` float. Currently **entirely absent**:
@@ -3422,6 +3484,14 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     && !resultsMobileListOpen
     && !reportPhoneBar;
   const reportToolbarRef = useRef<HTMLDivElement | null>(null);
+  const [resultsHeadElement, setResultsHeadElement] = useState<HTMLDivElement | null>(null);
+  const setResultsHead = useCallback((node: HTMLDivElement | null) => {
+    reportToolbarRef.current = node;
+    setResultsHeadElement(node);
+  }, []);
+  // The Results header (close, maximize, report actions) sits under the top bar, where toasts appear; they start
+  // below it while it shows.
+  useToastClearance(resultsHeadElement);
   const reportToolbarFit = useToolbarFit(reportToolbarRef, {
     steps: REPORT_TOOLBAR_FIT_STEPS,
     first: reportToolbarModeRow,
@@ -3441,10 +3511,12 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   };
   const reportCanEditFromMenu = reportPhoneReading && Boolean(canvas.canvasId) && !readOnly && !reportOnly;
   const reportWritingHintId = useId();
-  const openExportsHistory = (trigger?: HTMLElement) => {
+  const openExportsHistory = (trigger?: HTMLElement, historyCanvasId: string | null = null) => {
     artifactHistoryTriggerRef.current = trigger ?? null;
+    setExportsDrawerCanvasId(historyCanvasId);
     setExportsDrawerOpen(true);
   };
+  const exportsHistoryCanvasId = exportsDrawerCanvasId ?? canvas.canvasId;
   const reportExportAction = (
     <div className="ws-menu-wrap">
       <button
@@ -3470,30 +3542,23 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   );
   // The share dialog manages access and copies the report link. Read-only owners can copy from More.
   const reportShareAction = canvas.canvasId && reportSessionId && !reportOnly && !readOnly ? (
-    <button
+    <IconButton
       ref={reportShareButtonRef}
-      type="button"
-      className="v2-icon-btn results-report-share"
-      title={t("hdr_share")}
-      aria-label={t("hdr_share_aria")}
+      className="results-report-share"
+      label={t("hdr_share_aria")}
+      icon={<ShIcon name="share" size={15} />}
       aria-haspopup="dialog"
       onClick={() => setReportShareOpen(true)}
-    >
-      <ShIcon name="share" size={15} />
-    </button>
+    />
   ) : null;
   const reportMoreAction = canvas.canvasId && !reportOnly ? (
     <div className="ws-menu-wrap">
-      <button
+      <IconButton
         ref={moreMenu.refs.setReference}
-        type="button"
-        className="v2-icon-btn"
-        title={t("hdr_more")}
-        aria-label={t("hdr_more_aria")}
+        label={t("hdr_more_aria")}
+        icon={<MoreH size={16} />}
         {...moreMenu.getReferenceProps()}
-      >
-        <MoreH size={16} />
-      </button>
+      />
       <MenuFloating menu={moreMenu}>
         <div ref={moreMenu.refs.setFloating} {...moreMenu.getFloatingProps({ className: "ws-menu" })}>
           {isDesktop ? (
@@ -3648,16 +3713,13 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           {reportPhoneBar ? (
             <>
               {/* Merged mobile reading toolbar: move back and title here from results header (same refs, focus return and accessible targets unchanged). */}
-              <button
+              <IconButton
                 ref={resultsMobileBackRef}
-                type="button"
-                className="results-mobile-back results-report-phone-back"
-                aria-label={resultsT("back_to_results")}
-                title={resultsT("back_to_results")}
+                className="results-report-phone-back"
+                label={resultsT("back_to_results")}
+                icon={<LucideGlyph icon={LucideArrowLeft} size={16} />}
                 onClick={resultsListPane ? openResultsList : openResultsMobileList}
-              >
-                <span aria-hidden><CharIcon ch="←" aria-hidden /></span>
-              </button>
+              />
               <strong
                 ref={resultsCurrentTitleRef}
                 className="results-current-title results-report-phone-title"
@@ -3736,6 +3798,22 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const viewerArtifactError = completeResultsActive
     ? completeResults.unavailable ? "unavailable" : null
     : resultArtifactsError;
+  const missingForFocus = missingFocus && missingFocus.artifactId === dataFocusArtifactId ? missingFocus : null;
+  const missingLatest = missingForFocus?.latest ?? null;
+  const focusedMissing: FocusedMissing | null = !missingForFocus
+    ? null
+    : {
+        latestVersion: missingLatest
+          ? {
+              number: missingLatest.number,
+              // Replaces the unavailable view; the way back to where the card was opened stays.
+              onOpen: () => navigateToResult({ type: "artifact", artifactId: missingLatest.artifactId, mode: "preview" }, "replace"),
+            }
+          : null,
+      };
+  const missingBackAction = activeSourceReturn
+    ? { label: activeSourceReturn.label, onSelect: returnToOpeningSource }
+    : { label: resultsT("back_to_results"), onSelect: openResultsList };
   const compactArtifact = resultsWorkspaceEnabled
     && isResultsMobile
     && !reportOnly
@@ -3766,7 +3844,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       filtered={resultsListConditionsActive(resultsListRemembered.query, resultsListRemembered.filters)}
       matchedTotal={completeResults.matchedTotal}
       total={completeResults.authorizedTotal}
-      onHide={() => setResultsListColumnHidden(true)}
+      onHide={() => toggleResultsListColumn(true)}
+      hideButtonRef={resultsListColumnHideButtonRef}
     >
       <ResultsList
         anchor={null}
@@ -3831,7 +3910,10 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   ) : (
     <div className={clsx("results-head-context", resultsHeadContextClass)}>
       {resultsListColumnAvailable && !resultsListColumnShown ? (
-        <ResultsListColumnShowButton onShow={() => setResultsListColumnHidden(false)} />
+        <ResultsListColumnShowButton
+          onShow={() => toggleResultsListColumn(false)}
+          buttonRef={resultsListColumnShowButtonRef}
+        />
       ) : null}
       {reportPhoneBar || (resultsListColumnShown && resultsBackOrigin === "list") ? null : (
         <ResultsBackButton
@@ -3914,10 +3996,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       && !reportPhoneBar
       && !compactArtifact
       && !resultsChooserSelected ? (
-        <button
+        <Button
           ref={resultsMobileBackRef}
-          type="button"
+          variant="plain"
           className="results-mobile-back"
+          icon={LucideArrowLeft}
           onClick={() => {
             trackResultsWorkspace({
               action: "navigator_opened",
@@ -3926,9 +4009,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             setResultsMobileListOpen(true);
           }}
         >
-          <span aria-hidden><CharIcon ch="←" aria-hidden /></span>
           {resultsT("back_to_results")}
-        </button>
+        </Button>
       ) : null}
       {reportPhoneBar || reportUnifiedBar || resultsChooserSelected || compactArtifact ? null : (
         <strong
@@ -4059,6 +4141,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             }
           : undefined}
       onOpenFailed={recordResultOpenFailure}
+      focusedMissing={focusedMissing}
+      missingBackAction={resultsWorkspaceEnabled ? missingBackAction : null}
       presentationEdit={!readOnly && !reportOnly && runner.sessionId && resultsWorkspaceEnabled ? {
         agentRunning: Boolean(runner.running),
         onSaved: prefetchSavedPresentation,
@@ -4147,7 +4231,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             segmented tabs · export dropdown (folds PDF/PPT/XLS) · fullscreen toggle ·
             collapse-to-chat (desktop) · "更多" menu (history / clear / delete).
             Chrome only — every export/clear/delete/history handler below is verbatim. */}
-        {compactArtifact ? null : <div ref={reportToolbarRef} className={clsx("v2-ws-right-head", { "results-report-object-toolbar results-report-unified-toolbar": reportUnifiedBar })}>
+        {compactArtifact ? null : <div ref={setResultsHead} className={clsx("v2-ws-right-head", { "results-report-object-toolbar results-report-unified-toolbar": reportUnifiedBar })}>
           {canvasObjectOpener ? <span ref={documentOpenerRef}>{canvasObjectOpener}</span> : null}
           {resultsWorkspaceShellEnabled ? (
             resultsHeadContext
@@ -4175,36 +4259,28 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                 (otherwise clicking exits fullscreen canvas into a broken split/chat layout). */}
             {/* A phone shows one pane at a time: the redesigned pane has no maximize there (§3). */}
             {!reportOnly && !(resultsListPane && isResultsMobile) ? (
-              <button
-                type="button"
-                className="v2-icon-btn"
+              <IconButton
                 onClick={() => setPanelMode((m) => (m === "canvas" ? "split" : "canvas"))}
+                label={canvasMaximized ? t("max_exit") : t("max_enter")}
+                // The tooltip adds the desktop shortcut to the name.
                 title={maximizeShortcut && isDesktop
                   ? `${canvasMaximized ? t("max_exit") : t("max_enter")} (${maximizeShortcut})`
-                  : canvasMaximized ? t("max_exit") : t("max_enter")}
-                aria-label={canvasMaximized ? t("max_exit") : t("max_enter")}
+                  : undefined}
+                icon={canvasMaximized ? <Minimize size={16} /> : <Maximize size={16} />}
                 {...(maximizeShortcut && isDesktop
                   ? { "aria-keyshortcuts": resultsMaximizeAriaKeyshortcuts(shortcutPlatform, backslashKey ?? undefined) }
                   : {})}
-              >
-                {canvasMaximized ? <Minimize size={16} /> : <Maximize size={16} />}
-              </button>
+              />
             ) : null}
             {/* Close · return to chat-only (desktop three states; v10 'x'). Dragging the divider beyond min also triggers setPanelMode('chat'). */}
             {isDesktop && !reportOnly ? (
-              <button
-                type="button"
-                className="v2-icon-btn"
+              <IconButton
                 onClick={closeResultsPane}
-                title={resultsWorkspaceShellEnabled
-                  ? resultsT("close_to_chat")
-                  : t("hdr_close_to_chat")}
-                aria-label={resultsWorkspaceShellEnabled
+                label={resultsWorkspaceShellEnabled
                   ? resultsT("close_to_chat")
                   : t("hdr_close_to_chat_aria")}
-              >
-                <X size={15} />
-              </button>
+                icon={<X size={15} />}
+              />
             ) : null}
             {/* More — history (RevisionRail) / clear / delete; handlers verbatim. */}
             {!resultsWorkspaceShellEnabled ? reportMoreAction : null}
@@ -4222,13 +4298,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             onClose={() => setReportShareOpen(false)}
           />
         ) : null}
-        <ExportToast
-          state={exportCtl.state}
-          onDismiss={exportCtl.dismiss}
-          onRetry={exportCtl.retry}
-          onRetryDefaultTheme={exportCtl.retryWithDefaultTheme}
-          onOpenHistory={openExportsHistory}
-        />
+        <ExportHistoryParam onOpen={(historyCanvasId) => openExportsHistory(undefined, historyCanvasId)} />
         <FileVersionsDrawer
           sessionId={reportOnly ? null : runner.sessionId}
           artifactId={fileVersionsArtifactId}
@@ -4237,10 +4307,11 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           returnFocusRef={artifactHistoryTriggerRef.current ? artifactHistoryTriggerRef : undefined}
         />
         <ExportsDrawer
-          canvasId={canvas.canvasId}
+          canvasId={exportsHistoryCanvasId}
           open={exportsDrawerOpen}
           onClose={() => setExportsDrawerOpen(false)}
-          onRegenerate={readOnly || reportOnly ? undefined : triggerExport}
+          // Regenerate exports the report on screen, so only its own history offers it.
+          onRegenerate={readOnly || reportOnly || exportsHistoryCanvasId !== canvas.canvasId ? undefined : triggerExport}
           returnFocusRef={artifactHistoryTriggerRef.current ? artifactHistoryTriggerRef : exportButtonRef}
         />
         <div ref={resultsWorkspaceBodyRef} className="results-workspace-body">
@@ -4480,28 +4551,24 @@ async function waitForReportView(
 
 /** Report-header `更多操作` menu item (`.ws-menu button` appearance unchanged). */
 /**
- * Appearance refresh batch 4b: `复制轮次 ID` in `更多` uses shared `copyTextWithFallback` (manual-copy
- * dialog when clipboard is unavailable); keep menu open and show `已复制` or `复制失败` in place for 1.5 seconds (polite announcement).
+ * Appearance refresh batch 4b: `复制轮次 ID` in `更多` uses the shared copy feedback (`useCopyFeedback`, with the
+ * manual-copy dialog when the clipboard is unavailable); the menu stays open and the item reads `已复制` in place for
+ * a moment, or `复制失败` until the next attempt (polite announcement).
  */
 function CopyTurnIdMenuItem({ turnId }: { turnId: string }) {
   const t = useTranslations("canvas");
-  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(null), 1500);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
+  const { state, busy, copy } = useCopyFeedback();
   const itemProps = useMenuItem({
     closeOnSelect: false,
     label: t("hdr_copy_turn_id"),
     onSelect: () => {
-      void copyTextWithFallback(turnId, t("hdr_copy_turn_id")).then((ok) => setCopied(ok ? "copied" : "failed"));
+      if (!busy) void copy(turnId, t("hdr_copy_turn_id"));
     },
   });
   return (
-    <button type="button" className="results-copy-turn-id" data-state={copied || undefined} {...itemProps}>
+    <button type="button" className="results-copy-turn-id" data-state={state === "idle" ? undefined : state} {...itemProps}>
       <span aria-live="polite">
-        {copied === "copied" ? t("hdr_copy_turn_copied") : copied === "failed" ? t("hdr_copy_turn_failed") : t("hdr_copy_turn_id")}
+        {state === "copied" ? t("hdr_copy_turn_copied") : state === "failed" ? t("hdr_copy_turn_failed") : t("hdr_copy_turn_id")}
       </span>
     </button>
   );
@@ -4605,22 +4672,20 @@ export function CodeRunCard({
   defaultOpen: boolean;
 }) {
   const t = useTranslations("canvas");
+  const tResults = useTranslations("results_workspace");
   const statusLabel = run.status === "running"
     ? t("running")
     : run.status === "success"
       ? t("last_run")
       : t("run_failed");
   const label = run.label || t(`code_run_${run.language}`);
+  const codeCopy = useCopyFeedback();
   const copyCode = () => {
-    if (!run.code) return;
-    if (!navigator.clipboard) {
-      toast({ kind: "error", text: t("code_copy_failed") });
-      return;
-    }
-    void navigator.clipboard.writeText(run.code).then(
-      () => toast({ kind: "info", text: t("code_copied") }),
-      () => toast({ kind: "error", text: t("code_copy_failed") }),
-    );
+    const code = run.code;
+    if (!code || codeCopy.busy) return;
+    // Clipboard only: the manual-copy prompt is a one-line field that would drop the code's line breaks, so a refusal
+    // asks the person to select the code instead.
+    void codeCopy.copy(code, "", { fallback: "none" });
   };
 
   return (
@@ -4637,7 +4702,7 @@ export function CodeRunCard({
         </div>
         <div className="code-run-actions">
           {run.code ? (
-            <button type="button" onClick={copyCode}>{t("code_copy")}</button>
+            <button type="button" aria-busy={codeCopy.busy || undefined} onClick={copyCode}>{t("code_copy")}</button>
           ) : null}
           {run.outputs[0] ? (
             <button
@@ -4652,6 +4717,13 @@ export function CodeRunCard({
               {t("code_open_output")}
             </button>
           ) : null}
+          {/* The copy outcome: announced after a copy; a refusal stays in view until the next attempt. */}
+          <span
+            role="status"
+            className={codeCopy.state === "failed" ? "ui-copy__status ui-copy__status--failed" : "sr-only"}
+          >
+            {codeCopy.state === "copied" ? t("code_copied") : codeCopy.state === "failed" ? t("code_copy_failed") : ""}
+          </span>
         </div>
       </div>
       {run.code ? (
@@ -4664,20 +4736,30 @@ export function CodeRunCard({
       ) : null}
       {run.outputs.length > 0 ? (
         <div className="code-run-outputs" aria-label={t("code_outputs")}>
-          {run.outputs.map((output, index) => (
-            <button
-              key={output.artifactId}
-              type="button"
-              data-results-focus-token={output.artifactId}
-              onClick={(event) => {
-                event.currentTarget.focus({ preventScroll: true });
-                requestCanvasDataFocus(output.artifactId, { entryPoint: "code" });
-              }}
-              title={output.filename ?? t("code_output_n", { index: index + 1 })}
-            >
-              {output.filename ?? t("code_output_n", { index: index + 1 })}
-            </button>
-          ))}
+          {run.outputs.map((output, index) => {
+            const fileLabel = output.filename ?? t("code_output_n", { index: index + 1 });
+            // The run's printed output (runner role, never the filename) reads Run output, as in the chat step; its
+            // stored filename stays in the accessible name and tooltip.
+            const runOutput = output.dataRole === "stdout";
+            const name = runOutput
+              ? output.filename ? tResults("open_run_output", { filename: output.filename }) : tResults("run_output")
+              : fileLabel;
+            return (
+              <button
+                key={output.artifactId}
+                type="button"
+                data-results-focus-token={output.artifactId}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  requestCanvasDataFocus(output.artifactId, { entryPoint: "code" });
+                }}
+                aria-label={runOutput ? name : undefined}
+                title={name}
+              >
+                {runOutput ? tResults("run_output") : fileLabel}
+              </button>
+            );
+          })}
         </div>
       ) : null}
       <details className="code-run-details" open={defaultOpen && run.status === "error"}>

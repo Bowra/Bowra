@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import {
   confirmAgentLocalization,
   getAgentLocalizations,
@@ -178,28 +181,27 @@ export function AgentLocalizationPanel({
           <p>{t("localization_body")}</p>
         </div>
         <div className="am-localization-route" aria-label={t("localization_language_route")}>
-          <select
+          <Select
+            width="auto"
             aria-label={t("localization_source_language")}
             value={sourceLocale}
             disabled={archived || busy !== null || Boolean(manager?.items.length)}
             title={manager?.items.length ? t("localization_source_locked") : undefined}
-            onChange={(event) => {
-              const next = event.target.value;
+            options={locales.map((locale) => ({ value: locale, label: localeName(locale), disabled: locale === "es-ES" && !availableLocales.includes(locale) }))}
+            onValueChange={(next) => {
               setSourceLocale(next);
               if (next === targetLocale) setTargetLocale(otherLocale(next));
             }}
-          >
-            {locales.map((locale) => <option key={locale} value={locale} disabled={locale === "es-ES" && !availableLocales.includes(locale)}>{localeName(locale)}</option>)}
-          </select>
+          />
           <span aria-hidden="true">→</span>
-          <select
+          <Select
+            width="auto"
             aria-label={t("localization_target_language")}
             value={targetLocale}
             disabled={archived || busy !== null}
-            onChange={(event) => setTargetLocale(event.target.value)}
-          >
-            {locales.filter((locale) => locale !== sourceLocale).map((locale) => <option key={locale} value={locale} disabled={locale === "es-ES" && !availableLocales.includes(locale)}>{localeName(locale)}</option>)}
-          </select>
+            options={locales.filter((locale) => locale !== sourceLocale).map((locale) => ({ value: locale, label: localeName(locale), disabled: locale === "es-ES" && !availableLocales.includes(locale) }))}
+            onValueChange={setTargetLocale}
+          />
         </div>
       </header>
 
@@ -216,8 +218,12 @@ export function AgentLocalizationPanel({
                 <span>{t("localization_translation")}</span>
                 {selected ? <em data-state={selected.review_state}>{t(`localization_state_${selected.review_state}` as never)}</em> : <em>{t("localization_state_new")}</em>}
               </div>
-              <label><span>{t("localization_name")}</span><input value={displayName} maxLength={120} disabled={archived || busy !== null} onChange={(event) => setDisplayName(event.target.value)} /></label>
-              <label><span>{t("localization_summary")}</span><textarea rows={4} value={summary} maxLength={4000} disabled={archived || busy !== null} onChange={(event) => setSummary(event.target.value)} /></label>
+              <Field id="agent-localization-name" label={t("localization_name")}>
+                <Input value={displayName} maxLength={120} disabled={archived || busy !== null} onValueChange={setDisplayName} />
+              </Field>
+              <Field id="agent-localization-summary" label={t("localization_summary")}>
+                <Textarea rows={4} value={summary} maxLength={4000} disabled={archived || busy !== null} onValueChange={setSummary} />
+              </Field>
               {selected?.generation_source === "llm" ? <small>{t("localization_ai_draft_note")}</small> : null}
             </article>
           </div>
@@ -227,9 +233,9 @@ export function AgentLocalizationPanel({
           {error ? <p className="am-release-error" role="alert">{error}</p> : null}
           {notice ? <p className="am-release-notice" role="status">{notice}</p> : null}
           <div className="am-localization-actions">
-            <button type="button" disabled={formBlocked} onClick={() => void suggest()}>{busy === "suggest" ? t("localization_suggesting") : t("localization_suggest")}</button>
-            <button type="button" disabled={formBlocked || !needsSave || !displayName.trim() || !summary.trim()} onClick={() => void save()}>{busy === "save" ? t("localization_saving") : t("localization_save")}</button>
-            <button type="button" className="am-action-primary" disabled={formBlocked || !selected || draftDirty || selected.review_state === "confirmed" || selected.review_state === "stale"} onClick={() => void confirm()}>{busy === "confirm" ? t("localization_confirming") : t("localization_confirm")}</button>
+            <Button disabled={formBlocked} loading={busy === "suggest"} onClick={() => void suggest()}>{busy === "suggest" ? t("localization_suggesting") : t("localization_suggest")}</Button>
+            <Button disabled={formBlocked || !needsSave || !displayName.trim() || !summary.trim()} loading={busy === "save"} onClick={() => void save()}>{busy === "save" ? t("localization_saving") : t("localization_save")}</Button>
+            <Button variant="primary" disabled={formBlocked || !selected || draftDirty || selected.review_state === "confirmed" || selected.review_state === "stale"} loading={busy === "confirm"} onClick={() => void confirm()}>{busy === "confirm" ? t("localization_confirming") : t("localization_confirm")}</Button>
           </div>
         </>
       )}

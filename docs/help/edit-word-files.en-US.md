@@ -4,6 +4,8 @@ Availability depends on this deployment. If the word editing entry is not offere
 
 When you view a Word (.docx) file in **Results**, you see its laid-out pages. When you can change the file, **Edit** appears above the preview, and you can change the text of body paragraphs and table cells without downloading it.
 
+If the page preview reports a configuration or service problem, you can keep using the text reading view. Send the message and any request ID shown to your administrator.
+
 ## View a Word file
 
 - The first time a version is opened, its pages have to be created. Until they are ready, the reading view shows with “Rendering the pages…” above it; the pages then replace it.
@@ -16,7 +18,7 @@ When you view a Word (.docx) file in **Results**, you see its laid-out pages. Wh
 - you own this conversation and can write in its Space;
 - the file was delivered in this conversation, or you uploaded it. Template documents have no **Edit**.
 
-If the button is missing, editing is not available on your deployment yet, or you cannot change files in this conversation. For editing on a phone, see “Edit on a phone” below.
+If the button is missing, you cannot change files in this conversation. For editing on a phone, see “Edit on a phone” below.
 
 ## The editor layout
 
@@ -30,7 +32,7 @@ If the button is missing, editing is not available on your deployment yet, or yo
   - **On this page**: the page's paragraphs, table cells and items that can't be edited here, in Tab order. With a keyboard or screen reader you can pick items from this list.
   - **Shortcuts**: the keys you can use while editing, with tips.
 
-Where Word files can be edited, the PowerPoint editor on a computer uses the same layout, with a list of slides on the left instead of the outline: the save buttons are in the top bar, the change list is in **Changes**, what you can edit on the slide is in **On this page**, and hints are in the toolbar and **Shortcuts**. On a phone, the PowerPoint save bar says “N unsaved · View changes”; tap it to open **Changes**. For the steps of editing a presentation, see [Conversation page layout](conversation-workbench.en-US.md).
+The PowerPoint editor on a computer uses the same layout, with a list of slides on the left instead of the outline: the save buttons are in the top bar, the change list is in **Changes**, what you can edit on the slide is in **On this page**, and hints are in the toolbar and **Shortcuts**. On a phone, the PowerPoint save bar says “N unsaved · View changes”; tap it to open **Changes**. For the steps of editing a presentation, see [Conversation page layout](conversation-workbench.en-US.md).
 
 ## Change text
 

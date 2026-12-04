@@ -8,7 +8,7 @@ import { EditionLoginButton, editionLoginAvailable, editionLoginError } from "@/
 
 import type { FormEvent } from "react";
 import {
- useEffect, useRef, useState } from "react";
+ useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -30,6 +30,8 @@ import {
   localActivationRequired,
   loginUser,
   oauthLoginRedirect,
+  wecomLoginRedirect,
+  wecomLoginResult,
 } from "@/lib/auth-api";
 import { appPath, unprefixAppPath } from "@/lib/base-path";
 import { emailFieldError } from "@/lib/public-form";
@@ -59,6 +61,10 @@ function postLoginDest(): string {
 function isInviteFlow(): boolean {
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).get("flow") === "invite";
+}
+
+function isWeComBrowser(): boolean {
+  return typeof navigator !== "undefined" && /\bwxwork\b/i.test(navigator.userAgent);
 }
 
 type OAuthProvider = "feishu";
@@ -92,10 +98,13 @@ export default function LoginPage() {
   const [registration, setRegistration] = useState<RegistrationFooter>("none");
   const [oauthProviders, setOauthProviders] = useState<OAuthProvider[]>([]);
   const [oidcAvailable, setOidcAvailable] = useState(false);
+  const [wecomAvailable, setWecomAvailable] = useState(false);
+  const [wecomWaiting, setWecomWaiting] = useState(false);
   const [errTone, setErrTone] = useState<"error" | "info">("error");
   const [errFocus, setErrFocus] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
-  const [ssoPending, setSsoPending] = useState<"feishu" | "oidc" | null>(null);
+  const [ssoPending, setSsoPending] = useState<"feishu" | "oidc" | "wecom" | null>(null);
+  const wecomAutoAttempted = useRef(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   // Callback errors store only the error code and identity provider; the sentence is built at render time with the current t.
@@ -120,9 +129,11 @@ export default function LoginPage() {
     void getLoginCapabilities().then((capabilities) => {
       setOauthProviders(capabilities.oauth_providers);
       setOidcAvailable(editionLoginAvailable(capabilities));
+      setWecomAvailable(capabilities.enterprise_wecom === true);
     }).catch(() => {
       setOauthProviders([]);
       setOidcAvailable(false);
+      setWecomAvailable(false);
     });
     void getBootstrapStatus().then((status) => {
       if (localActivationRequired(status)) {
@@ -205,7 +216,95 @@ export default function LoginPage() {
     }
   };
 
-  const ssoAvailable = oauthProviders.includes("feishu") || oidcAvailable;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const flow = url.searchParams.get("wecom_login");
+    const attemptId = url.searchParams.get("wecom_attempt");
+    if (flow !== "wait" && flow !== "expired") return;
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    function finish(outcome: string, emails: string[] = []) {
+      if (controller.signal.aborted) return;
+      setWecomWaiting(false);
+      url.searchParams.delete("wecom_login");
+      url.searchParams.delete("wecom_attempt");
+      if (isWeComBrowser()) url.searchParams.set("wecom_auto", "off");
+      window.history.replaceState(window.history.state, "", url);
+      if (outcome === "unknown_email" && emails.length) {
+        setErr(t("login.wecom_unknown_email", { emails: emails.join(", ") }));
+      } else if (outcome === "missing_email") {
+        setErr(t("login.wecom_missing_email"));
+      } else if (outcome === "delivery_failed") {
+        setErr(t("login.wecom_delivery_failed"));
+      } else if (outcome === "wrong_member") {
+        setErr(t("login.wecom_wrong_member"));
+      } else if (outcome === "expired" || outcome === "declined") {
+        setErr(t("login.wecom_expired"));
+      } else if (outcome === "provider") {
+        setErr(t("login.wecom_provider"));
+      } else {
+        setErr(t("login.wecom_unavailable"));
+      }
+      setErrFocus((n) => n + 1);
+    }
+    async function poll() {
+      try {
+        if (!attemptId) return finish("expired");
+        const result = await wecomLoginResult(attemptId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.outcome === "pending") {
+          timer = setTimeout(poll, 2000);
+        } else if (result.outcome === "success" && result.redirect_url) {
+          window.location.replace(result.redirect_url);
+        } else {
+          finish(result.outcome, result.emails);
+        }
+      } catch {
+        finish("unavailable");
+      }
+    }
+    if (flow === "wait") {
+      setWecomWaiting(true);
+      timer = setTimeout(poll, 0);
+    } else {
+      finish("expired");
+    }
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [t]);
+
+  const startWeCom = useCallback(async (automatic = false) => {
+    setErr(null);
+    setCallbackError(null);
+    setErrDiagnostics(null);
+    setPublishedErrDiagnostics(null);
+    setErrTone("error");
+    setSsoPending("wecom");
+    try {
+      const next = postLoginDest();
+      const { redirect_url } = automatic ? await wecomLoginRedirect(next, true) : await wecomLoginRedirect(next);
+      window.location.assign(redirect_url);
+    } catch {
+      setSsoPending(null);
+      setErr(t("login.wecom_unavailable"));
+      setErrFocus((n) => n + 1);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (!wecomAvailable || wecomAutoAttempted.current || busy || ssoPending || err || callbackError || !isWeComBrowser() || isInviteFlow()) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("wecom_login") || url.searchParams.get("wecom_auto") === "off") return;
+    wecomAutoAttempted.current = true;
+    url.searchParams.set("wecom_auto", "off");
+    window.history.replaceState(window.history.state, "", url);
+    void startWeCom(true);
+  }, [busy, callbackError, err, ssoPending, startWeCom, wecomAvailable]);
+
+  const ssoAvailable = oauthProviders.includes("feishu") || oidcAvailable || wecomAvailable;
 
   return (
     <AuthShell
@@ -239,8 +338,20 @@ export default function LoginPage() {
               <BusyLabel busy={ssoPending === "feishu"} idle={t("login.oauth_feishu")} pending={t("login.sso_redirecting")} />
             </button>
           ) : null}
+          {wecomAvailable ? (
+            <button
+              type="button"
+              className="pub-button"
+              disabled={ssoPending !== null || wecomWaiting}
+              aria-busy={ssoPending === "wecom" || undefined}
+              onClick={() => void startWeCom()}
+            >
+              <BusyLabel busy={ssoPending === "wecom"} idle={t("login.oauth_wecom")} pending={t("login.sso_redirecting")} />
+            </button>
+          ) : null}
         </div>
       ) : null}
+      {wecomWaiting ? <p role="status">{t(isWeComBrowser() ? "login.sso_redirecting" : "login.wecom_waiting")}</p> : null}
       {ssoAvailable ? <div className="pub-divider">{t("login.divider_or")}</div> : null}
       <form onSubmit={submit} className="pub-form" noValidate>
         <AuthError

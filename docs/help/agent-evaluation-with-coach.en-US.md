@@ -15,7 +15,7 @@ Coach's changes to an existing Agent are already in its draft. Check them in **C
 
 For a pending proposal in **Configure**, review its purpose and affected fields, then choose **Save these changes to draft**. Expand **Review or adjust changes** only when you want to inspect differences or take part of the proposal.
 
-Suggested tests show their questions and available answer criteria. Choose **Add these tests** to add the pending set, or expand **Review or adjust tests** to edit or select individual items. Adding tests saves coverage; it does not run them or publish the Agent. If the suite changed, Coach must reconsider its suggestions against the current suite.
+Suggested tests show their questions and available answer criteria. Choose **Add these tests** to add the pending set, or expand **Review or adjust tests** to edit or select individual items: a header names **Case task** and **Expected results and scoring (JSON)**, and each suggestion is one row with the task on the left and the expectations on the right. Adding tests saves coverage; it does not run them or publish the Agent. If the suite changed, Coach must reconsider its suggestions against the current suite.
 
 You can also ask Coach to revise a saved test. The proposal marks it as a change to an existing test. Choose **Update these tests**, or **Save these test changes** when the set also adds tests. Expand **Review or adjust tests** to compare original and proposed content. Adoption keeps the same test and its history; it does not run it. Delete tests on **Evaluate**.
 
@@ -100,7 +100,7 @@ With fewer than three cases the card shows counts, not percentages. If the Team'
 
 When Coach adds cases for a point, one of them is held out. Coach can't see a held-out case's question or answers; it only learns whether the case passed. If a change also passes the held-out case, the Agent really improved, rather than only getting better at the questions Coach saw.
 
-On the Agent's **Evaluate** tab, each case has a **Held out** switch with one line under it, "Coach can't see this case, so it checks whether a change really helped." The question mark beside it opens the details. You can:
+On the Agent's **Evaluate** tab, one line above the cases says "Coach can't see cases switched to Held out, so they check whether a change really helped." The question mark beside it opens the details, and each case has just its **Held out** switch. You can:
 
 - Turn it on for another case of the same point; the held-out flag moves there.
 - Turn it off. If it is the point's only held-out case, you are asked to confirm, and Coach's later reports say the change couldn't be checked independently for that point.

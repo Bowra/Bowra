@@ -19,6 +19,7 @@ import { Children, type ReactNode, useEffect, useId, useRef, useState } from "re
 import { useTranslations } from "next-intl";
 
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import type { MatrixVisibility } from "@/lib/kb-matrix/types";
 
 import { IcBack } from "./matrix-icons";
@@ -46,7 +47,7 @@ export function MatrixHeader({
   canManage: boolean;
   /** S8: who can see the matrix. */
   visibility?: MatrixVisibility;
-  /** S8: the viewer created the matrix and only-me matrices are enabled (server `can_change_visibility`). */
+  /** S8: the viewer created the matrix (server `can_change_visibility`). */
   canChangeVisibility?: boolean;
   onHome: () => void;
   onBack: () => void;
@@ -114,16 +115,7 @@ export function MatrixHeader({
   return (
     <div className="mx-topbar mx-head" data-testid="kb-matrix-head">
       {/* A button-sized way back to the matrix list; the breadcrumb alone was a small text link in the corner. */}
-      <button
-        type="button"
-        className="kb-iconbtn mx-head-back"
-        aria-label={t("back")}
-        title={t("back")}
-        data-testid="kb-matrix-back"
-        onClick={onBack}
-      >
-        <IcBack s={18} />
-      </button>
+      <IconButton className="mx-head-back" label={t("back")} icon={<IcBack s={18} />} data-testid="kb-matrix-back" onClick={onBack} />
       <div className="mx-headcopy">
         <nav className="mx-crumb" aria-label={t("crumb_label")}>
           <button type="button" className="mx-crumb-link" onClick={onHome}>

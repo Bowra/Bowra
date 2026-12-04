@@ -11,6 +11,8 @@ import { Notice } from "@/components/ui/notice";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { SaveBar } from "@/components/ui/save-bar";
 import { OpenSettingsInCanvas } from "@/components/settings/open-settings-in-canvas";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { EmptyState } from "@/components/ui/state-block";
 import { SettingsWorkspaceI18n, type WorkspaceI18nAgentInterface, type WorkspaceI18nLifecycle } from "@/components/settings/workspace-i18n";
 import { getWorkspaceMetadata, updateWorkspaceMetadata, type WorkspaceMetadata } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
@@ -42,7 +44,16 @@ export function SpaceGeneral(props: SpaceGeneralProps = {}) {
   const space = useSpace();
   const session = useOptionalAuthSession();
   const workspaceId = props.workspaceId ?? space.activeId;
-  if (!workspaceId) return <Notice tone="muted">{t("no_active_space")}</Notice>;
+  if (!workspaceId) {
+    if (props.hosted) return <Notice tone="muted">{t("no_active_space")}</Notice>;
+    // Without a Space the page keeps its head and says what to do instead of the form.
+    return (
+      <div className={styles.page}>
+        <SettingsPageHeader title={t("title")} description={t("subtitle")} />
+        <EmptyState title={t("no_active_space")} />
+      </div>
+    );
+  }
   return (
     <SpaceGeneralPage
       key={workspaceId}
@@ -225,25 +236,34 @@ function SpaceGeneralPage({
       }
     }
   };
-  if (accessLost.current) return <Notice tone="error">{t("load_failed")}</Notice>;
+  // Hosted in Canvas the object header (C4) replaces the page header.
+  const header = hosted ? null : (
+    <SettingsPageHeader
+      title={t("title")}
+      description={t("subtitle")}
+      secondary={
+        metadata && !accessLost.current ? (
+          <OpenSettingsInCanvas
+            workspaceId={workspaceId}
+            page="space_general"
+            disabled={dirtyFields.length > 0 || saving || Boolean(preferences?.pendingWrites || preferences?.unconfirmedFields.length)}
+          />
+        ) : null
+      }
+    />
+  );
+  if (accessLost.current) {
+    if (hosted) return <Notice tone="error">{t("load_failed")}</Notice>;
+    return (
+      <div className={styles.page}>
+        {header}
+        <Notice tone="error">{t("load_failed")}</Notice>
+      </div>
+    );
+  }
   return (
     <div className={hosted ? styles.hostedStack : styles.page}>
-      {/* Hosted in Canvas the object header (C4) replaces the page header. */}
-      {!hosted ? (
-        <header className="ui-page-head legacy-space-general-head">
-          <div className={styles.headingCopy}>
-            <h1 className="ui-page-title legacy-space-general-title">{t("title")}</h1>
-            <p className="ui-page-desc legacy-space-general-desc">{t("subtitle")}</p>
-          </div>
-          {metadata ? (
-            <OpenSettingsInCanvas
-              workspaceId={workspaceId}
-              page="space_general"
-              disabled={dirtyFields.length > 0 || saving || Boolean(preferences?.pendingWrites || preferences?.unconfirmedFields.length)}
-            />
-          ) : null}
-        </header>
-      ) : null}
+      {header}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {loading ? (
         <LoadingSkeleton variant="form" rows={2} label={t("loading")} />

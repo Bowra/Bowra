@@ -862,19 +862,7 @@ async def upsert_resource_grant(
     return _grant_to_dto(grant)
 
 
-def _require_knowledge_bases_enabled() -> None:
-    """With ``FEATURE_KNOWLEDGE_BASES`` off the knowledge base grant report answers like an unknown route."""
-    from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
-
-    if not knowledge_bases_enabled():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
-
-
-@router.get(
-    "/resource-grants/knowledge-base-report",
-    response_model=GrantReportDTO,
-    dependencies=[Depends(_require_knowledge_bases_enabled)],
-)
+@router.get("/resource-grants/knowledge-base-report", response_model=GrantReportDTO)
 async def knowledge_base_grant_report(
     request: Request,
     cursor: str | None = Query(None, max_length=512),

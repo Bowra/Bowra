@@ -28,3 +28,18 @@ async def test_chart_without_a_recorded_source_keeps_the_selected_workspace():
     assert "error" not in out, out
     assert canvas.appended_payload["data_source"]["context_id"] == "1"
     assert source.calls and all(ws == "1" for ws, _ in source.calls)
+
+
+@pytest.mark.asyncio
+async def test_chart_of_an_earlier_turn_result_uses_its_recorded_workspace():
+    source = _FakeSource(_META)
+    ctx, canvas = _ctx_with_source(source)  # Workspace "1" is selected.
+    artifact = await ctx.artifact_store.get("art_333333333333")
+    artifact.created_by_turn = "t_earlier"
+    artifact.datarc_workspace_id, artifact.datarc_workspace_name = "318", "电商销售场景"
+    ctx.datarc_artifact_sources = {}
+    out = await _run(ctx)
+    assert "error" not in out, out
+    assert canvas.appended_payload["data_source"] == _B
+    # Unit lookups stay limited to this Turn's untransformed results.
+    assert source.calls == []

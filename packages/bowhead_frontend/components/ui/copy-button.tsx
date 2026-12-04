@@ -12,6 +12,26 @@ import { toast } from "@/lib/use-toast";
 export type CopyState = "idle" | "copied" | "failed";
 /** The value to copy, or a function that fetches it on click (diagnostics bundles). */
 export type CopyText = string | (() => string | Promise<string>);
+/**
+ * What happens when the browser refuses automatic copying (plain HTTP, no permission). `prompt` opens the value in a
+ * prompt for manual copying. `none` goes straight to the failed state, which asks for a manual selection: use it for
+ * multi-line values (code, logs), because the prompt is one line and drops their line breaks.
+ */
+export type CopyFallback = "prompt" | "none";
+
+export interface CopyOptions {
+  /** One-line form of the value for the prompt; defaults to the value. Ignored with `fallback: "none"`. */
+  promptText?: string;
+  /** Defaults to `prompt`. */
+  fallback?: CopyFallback;
+}
+
+/** Clipboard only: resolves false when the Clipboard API is missing, and rejects when the browser refuses. */
+async function writeClipboard(value: string): Promise<boolean> {
+  if (typeof window === "undefined" || !navigator.clipboard) return false;
+  await navigator.clipboard.writeText(value);
+  return true;
+}
 
 /**
  * Copy outcome for any trigger (controls standard 操作 · 复制按钮). A success returns to idle after `resetMs`; a failure
@@ -59,12 +79,16 @@ export function useCopyFeedback(resetMs = 1600) {
     [resetMs],
   );
 
-  /** Copies `text` with the manual-copy prompt as fallback (`copyTextWithFallback`). */
+  /**
+   * Copies `text`. When the browser refuses, the default fallback opens the manual-copy prompt with `fallbackPrompt`
+   * (`copyTextWithFallback`); `fallback: "none"` skips it, and `fallbackPrompt` is not used.
+   */
   const copy = useCallback(
-    (text: CopyText, fallbackPrompt: string, promptText?: string) =>
+    (text: CopyText, fallbackPrompt: string, options: CopyOptions = {}) =>
       run(async () => {
         const value = typeof text === "function" ? await text() : text;
-        return copyTextWithFallback(value, fallbackPrompt, promptText ?? value);
+        if (options.fallback === "none") return writeClipboard(value);
+        return copyTextWithFallback(value, fallbackPrompt, options.promptText ?? value);
       }),
     [run],
   );
@@ -72,12 +96,8 @@ export function useCopyFeedback(resetMs = 1600) {
   return { state, busy, copy, run };
 }
 
-export interface CopyButtonProps {
+interface CopyButtonBaseProps {
   text: CopyText;
-  /** Prompt shown with the value when the browser refuses automatic copying, e.g. 「复制这把密钥并妥善保存：」. */
-  fallbackPrompt: string;
-  /** One-line form of the value for that prompt; defaults to the value. */
-  promptText?: string;
   /** Idle text (or the IconButton name); defaults to 「复制」. */
   label?: string;
   copiedLabel?: string;
@@ -94,18 +114,39 @@ export interface CopyButtonProps {
   /** On the wrapper; placement only. */
   className?: string;
   "aria-describedby"?: string;
+  /** On the button itself, not the wrapper. */
   "data-testid"?: string;
 }
 
+export type CopyButtonProps = CopyButtonBaseProps &
+  (
+    | {
+        /** `prompt` (default): when the browser refuses, the value opens in a prompt for manual copying. */
+        fallback?: "prompt";
+        /** Prompt shown with the value when the browser refuses automatic copying, e.g. 「复制这把密钥并妥善保存：」. */
+        fallbackPrompt: string;
+        /** One-line form of the value for that prompt; defaults to the value. */
+        promptText?: string;
+      }
+    | {
+        /** `none`: no prompt; the failure asks for a manual selection. For multi-line values (see `CopyFallback`). */
+        fallback: "none";
+        fallbackPrompt?: never;
+        promptText?: never;
+      }
+  );
+
 /**
  * Puts a value on the clipboard and says what happened, in place. When the browser refuses (plain HTTP, no
- * permission) the value opens in a prompt for manual copying and the result reads 「复制失败」 with what to do next.
+ * permission) the value opens in a prompt for manual copying and the result reads 「复制失败」 with what to do next;
+ * with `fallback="none"` there is no prompt, and what to do next is to select the text by hand.
  *
  * The button's name follows its visible text (WCAG 2.5.3): 「复制密钥」, then 「已复制」 for `resetMs`. The text area
  * keeps the width of the longest label so the layout does not move.
  */
 export function CopyButton({
   text,
+  fallback = "prompt",
   fallbackPrompt,
   promptText,
   label,
@@ -127,30 +168,36 @@ export function CopyButton({
   const idleText = label ?? t("copy");
   const copiedText = copiedLabel ?? t("copied");
   const failedText = failedLabel ?? t("copy_failed");
+  // What to do after a failure: copy from the prompt that opened, or, without one, select the text by hand.
+  const failedHint = fallback === "none" ? t("copy_failed_select_hint") : t("copy_failed_hint");
   const inline = feedback === "inline";
   const shownState: CopyState = inline ? state : "idle";
   const loading = busy && typeof text === "function";
 
   const onClick = async () => {
     if (busy) return;
-    const ok = await copy(text, fallbackPrompt, promptText);
+    const ok = await copy(text, fallbackPrompt ?? "", { promptText, fallback });
     onCopied?.(ok);
-    if (!inline) toast(ok ? { kind: "success", text: copiedText } : { kind: "error", text: t("copy_failed_hint") });
+    if (!inline) toast(ok ? { kind: "success", text: copiedText } : { kind: "error", text: failedHint });
   };
 
   if (appearance === "icon") {
+    // Idle, the status takes no room, so the control is exactly the IconButton's size; the outcome shows beside it.
+    // Without a prompt, the failure itself says to select the text by hand.
+    const iconFailedText = failedLabel ?? (fallback === "none" ? failedHint : failedText);
     return (
-      <span className={["ui-copy", className].filter(Boolean).join(" ")} data-testid={testId}>
+      <span className={["ui-copy", className].filter(Boolean).join(" ")}>
         <IconButton
           label={idleText}
           icon={shownState === "copied" ? <Check /> : <Copy />}
           loading={loading}
           disabled={disabled}
           aria-describedby={describedBy}
+          data-testid={testId}
           onClick={() => void onClick()}
         />
-        <span role="status" className={statusClass(shownState)}>
-          {shownState === "copied" ? copiedText : shownState === "failed" ? failedText : ""}
+        <span role="status" className={shownState === "idle" ? "sr-only" : statusClass(shownState)}>
+          {shownState === "copied" ? copiedText : shownState === "failed" ? iconFailedText : ""}
         </span>
       </span>
     );
@@ -159,13 +206,14 @@ export function CopyButton({
   const shown = shownState === "copied" ? copiedText : shownState === "failed" ? failedText : idleText;
   const labels = [idleText, copiedText, failedText];
   return (
-    <span className={["ui-copy", className].filter(Boolean).join(" ")} data-testid={testId}>
+    <span className={["ui-copy", className].filter(Boolean).join(" ")}>
       <Button
         variant={appearance === "text" ? "plain" : variant}
         size={appearance === "text" ? "sm" : size}
         loading={loading}
         disabled={disabled}
         aria-describedby={describedBy}
+        data-testid={testId}
         onClick={() => void onClick()}
       >
         <span className="ui-copy__labels">
@@ -180,7 +228,7 @@ export function CopyButton({
       </Button>
       {/* The button already shows 「已复制」; the status region announces it, and shows what to do after a failure. */}
       <span role="status" className={shownState === "failed" ? statusClass("failed") : "sr-only"}>
-        {shownState === "copied" ? copiedText : shownState === "failed" ? t("copy_failed_hint") : ""}
+        {shownState === "copied" ? copiedText : shownState === "failed" ? failedHint : ""}
       </span>
     </span>
   );

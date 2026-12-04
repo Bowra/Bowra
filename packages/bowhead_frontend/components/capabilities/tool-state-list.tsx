@@ -4,24 +4,19 @@
  * Built-in Tool pieces of the Tools page: its rows (Team state, or the declared Tools when that state cannot be
  * read), the Team switch, readiness notes, risk tags and the details drawer.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  fetchDisableImpact,
-  setBuiltinToolTeamState,
-  type BuiltinToolState,
-  type DisableImpact,
-} from "@/lib/builtin-resources-api";
+import { fetchDisableImpact, setBuiltinToolTeamState, type BuiltinToolState } from "@/lib/builtin-resources-api";
 import type { Locale } from "@/lib/locale";
 import { TOOL_DISPLAY_TABLE, toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
 import { toast } from "@/lib/use-toast";
 import { CapabilityLink } from "./capability-link";
-import { ImpactBody } from "./impact-body";
+import { ImpactBody, ImpactSection } from "./impact-body";
 import styles from "./capability-center.module.css";
 
 export type ToolRow = BuiltinToolState & { label: string; blurb: string };
@@ -54,8 +49,9 @@ export function useHeadingCount() {
 }
 
 /**
- * The Team switch of a built-in Tool: turning on a Tool that writes externally asks the administrator to acknowledge
- * the risk; turning one off previews who is affected first.
+ * The Team switch of a built-in Tool. Both directions ask first and list the Agents and scheduled tasks that include
+ * it: turning on says it becomes available to the team's Agents (a Tool that writes externally adds its risks to the
+ * same confirmation, which the save acknowledges), turning off says who loses it.
  */
 export function useBuiltinToolToggle(onChanged: () => void) {
   const r = useTranslations("sidebar.centers.resources");
@@ -75,33 +71,38 @@ export function useBuiltinToolToggle(onChanged: () => void) {
   };
 
   const toggle = async (tool: ToolRow, enabled: boolean) => {
-    if (enabled && tool.risk === "external_write") {
+    const impact = await fetchDisableImpact("builtin_tool", tool.name).catch(() => null);
+    if (enabled) {
+      const risky = tool.risk === "external_write";
       const ok = await confirm({
-        title: r("enable_risk_title", { name: tool.label }),
+        title: r("enable_title", { name: tool.label }),
         description: (
-          <ul className={styles.riskList}>
-            <li>{r("enable_risk_irreversible")}</li>
-            <li>{r("enable_risk_audit")}</li>
-          </ul>
+          <>
+            <p>{r("enable_tool_effect")}</p>
+            {risky ? (
+              <ul className={styles.riskList}>
+                <li>{r("enable_risk_irreversible")}</li>
+                <li>{r("enable_risk_audit")}</li>
+              </ul>
+            ) : null}
+            <ImpactBody impact={impact} effect="enable" />
+          </>
         ),
         confirmLabel: r("enable"),
         tone: "primary",
       });
       if (!ok) return;
-      await save(tool, true, true);
+      await save(tool, true, risky);
       return;
     }
-    if (!enabled) {
-      const impact = await fetchDisableImpact("builtin_tool", tool.name).catch(() => null);
-      const ok = await confirm({
-        title: r("disable_title", { name: tool.label }),
-        description: <ImpactBody impact={impact} />,
-        confirmLabel: r("disable"),
-        tone: "danger",
-      });
-      if (!ok) return;
-    }
-    await save(tool, enabled, false);
+    const ok = await confirm({
+      title: r("disable_title", { name: tool.label }),
+      description: <ImpactBody impact={impact} />,
+      confirmLabel: r("disable"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    await save(tool, false, false);
   };
 
   return { busy, toggle, dialog };
@@ -179,19 +180,6 @@ export function ToolDetails({
   onClose: () => void;
 }) {
   const r = useTranslations("sidebar.centers.resources");
-  const [impact, setImpact] = useState<DisableImpact | null | undefined>(undefined);
-  useEffect(() => {
-    if (!admin) return;
-    let cancelled = false;
-    void fetchDisableImpact("builtin_tool", tool.name)
-      .catch(() => null)
-      .then((value) => {
-        if (!cancelled) setImpact(value);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [admin, tool.name]);
   return (
     <Dialog title={tool.label} onClose={onClose} variant="drawer">
       <div className={styles.details}>
@@ -209,7 +197,7 @@ export function ToolDetails({
             </label>
             <p className={styles.hint}>{r("tool_off_effect")}</p>
             <h3>{r("tool_usage")}</h3>
-            {impact === undefined ? null : <ImpactBody impact={impact} lead={false} />}
+            <ImpactSection kind="builtin_tool" id={tool.name} />
           </>
         ) : (
           <small>{tool.enabled ? r("enabled") : r("team_off")}</small>

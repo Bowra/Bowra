@@ -59,3 +59,19 @@ def test_feishu_binding_revocations_are_appended_to_core_only(tmp_path: Path) ->
         with sqlite3.connect(path) as db:
             columns = [row[1] for row in db.execute("PRAGMA table_info(feishu_binding_revocations)")]
             assert columns == (["tenant_key", "open_id", "user_id"] if target == "core" else [])
+
+
+def test_space_intro_upgrade_leaves_existing_messaging_bindings_quiet(tmp_path: Path) -> None:
+    path = tmp_path / "core.db"
+    config = _config(path)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE feishu_user_bindings (tenant_key TEXT, open_id TEXT, bowhead_user_id TEXT)")
+        db.execute("CREATE TABLE wecom_bindings (connection_id TEXT, member_id TEXT, user_id TEXT)")
+        db.execute("INSERT INTO feishu_user_bindings VALUES ('tenant', 'open', 'user')")
+        db.execute("INSERT INTO wecom_bindings VALUES ('connection', 'member', 'user')")
+    command.stamp(config, "0246_wecom_login")
+    command.upgrade(config, "0247_im_space_intro")
+    command.upgrade(config, "0247_im_space_intro")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT * FROM feishu_user_bindings").fetchone() == ("tenant", "open", "user", 0)
+        assert db.execute("SELECT * FROM wecom_bindings").fetchone() == ("connection", "member", "user", 0)

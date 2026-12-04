@@ -192,6 +192,28 @@ describe("step failure sentence (no raw codes in the UI)", () => {
     expect(message({ kind: "permanent", code: "skill_unavailable", message: "skill_unavailable" })).toBe(zh.step_list.skill_unavailable);
   });
 
+  it.each([
+    ["zh-CN", zh],
+    ["en-US", en],
+    ["de-DE", de],
+    ["fr-FR", fr],
+  ] as const)("names a failed result lookup, its cause and what to do (%s)", (locale, messages) => {
+    // The step payload is persisted as emitted, so live and replayed steps parse the same wire error.
+    const wire = normalizeStepError({
+      type: "find_results_unavailable",
+      code: "find_results_unavailable",
+      message_zh: "The files of the user's other conversations could not be listed right now.",
+      is_transient: true,
+    });
+    expect(wire?.code).toBe("find_results_unavailable");
+    const tStepLocale = createTranslator({ locale, messages, namespace: "step_list" }) as never;
+    const tReasonsLocale = createTranslator({ locale, messages, namespace: "error_messages.reasons" }) as never;
+    expect(stepErrorMessage(wire as never, tStepLocale, tReasonsLocale)).toBe(messages.step_list.lookup_errors.unavailable);
+    // read_report forwards its finite code as the step error; the copy names the conversation's boundary.
+    const report = normalizeStepError({ type: "invalid_args", code: "report_conversation_unavailable", message_zh: "...", is_transient: true });
+    expect(stepErrorMessage(report as never, tStepLocale, tReasonsLocale)).toBe(messages.step_list.lookup_errors.report_unavailable);
+  });
+
   it.each(["Configuration failed", "tool_exception: RuntimeError: private detail", "Call subagent_return before continuing"]) ("uses a bounded explanation for unclassified prose: %s", (text) => {
     expect(message({ kind: "permanent", message: text })).toBe(zh.step_list.step_failed_generic);
   });
@@ -268,7 +290,7 @@ describe("per-reason Skill denial copy", () => {
 });
 
 describe("agent messaging and new-presentation failures name the cause", () => {
-  // 116 s_beffa22dce1f showed "this step failed without a specific error" for both.
+  // 116 an observed conversation showed "this step failed without a specific error" for both.
   const CASES = {
     collaboration_coordination_reply_only: "collab_errors.format",
     collaboration_user_round_update_only: "collab_errors.format",

@@ -5,10 +5,23 @@
  *
  * Duration rules live in lib/use-toast.ts; this handles rendering, hover/focus pause, actions, and manual dismissal.
  *
- * Accessibility: errors use aria-live="assertive"; other messages use role="status" (polite).
- * Both regions have aria-live. Dialogs (DialogShell / FloatingFocusManager) making background inert
- * exempt `[aria-live],[role=status],output`, so existing Toasts remain readable and clickable with a dialog open.
- * Do not use role="alert": floating-ui's exemption selector excludes it, so it would become inert too.
+ * Accessibility: each Toast announces only its message (the title, the description and the repeat count) from its own
+ * live region, `.ui-toast__message`: aria-live="assertive" for errors, role="status" (polite) for the rest. Buttons,
+ * the link, diagnostics and the close button sit beside the message, outside any live region, so a failure reads its
+ * reason and not 重试 / 复制诊断 / 关闭. A message's region is in the DOM a frame before its text joins the
+ * accessibility tree (the text starts aria-hidden), so screen readers announce it like text added to a waiting region;
+ * later changes (a task that finishes) are read in place.
+ *
+ * Errors and the rest stay in two lists (errors first). The container is aria-live="off": it is not a live region,
+ * but dialogs (DialogShell / FloatingFocusManager) making the background inert exempt `[aria-live],[role=status],output`,
+ * so Toasts remain readable and clickable with a dialog open. Do not use role="alert" on the container: the exemption
+ * selector does not match it.
+ *
+ * Two forms. A single-line Toast (`text` with optional `action`, `undo` or `count`): the marker, the message, the
+ * action and the close button in one row. A rich Toast (any of `description`, `actions`, `link`, `progress`, `icon`,
+ * `diagnostics`, `task`) renders the icon (up to 20 px) or the state marker, a body (the message, a decorative progress
+ * bar, then a row with up to two buttons, one link and diagnostics) and the close button. The progress bar is
+ * aria-hidden, so progress updates announce nothing; the title and description change only when the task changes state.
  */
 
 import {
@@ -23,16 +36,26 @@ import {
   useRef,
   useState,
   type FocusEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 
+import { ErrorDiagnosticsInline } from "@/components/error-notice";
 import { X } from "@/components/icons";
+import { AppLink, isInternalHref } from "@/components/ui/button-link";
+import { ProgressBar } from "@/components/ui/progress";
+import { appPath } from "@/lib/base-path";
 import {
   dismissToast,
+  isRichToast,
   pauseToast,
   resumeToast,
+  toastButtons,
   useToasts,
   type Toast,
+  type ToastAction,
+  type ToastLink,
 } from "@/lib/use-toast";
 
 /**
@@ -75,26 +98,16 @@ export function ToastContainer() {
   const errors = toasts.filter((t) => t.kind === "error");
   const others = toasts.filter((t) => t.kind !== "error");
   return (
-    <div data-testid="toast-container" className="legacy-toast-container">
-      <div
-        aria-live="assertive"
-        aria-atomic="false"
-        data-testid="toast-region-assertive"
-        className="legacy-toast-region"
-      >
+    // Not a live region (each message is its own); aria-live="off" keeps the Toasts out of a dialog's inert background.
+    <div data-testid="toast-container" className="legacy-toast-container" aria-live="off">
+      <div data-testid="toast-region-assertive" className="legacy-toast-region">
         <AnimatePresence initial={false}>
           {errors.map((t) => (
             <ToastItem key={t.id} toast={t} />
           ))}
         </AnimatePresence>
       </div>
-      <div
-        role="status"
-        aria-live="polite"
-        aria-atomic="false"
-        data-testid="toast-region-polite"
-        className="legacy-toast-region"
-      >
+      <div data-testid="toast-region-polite" className="legacy-toast-region">
         <AnimatePresence initial={false}>
           {others.map((t) => (
             <ToastItem key={t.id} toast={t} />
@@ -105,10 +118,37 @@ export function ToastContainer() {
   );
 }
 
+/**
+ * The announced part of a Toast, in its own live region: assertive for errors, a polite status otherwise. The region
+ * is rendered first and its text joins the accessibility tree two frames later (aria-hidden until then), so the text
+ * is read as an addition to an existing region instead of a region that arrived full, which some screen readers skip.
+ * The text is visible from the start.
+ */
+function ToastMessage({ error, className, children }: { error: boolean; className: string; children: (hidden: boolean) => ReactNode }) {
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => {
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => setHidden(false));
+    });
+    return () => {
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+    };
+  }, []);
+  return (
+    <span className={className} role={error ? undefined : "status"} aria-live={error ? "assertive" : "polite"} aria-atomic="true">
+      {children(hidden)}
+    </span>
+  );
+}
+
 function ToastItem({ toast }: { toast: Toast }) {
   const tCommon = useTranslations("common");
   const reduceMotion = useReducedMotion();
+  // While one button's action runs, every button is disabled (the ref also stops a second click before re-render).
   const [actionPending, setActionPending] = useState(false);
+  const actionPendingRef = useRef(false);
   const [swipe, setSwipe] = useState<{ x: number; y: number } | null>(null);
   const swipeRef = useRef<{ pointerId: number; startX: number; startY: number; startTime: number; moved: boolean } | null>(null);
   useEffect(() => () => {
@@ -179,18 +219,54 @@ function ToastItem({ toast }: { toast: Toast }) {
     }
     resumeToast(toast.id);
   };
-  const invokeAction = async () => {
-    if (!toast.action || actionPending) return;
+  const invokeAction = async (action: ToastAction) => {
+    if (actionPendingRef.current) return;
+    actionPendingRef.current = true;
     pauseToast(toast.id);
     setActionPending(true);
     try {
-      await toast.action.onAction();
-      dismissToast(toast.id, "action");
+      await action.onAction();
+      if (!toast.task) {
+        dismissToast(toast.id, "action");
+        return;
+      }
+      // A task's owner updates the toast (Retry restarts the task), so its buttons never close it.
     } catch {
-      setActionPending(false);
-      resumeToast(toast.id);
+      // A rejection keeps the toast and re-enables the button.
     }
+    actionPendingRef.current = false;
+    setActionPending(false);
+    resumeToast(toast.id);
   };
+  const rich = isRichToast(toast);
+  const buttons = rich ? toastButtons(toast) : [];
+  // Clicking the body closes only a Toast that offers nothing else to click and is not a running or failed task.
+  const dismissOnClick = rich
+    ? buttons.length === 0 && !toast.link && !toast.diagnostics && toast.progress == null && !toast.task
+    : !toast.action;
+  const error = toast.kind === "error";
+  const count = (hidden: boolean) => toast.count && toast.count > 1 ? (
+    <span
+      className="rho-toast-count legacy-toast-count"
+      data-testid="toast-repeat-count"
+      aria-hidden={hidden || undefined}
+    >
+      {tCommon("toast_repeat_count", { count: toast.count })}
+    </span>
+  ) : null;
+  const close = (
+    <button
+      type="button"
+      className="rho-toast-close"
+      aria-label={tCommon("close")}
+      onClick={(event) => {
+        event.stopPropagation();
+        dismissToast(toast.id);
+      }}
+    >
+      <X size={12} aria-hidden />
+    </button>
+  );
 
   return (
     <motion.div
@@ -202,8 +278,9 @@ function ToastItem({ toast }: { toast: Toast }) {
         "rho-toast",
         `rho-toast-${toast.kind}`,
         "legacy-toast",
-        toast.action && "legacy-toast--action",
+        !dismissOnClick && "legacy-toast--action",
         toast.undo && toast.action && "ui-toast--undo",
+        rich && "ui-toast--rich",
       )}
       data-testid={`toast-${toast.kind}`}
       data-toast-id={toast.id}
@@ -217,47 +294,142 @@ function ToastItem({ toast }: { toast: Toast }) {
         event.preventDefault();
       }}
       onClick={
-        toast.action ? undefined : () => dismissToast(toast.id)
+        dismissOnClick ? () => dismissToast(toast.id) : undefined
       }
       onMouseEnter={() => pauseToast(toast.id)}
       onMouseLeave={() => resumeToast(toast.id)}
       onFocusCapture={() => pauseToast(toast.id)}
       onBlurCapture={resumeWhenFocusLeaves}
     >
-      <span aria-hidden className="legacy-toast-dot" />
-      <span>{toast.text}</span>
-      {toast.count && toast.count > 1 ? (
-        <span
-          className="rho-toast-count legacy-toast-count"
-          data-testid="toast-repeat-count"
-        >
-          {tCommon("toast_repeat_count", { count: toast.count })}
-        </span>
-      ) : null}
-      {toast.action ? (
-        <button
-          type="button"
-          className="rho-toast-action"
-          disabled={actionPending}
-          onClick={(event) => {
-            event.stopPropagation();
-            void invokeAction();
-          }}
-        >
-          {toast.action.label}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        className="rho-toast-close"
-        aria-label={tCommon("close")}
-        onClick={(event) => {
-          event.stopPropagation();
-          dismissToast(toast.id);
-        }}
-      >
-        <X size={12} aria-hidden />
-      </button>
+      {rich ? (
+        <>
+          {hasContent(toast.icon) ? (
+            <span aria-hidden className="ui-toast__icon">
+              {toast.icon}
+            </span>
+          ) : (
+            <span aria-hidden className="legacy-toast-dot" />
+          )}
+          <span className="ui-toast__body">
+            <ToastMessage error={error} className="ui-toast__message">
+              {(hidden) => (
+                <>
+                  <span className="ui-toast__title" aria-hidden={hidden || undefined}>{toast.text}</span>
+                  {hasContent(toast.description) ? (
+                    <span className="ui-toast__description" aria-hidden={hidden || undefined}>{toast.description}</span>
+                  ) : null}
+                  {count(hidden)}
+                </>
+              )}
+            </ToastMessage>
+            {toast.progress != null ? (
+              <ProgressBar
+                decorative
+                size={4}
+                value={toast.progress === "indeterminate" ? undefined : toast.progress}
+                className="ui-toast__progress"
+              />
+            ) : null}
+            {buttons.length > 0 || toast.link || toast.diagnostics ? (
+              <div className="ui-toast__actions">
+                {buttons.map((action, index) => (
+                  <button
+                    // Labels may repeat; the list is fixed per render.
+                    key={index}
+                    type="button"
+                    className="rho-toast-action"
+                    disabled={actionPending}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void invokeAction(action);
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+                {toast.link ? (
+                  <ToastLinkView
+                    link={toast.link}
+                    onFollow={() => dismissToast(toast.id, "action")}
+                  />
+                ) : null}
+                {toast.diagnostics ? (
+                  <ErrorDiagnosticsInline
+                    error={toast.diagnostics.error}
+                    surface={toast.diagnostics.surface}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </span>
+          {close}
+        </>
+      ) : (
+        <>
+          <span aria-hidden className="legacy-toast-dot" />
+          <ToastMessage error={error} className="ui-toast__message">
+            {(hidden) => (
+              <>
+                <span className="ui-toast__text" aria-hidden={hidden || undefined}>{toast.text}</span>
+                {count(hidden)}
+              </>
+            )}
+          </ToastMessage>
+          {toast.action ? (
+            <button
+              type="button"
+              className="rho-toast-action"
+              disabled={actionPending}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (toast.action) void invokeAction(toast.action);
+              }}
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
+          {close}
+        </>
+      )}
     </motion.div>
+  );
+}
+
+function hasContent(node: unknown): boolean {
+  return node !== undefined && node !== null && node !== false && node !== "";
+}
+
+/**
+ * The Toast's one link. Internal routes use `AppLink` (deployment prefix, in-app navigation through the leave guards);
+ * outside pages and new-tab links open in a new tab with the same hidden “opens in new tab” text as `ButtonLink`. The
+ * caller's `onClick` runs first with the click event (`preventDefault()` there cancels the navigation, to open something
+ * in place), then the toast closes without `onDismiss`.
+ */
+function ToastLinkView({ link, onFollow }: { link: ToastLink; onFollow: () => void }) {
+  const tCommon = useTranslations("common");
+  const internal = isInternalHref(link.href);
+  const follow = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    event.stopPropagation();
+    link.onClick?.(event);
+    onFollow();
+  };
+  if (link.external ?? !internal) {
+    return (
+      <a
+        className="ui-toast__link"
+        href={internal ? appPath(link.href) : link.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={follow}
+      >
+        {link.label}
+        <span className="sr-only">{tCommon("opens_new_tab")}</span>
+      </a>
+    );
+  }
+  return (
+    <AppLink className="ui-toast__link" href={link.href} onClick={follow}>
+      {link.label}
+    </AppLink>
   );
 }

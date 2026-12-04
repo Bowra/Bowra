@@ -2,13 +2,14 @@
 
 import type { ReactNode } from "react";
 
-import { ChevronDown, ChevronRight } from "@/components/icons";
+import { DisclosureChevron } from "@/components/ui/disclosure";
 import styles from "./section-heading.module.css";
 
 /**
  * C5 · section heading: 13/650 title, 12 ink3 count, at most one trailing text action. A collapsible
- * heading is one 28-high button with a leading line chevron (down open / right closed) and
- * aria-expanded; never ▶ characters or trailing arrows.
+ * heading is the heading with one 28-high button inside it (`<hN><button aria-expanded>`), led by the
+ * shared disclosure chevron (right closed, down open); never ▶ characters or trailing arrows. The
+ * button sits inside the heading, not around it, so the heading stays in the document outline.
  */
 export function SectionHeading({
   title,
@@ -44,13 +45,20 @@ export function SectionHeading({
       </Heading>
     </>
   );
+  const countNode = count !== undefined && count !== null && count !== "" ? <span className={styles.count}>{count}</span> : null;
   return (
     <div className={styles.heading}>
       {collapsible ? (
-        <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
-          <span className={styles.chevron} aria-hidden>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-          {label}
-        </button>
+        <Heading className={`${styles.title} ${styles.titleToggle}`} id={id}>
+          <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+            <DisclosureChevron open={open} />
+            {icon ? <span className={styles.icon} aria-hidden>{icon}</span> : null}
+            <span className={styles.toggleText}>
+              {title}
+              {countNode}
+            </span>
+          </button>
+        </Heading>
       ) : label}
       {action}
     </div>

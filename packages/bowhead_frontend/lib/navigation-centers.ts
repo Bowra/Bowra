@@ -104,8 +104,10 @@ function center(id: CenterDestinationId, route: string): SettingsNavItem {
   return { key: `center:${id}`, destination: { kind: "center", id }, route };
 }
 
+/** Capability Center children, Overview first: the group name only expands, so the overview is a child like the rest. */
 export function capabilityResourceNavigation(capabilities: MeUser["capabilities"], authenticated: boolean): SettingsNavItem[] {
   return [
+    center("overview", "/capabilities/"),
     center("skills", "/skills/"),
     center("tools_catalog", "/capabilities/tools/"),
     center("capabilities_catalog", "/capabilities/plugins/"),

@@ -1,0 +1,168 @@
+/* Built-in Agent page (capability picker S5). Group cards, fields and the save bar are the shared form kit
+   (`ui-group*`, Field, SaveBar); these rules only lay out the read-only Tool lines, the Skill rows and the chooser. */
+
+.page {
+  display: block;
+  min-width: 0;
+}
+
+.page > :global(.ui-notice),
+.page > :global(.ui-banner) {
+  margin-bottom: 16px;
+}
+
+/* A sub-block inside a group (Tools, Skills): small heading with its count, the card, then one footnote line. */
+.block + .block {
+  margin-top: 20px;
+}
+
+.blockHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 8px;
+}
+
+.blockTitle {
+  margin: 0 0 8px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.blockHead .blockTitle {
+  margin: 0;
+}
+
+.count {
+  margin-left: 4px;
+  color: var(--c-ink-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.blockNotice {
+  margin: 0 0 8px;
+}
+
+.lines,
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  margin: 0;
+  padding: 14px 24px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.line + .line,
+.row + .row {
+  box-shadow: inset 0 var(--hairline) 0 var(--c-separator);
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 24px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-md);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px 12px 24px;
+}
+
+.rowText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.rowDescription {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-v2-mono);
+}
+
+.secondary {
+  margin-left: 8px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.error {
+  margin: 6px 0 0;
+  color: var(--c-err);
+  font-size: var(--fs-sm);
+}
+
+/* Chooser: search and source filter, then the list. */
+.chooserTools {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.chooserSearch {
+  width: 100%;
+}
+
+.chooserList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chooserRow {
+  padding: 6px 4px;
+}
+
+.chooserRow + .chooserRow {
+  box-shadow: inset 0 var(--hairline) 0 var(--c-separator);
+}
+
+.chooserCount {
+  margin-right: auto;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+@media (max-width: 767.98px) {
+  .line,
+  .empty {
+    padding: 12px 16px;
+  }
+  .row {
+    padding: 10px 12px 10px 16px;
+  }
+}

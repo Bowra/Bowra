@@ -59,9 +59,16 @@
   outline: 2px solid var(--c-focus);
   outline-offset: 0;
 }
-.chevron {
-  flex: none;
-  color: var(--c-ink-3);
+/* Collapsible: the heading holds the full-width toggle (the chevron is the shared .ui-disclosure__chevron). */
+.titleToggle {
+  display: flex;
+  align-items: center;
+}
+.toggleText {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 @media (pointer: coarse) {
   .toggle {

@@ -30,7 +30,7 @@ vi.mock("@/lib/use-app-router", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useAppRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
 }));
-vi.mock("@/components/canvas/export-ui", () => ({ ExportToast: () => null, ExportsDrawer: () => null }));
+vi.mock("@/components/canvas/export-ui", () => ({ ExportHistoryParam: () => null, ExportsDrawer: () => null }));
 vi.mock("@/components/canvas/report-status", () => ({ ReportStatusControl: () => null }));
 vi.mock("@/components/share/share-dialog", () => ({ ShareDialog: () => null }));
 vi.mock("@/lib/metrics", () => ({ track: vi.fn() }));

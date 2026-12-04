@@ -1,7 +1,7 @@
 """chat-redesign p0-p1-followup B1 — POST /api/v1/turns/{turn_id}/retry_step/{step_id}
 + /skip_step/{step_id} endpoint tests.
 
-Audit doc: docs/chat-redesign-prd-gap-audit-2026-05-23.md §2 P0-1
+Current compatibility contract: docs/design/chat-pipeline.en-US.md#errors-and-experimental-boundaries.
 Spec: option-(b) stub pattern matches W7.1/W7.5 — validate + ack event + 202.
 """
 

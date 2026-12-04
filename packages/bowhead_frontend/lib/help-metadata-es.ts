@@ -3,7 +3,7 @@ export const SPANISH_HELP_METADATA: Record<string, { title: string; description:
   "edit-word-files": { title: "Editar archivos Word en Resultados", description: "Cambie texto, revise conflictos y guarde nuevas versiones" },
   "wecom-integration": { title: "Conectar una aplicación propia de WeCom", description: "Configure la aplicación y pruebe conversaciones individuales" },
   "team-capabilities": { title: "Usar Plugins del equipo", description: "Combina herramientas y Skills para varios agentes" },
-  "shopify-plugin": { title: "Conectar Shopify para el análisis", description: "Lee datos y contenido de la tienda con un Plugin de agente seleccionado" },
+  "shopify-plugin": { title: "Conectar Shopify para análisis y contenido", description: "Lee datos y contenido de la tienda con los Agents seleccionados" },
   "personal-mcp": { title: "Conectar un servicio MCP personal", description: "Elige herramientas externas para un agente privado y aprueba cada llamada" },
   "model-settings": { title: "Administrar modelos del equipo", description: "Mantén las conexiones, asignaciones, capacidades externas e índices" },
   home: { title: "Inicio del Centro de ayuda", description: "Encuentra el siguiente paso para tu objetivo" },

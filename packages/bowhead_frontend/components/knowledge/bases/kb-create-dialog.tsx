@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.4 ⑤): New knowledge base.
+ * Knowledge bases (PRD §4.4 ⑤): New knowledge base.
  *
  * Name (required, at most 120 characters), description (optional, at most 1000; the assistant reads it to decide
  * when to search), where it lives (My / the current Space / the Team) and who can use it. Homes the caller may

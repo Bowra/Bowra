@@ -295,9 +295,12 @@ async def test_period_reset_preview_only(store: UserStore) -> None:
 
 
 async def test_period_reset_balance_only_confirms(store: UserStore) -> None:
-    """confirm=True balance_only → balance 拉回 quota."""
+    """Confirmation tops up both the member and Team pool to their quotas."""
     await _seed_team(store, quota=100_000)
     await _seed_user(store, user_id="u_a", balance=10_000, quota=30_000)
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE teams SET team_credit_balance = 80000 WHERE id = 'team_a'")
+        await db.commit()
     out = await store.admin_period_reset(
         team_id="team_a",
         by_user_id="admin",
@@ -335,6 +338,32 @@ async def test_period_reset_balance_and_quota_uses_tier_credits(store: UserStore
             row = await cur.fetchone()
         assert row["credit_quota"] == 50_000  # Overwrite using tier_credits ultra
         assert row["credit_balance"] == 50_000
+
+
+@pytest.mark.parametrize("mode", ["balance_only", "balance_and_quota"])
+async def test_period_reset_preview_and_confirmation_preserve_surplus(store: UserStore, mode: str) -> None:
+    await _seed_team(store)
+    await _seed_user(store, user_id="u_low", balance=20_000)
+    await _seed_user(store, user_id="u_equal", balance=30_000)
+    await _seed_user(store, user_id="u_high", balance=100_000)
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE teams SET team_credit_balance = 120000 WHERE id = 'team_a'")
+        await db.commit()
+
+    preview = (await store.admin_period_reset(team_id="team_a", by_user_id="admin", mode=mode))["preview"]
+    expected_balances = {"u_low": 30_000, "u_equal": 30_000, "u_high": 100_000}
+    assert {user["user_id"]: user["after"]["balance"] for user in preview["users"]} == expected_balances
+    assert preview["team_balance_before"] == preview["team_balance_after"] == 120_000
+
+    await store.admin_period_reset(team_id="team_a", by_user_id="admin", mode=mode, confirm=True)
+
+    async with aiosqlite.connect(store.db_path) as db:
+        async with db.execute("SELECT id, credit_balance FROM users WHERE team_id = 'team_a'") as cur:
+            assert dict(await cur.fetchall()) == expected_balances
+        async with db.execute("SELECT team_credit_balance FROM teams WHERE id = 'team_a'") as cur:
+            assert await cur.fetchone() == (120_000,)
+        async with db.execute("SELECT user_id, delta FROM credit_ledger WHERE reason = 'period_reset'") as cur:
+            assert await cur.fetchall() == [("u_low", 10_000)]
 
 
 async def test_period_reset_preview_lists_custom_overrides(store: UserStore) -> None:

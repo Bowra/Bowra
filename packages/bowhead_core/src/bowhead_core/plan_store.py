@@ -1,6 +1,6 @@
 """PlanStore — Planning Mode 计划状态机持久层 (M1).
 
-见 docs/sprints/planning-mode/m1-prd-techdesign.md §5 数据模型.
+Persistence and execution contract: docs/design/chat-pipeline.en-US.md#plan-persistence-and-execution.
 
 设计要点(落实 tech-lead-review):
 - 计划 = DB 状态机, 执行唯一真相源 (plans / plan_steps 两表).

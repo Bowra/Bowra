@@ -60,6 +60,18 @@ _ROLE_DECLARED_CAPS: Mapping[str, tuple[str, ...]] = {
 # single source: do not copy the `cap_visualize` literal elsewhere.
 IMAGE_GEN_CONTRACTS: frozenset[str] = frozenset({"cap_visualize"})
 
+# Role → source role whose holder takes this role too, ahead of undeclared fallbacks, when its own
+# capabilities prove this role. The built-in compute declares the data contract while it also runs
+# Python and writes PPTX in the sandbox; without this, an undeclared custom Agent that can run Python
+# took the run-code role from it (116, 2026-12-01), and with the Consultant off the deck role stayed
+# empty although compute writes decks. A Power BI-only data holder proves no `cap_compute`, and a
+# custom run-code holder proves no `cap_presentation`, so neither inherits work it cannot do.
+# Resolution follows `ROLES` order, so each source role is resolved first.
+_ROLE_REUSE: Mapping[str, str] = {
+    ROLE_COMPUTE: ROLE_DATA,
+    ROLE_DECK: ROLE_COMPUTE,
+}
+
 # Role → tool-level predicates (any tool match enters candidates), only where catalog granularity is insufficient.
 _ROLE_TOOLS: Mapping[str, tuple[str, ...]] = {
     ROLE_IMAGE_GEN: ("image_generate",),
@@ -216,19 +228,11 @@ def resolve_roles(candidates: Sequence[RoleCandidate]) -> PromptRoster:
         # Holding a tool does not make the task its responsibility; an Agent claiming another contract is occupied.
         # Only undeclared Agents (normal for team custom Agents) are truly draftable fallback candidates.
         unclaimed = [c for c in pool if not c.primary_capability and c.draftable]
-        chosen = declared[0] if declared else (unclaimed[0] if unclaimed else None)
+        # Before an undeclared fallback, reuse the holder of the source role when it proves this role too.
+        source_holder = holders.get(_ROLE_REUSE.get(role, ""))
+        reused = next((c for c in pool if c.name == source_holder), None) if source_holder else None
+        chosen = declared[0] if declared else (reused or (unclaimed[0] if unclaimed else None))
         holders[role] = chosen.name if chosen else None
-    # The built-in compute profile intentionally owns data-query while also
-    # carrying verified Python compute. Reuse the already-selected data holder
-    # for compute only when its inferred capabilities prove both; a Power
-    # BI-only replacement therefore never receives Python/export work.
-    if holders.get(ROLE_COMPUTE) is None and holders.get(ROLE_DATA):
-        data_candidate = next(
-            (candidate for candidate in candidates if candidate.name == holders[ROLE_DATA]),
-            None,
-        )
-        if data_candidate is not None and "cap_compute" in data_candidate.capabilities:
-            holders[ROLE_COMPUTE] = data_candidate.name
     return PromptRoster(holders=holders, names=frozenset(c.name for c in candidates))
 
 

@@ -33,6 +33,7 @@ import type { ChartSpec } from "@/lib/chart/types";
 import { useCanvasContext } from "../canvas-context";
 import { captionPrefixLength, stripCaptionPrefix } from "./figure-caption";
 import { EditableChartFrame } from "./atomic";
+import { FigureEmpty } from "@/components/canvas/sections/figure-empty";
 import type { DataSourceRef } from "@/components/canvas/sections/chart-source-line";
 
 import { ImageSection } from "@/components/canvas/sections/image";
@@ -52,19 +53,10 @@ const DATA_PROP_COMPONENTS = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 } as Record<string, ComponentType<{ data: any }>>;
 
+/** Styled by `.rc-figure-ref-placeholder` in styles/report-canvas.css (tokens only; the export page loads that sheet). */
 function FigurePlaceholder({ label, muted }: { label: string; muted?: boolean }) {
   return (
-    <div
-      className="rc-figure-ref-placeholder"
-      style={{
-        margin: "20px 0",
-        padding: "16px 0",
-        fontFamily: "var(--font-mono, monospace)",
-        fontSize: "0.75rem",
-        color: muted ? "var(--c-ink-3, #9ca3af)" : "var(--c-ink-2, #6b7280)",
-        fontStyle: muted ? "italic" : undefined,
-      }}
-    >
+    <div className="rc-figure-ref-placeholder" data-muted={muted ? "" : undefined}>
       {label}
     </div>
   );
@@ -80,7 +72,7 @@ function renderFigure(
   const kind = section.kind;
   if (kind === "chart") {
     const spec = (section as Extract<ReportSection, { kind: "chart" }>).spec;
-    if (!spec) return <FigurePlaceholder label={labelForKind(kind)} />;
+    if (!spec) return <FigureEmpty />;
     return (
       <figure className="v2-chart-figure" style={{ margin: "20px 0" }}>
         {/* Batch 1 2.4 (1-E): the frame always renders the source line; without source it renders the none state

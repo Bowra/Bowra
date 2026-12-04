@@ -94,17 +94,6 @@
   font-family: var(--font-v2-sans);
 }
 
-/* Credits · user-table filters (components/admin/credits/users-table.tsx) */
-.legacy-input-credits-table {
-  padding: 5px 10px;
-  font-size: 0.75rem;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  background: var(--c-bg);
-  color: var(--c-ink);
-  font-family: var(--font-v2-sans);
-}
-
 /* Credits · grant / edit user dialogs (grant-credit-modal.tsx, edit-user-modal.tsx) */
 .legacy-input-credits-modal {
   width: 100%;
@@ -539,33 +528,6 @@
 }
 
 /* Credits user-table row ⋯ (components/admin/credits/users-table.tsx) */
-.legacy-menu-credits {
-  min-width: 200px;
-  background: var(--c-surface);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elev-raised, 0 4px 12px rgba(0, 0, 0, 0.12));
-  text-align: left;
-}
-.legacy-menu-credits-item {
-  all: unset;
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  font-size: 0.75rem;
-  cursor: pointer;
-  color: var(--c-ink-2);
-  opacity: 1;
-}
-.legacy-menu-credits-item[aria-disabled="true"] {
-  cursor: not-allowed;
-  color: var(--c-ink-3);
-  opacity: 0.5;
-}
-.legacy-menu-credits-item:not([aria-disabled="true"]):hover {
-  background: var(--c-surface-2);
-}
 
 /* Report selection-toolbar font / size / weight dropdowns (components/canvas/formatting-toolbar.tsx) */
 .legacy-menu-font {
@@ -651,12 +613,6 @@
 .legacy-members-page {
   max-width: 880px;
 }
-.legacy-members-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.75rem;
-  font-weight: 400;
-  margin: 0 0 4px;
-}
 .legacy-members-subtitle {
   color: var(--c-ink-3);
   font-size: 0.75rem;
@@ -685,215 +641,6 @@
   padding: 8px;
   border-bottom: var(--rule-w, 1px) solid var(--c-line);
   text-align: left;
-}
-
-/* Team settings · no-permission page (components/settings/access-boundary.tsx) */
-.legacy-access-boundary-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.75rem;
-  font-weight: 400;
-  margin: 0 0 8px;
-}
-
-/* Space settings · general (components/settings/space-general.tsx) */
-.legacy-space-general-head {
-  margin-bottom: 20px;
-}
-.legacy-space-general-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.5rem;
-  font-weight: 400;
-  margin: 0 0 4px;
-}
-.legacy-space-general-desc {
-  margin: 0;
-  color: var(--c-ink-2);
-  font-size: 0.8125rem;
-}
-
-/* Team settings · reference retention (components/settings/reference-retention.tsx) */
-.legacy-retention-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.75rem;
-  font-weight: 400;
-  margin: 0 0 8px;
-}
-.legacy-retention-desc {
-  color: var(--c-ink-2);
-  line-height: 1.7;
-}
-
-/* Team settings · feedback inbox (components/settings/feedback-inbox-content.tsx) */
-.legacy-feedback-inbox-title {
-  margin: 0;
-  font-size: 1.375rem;
-  font-weight: 650;
-  color: var(--c-ink);
-}
-.legacy-feedback-inbox-desc {
-  margin: 8px 0 18px;
-  font-size: 0.8125rem;
-  color: var(--c-ink-3);
-  line-height: 1.65;
-}
-
-/* Team settings · data sources (components/settings/datarc-connections.tsx) */
-.legacy-datarc-title {
-  font-family: var(--font-v2-serif);
-  font-size: var(--fs-2xl);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  margin: 0 0 6px;
-}
-.legacy-datarc-desc {
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  margin: 0 0 24px;
-  max-width: 560px;
-  line-height: 1.6;
-}
-
-/* Personal settings · account (components/settings/profile.tsx) */
-.legacy-profile-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.75rem;
-  font-weight: 400;
-  margin: 0 0 4px;
-}
-.legacy-profile-desc {
-  color: var(--c-ink-3);
-  font-size: 0.75rem;
-  margin-bottom: 24px;
-}
-
-/* Personal settings · access requests (components/settings/access-requests-content.tsx) */
-.legacy-access-requests-title {
-  margin: 0;
-  font-size: 1.375rem;
-  font-weight: 650;
-  color: var(--c-ink);
-}
-.legacy-access-requests-desc {
-  margin: 8px 0 18px;
-  font-size: 0.8125rem;
-  color: var(--c-ink-3);
-  line-height: 1.65;
-}
-
-/* Team settings · spaces (components/settings/team-spaces-admin.tsx) */
-.legacy-team-spaces-head {
-  margin-bottom: 20px;
-}
-.legacy-team-spaces-title {
-  font-family: var(--font-v2-serif);
-  font-size: var(--fs-2xl);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  margin: 0 0 6px;
-}
-.legacy-team-spaces-desc {
-  margin: 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-}
-
-/* Team settings · tools (components/settings/tools/tools-manager.tsx) */
-.legacy-tools-head {
-  margin-bottom: 16px;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.legacy-tools-title {
-  font-size: var(--fs-2xl);
-  margin: 0;
-  font-family: var(--font-v2-serif);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-.legacy-tools-desc {
-  font-size: var(--fs-sm);
-  color: var(--c-ink-2);
-  margin-top: 6px;
-  line-height: 1.6;
-}
-
-/* Admin console · credits (app/(app)/admin/credits/page.tsx) */
-/* Original inline styles outranked .admin-config-page h1 / .admin-config-page__header p; classes must also outrank them */
-.admin-config-page h1.legacy-admin-credits-title {
-  font-family: var(--font-v2-serif);
-  font-size: 2rem;
-  font-weight: 500;
-  margin: 0 0 4px;
-}
-.admin-config-page__header p.legacy-admin-credits-desc {
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-  margin: 0;
-}
-
-/* Admin console · user credits (app/(app)/admin/credits/users/page.tsx) */
-/* As above: original inline styles outranked .admin-config-page h1 */
-.admin-config-page h1.legacy-credits-user-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.5rem;
-  font-weight: 500;
-  margin: 0 0 4px;
-}
-
-/* Team settings · agents (app/(app)/team/settings/subagents/page.tsx) */
-.legacy-subagents-head {
-  margin-bottom: 16px;
-}
-.legacy-subagents-title {
-  font-size: 1.25rem;
-  margin: 0;
-}
-.legacy-subagents-desc {
-  font-size: 0.75rem;
-  color: var(--c-ink-3);
-  margin-top: 4px;
-  line-height: 1.6;
-}
-
-/* Team settings · workflows (app/(app)/team/settings/workflows/page.tsx) */
-.legacy-workflows-head {
-  margin-bottom: 16px;
-}
-.legacy-workflows-title {
-  font-family: var(--font-v2-serif);
-  font-size: var(--fs-2xl);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  margin: 0;
-}
-.legacy-workflows-desc {
-  font-size: var(--fs-sm);
-  color: var(--c-ink-2);
-  margin-top: 6px;
-  line-height: 1.6;
-}
-
-/* Team settings · scheduled tasks (components/settings/scheduled.tsx original S.title / S.sub) */
-.legacy-scheduled-title {
-  font-family: var(--font-v2-serif);
-  font-size: var(--fs-2xl);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  margin: 0;
-  line-height: 1.2;
-}
-.legacy-scheduled-sub {
-  font-size: 0.8125rem;
-  color: var(--c-ink-3);
-  line-height: 1.5;
-  margin: 0;
-  max-width: 66ch;
 }
 
 /* Admin console · credits user table (components/admin/credits/users-table.tsx original tableStyle / tdStyle / Th / PageBtn) */
@@ -939,31 +686,6 @@
 }
 .legacy-credits-td--rel {
   position: relative;
-}
-.legacy-credits-pager {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 0.8125rem;
-}
-.legacy-credits-pager-summary {
-  align-self: center;
-  color: var(--c-ink-3);
-}
-.legacy-credits-pagebtn {
-  all: unset;
-  padding: 4px 12px;
-  cursor: pointer;
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  border-radius: var(--radius-md);
-  opacity: 1;
-}
-.legacy-credits-pagebtn:disabled {
-  cursor: not-allowed;
-  color: var(--c-ink-3);
-  opacity: 0.5;
 }
 
 /* ═════════════════════════════════════════════════════════════
@@ -1046,18 +768,9 @@
 .legacy-credits-modal-foot--spaced {
   margin-top: 14px;
 }
-/* Period reset · mode switching (original ModeTab inline styles) */
+/* Period reset · mode switching (a SegmentedControl; this only places it) */
 .legacy-credits-mode-tabs {
-  display: flex;
   margin-bottom: 16px;
-}
-.legacy-credits-mode-tab {
-  all: unset;
-  cursor: pointer;
-  margin-bottom: -1px;
-}
-.legacy-credits-mode-tab.is-active {
-  border-bottom: 2px solid var(--c-accent);
 }
 /* Tier-default input */
 .legacy-input-tier-default {
@@ -1605,25 +1318,10 @@
 }
 
 /* Admin console · approvals (app/(app)/admin/approvals/page.tsx) */
-.legacy-approvals-fallback {
-  padding: 40px;
-}
-.legacy-approvals-count {
-  color: var(--c-warn);
-  font-size: 1.125rem;
-}
 .legacy-approvals-toolbar {
   display: flex;
   gap: 8px;
   margin: 12px 0;
-}
-.legacy-approvals-error {
-  border-color: var(--c-err-line);
-  background: var(--c-err-soft);
-}
-.legacy-approvals-empty {
-  color: var(--text-muted);
-  padding: 24px 0;
 }
 .legacy-approval-card--pending {
   border-left-color: var(--c-warn);
@@ -1706,10 +1404,6 @@
   border: var(--border-w, 1px) solid var(--c-line);
   border-radius: var(--radius-md);
 }
-.legacy-turns-error {
-  border-color: var(--c-err-line);
-  background: var(--c-err-soft);
-}
 .legacy-turns-layout {
   display: grid;
   grid-template-columns: 220px 1fr;
@@ -1726,19 +1420,11 @@
   font-size: 0.75rem;
   background: transparent;
 }
-.legacy-turns-muted {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
 .legacy-turns-events {
   max-height: 600px;
   overflow: auto;
   border: var(--border-w, 1px) solid var(--c-line);
   border-radius: var(--radius-md);
-}
-.legacy-turns-hint {
-  padding: 20px;
-  color: var(--text-muted);
 }
 .legacy-turns-table {
   width: 100%;
@@ -1768,9 +1454,6 @@
   gap: 4px 12px;
   margin-bottom: 8px;
 }
-.legacy-turns-summary {
-  cursor: pointer;
-}
 .legacy-turns-content {
   margin: 6px 0 0 0;
   font-size: 0.6875rem;
@@ -1780,83 +1463,7 @@
   overflow: auto;
 }
 
-/* Admin console · credits header buttons (admin/credits/page.tsx, users/page.tsx original btn, csv-download-button.tsx) */
-.legacy-credits-head-actions {
-  display: flex;
-  gap: 8px;
-}
-.legacy-credits-head-btn {
-  padding: 6px 14px;
-  font-size: 0.8125rem;
-  background: var(--c-surface);
-  color: var(--c-ink);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-/* Period reset: dim when unauthorized per original inline style (other header buttons originally had no disabled style) */
-.legacy-credits-head-btn--dim-disabled:disabled {
-  cursor: not-allowed;
-}
-.legacy-credits-csv {
-  position: relative;
-}
-.legacy-credits-csv-menu {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  margin-top: 4px;
-  min-width: 200px;
-  background: var(--c-surface);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elev-raised, 0 4px 12px rgba(0, 0, 0, 0.12));
-  z-index: 100;
-}
-.legacy-credits-csv-item {
-  display: block;
-  padding: 8px 12px;
-  font-size: 0.75rem;
-  color: var(--c-ink-2);
-  text-decoration: none;
-  cursor: pointer;
-}
-
 /* Admin console · user-credit details (app/(app)/admin/credits/users/page.tsx) */
-.legacy-credits-user-fallback {
-  padding: 40px;
-}
-.legacy-credits-back {
-  all: unset;
-  cursor: pointer;
-  margin-bottom: 16px;
-  color: var(--c-accent);
-  font-size: 0.8125rem;
-}
-.legacy-credits-user-error {
-  padding: 16px;
-  color: var(--c-err);
-  background: var(--c-err-soft);
-  border-radius: var(--radius-md);
-}
-.legacy-credits-user-head {
-  padding: 20px;
-  margin-bottom: 16px;
-  background: var(--c-surface);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-xl);
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.legacy-credits-user-meta {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  margin-bottom: 8px;
-}
 .legacy-credits-user-name {
   color: var(--c-ink-3);
   font-size: 0.8125rem;
@@ -1865,10 +1472,6 @@
   font-size: 0.8125rem;
   color: var(--c-ink-2);
   font-family: var(--font-v2-mono);
-}
-.legacy-credits-user-actions {
-  display: flex;
-  gap: 8px;
 }
 
 /* Credits cards/section headers (summary-card / tier-defaults / users-table original cardStyle / SectionHeader / sectionHeader) */
@@ -1930,37 +1533,8 @@
   font-family: var(--font-v2-mono);
   font-size: 0.875rem;
 }
-.legacy-credits-tier-edit {
-  all: unset;
-  cursor: pointer;
-  color: var(--c-accent);
-  font-size: 0.75rem;
-}
-.legacy-credits-tier-error {
-  color: var(--c-err);
-  font-size: 0.75rem;
-  margin-top: 6px;
-}
 
 /* Credits · summary card (components/admin/credits/summary-card.tsx) */
-.legacy-credits-summary-error {
-  color: var(--c-err);
-  font-size: 0.8125rem;
-}
-.legacy-credits-summary-retry {
-  margin-top: 8px;
-  padding: 4px 10px;
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: 0.75rem;
-}
-.legacy-credits-summary-empty {
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-}
 .legacy-credits-stats {
   display: grid;
   gap: 16px;
@@ -2028,15 +1602,6 @@
   gap: 12px;
   margin-bottom: 12px;
 }
-.legacy-credits-view-select {
-  padding: 4px 8px;
-  font-size: 0.75rem;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  background: var(--c-bg);
-  color: inherit;
-  font-family: var(--font-v2-sans);
-}
 .legacy-credits-dash {
   color: var(--c-ink-3);
   font-size: 0.75rem;
@@ -2100,79 +1665,6 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
-/* Attention severity (original SeverityBadge and user-table AttentionCell severity-colored inline styles) */
-.legacy-credits-severity {
-  padding: 1px 6px;
-  font-size: 0.625rem;
-  line-height: 1rem;
-  font-family: var(--font-v2-mono);
-  color: var(--legacy-credits-severity);
-  background: color-mix(in srgb, var(--legacy-credits-severity) 12%, transparent);
-  border: var(--border-w, 1px) solid color-mix(in srgb, var(--legacy-credits-severity) 24%, transparent);
-  border-radius: var(--radius-md);
-  text-transform: uppercase;
-}
-.legacy-credits-severity.is-critical {
-  --legacy-credits-severity: var(--c-err);
-}
-.legacy-credits-severity.is-warning {
-  --legacy-credits-severity: var(--c-warn);
-}
-.legacy-credits-severity.is-info {
-  --legacy-credits-severity: var(--c-accent);
-}
-/* User-table cell version originally did not uppercase */
-.legacy-credits-severity--cell {
-  text-transform: none;
-}
-.legacy-credits-attn-btn {
-  all: unset;
-  padding: 4px 8px;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  cursor: pointer;
-  font-size: 0.6875rem;
-  opacity: 1;
-}
-.legacy-credits-attn-btn.is-primary {
-  background: var(--c-accent);
-  color: var(--c-accent-ink);
-}
-.legacy-credits-attn-btn:disabled {
-  color: var(--c-ink-3);
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-.legacy-credits-dismiss-title {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 650;
-  color: var(--c-ink-1);
-}
-.legacy-credits-dismiss-field {
-  display: grid;
-  gap: 6px;
-  margin-top: 14px;
-  font-size: 0.75rem;
-  color: var(--c-ink-3);
-}
-.legacy-credits-dismiss-select {
-  width: 100%;
-  padding: 8px 10px;
-  background: var(--c-surface-2);
-  color: var(--c-ink-1);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  font-size: 0.8125rem;
-}
-.legacy-credits-dismiss-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
-}
 
 /* Credits · user table (components/admin/credits/users-table.tsx) */
 .legacy-credits-toolbar {
@@ -2185,34 +1677,11 @@
 .legacy-credits-search {
   width: 220px;
 }
-.legacy-credits-removed-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  margin-left: auto;
-}
-.legacy-credits-error-banner {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  color: var(--c-err);
-  background: var(--c-err-soft);
-  font-size: 0.75rem;
-}
 .legacy-credits-state {
   text-align: center;
 }
 .legacy-credits-state--loading {
   padding: 16px;
-  color: var(--c-ink-3);
-}
-.legacy-credits-state--error {
-  padding: 16px;
-  color: var(--c-err);
-}
-.legacy-credits-state--empty {
-  padding: 24px;
   color: var(--c-ink-3);
 }
 .legacy-credits-th--left {
@@ -2237,47 +1706,6 @@
   font-size: 0.6875rem;
   color: var(--c-ink-3);
   margin-top: 2px;
-}
-.legacy-credits-tag {
-  font-family: var(--font-v2-mono);
-  border-radius: 3px;
-}
-.legacy-credits-tag--removed {
-  padding: 1px 6px;
-  font-size: 0.5625rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--c-ink-3);
-  background: var(--c-surface-2);
-  border: var(--border-w, 1px) solid var(--c-line);
-}
-.legacy-credits-tag--admin {
-  padding: 1px 6px;
-  font-size: 0.5625rem;
-  font-weight: 600;
-  color: var(--c-accent);
-  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
-}
-/* User-credit detail header version: larger, not bold, no letter-spacing */
-.legacy-credits-tag--removed.legacy-credits-tag--head {
-  padding: 2px 8px;
-  font-size: 0.625rem;
-  font-weight: inherit;
-  letter-spacing: inherit;
-}
-.legacy-credits-tier {
-  padding: 2px 8px;
-  font-size: 0.625rem;
-  font-family: var(--font-v2-mono);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--c-ink-2);
-  background: var(--c-surface-2);
-  border-radius: 3px;
-}
-.legacy-credits-tier.is-ultra {
-  color: var(--c-accent);
-  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
 }
 .legacy-credits-balance {
   font-family: var(--font-v2-mono);
@@ -2305,13 +1733,6 @@
 .legacy-credits-balance-bar.is-low {
   background: var(--c-err);
 }
-.legacy-credits-more {
-  all: unset;
-  cursor: pointer;
-  padding: 4px 10px;
-  color: var(--c-ink-3);
-  font-size: 0.875rem;
-}
 .legacy-credits-attn-cell {
   min-width: 190px;
 }
@@ -2335,29 +1756,9 @@
   flex-wrap: wrap;
   margin-top: 4px;
 }
-.legacy-credits-attn-flag {
-  padding: 1px 5px;
-  font-size: 0.625rem;
-  color: var(--c-ink-3);
-  background: var(--c-surface-2);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-}
+/* The recommended action is a small primary Button; this only places it under the flags. */
 .legacy-credits-attn-go {
-  all: unset;
   margin-top: 5px;
-  padding: 3px 7px;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  background: var(--c-accent);
-  color: var(--c-accent-ink);
-  cursor: pointer;
-  font-size: 0.6875rem;
-}
-.legacy-credits-attn-go:disabled {
-  background: var(--c-surface-2);
-  color: var(--c-ink-3);
-  cursor: not-allowed;
 }
 
 /* Credits · user ledger (components/admin/credits/ledger-table.tsx; headers, state rows/pagination match user table, reuse classes) */
@@ -2369,14 +1770,6 @@
 }
 .legacy-credits-ledger-title {
   margin: 0;
-}
-.legacy-credits-ledger-filter {
-  padding: 5px 10px;
-  font-size: 0.75rem;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
-  background: var(--c-bg);
-  color: inherit;
 }
 .legacy-credits-ledger-frame {
   overflow-x: auto;
@@ -2412,27 +1805,6 @@
 }
 .legacy-credits-ledger-delta.is-positive {
   color: var(--c-pos);
-}
-/* Ledger type (original typeColor type-colored inline styles) */
-.legacy-credits-ledger-type {
-  padding: 2px 6px;
-  font-size: 0.625rem;
-  font-family: var(--font-v2-mono);
-  color: var(--legacy-credits-ledger-type);
-  background: color-mix(in srgb, var(--legacy-credits-ledger-type) 12%, transparent);
-  border-radius: 3px;
-}
-.legacy-credits-ledger-type.is-turn {
-  --legacy-credits-ledger-type: var(--c-accent);
-}
-.legacy-credits-ledger-type.is-grant {
-  --legacy-credits-ledger-type: var(--c-pos);
-}
-.legacy-credits-ledger-type.is-set {
-  --legacy-credits-ledger-type: var(--c-warn);
-}
-.legacy-credits-ledger-type.is-muted {
-  --legacy-credits-ledger-type: var(--c-ink-3);
 }
 
 /* ═════════════════════════════════════════════════════════════
@@ -2636,17 +2008,6 @@
 }
 
 /* Personal settings · export (components/settings/export.tsx) */
-.legacy-export-title {
-  font-family: var(--font-v2-serif);
-  font-size: 1.5rem;
-  font-weight: 400;
-  margin: 0 0 4px;
-}
-.legacy-export-desc {
-  color: var(--c-ink-2);
-  font-size: 0.75rem;
-  margin: 0 0 24px;
-}
 .legacy-export-section {
   margin-bottom: 24px;
 }
@@ -2669,9 +2030,6 @@
 }
 
 /* Personal settings · access requests (components/settings/access-requests-content.tsx) */
-.legacy-acr-empty {
-  text-align: center;
-}
 .legacy-acr-list {
   display: flex;
   flex-direction: column;
@@ -2730,9 +2088,6 @@
 .legacy-tsa-list-head {
   margin-bottom: 12px;
 }
-.legacy-tsa-retry {
-  margin-top: 8px;
-}
 .legacy-tsa-list {
   border: var(--border-w, 1px) solid var(--c-line);
   border-radius: var(--radius-lg);
@@ -2769,10 +2124,6 @@
   color: var(--c-ink-3);
   font-size: 0.6875rem;
   margin-top: 4px;
-}
-.legacy-tsa-empty {
-  padding: 20px;
-  color: var(--c-ink-3);
 }
 
 /* Space settings · space access (components/settings/members.tsx): add-member row */
@@ -2910,14 +2261,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.legacy-ai-ds-empty {
-  padding: 20px;
-  color: var(--c-ink-3);
-  font-size: 0.75rem;
-  border: var(--border-w, 1px) dashed var(--c-line-2);
-  border-radius: var(--radius-lg);
-  text-align: center;
 }
 .legacy-ai-ds-card {
   padding: 14px;
@@ -3342,19 +2685,6 @@
   padding: 52px 30px;
   text-align: center;
 }
-.legacy-ai-sa-empty-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--c-ink);
-}
-.legacy-ai-sa-empty-body {
-  margin: 8px auto 0;
-  max-width: 400px;
-  font-size: 0.8125rem;
-  color: var(--c-ink-3);
-  line-height: 1.65;
-}
 .legacy-ai-sa-chip {
   font-size: 0.65625rem;
   font-weight: 600;
@@ -3529,23 +2859,6 @@
   border-radius: var(--radius-md);
   padding: 1px 7px;
 }
-.legacy-ai-wf-empty {
-  border: var(--border-w, 1px) dashed var(--c-line);
-  border-radius: var(--radius-xl);
-  background: var(--c-surface);
-  padding: 52px 30px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-.legacy-ai-wf-empty-body {
-  margin: 8px 0 0;
-  font-size: 0.8125rem;
-  color: var(--c-ink-3);
-  line-height: 1.65;
-  max-width: 380px;
-}
 .legacy-ai-wf-accent {
   color: var(--c-accent, var(--c-ink-2));
 }
@@ -3567,45 +2880,9 @@
   gap: 22px;
   max-width: 1080px;
 }
-.legacy-ai-sched-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-}
-.scheduled-quota-notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-block: 12px;
-}
 .routine:focus-visible {
   outline: 2px solid var(--c-focus);
   outline-offset: 2px;
-}
-.legacy-ai-sched-head-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.legacy-ai-sched-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-v2-mono);
-  font-size: 0.65625rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--c-ink-4);
-}
-.legacy-ai-sched-title-row {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  flex-wrap: wrap;
 }
 .legacy-ai-sched-count {
   font-family: var(--font-v2-mono);
@@ -3620,27 +2897,6 @@
 .legacy-ai-sched-count-n {
   color: var(--c-ink);
   font-weight: 600;
-}
-.legacy-ai-sched-btnpri {
-  font-family: var(--font-v2-sans);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--c-accent-ink);
-  background: var(--c-accent);
-  border: none;
-  border-radius: var(--radius-lg);
-  padding: 10px 16px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  flex: none;
-}
-.legacy-ai-sched-btnpri.is-disabled {
-  background: var(--c-surface-3, var(--c-surface-2));
-  color: var(--c-ink-4);
-  cursor: not-allowed;
 }
 .legacy-ai-sched-list {
   display: flex;
@@ -3709,38 +2965,6 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--c-ink-4);
-}
-.legacy-ai-sched-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 16px;
-  padding: 64px 30px;
-  border: var(--border-w, 1px) dashed var(--c-line);
-  border-radius: 18px;
-  background: var(--c-surface);
-}
-.legacy-ai-sched-empty-ico {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-2xl);
-  background: var(--c-accent-tint);
-  border: var(--border-w, 1px) solid var(--c-accent-soft);
-  display: grid;
-  place-items: center;
-  color: var(--c-accent);
-}
-.legacy-ai-sched-empty-title {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--c-ink);
-}
-.legacy-ai-sched-empty-body {
-  font-size: 0.8125rem;
-  color: var(--c-ink-3);
-  line-height: 1.6;
-  max-width: 42ch;
 }
 
 /* @section accept-a:look —— page-by-page acceptance A · appearance/everyday: legacy classes ported verbatim from inline styles (no prefix). */
@@ -4082,13 +3306,10 @@
   display: none;
 }
 
-/* Add-to-KB dialog header text column, skeleton while team scope loads */
+/* Add-to-KB dialog header text column */
 .legacy-files-dialog-headtext {
   flex: 1;
   min-width: 0;
-}
-.legacy-files-skelline--scope {
-  width: 120px;
 }
 
 /* Skills-page my-skills empty group header: no collapse button, default cursor */
@@ -4162,22 +3383,6 @@
   color: var(--c-err, #dc2626);
   font-size: 0.8125rem;
   margin-top: 16px;
-}
-
-/* Settings-page no permission (components/settings/access-boundary.tsx): frame width and gap between two buttons */
-.legacy-access-boundary {
-  max-width: 560px;
-}
-.legacy-access-boundary-action {
-  margin-top: 12px;
-}
-.legacy-access-boundary-action--next {
-  margin-left: 8px;
-}
-
-/* Team settings shell identity checking / read failure / access denied (components/settings/settings-shell.tsx) */
-.legacy-settings-gate {
-  color: var(--c-ink-2);
 }
 
 /* @section tail:settings —— acceptance finish · outside acceptance A: inline styles moved after Notice / Field support className. */
@@ -5831,40 +5036,6 @@
   padding: 0 12px 6px 53px;
   margin-top: -2px;
 }
-.legacy-share-search {
-  position: relative;
-}
-.legacy-share-search-input {
-  flex: 1;
-  border: none;
-  outline: none;
-  background: transparent;
-}
-.legacy-share-suggest {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 30;
-  max-height: 220px;
-  overflow-y: auto;
-  margin-top: 6px;
-}
-.legacy-share-suggest-more {
-  padding: 8px 10px;
-  font-size: 0.78125rem;
-  text-align: center;
-}
-.legacy-share-suggest-name {
-  color: var(--c-ink);
-}
-.legacy-share-suggest-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
 .legacy-share-ro-audience {
   display: flex;
   align-items: center;
@@ -5968,22 +5139,6 @@
 }
 .legacy-share-row-remove.is-visible {
   visibility: visible;
-}
-.legacy-share-search-box {
-  display: flex;
-  align-items: center;
-}
-.legacy-share-suggest-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
 }
 .legacy-share-ro-body {
   padding: 16px 22px 10px;
@@ -6223,17 +5378,11 @@
 /* @section p2b5:kb-dialogs —— P2 batch 5 · knowledge base dialog bodies (upload, change scope, run confirmation, save as template,
  * team template copy): the former inline styles moved verbatim to classes. Overrides of family classes are compound selectors so
  * they still win over the component stylesheets loaded later (kb-upload-modal.css, matrix.css). No prefix. */
-.kb-up-filecard-text,
-.kb-up-scope-text {
+.kb-up-filecard-text {
   min-width: 0;
 }
 .kb-up-head-text {
   flex: 1;
-}
-.kb-up-scope-list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
 }
 .kb-up-template {
   display: block;
@@ -6294,30 +5443,6 @@
 }
 .kb-retry-inline.kb-bundle-retry {
   margin-left: 8px;
-}
-.kb-scope-card-text {
-  flex: 1;
-}
-.kb-scope-subj {
-  color: var(--c-ink);
-}
-.kb-scope-to {
-  color: var(--c-accent-hover);
-}
-.kb-modal-body.kb-scope-progress {
-  text-align: center;
-}
-.kb-scope-progress-spin {
-  color: var(--c-accent);
-  margin-bottom: 14px;
-  display: flex;
-  justify-content: center;
-}
-.kb-scope-failed {
-  margin-top: 12px;
-}
-.kb-pop-label.kb-scope-failed-label {
-  padding: 0 0 6px;
 }
 .kb-modal-body.mx-grad-busy {
   pointer-events: none;
@@ -6481,7 +5606,7 @@
 .library-search input { min-width: 0; width: 100%; }
 .library-search input::placeholder { color: var(--c-ink-2); opacity: 1; }
 .library-nav { overflow-x: auto; flex-shrink: 0; }
-.library-tools, .library-pager { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.library-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 .library-tools { align-items: center; }
 .library-filter-fields { display: grid; gap: .75rem; }
 .library-filter-fields .ui-filter-menu-button { justify-self: start; max-width: 100%; }
@@ -6491,10 +5616,6 @@
 .library-list, .library-reader { min-width: 0; max-height: 100%; overflow: auto; }
 .library-list .ui-list-row-leading, .library-list .ui-list-row-sub a { position: relative; z-index: 1; }
 .library-reader .dr { animation: none; position: static; inset: auto; width: 100%; max-width: none; height: auto; border: 0; box-shadow: none; }
-.library-pager, .file-policy section { margin-block: 1rem; }
-.file-policy label, .file-policy button { margin-inline-end: .75rem; }
-.file-policy dl > div { display: flex; gap: 1rem; padding-block: .35rem; }
-.file-policy section { padding: 1rem; background: var(--c-surface-2); }
 .library-storage { display: grid; align-content: start; gap: 1.75rem; max-width: 58rem; width: 100%; padding: .25rem 0 1.5rem; }
 .library-storage-note { color: var(--c-ink-2); font-size: var(--fs-sm); margin: 0; }
 .library-quota { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem 1rem; color: var(--c-ink-2); font-variant-numeric: tabular-nums; }

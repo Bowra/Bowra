@@ -3,11 +3,12 @@
 import "@testing-library/jest-dom/vitest";
 
 import type { ReactElement } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import zhMessages from "@/messages/zh-CN.json";
+import { directoryFixture } from "./bases/kb-target-picker.fixtures";
 import type { KbMeContext } from "./kb-me";
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +34,10 @@ vi.mock("@/lib/kb-ingestion-readiness", () => ({
   useKbIngestionReadiness: () => ({ state: mocks.readiness, retry: vi.fn() }),
 }));
 vi.mock("@/lib/kb-knowledge-tables-api", () => ({ listKnowledgeTables: () => Promise.resolve([]) }));
+vi.mock("./bases/use-knowledge-bases", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./bases/use-knowledge-bases")>()),
+  useKnowledgeBaseDirectory: () => ({ directory: directoryFixture(), loading: false, error: null, refresh: vi.fn() }),
+}));
 
 import { KbUploadModal } from "./kb-upload-modal";
 
@@ -82,15 +87,20 @@ function renderModal(props: Partial<Parameters<typeof KbUploadModal>[0]> = {}) {
   const onClose = vi.fn();
   const onUploaded = vi.fn();
   const ui = () => wrap(
-    <KbUploadModal defaultScope="personal" onClose={onClose} onUploaded={onUploaded} {...props} />,
+    <KbUploadModal onClose={onClose} onUploaded={onUploaded} {...props} />,
   );
   const r = render(ui());
   return { ...r, onClose, onUploaded, rerenderSame: () => r.rerender(ui()) };
 }
 
+/** The dropzone's hidden file input (FileDropzone owns it). */
+function fileInput(): HTMLInputElement {
+  return screen.getByTestId<HTMLInputElement>("kb-upload-file-input");
+}
+
 function pick(name: string, size = 1000) {
   const file = new File([new Uint8Array(size)], name);
-  fireEvent.change(screen.getByTestId("kb-file-input"), { target: { files: [file] } });
+  fireEvent.change(fileInput(), { target: { files: [file] } });
   return file;
 }
 
@@ -113,75 +123,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-});
-
-describe("KbUploadModal · 范围卡片", () => {
-  it("空间卡片写出当前空间名", () => {
-    renderModal();
-    expect(screen.getByTestId("kb-scope-card-space")).toHaveTextContent("空间 · 商超零售场景");
-    expect(screen.getByTestId("kb-scope-card-space")).toHaveTextContent("这个空间的成员。");
-  });
-
-  it("身份未返回：团队卡片显示占位而非「仅团队管理员」，且不能提交", () => {
-    mocks.me = null;
-    // Admin opens Team scope: before identity arrives, do not treat as nonadmin and force Personal scope.
-    const { rerenderSame } = renderModal({ defaultScope: "team" });
-    pick("report.pdf");
-    expect(screen.getByTestId("kb-scope-team-skeleton")).toBeInTheDocument();
-    expect(screen.queryByTestId("kb-scope-team-lock")).not.toBeInTheDocument();
-    expect(screen.queryByText("仅团队管理员")).not.toBeInTheDocument();
-    expect(screen.getByTestId("kb-upload-submit")).toBeDisabled();
-
-    // Admin identity arrives: placeholder disappears, unlocked/submittable (negative control).
-    mocks.me = ME_ADMIN;
-    rerenderSame();
-    expect(screen.queryByTestId("kb-scope-team-skeleton")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("kb-scope-team-lock")).not.toBeInTheDocument();
-    expect(screen.getByTestId("kb-scope-team")).not.toBeDisabled();
-    expect(screen.getByTestId("kb-scope-team")).toBeChecked();
-    expect(screen.getByTestId("kb-upload-submit")).not.toBeDisabled();
-  });
-
-  it("非团队管理员：团队卡片锁定并标「仅团队管理员」", () => {
-    renderModal({ defaultScope: "team" });
-    expect(screen.getByTestId("kb-scope-team-lock")).toHaveTextContent("仅团队管理员");
-    expect(screen.getByTestId("kb-scope-team")).toBeDisabled();
-    // Unavailable default Team scope falls back to Personal.
-    expect(screen.getByTestId("kb-scope-personal")).toBeChecked();
-  });
-
-  it("范围单选：Home/End 选中首/尾可用范围，跳过禁用的团队", () => {
-    renderModal();
-    const personal = screen.getByTestId("kb-scope-personal");
-    personal.focus();
-    fireEvent.keyDown(personal, { key: "End" });
-    // Non-team-admin: Team disabled; End lands on Space.
-    expect(screen.getByTestId("kb-scope-space")).toBeChecked();
-    expect(document.activeElement).toBe(screen.getByTestId("kb-scope-space"));
-    fireEvent.keyDown(screen.getByTestId("kb-scope-space"), { key: "Home" });
-    expect(personal).toBeChecked();
-    expect(document.activeElement).toBe(personal);
-  });
-
-  it("Space viewer: the Space card is disabled and explains why", () => {
-    mocks.spaces = [{ id: "ws_1", name: "商超零售场景", desc: "", role: "viewer" }];
-    renderModal({ defaultScope: "space" });
-    expect(screen.getByTestId("kb-scope-space")).toBeDisabled();
-    expect(screen.getByTestId("kb-scope-card-space")).toHaveTextContent(zhMessages.knowledge_base.upload_modal.scope_desc_space_read_only);
-    // An unavailable default Space scope falls back to Personal.
-    expect(screen.getByTestId("kb-scope-personal")).toBeChecked();
-  });
-
-  it("没有空间：空间卡片禁用并给出加入/创建空间入口", () => {
-    mocks.me = { ...ME_MEMBER, workspace_id: "" };
-    renderModal();
-    expect(screen.getByTestId("kb-scope-space")).toBeDisabled();
-    expect(screen.getByTestId("kb-scope-card-space")).toHaveTextContent("你还没有加入任何空间。");
-    expect(screen.getByTestId("kb-upload-join-space")).toHaveAttribute(
-      "href",
-      expect.stringContaining("/empty-workspace/"),
-    );
-  });
 });
 
 describe("KbUploadModal · 类型不支持", () => {
@@ -219,7 +160,7 @@ describe("KbUploadModal · 上传前拦截", () => {
     mocks.me = ME_ADMIN;
     mocks.readiness = "missing";
     renderModal();
-    expect(screen.getByRole("link", { name: "配置嵌入模型" })).toHaveAttribute("href", "/team/settings/models/");
+    expect(screen.getByRole("link", { name: /^配置嵌入模型/ })).toHaveAttribute("href", "/team/settings/models/");
   });
 
   it("空文件给出可执行的修复提示", () => {
@@ -234,7 +175,7 @@ describe("KbUploadModal · 上传前拦截", () => {
     renderModal();
     const file = new File(["x"], "large.pdf");
     Object.defineProperty(file, "size", { value: 201 * 1024 * 1024 });
-    fireEvent.change(screen.getByTestId("kb-file-input"), { target: { files: [file] } });
+    fireEvent.change(fileInput(), { target: { files: [file] } });
     expect(screen.getByTestId("kb-upload-error")).toHaveTextContent("超过 200 MB");
     expect(screen.getByTestId("kb-upload-error")).toHaveTextContent("拆分或压缩");
     expect(screen.getByTestId("kb-upload-submit")).toBeDisabled();
@@ -245,8 +186,8 @@ describe("KbUploadModal · 拖放文件", () => {
   it("拖入多个文件时明确拒绝整批，不静默选中第一个", () => {
     renderModal();
     pick("previous.txt");
-    fireEvent.drop(screen.getByTestId("kb-drop-zone"), {
-      dataTransfer: { files: [new File(["a"], "a.txt"), new File(["b"], "b.txt")] },
+    fireEvent.drop(within(screen.getByTestId("kb-drop-zone")).getByRole("button", { name: "重新选择文件" }), {
+      dataTransfer: { types: ["Files"], files: [new File(["a"], "a.txt"), new File(["b"], "b.txt")] },
     });
     expect(screen.getByTestId("kb-upload-error")).toHaveTextContent("一次只能上传 1 个文件。你拖入了 2 个");
     expect(screen.queryByTestId("kb-upload-filecard")).not.toBeInTheDocument();
@@ -259,12 +200,12 @@ describe("KbUploadModal · 拖放文件", () => {
 });
 
 describe("KbUploadModal · 上传过程与失败", () => {
-  it("上传中显示目标范围与进度；传完前连接被断开 → 提示网关大小限制，重试原样重发", async () => {
+  it("上传中显示目标知识库与进度；传完前连接被断开 → 提示网关大小限制，重试原样重发", async () => {
     mocks.me = ME_ADMIN;
-    renderModal({ defaultScope: "space" });
+    renderModal({ defaultKnowledgeBaseId: "kb_ops" });
     pick("OBU QBR Template.pptx", 4000);
     const xhr = await startUpload();
-    expect(screen.getByTestId("kb-upload-subtitle")).toHaveTextContent("上传到：空间 · 商超零售场景");
+    expect(screen.getByTestId("kb-upload-subtitle")).toHaveTextContent("上传到：门店运营手册");
     await act(async () => xhr.progress(1500, 4000));
     expect(screen.getByTestId("kb-upload-filecard")).toHaveTextContent("38%");
 
@@ -281,6 +222,7 @@ describe("KbUploadModal · 上传过程与失败", () => {
     const fd = MockXhr.instances[1].body as FormData;
     expect(fd.get("scope")).toBe("space");
     expect(fd.get("scope_id")).toBe("ws_1");
+    expect(fd.get("knowledge_base_id")).toBe("kb_ops");
     expect((fd.get("file") as File).name).toBe("OBU QBR Template.pptx");
   });
 

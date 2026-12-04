@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { FeedbackPrefillHandoff } from "@/lib/feedback-candidates-api";
 import { lineDiff } from "@/lib/line-diff";
 
@@ -83,10 +84,7 @@ export function FeedbackPrefillPanel({
       {(handoff.prefill.kind === "agent_system_prompt" || handoff.prefill.kind === "team_skill_body") && handoff.prefill.rationale ? (
         <div style={{ fontSize: "0.78125rem", color: "var(--c-ink-3)" }}>{t("rationale", { text: handoff.prefill.rationale })}</div>
       ) : null}
-      <label style={{ display: "flex", gap: 9, alignItems: "flex-start", fontSize: "0.8125rem", color: "var(--c-ink-2)" }}>
-        <input type="checkbox" checked={reviewed} disabled={stale} onChange={(e) => setReviewed(e.target.checked)} style={{ marginTop: 3 }} />
-        <span>{t("reviewed")}</span>
-      </label>
+      <Checkbox checked={reviewed} disabled={stale} onCheckedChange={setReviewed} label={t("reviewed")} />
       <div style={{ display: "flex", gap: 10 }}>
         <Button size="sm" variant="primary" disabled={!reviewed || stale} onClick={() => onApply(edited)}>{t("apply")}</Button>
         <Button size="sm" variant="ghost" disabled={realigning} onClick={onDiscard}>{t("discard")}</Button>

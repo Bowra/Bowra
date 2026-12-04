@@ -5,7 +5,18 @@ import { renderIntl } from "@/__tests__/intl-render";
 import { getAgentAuthoringCatalog, type AgentAuthoringCatalog, type AgentAuthoringTool, type AgentExactSkillGrant } from "@/lib/agents-api";
 import { createTeamPlugin, listTeamPluginTemplates, listTeamPlugins, updateTeamPlugin, type TeamPlugin, type TeamPluginTemplate } from "@/lib/team-plugins-api";
 import { confirmCanvasNavigation, registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { SettingsHeaderHost } from "@/components/shell/settings-header-slot";
 import { TeamPluginsContent } from "./team-plugins-content";
+
+/** The page as its settings route draws it: New plugin sits in the route's head. */
+function OnSettingsPage() {
+  return (
+    <SettingsHeaderHost header={<SettingsPageHeader title="团队插件" />}>
+      <TeamPluginsContent />
+    </SettingsHeaderHost>
+  );
+}
 
 vi.mock("@/lib/agents-api", () => ({ getAgentAuthoringCatalog: vi.fn() }));
 vi.mock("@/lib/team-plugins-api", () => ({ listTeamPlugins: vi.fn(), listTeamPluginTemplates: vi.fn(), createTeamPlugin: vi.fn(), updateTeamPlugin: vi.fn(), setTeamPluginEnabled: vi.fn(), deleteTeamPlugin: vi.fn() }));
@@ -39,11 +50,11 @@ it("preserves captured Skill grants and advances only the acknowledged original 
   fireEvent.click(save());
   await waitFor(() => expect(hosted.onSaved).toHaveBeenCalledWith(saved));
   expect(updateTeamPlugin).toHaveBeenNthCalledWith(1, plugin.id, 1, { name: saved.name, description: plugin.description, tool_refs: [], skill_grants: [grant] });
-  fireEvent.change(screen.getByRole("textbox", { name: "介绍" }), { target: { value: "Retain on conflict" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "介绍 可选" }), { target: { value: "Retain on conflict" } });
   fireEvent.click(save());
   await screen.findByRole("alert");
   expect(updateTeamPlugin).toHaveBeenNthCalledWith(2, plugin.id, 2, expect.objectContaining({ description: "Retain on conflict", skill_grants: [grant] }));
-  expect((screen.getByRole("textbox", { name: "介绍" }) as HTMLTextAreaElement).value).toBe("Retain on conflict");
+  expect((screen.getByRole("textbox", { name: "介绍 可选" }) as HTMLTextAreaElement).value).toBe("Retain on conflict");
   expect(hosted.onClose).not.toHaveBeenCalled();
 });
 
@@ -168,7 +179,7 @@ it("groups Team tools by connection with operation names, counts and locked reas
   expect(petstore.tagName).toBe("DETAILS");
   expect((petstore as HTMLDetailsElement).open).toBe(true);
   expect(within(petstore).getByText("已选 1/2")).toBeTruthy();
-  expect(within(petstore).getByText("团队连接")).toBeTruthy();
+  expect(within(petstore).getByText("团队工具连接")).toBeTruthy();
   expect(within(petstore).getByText("getPetById")).toBeTruthy();
   expect(screen.queryByText("teammcp.ots_pet.getPetById")).toBeNull();
   const addPet = within(petstore).getByText("addPet").closest("label")!;
@@ -244,7 +255,7 @@ it("keeps a Tool the team turned off without listing it or calling it unavailabl
 
 it("hides New Plugin while a form is open", async () => {
   vi.mocked(listTeamPlugins).mockResolvedValue([]);
-  renderIntl(<TeamPluginsContent />);
+  renderIntl(<OnSettingsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "新建插件" }));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "名称" })).toBeTruthy());
   expect(screen.queryByRole("button", { name: "新建插件" })).toBeNull();
@@ -271,7 +282,7 @@ const shopContext = teamTool("shopify_shop_context", { stable_ref: "teammcp.ibt_
 
 async function openCreateForm() {
   vi.mocked(listTeamPlugins).mockResolvedValue([]);
-  renderIntl(<TeamPluginsContent />);
+  renderIntl(<OnSettingsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "新建插件" }));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "名称" })).toBeTruthy());
 }
@@ -279,7 +290,7 @@ async function openCreateForm() {
 it("shows the Notion setup link when the team lacks a reviewed source", async () => {
   vi.mocked(listTeamPluginTemplates).mockResolvedValue({ templates: [], notion_setup_required: true });
   await openCreateForm();
-  expect((await screen.findByRole("link", { name: "打开工具源" })).getAttribute("href")).toBe("/team/settings/tools/");
+  expect((await screen.findByRole("link", { name: "打开团队工具连接" })).getAttribute("href")).toBe("/team/settings/tools/");
 });
 
 it("fills a new Plugin from a template, asks before replacing edits and saves through the ordinary create", async () => {
@@ -292,7 +303,7 @@ it("fills a new Plugin from a template, asks before replacing edits and saves th
 
   fireEvent.change(choice, { target: { value: shopTemplate.id } });
   await waitFor(() => expect((screen.getByRole("textbox", { name: "名称" }) as HTMLInputElement).value).toBe("Shopify 经营分析 - Demo"));
-  expect((screen.getByRole("textbox", { name: "介绍" }) as HTMLTextAreaElement).value).toBe("只读分析该店铺的订单、商品、库存和店铺内容。");
+  expect((screen.getByRole("textbox", { name: "介绍 可选" }) as HTMLTextAreaElement).value).toBe("只读分析该店铺的订单、商品、库存和店铺内容。");
   expect(screen.getByText("已选 1 个工具、1 个技能")).toBeTruthy();
   expect((groupOf("Shopify - Demo") as HTMLDetailsElement).open).toBe(true);
 
@@ -351,7 +362,7 @@ it("lists Plugins before the Tools and Skills catalog arrives and keeps the form
   let deliver!: (value: AgentAuthoringCatalog) => void;
   vi.mocked(getAgentAuthoringCatalog).mockImplementationOnce(() => new Promise((resolve) => (deliver = resolve)));
   vi.mocked(listTeamPlugins).mockResolvedValue([plugin]);
-  renderIntl(<TeamPluginsContent />);
+  renderIntl(<OnSettingsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "Original Plugin" }));
 
   expect(screen.getByText("正在加载可选的工具和技能…")).toBeTruthy();
@@ -369,7 +380,7 @@ it("lists Plugins before the Tools and Skills catalog arrives and keeps the form
 it("keeps the list when the catalog fails and retries it inside the form", async () => {
   vi.mocked(getAgentAuthoringCatalog).mockRejectedValueOnce(new Error("offline"));
   vi.mocked(listTeamPlugins).mockResolvedValue([plugin]);
-  renderIntl(<TeamPluginsContent />);
+  renderIntl(<OnSettingsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "Original Plugin" }));
 
   const failure = await screen.findByRole("alert");
@@ -379,4 +390,19 @@ it("keeps the list when the catalog fails and retries it inside the form", async
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(getAgentAuthoringCatalog).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("正在加载可选的工具和技能…")).toBeNull();
+});
+
+it("names a missing name and an empty selection when Save is clicked, instead of a disabled Save", async () => {
+  vi.mocked(listTeamPlugins).mockResolvedValue([]);
+  renderIntl(<OnSettingsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "新建插件" }));
+  await waitFor(() => expect(getAgentAuthoringCatalog).toHaveBeenCalled());
+  const saveButton = await screen.findByRole("button", { name: "保存插件" });
+  await waitFor(() => expect((saveButton as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(saveButton);
+  expect(createTeamPlugin).not.toHaveBeenCalled();
+  expect(await screen.findByText("请填写「名称」。")).toBeTruthy();
+  expect(screen.getByText("至少选一个工具或技能。")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "介绍 可选" })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "名称" })));
 });

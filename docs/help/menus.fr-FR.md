@@ -28,18 +28,18 @@ Le réglage se trouve dans le menu du compte. Consultez [Paramètres de langue](
 
 Les actions rouges terminées par « … », comme **Supprimer le rapport…**, **Vider le rapport…** ou **Retirer de l’équipe…**, suppriment du contenu ou retirent un accès. Une confirmation explique les conséquences. **Annuler** ou Esc ne modifie rien.
 
-Les suppressions annulables font exception : **Supprimer la session**, déplacer un souvenir vers la corbeille et **Supprimer** sur la page Fichiers ne demandent pas de confirmation et ne se terminent pas par « … ». **Annuler** apparaît ensuite en haut pendant au moins 8 secondes pour restaurer l’élément ; voir [Fenêtres mobiles et annulation](mobile-dialogs-undo.fr-FR.md). Un fichier lié dans un rapport affiche toutefois d’abord un avertissement : ses téléchargements depuis le rapport ne fonctionneront plus.
+Les suppressions annulables font exception : déplacer un souvenir vers la corbeille et **Supprimer** sur la page Fichiers ne demandent pas de confirmation et ne se terminent pas par « … ». **Annuler** apparaît ensuite en haut pendant au moins 8 secondes pour restaurer l’élément ; voir [Fenêtres mobiles et annulation](mobile-dialogs-undo.fr-FR.md). Un fichier lié dans un rapport affiche toutefois d’abord un avertissement : ses téléchargements depuis le rapport ne fonctionneront plus.
 
 ## Supprimer une conversation
 
-Cette action se trouve dans le « ⋯ » de la ligne de conversation, dans la barre latérale :
+Pour supprimer une conversation, ouvrez « ⋯ » dans sa ligne dans la barre latérale ou à droite de son titre. Sur téléphone, le menu du titre se trouve à droite de la barre supérieure.
 
-- Sur ordinateur, survolez la conversation : « ⋯ » apparaît en fin de ligne. Ouvrez « ⋯ », puis **Supprimer la conversation**. **Épingler** et **Archiver la conversation** se trouvent aussi dans le menu « ⋯ », et la ligne n'affiche que « ⋯ ». Vous pouvez aussi atteindre « ⋯ » avec Tab, ouvrir le menu avec Entrée ou Flèche bas, choisir avec les flèches et le fermer avec Échap. Lorsque la barre est réduite, ouvrez la liste depuis **Sessions récentes** et procédez de même.
+- Sur ordinateur, survolez la conversation : « ⋯ » apparaît en fin de ligne. Ouvrez « ⋯ », puis **Supprimer la conversation…**. **Épingler** et **Archiver la conversation** se trouvent aussi dans le menu « ⋯ », et la ligne n'affiche que « ⋯ ». Vous pouvez aussi atteindre « ⋯ » avec Tab, ouvrir le menu avec Entrée ou Flèche bas, choisir avec les flèches et le fermer avec Échap. Lorsque la barre est réduite, ouvrez la liste depuis **Sessions récentes** et procédez de même.
 - Le titre des conversations que vous n'avez pas encore consultées est en gras ; les lecteurs d'écran annoncent « Non lu » après le titre.
 - Sur téléphone, ouvrez la barre latérale : chaque « ⋯ » est toujours visible.
 - Une conversation en cours ne peut pas être supprimée. Attendez sa fin ou arrêtez-la.
 
-La suppression ne demande pas de confirmation. **Annuler** apparaît ensuite pendant au moins 8 secondes.
+Confirmez la suppression pour retirer la conversation de votre liste. La suppression est irréversible.
 
 ## Renommer une conversation
 

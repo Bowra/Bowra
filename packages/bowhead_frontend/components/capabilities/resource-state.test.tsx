@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderIntl } from "@/__tests__/intl-render";
+import { ApiError } from "@/lib/api-client";
 import type { MeUser } from "@/lib/auth-api";
 import type { AuthSessionValue } from "@/lib/auth/auth-session-context";
 import { fetchCapabilityDiscoveryCatalog } from "@/lib/capability-catalog-api";
@@ -109,8 +110,8 @@ describe("Capability Center resource state", () => {
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
     await screen.findByText("Web research");
-    // "Team" and "Me" are named once, in the header.
-    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Plugin", "Contents", "In use", "Team", "Me", "Expand"]);
+    // "Team" and "Personal use" are named once, in the header.
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Plugin", "Contents", "In use", "Team", "Personal use", "Expand"]);
     fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for the team" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Turning off “Web research” affects 2 agents")).toBeTruthy();
@@ -118,6 +119,32 @@ describe("Capability Center resource state", () => {
     expect(within(dialog).getByText("Monday digest")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(setBuiltinPluginTeamState).toHaveBeenCalledWith("web-research", true));
+  });
+
+  it("asks before turning a Plugin on for the team, naming who already includes it", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
+      plugins: [plugin("web-research", ["web_search"], { team_disabled: true })],
+      team_plugins_my_disabled: [],
+    });
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    const toggle = await screen.findByRole("switch", { name: "Turn “Web research” on or off for the team" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    const dialog = await screen.findByRole("dialog", { name: "Turn on “Web research”?" });
+    expect(within(dialog).getByText("Once it's on, the team's Agents can use the Tools and Skills it brings, starting with the next run.")).toBeTruthy();
+    expect(within(dialog).getByText("These agents already include it and start using it with their next run.")).toBeTruthy();
+    expect(within(dialog).getByText("Weekly helper")).toBeTruthy();
+    expect(within(dialog).getByText("Monday digest")).toBeTruthy();
+    // A turn-on is not destructive: the confirm button is the primary one.
+    expect(within(dialog).getByRole("button", { name: "Turn on" }).className).toContain("settings-button--primary");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(setBuiltinPluginTeamState).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(setBuiltinPluginTeamState).toHaveBeenCalledWith("web-research", false));
+    expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_plugin", "web-research");
   });
 
   it("applies a personal disable at once and hides the team switch from members", async () => {
@@ -128,6 +155,59 @@ describe("Capability Center resource state", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Turn “Web research” on or off for me" }));
     await waitFor(() => expect(setBuiltinPluginMyState).toHaveBeenCalledWith("web-research", true));
     expect(fetchDisableImpact).not.toHaveBeenCalled();
+  });
+
+  it("shows a Plugin this deployment does not provide with both switches off, unavailable and explained", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
+      plugins: [plugin("web-research", ["web_search"]), plugin("email", ["google_doc_write"], { not_in_deployment: true })],
+      team_plugins_my_disabled: [],
+    });
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    const row = (await screen.findByText("Email")).closest("tr")!;
+    const reason = within(row).getByTestId("plugin-lock-reason");
+    expect(reason.textContent).toContain("This deployment doesn't provide its Tools");
+    for (const name of ["Turn “Email” on or off for the team", "Turn “Email” on or off for me"]) {
+      const toggle = within(row).getByRole("switch", { name });
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(toggle.getAttribute("aria-disabled")).toBe("true");
+      expect(toggle.hasAttribute("disabled")).toBe(false);
+      expect(toggle.getAttribute("aria-describedby")).toBe(reason.id);
+      fireEvent.click(toggle);
+    }
+    expect(fetchDisableImpact).not.toHaveBeenCalled();
+    expect(setBuiltinPluginTeamState).not.toHaveBeenCalled();
+    expect(setBuiltinPluginMyState).not.toHaveBeenCalled();
+    // A provided Plugin keeps both switches usable and has no reason line.
+    const provided = screen.getByText("Web research").closest("tr")!;
+    expect(within(provided).queryByTestId("plugin-lock-reason")).toBeNull();
+    expect(within(provided).getByRole("switch", { name: "Turn “Web research” on or off for me" }).hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("keeps the personal switch focusable and explained while the team has the Plugin off", async () => {
+    vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
+      plugins: [plugin("web-research", ["web_search"], { team_disabled: true })],
+      team_plugins_my_disabled: [],
+    });
+    authenticate("member");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    const toggle = await screen.findByRole("switch", { name: "Turn “Web research” on or off for me" });
+    expect(toggle.hasAttribute("disabled")).toBe(false);
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Your team turned this off, so you can't turn it on for yourself.",
+    );
+    fireEvent.click(toggle);
+    expect(setBuiltinPluginMyState).not.toHaveBeenCalled();
+  });
+
+  it("keeps team Plugin management in the page head only, with a text-only note when there are none", async () => {
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    const table = await screen.findByTestId("plugins-table");
+    expect(within(table).getByText(/No team Plugins yet/)).toBeTruthy();
+    expect(within(table).queryByRole("link", { name: "Manage team Plugins" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Manage team Plugins" })).toHaveLength(1);
   });
 
   it("lists settings Plugins in a closed group of their own with their switches", async () => {
@@ -207,15 +287,38 @@ describe("Capability Center resource state", () => {
     expect(vi.mocked(toast).mock.calls.some(([arg]) => (arg as { undo?: boolean }).undo)).toBe(false);
   });
 
-  it("asks an administrator to confirm the risk before turning on a high-risk Tool", async () => {
+  it("asks an administrator once, with the risk, before turning on a high-risk Tool", async () => {
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
     const toggle = await screen.findByRole("switch", { name: "Turn “Send Email” on or off" });
     fireEvent.click(toggle);
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "Turn on “Send Email”?" });
+    // The availability sentence and the risks share one confirmation, so nothing asks twice.
+    expect(within(dialog).getByText(/the team's Agents can use this Tool/)).toBeTruthy();
+    expect(within(dialog).getByText("Every call is recorded in the audit log.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
     await waitFor(() =>
       expect(setBuiltinToolTeamState).toHaveBeenCalledWith("send_email", { enabled: true, acknowledge_risk: true }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks before turning a Tool on for the team, without risks for a read-only Tool", async () => {
+    vi.mocked(fetchBuiltinTools).mockResolvedValue([
+      { name: "web_search", risk: "read", enabled: false },
+      { name: "send_email", risk: "external_write", enabled: false },
+    ]);
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+    fireEvent.click(await screen.findByRole("switch", { name: "Turn “Web Search” on or off" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn on “Web Search”?" });
+    expect(within(dialog).getByText(/the team's Agents can use this Tool/)).toBeTruthy();
+    expect(within(dialog).getByText("Weekly helper")).toBeTruthy();
+    expect(within(dialog).queryByText("Every call is recorded in the audit log.")).toBeNull();
+    expect(setBuiltinToolTeamState).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
+    await waitFor(() =>
+      expect(setBuiltinToolTeamState).toHaveBeenCalledWith("web_search", { enabled: true, acknowledge_risk: false }),
     );
   });
 
@@ -229,6 +332,49 @@ describe("Capability Center resource state", () => {
     // Once a user grants access nothing asks again, so there is no "Always confirm" setting.
     expect(within(dialog).queryByRole("checkbox", { name: /Always confirm/ })).toBeNull();
     expect(fetchDisableImpact).toHaveBeenCalledWith("builtin_tool", "web_search");
+  });
+
+  it("says which part of who-uses-it failed in the Tool drawer, and retries in place", async () => {
+    vi.mocked(fetchDisableImpact).mockRejectedValueOnce(new ApiError(500, "secret server detail"));
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+    fireEvent.click(await screen.findByRole("button", { name: "Details for “Web Search”" }));
+    const dialog = await screen.findByRole("dialog");
+    const failed = await within(dialog).findByTestId("impact-state");
+    expect(failed.textContent).toContain("The server couldn't return which Agents and scheduled tasks use it.");
+    expect(dialog.textContent).not.toContain("secret server detail");
+    expect(dialog.textContent).not.toContain("Couldn't load who is affected");
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await within(dialog).findByText("Weekly helper")).toBeTruthy();
+    expect(within(dialog).queryByTestId("impact-state")).toBeNull();
+    expect(fetchDisableImpact).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells a connection failure apart from a refused or missing who-uses-it read", async () => {
+    vi.mocked(fetchDisableImpact).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    authenticate("owner");
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+    fireEvent.click(await screen.findByRole("button", { name: "Details for “Web Search”" }));
+    const offline = await within(await screen.findByRole("dialog")).findByTestId("impact-state");
+    expect(offline.textContent).toContain("Couldn't reach the server");
+    expect(within(offline).getByRole("button", { name: "Retry" })).toBeTruthy();
+    cleanup();
+
+    vi.mocked(fetchDisableImpact).mockRejectedValueOnce(new ApiError(403, "forbidden"));
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    fireEvent.click(within((await screen.findByText("Web research")).closest("tr")!).getByRole("button", { name: "Expand “Web research”" }));
+    const refused = await within(screen.getByTestId("plugin-detail")).findByTestId("impact-state");
+    expect(refused.textContent).toContain("Only team owners and administrators can see who uses it.");
+    expect(within(refused).queryByRole("button", { name: "Retry" })).toBeNull();
+    cleanup();
+
+    // The server answers 404 when it no longer knows the Plugin (the reader returns null).
+    vi.mocked(fetchDisableImpact).mockResolvedValueOnce(null);
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    fireEvent.click(within((await screen.findByText("Web research")).closest("tr")!).getByRole("button", { name: "Expand “Web research”" }));
+    const missing = await within(screen.getByTestId("plugin-detail")).findByTestId("impact-state");
+    expect(missing.textContent).toContain("Couldn't find its usage");
+    expect(within(missing).queryByRole("button")).toBeNull();
   });
 
   it("leaves Google Workspace Tools out of the Tools page while the feature is off", async () => {
@@ -343,8 +489,8 @@ describe("Capability Center resource state", () => {
       renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
       const note = await screen.findByRole("note");
       expect(note.textContent).toContain("2 more external Tool sources are not turned on, so their Tools are not listed here.");
-      expect(within(note).getByRole("link", { name: "Manage tool sources" }).getAttribute("href")).toBe("/team/settings/tools/");
-      expect(screen.getByRole("rowgroup", { name: "External · pet" }).textContent).toContain("The whole source is turned on or off together in Manage tool sources");
+      expect(within(note).getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/");
+      expect(screen.getByRole("rowgroup", { name: "External · pet" }).textContent).toContain("The whole source is turned on or off together in Manage team Tool connections");
     });
 
     it("shows members a state only for Tools the team turned off, and the system capabilities as always on", async () => {

@@ -16,6 +16,8 @@ import {
 } from "@/lib/subagent-drafts-api";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
+import { Banner } from "@/components/ui/banner";
 import { Notice } from "@/components/ui/notice";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { draftGenerationFailureKey, subagentDraftFailureKey } from "./subagent-draft-errors";
@@ -241,22 +243,20 @@ export function SubagentIntentCard({
         <p style={{ margin: 0, color: "var(--c-ink-2)", fontSize: "0.8125rem", lineHeight: 1.65 }}>
           {t("intent_body")}
         </p>
-        <Notice tone="muted">{t(canvasDraft ? "intent_canvas_tip" : "create_chat_unbound")}</Notice>
+        <Banner layout="inline" announce="off">{t(canvasDraft ? "intent_canvas_tip" : "create_chat_unbound")}</Banner>
         <Field
           id={fieldId}
           label={t("intent_label")}
           hint={t("intent_hint", { count: purpose.length })}
         >
-          <textarea
-            id={fieldId}
-            className="settings-input"
+          <Textarea
             rows={6}
             maxLength={2000}
             autoFocus
             disabled={busy}
             value={purpose}
-            onChange={(event) => {
-              setPurpose(event.target.value);
+            onValueChange={(value) => {
+              setPurpose(value);
               idempotencyKeyRef.current = null;
               setError(null);
             }}
@@ -276,29 +276,18 @@ export function SubagentIntentCard({
             t("intent_example_research"),
             t("intent_example_operations"),
           ].map((example) => (
-            <button
+            <Button wrap
               key={example}
-              type="button"
+              size="sm"
               disabled={busy}
               onClick={() => {
                 setPurpose(example);
                 idempotencyKeyRef.current = null;
                 setError(null);
               }}
-              style={{
-                border: "1px solid var(--c-line)",
-                borderRadius: 7,
-                background: "var(--c-surface-2)",
-                color: "var(--c-ink-3)",
-                cursor: "pointer",
-                padding: "9px 10px",
-                textAlign: "left",
-                fontSize: "0.71875rem",
-                lineHeight: 1.45,
-              }}
             >
               {example}
-            </button>
+            </Button>
           ))}
         </div>
         {error ? <Notice tone="error">{error.message}</Notice> : null}

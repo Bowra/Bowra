@@ -541,7 +541,7 @@ test("a document send excludes a retained settings target and background publica
       .click();
     await expect(page).toHaveURL(new RegExp(`result=${id}`));
     await page.getByRole("tab", { name: "详情", exact: true }).click();
-    const download = page.getByRole("link", { name: "下载", exact: true }).first();
+    const download = page.getByRole("link", { name: /^下载\s*（在新标签页打开）$/ }).first();
     await expect(download).toHaveAttribute("href", `/api/v1/files/${id}`);
     // This WebKit routed target=_blank fixture exposes no Playwright download event.
     // Verify the original file request there; Chromium additionally verifies browser-saved bytes.
@@ -1158,7 +1158,7 @@ test("published document opens its exact source and PDF without the empty report
     await expect(page).toHaveURL(new RegExp(`result=${id}`));
     await expect(page).toHaveURL(/canvas_doc_view=results/);
     await page.getByRole("tab", { name: "详情", exact: true }).click();
-    await expect(page.getByRole("link", { name: "下载", exact: true }).first()).toHaveAttribute("href", `/api/v1/files/${id}`);
+    await expect(page.getByRole("link", { name: /^下载\s*（在新标签页打开）$/ }).first()).toHaveAttribute("href", `/api/v1/files/${id}`);
   }
   expect(data.commands).toEqual([]);
 });

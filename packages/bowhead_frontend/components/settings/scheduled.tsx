@@ -22,6 +22,7 @@ import { isNetworkFailure } from "@/lib/transport-error";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -50,6 +51,7 @@ import {
 } from "@/lib/api";
 import { readSpaces } from "@/lib/use-space";
 import { viewerTimeZone } from "@/lib/time-zone";
+import { humanizeSkillSlug } from "@/lib/skills-meta";
 import { ApiError } from "@/lib/api-client";
 import { getChatSendErrorMessage } from "@/lib/chat-send-errors";
 import { appPath } from "@/lib/base-path";
@@ -62,10 +64,15 @@ import {
 } from "@/lib/error-presentation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { Switch } from "@/components/ui/switch";
+import { Banner } from "@/components/ui/banner";
+import { EmptyState as StateEmpty } from "@/components/ui/state-block";
+import { SettingsHeaderSlot } from "@/components/settings/settings-shell";
 import {
   AlertTriangle,
   Briefcase,
@@ -163,6 +170,12 @@ export const SCHEDULED_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
 
 // ─── Bind solidified workflows (scheduled-recipe-runs S1 / PRD FR-3) ────────────────────────
 /** Persisted as JSON string; FE only tracks which recipe is bound, while bound_sha belongs to backend. */
+/** A workflow or Agent whose name is still its identifier (e.g. `category-parallel-review`) reads as words, as on the Skills page. */
+function workflowLabel(name: string): string {
+  const trimmed = name.trim();
+  return /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(trimmed) ? humanizeSkillSlug(trimmed) : trimmed;
+}
+
 export interface BoundWorkflowRef {
   form: BindableWorkflowForm;
   id_or_name: string;
@@ -622,21 +635,15 @@ export function SettingsScheduled() {
     <div className="routines-root legacy-ai-sched-root ai-sched">
       <RoutinesScopedStyles />
 
-      {/* Header: breadcrumb 12 ink4 regular, neutral count badge beside title, unified primary action. */}
-      <div className="legacy-ai-sched-head ai-page-head">
-        <div className="legacy-ai-sched-head-text ai-page-head-text">
-          <div className="legacy-ai-sched-eyebrow ai-sched-eyebrow"><CalendarClock size={13} /> {t("eyebrow")}</div>
-          <div className="legacy-ai-sched-title-row ai-sched-title-row">
-            <h1 className="ui-page-title legacy-scheduled-title">{t("title")}</h1>
-            {!loading && !loadError ? (
-              <span className="legacy-ai-sched-count ai-sched-count">
-                <b className="legacy-ai-sched-count-n">{activeCount}</b> / {quota.max}
-              </span>
-            ) : null}
-          </div>
-          <p className="ui-page-desc legacy-scheduled-sub">{t("subtitle")}</p>
-        </div>
-        <div className="ai-page-head-actions">
+      {/* The route draws the head (eyebrow, title, description) through the role check; the page adds the active-task
+       * count under the description and the one primary action. */}
+      <SettingsHeaderSlot
+        meta={!loading && !loadError ? (
+          <span className="legacy-ai-sched-count ai-sched-count">
+            <b className="legacy-ai-sched-count-n">{activeCount}</b> / {quota.max}
+          </span>
+        ) : null}
+        actions={
           <Button
             variant="primary"
             disabled={atLimit}
@@ -645,19 +652,20 @@ export function SettingsScheduled() {
           >
             <Plus size={14} /> {t("new")}
           </Button>
-        </div>
-      </div>
+        }
+      />
       {atLimit && !loading && !loadError ? (
-        <Notice tone="muted" className="scheduled-quota-notice">
-          <span id="scheduled-quota-help">
-            {t(activeJobs[0] ? "quota_pause_hint" : "quota_access_hint", { used: activeCount, max: quota.max })}
-          </span>
-          {activeJobs[0] ? (
+        <Banner
+          actions={activeJobs[0] ? (
             <Button variant="secondary" size="sm" onClick={() => document.getElementById(`scheduled-row-${activeJobs[0].id}`)?.focus()}>
               {t("quota_manage_active")}
             </Button>
           ) : null}
-        </Notice>
+        >
+          <span id="scheduled-quota-help">
+            {t(activeJobs[0] ? "quota_pause_hint" : "quota_access_hint", { used: activeCount, max: quota.max })}
+          </span>
+        </Banner>
       ) : null}
 
       {msg ? <Notice tone="success">{msg}</Notice> : null}
@@ -845,7 +853,7 @@ function RoutineRow({
   const boundChip = job.bound_display_name ? (
     <span className="legacy-sched-bound-chip" title={job.bound_author ? t("bound_by", { author: job.bound_author }) : undefined}>
       <Layers size={12} />
-      <span className="legacy-sched-bound-name">{job.bound_display_name}</span>
+      <span className="legacy-sched-bound-name">{workflowLabel(job.bound_display_name)}</span>
       {job.bound_author ? <span className="legacy-sched-bound-author">· {job.bound_author}</span> : null}
     </span>
   ) : null;
@@ -1142,6 +1150,8 @@ export function RoutineDrawer({
   // Batch 0.5 P2-13: copilot UI copy moves to settings.config_copilot namespace; FieldAi/AiFillPanel
   // no longer depend on settings.scheduled, so other forms directly reuse the same copy.
   const tCopilot = useTranslations("settings.config_copilot") as ScheduleT;
+  const tCommon = useTranslations("common");
+  const fieldIdBase = useId();
   const initialShape = job ? cronToShape(job.cron) : { preset: "daily" as Preset, time: "09:00", weekday: "mon" as WeekdayKey };
 
   const [name, setName] = useState(job?.name ?? "");
@@ -1319,13 +1329,18 @@ export function RoutineDrawer({
     el.focus();
   }, [focusWorkflow, showWorkflowField]);
 
-  // Esc closes.
+  // Esc closes (asking first when there are unsaved changes; requestClose is set below).
+  const requestCloseRef = useRef<() => void>(onClose);
+  const guardOpenRef = useRef(false);
   useEffect(() => {
     if (embedded) return;  // embedded: host shell handles Esc centrally (avoid duplicate handlers, batch1b review P3-3).
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !saving) onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      // While the discard prompt is open, Esc belongs to it.
+      if (e.key === "Escape" && !saving && !guardOpenRef.current) requestCloseRef.current();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving, embedded]);
+  }, [saving, embedded]);
 
   const usingCustom = preset === "custom";
   const effectiveCron = usingCustom
@@ -1362,6 +1377,35 @@ export function RoutineDrawer({
     && effectiveCron.length > 0
     && !cronErr
     && !saving;
+
+  // Config-form D1: Save is not disabled for missing input; clicking it names each problem under its field.
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"name" | "query" | "workspace" | "schedule", string>>>({});
+  const clearFieldError = (field: keyof typeof fieldErrors) => setFieldErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
+  const requestSave = () => {
+    if (saving) return;
+    const found: typeof fieldErrors = {};
+    if (!name.trim()) found.name = tCommon("field_required", { field: t("field_name") });
+    if (!query.trim()) found.query = tCommon("field_required", { field: t("field_query") });
+    if (!workspaceId) found.workspace = tCommon("field_required", { field: t("field_workspace") });
+    if (!effectiveCron && !cronErr) found.schedule = t("cron_required");
+    setFieldErrors(found);
+    if (Object.values(found).some(Boolean) || cronErr) {
+      if (cronErr || found.schedule) setAdvOpen(true);
+      focusFirstInvalid();
+      return;
+    }
+    void save();
+  };
+
+  // Leave guard (config-form §4): the baseline is what the form held just before the first edit, so defaults filled
+  // in after opening (the first Space, a deep-linked workflow) do not count as changes.
+  const snapshot = JSON.stringify([name, query, workspaceId, effectiveCron, tz, strategy, emails, sendEmail, deliverMode, boundRef ? boundWorkflowKey(boundRef) : null, emailDraft.trim()]);
+  const baselineRef = useRef<string | null>(null);
+  const noteBaseline = () => { if (baselineRef.current === null) baselineRef.current = snapshot; };
+  const dirty = baselineRef.current !== null && snapshot !== baselineRef.current;
+  const { requestClose, guardDialog } = useDirtyCloseGuard(!embedded && dirty && !saving, onClose);
+  requestCloseRef.current = requestClose;
+  guardOpenRef.current = Boolean(guardDialog);
 
   const save = async () => {
     if (!canSave) return;
@@ -1453,7 +1497,7 @@ export function RoutineDrawer({
     embedded ? (
       <>{inner}</>
     ) : (
-      <div className="routine-drawer-scrim legacy-sched-scrim" onClick={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+      <div className="routine-drawer-scrim legacy-sched-scrim" onClick={(e) => { if (e.target === e.currentTarget && !saving) requestClose(); }}>
         <div className="routine-drawer legacy-sched-drawer" role="dialog" aria-modal="true">
           {inner}
         </div>
@@ -1469,12 +1513,12 @@ export function RoutineDrawer({
             <div className="legacy-sched-dr-eyebrow">{mode === "new" ? t("drawer_new_eyebrow") : t("drawer_edit_eyebrow")}</div>
             <div className="legacy-sched-dr-title">{mode === "new" ? t("drawer_new_title") : t("drawer_edit_title")}</div>
           </div>
-          <IconBtn title={t("cancel")} onClick={onClose}><X size={18} /></IconBtn>
+          <IconBtn title={t("cancel")} onClick={requestClose}><X size={18} /></IconBtn>
         </div>
         )}
 
         {/* body */}
-        <div className={`legacy-sched-dr-body${copilotEnabled ? " ccp" : ""}`}>
+        <div className={`legacy-sched-dr-body${copilotEnabled ? " ccp" : ""}`} onChangeCapture={noteBaseline} onClickCapture={noteBaseline} onKeyDownCapture={noteBaseline}>
           {/* embedded (chat drawer) omits AiFillPanel: chat itself generates suggestions; another "生成" action
               would overwrite them, and design drawer body contains only form (R2 review P2-6). */}
           {copilotEnabled && !embedded ? (
@@ -1488,29 +1532,36 @@ export function RoutineDrawer({
             />
           ) : null}
           {/* Name */}
-          <Field label={t("field_name")} counter={`${name.length} / ${NAME_MAX}`} ctl={copilotEnabled} ai={fieldAi("name")}>
+          <Field id={`${fieldIdBase}-name`} label={t("field_name")} counter={`${name.length} / ${NAME_MAX}`} ctl={copilotEnabled} ai={fieldAi("name")} error={fieldErrors.name}>
             <input className="legacy-sched-inp"
+              id={`${fieldIdBase}-name`}
+              aria-invalid={fieldErrors.name ? true : undefined}
+              aria-describedby={fieldErrors.name ? `${fieldIdBase}-name-error` : undefined}
               maxLength={NAME_MAX}
               value={name}
               placeholder={t("field_name_placeholder")}
-              onChange={(e) => { touchAiField("name"); setName(e.target.value); }}
+              onChange={(e) => { touchAiField("name"); setName(e.target.value); clearFieldError("name"); }}
             />
           </Field>
 
           {/* Query */}
-          <Field label={t("field_query")} help={t("field_query_help")} ctl={copilotEnabled} ai={fieldAi("query")}>
+          <Field id={`${fieldIdBase}-query`} label={t("field_query")} help={t("field_query_help")} ctl={copilotEnabled} ai={fieldAi("query")} error={fieldErrors.query}>
             <textarea className="legacy-sched-inp-textarea"
+              id={`${fieldIdBase}-query`}
+              aria-invalid={fieldErrors.query ? true : undefined}
+              aria-describedby={fieldErrors.query ? `${fieldIdBase}-query-error` : `${fieldIdBase}-query-help`}
               value={query}
               placeholder={t("field_query_placeholder")}
-              onChange={(e) => { touchAiField("query"); setQuery(e.target.value); }}
+              onChange={(e) => { touchAiField("query"); setQuery(e.target.value); clearFieldError("query"); }}
             />
           </Field>
 
           {/* Bind solidified workflow (unavailable endpoint = omit region; remaining form behavior unchanged). */}
           {showWorkflowField ? (
             <div ref={workflowFieldRef}>
-              <Field label={t("field_workflow")} help={t("field_workflow_help")}>
+              <Field id={`${fieldIdBase}-workflow`} label={t("field_workflow")} help={t("field_workflow_help")} optional={tCommon("optional")}>
                 <SelectBox
+                  id={`${fieldIdBase}-workflow`}
                   value={boundRef ? boundWorkflowKey(boundRef) : ""}
                   onChange={(v) => setBoundRef(v ? parseBindParam(v) : null)}
                   testId="bound-workflow"
@@ -1523,7 +1574,7 @@ export function RoutineDrawer({
                       <optgroup key={form} label={t(`workflow_group_${form}`)}>
                         {group.map((w) => (
                           <option key={boundWorkflowKey(w)} value={boundWorkflowKey(w)}>
-                            {w.display_name}
+                            {workflowLabel(w.display_name || w.id_or_name)}
                           </option>
                         ))}
                       </optgroup>
@@ -1531,7 +1582,7 @@ export function RoutineDrawer({
                   })}
                   {/* Existing binding no longer bindable (deleted / lost access / flag off); still display and allow clearing. */}
                   {boundRef && !boundItem ? (
-                    <option value={boundWorkflowKey(boundRef)}>{boundRef.id_or_name}</option>
+                    <option value={boundWorkflowKey(boundRef)}>{workflowLabel(boundRef.id_or_name)}</option>
                   ) : null}
                 </SelectBox>
                 {boundRef ? (
@@ -1541,7 +1592,7 @@ export function RoutineDrawer({
                     </span>
                     <span className="legacy-sched-bound-text">
                       <b className="legacy-sched-strong">
-                        {boundItem?.display_name ?? boundRef.id_or_name}
+                        {workflowLabel(boundItem?.display_name || boundRef.id_or_name)}
                       </b>
                       {boundItem && !boundItem.is_own && (boundItem.author_name || boundItem.author) ? (
                         <span className="legacy-sched-bound-by">
@@ -1567,8 +1618,8 @@ export function RoutineDrawer({
           ) : null}
 
           {/* Space */}
-          <Field label={t("field_workspace")}>
-            <SelectBox value={workspaceId} onChange={setWorkspaceId} disabled={mode === "edit"}>
+          <Field id={`${fieldIdBase}-workspace`} label={t("field_workspace")} error={fieldErrors.workspace}>
+            <SelectBox id={`${fieldIdBase}-workspace`} invalid={Boolean(fieldErrors.workspace)} value={workspaceId} onChange={(value) => { setWorkspaceId(value); clearFieldError("workspace"); }} disabled={mode === "edit"}>
               {workspaces.length === 0 ? <option value="">—</option> : null}
               {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </SelectBox>
@@ -1577,7 +1628,7 @@ export function RoutineDrawer({
           <Divider />
 
           {/* Schedule */}
-          <Field label={t("field_schedule")} option={t("schedule_min_interval")} ctl={copilotEnabled} ai={fieldAi("schedule")}>
+          <Field label={t("field_schedule")} option={t("schedule_min_interval")} ctl={copilotEnabled} ai={fieldAi("schedule")} error={fieldErrors.schedule} idForError={`${fieldIdBase}-schedule`}>
             <div className="routines-preset-grid legacy-sched-preset-grid">
               {presets.map((p) => (
                 <button
@@ -1659,9 +1710,11 @@ export function RoutineDrawer({
               {advOpen ? (
                 <div className="legacy-sched-adv-body">
                   <input
-                    className={`legacy-sched-inp-mono${cronErr ? " is-err" : ""}`}
+                    className={`legacy-sched-inp-mono${cronErr || fieldErrors.schedule ? " is-err" : ""}`}
+                    aria-label={t("adv_cron")}
+                    aria-invalid={cronErr || fieldErrors.schedule ? true : undefined}
                     value={usingCustom ? customCron : effectiveCron}
-                    onChange={(e) => { touchAiField("schedule"); setPreset("custom"); onCustomCronChange(e.target.value); }}
+                    onChange={(e) => { touchAiField("schedule"); setPreset("custom"); onCustomCronChange(e.target.value); clearFieldError("schedule"); }}
                     placeholder="0 9 * * *"
                   />
                   {cronErr ? (
@@ -1675,8 +1728,8 @@ export function RoutineDrawer({
           </Field>
 
           {/* Timezone */}
-          <Field label={t("field_tz")} ctl={copilotEnabled} ai={fieldAi("tz")}>
-            <SelectBox value={tz} onChange={(v) => { touchAiField("tz"); setTz(v); }}>
+          <Field id={`${fieldIdBase}-tz`} label={t("field_tz")} ctl={copilotEnabled} ai={fieldAi("tz")}>
+            <SelectBox id={`${fieldIdBase}-tz`} value={tz} onChange={(v) => { touchAiField("tz"); setTz(v); }}>
               <option value="Asia/Shanghai">{t("tz_shanghai")}</option>
               <option value="Asia/Hong_Kong">{t("tz_hongkong")}</option>
               <option value="UTC">{t("tz_utc")}</option>
@@ -1712,7 +1765,7 @@ export function RoutineDrawer({
           <Divider />
 
           {/* Notifications */}
-          <Field label={t("field_notify")} counter={t("notify_count", { used: emails.length, max: MAX_EMAILS })} ctl={copilotEnabled} ai={fieldAi("notify")}>
+          <Field id={`${fieldIdBase}-notify`} label={t("field_notify")} optional={tCommon("optional")} counter={t("notify_count", { used: emails.length, max: MAX_EMAILS })} ctl={copilotEnabled} ai={fieldAi("notify")}>
             <div className={`legacy-sched-chips${copilotEnabled ? " chips" : ""}`}>
               {emails.map((e) => (
                 <span key={e} className="legacy-sched-chip">
@@ -1727,6 +1780,7 @@ export function RoutineDrawer({
                 </span>
               ))}
               <input className="legacy-sched-chip-inp"
+                id={`${fieldIdBase}-notify`}
                 value={emailDraft}
                 placeholder={emails.length < MAX_EMAILS ? t("notify_email_placeholder") : ""}
                 disabled={emails.length >= MAX_EMAILS}
@@ -1794,12 +1848,13 @@ export function RoutineDrawer({
           )}
           <span className="legacy-sched-grow" />
           {embedded ? null : (
-            <button type="button" className="legacy-sched-btn-ghost" onClick={onClose} disabled={saving}>{t("cancel")}</button>
+            <button type="button" className="legacy-sched-btn-ghost" onClick={requestClose} disabled={saving}>{t("cancel")}</button>
           )}
-          <button type="button" className={`legacy-sched-btn-pri${canSave ? "" : " is-disabled"}`} disabled={!canSave} onClick={() => void save()}>
+          <button type="button" className="legacy-sched-btn-pri" disabled={saving} onClick={requestSave}>
             {saving ? t("saving") : (footerLabels?.save ?? t("save"))}
           </button>
         </div>
+        {guardDialog}
     </>
   );
 }
@@ -1854,11 +1909,21 @@ function FieldAiMark({ ai }: { ai: FieldAiProps }) {
   return <span className="mk done"><Check size={9} />{ai.t("mk_done")}</span>;
 }
 
+/**
+ * The scheduled-task field row. It stays local because it carries the configuration copilot's per-field AI states
+ * (suggested / kept / accepted) and the character counter, which the shared Field does not have. Since config-form S9
+ * its label names the control (`id`), optional fields say 「可选」 after the label (D1), and a problem found on Save
+ * is written under it (`error`).
+ */
 function Field({
-  label, option, counter, help, children, ai, ctl,
+  id, label, option, optional, counter, help, children, ai, ctl, error, idForError,
 }: {
+  /** The control's id: the label points at it. Leave it out for a group of buttons. */
+  id?: string;
   label: string;
   option?: string;
+  /** The 「可选」 marker text, for fields that may stay empty. */
+  optional?: string;
   counter?: string;
   help?: string;
   children: ReactNode;
@@ -1866,11 +1931,15 @@ function Field({
   /** R4 review P2-15: flag on always mounts .ctl wrapper (bare .ctl unstyled; selectors require .fld state classes),
    *  so ai appearance/disappearance no longer remounts inputs; flag-off omission preserves existing DOM (A4). */
   ctl?: boolean;
+  error?: string;
+  /** Id base for the error line when the field has no single control. */
+  idForError?: string;
 }) {
+  const errorBase = id ?? idForError;
   return (
     <div className={ai ? `legacy-sched-field is-ai fld ${ai.state}` : "legacy-sched-field"}>
       <div className="legacy-sched-field-head">
-        <label className="legacy-sched-field-label">{label}</label>
+        <label className="legacy-sched-field-label" htmlFor={id}>{label}{optional ? <> <span className="settings-field__marker">{optional}</span></> : null}</label>
         {ai ? <FieldAiMark ai={ai} /> : null}
         {option ? <span className="legacy-sched-field-option">{option}</span> : null}
         {counter ? <span className="legacy-sched-field-counter">{counter}</span> : null}
@@ -1891,23 +1960,28 @@ function Field({
       {ai && ai.state === "kept" ? (
         <div className="fld-acts"><span className="why"><Lock size={11} />{ai.t("kept_tip")}</span></div>
       ) : null}
-      {help ? <div className="legacy-sched-help">{help}</div> : null}
+      {error ? <div id={errorBase ? `${errorBase}-error` : undefined} className="legacy-sched-help-err" role="alert">{error}</div> : null}
+      {help ? <div id={id ? `${id}-help` : undefined} className="legacy-sched-help">{help}</div> : null}
     </div>
   );
 }
 
 function SelectBox({
-  value, onChange, disabled, children, testId,
+  id, value, onChange, disabled, children, testId, invalid,
 }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
   disabled?: boolean;
   children: ReactNode;
   testId?: string;
+  invalid?: boolean;
 }) {
   return (
     <div className="legacy-sched-select-wrap">
       <select
+        id={id}
+        aria-invalid={invalid ? true : undefined}
         value={value}
         disabled={disabled}
         data-testid={testId}
@@ -1954,12 +2028,13 @@ function Divider() {
 
 function EmptyState({ t, onNew }: { t: ScheduleT; onNew: () => void }) {
   return (
-    <div className="legacy-ai-sched-empty ai-sched-empty">
-      <div className="legacy-ai-sched-empty-ico ai-sched-empty-ico"><CalendarClock size={26} /></div>
-      <div className="legacy-ai-sched-empty-title ai-sched-empty-title">{t("empty_title")}</div>
-      <div className="legacy-ai-sched-empty-body ai-sched-empty-body">{t("empty_body")}</div>
-      <button type="button" className="legacy-ai-sched-btnpri ai-sched-btnpri" onClick={onNew}><Plus size={15} /> {t("new")}</button>
-    </div>
+    <StateEmpty
+      icon={<CalendarClock />}
+      title={t("empty_title")}
+      body={t("empty_body")}
+      announce="off"
+      primaryAction={{ label: t("new"), onClick: onNew }}
+    />
   );
 }
 

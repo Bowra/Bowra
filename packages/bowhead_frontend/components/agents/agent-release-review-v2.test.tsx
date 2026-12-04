@@ -20,6 +20,9 @@ vi.mock("@/lib/agents-api", () => ({
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/use-toast", () => ({ toast }));
+vi.mock("@/lib/use-app-router", () => ({
+  useAppRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), back: vi.fn(), forward: vi.fn(), refresh: vi.fn() }),
+}));
 
 const PRIVATE = { mode: "private" as const, user_count: 0, group_count: 0 };
 const ONE_MEMBER = { mode: "custom" as const, user_count: 1, group_count: 0 };
@@ -117,7 +120,7 @@ describe("AgentReleaseReview with the release bar switch on", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "审批：门店周报" })).toBeTruthy();
     expect(screen.getByRole("note").textContent).toContain("第一次共享：请审全部配置。");
-    expect(screen.getByRole("link", { name: "团队审批" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "待审批" }).getAttribute("href")).toBe("/agents/manage/governance/");
     const what = screen.getByRole("region", { name: "这次改了什么" });
     expect(within(what).getByText("提交说明：「共享给 dogfood 测试账号」")).toBeTruthy();
     expect(within(what).getByText(/仅自己 → 指定成员 1 人/)).toBeTruthy();
@@ -169,7 +172,9 @@ describe("AgentReleaseReview with the release bar switch on", () => {
     expect(screen.queryByRole("button", { name: "批准并发布 v3" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "复制链接" }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining("/agents/detail/?id=osa_1")));
-    expect(toast).toHaveBeenCalledWith({ kind: "success", text: "已复制链接" });
+    // The button itself says it worked (controls standard 复制按钮), instead of a toast.
+    expect(await screen.findByRole("button", { name: "已复制链接" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "返回待审批" }).getAttribute("href")).toBe("/agents/manage/governance/");
   });
 
   it("folds the full configuration for a later shared release and states what changed", async () => {

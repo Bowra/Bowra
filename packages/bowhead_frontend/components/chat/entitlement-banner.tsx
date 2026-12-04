@@ -1,78 +1,44 @@
 "use client";
 
 /**
- * Licensing FE slice A (§13.2) — entitlement status banner.
+ * Licensing FE slice A (§13.2) — entitlement condition banner.
  *
- * Full-width strip pinned below the top nav (mounted in main.v2-main after
- * v2-main-head, app/page.tsx), pushing the workspace down — never an overlay.
- * `active` renders nothing (healthy is silent). State comes from the
- * entitlement-store (X-Entitlement-Health on a 200, or the 402/403 deny code).
- * Verbatim translation of design/entitlement-banner/entitlement-banner.html.
+ * A shared Banner below the top nav (mounted in main.v2-main after v2-main-head, app/page.tsx) that pushes the
+ * workspace down — never an overlay. `active` renders nothing (healthy is silent). State comes from the
+ * entitlement-store (X-Entitlement-Health on a 200, or the 402/403 deny code). The Banner carries the state
+ * (`data-state`) and the test id, and `.ent-banner` places it under the top bar.
  *
- * CN copy is locked here (mirrors error-messages.ts — no LLM/i18n leakage; the
- * product is zh-CN first). Action links/CTAs route to LICENSE_ACTION_HREF — the
- * in-app admin licensing home by default (no dead `#` links); an external
- * sales/support portal can be supplied via NEXT_PUBLIC_BOWHEAD_LICENSE_CONTACT_URL.
- * An online activation/renewal flow is Phase 3 (out of scope).
+ * Copy comes from the `entitlement` messages, except the tamper error code, which is shown verbatim as a support
+ * reference (confirmed by the product owner on 2026-11-30). Action links route to LICENSE_ACTION_HREF — the in-app admin licensing home by
+ * default (no dead `#` links); an external sales/support portal can be supplied via
+ * NEXT_PUBLIC_BOWHEAD_LICENSE_CONTACT_URL, which opens in the same tab as before. An online activation/renewal flow is
+ * Phase 3 (out of scope).
  */
 
 import { useTranslations } from "next-intl";
 
 import { useEntitlement } from "@/lib/entitlement-store";
-import { appPath } from "@/lib/base-path";
 import {
   BadgeCheck as LucideBadgeCheck,
   CircleX as LucideCircleX,
   Lock as LucideLock,
   RotateCw as LucideRotateCw,
-  TriangleAlert as LucideTriangleAlert,
   Upload as LucideUpload,
-  X as LucideX,
+  type LucideIcon,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { CharIconText } from "@/components/char-icon";
+import { Badge } from "@/components/ui/badge";
+import { Banner } from "@/components/ui/banner";
+import { ButtonLink } from "@/components/ui/button-link";
 
-/** Where Renew / Upload License / Contact Support / View Reason point. Admin licensing home by default.
- *  `appPath` is a no-op on the external-URL override, so this stays safe either way. */
-const LICENSE_ACTION_HREF = appPath(
-  process.env.NEXT_PUBLIC_BOWHEAD_LICENSE_CONTACT_URL || "/team/settings/license/",
-);
+/** Where Renew / Upload License / Contact Support / View Reason point: an unprefixed app route (ButtonLink adds the
+ *  public-entry prefix) or the external override URL. */
+const LICENSE_ACTION_HREF = process.env.NEXT_PUBLIC_BOWHEAD_LICENSE_CONTACT_URL || "/team/settings/license/";
 
-const IconWarn = () => (
-  <LucideGlyph icon={LucideTriangleAlert} size={13} />
-);
-const IconStop = () => (
-  <LucideGlyph icon={LucideCircleX} size={13} />
-);
-const IconServer = () => (
-  <LucideGlyph icon={LucideBadgeCheck} size={13} />
-);
-const IconCrit = () => (
-  <LucideGlyph icon={LucideTriangleAlert} size={13} />
-);
 const IconLock = () => (
   <LucideGlyph icon={LucideLock} size={12} />
 );
-const IconUpload = () => (
-  <LucideGlyph icon={LucideUpload} size={13} />
-);
-const IconDegraded = () => (
-  <LucideGlyph icon={LucideRotateCw} size={11} />
-);
-const IconClose = () => (
-  <LucideGlyph icon={LucideX} size={13} />
-);
-
-/** Read-only badge (lock + read-only mode) shared by the banner strip and the composer chip. */
-function RoBadge() {
-  const t = useTranslations("entitlement");
-  return (
-    <span className="ent-banner__ro">
-      <IconLock />
-      {t("read_only")}
-    </span>
-  );
-}
 
 /** The persistent read-only chip rendered near the composer input (over_grace / suspended). */
 export function EntitlementReadOnlyChip() {
@@ -88,11 +54,30 @@ export function EntitlementReadOnlyChip() {
 function DegradedTag() {
   const t = useTranslations("entitlement");
   return (
-    <span className="ent-banner__degraded">
-      <IconDegraded />
-      {t("degraded_tag")}
-    </span>
+    <>
+      {" "}
+      <Badge tone="outline" size="sm">{t("degraded_tag")}</Badge>
+    </>
   );
+}
+
+/** A license action: secondary for the main step, ghost for the reading link (with ↗ when it leads elsewhere). */
+function LicenseLink({ children, main = false, outward = false, icon }: {
+  children: string;
+  main?: boolean;
+  outward?: boolean;
+  icon?: LucideIcon;
+}) {
+  return (
+    <ButtonLink href={LICENSE_ACTION_HREF} size="sm" variant={main ? "secondary" : "ghost"} icon={icon} external={false}>
+      {outward ? <CharIconText ch="↗" at="end">{children}</CharIconText> : children}
+    </ButtonLink>
+  );
+}
+
+/** Names the state for tests and diagnostics, and places the Banner under the top bar. */
+function placed(state: string) {
+  return { className: "ent-banner", "data-testid": "ent-banner", "data-state": state } as const;
 }
 
 /** YYYY-MM-DD from an ISO grace-until (handles both date-only and full timestamps). */
@@ -107,98 +92,100 @@ export function EntitlementBanner() {
   if (!ent.visible) return null;
 
   const { health, graceUntil, degraded, dismissible, dismiss } = ent;
-  const dismissBtn = dismissible ? (
-    <button className="ent-banner__x" type="button" aria-label={t("close")} onClick={dismiss}>
-      <IconClose />
-    </button>
-  ) : null;
+  const onDismiss = dismissible ? dismiss : undefined;
+  const dismissLabel = t("close");
 
-  // ── grace — amber warning, dismissible (re-appears next session) ──
+  // ── grace — warning, dismissible (re-appears next session) ──
   if (health === "grace") {
     return (
-      <div role="status" aria-live="polite" className="ent-banner ent-banner--status" data-testid="ent-banner" data-state="grace">
-        <span className="ent-banner__icon" aria-hidden><IconWarn /></span>
-        <span className="ent-banner__msg">
-          {t("grace_msg_before")}<span className="date">{fmtGraceDate(graceUntil)}</span>{t("grace_msg_after")}
-        </span>
+      <Banner
+        {...placed("grace")}
+        tone="warning"
+        onDismiss={onDismiss}
+        dismissLabel={dismissLabel}
+        actions={<LicenseLink outward>{t("contact_sales_renew")}</LicenseLink>}
+      >
+        {t("grace_msg_before")}<b>{fmtGraceDate(graceUntil)}</b>{t("grace_msg_after")}
         {degraded ? <DegradedTag /> : null}
-        <span className="ent-banner__spacer" />
-        <a className="ent-banner__link" href={LICENSE_ACTION_HREF}><CharIconText ch="↗" at="end">{t("contact_sales_renew")}</CharIconText></a>
-        {dismissBtn}
-      </div>
+      </Banner>
     );
   }
 
   // ── over_grace — read-only, persistent ──
   if (health === "over_grace") {
     return (
-      <div role="alert" className="ent-banner ent-banner--error" data-testid="ent-banner" data-state="over_grace">
-        <RoBadge />
-        <span className="ent-banner__msg">
-          {t("over_grace_msg_before")}<b>{t("read_only")}</b>{t("over_grace_msg_after")}
-        </span>
+      <Banner
+        {...placed("over_grace")}
+        tone="error"
+        icon={<LucideGlyph icon={LucideLock} size={16} />}
+        title={t("read_only")}
+        actions={(
+          <>
+            <LicenseLink outward>{t("contact_sales_renew")}</LicenseLink>
+            <LicenseLink main>{t("renew_now")}</LicenseLink>
+          </>
+        )}
+      >
+        {t("over_grace_msg_before")}<b>{t("read_only")}</b>{t("over_grace_msg_after")}
         {degraded ? <DegradedTag /> : null}
-        <span className="ent-banner__spacer" />
-        <a className="ent-banner__link" href={LICENSE_ACTION_HREF}><CharIconText ch="↗" at="end">{t("contact_sales_renew")}</CharIconText></a>
-        <a className="ent-banner__cta" href={LICENSE_ACTION_HREF}>{t("renew_now")}</a>
-      </div>
+      </Banner>
     );
   }
 
   // ── suspended — admin-directed, no self-serve CTA ──
   if (health === "suspended") {
     return (
-      <div role="alert" className="ent-banner ent-banner--error" data-testid="ent-banner" data-state="suspended">
-        <span className="ent-banner__icon" aria-hidden><IconStop /></span>
-        <span className="ent-banner__msg">
-          <b>{t("suspended_team")}</b>{t("suspended_msg_after")}
-        </span>
-        <span className="ent-banner__ro" style={{ marginLeft: 2 }}>{t("read_only")}</span>
-        <span className="ent-banner__spacer" />
-        <a className="ent-banner__link" href={LICENSE_ACTION_HREF}><CharIconText ch="↗" at="end">{t("view_suspend_reason")}</CharIconText></a>
-      </div>
+      <Banner
+        {...placed("suspended")}
+        tone="error"
+        icon={<LucideGlyph icon={LucideCircleX} size={16} />}
+        title={t("read_only")}
+        actions={<LicenseLink outward>{t("view_suspend_reason")}</LicenseLink>}
+      >
+        <b>{t("suspended_team")}</b>{t("suspended_msg_after")}
+      </Banner>
     );
   }
 
-  // ── needs_license — on-prem not activated, neutral-urgent ──
+  // ── needs_license — on-prem not activated ──
   if (health === "needs_license") {
     return (
-      <div role="alert" className="ent-banner ent-banner--neutral" data-testid="ent-banner" data-state="needs_license">
-        <span className="ent-banner__icon" aria-hidden><IconServer /></span>
-        <span className="ent-banner__msg">
-          {t("needs_license_before")}<b>{t("needs_license_term")}</b>{t("needs_license_after")}
-        </span>
-        <span className="ent-banner__spacer" />
-        <a className="ent-banner__link" href={LICENSE_ACTION_HREF}>{t("how_to_get_license")}</a>
-        <a className="ent-banner__cta" href={LICENSE_ACTION_HREF}><IconUpload />{t("upload_license")}</a>
-      </div>
+      <Banner
+        {...placed("needs_license")}
+        tone="info"
+        icon={<LucideGlyph icon={LucideBadgeCheck} size={16} />}
+        actions={(
+          <>
+            <LicenseLink>{t("how_to_get_license")}</LicenseLink>
+            <LicenseLink main icon={LucideUpload}>{t("upload_license")}</LicenseLink>
+          </>
+        )}
+      >
+        {t("needs_license_before")}<b>{t("needs_license_term")}</b>{t("needs_license_after")}
+      </Banner>
     );
   }
 
-  // ── tamper — strongest, app hard-blocked ──
+  // ── tamper — strongest, app hard-blocked; the error code stays verbatim ──
   if (health === "tamper") {
     return (
-      <div role="alert" className="ent-banner ent-banner--crit" data-testid="ent-banner" data-state="tamper">
-        <span className="ent-banner__icon" aria-hidden><IconCrit /></span>
-        <span className="ent-banner__msg">
-          <b>{t("tamper_label")}</b>{t("tamper_msg_after")}
-        </span>
-        <span className="ent-banner__spacer" />
-        <span className="ent-banner__code">err · E-LIC-403</span>
-        <a className="ent-banner__cta" href={LICENSE_ACTION_HREF}>{t("contact_support")}</a>
-      </div>
+      <Banner {...placed("tamper")} tone="error" actions={<LicenseLink main>{t("contact_support")}</LicenseLink>}>
+        <b>{t("tamper_label")}</b>{t("tamper_msg_after")} <code translate="no">err · E-LIC-403</code>
+      </Banner>
     );
   }
 
-  // ── active + degraded — quietest standalone strip (informational, never red) ──
+  // ── active + degraded — quietest standalone banner (informational, never red) ──
   if (health === "active" && degraded) {
     return (
-      <div role="status" aria-live="polite" className="ent-banner ent-banner--muted" data-testid="ent-banner" data-state="degraded">
-        <span className="ent-banner__icon" aria-hidden><IconDegraded /></span>
-        <span className="ent-banner__msg">{t("active_degraded_msg")}</span>
-        <span className="ent-banner__spacer" />
-        {dismissBtn}
-      </div>
+      <Banner
+        {...placed("degraded")}
+        icon={<LucideGlyph icon={LucideRotateCw} size={16} />}
+        onDismiss={onDismiss}
+        dismissLabel={dismissLabel}
+      >
+        {t("active_degraded_msg")}
+      </Banner>
     );
   }
 

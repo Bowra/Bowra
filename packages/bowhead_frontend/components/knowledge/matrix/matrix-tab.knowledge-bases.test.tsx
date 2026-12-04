@@ -1,8 +1,7 @@
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.1 Q1): with the knowledge base layout the Extraction tables tab
- * (`records`) lists the extraction-table definitions (create, edit, delete) together with today's extraction
- * results, and the Templates tab keeps only matrix templates, whose New template goes straight to a new matrix.
- * Without the layout both tabs stay exactly as today.
+ * Knowledge bases (PRD §4.1 Q1): the Extraction tables tab (`records`) lists the extraction-table definitions
+ * (create, edit, delete) together with the extraction results, and the Templates tab keeps only matrix templates,
+ * whose New template goes straight to a new matrix.
  */
 import "@testing-library/jest-dom/vitest";
 
@@ -93,7 +92,7 @@ afterEach(cleanup);
 
 describe("MatrixTab · knowledge base layout", () => {
   it("Extraction tables lists the definitions, then their results; no matrix templates", async () => {
-    renderIntl(<MatrixTab section="records" knowledgeBasesLayout />);
+    renderIntl(<MatrixTab section="records" />);
     const definitions = await screen.findByTestId("kb-tpl-group-extraction");
     expect(within(definitions).getByTestId("kb-tpl-extraction-dt_invoice")).toBeInTheDocument();
     expect(within(definitions).getByTestId("kb-tpl-extraction-dt_contract")).toBeInTheDocument();
@@ -114,18 +113,17 @@ describe("MatrixTab · knowledge base layout", () => {
   });
 
   it("New extraction table opens the extraction-table wizard directly", async () => {
-    renderIntl(<MatrixTab section="records" knowledgeBasesLayout />);
+    renderIntl(<MatrixTab section="records" />);
     await screen.findByTestId("kb-tpl-group-extraction");
     const create = await screen.findByTestId("kb-tpl-new");
     expect(create).toHaveTextContent("新建提取表");
     fireEvent.click(create);
-    expect(screen.queryByTestId("kb-tpl-purpose")).not.toBeInTheDocument();
     expect(screen.getByTestId("kt-wizard")).toBeInTheDocument();
   });
 
   it("deleting an extraction table reloads the results listed next to it", async () => {
     mocks.deleteDocType.mockResolvedValue(undefined);
-    renderIntl(<MatrixTab section="records" knowledgeBasesLayout />);
+    renderIntl(<MatrixTab section="records" />);
     const results = await screen.findByTestId("kb-records-section");
     await waitFor(() => expect(within(results).getByTestId("kb-matrix-view-dt_invoice")).toBeInTheDocument());
     mocks.listDocTypes.mockResolvedValue({ items: [seed, group, contracts], stats: {} });
@@ -138,7 +136,7 @@ describe("MatrixTab · knowledge base layout", () => {
 
   it("Templates keeps only matrix templates; New template goes straight to a new matrix", async () => {
     mocks.search = "tab=templates";
-    renderIntl(<MatrixTab section="templates" knowledgeBasesLayout />);
+    renderIntl(<MatrixTab section="templates" />);
     const flat = await screen.findByTestId("kb-tpl-flat");
     const order = Array.from(flat.querySelectorAll("section[data-testid^='kb-tpl-group-']")).map((el) => el.getAttribute("data-testid"));
     expect(order).toEqual(["kb-tpl-group-seed", "kb-tpl-group-mine", "kb-tpl-group-team"]);
@@ -146,28 +144,6 @@ describe("MatrixTab · knowledge base layout", () => {
     const create = await screen.findByTestId("kb-tpl-new");
     expect(create).toHaveTextContent("新建模板");
     fireEvent.click(create);
-    expect(screen.queryByTestId("kb-tpl-purpose")).not.toBeInTheDocument();
     expect(mocks.push).toHaveBeenCalledWith("/knowledge?tab=matrix&new=1");
-  });
-});
-
-describe("MatrixTab · switch off (no layout)", () => {
-  it("Extracted results stays today's results list only", async () => {
-    renderIntl(<MatrixTab section="records" />);
-    const results = await screen.findByTestId("kb-records-section");
-    expect(results.querySelector(".viewhd")).toHaveTextContent("按提取表从文件中提取出的结果，可以在对话里直接查询。");
-    await waitFor(() => expect(within(results).getByTestId("kb-matrix-view-dt_invoice")).toBeInTheDocument());
-    expect(screen.queryByTestId("kb-tpl-group-extraction")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("kb-tpl-new")).not.toBeInTheDocument();
-  });
-
-  it("Templates keeps every group and asks the purpose first", async () => {
-    mocks.search = "tab=templates";
-    renderIntl(<MatrixTab section="templates" />);
-    const flat = await screen.findByTestId("kb-tpl-flat");
-    const order = Array.from(flat.querySelectorAll("section[data-testid^='kb-tpl-group-']")).map((el) => el.getAttribute("data-testid"));
-    expect(order).toEqual(["kb-tpl-group-seed", "kb-tpl-group-mine", "kb-tpl-group-team", "kb-tpl-group-extraction"]);
-    fireEvent.click(await screen.findByTestId("kb-tpl-new"));
-    expect(screen.getByTestId("kb-tpl-purpose")).toBeInTheDocument();
   });
 });

@@ -7,7 +7,7 @@
  * Three states: loading shows skeleton / empty shows guidance / error shows retry button.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -18,8 +18,13 @@ import {
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import { useAppRouter } from "@/lib/use-app-router";
 import { toast } from "@/lib/use-toast";
-import { DialogShell } from "@/components/ui/dialog";
-import { CharIcon } from "@/components/char-icon";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/input";
+import { FilterMenuButton } from "@/components/ui/filter-menu-button";
+import { EmptyState } from "@/components/ui/state-block";
+import { AttentionSeverityBadge } from "./credit-badges";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
 // Compact number formatting: 1234567 → "1.2M", 1234 → "1.2k", without Intl.NumberFormat
@@ -29,6 +34,13 @@ function fmt(n: number): string {
   if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   return n.toLocaleString();
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+/** A credit amount with the product's credit unit; `count` picks the plural form. */
+function creditAmount(t: Translate, amount: string, count: number): string {
+  return t("credit_amount", { amount, count });
 }
 
 type ViewMode = "attention" | "top_users" | "top_workspaces";
@@ -72,16 +84,7 @@ export function SummaryCard({
   if (error) {
     return (
       <section className="legacy-credits-card">
-        <div className="legacy-credits-summary-error">
-          {error}
-        </div>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="ui-btn legacy-credits-summary-retry"
-        >
-          {t("error_retry")}
-        </button>
+        <EmptyState kind="error" layout="plain" title={error} primaryAction={{ label: t("error_retry"), onClick: onRetry }} />
       </section>
     );
   }
@@ -89,9 +92,7 @@ export function SummaryCard({
   if (!summary) {
     return (
       <section className="legacy-credits-card">
-        <div className="legacy-credits-summary-empty">
-          {t("empty_summary")}
-        </div>
+        <EmptyState layout="plain" title={t("empty_summary")} />
       </section>
     );
   }
@@ -110,15 +111,18 @@ export function SummaryCard({
       <div className="legacy-credits-stats">
         <Stat
           label={t("team_pool")}
-          value={`${fmt(summary.team.balance)} / ${fmt(summary.team.quota)} ⚡`}
-          subValue={`${usedPct}% used`}
+          value={creditAmount(t, `${fmt(summary.team.balance)} / ${fmt(summary.team.quota)}`, summary.team.quota)}
+          subValue={t("team_pool_used_pct", { pct: usedPct })}
           tone={poolTone}
           progress={usedPct}
         />
         <Stat
           label={t("last_30d_spend")}
-          value={`${fmt(summary.last_30d.spend)} ⚡`}
-          subValue={`${summary.last_30d.turns} turns · ${fmt(summary.last_30d.tokens_in + summary.last_30d.tokens_out)} tokens`}
+          value={creditAmount(t, fmt(summary.last_30d.spend), summary.last_30d.spend)}
+          subValue={t("last_30d_activity", {
+            turns: summary.last_30d.turns,
+            tokens: fmt(summary.last_30d.tokens_in + summary.last_30d.tokens_out),
+          })}
         />
         <Stat
           label={t("active_users_7d")}
@@ -129,19 +133,18 @@ export function SummaryCard({
 
       <div className="legacy-credits-views">
         <div className="legacy-credits-views-head">
-          <span className="legacy-credits-label" id="credits-view-by-label">
-            {t("attention_view_by")}
-          </span>
-          <select
+          <FilterMenuButton<ViewMode>
             value={view}
-            onChange={(e) => setView(e.target.value as ViewMode)}
-            aria-labelledby="credits-view-by-label"
-            className="ui-input legacy-credits-view-select"
-          >
-            <option value="attention">{t("view_attention")}</option>
-            <option value="top_users">{t("view_top_users")}</option>
-            <option value="top_workspaces">{t("view_top_workspaces")}</option>
-          </select>
+            onChange={setView}
+            options={[
+              { value: "attention", label: t("view_attention") },
+              { value: "top_users", label: t("view_top_users") },
+              { value: "top_workspaces", label: t("view_top_workspaces") },
+            ]}
+            format={(value) => t("attention_view_by_value", { value })}
+            menuLabel={t("attention_view_by")}
+            active={false}
+          />
         </div>
         {view === "attention" && (
           (summary.activation_attention?.length ?? 0) > 0 ? (
@@ -272,22 +275,24 @@ function ActivationAttentionList({
           recommended?.label ?? item.recommended_action_key,
         );
         const disabledLabel = attentionDisabledLabel(t, recommended?.disabled_reason);
+        const evidence = formatEvidence(item, t);
         return (
           <li key={item.attention_item_id} className="legacy-credits-attn-item">
             <div className="legacy-credits-min0">
               <div className="legacy-credits-attn-subject-row">
-                <SeverityBadge severity={item.severity} />
+                <AttentionSeverityBadge severity={item.severity} />
                 <span className="legacy-credits-mono legacy-credits-ellipsis">
                   {subject}
                 </span>
               </div>
               <div className="legacy-credits-attn-sub">
-                {attentionPolicyLabel(t, item.policy_key)} · {formatEvidence(item, t)}
+                {attentionPolicyLabel(t, item.policy_key)}
+                {evidence ? ` · ${evidence}` : ""}
               </div>
             </div>
             <div className="legacy-credits-min0">
               <div className="legacy-credits-attn-reason legacy-credits-ellipsis">
-                {item.attention_reason || item.action_intent?.reason || "—"}
+                {attentionReasonLabel(t, item)}
               </div>
               <div className="legacy-credits-attn-sub">
                 {t("attention_recommended")}: {actionLabel}
@@ -298,33 +303,37 @@ function ActivationAttentionList({
             </div>
             <div className="legacy-credits-attn-actions">
               {recommended ? (
-                <AttentionButton
-                  disabled={
-                    !actionAllowed ||
-                    !onAction ||
-                    busyKey === `${item.attention_item_id}:action:${recommended.key}`
-                  }
-                  variant="primary"
-                  onClick={() => { void runAction(item, recommended.key); }}
+                <Button
+                  size="sm"
+                  disabled={!actionAllowed || !onAction}
+                  loading={busyKey === `${item.attention_item_id}:action:${recommended.key}`}
+                  onClick={() => {
+                    if (busyKey === `${item.attention_item_id}:action:${recommended.key}`) return;
+                    void runAction(item, recommended.key);
+                  }}
                 >
-                  {busyKey === `${item.attention_item_id}:action:${recommended.key}`
-                    ? "..."
-                    : actionLabel}
-                </AttentionButton>
+                  {actionLabel}
+                </Button>
               ) : null}
               {item.user_id ? (
-                <AttentionButton
+                <Button
+                  size="sm"
                   onClick={() => router.push(`/admin/credits/users?user_id=${encodeURIComponent(item.user_id || "")}`)}
                 >
                   {t("attention_open_user")}
-                </AttentionButton>
+                </Button>
               ) : null}
-              <AttentionButton
-                disabled={!onStateChange || busyKey === `${item.attention_item_id}:dismissed`}
-                onClick={() => setDismissTarget(item)}
+              <Button
+                size="sm"
+                disabled={!onStateChange}
+                loading={busyKey === `${item.attention_item_id}:dismissed`}
+                onClick={() => {
+                  if (busyKey === `${item.attention_item_id}:dismissed`) return;
+                  setDismissTarget(item);
+                }}
               >
-                {busyKey === `${item.attention_item_id}:dismissed` ? "..." : t("attention_dismiss")}
-              </AttentionButton>
+                {t("attention_dismiss")}
+              </Button>
             </div>
           </li>
         );
@@ -352,9 +361,13 @@ function AttentionList({ items }: { items: CreditSummary["view_attention"] }) {
         <li key={u.user_id} className="legacy-credits-list-item legacy-credits-list-item--center">
           <span className="legacy-credits-mono">{u.email}</span>
           <span className="legacy-credits-list-meta">
-            balance {Math.round(u.balance_pct * 100)}%
-            {u.flags.includes("growth_spike") && ` · 7d ↑${Math.round(u.growth_7d * 100)}%`}
-            {u.flags.includes("new_user") && " · new"}
+            {[
+              t("attention_evidence_balance_pct", { pct: Math.round(u.balance_pct * 100) }),
+              u.flags.includes("growth_spike")
+                ? t("attention_evidence_growth_7d", { pct: Math.round(u.growth_7d * 100) })
+                : null,
+              u.flags.includes("new_user") ? t("attention_evidence_new_user") : null,
+            ].filter(Boolean).join(" · ")}
           </span>
         </li>
       ))}
@@ -372,103 +385,44 @@ function DismissAttentionModal({
   onDismiss: (reason: string) => void;
 }) {
   const t = useTranslations("admin.credits");
+  const reasonId = useId();
   const [reason, setReason] = useState("watch_later");
   return (
-    <DialogShell
+    <Dialog
+      title={t("attention_dismiss_title")}
       onClose={onCancel}
       busy={busy}
-      label={t("attention_dismiss_title")}
-      backdropStyle={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 60,
-        background: "color-mix(in srgb, var(--c-ink) 28%, transparent)",
-        display: "grid",
-        placeItems: "center",
-        padding: 16,
-      }}
-      panelStyle={{
-        width: "min(420px, 100%)",
-        background: "var(--c-surface)",
-        color: "var(--c-ink-1)",
-        border: "1px solid var(--c-line)",
-        borderRadius: 8,
-        boxShadow: "0 18px 42px rgba(0,0,0,0.22)",
-        padding: 16,
-      }}
+      width={420}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onCancel}>
+            {t("attention_dismiss_cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            onClick={() => {
+              if (!busy) onDismiss(reason);
+            }}
+          >
+            {t("attention_dismiss_confirm")}
+          </Button>
+        </>
+      }
     >
-      <h3 className="legacy-credits-dismiss-title">
-        {t("attention_dismiss_title")}
-      </h3>
-      <label className="legacy-credits-dismiss-field">
-        {t("attention_dismiss_reason")}
-        <select
+      <Field id={reasonId} label={t("attention_dismiss_reason")}>
+        <Select
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          className="ui-input legacy-credits-dismiss-select"
-        >
-          <option value="watch_later">{t("attention_dismiss_reason_watch_later")}</option>
-          <option value="handled_offline">{t("attention_dismiss_reason_handled_offline")}</option>
-          <option value="expected_demo">{t("attention_dismiss_reason_expected_demo")}</option>
-          <option value="not_relevant">{t("attention_dismiss_reason_not_relevant")}</option>
-        </select>
-      </label>
-      <div className="legacy-credits-dismiss-foot">
-        <AttentionButton disabled={busy} onClick={onCancel}>
-          {t("attention_dismiss_cancel")}
-        </AttentionButton>
-        <AttentionButton
-          disabled={busy}
-          variant="primary"
-          onClick={() => onDismiss(reason)}
-        >
-          {busy ? "..." : t("attention_dismiss_confirm")}
-        </AttentionButton>
-      </div>
-    </DialogShell>
-  );
-}
-
-function SeverityBadge({ severity }: { severity: CreditActivationAttentionItem["severity"] }) {
-  const t = useTranslations("admin.credits");
-  const label = severity === "critical"
-    ? t("attention_severity_critical")
-    : severity === "warning"
-    ? t("attention_severity_warning")
-    : t("attention_severity_info");
-  const tone = severity === "critical"
-    ? "is-critical"
-    : severity === "warning"
-    ? "is-warning"
-    : "is-info";
-  return (
-    <span className={`legacy-credits-severity ${tone}`}>
-      {label}
-    </span>
-  );
-}
-
-function AttentionButton({
-  disabled,
-  variant = "secondary",
-  onClick,
-  children,
-}: {
-  disabled?: boolean;
-  variant?: "primary" | "secondary";
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  const primary = variant === "primary";
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={`ui-btn${primary ? " ui-btn--primary" : ""} legacy-credits-attn-btn${primary ? " is-primary" : ""}`}
-    >
-      {children}
-    </button>
+          onValueChange={setReason}
+          options={[
+            { value: "watch_later", label: t("attention_dismiss_reason_watch_later") },
+            { value: "handled_offline", label: t("attention_dismiss_reason_handled_offline") },
+            { value: "expected_demo", label: t("attention_dismiss_reason_expected_demo") },
+            { value: "not_relevant", label: t("attention_dismiss_reason_not_relevant") },
+          ]}
+        />
+      </Field>
+    </Dialog>
   );
 }
 
@@ -525,6 +479,31 @@ function attentionDisabledLabel(
   }
 }
 
+/**
+ * The reason sentence comes from the item's stable policy key; the backend's English sentence is only the fallback
+ * for a policy this client does not know yet.
+ */
+function attentionReasonLabel(t: Translate, item: CreditActivationAttentionItem): string {
+  switch (item.policy_key) {
+    case "low_balance_power_user":
+      return t("attention_reason_low_balance_power_user");
+    case "critical_balance_active_user":
+      return t("attention_reason_critical_balance_active_user");
+    case "blocked_valuable_user":
+      return t("attention_reason_blocked_valuable_user");
+    case "growth_spike":
+      return t("attention_reason_growth_spike");
+    case "new_user_activated":
+      return t("attention_reason_new_user_activated");
+    case "team_pool_critical":
+      return t("attention_reason_team_pool_critical");
+    case "team_pool_warning":
+      return t("attention_reason_team_pool_warning");
+    default:
+      return item.attention_reason || item.action_intent?.reason || "—";
+  }
+}
+
 function attentionPolicyLabel(t: (key: string) => string, policyKey: string): string {
   switch (policyKey) {
     case "low_balance_power_user":
@@ -546,10 +525,7 @@ function attentionPolicyLabel(t: (key: string) => string, policyKey: string): st
   }
 }
 
-function formatEvidence(
-  item: CreditActivationAttentionItem,
-  t: (key: string, values?: Record<string, string | number>) => string,
-): string {
+function formatEvidence(item: CreditActivationAttentionItem, t: Translate): string {
   const evidence = item.evidence ?? {};
   const balancePct = typeof evidence.balance_pct === "number"
     ? t("attention_evidence_balance_pct", { pct: Math.round(evidence.balance_pct * 100) })
@@ -560,18 +536,19 @@ function formatEvidence(
   const spend = typeof evidence.spend_7d === "number" && evidence.spend_7d > 0
     ? t("attention_evidence_spend_7d", { spend: fmt(evidence.spend_7d) })
     : null;
-  return [balancePct, blocks, spend].filter(Boolean).join(" · ") || item.state;
+  return [balancePct, blocks, spend].filter(Boolean).join(" · ");
 }
 
 
 function TopUserList({ items }: { items: CreditSummary["view_top_users"] }) {
+  const t = useTranslations("admin.credits");
   if (items.length === 0) return <div className="legacy-credits-dash">—</div>;
   return (
     <ul className="legacy-credits-list">
       {items.map((u) => (
         <li key={u.user_id} className="legacy-credits-list-item">
           <span className="legacy-credits-mono">{u.email}</span>
-          <span>{fmt(u.spend)} <CharIcon ch="⚡" /></span>
+          <span>{creditAmount(t, fmt(u.spend), u.spend)}</span>
         </li>
       ))}
     </ul>
@@ -579,15 +556,16 @@ function TopUserList({ items }: { items: CreditSummary["view_top_users"] }) {
 }
 
 function TopWorkspaceList({ items }: { items: CreditSummary["view_top_workspaces"] }) {
+  const t = useTranslations("admin.credits");
   if (items.length === 0) return <div className="legacy-credits-dash">—</div>;
   return (
     <ul className="legacy-credits-list">
       {items.map((w) => (
         <li key={w.workspace_id ?? "_no_ws_"} className="legacy-credits-list-item">
           <span className="legacy-credits-mono">
-            {w.workspace_id ?? "(no workspace)"}
+            {w.workspace_id ?? t("top_workspace_none")}
           </span>
-          <span>{fmt(w.spend)} <CharIcon ch="⚡" /></span>
+          <span>{creditAmount(t, fmt(w.spend), w.spend)}</span>
         </li>
       ))}
     </ul>

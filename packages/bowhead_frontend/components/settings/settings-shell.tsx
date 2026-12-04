@@ -22,10 +22,14 @@ import {
   teamRoleForUser,
   type SettingsTeamRole,
 } from "@/lib/settings-navigation";
-import { CapabilityLink } from "@/components/capabilities/capability-link";
-import { LucideGlyph } from "@/components/icon-refresh";
-import { ChevronLeft } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { SettingsHeaderHost } from "@/components/shell/settings-header-slot";
+import { BackLink } from "@/components/ui/back-link";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { EmptyState } from "@/components/ui/state-block";
 import { AccessWhoCanHelp } from "@/components/access/access-request-panel";
 import { accessRequestsEnabledFrom } from "@/lib/use-access-requests-enabled";
 import { SaveBarSlotContext } from "@/components/ui/save-bar";
@@ -73,12 +77,7 @@ type ResourceReturn = { href: string; label: string } | null;
 /** Small "‹ Back to …" return link above the page title (Capability Center design brief, page header). */
 function ResourceReturnLink({ destination }: { destination: ResourceReturn }) {
   const t = useTranslations("sidebar.centers");
-  return destination ? (
-    <CapabilityLink className="settings-breadcrumb" href={destination.href}>
-      <LucideGlyph icon={ChevronLeft} size={14} aria-hidden="true" />
-      <span>{t("back_to_resource", { name: t(destination.label) })}</span>
-    </CapabilityLink>
-  ) : null;
+  return destination ? <BackLink href={destination.href} label={t("back_to_resource", { name: t(destination.label) })} /> : null;
 }
 
 /**
@@ -87,12 +86,7 @@ function ResourceReturnLink({ destination }: { destination: ResourceReturn }) {
  */
 function TeamSettingsBreadcrumb() {
   const navT = useTranslations("settings.nav");
-  return (
-    <CapabilityLink className="settings-breadcrumb" href="/team/settings/">
-      <LucideGlyph icon={ChevronLeft} size={14} aria-hidden="true" />
-      <span>{navT("team_settings")}</span>
-    </CapabilityLink>
-  );
+  return <BackLink href="/team/settings/" label={navT("team_settings")} />;
 }
 
 function ContextualResourceReturn({ active, fallback }: { active: Tab; fallback: ResourceReturn }) {
@@ -102,17 +96,39 @@ function ContextualResourceReturn({ active, fallback }: { active: Tab; fallback:
   return <ResourceReturnLink destination={origin ?? fallback} />;
 }
 
+// The head slot lives in a light module (no AdminShell), so components reused outside settings can use it directly.
+export {
+  SettingsHeaderHost,
+  SettingsHeaderSlot,
+  useSettingsHeaderSlot,
+  type SettingsHeaderSlotContent,
+} from "@/components/shell/settings-header-slot";
+
 export function SettingsShell({
   active,
   children,
   scope,
   returnToSetup = false,
   title,
+  header,
+  returnLink,
 }: {
   active: Tab;
   children: ReactNode;
   scope?: SettingsScope;
   returnToSetup?: boolean;
+  /**
+   * Replaces the automatic return link (the module's parent or the resource catalog): a drill-down page inside a
+   * module returns to its own list, such as a built-in Agent's page returning to the built-in Agent list.
+   */
+  returnLink?: ReactNode;
+  /**
+   * The page head (`SettingsPageHeader`). The shell draws it above the team-role gate, so the title stays while the
+   * role is checked and when access is denied; the gate then renders only its state. A resource page's return link goes
+   * in its crumb, and a page fills its actions and meta with `useSettingsHeaderSlot`. Pages that still write their own
+   * H1 inside `children` leave it out.
+   */
+  header?: ReactNode;
   /**
    * Top-bar title. Pass the page H1 text (from the H1's own message key) so the large-title
    * pattern hides the bar title while the H1 is on screen; defaults to the section name.
@@ -160,11 +176,14 @@ export function SettingsShell({
       : active === "tools" ? { href: "/capabilities/tools/", label: "tools_catalog" }
         : active === "capabilities" ? { href: "/capabilities/plugins/", label: "capabilities_catalog" }
           : null;
-  const resourceReturn = ["subagents", "workflows", "tools", "capabilities"].includes(active) ? (
+  const resourceReturn = returnLink ?? (["subagents", "workflows", "tools", "capabilities"].includes(active) ? (
     <Suspense fallback={active === "subagents" ? <TeamSettingsBreadcrumb /> : <ResourceReturnLink destination={resource} />}>
       <ContextualResourceReturn active={active} fallback={resource} />
     </Suspense>
-  ) : null;
+  ) : null);
+  // A page that still draws its own head inside `children` would have no title while the role is checked or access is
+  // denied; the gate states then draw a head with the route's title, so the title stays in every state.
+  const gateHead = !header && title ? <SettingsPageHeader title={title} /> : null;
   const settingsSurface = (
       <div
         className="settings-shell is-settings-surface"
@@ -178,58 +197,55 @@ export function SettingsShell({
       >
         <section className="settings-content" style={{ padding: "28px 32px", overflow: "auto", minWidth: 0 }}>
           <div className="settings-content-inner" data-ui-width={TABLE_WIDTH_TABS.has(active) ? "table" : "form"}>
-            {active === "subagents" && resourceReturn ? (
-              <div className="builtin-agents-return">{resourceReturn}</div>
-            ) : resourceReturn}
-            {returnToSetup && teamOnboardingVisible ? (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 16,
-                  marginBottom: 20,
-                  border: "1px solid var(--c-line)",
-                  borderRadius: 9,
-                  padding: "10px 13px",
-                  color: "var(--c-ink-2)",
-                  background: "var(--c-surface)",
-                  fontSize: "0.75rem",
-                }}
-              >
-                <span>{setupReturnT("context")}</span>
-                <button
-                  type="button"
-                  className="settings-inline-retry"
-                  onClick={() => router.push("/setup")}
+            {/* With a head, the return link is its crumb; without one it stands above the page's own H1. */}
+            {header ? null : resourceReturn}
+            <SettingsHeaderHost header={header} crumb={header ? resourceReturn : undefined}>
+              {returnToSetup && teamOnboardingVisible ? (
+                // There when the page opens (the user came from team setup), so it is read in order, not announced.
+                <Banner
+                  announce="off"
+                  data-testid="settings-setup-return"
+                  actions={
+                    <Button size="sm" onClick={() => router.push("/setup")}>
+                      {setupReturnT("action")}
+                    </Button>
+                  }
                 >
-                  {setupReturnT("action")}
-                </button>
-              </div>
-            ) : null}
-            {resolvedScope !== "team" ? children : teamRole === null ? (
-              teamRoleError ? (
-                <div className="legacy-settings-gate ui-settings-gate">
-                  <p role="alert">{accessT("error_title")}</p>
-                  <button
-                    type="button"
-                    className="settings-inline-retry"
-                    onClick={() => setIdentityRetryTick((value) => value + 1)}
-                  >
-                    {accessT("retry")}
-                  </button>
-                </div>
-              ) : (
-                <div role="status" className="legacy-settings-gate ui-settings-gate ui-settings-gate--checking">
-                  {accessT("checking")}
-                </div>
-              )
-            ) : canAccessActiveTeamTab ? children : (
-              <>
-                <div role="alert" className="legacy-settings-gate ui-settings-gate">{navT("team_settings_access_denied")}</div>
-                {accessRequestsEnabled ? <AccessWhoCanHelp scope="team" /> : null}
-              </>
-            )}
+                  {setupReturnT("context")}
+                </Banner>
+              ) : null}
+              {resolvedScope !== "team" ? children : teamRole === null ? (
+                <>
+                  {gateHead}
+                  {teamRoleError ? (
+                    <EmptyState
+                      kind="error"
+                      title={accessT("error_title")}
+                      primaryAction={{ label: accessT("retry"), onClick: () => setIdentityRetryTick((value) => value + 1) }}
+                      data-testid="settings-gate-error"
+                    />
+                  ) : (
+                    <LoadingSkeleton
+                      variant={TABLE_WIDTH_TABS.has(active) ? "rows" : "form"}
+                      label={accessT("checking")}
+                    />
+                  )}
+                </>
+              ) : canAccessActiveTeamTab ? children : (
+                <>
+                  {gateHead}
+                  {/* Announced as an alert: the answer to the role check that replaced the page. */}
+                  <EmptyState
+                    kind="forbidden"
+                    announce="assertive"
+                    title={accessT("denied_title")}
+                    body={navT("team_settings_access_denied")}
+                    aside={accessRequestsEnabled ? <AccessWhoCanHelp scope="team" /> : null}
+                    data-testid="settings-gate-denied"
+                  />
+                </>
+              )}
+            </SettingsHeaderHost>
           </div>
           <div ref={setSaveBarSlot} className="ui-savebar-slot" />
         </section>

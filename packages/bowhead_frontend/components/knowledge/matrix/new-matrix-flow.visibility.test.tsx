@@ -1,6 +1,6 @@
 /**
- * "谁能看到" in the new-matrix flow (document matrix step 1, S8): offered only while only-me matrices are enabled,
- * Space members by default; "仅自己" also lists the viewer's personal files and creates a private matrix.
+ * "谁能看到" in the new-matrix flow (document matrix step 1, S8): Space members by default; "仅自己" also lists the
+ * viewer's personal files and creates a private matrix.
  */
 
 import "@testing-library/jest-dom/vitest";
@@ -33,10 +33,10 @@ function page(files: Array<{ id: string; name: string }>) {
   };
 }
 
-function renderFlow(privateOption: boolean) {
+function renderFlow() {
   render(
     <NextIntlClientProvider locale="en-US" messages={messagesEn}>
-      <NewMatrixFlow workspaceId="ws_a" privateOption={privateOption} onCancel={vi.fn()} onCreated={vi.fn()} onError={vi.fn()} />
+      <NewMatrixFlow workspaceId="ws_a" onCancel={vi.fn()} onCreated={vi.fn()} onError={vi.fn()} />
     </NextIntlClientProvider>,
   );
 }
@@ -56,22 +56,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("who can see a new matrix", () => {
-  it("is not offered while only-me matrices are off, and nothing is sent", async () => {
-    renderFlow(false);
-    await toFiles();
-    expect(screen.queryByTestId("kb-matrix-newflow-visibility")).toBeNull();
-    fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Create (1 files)" }));
-    await waitFor(() => expect(mocks.createMatrix).toHaveBeenCalledWith("ws_a", m.blank_matrix_name, ["kbf_space"], [], undefined));
-    expect(mocks.fetchKbFiles).not.toHaveBeenCalledWith(expect.objectContaining({ scope: "personal" }));
-  });
-
   it("defaults to Space members, and only me adds the viewer's personal files", async () => {
-    renderFlow(true);
+    renderFlow();
     await toFiles();
     const space = screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_space) });
     expect(space).toBeChecked();
     expect(screen.queryByText("mine.md")).toBeNull();
+    expect(mocks.fetchKbFiles).not.toHaveBeenCalledWith(expect.objectContaining({ scope: "personal" }));
 
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_private) }));
     expect(await screen.findByText("mine.md")).toBeInTheDocument();
@@ -85,7 +76,7 @@ describe("who can see a new matrix", () => {
   });
 
   it("unchecks personal files when switching back to Space members", async () => {
-    renderFlow(true);
+    renderFlow();
     await toFiles();
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_private) }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /mine\.md/ }));
@@ -98,14 +89,13 @@ describe("who can see a new matrix", () => {
 });
 
 describe("Open as matrix with personal files", () => {
-  function renderPreselected(preselectedPersonal: boolean, privateOption = true) {
+  function renderPreselected(preselectedPersonal: boolean) {
     render(
       <NextIntlClientProvider locale="en-US" messages={messagesEn}>
         <NewMatrixFlow
           workspaceId="ws_a"
           preselectedFileIds={["kbf_mine"]}
           preselectedPersonal={preselectedPersonal}
-          privateOption={privateOption}
           onCancel={vi.fn()}
           onCreated={vi.fn()}
           onError={vi.fn()}
@@ -128,12 +118,9 @@ describe("Open as matrix with personal files", () => {
     expect(screen.getByTestId("kb-matrix-newflow-visibility-personal")).toHaveTextContent(m.newflow_visibility_personal_space);
   });
 
-  it("keeps Space members for Space files, and offers nothing while only-me matrices are off", () => {
+  it("keeps Space members for Space files", () => {
     renderPreselected(false);
     expect(screen.getByRole("radio", { name: new RegExp(m.newflow_visibility_space) })).toBeChecked();
     expect(screen.queryByTestId("kb-matrix-newflow-visibility-personal")).toBeNull();
-    cleanup();
-    renderPreselected(true, false);
-    expect(screen.queryByTestId("kb-matrix-newflow-visibility")).toBeNull();
   });
 });

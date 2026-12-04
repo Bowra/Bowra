@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One knowledge base's page (FEATURE_KNOWLEDGE_BASES, PRD §4.2, mockups ② KbFiles, ⑩ States, ⑫ PhoneKb).
+ * One knowledge base's page (PRD §4.2, mockups ② KbFiles, ⑩ States, ⑫ PhoneKb).
  *
  * Address: `/knowledge/base/?id=<kbase_…>&tab=files|members|settings[&file_id][&chunk_id]`. File-only links
  * (`?file_id=X[&chunk_id=Y][&space=Z]`, from citations, global search and the Files column) switch to a listed
@@ -11,8 +11,7 @@
  *
  * Header: breadcrumb "Knowledge › My / Space / Team", the name, the description, badges (audience, your level,
  * updated) and actions hidden by level (⋯ Settings / Delete, Share or Who has access, Add files). Tabs Files /
- * Members / Settings (managers only) keep the tab in the address. With the switch off nothing here is reachable:
- * the API answers 404, so the page shows the not-found state (file-only links fall back to today's Knowledge page).
+ * Members / Settings (managers only) keep the tab in the address.
  */
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
@@ -24,6 +23,7 @@ import { PageStateHeading } from "@/components/shell/PageStateHeading";
 import { PageActionButton, PageFrame, PageHeader } from "@/components/shell/page-frame";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconButtonLink } from "@/components/ui/icon-button";
 import { useListDate } from "@/components/ui/list-time";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
@@ -61,7 +61,7 @@ import { KbMembersPanel } from "./kb-members-panel";
 import { knowledgeBaseContact } from "./kb-page-contact";
 import { KbSettingsPanel } from "./kb-settings-panel";
 import { KbShareDialog } from "./kb-share-dialog";
-import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer, useKnowledgeBasesEnabled } from "./use-knowledge-bases";
+import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer } from "./use-knowledge-bases";
 
 /** Phones (< 768): the shared page header is hidden, so badges and actions move into the page body. */
 const PHONE_QUERY = "(max-width: 767.98px)";
@@ -110,7 +110,6 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
   const router = useAppRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
-  const enabled = useKnowledgeBasesEnabled();
   const userId = useOptionalAuthSession()?.me?.id ?? null;
   const namer = useKnowledgeBaseNamer();
   const listDate = useListDate();
@@ -128,7 +127,7 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
   const spaceReady = !spacesLoading && (listedSpace === null || activeId === listedSpace);
 
   // ── File-only links: resolve the file's knowledge base, then replace the address ──
-  const needsResolve = enabled && !knowledgeBaseId && Boolean(fileId);
+  const needsResolve = !knowledgeBaseId && Boolean(fileId);
   const [resolvedFile, setResolvedFile] = useState<KbFileDTO | null>(null);
   const [fileFailed, setFileFailed] = useState(false);
   useEffect(() => {
@@ -159,15 +158,6 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
     if (!resolvedId || !fileId) return;
     routerRef.current.replace(knowledgeBaseHref(resolvedId, { fileId, chunkId, from: linkOrigin }), { scroll: false });
   }, [resolvedId, fileId, chunkId, linkOrigin]);
-  // Switch off: file-only links keep working on today's Knowledge page (rollback-safe).
-  useEffect(() => {
-    if (enabled || knowledgeBaseId || !fileId) return;
-    const qs = new URLSearchParams({ file_id: fileId });
-    if (chunkId) qs.set("chunk_id", chunkId);
-    if (chunkId && linkOrigin) qs.set(CHUNK_LINK_ORIGIN_PARAM, linkOrigin);
-    if (spaceId) qs.set("space", spaceId);
-    routerRef.current.replace(`/knowledge/?${qs.toString()}`, { scroll: false });
-  }, [enabled, knowledgeBaseId, fileId, chunkId, spaceId, linkOrigin]);
 
   // ── The knowledge base ──
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -201,16 +191,16 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
     [knowledgeBaseId, loadMessage],
   );
   useEffect(() => {
-    if (!enabled || !knowledgeBaseId || !spaceReady) return;
+    if (!knowledgeBaseId || !spaceReady) return;
     void load(false);
-  }, [enabled, knowledgeBaseId, spaceReady, activeId, load]);
+  }, [knowledgeBaseId, spaceReady, activeId, load]);
   // Every knowledge base write (here, in dialogs, uploads, moves) refreshes this page in the background.
   useEffect(() => {
-    if (!enabled || !knowledgeBaseId) return;
+    if (!knowledgeBaseId) return;
     const onChanged = () => { void load(true); };
     window.addEventListener(KNOWLEDGE_BASES_CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(KNOWLEDGE_BASES_CHANGED_EVENT, onChanged);
-  }, [enabled, knowledgeBaseId, load]);
+  }, [knowledgeBaseId, load]);
 
   // ── Tabs (kept in the address with replace; other parameters stay) ──
   const [tab, setTab] = useState<KnowledgeBasePageTab>(tabParam);
@@ -269,14 +259,12 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
 
   if (!knowledgeBaseId) {
     if (!fileId) return notFoundFrame;
-    // Switch off: the effect above sends the link to today's Knowledge page.
-    if (!enabled) return loadingFrame;
     if (fileFailed) return notFoundFrame;
     if (directoryNeeded && directoryState.error) return errorFrame(loadMessage(directoryState.error), directoryState.refresh);
     if (directoryNeeded && !directoryState.loading && !defaultOfFile) return notFoundFrame;
     return loadingFrame;
   }
-  if (!enabled || state.kind === "not_found") return notFoundFrame;
+  if (state.kind === "not_found") return notFoundFrame;
   if (state.kind === "loading") return loadingFrame;
   if (state.kind === "error") return errorFrame(state.message, () => void load(false));
 
@@ -317,16 +305,7 @@ export function KbPage({ knowledgeBaseId, tab: tabParam, fileId, chunkId, spaceI
   };
   // A button-sized way back next to the name: the breadcrumb alone was a small text link in the corner.
   const back = (
-    <a
-      className="kb-iconbtn kbp-back"
-      href={appPath(KNOWLEDGE_DIRECTORY_HREF)}
-      aria-label={tp("back")}
-      title={tp("back")}
-      data-testid="kb-page-back"
-      onClick={toDirectory}
-    >
-      <ChevronLeft size={18} aria-hidden="true" />
-    </a>
+    <IconButtonLink href={KNOWLEDGE_DIRECTORY_HREF} label={tp("back")} icon={<ChevronLeft />} data-testid="kb-page-back" />
   );
   const crumb = (
     <nav className="kbp-crumb" aria-label={tp("breadcrumb_label")}>

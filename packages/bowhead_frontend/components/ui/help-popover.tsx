@@ -1,14 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { autoUpdate, flip, FloatingPortal, offset, shift, size, useFloating } from "@floating-ui/react";
+import { autoUpdate, FloatingPortal, useFloating } from "@floating-ui/react";
 import { CircleHelp } from "lucide-react";
+import { popoverMiddleware } from "@/components/ui/popover";
 import { rootStackingLayer } from "@/lib/layer";
 
 const OPEN_EVENT = "bowhead:help-popover-open";
 type State = "closed" | "preview" | "pinned";
 
-/** Read-only, nonmodal help. Existing consumers remain press-only unless preview is requested. */
+/**
+ * Read-only, nonmodal help behind a 「?」 (decision 21). Existing consumers remain press-only unless preview is requested.
+ * Placement comes from the shared Popover; the hover preview, the one-open rule and the top-layer Esc stay here until a
+ * second hover-preview popover (citations) needs them.
+ */
 export function HelpPopover({
   label,
   title,
@@ -34,17 +39,8 @@ export function HelpPopover({
     placement: "bottom-start",
     strategy: "fixed",
     whileElementsMounted: autoUpdate,
-    middleware: [
-      offset(8),
-      flip({ padding: 16 }),
-      shift({ padding: 16 }),
-      size({
-        padding: 16,
-        apply({ availableHeight, elements }) {
-          elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
-        },
-      }),
-    ],
+    // Shared popover placement, with the wider 16 margin this read-only help has always used.
+    middleware: popoverMiddleware({ padding: 16 }),
   });
   const cancel = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);

@@ -14,11 +14,13 @@ import { AGENT_PENDING_ANCHOR, AGENT_PENDING_CASES_ANCHOR } from "@/lib/agent-ca
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { toast } from "@/lib/use-toast";
@@ -59,6 +61,7 @@ import { AgentVersionValidation, type ReleaseBarHost, type TestChangeState } fro
 import { CoachChangesSection } from "./coach-changes-section";
 import { casePoints } from "./agent-eval-points";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { Disclosure } from "@/components/ui/disclosure";
 
 type Availability = "checking" | "enabled" | "disabled";
 
@@ -805,35 +808,33 @@ function ProposalsView({
             {showFields && proposal.status === "open" && !caseOnly ? (
               <>
                 {changedFields.length ? <p className="am-ci-note">{t("version_proposal_overview", { fields: listFormatter.format(changedFields) })}</p> : null}
-                <details className="am-ci-details am-ci-review">
-                  <summary><ChevronRight size={14} aria-hidden />{t("version_proposal_review_details")}</summary>
+                <Disclosure appearance="row" summary={t("version_proposal_review_details")}>
+                  <div className="am-ci-review-body">
                   <fieldset className="am-ci-scopes">
                     <legend>{t("version_proposal_groups")}</legend>
                     {proposal.atomic_groups.map((group) => {
                       const labels = [...new Set(group.operation_indexes.map((index) => t(draftFieldLabelKey(proposal.operations[index]?.path ?? "") as never)))];
                       return (
                         <div key={group.id} className="am-ci-group">
-                          <label className="am-ci-ctl">
-                            <input
-                              type="checkbox"
-                              checked={selected.includes(group.id)}
-                              onChange={(event) => setSelectedGroups((current) => ({
-                                ...current,
-                                [proposal.proposal_id]: toggleAtomicGroup(proposal.atomic_groups, selected, group.id, event.target.checked),
-                              }))}
-                            />
-                            <span>{listFormatter.format(labels)}</span>
-                            <small>
+                          <Checkbox
+                            checked={selected.includes(group.id)}
+                            onCheckedChange={(checked) => setSelectedGroups((current) => ({
+                              ...current,
+                              [proposal.proposal_id]: toggleAtomicGroup(proposal.atomic_groups, selected, group.id, checked),
+                            }))}
+                            label={listFormatter.format(labels)}
+                            description={<>
                               {isCiProposal(proposal) ? <><code>{group.id}</code>{t("version_list_separator")}</> : null}
                               {t("version_proposal_change_count", { count: group.operation_indexes.length })}
-                            </small>
-                          </label>
+                            </>}
+                          />
                           <ProposalGroupDiff document={draftDocument} proposal={proposal} groupId={group.id} />
                         </div>
                       );
                     })}
                   </fieldset>
-                </details>
+                  </div>
+                </Disclosure>
                 {!selected.length ? <p className="am-ci-note" role="status">{t("version_proposal_select_one")}</p> : null}
                 {mergeBase === null ? <p className="am-ci-note" role="status">{t("version_proposal_no_base")}</p> : null}
                 <div className="am-ci-acts">
@@ -872,46 +873,58 @@ function ProposalsView({
                     );
                   })}
                 </ol>
-                <details className="am-ci-details am-ci-review">
-                  <summary><ChevronRight size={14} aria-hidden />{t("version_suggested_case_review_details")}</summary>
+                <Disclosure appearance="row" summary={t("version_suggested_case_review_details")}>
+                  <div className="am-ci-review-body">
+                  {/* Config-form R1/R5: the two fields are named once in a header row; each row's controls keep their
+                      accessible names, and narrow screens show the names above the fields instead. */}
+                  <div className="am-ci-case am-ci-case-head" aria-hidden="true">
+                    <span />
+                    <div className="am-ci-case-fields" data-columns={visibleCases.some((item) => item.case_spec) ? 2 : 1}>
+                      <span>{t("version_suggested_case_task")}</span>
+                      {visibleCases.some((item) => item.case_spec) ? <span>{t("version_suggested_case_expectations")}</span> : null}
+                    </div>
+                  </div>
                   {visibleCases.map((item) => (
                     <div key={item.id} className="am-ci-case">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         aria-label={t("version_suggested_case_select", { task: caseTasks[`${proposal.proposal_id}:${item.id}`] ?? item.task })}
                         disabled={item.decision_status !== "pending"}
                         checked={caseSelection.includes(item.id)}
-                        onChange={(event) => setSelectedCases((current) => ({
+                        onCheckedChange={(checked) => setSelectedCases((current) => ({
                           ...current,
-                          [proposal.proposal_id]: event.target.checked ? [...new Set([...caseSelection, item.id])] : caseSelection.filter((id) => id !== item.id),
+                          [proposal.proposal_id]: checked ? [...new Set([...caseSelection, item.id])] : caseSelection.filter((id) => id !== item.id),
                         }))}
                       />
                       <div className="am-ci-case-body">
                         {item.edit ? <SuggestedCaseEditDiff item={item} /> : null}
-                        <input
-                          className="settings-input"
+                        <div className="am-ci-case-fields" data-columns={visibleCases.some((entry) => entry.case_spec) ? 2 : 1}>
+                        <span className="am-ci-case-field-name" aria-hidden="true">{t("version_suggested_case_task")}</span>
+                        <Input
                           value={caseTasks[`${proposal.proposal_id}:${item.id}`] ?? item.task}
                           maxLength={8000}
                           disabled={item.decision_status !== "pending"}
                           aria-label={t("version_suggested_case_task")}
-                          onChange={(event) => setCaseTasks((current) => ({ ...current, [`${proposal.proposal_id}:${item.id}`]: event.target.value }))}
+                          onValueChange={(value) => setCaseTasks((current) => ({ ...current, [`${proposal.proposal_id}:${item.id}`]: value }))}
                         />
+                        {item.case_spec ? <span className="am-ci-case-field-name" aria-hidden="true">{t("version_suggested_case_expectations")}</span> : null}
                         {item.case_spec ? (
-                          <textarea
-                            className="settings-input bh-mono"
+                          <Textarea
+                            mono
                             rows={7}
                             maxLength={65536}
                             disabled={item.decision_status !== "pending"}
                             aria-label={t("version_suggested_case_expectations")}
                             value={reviewText(proposal, item.id)}
-                            onChange={(event) => setCaseReview((current) => ({ ...current, [`${proposal.proposal_id}:${item.id}`]: event.target.value }))}
+                            onValueChange={(value) => setCaseReview((current) => ({ ...current, [`${proposal.proposal_id}:${item.id}`]: value }))}
                           />
                         ) : null}
+                        </div>
                         <small className="am-ci-note">{item.failure_mode} · {t(`version_suggested_case_${item.decision_status}` as never)}</small>
                       </div>
                     </div>
                   ))}
-                </details>
+                  </div>
+                </Disclosure>
                 {pendingCases.length ? (
                   <div className="am-ci-case-actions">
                     {suiteState === "loading" ? <p className="am-ci-note" role="status">{t("version_suggested_case_suites_loading")}</p> : suiteState === "failed" ? (
@@ -919,19 +932,16 @@ function ProposalsView({
                     ) : initialSuite ? <p className="am-ci-note">{t("version_suggested_case_initial_suite", { name: proposal.base.initial_suite_name! })}</p> : selectedSuite && (caseOnly || ownerSuites.length === 1) ? (
                       <p className="am-ci-note">{t("version_suggested_case_suite")}: {selectedSuite.name}</p>
                     ) : (
-                      <div className="am-ci-fld">
-                        <label htmlFor={`${titleId}-suite`}>{t("version_suggested_case_suite")}</label>
-                        <select
-                          id={`${titleId}-suite`}
-                          className="settings-select"
+                      <Field id={`${titleId}-suite`} label={t("version_suggested_case_suite")}>
+                        <Select
                           value={staleSuite ? "" : targetSuiteRevision}
                           disabled={caseOnly}
-                          onChange={(event) => setSuiteByProposal((current) => ({ ...current, [proposal.proposal_id]: event.target.value }))}
+                          onValueChange={(value) => setSuiteByProposal((current) => ({ ...current, [proposal.proposal_id]: value }))}
                         >
                           <option value="">{t("version_suggested_case_suite_required")}</option>
                           {ownerSuites.map((suite) => <option key={suite.suite_id} value={suite.revision!.suite_revision_id}>{suite.name}</option>)}
-                        </select>
-                      </div>
+                        </Select>
+                      </Field>
                     )}
                     {staleSuite ? <p className="am-ci-note" role="status">{t("version_suggested_case_suite_changed")}</p> : null}
                     {invalidCaseReview ? <p className="am-ci-note" role="status">{t("version_suggested_case_expectations_invalid")}</p> : null}

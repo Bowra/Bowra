@@ -227,7 +227,7 @@ for (const width of [1280, 390]) {
       if (mobile) await more.click();
       const downloadAction = mobile
         ? page.getByRole("menuitem", { name: "下载", exact: true })
-        : page.locator("a.result-object-action-primary");
+        : page.locator(".artifact-object-actions a.settings-button");
       const downloadHref = await downloadAction.getAttribute("href");
       expect(downloadHref).not.toBeNull();
       const downloaded = page.waitForEvent("download");

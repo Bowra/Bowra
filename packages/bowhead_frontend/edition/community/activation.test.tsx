@@ -56,6 +56,35 @@ describe("first owner setup", () => {
     await screen.findByText("The setup token is invalid. Generate it on this application server and try again.");
     expect(mocks.replace).not.toHaveBeenCalled();
   });
+  it("reports missing fields under each field and focuses the first one", async () => {
+    show();
+    await waitFor(() => expect(screen.getByLabelText("Setup token")).not.toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+
+    const token = screen.getByLabelText("Setup token");
+    expect(token).toHaveFocus();
+    expect(token).toHaveAttribute("aria-invalid", "true");
+    expect(token).toHaveAccessibleDescription("Enter the setup token");
+    expect(screen.getByLabelText("Team name")).toHaveAccessibleDescription("Enter a team name");
+    expect(screen.getByLabelText("Owner email")).toHaveAccessibleDescription(en.auth.field_error.email_required);
+    expect(screen.getByLabelText("Owner password")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+  it("reports a password that misses the rules under the password field, not in a banner", async () => {
+    show();
+    await fill();
+    fireEvent.change(screen.getByLabelText("Owner password"), { target: { value: "short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+
+    const password = screen.getByLabelText("Owner password");
+    expect(password).toHaveFocus();
+    expect(password.getAttribute("aria-describedby")).toContain(
+      screen.getByText(en.auth.field_error.password_rules).closest("p")!.id,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
   it("redirects an initialized instance to login without accepting another owner", async () => {
     mocks.status.mockResolvedValue({ required: false, edition: "community" });
     show();

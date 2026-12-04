@@ -126,8 +126,6 @@ describe("调用点：原内联样式已移走", () => {
       'className={`legacy-share-body${mobile ? " is-mobile" : ""}`}',
       'className={`legacy-share-row${hover ? " is-hover" : ""}`}',
       'className={`legacy-share-row-remove${hover ? " is-visible" : ""}`}',
-      'className={`legacy-share-search-box${focus ? " is-focus" : ""}`}',
-      'className={`legacy-share-suggest-row${hover ? " is-hover" : ""}`}',
       'className={`legacy-share-ro-body${mobile ? " is-mobile" : ""}`}',
     ]) {
       expect(dialog, snippet).toContain(snippet);

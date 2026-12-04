@@ -157,9 +157,12 @@ class FileTarget:
     versionable: bool = False
     lineage_root: str = ""
     version_no: int = 1
-    # An upload of this person: its revised copy is a new file named like the deck editor's
-    # copy (「<name>（已修改）」) that records the upload in `derived_from`. Empty otherwise.
+    # An upload of this person, or a file of their other conversation: its revised copy is a new file named
+    # like the deck editor's copy (「<name>（已修改）」) that records the original in `derived_from`. Empty otherwise.
     copy_name: str = ""
+    # The file comes from another conversation of this person in the same Space (cross-conversation results
+    # tech design §4); that conversation is never changed.
+    elsewhere: bool = False
 
 
 def upload_copy_name(artifact: Artifact, *, user_id: str, ui_language: str) -> str:
@@ -169,12 +172,31 @@ def upload_copy_name(artifact: Artifact, *, user_id: str, ui_language: str) -> s
     name would otherwise save a second file with the same name and no link to the upload,
     so the deck editor, opened on the upload, would not find it (pptx dogfood 2026-11-25).
     """
-    from bowhead_core.presentation_edit import edited_copy_filename
     from bowhead_core.results_read_model import artifact_kind
 
     if artifact_kind(artifact) != "user_upload" or not user_id or artifact.created_by != user_id:
         return ""
+    return edited_copy_name(artifact, ui_language=ui_language)
+
+
+def edited_copy_name(artifact: Artifact, *, ui_language: str) -> str:
+    """The deck editor's name for a changed copy of a file that itself stays unchanged."""
+    from bowhead_core.presentation_edit import edited_copy_filename
+
     return edited_copy_filename(artifact.filename, ui_language or "en-US")
+
+
+async def _in_other_conversation(store: Any, ctx: Any, artifact_id: str) -> bool:
+    """Whether the file is in another live conversation of this person in the run's Space (tech design §2)."""
+    if not hasattr(store, "other_conversation_of"):
+        return False
+    origin = await store.other_conversation_of(
+        user_id=str(getattr(ctx, "user_id", "") or ""),
+        workspace_id=str(getattr(ctx, "workspace_id", "") or ""),
+        exclude_session_id=str(getattr(ctx, "session_id", "") or ""),
+        artifact_id=artifact_id,
+    )
+    return origin is not None
 
 
 async def resolve_revise_files(ctx: Any, raw: Any) -> tuple[list[FileTarget], dict[str, Any] | None]:
@@ -198,10 +220,11 @@ async def resolve_revise_files(ctx: Any, raw: Any) -> tuple[list[FileTarget], di
     try:
         for artifact_id in ids:
             members = await store.list_for_session(session_id=session_id, user_id=user_id, artifact_id=artifact_id, limit=1)
-            if not members:
+            elsewhere = not members and await _in_other_conversation(store, ctx, artifact_id)
+            if not members and not elsewhere:
                 missing.append(artifact_id)
                 continue
-            if (members[0].producer_kind or "") in _TEMPLATE_DOCUMENT_PRODUCERS:
+            if members and (members[0].producer_kind or "") in _TEMPLATE_DOCUMENT_PRODUCERS:
                 documents.append(artifact_id)
                 continue
             try:
@@ -209,7 +232,18 @@ async def resolve_revise_files(ctx: Any, raw: Any) -> tuple[list[FileTarget], di
             except PresentationUnavailable:
                 missing.append(artifact_id)
                 continue
-            versionable, latest = await _version_eligibility(store, artifact, session_id=session_id, user_id=user_id)
+            if elsewhere:
+                if (artifact.producer_kind or "") in _TEMPLATE_DOCUMENT_PRODUCERS:
+                    documents.append(artifact_id)
+                    continue
+                # The version rule keeps versions inside the conversation that made them, so a file of another
+                # conversation is revised as a new file here; an older version still points at the newest one.
+                newest = await store.latest_live_version_id(artifact)
+                versionable, latest = False, newest if newest and newest != artifact.id else None
+                copy_name = edited_copy_name(artifact, ui_language=ui_language)
+            else:
+                versionable, latest = await _version_eligibility(store, artifact, session_id=session_id, user_id=user_id)
+                copy_name = "" if versionable else upload_copy_name(artifact, user_id=user_id, ui_language=ui_language)
             if latest:
                 return [], refusal("revise_files_not_latest", ids=[artifact_id], latest=latest)
             targets.append(
@@ -220,7 +254,8 @@ async def resolve_revise_files(ctx: Any, raw: Any) -> tuple[list[FileTarget], di
                     versionable=versionable,
                     lineage_root=artifact.lineage_id or artifact.id,
                     version_no=artifact.version_no or 1,
-                    copy_name="" if versionable else upload_copy_name(artifact, user_id=user_id, ui_language=ui_language),
+                    copy_name=copy_name,
+                    elsewhere=bool(elsewhere),
                 )
             )
         if not missing and not documents:
@@ -273,7 +308,7 @@ def refusal(reason: str, *, ids: Sequence[str], available: Sequence[Artifact] = 
     named = ", ".join(quoted(item, 40) for item in ids)
     messages = {
         "revise_files_invalid": f"revise_files must list 1-{MAX_REVISE_FILES} artifact IDs of files from this session.",
-        "revise_files_not_found": f"These IDs are not available files of this session: {named}.",
+        "revise_files_not_found": f"These IDs are not available files of this session or of the user's other conversations in this Space: {named}.",
         "revise_files_document_flow": f"These files come from the template document flow and are revised there, not as file copies: {named}.",
         "revise_files_unavailable": "The session's files could not be checked right now. Nothing was dispatched.",
         "revise_files_not_latest": f"A newer version of {named} exists: {latest}. Nothing was dispatched.",
@@ -294,7 +329,7 @@ def refusal(reason: str, *, ids: Sequence[str], available: Sequence[Artifact] = 
         "hint": hints.get(
             reason,
             f"Newest files delivered in this session: {listed}. If the file the user means is not among them, call find_results "
-            "with part of its name to get its artifact_id. Retry with the exact artifact_id of the file the user means, "
+            "with part of its name to get its artifact_id, with scope my_conversations for a file from an earlier conversation. Retry with the exact artifact_id of the file the user means, "
             "or omit revise_files when the user means the Canvas report or only wants to read an existing file. "
             "To read or analyse an existing file, name the source file in task.",
         ),
@@ -329,10 +364,12 @@ def file_target_context_line(targets: Sequence[FileTarget], parts: Iterable[Any]
         if others
         else ""
     )
-    # An upload stays as uploaded; its revised copy is a new file linked to it (pptx dogfood 2026-11-25).
+    # An upload stays as uploaded, and a file of another conversation stays in it; the revised copy is a new
+    # file linked to the original (pptx dogfood 2026-11-25; cross-conversation results tech design §4).
     upload_copies = "".join(
-        f" 《{quoted(target.name, 80)}》 was uploaded and stays unchanged: a deliverable saved with its filename becomes a new file "
-        f"named 《{quoted(target.copy_name, 80)}》 that records the upload as its source."
+        f" 《{quoted(target.name, 80)}》 {'comes from another conversation' if target.elsewhere else 'was uploaded'} and stays "
+        f"unchanged: a deliverable saved with its filename becomes a new file named 《{quoted(target.copy_name, 80)}》 that records "
+        f"the {'original' if target.elsewhere else 'upload'} as its source."
         for target in copies
     )
     return (

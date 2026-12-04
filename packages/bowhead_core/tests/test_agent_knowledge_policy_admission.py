@@ -70,7 +70,6 @@ async def test_original_writer_checks_selected_knowledge_bases_with_one_generic_
     from bowhead_core.agent_knowledge_policy import KnowledgeAccessError as Refusal
 
     monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     import importlib
 
     db_path = _db(tmp_path)
@@ -105,14 +104,7 @@ async def test_original_writer_checks_selected_knowledge_bases_with_one_generic_
     assert caught.value.code == "agent_knowledge_base_unavailable"
     assert caught.value.details["field"] == "knowledge_access.knowledge_base_ids"
     assert "kbase_" not in json.dumps(caught.value.details)
-    # Switch off: the saved policy is refused before the validator runs, and never widened.
-    validator.reset_mock()
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    with pytest.raises(KnowledgeAccessError, match="agent_knowledge_bases_disabled"):
-        await store.save_working_copy(**arguments, definition=saved, expected_row_version=working.row_version)
-    validator.assert_not_awaited()
     # Without a validator nothing new can be checked, so nothing new is accepted.
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     unchecked = AgentRevisionStore(str(db_path), validator=_Validator(), clock=_Clock())
     with pytest.raises(KnowledgeAccessError, match="agent_knowledge_base_unavailable"):
         await unchecked.save_working_copy(**arguments, definition=with_added, expected_row_version=working.row_version)
@@ -145,7 +137,6 @@ async def test_a_saved_knowledge_base_the_owner_lost_never_blocks_unrelated_save
     from bowhead_core.agent_knowledge_policy import KnowledgeAccessError as Refusal
 
     monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     db_path = _db(tmp_path)
     _seed(db_path)
     _seed_eval_workspace(db_path)
@@ -263,7 +254,6 @@ async def test_draft_save_checks_selected_knowledge_bases_before_taking_the_writ
     import importlib
 
     monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     db_path = _db(tmp_path)
     _seed(db_path)
     knowledge_bases = importlib.import_module("bowhead_core.migrations.versions.0239_knowledge_bases")
@@ -354,27 +344,6 @@ async def test_exact_admission_gate_closes_without_erasing_retained_binding(tmp_
     resumed = await store.admit_team_execution(**args)
     assert resumed.execution_id == binding.execution_id
     assert resumed.definition["knowledge_access"] == _SELECTED
-
-
-@pytest.mark.asyncio
-async def test_new_runs_of_a_knowledge_base_agent_are_refused_with_the_switch_off(tmp_path, monkeypatch):
-    fixture = await _setup(tmp_path)
-    await _create_team_agent(fixture)
-    policy = {"schema_version": 2, "mode": "selected_knowledge_bases", "knowledge_base_ids": ["kbase_" + "a" * 24]}
-    await _insert_release(fixture, sequence=2, prompt="Read selected knowledge bases.", definition_overrides={"knowledge_access": policy})
-    store = AgentExecutionBindingStore(fixture.db_path)
-    args = {
-        "team_id": fixture.team_id,
-        "user_id": fixture.member_id,
-        "turn_id": fixture.turn_id,
-        "profile_name": "exact-agent",
-        "dispatch_key": "bases",
-    }
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    with pytest.raises(KnowledgeAccessError) as caught:
-        await store.admit_team_execution(**args)
-    assert caught.value.code == "agent_knowledge_bases_disabled" and caught.value.details["field"] == "knowledge_access.mode"
 
 
 @pytest.mark.parametrize("source_kind", ["system", "team"])

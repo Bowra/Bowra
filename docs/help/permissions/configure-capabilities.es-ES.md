@@ -1,6 +1,6 @@
 # Configurar las capacidades de los agentes
 
-En el **Centro de capacidades**, abre **Herramientas** o **Plugins del equipo** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Administrar fuentes de herramientas** o **Administrar Plugins del equipo** en esa página. Usa el enlace de regreso para volver al catálogo; el mismo recurso permanecerá seleccionado en la barra lateral. Si abres la administración desde la vista **Administración del equipo** del resumen, regresarás a esa vista. Consultar el catálogo no concede acceso de ejecución.
+En el **Centro de capacidades**, abre **Tools** o **Plugins** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Administrar conexiones de Tools del equipo** o **Administrar Plugins del equipo** en esa página. Usa el enlace de regreso para volver al catálogo; el mismo recurso permanecerá seleccionado en la barra lateral. Si abres la administración desde el **Resumen**, regresarás al resumen. Consultar el catálogo no concede acceso de ejecución.
 
 Usa esta guía cuando un equipo necesite activar un subagente integrado o configurar sus opciones admitidas. Los agentes creados por miembros son mantenidos y publicados por sus autores.
 
@@ -28,7 +28,7 @@ Si no aparece esa indicación, sigue los requisitos mostrados en la página. Sin
 
 Los propietarios y administradores del equipo abren **Agentes → Administrar agentes integrados**, buscan la fila correspondiente y usan su interruptor. Lee cualquier confirmación de impacto antes de continuar. Espera a que se actualice la fila y comprueba la etiqueta **Activado** o **Desactivado**. La lista también muestra qué agentes siguen los **Valores predeterminados del sistema** y cuáles están **Personalizados**.
 
-Esta página solo enumera los agentes incluidos con el producto; administra los agentes que creaste, que se compartieron contigo o que proceden de otros lugares en sus propias páginas. Algunos agentes proporcionan capacidades clave del equipo (por ejemplo, el único agente que puede escribir informes en Canvas), por lo que se explica el impacto antes de desactivarlos. La desactivación solo afecta al equipo actual y puedes volver a activar el agente en cualquier momento.
+Esta página solo enumera los agentes incluidos con el producto; administra los agentes que creaste, que se compartieron contigo o que proceden de otros lugares en sus propias páginas. Algunos agentes proporcionan capacidades clave del equipo (por ejemplo, el único agente que puede escribir informes en Canvas), por lo que se explica el impacto antes de desactivarlos. La desactivación solo afecta al equipo actual y puedes volver a activar el agente en cualquier momento. Cuando el **Consultor de presentaciones estratégicas** está desactivado, el **Analista de datos y cálculo** crea las presentaciones nuevas.
 
 La lista incluye **Coach** y el **Agente de configuración**. En estos dos solo puedes activarlos o desactivarlos y cambiar su nombre y descripción. El diálogo de configuración no muestra los demás campos porque el producto establece su modelo, Skills e instrucciones. Un agente integrado desactivado deja de aparecer en el mercado de agentes y en la lista de menciones del chat, y el sistema no le asigna trabajo nuevo. Si intentas cambiar un campo que el agente no permite, el guardado falla y el mensaje identifica el campo.
 
@@ -81,9 +81,23 @@ Si falla el guardado: cuando haya cambiado la versión de configuración, vuelve
 
 Las opciones de responsabilidad y Skill ayudan al sistema a seleccionar un agente. No conceden permisos de datos a los miembros ni garantizan que una herramienta externa esté configurada. Las herramientas, los contratos de salida y las llamadas entre agentes definidos por el producto no se pueden sustituir arbitrariamente en esta configuración.
 
-## Encontrar tus flujos de trabajo guardados
+### Configurar en la página del agente
 
-Abre **Centro de capacidades → Skills y flujos de trabajo → Míos** para encontrar los flujos guardados para ti. El enlace de flujos personales de la página de flujos del equipo abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente.
+Si al elegir una fila de la lista se abre la página del agente en lugar de una ventana de configuración, sigue estos pasos:
+
+1. En **Agents → Agents integrados**, elige la fila del agente. La cabecera de la página muestra su nombre y, debajo, **Personalizado** o **Desactivado** si tu equipo lo ha cambiado o desactivado.
+2. En **Nombre y propósito**, cambia **Nombre visible** y **Cuándo recurrir a él**. El asistente principal usa este texto para decidir si le pide ayuda; admite hasta 200 caracteres.
+3. En **Qué puede usar**, revisa sus Tools, agrupadas por el Plugin del que proceden. No se pueden cambiar; para usar otras Tools, crea un agente nuevo en **Mis Agents**.
+4. Junto a **Skills**, elige **Añadir Skills**, busca o filtra por **Skill integrada** o **Skill del equipo**, marca las Skills y elige **Listo**. Solo aparecen las Skills disponibles para todo el equipo; **Cancelar** no cambia la selección. Elige **Quitar** para una Skill que el agente ya no necesite.
+5. Si es necesario, ajusta **Responsabilidad principal** y **Nivel de modelo** en **Ejecución**, y **Complemento del equipo** en **Pautas del equipo** (se añade después de sus instrucciones originales y no las sustituye).
+6. Cuando aparezca la barra de guardado al pie de la página, elige **Guardar**; **Descartar** vuelve a los últimos valores guardados. Si sales de la página con cambios sin guardar, primero te pregunta si quieres descartarlos.
+7. **Desactivar**, **Activar** y **Restablecer valores predeterminados** están en el menú **⋯** de la cabecera. Guarda o descarta los cambios pendientes antes de restablecer.
+
+Los campos vacíos siguen el valor predeterminado del sistema, también en futuras actualizaciones. Si falla el guardado, la barra de guardado indica el motivo; si hay que cambiar un campo concreto, la explicación aparece debajo de él, por ejemplo cuando **Cuándo recurrir a él** usa palabras como «prioridad» o «debe» que inclinan al asistente principal hacia el agente.
+
+## Encontrar tus Skills guardados
+
+Abre **Centro de capacidades → Skills → Míos** para encontrar los Skills guardados para ti. El enlace personal de la página de Skills del equipo abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente.
 
 ## Elegir una Skill de documentos
 
@@ -101,17 +115,18 @@ En la traza, **Crear nueva presentación** significa que se está creando un PPT
 
 ## Encontrar al responsable de otras activaciones
 
-| Necesidad                                                 | Responsable                                                                                                                                     |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modelo, búsqueda o servicio de imágenes del equipo        | Propietario o administrador en **Configuración del equipo → Modelos**                                                                           |
-| Fuente de herramientas o conexión externa                 | Propietario o administrador en **Centro de capacidades → Herramientas → Administrar fuentes de herramientas**                                   |
-| Conexión Datarc                                           | Propietario o administrador en **Configuración del equipo → Fuentes de datos**; los miembros siguen necesitando su propia autorización de datos |
-| Capacidad de licencia                                     | Responsable autorizado de licencias                                                                                                             |
-| Instrucciones o Skills de un agente creado por un miembro | Autor del agente                                                                                                                                |
-| Capacidad de plataforma no ofrecida por el producto       | Responsable del producto                                                                                                                        |
+| Necesidad                                                                              | Responsable                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelo, búsqueda o servicio de imágenes del equipo                                     | Propietario o administrador en **Configuración del equipo → Modelos**                                                                                                                       |
+| Fuente de herramientas o conexión externa                                              | Propietario o administrador en **Centro de capacidades → Herramientas → Administrar conexiones de Tools del equipo**                                                                        |
+| Fuente de datos Datarc (elegir y consultar un espacio de trabajo de Datarc en el chat) | Propietario o administrador en **Configuración del equipo → Fuentes de datos**; los miembros siguen necesitando su propia autorización de datos                                             |
+| Conexión de Tool de Datarc asignada a un agente                                        | Propietario o administrador en **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo → Servicios integrados**; después selecciónala en **Qué puede usar** del agente |
+| Capacidad de licencia                                                                  | Responsable autorizado de licencias                                                                                                                                                         |
+| Instrucciones o Skills de un agente creado por un miembro                              | Autor del agente                                                                                                                                                                            |
+| Capacidad de plataforma no ofrecida por el producto                                    | Responsable del producto                                                                                                                                                                    |
 
-Un Resultado describe el resultado que promete un agente y puede mostrar evidencia o disponibilidad. Un Plugin del equipo agrupa herramientas y Skills para que los autores de agentes las seleccionen. Ninguno sustituye la autorización de funciones, herramientas o datos.
+La página de detalles de un agente muestra primero qué puede hacer, qué se le puede preguntar, quién lo proporciona, con qué permisos trabaja y qué puede cambiar. El estado de verificación, la evidencia de implementación y la disponibilidad de cada responsabilidad (Resultado) están al final de la página en **Detalles técnicos**, contraídos de forma predeterminada, para administradores y creadores. Un Plugin del equipo agrupa herramientas y Skills para que los autores de agentes las seleccionen. Ni una responsabilidad ni un Plugin sustituyen la autorización de funciones, herramientas o datos.
 
-## Administrar flujos de trabajo compartidos
+## Administrar Skills del equipo
 
-Cuando estén activados los flujos de trabajo del equipo, abre su página de administración desde el catálogo de flujos. Revisa las aprobaciones de uso compartido pendientes y la lista de publicados. Usa la acción ofrecida para compartir, activar, desactivar o eliminar el flujo seleccionado. Antes de desactivar o eliminar uno, revisa cualquier impacto indicado sobre trabajo activo o programaciones. Para tus propios flujos, vuelve a **Skills y flujos de trabajo → Míos**.
+Los propietarios y administradores abren **Centro de capacidades → Skills** y eligen **Administrar Skills del equipo** en el menú **⋯** del encabezado. Revisa las aprobaciones de uso compartido pendientes y la lista de publicados. Usa la acción ofrecida para compartir, activar, desactivar o eliminar el Skill seleccionado. Antes de desactivar o eliminar uno, revisa cualquier impacto indicado sobre trabajo activo o programaciones. Para tus propios Skills, vuelve a **Skills → Míos**.

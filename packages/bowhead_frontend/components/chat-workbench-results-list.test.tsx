@@ -333,8 +333,11 @@ describe("the Results list (results pane redesign)", () => {
       expect(screen.queryByRole("complementary", { name: "成果导航" })).toBeNull();
       expect(store.get("bowhead.results_list_column.v1")).toBe("hidden");
       expect(screen.getByRole("button", { name: "返回成果列表" })).toBeInTheDocument();
+      // Each toggle hands focus to the button that replaces it.
+      await waitFor(() => expect(screen.getByRole("button", { name: "显示成果列表" })).toHaveFocus());
       fireEvent.click(screen.getByRole("button", { name: "显示成果列表" }));
-      expect(await screen.findByRole("complementary", { name: "成果导航" })).toBeInTheDocument();
+      const shown = await screen.findByRole("complementary", { name: "成果导航" });
+      await waitFor(() => expect(within(shown).getByRole("button", { name: "收起成果列表" })).toHaveFocus());
     } finally {
       rect.mockRestore();
     }

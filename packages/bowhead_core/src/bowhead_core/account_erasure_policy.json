@@ -77,6 +77,8 @@
     "resource_dependency_edge",
     "resource_dependency_subject_projection",
     "resource_grants",
+    "scim_connections",
+    "scim_groups",
     "slack_connections",
     "space_instruction_versions",
     "system_agent_effective_revision",
@@ -2899,7 +2901,9 @@
         "knowledge_intent_json",
         "version_of",
         "lineage_id",
-        "version_no"
+        "version_no",
+        "datarc_workspace_id",
+        "datarc_workspace_name"
       ],
       "owner_columns": [
         "created_by"
@@ -5374,7 +5378,8 @@
         "bowhead_user_id",
         "binding_method",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "space_intro_pending"
       ],
       "owner_columns": [
         "bowhead_user_id"
@@ -7176,6 +7181,55 @@
         "pause_reason",
         "recipe_ref",
         "run_params"
+      ],
+      "owner_columns": [
+        "user_id"
+      ]
+    },
+    "scim_connections": {
+      "columns": [
+        "id",
+        "team_id",
+        "tenant_url",
+        "token_hash",
+        "expires_at",
+        "created_at"
+      ],
+      "owner_columns": []
+    },
+    "scim_groups": {
+      "columns": [
+        "id",
+        "connection_id",
+        "group_id",
+        "display_name",
+        "external_id",
+        "version",
+        "created_at",
+        "updated_at"
+      ],
+      "owner_columns": []
+    },
+    "scim_members": {
+      "columns": [
+        "connection_id",
+        "group_id",
+        "user_id"
+      ],
+      "owner_columns": []
+    },
+    "scim_users": {
+      "columns": [
+        "id",
+        "connection_id",
+        "user_id",
+        "user_name",
+        "external_id",
+        "attributes",
+        "active",
+        "version",
+        "created_at",
+        "updated_at"
       ],
       "owner_columns": [
         "user_id"
@@ -10632,15 +10686,19 @@
       "owner_columns": ["user_id"]
     },
     "wecom_bindings": {
-      "columns": ["connection_id", "member_id", "user_id", "email_fingerprint", "expires", "workspace_id"],
+      "columns": ["connection_id", "member_id", "user_id", "email_fingerprint", "expires", "workspace_id", "space_intro_pending"],
       "owner_columns": ["user_id"]
     },
     "wecom_connections": {
-      "columns": ["id", "team_id", "corp_id", "agent_id", "credentials", "public_base", "enabled", "revision", "callback_verified", "api_verified"],
+      "columns": ["id", "team_id", "corp_id", "agent_id", "credentials", "public_base", "enabled", "revision", "callback_verified", "api_verified", "login_allowed", "login_revision"],
       "owner_columns": []
     },
     "wecom_jobs": {
       "columns": ["id", "connection_id", "revision", "user_id", "payload", "delivery", "cursor", "part", "progress", "due", "lease", "created"],
+      "owner_columns": ["user_id"]
+    },
+    "wecom_login_attempts": {
+      "columns": ["state_hash", "browser_hash", "connection_id", "revision", "login_revision", "expires", "return_to", "phase", "consent_hash", "member_id", "user_id", "result"],
       "owner_columns": ["user_id"]
     },
     "wecom_oauth_states": {

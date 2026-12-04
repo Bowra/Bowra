@@ -43,3 +43,16 @@ it("有未保存输入时 Esc 先问是否放弃；确认框里的 Esc 只关确
   expect(screen.getByRole("dialog", { name: "新建技能" })).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
 });
+it("names each missing or malformed field under it instead of relying on the browser", async () => {
+  renderIntl(<SkillCreateModal onClose={vi.fn()} onCreated={vi.fn()} presentError={() => ({ message: "" })} />);
+  fireEvent.click(screen.getByRole("button", { name: "新建技能" }));
+  expect(generateSkill).not.toHaveBeenCalled();
+  expect(screen.getByText("请填写「标识名称」。")).toBeTruthy();
+  expect(screen.getByText("请填写「什么时候使用这个技能」。")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("标识名称")));
+
+  fireEvent.change(screen.getByLabelText("标识名称"), { target: { value: "My Skill" } });
+  fireEvent.click(screen.getByRole("button", { name: "新建技能" }));
+  expect(screen.getByText("标识名称只能用小写字母、数字和短横线，以字母或数字开头，最多 64 个字符。")).toBeTruthy();
+  expect(generateSkill).not.toHaveBeenCalled();
+});

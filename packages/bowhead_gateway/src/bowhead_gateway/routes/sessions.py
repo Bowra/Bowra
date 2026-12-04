@@ -661,7 +661,7 @@ async def delete_session(
     request: Request,
     store: SessionStore = Depends(_store),
 ) -> None:
-    """Soft-delete one owned idle session, retaining history and supporting Undo."""
+    """Soft-delete one owned idle session and retain its history."""
     session = await _assert_session_access(
         session_id,
         request,
@@ -798,44 +798,6 @@ async def rename_session(
         intents=session.intents,
         origin=getattr(session, "origin", "normal") or "normal",
     )
-
-
-@router.post("/{session_id}/undelete", status_code=status.HTTP_204_NO_CONTENT)
-async def undelete_session(
-    session_id: str,
-    request: Request,
-    store: SessionStore = Depends(_store),
-) -> None:
-    """Undo an owned session's soft deletion without reopening historical executions."""
-    session = await _assert_session_access(
-        session_id,
-        request,
-        store,
-        operation=SpaceOperation.WRITE,
-        conceal=True,
-    )
-    if session.deleted_at is None:
-        raise _coded_error(status.HTTP_404_NOT_FOUND, "session_not_found")
-    lifecycle = getattr(request.app.state, "session_lifecycle_coordinator", None)
-    try:
-        if lifecycle is not None:
-            result = await lifecycle.revive(
-                session_id=session_id,
-                actor_audit_ref=_user_id(request),
-                request_id=await lifecycle.visibility_request_id(session_id=session_id, user_id=_user_id(request), action="revive"),
-                expected_user_id=_user_id(request),
-            )
-            revived = result.changed
-        else:
-            if getattr(request.app.state, "legacy_session_lifecycle_allowed", None) is not True:
-                raise _coded_error(status.HTTP_503_SERVICE_UNAVAILABLE, "terminal_protocol_writer_not_ready")
-            revived = await store.undelete_session(user_id=_user_id(request), session_id=session_id)
-    except SessionLifecycleError as exc:
-        raise session_lifecycle_http_error(exc) from exc
-    except SessionProtocolManagedError as exc:
-        raise _coded_error(status.HTTP_503_SERVICE_UNAVAILABLE, "terminal_protocol_writer_not_ready") from exc
-    if not revived:
-        raise _coded_error(status.HTTP_404_NOT_FOUND, "session_not_found")
 
 
 @router.get("/turn-completions")

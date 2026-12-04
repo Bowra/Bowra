@@ -45,7 +45,7 @@ describe("unified sidebar navigation schema", () => {
     ["/reports/", "", { primaryId: "reports", leafId: "reports" }],
     ["/files/", "", { primaryId: "library", leafId: "files" }],
     ["/knowledge/doc-types/", "", { primaryId: "library", leafId: "knowledge" }],
-    ["/capabilities/", "", { primaryId: "capabilities", leafId: "capabilities" }],
+    ["/capabilities/", "", { primaryId: "capabilities", leafId: "overview" }],
     ["/capabilities/tools/", "", { primaryId: "capabilities", leafId: "tools_catalog" }],
     ["/capabilities/plugins/", "", { primaryId: "capabilities", leafId: "capabilities_catalog" }],
     ["/settings/tools/", "oauth=success", { primaryId: "capabilities", leafId: "tools_catalog" }],
@@ -56,8 +56,10 @@ describe("unified sidebar navigation schema", () => {
     ["/agents/detail/", "agent_id=sa_1", { primaryId: "agents", leafId: "agent_marketplace" }],
     ["/agents/new/", "draft_id=draft_1", { primaryId: "agents", leafId: "my_agents" }],
     ["/agents/manage/versions/", "agent_id=sa_1", { primaryId: "agents", leafId: "my_agents" }],
-    ["/settings/subagents/", "agent_id=sa_1", { primaryId: "agents", leafId: "agents" }],
-    ["/team/settings/subagents/", "", { primaryId: "agents", leafId: "agents" }],
+    ["/settings/subagents/", "agent_id=sa_1", { primaryId: "agents", leafId: "my_agents" }],
+    ["/team/settings/subagents/", "", { primaryId: "agents", leafId: "my_agents" }],
+    // A built-in Agent's own page keeps the Agents entry selected.
+    ["/team/settings/subagents/consultant/", "", { primaryId: "agents", leafId: "my_agents" }],
     ["/settings/", "", null],
   ])("resolves %s%s to its parent and leaf", (pathname, search, expected) => {
     expect(activeSidebarDestination(pathname, search)).toEqual(expected);
@@ -82,7 +84,7 @@ describe("unified sidebar navigation schema", () => {
     [
       "/bowhead/capabilities/",
       "view=my",
-      { primaryId: "capabilities", leafId: "capabilities" },
+      { primaryId: "capabilities", leafId: "overview" },
     ],
   ])(
     "resolves runtime-prefixed route %s%s",
@@ -123,6 +125,21 @@ describe("unified sidebar navigation schema", () => {
     });
   });
 
+  it("prefers the destination a page names over its route", () => {
+    expect(
+      resolveSidebarActiveContext({
+        pathname: "/",
+        search: "?agent_draft=sad_1",
+        currentSessionId: "s_1",
+        pageDestination: { primaryId: "agents", leafId: "my_agents" },
+      }),
+    ).toEqual({
+      destination: { primaryId: "agents", leafId: "my_agents" },
+      recoveryCurrent: false,
+      currentWithinPrimaryId: "agents",
+    });
+  });
+
   it("projects nested destinations into current-within groups", () => {
     expect(
       resolveSidebarActiveContext({ pathname: "/files/" }),
@@ -133,23 +150,30 @@ describe("unified sidebar navigation schema", () => {
     });
   });
 
-  it.each(["owner", "team_admin", "audit_admin", "member", null] as const)("opens the capability overview for %s", (teamRole) => {
+  it.each(["owner", "team_admin", "audit_admin", "member", null] as const)("opens the capability overview from its first child for %s", (teamRole) => {
     const center = visibleSidebarNavigation({ teamRole }).find((item) => item.id === "capabilities");
-    expect(center).toMatchObject({ kind: "group", route: "/capabilities/" });
+    expect(center).toMatchObject({ kind: "group", expandOnly: true });
+    if (center?.kind !== "group") throw new Error("Capability Center must be a group.");
+    expect(center.children[0]).toMatchObject({ id: "overview", route: "/capabilities/" });
   });
 
-  it.each(["hired", "created", "shared", "archived", "team"])("keeps Agent view %s selected under both entry modes", (view) => {
+  it.each(["hired", "created", "shared", "archived", "governance", "team"])("keeps Agent view %s selected under both entry modes", (view) => {
     for (const prefix of ["", "/bowhead"]) {
-      expect(activeSidebarDestination(`${prefix}/agents/manage/${view === "team" ? "governance" : view}/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "my_agents" });
-      expect(activeSidebarDestination(`${prefix}/team/settings/subagents/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "agents" });
+      expect(activeSidebarDestination(`${prefix}/agents/manage/${view}/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "my_agents" });
+      expect(activeSidebarDestination(`${prefix}/team/settings/subagents/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "my_agents" });
+      expect(activeSidebarDestination(`${prefix}/team/settings/subagents/kb-analyst/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "my_agents" });
     }
+  });
+
+  it.each(["", "return_view=pending", "return_page=marketplace", "return_page=charts"])("keeps My Agents selected on the overview whichever page its back link names (%s)", (search) => {
+    expect(activeSidebarDestination("/agents/dashboard/", search)).toEqual({ primaryId: "agents", leafId: "my_agents" });
   });
 
   it.each(["owner", "team_admin", "audit_admin", "member"] as const)("offers complete discovery resources to %s without team editor shortcuts", (teamRole) => {
     const center = visibleSidebarNavigation({ teamRole, authenticated: true, capabilities: { personal_mcp: true } }).find((item) => item.id === "capabilities");
     expect(center?.kind).toBe("group");
     if (center?.kind !== "group") throw new Error("Capability resources require a group.");
-    expect(center.children.map((child) => child.id)).toEqual(["skills", "tools_catalog", "capabilities_catalog", "connections", "scheduled"]);
+    expect(center.children.map((child) => child.id)).toEqual(["overview", "skills", "tools_catalog", "capabilities_catalog", "connections", "scheduled"]);
     expect(center.children.find((child) => child.id === "tools_catalog")?.route).toBe("/capabilities/tools/");
     expect(center.children.find((child) => child.id === "capabilities_catalog")?.route).toBe("/capabilities/plugins/");
   });
@@ -157,7 +181,7 @@ describe("unified sidebar navigation schema", () => {
   it.each(["owner", "team_admin", "audit_admin", "member"] as const)("offers the Agent market to an eligible %s", (teamRole) => {
     const navigation = visibleSidebarNavigation({ teamRole, capabilities: { subagent_management_v2: true } });
     expect(navigation.map((item) => item.id)).toEqual(["new_work", "reports", "library", "agents", "capabilities"]);
-    expect(navigation.find((item) => item.id === "agents")).toMatchObject({ kind: "group", route: "/agents/manage/hired/", children: [
+    expect(navigation.find((item) => item.id === "agents")).toMatchObject({ kind: "group", expandOnly: true, children: [
       { id: "agent_marketplace", route: "/agents/marketplace/" },
       { id: "my_agents", route: "/agents/manage/hired/" },
       { id: "agent_charts", route: "/agents/charts/" },

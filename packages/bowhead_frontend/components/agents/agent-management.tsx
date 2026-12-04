@@ -9,7 +9,16 @@ import {
   type MouseEvent,
 } from "react";
 import { usePathname } from "next/navigation";
-import { AGENT_MANAGEMENT_VIEWS, agentManagementHref, agentManagementViewForPath, withAgentReturnView } from "@/lib/agent-navigation";
+import {
+  AGENT_MANAGEMENT_TABS,
+  agentManagementHref,
+  agentManagementServerView,
+  agentManagementTabForPath,
+  isAgentTeamTab,
+  withAgentReturnView,
+  type AgentManagementTab,
+} from "@/lib/agent-navigation";
+import { agentDashboardHref } from "@/lib/agent-dashboard";
 import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { useTranslations } from "next-intl";
 
@@ -56,6 +65,7 @@ import {
   archivedCreatedCount,
   CREATED_SEARCH_ROW_CAP,
   defaultTableQuery,
+  viewRows,
   type ManageTableQuery,
 } from "@/lib/agent-management-list";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
@@ -65,20 +75,28 @@ import { AgentReleaseInbox } from "./agent-release-inbox";
 import {
   AgentManagementTable,
   CreatedDraftStrip,
+  TeamAgentsSummary,
   type BulkKind,
   type BulkOutcome,
   type ManageTableHost,
 } from "./agent-management-tables";
 import { AgentRolePreferencesPanel } from "./agent-role-preferences";
-import { AgentTeamTagGovernance } from "./agent-team-tag-governance";
-import { AgentPageHeader } from "./agent-page-frame";
+import { AgentTeamTagGovernance, AgentTeamTagsButton } from "./agent-team-tag-governance";
+import { AgentPageHeader, useAgentDashboardAccess } from "./agent-page-frame";
 import { useAgentListingText } from "./agent-listing-text";
 import { LimitedStatus, ReasonRetry, ReasonStatus } from "./availability-reason";
 import { useCapabilityLabel } from "./capability-label";
 import { genericUserFacingErrorMessage, safeUserFacingErrorMessage, withHttpFailureReason } from "@/lib/user-facing-error";
 import { ApiError } from "@/lib/api-client";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { EmptyState } from "@/components/ui/state-block";
+import { LoadMore } from "@/components/ui/load-more";
 
-const VIEWS = AGENT_MANAGEMENT_VIEWS;
+const TABS = AGENT_MANAGEMENT_TABS;
+/** Server views with a table (the two Team tabs share "team"). */
+const VIEWS: readonly AgentManagementView[] = ["hired", "created", "shared", "archived", "team"];
 
 const LISTING_SAFETY_REASON_KEYS: Record<string, string> = {
   credential_or_secret: "listing_safety_reason_credential_or_secret",
@@ -162,12 +180,14 @@ function assignmentStatusKey(item: AgentCatalogItem): string {
 
 export function AgentManagement() {
   const pathname = usePathname();
-  const requestedView = agentManagementViewForPath(pathname ?? (typeof window === "undefined" ? "" : window.location.pathname));
+  const requestedTab = agentManagementTabForPath(pathname ?? (typeof window === "undefined" ? "" : window.location.pathname));
   const router = useAppRouter();
   const t = useTranslations("agents_marketplace");
   const tList = useTranslations("agent_list_v2");
-  // FEATURE_AGENT_RELEASE_BAR: the redesigned rows, groups and 团队审批 label (slices 2-5 tech design §5).
+  // FEATURE_AGENT_RELEASE_BAR: the redesigned rows and groups (slices 2-5 tech design §5). The tabs, including the two
+  // Team tabs 待审批 and 团队智能体, are the same with the switch on and off.
   const listV2 = useAgentReleaseBarCapability();
+  const dashboardAccess = useAgentDashboardAccess();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const listDate = useListDate();
   const canDirectUse = useOptionalAuthSession()?.me?.capabilities?.composer?.agent_start_use === true;
@@ -183,10 +203,12 @@ export function AgentManagement() {
   const manualDraftSpaceFailed = canResumeManualDrafts && !manualDraftSpaceId && Boolean(spaces.error);
   const capabilityLabel = useCapabilityLabel();
   const { displayName, summary } = useAgentListingText();
-  const [view, setView] = useState<AgentManagementView>(requestedView);
+  const [tab, setTab] = useState<AgentManagementTab>(requestedTab);
+  // The server view the tab reads: 待审批 and 团队智能体 both read "team".
+  const view = agentManagementServerView(tab);
   const [items, setItems] = useState<AgentManagementItem[]>([]);
   // The list answers views.team with the same Team-admin check /me reports as is_team_admin, and actions.create
-  // with the authoring capability /me reports as subagent_creator. Start from them so the team tab and Create
+  // with the authoring capability /me reports as subagent_creator. Start from them so the Team tabs and Create
   // Agent are there on first paint; every list answer replaces both.
   const [visibleViews, setVisibleViews] = useState<Record<AgentManagementView, boolean>>(() => ({
     hired: true, created: true, shared: true, archived: true, team: sessionMe?.is_team_admin === true,
@@ -197,6 +219,7 @@ export function AgentManagement() {
   const [validating, setValidating] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ kind: BulkKind; done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
   const [canCreate, setCanCreate] = useState(() => sessionMe?.capabilities?.subagent_creator === true);
@@ -218,12 +241,14 @@ export function AgentManagement() {
   const previewSequence = useRef(0);
   const dialogTriggerRef = useRef<HTMLElement | null>(null);
   const viewRef = useRef<AgentManagementView>(view);
+  const tabRef = useRef<AgentManagementTab>(tab);
   const loadedAdditionalPageRef = useRef(false);
   const listHeadingRef = useRef<HTMLHeadingElement | null>(null);
   // The layout keeps this page mounted across its tab routes; each view keeps its last rows for this user and Team.
   const rowCacheRef = useRef(new Map<string, CachedViewRows>());
   const rowCacheOwnerRef = useRef("");
   viewRef.current = view;
+  tabRef.current = tab;
   rowCacheOwnerRef.current = `${sessionMe?.id ?? ""}:${teamId}`;
 
   const refresh = useCallback(async (
@@ -289,7 +314,8 @@ export function AgentManagement() {
       if (result.view !== nextView) {
         router.replace(agentManagementHref(result.view));
         viewRef.current = result.view;
-        setView(result.view);
+        tabRef.current = result.view;
+        setTab(result.view);
       }
       setLoaded(true);
       setError(null);
@@ -317,8 +343,8 @@ export function AgentManagement() {
 
   // Before paint, so a tab never shows the previous view's rows: the next view's last rows, or the loading state.
   useIsomorphicLayoutEffect(() => {
-    const cached = rowCacheRef.current.get(rowCacheKey(rowCacheOwnerRef.current, requestedView));
-    setView(requestedView);
+    const cached = rowCacheRef.current.get(rowCacheKey(rowCacheOwnerRef.current, agentManagementServerView(requestedTab)));
+    setTab(requestedTab);
     setActiveDialog(null);
     previewSequence.current += 1;
     setItems(cached?.items ?? []);
@@ -332,11 +358,13 @@ export function AgentManagement() {
     setStatusMessage("");
     loadedAdditionalPageRef.current = false;
     searchLoadFailedRef.current = false;
-  }, [requestedView]);
-  // A view shown from its last rows revalidates quietly; one never loaded here shows the loading rows.
+  }, [requestedTab]);
+  // A view shown from its last rows revalidates quietly; one never loaded here shows the loading rows. Each tab
+  // revalidates when opened, also when the other Team tab already loaded the same server view.
   useEffect(() => {
-    void refresh(view, { preserve: rowCacheRef.current.has(rowCacheKey(rowCacheOwnerRef.current, view)) });
-  }, [refresh, view]);
+    const nextView = agentManagementServerView(tab);
+    void refresh(nextView, { preserve: rowCacheRef.current.has(rowCacheKey(rowCacheOwnerRef.current, nextView)) });
+  }, [refresh, tab]);
   useEffect(() => {
     if (view !== "created" || !canResumeDrafts || manualDraftSpacePending) return;
     let cancelled = false;
@@ -382,9 +410,9 @@ export function AgentManagement() {
   const draftsReady = draftsScope === `${teamId}:${manualDraftSpaceId ?? ""}`;
 
   // Decision SD2: the tables load the remaining pages through the cursor in the background, at most 500 rows, and
-  // search, filter and sort them in the browser.
+  // search, filter and sort them in the browser. 待审批 shows no table, so it leaves them to 团队智能体.
   useEffect(() => {
-    if (!listV2 || !nextCursor || loading || validating || loadingMore) return;
+    if (!listV2 || tab === "pending" || !nextCursor || loading || validating || loadingMore) return;
     if (searchLoadRef.current || searchLoadFailedRef.current || items.length >= CREATED_SEARCH_ROW_CAP) return;
     searchLoadRef.current = true;
     const sequence = refreshSequence.current;
@@ -419,7 +447,7 @@ export function AgentManagement() {
         searchLoadRef.current = false;
       }
     })();
-  }, [listV2, nextCursor, loading, validating, loadingMore, items.length, t]);
+  }, [listV2, tab, nextCursor, loading, validating, loadingMore, items.length, t]);
 
   const deleteDraft = async (draft: SubagentDraftListItem, trigger: HTMLElement) => {
     const name = draft.title || t("drafts_untitled");
@@ -454,8 +482,8 @@ export function AgentManagement() {
     }
   };
 
-  const changeView = (next: AgentManagementView) => {
-    if (pendingId !== null || next === viewRef.current) return;
+  const changeTab = (next: AgentManagementTab) => {
+    if (pendingId !== null || next === tabRef.current) return;
     router.push(agentManagementHref(next));
   };
 
@@ -637,6 +665,12 @@ export function AgentManagement() {
     if (!chosen.length || pendingId !== null) return null;
     const outcome: BulkOutcome = { done: [], already: [], failed: [] };
     const fail = (item: AgentCatalogItem, reason: string) => outcome.failed.push({ id: item.agent_id, name: displayName(item), reason });
+    // One request per Agent: the bar counts each finished one, whatever its result.
+    const progress = (total: number) => {
+      let done = 0;
+      setBulkProgress({ kind, done, total });
+      return () => { done += 1; setBulkProgress({ kind, done, total }); };
+    };
     const notAvailable = tList("bulk_reason_not_available");
     const names = (items: AgentCatalogItem[]) => <ul className="am-mt-confirm-list">{items.map((item) => <li key={item.agent_id}>{displayName(item)}</li>)}</ul>;
     const returnFocusRef = { current: document.activeElement instanceof HTMLElement ? document.activeElement : null };
@@ -687,6 +721,7 @@ export function AgentManagement() {
           if (!confirmed) return null;
           setPendingId("bulk");
         }
+        const step = progress(eligible.length);
         for (const item of eligible) {
           const impact = impacts.get(item.agent_id)!;
           try {
@@ -695,8 +730,10 @@ export function AgentManagement() {
           } catch (cause) {
             fail(item, bulkFailureReason(cause, t("action_failed")));
           }
+          step();
         }
       } else {
+        const step = progress(chosen.length);
         for (const item of chosen) {
           try {
             if (kind === "pause" || kind === "enable") {
@@ -722,6 +759,8 @@ export function AgentManagement() {
             outcome.done.push(item.agent_id);
           } catch (cause) {
             fail(item, bulkFailureReason(cause, kind === "archive" ? t("release_archive_failed") : t("action_failed")));
+          } finally {
+            step();
           }
         }
       }
@@ -732,11 +771,16 @@ export function AgentManagement() {
       return outcome;
     } finally {
       setPendingId(null);
+      setBulkProgress(null);
     }
   };
 
   const emptyState = (
-    <div className="am-empty"><h3>{t(`empty_${view}_title`)}</h3><p>{t(`empty_${view}_body`)}</p>{view === "hired" || view === "shared" ? <a className="settings-button settings-button--primary settings-button--md" href={appPath("/agents/marketplace/")} onClick={(event) => navigate(event, "/agents/marketplace/")}>{t("find_agents")}</a> : null}</div>
+    <EmptyState
+      title={t(`empty_${view}_title`)}
+      body={t(`empty_${view}_body`)}
+      primaryAction={view === "hired" || view === "shared" ? { label: t("find_agents"), href: "/agents/marketplace/" } : undefined}
+    />
   );
   const tableHost: ManageTableHost = {
     view,
@@ -751,6 +795,7 @@ export function AgentManagement() {
     onTeamDefault: (item, trigger) => void previewDefault(item, trigger),
     onRetry: () => void refresh(view, { preserve: true }),
     onBulk: runBulk,
+    bulkProgress,
   };
   const archivedInCreated = view === "created" ? archivedCreatedCount(items) : 0;
   const renderTable = () => (
@@ -771,7 +816,10 @@ export function AgentManagement() {
       onlyArchived={archivedInCreated > 0}
       before={view === "created" && canResumeDrafts && draftsReady && !draftsError && drafts.length > 0
         ? <CreatedDraftStrip drafts={drafts} busyDraftId={draftBusyId} onNavigate={navigate} onDelete={(draft, trigger) => void deleteDraft(draft, trigger)} />
-        : undefined}
+        : view === "team"
+          ? <TeamAgentsSummary rows={viewRows(items, "team")} complete={loaded && !loading && !nextCursor} overviewHref={dashboardAccess ? agentDashboardHref(agentManagementHref("team")) : null} />
+          : undefined}
+      toolbarEnd={view === "team" ? <AgentTeamTagsButton /> : undefined}
       after={archivedInCreated ? (
         <p className="am-list-v2-pointer">
           {tList.rich(!nextCursor ? "archived_pointer" : "archived_pointer_some", {
@@ -786,18 +834,21 @@ export function AgentManagement() {
   return (
     <div className="am-page am-manage-page">
       <div className="am-page-content" inert={activeDialog !== null ? true : undefined}>
-      <AgentPageHeader page="manage" canCreate={canCreate} description={t("manage_subtitle")} />
+      {/* A Team tab acts for the whole Team, so the head says so instead of the personal wording. */}
+      <AgentPageHeader page="manage" canCreate={canCreate} description={t(isAgentTeamTab(tab) ? "manage_subtitle_team" : "manage_subtitle")} />
       <div inert={pendingId !== null ? true : undefined} aria-disabled={pendingId !== null || undefined}>
         <PageTabs
           label={t("manage_views")}
-          items={VIEWS.filter((value) => visibleViews[value]).map((value) => ({
+          items={TABS.filter((value) => visibleViews[agentManagementServerView(value)]).map((value) => ({
             key: value,
-            label: listV2 && value === "team" ? tList("view_team") : t(`view_${value}`),
+            // Personal tabs, then the Team group (owners and team admins): 待审批 with its count, and 团队智能体.
+            label: value === "pending" ? tList("view_team") : t(`view_${value}`),
             href: agentManagementHref(value),
-            current: value === view,
-            count: value === "team" && reviewCount ? reviewCount : undefined,
+            current: value === tab,
+            count: value === "pending" && reviewCount ? reviewCount : undefined,
+            groupLabel: value === "pending" ? tList("tab_group_team") : undefined,
           }))}
-          onNavigate={(item) => changeView(item.key as AgentManagementView)}
+          onNavigate={(item) => changeTab(item.key as AgentManagementTab)}
         />
       </div>
       {view === "created" && canResumeDrafts && draftsError === "failed" ? <p role="alert">{withHttpFailureReason(t("drafts_load_failed"), draftsFailure, { read: true })}</p> : null}
@@ -826,11 +877,13 @@ export function AgentManagement() {
           </div>
         </section>
       ) : null}
-      {error ? <div className="am-notice" role="alert"><span>{error}</span><button onClick={() => void refresh(view)}>{t("retry")}</button></div> : null}
+      {/* 待审批 shows only the approval queue, which reports its own failures; the list read there only decides the tabs. */}
+      {error && tab !== "pending" ? <Banner tone="error" actions={<Button size="sm" onClick={() => void refresh(view)}>{t("retry")}</Button>}>{error}</Banner> : null}
       <p className="sr-only" role="status" aria-live="polite">{statusMessage}</p>
-      {view === "team" ? <AgentReleaseInbox totalCount={reviewCount} /> : null}
-      {view === "team" ? <AgentTeamTagGovernance /> : null}
-      {listV2 ? null : <section className="am-management-context" aria-labelledby="am-management-context-title">
+      {tab === "pending" ? <AgentReleaseInbox totalCount={reviewCount} /> : null}
+      {/* With the switch on, 团队智能体 opens the vocabulary from 管理标签 in its toolbar. */}
+      {tab === "team" && !listV2 ? <AgentTeamTagGovernance /> : null}
+      {listV2 || tab === "pending" ? null : <section className="am-management-context" aria-labelledby="am-management-context-title">
         <div>
           <span>{t(`view_${view}_eyebrow` as never)}</span>
           <h2 id="am-management-context-title">{t(`view_${view}_title` as never)}</h2>
@@ -844,7 +897,7 @@ export function AgentManagement() {
               : t("view_result_count", { count: totalCount })}
         </strong>
       </section>}
-      {listV2 ? renderTable() : <section className="am-management-list" aria-busy={loading || validating || loadingMore}>
+      {tab === "pending" ? null : listV2 ? renderTable() : <section className="am-management-list" aria-busy={loading || validating || loadingMore}>
         <h2 ref={listHeadingRef} className="sr-only" tabIndex={-1}>{t(`view_${view}`)}</h2>
         {loading ? [0, 1, 2].map((value) => <div key={value} className="am-management-row am-skeleton" />) : items.length ? items.map((item) => !isCatalogItem(item) ? (
           <article className="am-management-row" key={item.agent_id}>
@@ -853,7 +906,7 @@ export function AgentManagement() {
               <div><h2>{item.display_name}</h2><p>{item.summary}</p><small>{t("release_version_label", { version: item.release_sequence })}</small></div>
             </CapabilityLink>
             <div className="am-management-status"><span data-status="relationship-archived">{t("relationship_archived")}</span><small>{t("release_archived_at", { date: listDate(item.archived_at)?.label ?? "—" })}</small></div>
-            <div className="am-management-actions"><CapabilityLink href={withAgentReturnView(`/agents/manage/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>{t("release_review_and_restore")}</CapabilityLink></div>
+            <div className="am-management-actions"><ButtonLink size="sm" href={withAgentReturnView(`/agents/manage/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>{t("release_review_and_restore")}</ButtonLink></div>
           </article>
         ) : (
           <article className="am-management-row" key={item.agent_id} data-agent-id={item.agent_id}>
@@ -897,21 +950,20 @@ export function AgentManagement() {
               {view === "shared" ? <small>{t(assignmentStatusKey(item) as never)}</small> : null}
               <small>
                 {item.source.owner_label ? t("by_creator", { name: item.source.owner_label }) : t("by_bowhead")}
-                {item.source.kind === "team" ? ` · ${t("creator_listing_original")}` : ""}
                 {item.assignment.source ? ` · ${t((item.relationship === "owned" && item.assignment.source === "user_hired" ? "source_owner_added" : item.assignment.source === "system" ? "source_assignment_system" : `source_${item.assignment.source}`) as never)}` : ""}
               </small>
             </div>
             <div className="am-management-actions">
-              {canDirectUse && item.availability.runnable && item.assignment.status === "active" ? <button className="am-action-primary" onClick={() => handoffAgentToNewChat({ agentId: item.agent_id, label: displayName(item) })}>{t("start_use")}</button> : null}
+              {canDirectUse && item.availability.runnable && item.assignment.status === "active" ? <Button variant="primary" size="sm" onClick={() => handoffAgentToNewChat({ agentId: item.agent_id, label: displayName(item) })}>{t("start_use")}</Button> : null}
               {view === "hired" ? <ReasonRetry item={item} disabled={pendingId !== null} onRetry={() => void refresh(view, { preserve: true })} /> : null}
-              {(view === "shared" || view === "created") && item.actions.hire ? <button className="am-action-primary" disabled={pendingId !== null} onClick={() => void hire(item)}>{t("hire")}</button> : null}
-              {(view === "hired" || view === "shared") && item.actions.disable ? <button disabled={pendingId !== null} onClick={() => void setStatus(item, "disabled")}>{t("pause")}</button> : null}
-              {(view === "hired" || view === "shared") && item.actions.enable ? <button disabled={pendingId !== null} onClick={() => void setStatus(item, "active")}>{t("enable")}</button> : null}
-              {(view === "created" || view === "team") && item.actions.manage && item.manager_url ? <CapabilityLink href={withAgentReturnView(item.manager_url, view)}>{t("configure")}</CapabilityLink> : null}
+              {(view === "shared" || view === "created") && item.actions.hire ? <Button variant="primary" size="sm" disabled={pendingId !== null} onClick={() => void hire(item)}>{t("hire")}</Button> : null}
+              {(view === "hired" || view === "shared") && item.actions.disable ? <Button size="sm" disabled={pendingId !== null} onClick={() => void setStatus(item, "disabled")}>{t("pause")}</Button> : null}
+              {(view === "hired" || view === "shared") && item.actions.enable ? <Button size="sm" disabled={pendingId !== null} onClick={() => void setStatus(item, "active")}>{t("enable")}</Button> : null}
+              {(view === "created" || view === "team") && item.actions.manage && item.manager_url ? <ButtonLink size="sm" href={withAgentReturnView(item.manager_url, view)}>{t("configure")}</ButtonLink> : null}
               {view === "team" && item.actions.manage_team_default ? (
-                <button disabled={pendingId !== null} onClick={(event) => void previewDefault(item, event.currentTarget)}>
+                <Button size="sm" disabled={pendingId !== null} onClick={(event) => void previewDefault(item, event.currentTarget)}>
                   {item.team_default.enabled ? t("remove_team_default") : t("set_team_default")}
-                </button>
+                </Button>
               ) : null}
               {(view === "hired" || view === "shared") && item.actions.unhire ? (
                 <RowActionsMenu
@@ -931,7 +983,11 @@ export function AgentManagement() {
           </article>
         )) : loaded && !error ? emptyState : null}
       </section>}
-      {nextCursor && !loading && !listV2 ? <div className="am-load-more"><button type="button" disabled={loadingMore || pendingId !== null} onClick={() => void refresh(viewRef.current, { append: true, cursor: nextCursor })}>{loadingMore ? t("loading_more") : t("load_more")}</button></div> : null}
+      {nextCursor && !loading && !listV2 && tab !== "pending" ? (
+        // A row action in flight keeps the list as it is until it settles.
+        <LoadMore className="am-load-more" hasMore loading={loadingMore} labels={{ more: t("load_more"), loading: t("loading_more") }}
+          onLoadMore={async () => { if (pendingId === null) await refresh(viewRef.current, { append: true, cursor: nextCursor }); }} />
+      ) : null}
       {/* Below the Agent list, and only once a role has two verified candidates (design §7.5). */}
       {view === "hired" && loaded ? <AgentRolePreferencesPanel rosterVersion={rosterVersion} /> : null}
       </div>
@@ -952,8 +1008,8 @@ export function AgentManagement() {
           <p id="am-unhire-description">{activeDialog.value.running_count ? t("unhire_running_blocked") : activeDialog.value.active_count ? t("unhire_schedule_impact", { count: activeDialog.value.active_count }) : t("unhire_no_schedule_impact")}</p>
           {activeDialog.value.jobs.length ? <ul>{activeDialog.value.jobs.map((job) => <li key={job.id}><span>{job.name}</span><small>{job.has_in_flight_run ? t("running") : t(`schedule_${job.status}` as never)}</small></li>)}</ul> : null}
           <footer>
-            <button disabled={pendingId !== null} onClick={closeDialog}>{t("cancel")}</button>
-            {!activeDialog.value.running_count ? <button className="am-danger-confirm" disabled={pendingId !== null} onClick={() => void confirmUnhire(activeDialog.value.active_count ? "pause" : undefined)}>{activeDialog.value.active_count ? t("pause_and_unhire") : t("confirm_unhire")}</button> : null}
+            <Button disabled={pendingId !== null} onClick={closeDialog}>{t("cancel")}</Button>
+            {!activeDialog.value.running_count ? <Button variant="danger" disabled={pendingId !== null} onClick={() => void confirmUnhire(activeDialog.value.active_count ? "pause" : undefined)}>{activeDialog.value.active_count ? t("pause_and_unhire") : t("confirm_unhire")}</Button> : null}
           </footer>
         </DialogShell>
       ) : null}
@@ -983,10 +1039,10 @@ export function AgentManagement() {
               : t("team_default_remove_impact", { affected: activeDialog.value.affected_count })}
           </p>
           <footer>
-            <button disabled={pendingId !== null} onClick={closeDialog}>{t("cancel")}</button>
-            <button className="am-action-primary" disabled={pendingId !== null} onClick={() => void confirmDefault()}>
+            <Button disabled={pendingId !== null} onClick={closeDialog}>{t("cancel")}</Button>
+            <Button variant="primary" disabled={pendingId !== null} onClick={() => void confirmDefault()}>
               {activeDialog.value.action === "set" ? t("confirm_team_default") : t("confirm_remove_team_default")}
-            </button>
+            </Button>
           </footer>
         </DialogShell>
       ) : null}

@@ -73,6 +73,33 @@ def test_python_sandbox_direct_form() -> None:
     assert out[0]["code"] == "x = 1"
 
 
+def test_python_sandbox_outputs_keep_the_runner_data_role() -> None:
+    """A persisted code block keeps the runner's stdout/structured role, so it labels the run output like the live step."""
+    inv = ToolInvocation(
+        tool_name="python_sandbox",
+        arguments={"code": "print(1)"},
+        result={
+            "stdout": "1",
+            "result_json": {
+                "outputs": [
+                    {"artifact_id": "art_csv", "name": "rows.csv", "mime": "text/csv", "data_role": "structured"},
+                    {"artifact_id": "art_chart", "name": "chart.png", "mime": "image/png", "data_role": "chart"},
+                    # A workdir file may share the stdout filename; only the runner's role marks the run output.
+                    {"artifact_id": "art_named", "name": "sandbox-stdout.txt", "mime": "text/plain"},
+                    {"artifact_id": "art_stdout", "name": "sandbox-stdout.txt", "mime": "text/plain", "data_role": "stdout"},
+                ],
+            },
+        },
+    )
+    out = _map_code_block(_mi([inv]))
+    assert out[0]["output_artifacts"] == [
+        {"artifact_id": "art_csv", "filename": "rows.csv", "mime": "text/csv", "data_role": "structured"},
+        {"artifact_id": "art_chart", "filename": "chart.png", "mime": "image/png"},
+        {"artifact_id": "art_named", "filename": "sandbox-stdout.txt", "mime": "text/plain"},
+        {"artifact_id": "art_stdout", "filename": "sandbox-stdout.txt", "mime": "text/plain", "data_role": "stdout"},
+    ]
+
+
 def test_python_sandbox_skip_when_no_code() -> None:
     inv = ToolInvocation(
         tool_name="python_sandbox",

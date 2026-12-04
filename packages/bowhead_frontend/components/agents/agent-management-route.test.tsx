@@ -97,10 +97,12 @@ describe("AgentManagementRoute", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("只有智能体的所有者能打开它的发布工作台，或者这个智能体不存在。");
-    expect(within(alert).getByRole("link", { name: "查看智能体详情" }).getAttribute("href")).toBe("/agents/detail/?id=osa_1");
-    expect(within(alert).getByRole("link", { name: "返回我的智能体" }).getAttribute("href")).toBe("/agents/manage/shared/");
-    expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("link", { name: "查看智能体详情" }));
+    // The banner's actions sit next to the announced message, not inside it.
+    const banner = alert.closest<HTMLElement>(".ui-banner")!;
+    expect(within(banner).getByRole("link", { name: "查看智能体详情" }).getAttribute("href")).toBe("/agents/detail/?id=osa_1");
+    expect(within(banner).getByRole("link", { name: "返回我的智能体" }).getAttribute("href")).toBe("/agents/manage/shared/");
+    expect(within(banner).queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(within(banner).getByRole("link", { name: "查看智能体详情" }));
     expect(routerPush).toHaveBeenCalledWith("/agents/detail/?id=osa_1");
   });
 
@@ -114,8 +116,9 @@ describe("AgentManagementRoute", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("暂时无法打开这个智能体的发布工作台。");
     expect(alert.textContent).toContain("服务暂时不可用，可能正在重启或维护");
-    expect(within(alert).queryByRole("link", { name: "查看智能体详情" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+    const banner = alert.closest<HTMLElement>(".ui-banner")!;
+    expect(within(banner).queryByRole("link", { name: "查看智能体详情" })).toBeNull();
+    fireEvent.click(within(banner).getByRole("button", { name: "重试" }));
 
     expect(await screen.findByTestId("release-editor")).toHaveProperty("textContent", "osa_1");
   });

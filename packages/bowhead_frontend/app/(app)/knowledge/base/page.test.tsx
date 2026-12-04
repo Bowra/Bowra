@@ -1,5 +1,5 @@
 /**
- * /knowledge/base/ route (FEATURE_KNOWLEDGE_BASES): reads `?id=&tab=&file_id=&chunk_id=&space=` for `KbPage` and waits
+ * /knowledge/base/ route: reads `?id=&tab=&file_id=&chunk_id=&space=` for `KbPage` and waits
  * for the session. Unknown tabs open Files; the whole query is the file table's view state.
  */
 

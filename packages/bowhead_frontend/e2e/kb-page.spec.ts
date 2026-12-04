@@ -1,16 +1,16 @@
 /**
- * /knowledge Files tab e2e — kb-management M1–M5 (mocked backend via page.route).
- *
- * Rewritten for the M1–M5 redesign (KbFilesManager). Covers:
- *  M1 — list renders + scope switch reloads + status filter + pagination
- *  M2 — multi-select → bulk bar + open scope modal from bulk
+ * One knowledge base's Files tab e2e (`/knowledge/base/?id=`, KbFilesManager in knowledge base mode; mocked backend
+ * via page.route). Covers:
+ *  M1 — list renders + status filter + pagination
+ *  M2 — multi-select → bulk delete with undo
  *  M4 — parse_failed row offers a retry icon button next to the pill
- *  drawer opens on row click; upload modal opens via Add knowledge button
+ *  drawer opens on row click; upload modal opens via the header's Add files
  *  mobile (≤640px) — row list keeps upload and status on screen
  *
- * Desktop only (chromium project). Mobile M1–M5 is a separate handoff.
+ * Desktop only (chromium project).
  */
 import { type Page, type Route, expect, test } from "@playwright/test";
+import { knowledgeBase, mockKnowledgeBases } from "./_knowledge-bases";
 import { probeLayer } from "./_layer-probe";
 
 interface MockFile {
@@ -40,11 +40,15 @@ function mk(i: number, scope: MockFile["scope"], status: string, over: Partial<M
   };
 }
 
-// 25 space (2 failed) → multi-page; 6 personal; 4 team.
-const FILES: MockFile[] = [
-  ...Array.from({ length: 25 }, (_, i) => mk(i, "space", i === 2 || i === 9 ? "failed" : i % 5 === 0 ? "parsing" : "done")),
-  ...Array.from({ length: 6 }, (_, i) => mk(i, "personal", "done")),
-  ...Array.from({ length: 4 }, (_, i) => mk(i, "team", "done")),
+// The Space knowledge base holds 25 files (2 failed) → two pages.
+const FILES: MockFile[] = Array.from({ length: 25 }, (_, i) => mk(i, "space", i === 2 || i === 9 ? "failed" : i % 5 === 0 ? "parsing" : "done"));
+const KB_PATH = "/knowledge/base/?id=kb_space";
+const KNOWLEDGE_BASES = [
+  knowledgeBase({ id: "kb_my", home_id: "u_alice" }),
+  knowledgeBase({
+    id: "kb_space", is_default: false, home: "space", home_id: "ws_test", name: "门店运营手册", audience: "space",
+    owner: { user_id: "u_alice", name: "Alice" }, file_count: FILES.length, failed_count: 2,
+  }),
 ];
 
 async function setupMocks(page: Page, isTeamAdmin = true): Promise<void> {
@@ -77,15 +81,14 @@ async function setupMocks(page: Page, isTeamAdmin = true): Promise<void> {
     const ids: string[] = body.file_ids || [];
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: ids.map((id) => ({ file_id: id, ok: true, error: null })), succeeded: ids.length, failed: 0 }) });
   });
-  // list (paginated/filtered)  — must come AFTER the more specific routes above.
-  await page.route(/\/api\/v1\/kb\/files\?/, (r: Route) => {
+  // The knowledge base's file list (paginated/filtered).
+  await page.route(/\/api\/v1\/kb\/knowledge-bases\/kb_space\/files(\?|$)/, (r: Route) => {
     const u = new URL(r.request().url());
-    const scope = u.searchParams.get("scope") ?? "personal";
     const offset = Number(u.searchParams.get("offset") ?? 0);
     const limit = Number(u.searchParams.get("limit") ?? 20);
     const status = u.searchParams.get("status");
     const q = u.searchParams.get("q");
-    let rows = FILES.filter((f) => f.scope === scope);
+    let rows = FILES;
     if (status) { const set = new Set(status.split(",")); rows = rows.filter((f) => set.has(f.parse_status)); }
     if (q) rows = rows.filter((f) => f.filename.toLowerCase().includes(q.toLowerCase()));
     const total = rows.length;
@@ -100,66 +103,46 @@ async function setupMocks(page: Page, isTeamAdmin = true): Promise<void> {
   });
   await page.route("**/api/v1/kb/files/*/chunks", (r: Route) =>
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ chunks: [], total: 0 }) }));
-}
-
-/** The toolbar "范围" filter picks the listed scope (the default is the current space). */
-async function selectScope(page: Page, id: "personal" | "space" | "team"): Promise<void> {
-  await page.getByTestId("kb-scope-filter").click();
-  await page.getByTestId(`kb-scope-filter-${id}`).click();
+  // Directory, the knowledge base and its member summary; its file list falls back to the route above.
+  await mockKnowledgeBases(page, KNOWLEDGE_BASES, "ws_test");
 }
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("bowhead.space_id", "ws_test"));
 });
 
-test("M1: list renders rows, scope counts, and a parse_failed pill", async ({ page }) => {
+test("M1: list renders rows and a parse_failed pill", async ({ page }) => {
   await setupMocks(page);
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   await expect(page.getByTestId("kb-files-table")).toBeVisible();
-  // The current space is the default scope: 25 files, first page of 20.
-  await expect(page.getByTestId("kb-scope-filter")).toContainText("空间 · 测试空间");
+  // 25 files, first page of 20.
   await expect(page.getByTestId("kb-files-row")).toHaveCount(20);
   await expect(page.locator('button[data-state="parse_failed"]').first()).toBeVisible();
-  // The scope filter lists every scope with its count.
-  await page.getByTestId("kb-scope-filter").click();
-  await expect(page.getByTestId("kb-scope-filter-personal")).toContainText("6");
-  await expect(page.getByTestId("kb-scope-filter-space")).toContainText("25");
-  await expect(page.getByTestId("kb-scope-filter-team")).toContainText("4");
 });
 
-test("M1: scope switch reloads + pagination on 25 space files", async ({ page }) => {
+test("M1: pagination on 25 files", async ({ page }) => {
   await setupMocks(page);
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   await expect(page.getByTestId("kb-files-row")).toHaveCount(20); // page size
-  await expect(page.locator(".kb-pagination")).toContainText("25");
-  await page.getByRole("button", { name: /^下一页/ }).click();
+  const pager = page.getByRole("navigation", { name: "分页" });
+  await expect(pager).toContainText("25");
+  await expect(pager.getByRole("button", { name: "第 1 页" })).toHaveAttribute("aria-current", "page");
+  await pager.getByRole("button", { name: "下一页" }).click();
   await expect(page.getByTestId("kb-files-row")).toHaveCount(5); // remainder
-  await selectScope(page, "personal");
-  await expect(page.getByTestId("kb-files-row")).toHaveCount(6);
 });
 
 test("M1: status filter narrows to failed", async ({ page }) => {
   await setupMocks(page);
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   await page.getByRole("button", { name: /^状态/ }).click();
   // The row pills also read "失败" (aa537b06b); pick the filter option itself.
   await page.getByRole("menuitemcheckbox", { name: "失败", exact: true }).click();
   await expect(page.getByTestId("kb-files-row")).toHaveCount(2); // 2 failed in space
 });
 
-test("M2: select rows → bulk bar → open scope modal", async ({ page }) => {
-  await setupMocks(page);
-  await page.goto("/knowledge");
-  await page.locator(".kb-th .kb-cb").click(); // select all on page
-  await expect(page.getByTestId("kb-bulk-bar")).toBeVisible();
-  await page.locator('.kb-bulkbar button:has-text("更改可见范围")').click();
-  await expect(page.locator(".kb-modal").getByRole("heading", { name: /更改可见范围/ })).toBeVisible();
-  await expect(page.locator(".kb-scope-card")).toHaveCount(3);
-});
-
 test("M2: bulk delete → confirm → optimistic remove + undo toast", async ({ page }) => {
   await setupMocks(page);
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   await expect(page.getByTestId("kb-files-row")).toHaveCount(20);
   await page.locator(".kb-th .kb-cb").click(); // select page
   await page.locator('.kb-bulkbar button:has-text("删除")').click();
@@ -175,7 +158,7 @@ test("M2: bulk delete → confirm → optimistic remove + undo toast", async ({ 
 
 test("M4: a parse_failed row offers a retry button next to the pill", async ({ page }) => {
   await setupMocks(page);
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   const retry = page.getByTestId("kb-pill-retry").first();
   await expect(retry).toBeVisible();
   await expect(retry).toHaveAccessibleName(/^重试：.+/);
@@ -183,14 +166,14 @@ test("M4: a parse_failed row offers a retry button next to the pill", async ({ p
   await expect(page.getByTestId("kb-files-table")).toBeVisible();
 });
 
-test("drawer opens on row click; upload modal opens via Add knowledge", async ({ page }) => {
+test("drawer opens on row click; upload modal opens via Add files", async ({ page }) => {
   await setupMocks(page);
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   await page.getByTestId("kb-files-row").first().click();
   await expect(page.getByTestId("kb-file-drawer")).toBeVisible();
   await page.getByTestId("kb-file-drawer").getByRole("button", { name: "关闭文件详情" }).click();
   await expect(page.getByTestId("kb-file-drawer")).not.toBeVisible();
-  await page.getByRole("button", { name: "添加知识", exact: true }).click();
+  await page.getByTestId("kb-page-add-files").click();
   await expect(page.getByTestId("kb-upload-modal")).toBeVisible();
 });
 
@@ -199,9 +182,9 @@ test("mobile: keeps primary controls and row status inside the viewport", async 
 }) => {
   await setupMocks(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
 
-  const upload = page.getByRole("button", { name: "添加知识" }).last();
+  const upload = page.getByTestId("kb-page-add-files");
   await expect(upload).toBeVisible();
   const uploadBox = await upload.boundingBox();
   expect(uploadBox).not.toBeNull();
@@ -224,7 +207,7 @@ test("row menu on the last row is fully visible (not clipped by the table)", asy
   // Layer audit (design document “图层”): .kb-tablewrap overflow:hidden previously clipped the inline overlay down to a single edge.
   await setupMocks(page);
   await page.setViewportSize({ width: 1280, height: 1400 });
-  await page.goto("/knowledge");
+  await page.goto(KB_PATH);
   await expect(page.getByTestId("kb-files-row")).toHaveCount(20);
   const last = page.getByTestId("kb-files-row").last();
   await last.hover();

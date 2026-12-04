@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiError } from "@/lib/api-client";
@@ -213,7 +214,21 @@ export function KbSourceNavigation({ file, onDirtyChange, onBusyChange, readOnly
   return <section className="source-navigation" aria-label={t("title")}>
     <div className="source-heading"><h3>{t("title")}</h3>{data && <span>{t(`origin_${data.description_kind}`)}</span>}</div>
     <p className="source-note">{t("purpose")}</p>
-    {error && <div role="alert" className="source-error">{error} <button className="kb-btn kb-btn-ghost kb-btn-sm" type="button" disabled={busy} onClick={() => { void refresh(true).catch(failure); }}>{t(dirty || category !== null ? "discard_refresh" : "refresh")}</button>{(dirty || category !== null) && <span>{t("keep_draft")}</span>}</div>}
+    {/* A failed load or save leaves the panel out of date until it is refreshed: an inline error Banner with Refresh. */}
+    {error && (
+      <Banner
+        tone="error"
+        layout="inline"
+        actions={
+          <Button size="sm" disabled={busy} onClick={() => { void refresh(true).catch(failure); }}>
+            {t(dirty || category !== null ? "discard_refresh" : "refresh")}
+          </Button>
+        }
+      >
+        {error}
+        {dirty || category !== null ? ` ${t("keep_draft")}` : null}
+      </Banner>
+    )}
     {!data && !error && <p role="status">{t("loading")}</p>}
     {data && <>
       {data.description && data.description_kind !== "manual" && <p className="source-preview">{data.description}</p>}
@@ -363,7 +378,7 @@ export function KbSourceNavigation({ file, onDirtyChange, onBusyChange, readOnly
       .source-label{padding:6px 0;border-bottom:var(--hairline) solid var(--c-separator)}
       .source-category-editor{padding:12px;background:var(--c-fill-1);border-radius:var(--r-3);margin:4px 0}
       .source-actions{justify-content:flex-start;margin-top:10px;flex-wrap:wrap}.source-generation{border-top:var(--hairline) solid var(--c-separator);margin-top:14px;padding-top:10px}
-      .source-error{color:var(--c-err-ink);line-height:1.5;overflow-wrap:anywhere}code{overflow-wrap:anywhere;font-size:.6875rem}
+      code{overflow-wrap:anywhere;font-size:.6875rem}
     `}</style>
   </section>;
 }

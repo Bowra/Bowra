@@ -1,4 +1,4 @@
-"""Protocol-aware single-Session delete/revive coordinator.
+"""Protocol-aware single-Session deletion coordinator.
 
 Terminal Protocol v1 Sessions use the migration-0008 lifecycle ledger.  The
 operation is a resumable saga: prepare the stable request, fence an uncommitted
@@ -51,7 +51,6 @@ SESSION_LIFECYCLE_ERROR_CODES = frozenset(
         "session_not_found",
         "session_owner_mismatch",
         "session_active_turn",
-        "session_revive_blocked",
         "session_visibility_epoch_changed",
         "session_visibility_epoch_missing",
         "terminal_protocol_future_version",
@@ -71,7 +70,7 @@ class SessionLifecycleError(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class SessionLifecycleResult:
     operation_id: str | None
-    action: Literal["soft_delete", "revive"]
+    action: Literal["soft_delete"]
     changed: bool
     protocol_version: int | None
     result_code: str
@@ -91,7 +90,7 @@ class _PreparedLifecycle:
     operation_id: str
     team_id: str
     session_id: str
-    action: Literal["soft_delete", "revive"]
+    action: Literal["soft_delete"]
     actor_audit_ref: str
     request_id: str
     state: str
@@ -139,7 +138,7 @@ class SessionLifecycleCoordinator:
         self._canvases = canvas_store
         self._db_path = session_store.db_path
 
-    async def visibility_request_id(self, *, session_id: str, user_id: str, action: Literal["soft_delete", "revive"]) -> str:
+    async def visibility_request_id(self, *, session_id: str, user_id: str, action: Literal["soft_delete"]) -> str:
         """Reuse an idle Web mutation's identity until visibility changes, including retries."""
         async with (
             open_terminal_protocol_connection(self._db_path) as connection,
@@ -177,7 +176,6 @@ class SessionLifecycleCoordinator:
             protocol_version, changed = await self._legacy_transition_if_still_legacy(
                 session_id=session_id,
                 expected_user_id=expected_user_id,
-                action="soft_delete",
                 require_idle=require_idle,
             )
             if protocol_version is None:
@@ -299,55 +297,6 @@ class SessionLifecycleCoordinator:
             result_code=str(row["result_code"]),
         )
 
-    async def revive(
-        self,
-        *,
-        session_id: str,
-        actor_audit_ref: str,
-        request_id: str,
-        expected_user_id: str,
-    ) -> SessionLifecycleResult:
-        self._validate_identity(session_id, actor_audit_ref, request_id)
-        protocol_version = await self._session_protocol_version(
-            session_id,
-            expected_user_id=expected_user_id,
-        )
-        if protocol_version is None:
-            protocol_version, changed = await self._legacy_transition_if_still_legacy(
-                session_id=session_id,
-                expected_user_id=expected_user_id,
-                action="revive",
-            )
-            if protocol_version is None:
-                return SessionLifecycleResult(
-                    operation_id=None,
-                    action="revive",
-                    changed=changed,
-                    protocol_version=None,
-                    result_code="revived" if changed else "already_active",
-                )
-        prepared = await self._prepare(
-            session_id=session_id,
-            actor_audit_ref=actor_audit_ref,
-            request_id=request_id,
-            action="revive",
-        )
-        replay = self._committed_result(prepared, protocol_version=protocol_version)
-        if replay is not None:
-            return replay
-        if prepared.expected_deleted_state == "active":
-            return await self._commit_operation(
-                prepared,
-                result_code="already_active",
-                changed=False,
-            )
-        await self._assert_revivable(prepared)
-        return await self._commit_operation(
-            prepared,
-            result_code="revived",
-            changed=True,
-        )
-
     @staticmethod
     def _validate_identity(
         session_id: str,
@@ -441,7 +390,6 @@ class SessionLifecycleCoordinator:
         *,
         session_id: str,
         expected_user_id: str | None,
-        action: Literal["soft_delete", "revive"],
         require_idle: bool = False,
     ) -> tuple[int | None, bool]:
         """Linearize legacy mutation against a concurrent first v1 admission."""
@@ -483,16 +431,10 @@ class SessionLifecycleCoordinator:
                 if protocol_version is not None:
                     await connection.rollback()
                     return protocol_version, False
-                if action == "soft_delete":
-                    cursor = await connection.execute(
-                        "UPDATE sessions SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-                        (_now(), session_id),
-                    )
-                else:
-                    cursor = await connection.execute(
-                        "UPDATE sessions SET deleted_at=NULL WHERE id=? AND deleted_at IS NOT NULL",
-                        (session_id,),
-                    )
+                cursor = await connection.execute(
+                    "UPDATE sessions SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+                    (_now(), session_id),
+                )
                 changed = cursor.rowcount > 0
                 await connection.commit()
                 return None, changed
@@ -518,7 +460,7 @@ class SessionLifecycleCoordinator:
         session_id: str,
         actor_audit_ref: str,
         request_id: str,
-        action: Literal["soft_delete", "revive"],
+        action: Literal["soft_delete"],
         require_idle: bool = False,
     ) -> _PreparedLifecycle:
         async with open_terminal_protocol_connection(self._db_path) as connection:
@@ -552,14 +494,6 @@ class SessionLifecycleCoordinator:
                     raise SessionLifecycleError("session_not_found")
                 if require_idle:
                     await self._assert_session_idle(connection, session_id)
-                if action == "revive" and domain_layout_active(self._db_path):
-                    async with connection.execute(
-                        "SELECT 1 FROM session_lifecycle_operations WHERE session_audit_ref=? AND action='soft_delete' "
-                        "AND state='protocol_settled' AND request_id LIKE 'canvas-delete:%' LIMIT 1",
-                        (session_id,),
-                    ) as pending:
-                        if await pending.fetchone() is not None:
-                            raise SessionLifecycleError("session_lifecycle_conflict")
                 team_id = str(session["team_id"])
                 if session["active_turn_id"] is not None and session["active_turn_protocol_version"] != 1:
                     raise SessionLifecycleError("terminal_protocol_malformed")
@@ -603,7 +537,7 @@ class SessionLifecycleCoordinator:
                             request_id,
                             action,
                             "deleted" if session["deleted_at"] is not None else "active",
-                            "deleted" if action == "soft_delete" else "active",
+                            "deleted",
                             epoch,
                             canonical_digest_v1({"session_id": session_id}),
                             actor_audit_ref,
@@ -700,7 +634,7 @@ class SessionLifecycleCoordinator:
         return SessionLifecycleResult(
             operation_id=prepared.operation_id,
             action=prepared.action,
-            changed=code in {"deleted", "revived"},
+            changed=code == "deleted",
             protocol_version=protocol_version,
             result_code=code,
         )
@@ -763,45 +697,6 @@ class SessionLifecycleCoordinator:
             and row["terminal_receipt_id"] == receipt_id
             and row["current_terminal_receipt_id"] == receipt_id
         )
-
-    async def _assert_revivable(self, prepared: _PreparedLifecycle) -> None:
-        async with (
-            open_terminal_protocol_connection(self._db_path) as connection,
-            connection.execute(
-                """
-                SELECT
-                  EXISTS(
-                    SELECT 1 FROM turns t JOIN turn_generations g
-                      ON g.turn_id=t.id AND g.generation=t.current_generation
-                    WHERE t.session_id=? AND t.terminal_protocol_version=1
-                      AND g.state!='closed'
-                  ),
-                  EXISTS(
-                    SELECT 1 FROM sessions s
-                    WHERE s.id=? AND s.recovery_lock_turn_id IS NOT NULL
-                  ),
-                  EXISTS(
-                    SELECT 1 FROM turn_effect_attempts e JOIN turns t ON t.id=e.turn_id
-                    WHERE t.session_id=? AND e.state!='settled'
-                  ),
-                  EXISTS(
-                    SELECT 1 FROM turn_delivery_intents d
-                    JOIN turn_terminal_receipts r ON r.receipt_id=d.receipt_id
-                    JOIN turns t ON t.id=r.turn_id
-                    WHERE t.session_id=? AND d.status IN ('sending','unknown')
-                  )
-            """,
-                (
-                    prepared.session_id,
-                    prepared.session_id,
-                    prepared.session_id,
-                    prepared.session_id,
-                ),
-            ) as cursor,
-        ):
-            row = await cursor.fetchone()
-        if row is None or any(bool(value) for value in row):
-            raise SessionLifecycleError("session_revive_blocked")
 
     async def _commit_operation(
         self,
@@ -874,7 +769,7 @@ class SessionLifecycleCoordinator:
                         )
                         if not deleted_canvas:
                             raise SessionLifecycleError("linked_canvas_not_found")
-                if changed and prepared.action == "soft_delete":
+                if changed:
                     open_count = await self._open_generation_count(connection, prepared.session_id)
                     if open_count:
                         raise SessionLifecycleError("session_generation_not_fenced")
@@ -886,15 +781,6 @@ class SessionLifecycleCoordinator:
                         WHERE id=? AND deleted_at IS NULL
                         """,
                         (_now(), prepared.session_id),
-                    )
-                elif changed and prepared.action == "revive":
-                    if await self._open_generation_count(connection, prepared.session_id):
-                        raise SessionLifecycleError("session_revive_blocked")
-                    if await self._unresolved_revival_count(connection, prepared.session_id):
-                        raise SessionLifecycleError("session_revive_blocked")
-                    session_update = await connection.execute(
-                        "UPDATE sessions SET deleted_at=NULL WHERE id=? AND deleted_at IS NOT NULL",
-                        (prepared.session_id,),
                     )
                 else:
                     session_update = None
@@ -1044,34 +930,6 @@ class SessionLifecycleCoordinator:
             WHERE t.session_id=? AND t.terminal_protocol_version=1 AND g.state!='closed'
             """,
             (session_id,),
-        ) as cursor:
-            row = await cursor.fetchone()
-        return int(row[0]) if row else 0
-
-    @staticmethod
-    async def _unresolved_revival_count(
-        connection: aiosqlite.Connection,
-        session_id: str,
-    ) -> int:
-        async with connection.execute(
-            """
-            SELECT
-              EXISTS(
-                SELECT 1 FROM sessions s
-                WHERE s.id=? AND s.recovery_lock_turn_id IS NOT NULL
-              ) +
-              EXISTS(
-                SELECT 1 FROM turn_effect_attempts e JOIN turns t ON t.id=e.turn_id
-                WHERE t.session_id=? AND e.state!='settled'
-              ) +
-              EXISTS(
-                SELECT 1 FROM turn_delivery_intents d
-                JOIN turn_terminal_receipts r ON r.receipt_id=d.receipt_id
-                JOIN turns t ON t.id=r.turn_id
-                WHERE t.session_id=? AND d.status IN ('sending','unknown')
-              )
-            """,
-            (session_id, session_id, session_id),
         ) as cursor:
             row = await cursor.fetchone()
         return int(row[0]) if row else 0

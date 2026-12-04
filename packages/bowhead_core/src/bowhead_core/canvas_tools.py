@@ -998,14 +998,15 @@ async def _draw_chart(
         payload["anchor_heading"] = anchor_heading.strip()
     # Batch 2/c10 (PRD §3.11): structured provenance; source workspace persists with the section
     # (generic {tool, context_id, context_name}; names come from gateway-injected snapshots because core has no store access).
-    # A this-Turn bi_query artifact names the workspace it was read from, which a per-call `workspace` read
-    # may make differ from the selected one. Other artifacts (derived, earlier Turns) keep the selected workspace.
+    # A bi_query artifact names the workspace it was read from, which a per-call `workspace` read may make
+    # differ from the selected one: this Turn's from the Turn map, an earlier Turn's from its recorded source.
+    # Other artifacts (derived, uploads, files written before the source was recorded) keep the selected workspace.
     # Legacy/no datarc context → omit field (frontend fallback renders nothing).
     _dws = ""
     _rp = getattr(ctx, "resolve_datarc_project", None)
     if callable(_rp):
         _dws = _rp() or ""
-    _recorded_source = _artifact_datarc_source(ctx, aid)
+    _recorded_source = _artifact_datarc_source(ctx, aid, artifact=art)
     if _recorded_source is not None:
         payload["data_source"] = dict(_recorded_source)
     elif _dws:
@@ -2833,11 +2834,20 @@ def _apply_column_units(columns: list[ChartColumn], units: dict[str, str]) -> No
             column.currency_code = currency_identity(column.unit)
 
 
-def _artifact_datarc_source(ctx: Any, artifact_id: str) -> dict[str, str] | None:
-    """The `data_source` of the this-Turn bi_query that wrote ``artifact_id``, when recorded."""
+def _artifact_datarc_source(ctx: Any, artifact_id: str, *, artifact: Any = None) -> dict[str, str] | None:
+    """The `data_source` of the bi_query that wrote ``artifact_id``, when recorded.
+
+    This Turn's queries are in the Turn map. With ``artifact`` given, an earlier Turn's result
+    falls back to the workspace its row recorded.
+    """
     sources = getattr(ctx, "datarc_artifact_sources", None)
     recorded = sources.get(artifact_id) if isinstance(sources, dict) and artifact_id else None
-    return recorded if isinstance(recorded, dict) and recorded.get("context_id") else None
+    if isinstance(recorded, dict) and recorded.get("context_id"):
+        return recorded
+    workspace_id = str(getattr(artifact, "datarc_workspace_id", None) or "") if artifact is not None else ""
+    if not workspace_id:
+        return None
+    return {"tool": "datarc", "context_id": workspace_id, "context_name": str(getattr(artifact, "datarc_workspace_name", None) or "")}
 
 
 def _enrich_units(cols: list[ChartColumn], ctx: Any, rows: list[dict[str, Any]] | None = None, *, artifact: Any = None) -> None:

@@ -211,7 +211,7 @@ describe("small text boxes grow with the root text size", () => {
     expect(ruleBody("styles/ui-refresh-chrome.css", ":root:root .ui-credit-badge")).toContain("height: max(28px, 1.6em);");
     expect(ruleBody("app/globals.css", ".v2-topbar-locale")).toContain("height: max(var(--theme-icon-btn, 30px), 1.6em);");
     expect(read("components/knowledge/matrix/matrix.css")).toContain("height: max(var(--control-h-md, 28px), 1.6em);");
-    expect(ruleBody("styles/ui-refresh.css", ":root:root .kb-upload .drop")).toContain("flex-shrink: 0;");
+    expect(read("styles/kb-upload-modal.css")).toContain(".kb-upload .kb-up-drop { flex-shrink: 0; }");
     expect(read("styles/agent-marketplace.css")).toContain(".am-capability-row { min-height: 52px; flex-shrink: 0;");
     // The source number must stay exactly 16px at the default root (its content is 16.5px tall), so it scales in rem.
     expect(ruleBody("styles/report-canvas.css", ".rc-source .src-n")).toContain("height: 1rem;");

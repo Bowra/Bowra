@@ -28,18 +28,18 @@ Die Spracheinstellung befindet sich im Kontomenü. Die einzelnen Schritte finden
 
 Rote Menüaktionen, deren Name mit „…“ endet, zum Beispiel **Bericht löschen…**, **Bericht leeren…** oder **Aus Team entfernen…**, löschen Inhalte oder entziehen Zugriff. Bei Auswahl öffnet sich zuerst eine Bestätigung, die die Folgen erklärt. Bei **Abbrechen** oder Esc geschieht nichts.
 
-Ausnahmen sind Löschungen, die rückgängig gemacht werden können: **Sitzung löschen**, eine Erinnerung in den Papierkorb verschieben und **Löschen** auf der Dateiseite fragen nicht nach einer Bestätigung und enden nicht mit „…“. Danach erscheint mindestens acht Sekunden lang oben auf der Seite **Rückgängig**. Wählen Sie es aus, um den Eintrag wiederherzustellen (siehe [Dialoge und Rückgängig auf Mobilgeräten](mobile-dialogs-undo.de-DE.md)). Bei einer Datei, auf die ein Bericht verweist, erscheint vorher weiterhin ein Hinweis, dass Downloads im Bericht danach nicht mehr funktionieren.
+Ausnahmen sind Löschungen, die rückgängig gemacht werden können: eine Erinnerung in den Papierkorb verschieben und **Löschen** auf der Dateiseite fragen nicht nach einer Bestätigung und enden nicht mit „…“. Danach erscheint mindestens acht Sekunden lang oben auf der Seite **Rückgängig**. Wählen Sie es aus, um den Eintrag wiederherzustellen (siehe [Dialoge und Rückgängig auf Mobilgeräten](mobile-dialogs-undo.de-DE.md)). Bei einer Datei, auf die ein Bericht verweist, erscheint vorher weiterhin ein Hinweis, dass Downloads im Bericht danach nicht mehr funktionieren.
 
 ## Unterhaltung löschen
 
-Sie löschen eine Unterhaltung über **⋯** in der entsprechenden Zeile der Seitenleiste:
+Öffnen Sie zum Löschen **⋯** in der Zeile der Unterhaltung in der Seitenleiste oder neben dem Titel der geöffneten Unterhaltung. Auf einem Smartphone befindet sich das Titelmenü rechts in der oberen Leiste.
 
-- **Am Computer**: Bewegen Sie den Mauszeiger über eine Unterhaltung in der Seitenleiste. Am Zeilenende erscheint **⋯**. Wählen Sie **⋯** und dann **Sitzung löschen**. Auch **Anheften** und **Sitzung archivieren** finden Sie im Menü **⋯**; die Zeile zeigt nur **⋯**. Mit Tab können Sie auch **⋯** ansteuern, das Menü mit Eingabetaste oder Pfeil nach unten öffnen, mit den Pfeiltasten auswählen und mit Esc schließen. Ist die Seitenleiste eingeklappt, öffnen Sie die Liste über das Symbol **Letzte Sitzungen** und gehen Sie genauso vor.
+- **Am Computer**: Bewegen Sie den Mauszeiger über eine Unterhaltung in der Seitenleiste. Am Zeilenende erscheint **⋯**. Wählen Sie **⋯** und dann **Sitzung löschen…**. Auch **Anheften** und **Sitzung archivieren** finden Sie im Menü **⋯**; die Zeile zeigt nur **⋯**. Mit Tab können Sie auch **⋯** ansteuern, das Menü mit Eingabetaste oder Pfeil nach unten öffnen, mit den Pfeiltasten auswählen und mit Esc schließen. Ist die Seitenleiste eingeklappt, öffnen Sie die Liste über das Symbol **Letzte Sitzungen** und gehen Sie genauso vor.
 - Der Titel von Unterhaltungen, die Sie noch nicht angesehen haben, fett; Screenreader sagen nach dem Titel „Ungelesen“.
 - **Auf einem Smartphone**: Öffnen Sie die Seitenleiste. **⋯** wird bei jeder Unterhaltungszeile immer angezeigt.
 - Eine laufende Unterhaltung kann nicht gelöscht werden. Warten Sie, bis sie abgeschlossen ist, oder halten Sie sie zuerst an.
 
-Beim Löschen einer Unterhaltung wird keine Bestätigung verlangt. Anschließend erscheint mindestens acht Sekunden lang oben auf der Seite **Rückgängig**.
+Bestätigen Sie das Löschen, um die Unterhaltung aus Ihrer Liste zu entfernen. Das Löschen kann nicht rückgängig gemacht werden.
 
 ## Unterhaltung umbenennen
 

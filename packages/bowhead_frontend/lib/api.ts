@@ -1373,7 +1373,7 @@ export async function patchChartAccessibility(patch: {
  * Cancel a running turn. The accepted response records a durable intent;
  * callers keep SSE attached until the worker publishes turn_cancelled/done.
  *
- * Design: docs/M157-cancel-turn-design.md
+ * Stop contract: docs/design/chat-pipeline.en-US.md#explicit-stop-request
  */
 export type CancelTurnOutcome = {
   status: "cancelled" | "noop";
@@ -1923,7 +1923,7 @@ export async function deleteFile(fileId: string): Promise<void> {
 export async function promoteFileToKb(
   fileId: string,
   scope: "personal" | "space" | "team" = "personal",
-  /** Knowledge bases (FEATURE_KNOWLEDGE_BASES): the target in the scope's home; omitted adds to its default. */
+  /** Knowledge bases: the target in the scope's home; omitted adds to its default. */
   knowledgeBaseId?: string | null,
 ): Promise<{ file_id: string; workspace_id?: string | null }> {
   const r = await fetch(`/api/v1/kb/files/from-artifact`, {
@@ -2513,7 +2513,7 @@ export async function restoreSession(sessionId: string): Promise<void> {
  * Soft-delete a session (feedback-triage-2026-08-24: customer request「对话要可以删掉」).
  *
  * Soft deletion: remove the session from all list surfaces and reject new turns at backend turn admission, while keeping turn/trace/billing records
- * auditable. Undo with `undeleteSession`. Backend returns 409 when a turn is active:
+ * auditable. Backend returns 409 when a turn is active:
  * `session_delete_active_turn` — reuse the SessionArchiveError error shape.
  */
 export async function deleteSession(sessionId: string): Promise<void> {
@@ -2545,15 +2545,6 @@ export async function renameSession(
   );
   if (!response.ok) throw await readSessionArchiveError(response);
   return response.json() as Promise<{ id: string; title: string | null }>;
-}
-
-export async function undeleteSession(sessionId: string): Promise<void> {
-  const response = await fetch(
-    `/api/v1/sessions/${encodeURIComponent(sessionId)}/undelete`,
-    { method: "POST", headers: spaceHeader() },
-  );
-  if (!response.ok) throw await readSessionArchiveError(response);
-  notifyResultTargetsChanged();
 }
 
 async function readSessionArchiveError(

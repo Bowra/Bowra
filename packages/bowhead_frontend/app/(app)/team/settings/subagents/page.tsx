@@ -18,6 +18,8 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { SaveBarSlotContext } from "@/components/ui/save-bar";
 import { SettingsShell } from "@/components/settings/settings-shell";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { EmptyState } from "@/components/ui/state-block";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { getAgentRunLimits, type AgentRunLimits } from "@/lib/agent-run-limits-api";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -26,17 +28,7 @@ import {
   type BuiltinSubagent,
 } from "@/lib/team-subagents-api";
 
-function EmptyState() {
-  const t = useTranslations("settings.subagents");
-  return (
-    <div className="builtin-agents-empty">
-      <h2>{t("builtin_empty_title")}</h2>
-      <p>{t("builtin_empty_body")}</p>
-    </div>
-  );
-}
-
-function BuiltinSubagentsManagement({ embedded = false }: { embedded?: boolean }) {
+function BuiltinSubagentsManagement() {
   const t = useTranslations("settings.subagents");
   const common = useTranslations("common");
   const [items, setItems] = useState<BuiltinSubagent[]>([]);
@@ -63,15 +55,8 @@ function BuiltinSubagentsManagement({ embedded = false }: { embedded?: boolean }
   }, [refresh]);
 
   return (
-    <div className={embedded ? undefined : "builtin-agents-settings"}>
-      {embedded ? (
-        <p className="builtin-agents-subtitle">{t("subtitle")}</p>
-      ) : (
-        <header className="builtin-agents-head">
-          <h1 className="ui-page-title">{t("title")}</h1>
-          <p className="builtin-agents-subtitle">{t("subtitle")}</p>
-        </header>
-      )}
+    <div>
+      <p className="builtin-agents-subtitle">{t("subtitle")}</p>
 
       {error ? (
         <Notice tone="error">
@@ -94,7 +79,10 @@ function BuiltinSubagentsManagement({ embedded = false }: { embedded?: boolean }
               <span>{t("customized_count", { count: items.filter((item) => item.overridden_fields.length > 0).length })}</span>
             </p>
           </div>
-          {items.length === 0 ? <EmptyState /> : (
+          {items.length === 0 ? (
+            // The catalog loaded with nothing in it; the tab shows it on arrival, so it is not announced.
+            <EmptyState title={t("builtin_empty_title")} body={t("builtin_empty_body")} announce="off" />
+          ) : (
             <BuiltinSubagentCards
               items={items}
               manageable={manageable}
@@ -136,9 +124,6 @@ function AgentsSettings() {
   ];
   return (
     <div className="builtin-agents-settings">
-      <header className="builtin-agents-head">
-        <h1 className="ui-page-title">{t("title")}</h1>
-      </header>
       <Tabs value={tab} onValueChange={setTab}>
         <TabList appearance="underline" className="builtin-agents-tabs">
           {tabs.map(([id, label]) => (
@@ -148,7 +133,7 @@ function AgentsSettings() {
           ))}
         </TabList>
         <TabPanel value="builtin" as="section" keepMounted>
-          <BuiltinSubagentsManagement embedded />
+          <BuiltinSubagentsManagement />
         </TabPanel>
         <TabPanel value="run_limits" as="section" keepMounted>
           <SaveBarSlotContext.Provider value={null}><div className="runtime-limits-settings">
@@ -174,8 +159,10 @@ export default function SubagentsSettingsPage() {
   }, [router]);
 
   if (redirecting) return <div aria-busy="true" />;
+  // The route draws the head, so the title stays while the role and the run limits load, and the "‹ Team settings"
+  // breadcrumb (or the return to where the page was opened from) sits in its crumb.
   return (
-    <SettingsShell active="subagents" title={t("title")}>
+    <SettingsShell active="subagents" title={t("title")} header={<SettingsPageHeader title={t("title")} />}>
       <AgentsSettings />
     </SettingsShell>
   );

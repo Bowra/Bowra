@@ -101,6 +101,38 @@ describe("useMenu appearance hook", () => {
   });
 });
 
+describe("useMenu name", () => {
+  function NamedMenu({ floating }: { floating: Record<string, string | undefined> }) {
+    const [open, setOpen] = useState(true);
+    const menu = useMenu({ open, onOpenChange: setOpen });
+    return (
+      <>
+        <button type="button" ref={menu.refs.setReference} {...menu.getReferenceProps()}>
+          排序：名称
+        </button>
+        <MenuFloating menu={menu}>
+          <div ref={menu.refs.setFloating} {...menu.getFloatingProps(floating)}>
+            <Item label="名称" />
+          </div>
+        </MenuFloating>
+        <span id="outside-name">外部名称</span>
+      </>
+    );
+  }
+
+  it("is named by its trigger by default, by the caller's aria-label when given, and by an explicit aria-labelledby", async () => {
+    renderIntl(<NamedMenu floating={{}} />);
+    expect(await screen.findByRole("menu", { name: "排序：名称" })).toBeTruthy();
+    cleanup();
+    renderIntl(<NamedMenu floating={{ "aria-label": "排序方式" }} />);
+    const labelled = await screen.findByRole("menu", { name: "排序方式" });
+    expect(labelled.hasAttribute("aria-labelledby")).toBe(false);
+    cleanup();
+    renderIntl(<NamedMenu floating={{ "aria-label": "排序方式", "aria-labelledby": "outside-name" }} />);
+    expect(await screen.findByRole("menu", { name: "外部名称" })).toBeTruthy();
+  });
+});
+
 describe("useMenu keyboard", () => {
   it("retains focus inside the menu when its focused action is removed", async () => {
     let removeAction = () => {};

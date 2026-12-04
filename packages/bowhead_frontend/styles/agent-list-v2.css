@@ -1,6 +1,6 @@
 /* My Agents with FEATURE_AGENT_RELEASE_BAR on: every tab is one table (design canvas-1129 MineTable / MineTabs), and
    the reviewer page (slices 2-5 tech design §5). */
-.am-list-v2-empty, .am-list-v2-pointer { margin: 8px 0 0; color: var(--c-ink-3); font-size: 0.8125rem; }
+.am-list-v2-pointer { margin: 8px 0 0; color: var(--c-ink-3); font-size: 0.8125rem; }
 .am-list-v2-pointer a { color: var(--c-accent-text); text-decoration: underline; text-underline-offset: 3px; }
 
 .am-mt { width: min(1120px, 100%); margin: 0 auto 18px; display: flex; flex-direction: column; gap: 10px; }
@@ -11,7 +11,15 @@
 .am-mt .ui-filter-chips { margin-top: 0; }
 .am-mt-note, .am-mt-footnote { margin: 0; color: var(--c-ink-3); font-size: 0.75rem; }
 .am-mt-footnote { text-align: center; }
-.am-mt-link { padding: 0; color: var(--c-accent-text); background: none; border: 0; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* 团队智能体: the toolbar with 管理标签 at its right end, outside the search region. */
+.am-mt-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.am-mt-toolbar-row > .am-mt-toolbar { flex: 1 1 auto; min-width: 0; }
+.am-mt-toolbar-row--end { justify-content: flex-end; }
+/* 团队智能体: the overview's numbers and 查看概览 › above the table. */
+.am-mt-summary { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--c-ink-2); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.am-mt-summary b { color: var(--c-ink); font-weight: 600; }
+.am-mt-summary a { color: var(--c-accent-text); text-decoration: none; }
+.am-mt-summary a:hover { text-decoration: underline; }
 
 .am-mt-table.ui-table { width: 100%; }
 .am-mt-table td { vertical-align: middle; }
@@ -29,19 +37,11 @@
 .am-mt-meta { white-space: nowrap; }
 .am-mt-reason, .am-mt-table .am-reason-line { margin: 2px 0 0; display: block; color: var(--c-ink-3); font-size: 0.75rem; }
 .am-mt-reason small { display: block; }
+/* The reason (and what to do about it) needs a readable line, not one word per line in a narrow status column. */
+.am-mt-table .am-mt-reason { min-width: 10em; }
 .am-mt-cap { margin-right: 4px; padding: 0 6px; height: 20px; display: inline-flex; align-items: center; color: var(--c-ink-2); background: var(--c-fill-1); border-radius: var(--r-1); font-size: 0.75rem; white-space: nowrap; }
-.am-mt-actions { display: inline-flex; align-items: center; gap: 4px; }
-.am-mt-action { height: var(--control-h-md); padding: 0 12px; display: inline-flex; align-items: center; color: var(--c-ink); background: var(--c-fill-2); border: 0; border-radius: var(--r-2); font: inherit; font-size: 0.8125rem; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
-.am-mt-action:hover { background: var(--c-fill-3); }
-.am-mt-action:disabled { opacity: 0.55; cursor: default; }
-.am-mt-action--quiet { color: var(--c-ink-2); background: transparent; }
-.am-mt-action--quiet:hover { background: var(--c-fill-1); }
 /* The no-result row is a message, not a row to hover. */
 :root:root .am-mt-table.ui-table tbody tr.am-mt-empty-row:hover { background: transparent; }
-.am-mt-empty { padding: 28px 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
-.am-mt-empty .am-mt-meta { white-space: normal; }
-.am-mt-empty-title { margin: 0; font-size: 0.875rem; font-weight: 600; }
-.am-mt-empty .settings-button { margin-top: 6px; }
 /* Bulk archive / unhire confirmations name the Agents; a long selection scrolls inside the dialog. */
 .am-mt-confirm-list { max-height: 180px; margin: 0 0 10px; padding: 0 0 0 18px; overflow-y: auto; font-size: 0.8125rem; line-height: 1.6; }
 /* Narrower screens drop 能做什么 and 团队标签 first; both stay filterable. */
@@ -56,11 +56,12 @@
 .am-mt-drafts li { min-height: 44px; padding: 4px 8px 4px 12px; display: flex; align-items: center; gap: 10px; border-top: var(--hairline) solid var(--c-separator); }
 .am-mt-draft-text { flex: 1; min-width: 0; }
 .am-mt-draft-text .am-mt-meta { white-space: normal; }
+/* A chat draft's title is its purpose sentence: one line, full text on hover. */
+.am-mt-draft-text .am-mt-name-title { display: inline-block; max-width: min(36em, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 
 @media (max-width: 639.98px) {
   .am-mt-toolbar > .reports-search { max-width: none; }
   .am-mt-drafts li { flex-wrap: wrap; }
-  .am-mt-action { min-height: 44px; }
 }
 
 /* 开始审批 is a secondary action on every queue row. */
@@ -72,8 +73,7 @@
 .am-review-v2-banner { padding: 12px 16px; color: var(--c-warn-ink); background: var(--c-warn-soft); border: var(--border-w, 1px) solid color-mix(in srgb, var(--c-warn) 40%, transparent); border-radius: var(--radius-2xl); font-size: 0.875rem; line-height: 1.6; }
 .am-review-v2-banner strong { color: var(--c-ink); }
 .am-review-v2-card { display: grid; gap: 10px; }
-.am-review-v2-card > h2, .am-review-v2-card > summary { margin: 0; font-family: inherit; font-size: 1rem; font-weight: 650; letter-spacing: 0; }
-.am-review-v2-card > summary { min-height: 32px; cursor: pointer; }
+.am-review-v2-card > h2 { margin: 0; font-family: inherit; font-size: 1rem; font-weight: 650; letter-spacing: 0; }
 .am-review-v2-card > p { margin: 0; color: var(--c-ink-2); font-size: 0.875rem; line-height: 1.6; }
 .am-review-v2-card > p.am-review-v2-hint { color: var(--c-ink-3); font-size: 0.8125rem; }
 .am-review-v2-facts { margin: 0; display: grid; gap: 10px; }
@@ -95,12 +95,10 @@
 .am-review-v2-panel dd { margin: 0; text-align: end; }
 .am-review-v2-panel dd small { display: block; color: var(--c-ink-3); font-size: 0.75rem; }
 .am-review-v2-decision .am-review-actions { margin: 0; }
-.am-review-v2-decision .am-review-actions .am-review-v2-link { min-height: 36px; color: var(--c-accent-text); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
 .am-review-v2-result { padding-top: 10px; display: grid; gap: 8px; border-top: var(--border-w, 1px) solid var(--c-line); outline: none; }
 .am-review-v2-result p { margin: 0; font-size: 0.875rem; line-height: 1.6; }
 .am-review-v2-result[data-state="activated"] p { color: var(--c-pos-ink); }
 .am-review-v2-result > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.am-review-v2-result button, .am-review-v2-result a { min-height: 40px; padding: 8px 12px; display: inline-flex; align-items: center; color: var(--c-ink); background: var(--c-surface); border: var(--border-w, 1px) solid var(--c-line); border-radius: var(--radius-lg); font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 
 @media (max-width: 700px) {
   .am-review-v2-facts > div { grid-template-columns: 1fr; gap: 2px; }

@@ -100,6 +100,9 @@ import { savedDraftUnchanged, type DraftFieldKey } from "@/lib/agent-trial";
 import { useAgentTrialStart, useDraftSaveConfirm } from "./agent-trial-start";
 import { AgentTrialList } from "./agent-trial-list";
 import { useAgentTrialLayout } from "./agent-trial-layout";
+import { Disclosure } from "@/components/ui/disclosure";
+import { Field } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
 
 const ACTIVE_EXECUTION = new Set(["queued", "running", "finalizing"]);
 
@@ -1259,17 +1262,9 @@ export function AgentVersionValidation({
             {privateRelease ? (
               canReleasePrivately ? <div className="am-ci-acts" data-dock={dock}>{releaseButton("primary")}</div> : null
             ) : canAct ? reasons.map((code) => (
-              <div key={code} className="am-ci-fld">
-                <label htmlFor={`${cardTitleId}-${code}`}>{t("version_override_reason", { reason: t(gateReasonKey(code) as never) })}</label>
-                <textarea
-                  id={`${cardTitleId}-${code}`}
-                  className="settings-input"
-                  rows={2}
-                  maxLength={2000}
-                  value={notes[code] ?? ""}
-                  onChange={(event) => setNotes((current) => ({ ...current, [code]: event.target.value }))}
-                />
-              </div>
+              <Field key={code} id={`${cardTitleId}-${code}`} label={t("version_override_reason", { reason: t(gateReasonKey(code) as never) })}>
+                <Textarea rows={2} maxLength={2000} value={notes[code] ?? ""} onValueChange={(value) => setNotes((current) => ({ ...current, [code]: value }))} />
+              </Field>
             )) : null}
             {canAct && !privateRelease ? (
               <div className="am-ci-acts" data-dock={dock}>
@@ -1391,22 +1386,9 @@ export function AgentVersionValidation({
         </div>
       ) : null}
       {(
-        <div className="am-ci-fld">
-          <label htmlFor={`${cardTitleId}-note`}>{t("version_release_note_label")}</label>
-          <textarea
-            id={`${cardTitleId}-note`}
-            className="settings-input"
-            name="agent-release-note"
-            autoComplete="off"
-            rows={3}
-            maxLength={2000}
-            value={releaseNote}
-            onChange={(event) => setReleaseNote(event.target.value)}
-            placeholder={t("version_release_note_placeholder")}
-            aria-describedby={`${cardTitleId}-note-hint`}
-          />
-          <span id={`${cardTitleId}-note-hint`} className="am-ci-hint">{t(submitAction ? "version_test_release_note_hint_review" : "version_test_release_note_hint")}</span>
-        </div>
+        <Field id={`${cardTitleId}-note`} label={t("version_release_note_label")} hint={t(submitAction ? "version_test_release_note_hint_review" : "version_test_release_note_hint")}>
+          <Textarea name="agent-release-note" rows={3} maxLength={2000} value={releaseNote} onValueChange={setReleaseNote} placeholder={t("version_release_note_placeholder")} />
+        </Field>
       )}
       <CardStatus status={status?.tone === "error" ? status : null} />
     </Dialog>
@@ -2087,14 +2069,9 @@ function CaseChangesDetailsInner({ agentId, candidateId, changes, live, frozenAt
     }
   };
   return (
-    <details
-      ref={ref as ForwardedRef<HTMLDetailsElement>}
-      tabIndex={-1}
-      className="am-ci-details am-ci-changes"
-      open={open}
-      onToggle={(event) => { if (event.currentTarget.open !== open) onOpenChange(event.currentTarget.open); }}
-    >
-      <summary>{t("version_changes_details")}</summary>
+    <div ref={ref as ForwardedRef<HTMLDivElement>} tabIndex={-1} className="am-ci-changes">
+    <Disclosure appearance="row" open={open} onOpenChange={onOpenChange} summary={t("version_changes_details")}>
+    <div className="am-ci-changes-body">
       {changes.summary.not_comparable > 0 ? <p className="am-ci-note" data-tone="warning">{t("version_changes_title_incomplete", { live: `v${live}` })}</p> : null}
       {meta ? <p className="am-ci-meta">{meta}</p> : null}
       {overview ? <ComparisonOverviewLine overview={overview} live={live} format={format} undecided={changes.summary.not_comparable} /> : null}
@@ -2121,7 +2098,7 @@ function CaseChangesDetailsInner({ agentId, candidateId, changes, live, frozenAt
             {visible.map((item) => (
               <tr key={`${item.suite_revision_id}:${item.case_revision_id}`}>
                 <td>
-                  <button type="button" className="am-ci-dt-name" onClick={() => onOpenCase(item)}>{caseName(item, t)}</button>
+                  <Button variant="plain" size="sm" wrap onClick={() => onOpenCase(item)}>{caseName(item, t)}</Button>
                   {item.key_case ? <small>{t("version_case_critical")}</small> : null}
                   {caseBaselineLabel(item) ? <small data-baseline={caseBaselineLabel(item)}>{t(`version_case_baseline_${caseBaselineLabel(item)}` as never)}</small> : null}
                 </td>
@@ -2156,7 +2133,9 @@ function CaseChangesDetailsInner({ agentId, candidateId, changes, live, frozenAt
           </ul>
         </div>
       ) : null}
-    </details>
+    </div>
+    </Disclosure>
+    </div>
   );
 }
 

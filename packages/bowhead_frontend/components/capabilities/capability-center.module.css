@@ -324,6 +324,12 @@
   font-size: var(--fs-sm, 0.75rem);
   font-weight: 600;
 }
+/* A failed "who uses it" read: the line with Retry, then Copy diagnostics when the server sent any. */
+.impactFailed {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
 .groupToggle {
   display: inline-flex;
   align-items: center;

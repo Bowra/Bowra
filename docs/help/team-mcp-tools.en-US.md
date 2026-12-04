@@ -1,15 +1,15 @@
 # Add a team MCP tool
 
-Team owners and administrators can add an MCP tool in **Capability Center → Tools → Manage tool sources** so team Agents can use selected capabilities from an external service. You add an MCP service and selected tools from it; this does not automatically grant team members access to an account in that service.
+Team owners and administrators can add an MCP tool in **Capability Center → Tools → Manage team Tool connections** so team Agents can use selected capabilities from an external service. You add an MCP service and selected tools from it; this does not automatically grant team members access to an account in that service.
 
 If each member should use their own account at the service instead of a shared one, members can sign in on **My Connections**; see [Connect a personal MCP service](personal-mcp.en-US.md).
 
 ## Add an MCP service and select tools
 
-1. Open **Capability Center → Tools → Manage tool sources** and, on the **External tool sources** tab, select **Add MCP tool**.
+1. Open **Capability Center → Tools → Manage team Tool connections** and, on the **External tool sources** tab, select **Add MCP tool**.
 2. Select **MCP server** and enter its address. If the service requires authentication, enter credentials or complete authorization when prompted.
-3. Wait for Bowra to load the tools offered by the service, then select the tools your team Agents need.
-4. Enter a source name and confirm. You can then view the source, test its connection, disable it, or edit it from the tools list.
+3. Select **Read tools** and wait for Bowra to load the tools offered by the service, then select the tools your team Agents need.
+4. Enter a source name and confirm. You can then view the source, test its connection, disable it, or edit it from the tools list. If you close the wizard after entering an address or reading tools, it first asks **Discard these changes?**
 
 Saved credentials cannot be read back or displayed. Connect only trusted services and use least-privilege credentials. Cloud deployments require public HTTPS addresses; internal deployments may use internal addresses.
 If the service uses OAuth, sign in with an account whose accessible content can be shared with the team. Eligible members’ Agents use that account’s permissions. After authorization, select **Choose Tools** on the source, save the selection, then turn on the source. To narrow a long list, filter by category and select or clear the shown results. If the service rejects the return address, open Bowhead through a verified HTTPS public entry and authorize again.
@@ -81,7 +81,7 @@ When your deployment turns on n8n workflow tools, an MCP source that connects to
 3. Select **Review** next to a workflow. Choose its category by what the workflow does to data, write the description the model reads, and check the input schema: the fields of the webhook request body. The draft lists the fields the published workflow reads; add types and mark the required ones.
 4. Select **Approve**. The workflow becomes a tool from the next task.
 
-The assistant can use approved workflows in any task. To give a custom Agent the workflows of one source, create a Plugin from the **n8n workflows** template under **Team settings → Plugins** and select that Plugin in the Agent.
+The assistant can use approved workflows in any task. To give a custom Agent the workflows of one source, create a Plugin from the **n8n workflows** template under **Capability Center → Plugins → Manage team Plugins** and select that Plugin in the Agent.
 
 Things to know:
 

@@ -251,6 +251,14 @@ const CODE_MESSAGE_KEYS = new Set([
   "builtin_override_store_unavailable",
 ]);
 
+/**
+ * The message of a failure whose code has its own localized `team_subagent_errors` text, or null when the message
+ * could be the server's raw text (callers then write their own action-specific failure).
+ */
+export function knownTeamSubagentErrorMessage(error: unknown): string | null {
+  return error instanceof TeamSubagentApiError && error.code && CODE_MESSAGE_KEYS.has(error.code) ? error.message : null;
+}
+
 function teamSubagentErrorMessage(code?: string, reasonCodes: string[] = [], toolRef: string | null = null): string | null {
   if (!code) return null;
   const t = staticTranslator("team_subagent_errors");
@@ -381,6 +389,11 @@ export interface BuiltinSubagent {
   overridden_fields: string[];
   /** Fields a Team may change for this Agent (its manifest `listing.team_overrides`); the page shows only these. */
   team_overrides?: BuiltinOverrideField[];
+  /**
+   * The Agent's manifest Tool allowlist: exact, sorted Tool names, read-only for Teams. It includes system parts
+   * (`subagent_return`, `skill_*`), which pages leave out when they list or count Tools. Absent on older servers.
+   */
+  tools?: string[];
   /** Team's **raw** delta (null = unchanged). ⚠ Write this back, never the effective values above:
    *  effective `description` passed through sanitization (inducing language replaced with placeholders, NFKC/whitespace normalization);
    *  writing it back would permanently replace administrator's original text with sanitized output. */

@@ -3,14 +3,14 @@
 /**
  * SkillUploadModal—drag/select .zip or .md to upload one skill (IA redesign visuals, 2026-07-10).
  *
- * Visuals verbatim from Claude Design handoff (docs/sprints/skills-page-redesign/design-handoff):
+ * Upload states:
  * dropzone → filecard (selected) → uploading (progress bar) → failed (inline error + retry).
  * Upload/overwrite unchanged: uploadSkill(file, {overwrite}); backend E_SKILL_NAME_EXISTS
  * triggers overwrite confirmation (error-code contract: gateway error_handler.py + config/i18n/errors/).
  * Must render within .sset scope (styles/skills-settings.css).
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { uploadSkill, type SkillDetailDTO } from "@/lib/api";
@@ -20,6 +20,7 @@ import type { ErrorPresentation } from "@/lib/error-presentation";
 import { skillWorkflowErrorPresentation } from "@/lib/skill-workflow-error";
 import { ErrorNotice } from "@/components/error-notice";
 import { DialogShell } from "@/components/ui/dialog";
+import { FileDropzone } from "@/components/ui/file-dropzone";
 import { Package, Upload, X } from "@/components/icons";
 
 interface Props {
@@ -39,12 +40,10 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
   const [askOverwrite, setAskOverwrite] = useState(false);
   // skill-import batch 3: red inventory result ⇒ uploaded but **not effective**; retain modal receipt state rather than close—
   // otherwise users cannot see why it does not work. Retain only for red; hints alone close normally, preserving the successful path.
   const [pending, setPending] = useState<SkillDetailDTO | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const ti = useTranslations("skill_import");
   const locale = useLocale();
 
@@ -177,48 +176,41 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
         </div>
       ) : (
         <>
-          <button
-            type="button"
-            className={`dropzone${dragActive ? " hot" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragActive(true);
-            }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragActive(false);
-              onPickFile(e.dataTransfer.files?.[0]);
-            }}
-            onClick={() => inputRef.current?.click()}
-          >
-            <span className="dz-ico">
-              <Upload size={20} />
-            </span>
-            <span className="dz-t">{t("drop_hint")}</span>
-            <span className="dz-s">{t("limit_hint")}</span>
-          </button>
-          <input
-            ref={inputRef}
-            type="file"
+          <FileDropzone
             accept={ACCEPTED}
-            onChange={(e) => onPickFile(e.target.files?.[0])}
-            style={{ display: "none" }}
+            maxBytes={MAX_SIZE}
+            inputTestId="skill-upload-file-input"
+            title={t("drop_hint")}
+            hint={t("limit_hint")}
+            onFiles={(files) => onPickFile(files[0])}
+            onReject={(reason) => {
+              setFile(null);
+              setError({
+                message:
+                  reason.kind === "count"
+                    ? t("too_many")
+                    : reason.kind === "size" && reason.file
+                      ? t("too_large", { size: (reason.file.size / 1024 / 1024).toFixed(1) })
+                      : t("bad_ext"),
+              });
+            }}
+            selected={
+              file ? (
+                <div className="filecard">
+                  <div className="fc-ico">
+                    <Package size={16} />
+                  </div>
+                  <div className="fc-main">
+                    <div className="fc-n">{file.name}</div>
+                    <div className="fc-z">{kb(file.size)}</div>
+                  </div>
+                  <button type="button" className="fc-x" aria-label={t("cancel")} onClick={() => setFile(null)}>
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : undefined
+            }
           />
-          {file ? (
-            <div className="filecard">
-              <div className="fc-ico">
-                <Package size={16} />
-              </div>
-              <div className="fc-main">
-                <div className="fc-n">{file.name}</div>
-                <div className="fc-z">{kb(file.size)}</div>
-              </div>
-              <button type="button" className="fc-x" aria-label={t("cancel")} onClick={() => setFile(null)}>
-                <X size={14} />
-              </button>
-            </div>
-          ) : null}
           {error ? (
             <div className="upload-err">
               <ErrorNotice

@@ -2,9 +2,11 @@
 
 import {
   type FormEvent,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -26,7 +28,6 @@ import {
   XSm,
 } from "@/components/icons";
 import { useCopyDiagnosticsToastAction } from "@/components/error-notice";
-import { MemoryActionConfirmDialog } from "@/components/memory/memory-action-confirm-dialog";
 import {
   approveCandidate,
   beginAboutYouEditSession,
@@ -61,10 +62,21 @@ import {
   type PendingCandidate,
 } from "@/lib/memory-api";
 import { countChars } from "@/lib/notes-markdown";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { ActiveFilterChips } from "@/components/ui/active-filter-chips";
-import { DialogShell } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Select, Textarea } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
+import { Notice } from "@/components/ui/notice";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { EmptyState } from "@/components/ui/state-block";
+import { IconButton } from "@/components/ui/icon-button";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { Switch } from "@/components/ui/switch";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { MEMORY_FOCUS_PARAM } from "@/lib/legacy-app-links";
@@ -637,28 +649,38 @@ export function MemoryV2Content() {
     return () => window.clearTimeout(timer);
   }, [highlightedItemId]);
 
+  // The page head stays while the page loads or fails to load; the learning switch joins it once the overview is in.
+  const pageHeader = (learning?: ReactNode) => (
+    <SettingsPageHeader
+      className="memory-v2-head"
+      eyebrow={t("eyebrow")}
+      title={t("title")}
+      description={t("lead")}
+      primary={learning}
+    />
+  );
+
   if (loading && !overview) {
-    return <MemoryV2Skeleton />;
+    return (
+      <div className="memory-v2">
+        {pageHeader()}
+        <LoadingSkeleton variant="form" rows={4} label={t("loading")} />
+      </div>
+    );
   }
 
   if (initialError && !overview) {
     return (
-      <div
-        className="memory-v2-state"
-        role="alert"
-        data-testid="memory-v2-error"
-      >
-        <Brain size={24} aria-hidden />
-        <h2>{t("load_error_title")}</h2>
-        <p>{initialError}</p>
-        <button
-          type="button"
-          className="memory-v2-button primary"
-          onClick={() => void load()}
-        >
-          <RefreshCw size={15} aria-hidden />
-          {t("retry")}
-        </button>
+      <div className="memory-v2">
+        {pageHeader()}
+        <div data-testid="memory-v2-error">
+          <EmptyState
+            kind="error"
+            title={t("load_error_title")}
+            body={initialError}
+            primaryAction={{ label: t("retry"), onClick: () => void load() }}
+          />
+        </div>
       </div>
     );
   }
@@ -673,12 +695,7 @@ export function MemoryV2Content() {
   return (
     <>
       <main className="memory-v2" data-testid="memory-v2">
-        <header className="memory-v2-hero">
-          <div>
-            <span className="memory-v2-eyebrow">{t("eyebrow")}</span>
-            <h1 className="ui-page-title">{t("title")}</h1>
-            <p className="ui-page-desc">{t("lead")}</p>
-          </div>
+        {pageHeader(
           <Switch
             appearance="none"
             className={`memory-v2-learning${paused ? " is-paused" : ""}`}
@@ -703,19 +720,21 @@ export function MemoryV2Content() {
             <span className="memory-v2-switch" aria-hidden>
               <span />
             </span>
-          </Switch>
-        </header>
+          </Switch>,
+        )}
 
         {refreshWarning && (
-          <div className="memory-v2-warning" role="status">
-            <span>{t("refresh_warning")}</span>
-            <button
-              type="button"
-              onClick={() => void load({ background: true })}
-            >
-              {t("retry")}
-            </button>
-          </div>
+          <Banner
+            tone="warning"
+            className="memory-v2-refresh-banner"
+            actions={
+              <Button size="sm" onClick={() => void load({ background: true })}>
+                {t("retry")}
+              </Button>
+            }
+          >
+            {t("refresh_warning")}
+          </Banner>
         )}
 
         <section
@@ -735,31 +754,26 @@ export function MemoryV2Content() {
                 {scopeLabel(overview.about_you.scope)}
               </span>
               {overview.about_you.capabilities.edit && (
-                <button
-                  type="button"
-                  className="memory-v2-icon-button"
+                <IconButton
+                  label={t("about_edit")}
+                  icon={<Edit />}
                   onClick={(event) => {
                     aboutYouReturnFocusRef.current = event.currentTarget;
                     setEditingAboutYou(true);
                   }}
-                  aria-label={t("about_edit")}
-                >
-                  <Edit aria-hidden />
-                </button>
+                />
               )}
               {overview.about_you.capabilities.soft_delete && (
-                <button
-                  type="button"
-                  className="memory-v2-icon-button"
+                <IconButton
+                  label={t("about_delete")}
+                  icon={<Trash />}
+                  tone="danger"
                   onClick={(event) => {
                     actionConfirmReturnFocusRef.current = event.currentTarget;
                     setActionConfirmTarget({ kind: "about-you" });
                   }}
                   disabled={acting === "about-you"}
-                  aria-label={t("about_delete")}
-                >
-                  <Trash aria-hidden />
-                </button>
+                />
               )}
             </div>
           </div>
@@ -770,10 +784,14 @@ export function MemoryV2Content() {
               ))}
             </div>
           ) : (
-            <div className="memory-v2-about-empty">
-              <p>{t("about_empty")}</p>
-              <span>{t("about_empty_hint")}</span>
-            </div>
+            // Nothing saved about the user yet: one line in the section, read in order (not announced).
+            <EmptyState
+              layout="inline"
+              className="memory-v2-about-empty"
+              title={t("about_empty")}
+              body={t("about_empty_hint")}
+              announce="off"
+            />
           )}
           <div className="memory-v2-about-meta">
             <span>{t("about_scope_note")}</span>
@@ -937,9 +955,10 @@ export function MemoryV2Content() {
                       clicking ✓ then selecting it with no explainable semantics. */}
                   {!selectionMode && (
                     <div className="memory-v2-suggestion-actions">
-                      <button
-                        type="button"
-                        className="memory-v2-icon-button approve"
+                      <IconButton
+                        label={t("approve")}
+                        icon={<Check />}
+                        tone="approve"
                         onClick={(event) => {
                           if (candidate.default_target?.requires_confirmation) {
                             actionConfirmReturnFocusRef.current =
@@ -957,21 +976,15 @@ export function MemoryV2Content() {
                           candidate.capabilities?.approve === false ||
                           !candidate.default_target
                         }
-                        aria-label={t("approve")}
-                      >
-                        <Check aria-hidden />
-                      </button>
-                      <button
-                        type="button"
-                        className="memory-v2-icon-button"
+                      />
+                      <IconButton
+                        label={t("ignore")}
+                        icon={<XSm />}
                         onClick={() =>
                           void decideSuggestion(candidate, "reject")
                         }
                         disabled={acting === candidate.id}
-                        aria-label={t("ignore")}
-                      >
-                        <XSm aria-hidden />
-                      </button>
+                      />
                     </div>
                   )}
                 </article>
@@ -1007,15 +1020,12 @@ export function MemoryV2Content() {
               <h2 id="memory-learned-title">{t("learned_title")}</h2>
               <p>{t("learned_lead")}</p>
             </div>
-            <button
-              type="button"
-              className="memory-v2-refresh"
-              aria-label={t("refresh")}
+            <IconButton
+              label={t("refresh")}
+              icon={<RefreshCw />}
               onClick={() => void load({ background: true })}
               disabled={refreshing}
-            >
-              <RefreshCw size={15} aria-hidden />
-            </button>
+            />
           </div>
 
           {/* “有效 / 回收站” segmented control (styles/ui-refresh.css); the “清空回收站” action sits outside the group on the same row. */}
@@ -1152,35 +1162,22 @@ export function MemoryV2Content() {
           {loading ? (
             <LoadingSkeleton rows={3} label={t("items_loading")} />
           ) : items.length === 0 ? (
-            <div className="memory-v2-empty">
-              <Database size={22} aria-hidden />
-              {query || displayType || scopeType ? (
-                <>
-                  <strong>{t("learned_no_results")}</strong>
-                  <span>{t("learned_no_results_hint")}</span>
-                  <button
-                    type="button"
-                    className="memory-v2-button"
-                    onClick={clearFilters}
-                  >
-                    {t("clear_filters")}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <strong>
-                    {itemState === "active"
-                      ? t("learned_empty")
-                      : t("trash_empty")}
-                  </strong>
-                  <span>
-                    {itemState === "active"
-                      ? t("learned_empty_hint")
-                      : t("trash_empty_hint")}
-                  </span>
-                </>
-              )}
-            </div>
+            query || displayType || scopeType ? (
+              <EmptyState
+                kind="no-match"
+                layout="list"
+                title={t("learned_no_results")}
+                body={t("learned_no_results_hint")}
+                secondaryActions={[{ label: t("clear_filters"), onClick: clearFilters }]}
+              />
+            ) : (
+              <EmptyState
+                layout="list"
+                icon={<Database />}
+                title={itemState === "active" ? t("learned_empty") : t("trash_empty")}
+                body={itemState === "active" ? t("learned_empty_hint") : t("trash_empty_hint")}
+              />
+            )
           ) : (
             <div className="memory-v2-items">
               {items.map((item) => (
@@ -1434,7 +1431,7 @@ export function MemoryV2Content() {
 
       {/* ★ Bulk-ignore confirmation. Save omits this step; see button comment above. */}
       {bulkIgnoreConfirm !== null && (
-        <MemoryActionConfirmDialog
+        <ConfirmDialog
           busy={bulkBusy}
           title={t("suggestions_bulk_ignore_title", {
             n: bulkIgnoreConfirm.length,
@@ -1442,6 +1439,8 @@ export function MemoryV2Content() {
           description={t("suggestions_bulk_ignore_body")}
           eyebrow={t("confirmation_eyebrow")}
           tone="danger"
+          role="alertdialog"
+          closeOnBackdrop={false}
           confirmLabel={t("suggestions_bulk_ignore_confirm", {
             n: bulkIgnoreConfirm.length,
           })}
@@ -1456,12 +1455,13 @@ export function MemoryV2Content() {
       )}
 
       {actionConfirmTarget && (
-        <MemoryActionConfirmDialog
+        <ConfirmDialog
           busy={
             actionConfirmTarget.kind === "suggestion"
               ? acting === actionConfirmTarget.candidate.id
               : acting === "about-you"
           }
+          closeOnBackdrop={false}
           cancelLabel={t("cancel")}
           confirmLabel={
             actionConfirmTarget.kind === "suggestion"
@@ -1483,8 +1483,10 @@ export function MemoryV2Content() {
               : t("about_delete_confirm_title")
           }
           tone={
-            actionConfirmTarget.kind === "suggestion" ? "default" : "danger"
+            actionConfirmTarget.kind === "suggestion" ? "primary" : "danger"
           }
+          // These memory confirmations have always interrupted as alert dialogs.
+          role="alertdialog"
         />
       )}
     </>
@@ -1507,24 +1509,24 @@ function MemoryResetDialog({
   const t = useTranslations("memory_page.v2");
   const total = counts.notes + counts.entries;
 
+  // The shared confirmation: Cancel is focused first; Clear stays unavailable, with the reason, while there is nothing
+  // to clear. A press outside does not close it.
   return (
-    <DialogShell
-      mount="inline"
-      role="dialog"
+    <ConfirmDialog
+      title={t("reset_confirm_title")}
+      eyebrow={t("reset_eyebrow")}
+      description={t("reset_confirm_lead")}
+      tone="primary"
+      confirmLabel={saving ? t("resetting") : t("reset_confirm_action")}
+      cancelLabel={t("cancel")}
       busy={saving}
+      confirmDisabled={total === 0}
+      confirmDisabledReason={t("reset_empty")}
       closeOnBackdrop={false}
       returnFocusRef={returnFocusRef}
-      onClose={onClose}
-      labelledBy="memory-v2-reset-title"
-      panelProps={{ "aria-describedby": "memory-v2-reset-description" }}
-      backdropClassName="memory-modal-overlay"
-      panelClassName="memory-modal-box memory-v2-edit-dialog"
+      onCancel={onClose}
+      onConfirm={onConfirm}
     >
-      <div>
-        <span className="memory-v2-eyebrow">{t("reset_eyebrow")}</span>
-        <h2 id="memory-v2-reset-title">{t("reset_confirm_title")}</h2>
-        <p id="memory-v2-reset-description">{t("reset_confirm_lead")}</p>
-      </div>
       <dl className="memory-v2-reset-counts">
         <div>
           <dt>{t("reset_count_entries")}</dt>
@@ -1540,27 +1542,12 @@ function MemoryResetDialog({
         </div>
       </dl>
       {counts.locked_skipped > 0 && (
-        <p className="memory-v2-warning">
+        <Banner tone="warning" layout="inline" announce="off">
           {t("reset_locked_skipped", { n: counts.locked_skipped })}
-        </p>
+        </Banner>
       )}
-      <p className="memory-v2-edit-note">
-        {total > 0 ? t("reset_recovery_note") : t("reset_empty")}
-      </p>
-      <div className="memory-modal-actions">
-        <button type="button" onClick={onClose} disabled={saving}>
-          {t("cancel")}
-        </button>
-        <button
-          type="button"
-          className="primary"
-          onClick={onConfirm}
-          disabled={saving || total === 0}
-        >
-          {saving ? t("resetting") : t("reset_confirm_action")}
-        </button>
-      </div>
-    </DialogShell>
+      {total > 0 ? <p className="memory-v2-edit-note">{t("reset_recovery_note")}</p> : null}
+    </ConfirmDialog>
   );
 }
 
@@ -1585,54 +1572,31 @@ function MemoryPermanentDeleteDialog({
         ? target.snapshot.remaining_recoverable
         : target.count;
 
+  // The shared danger confirmation (an alertdialog): Cancel has the initial focus, so Enter does not delete by accident,
+  // and a press outside does not close it.
   return (
-    <DialogShell
-      mount="inline"
-      role="alertdialog"
+    <ConfirmDialog
+      title={t(`permanent_delete_${target.kind}_title`)}
+      eyebrow={t("permanent_delete_eyebrow")}
+      description={t(`permanent_delete_${target.kind}_lead`, {
+        n: count,
+        value: target.kind === "item" ? target.item.display_value : "",
+      })}
+      confirmLabel={saving ? t("permanent_deleting") : t("permanent_delete_confirm_action")}
+      cancelLabel={t("cancel")}
       busy={saving}
+      role="alertdialog"
       closeOnBackdrop={false}
       returnFocusRef={returnFocusRef}
-      onClose={onClose}
-      labelledBy="memory-v2-permanent-delete-title"
-      panelProps={{ "aria-describedby": "memory-v2-permanent-delete-description" }}
-      backdropClassName="memory-modal-overlay"
-      panelClassName="memory-modal-box memory-v2-edit-dialog memory-v2-danger-dialog"
+      onCancel={onClose}
+      onConfirm={onConfirm}
     >
-      <div>
-        <span className="memory-v2-eyebrow">
-          {t("permanent_delete_eyebrow")}
-        </span>
-        <h2 id="memory-v2-permanent-delete-title">
-          {t(`permanent_delete_${target.kind}_title`)}
-        </h2>
-        <p id="memory-v2-permanent-delete-description">
-          {t(`permanent_delete_${target.kind}_lead`, {
-            n: count,
-            value: target.kind === "item" ? target.item.display_value : "",
-          })}
-        </p>
-      </div>
-      <p className="memory-v2-warning">
+      <Banner tone="warning" layout="inline" announce="off">
         {target.kind === "all"
           ? t("permanent_delete_all_boundary")
           : t("permanent_delete_no_undo")}
-      </p>
-      <div className="memory-modal-actions">
-        <button type="button" onClick={onClose} disabled={saving}>
-          {t("cancel")}
-        </button>
-        <button
-          type="button"
-          className="danger"
-          onClick={onConfirm}
-          disabled={saving}
-        >
-          {saving
-            ? t("permanent_deleting")
-            : t("permanent_delete_confirm_action")}
-        </button>
-      </div>
-    </DialogShell>
+      </Banner>
+    </ConfirmDialog>
   );
 }
 
@@ -1815,6 +1779,8 @@ function MemoryAboutYouEditDialog({
 }) {
   const t = useTranslations("memory_page.v2");
   const scopeLabel = useMemoryScopeLabel();
+  const formId = useId();
+  const descriptionId = useId();
   const [draft, setDraft] = useState(aboutYou.content);
   const [session, setSession] = useState<{
     editToken: string;
@@ -1831,6 +1797,8 @@ function MemoryAboutYouEditDialog({
   const translateRef = useRef(t);
   const charCount = countChars(draft);
   const overflow = charCount > 3000;
+  // Closing (Esc, the backdrop, Cancel) with an unsaved edit asks first.
+  const { requestClose, guardDialog } = useDirtyCloseGuard(draft !== aboutYou.content && !saving, onClose);
 
   useEffect(() => {
     if (releaseTimerRef.current !== null) {
@@ -1919,64 +1887,52 @@ function MemoryAboutYouEditDialog({
     }
   };
 
+  // The shared Dialog; Save in its footer submits the form. The character count is the field's hint, and its error
+  // once the text is too long.
   return (
-    <DialogShell
-      mount="inline"
-      role="dialog"
+    <>
+    <Dialog
+      title={t("about_edit_title")}
+      eyebrow={scopeLabel(aboutYou.scope)}
+      describedBy={descriptionId}
+      width={560}
       busy={saving}
-      closeOnBackdrop={false}
       returnFocusRef={returnFocusRef}
-      onClose={onClose}
-      labelledBy="memory-v2-about-edit-title"
-      panelProps={{ "aria-describedby": error ? "memory-v2-about-edit-error" : undefined }}
-      backdropClassName="memory-modal-overlay"
-      panelClassName="memory-modal-box memory-v2-edit-dialog memory-v2-about-edit-dialog"
-    >
-      <form style={{ display: "contents" }} onSubmit={save}>
-        <div>
-          <span className="memory-v2-eyebrow">{scopeLabel(aboutYou.scope)}</span>
-          <h2 id="memory-v2-about-edit-title">{t("about_edit_title")}</h2>
-          <p>{t("about_edit_lead")}</p>
-        </div>
-        <label>
-          {t("edit_value")}
-          <textarea
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            rows={10}
-            autoFocus
-          />
-        </label>
-        <div
-          className={
-            overflow ? "memory-char-count overflow" : "memory-char-count"
-          }
-        >
-          {t("about_char_count", { n: charCount })}
-        </div>
-        {error && (
-          <p
-            className="memory-modal-error"
-            id="memory-v2-about-edit-error"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-        <div className="memory-modal-actions">
-          <button type="button" onClick={onClose} disabled={saving}>
+      onClose={requestClose}
+      footer={
+        <>
+          <Button onClick={requestClose} disabled={saving}>
             {t("cancel")}
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="primary"
+            form={formId}
+            variant="primary"
             disabled={!session || saving || overflow}
+            loading={saving}
           >
             {!session ? t("edit_preparing") : saving ? t("saving") : t("save")}
-          </button>
-        </div>
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="memory-v2-dialog-form" onSubmit={save}>
+        <p id={descriptionId} className="settings-dialog__description">
+          {t("about_edit_lead")}
+        </p>
+        <Field
+          id={`${formId}-value`}
+          label={t("edit_value")}
+          hint={overflow ? undefined : t("about_char_count", { n: charCount })}
+          error={overflow ? t("about_char_count", { n: charCount }) : undefined}
+        >
+          <Textarea value={draft} onValueChange={setDraft} rows={10} data-dialog-initial-focus="" />
+        </Field>
+        {error ? <Notice tone="error">{error}</Notice> : null}
       </form>
-    </DialogShell>
+    </Dialog>
+    {guardDialog}
+    </>
   );
 }
 
@@ -1993,6 +1949,9 @@ function MemoryEditDialog({
 }) {
   const t = useTranslations("memory_page.v2");
   const scopeLabel = useMemoryScopeLabel();
+  const formId = useId();
+  const descriptionId = useId();
+  const valueId = `${formId}-value`;
   const schema = item.display_schema.name;
   const initialValue =
     schema === "text_v1"
@@ -2001,6 +1960,8 @@ function MemoryEditDialog({
   const [draft, setDraft] = useState(String(initialValue ?? ""));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Closing (Esc, the backdrop, Cancel) with an unsaved edit asks first.
+  const { requestClose, guardDialog } = useDirtyCloseGuard(draft !== String(initialValue ?? "") && !saving, onClose);
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2041,100 +2002,57 @@ function MemoryEditDialog({
     }
   };
 
+  // The shared Dialog; Save in its footer submits the form. The value field follows the memory's schema.
   return (
-    <DialogShell
-      mount="inline"
-      role="dialog"
+    <>
+    <Dialog
+      title={t("edit_title")}
+      eyebrow={t(`type_${item.display_type}`)}
+      describedBy={descriptionId}
       busy={saving}
-      closeOnBackdrop={false}
       returnFocusRef={returnFocusRef}
-      onClose={onClose}
-      labelledBy="memory-v2-edit-title"
-      panelProps={{ "aria-describedby": error ? "memory-v2-edit-error" : undefined }}
-      backdropClassName="memory-modal-overlay"
-      panelClassName="memory-modal-box memory-v2-edit-dialog"
-    >
-      <form style={{ display: "contents" }} onSubmit={save}>
-        <div>
-          <span className="memory-v2-eyebrow">
-            {t(`type_${item.display_type}`)}
-          </span>
-          <h2 id="memory-v2-edit-title">{t("edit_title")}</h2>
-          <p>{scopeLabel(item.scope)}</p>
-        </div>
-
-        {schema === "text_v1" && (
-          <label>
-            {t("edit_value")}
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              rows={5}
-              autoFocus
-            />
-          </label>
-        )}
-        {schema === "boolean_v1" && (
-          <label>
-            {t("edit_value")}
-            <select
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              autoFocus
-            >
-              <option value="true">{t("boolean_true")}</option>
-              <option value="false">{t("boolean_false")}</option>
-            </select>
-          </label>
-        )}
-        {schema === "number_v1" && (
-          <label>
-            {t("edit_value")}
-            <input
-              type="number"
-              step="any"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              autoFocus
-            />
-          </label>
-        )}
-
-        <p className="memory-v2-edit-note">{t("edit_scope_note")}</p>
-        {error && (
-          <p
-            className="memory-modal-error"
-            id="memory-v2-edit-error"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-        <div className="memory-modal-actions">
-          <button type="button" onClick={onClose} disabled={saving}>
+      onClose={requestClose}
+      footer={
+        <>
+          <Button onClick={requestClose} disabled={saving}>
             {t("cancel")}
-          </button>
-          <button type="submit" className="primary" disabled={saving}>
+          </Button>
+          <Button type="submit" form={formId} variant="primary" disabled={saving} loading={saving}>
             {saving ? t("saving") : t("save")}
-          </button>
-        </div>
-      </form>
-    </DialogShell>
-  );
-}
-
-function MemoryV2Skeleton() {
-  const t = useTranslations("memory_page.v2");
-  return (
-    <div
-      className="memory-v2 memory-v2-skeleton"
-      aria-busy="true"
-      aria-label={t("loading")}
+          </Button>
+        </>
+      }
     >
-      <div className="memory-v2-skeleton-line wide" />
-      <div className="memory-v2-skeleton-line" />
-      <div className="memory-v2-skeleton-panel" />
-      <div className="memory-v2-skeleton-panel" />
-    </div>
+      <form id={formId} className="memory-v2-dialog-form" onSubmit={save}>
+        <p id={descriptionId} className="settings-dialog__description">
+          {scopeLabel(item.scope)}
+        </p>
+        {schema === "text_v1" || schema === "boolean_v1" || schema === "number_v1" ? (
+          <Field id={valueId} label={t("edit_value")} hint={t("edit_scope_note")}>
+            {schema === "text_v1" ? (
+              <Textarea value={draft} onValueChange={setDraft} rows={5} data-dialog-initial-focus="" />
+            ) : schema === "boolean_v1" ? (
+              <Select
+                value={draft}
+                onValueChange={setDraft}
+                options={[
+                  { value: "true", label: t("boolean_true") },
+                  { value: "false", label: t("boolean_false") },
+                ]}
+                data-dialog-initial-focus=""
+              />
+            ) : (
+              // Any finite number, decimals included; checked on Save.
+              <NumberInput value={draft} onValueChange={setDraft} inputMode="decimal" width="auto" data-dialog-initial-focus="" />
+            )}
+          </Field>
+        ) : (
+          <p className="memory-v2-edit-note">{t("edit_scope_note")}</p>
+        )}
+        {error ? <Notice tone="error">{error}</Notice> : null}
+      </form>
+    </Dialog>
+    {guardDialog}
+    </>
   );
 }

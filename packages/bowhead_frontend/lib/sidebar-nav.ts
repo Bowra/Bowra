@@ -1,6 +1,6 @@
 import type { MeUser } from "./auth-api";
-import { agentManagementView, isAgentNavigationRoute } from "./agent-navigation";
-import { capabilityResourceNavigation, centerActiveForRoute, navigationContextForRoute, type CapabilityResourceId } from "./navigation-centers";
+import { agentManagementTab, isAgentNavigationRoute } from "./agent-navigation";
+import { capabilityResourceNavigation, centerActiveForRoute, navigationContextForRoute, type CenterDestinationId } from "./navigation-centers";
 
 export type SidebarActionId = "new_work";
 export type SidebarDirectId = "reports" | "agents";
@@ -17,7 +17,7 @@ export type SidebarLeafId =
   | "agent_charts"
   | "files"
   | "knowledge"
-  | CapabilityResourceId;
+  | CenterDestinationId;
 export type SidebarActiveId = SidebarActionId | SidebarLeafId;
 export type SidebarTeamRole = NonNullable<MeUser["team_role"]>;
 
@@ -125,7 +125,8 @@ export const UNIFIED_SIDEBAR_NAV: readonly SidebarPrimaryItem[] = [
     kind: "group",
     id: "agents",
     labelKey: "centers.agents",
-    route: "/agents/manage/hired/",
+    // Clicking a group name only expands it (2026-12-03 decision); My Agents is the child that opens the list.
+    expandOnly: true,
     children: [
       { id: "agent_marketplace", labelKey: "agent_marketplace", route: "/agents/marketplace/" },
       { id: "my_agents", labelKey: "my_agents", route: "/agents/manage/hired/" },
@@ -136,7 +137,7 @@ export const UNIFIED_SIDEBAR_NAV: readonly SidebarPrimaryItem[] = [
     kind: "group",
     id: "capabilities",
     labelKey: "capabilities",
-    route: "/capabilities/",
+    expandOnly: true,
     children: [],
   },
 ];
@@ -145,7 +146,7 @@ export function visibleSidebarNavigation(access: SidebarAccessContext): SidebarP
   return UNIFIED_SIDEBAR_NAV.flatMap<SidebarPrimaryItem>((item) => {
     if (item.kind === "group" && item.id === "capabilities") {
       return [{ ...item, children: capabilityResourceNavigation(access.capabilities, access.authenticated ?? Boolean(access.teamRole)).map((resource) => ({
-        id: resource.destination.id as CapabilityResourceId,
+        id: resource.destination.id as CenterDestinationId,
         labelKey: `centers.${resource.destination.id}`,
         route: resource.route,
         ...(resource.counter === "scheduled_active" ? { counter: "scheduled_active" as const } : {}),
@@ -217,19 +218,22 @@ export function resolveSidebarActiveContext({
   search = "",
   appBasePath = "",
   currentSessionId = null,
+  pageDestination = null,
 }: {
   pathname: string | null | undefined;
   search?: string;
   appBasePath?: string;
   currentSessionId?: string | null;
+  /** A destination the page names itself when its route does not say it (creating an Agent on Home). */
+  pageDestination?: ActiveSidebarDestination | null;
 }): SidebarActiveContext {
-  const routeDestination = resolveRouteDestination(
+  const routeDestination = pageDestination ?? resolveRouteDestination(
     pathname,
     search,
     appBasePath,
   );
   const recoveryCurrent = Boolean(
-    currentSessionId && routeDestination?.leafId === "new_work",
+    !pageDestination && currentSessionId && routeDestination?.leafId === "new_work",
   );
   const destination = recoveryCurrent ? null : routeDestination;
   const currentWithinPrimaryId =
@@ -252,17 +256,20 @@ function resolveRouteDestination(
   const internalPathname = stripBasePath(pathname, appBasePath);
   if (isAgentNavigationRoute(internalPathname, search)) {
     const query = new URLSearchParams(search);
-    let leafId: SidebarLeafId = "agents";
+    // The Agents group name only expands, so a page without its own child (built-in Agent settings, the dashboard)
+    // selects My Agents, the child it is reached from. The dashboard keeps it whichever page its back link names.
+    let leafId: SidebarLeafId = "my_agents";
     if (internalPathname.startsWith("/agents/marketplace")) leafId = "agent_marketplace";
     else if (internalPathname.startsWith("/agents/manage") || internalPathname.startsWith("/agents/new")
-      || internalPathname.replace(/\/+$/, "") === "/agents" || agentManagementView(query.get("return_view"))) leafId = "my_agents";
+      || internalPathname.startsWith("/agents/dashboard")
+      || internalPathname.replace(/\/+$/, "") === "/agents" || agentManagementTab(query.get("return_view"))) leafId = "my_agents";
     else if (internalPathname.startsWith("/agents/charts") || query.get("return_page") === "charts") leafId = "agent_charts";
     else if (internalPathname.startsWith("/agents/detail") && query.get("return_page") !== "dashboard") leafId = "agent_marketplace";
     return { primaryId: "agents", leafId };
   }
   if (navigationContextForRoute(internalPathname, search) === "capabilities") {
     const resource = centerActiveForRoute(internalPathname, search);
-    return { primaryId: "capabilities", leafId: resource && resource !== "overview" ? resource : "capabilities" };
+    return { primaryId: "capabilities", leafId: resource ?? "overview" };
   }
   let best: (ActiveSidebarDestination & { specificity: number }) | null =
     null;

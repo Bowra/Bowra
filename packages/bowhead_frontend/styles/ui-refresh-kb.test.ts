@@ -66,32 +66,10 @@ describe("sections (Header, Language & Paging Spec §2, D5)", () => {
   });
 });
 
-describe("scope filter and scope column", () => {
-  it("two-line single-select options: 44 high, secondary hint and count (the menu draws the check)", () => {
-    expect(rule(".ui-menu .kb-scope-opt")).toMatchObject({ "min-height": "44px" });
-    expect(rule(".ui-menu .kb-scope-opt .hint")).toMatchObject({ color: "var(--c-ink-3)" });
-    expect(rule(".ui-menu .kb-scope-opt .count")).toMatchObject({ "font-variant-numeric": "tabular-nums" });
-  });
-
-  it("the team lock badge in scope cards is 11px secondary system text (no mono)", () => {
-    expect(rule(".kb-scope-card .lock")).toMatchObject({ color: "var(--c-ink-3)", "font-family": "var(--font-control)", "font-size": "var(--fs-xs)" });
-  });
-
-  it("scope column cells stay on one line", () => {
-    expect(rule(".kb-grid .kb-scope-cell")).toMatchObject({ "white-space": "nowrap", "text-overflow": "ellipsis" });
-  });
-
-  it("the filter does not reuse the kb-scope-* test ids of the upload and add-to-knowledge-base dialogs", () => {
-    const source = read("components/knowledge/kb-scope-filter.tsx");
-    expect(source.match(/data-testid=\{?[`"]kb-scope-(?!filter)/g)).toBeNull();
-  });
-});
-
 describe("base classes moved from inline styles", () => {
   it("callers no longer carry the moved inline styles", () => {
     expect(read("components/knowledge/kb-preview.tsx")).not.toMatch(/style=\{\{|backdropStyle|panelStyle/);
     expect(read("components/knowledge/extraction-template-wizard.tsx")).not.toMatch(/style=\{\{/);
-    expect(read("components/knowledge/kb-scope-modal.tsx")).not.toMatch(/style=\{\{/);
     expect(read("components/knowledge/matrix/graduate-dialog.tsx")).not.toMatch(/style=/);
     expect(read("components/knowledge/matrix/run-confirm-modal.tsx")).not.toMatch(/style=/);
   });
@@ -109,15 +87,9 @@ describe("file preview viewer", () => {
 });
 
 describe("dialog and drawer interiors", () => {
-  it("notices are filled blocks at --r-3 without the left bar", () => {
-    expect(rule(".kb-notice")).toMatchObject({ "border-left": "0", "border-radius": "var(--r-3)", background: "var(--c-fill-1)" });
-    expect(rule(".kb-notice.err")).toMatchObject({ background: "var(--c-err-soft)" });
-  });
-
   it("section labels lose the mono capitals; group blocks are filled at --r-3", () => {
     expect(rule(".kb-drawer-panel .sub-t")).toMatchObject({ "text-transform": "none", "font-family": "var(--font-control)", "font-weight": "600" });
     expect(rule(".kb-drawer-panel .chunks")).toMatchObject({ border: "0", "border-radius": "var(--r-3)", background: "var(--c-fill-1)" });
-    expect(rule(".kb-pop-label.kb-scope-failed-label")).toMatchObject({ "text-transform": "none" });
   });
 
   it("selection cards in save-as-template use the radio-card look", () => {
@@ -126,7 +98,7 @@ describe("dialog and drawer interiors", () => {
   });
 
   it("accent text on fills uses --c-accent-text", () => {
-    for (const sel of [".kb-notice .kb-scope-to", ".kb-up-link", ".mx-estimate .big b"]) {
+    for (const sel of [".kb-up-link", ".mx-estimate .big b"]) {
       expect(rule(sel), sel).toMatchObject({ color: "var(--c-accent-text)" });
     }
   });

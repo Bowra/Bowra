@@ -75,7 +75,8 @@ describe("styles/ui-refresh-pages-main.css: every rule starts with the :root:roo
 describe("页头（Page Layout Spec「页头固定四件」）", () => {
   it("uses the shared PageHeader (title and description classes) in reports, capability and Agent catalogs", () => {
     const header = read("components/shell/page-frame.tsx");
-    expect(header).toContain('<h1 className="ui-page-title">{heading}</h1>');
+    // The H1 also takes the titleRef, titleId and tabIndex props (build slice C6); the class and text are what matter.
+    expect(header).toMatch(/<h1\b[^>]*className="ui-page-title"[^>]*>\s*\{heading\}\s*<\/h1>/);
     expect(header).toContain('<p className="ui-page-desc">{description}</p>');
     for (const file of [
       "app/(app)/reports/page.tsx",
@@ -104,7 +105,7 @@ describe("页头（Page Layout Spec「页头固定四件」）", () => {
 
   it("分区标题与分组标题同值（16/650），卡片内小标题 15/650，全部系统字体", () => {
     const group = decls(parseRules(stripComments(read("styles/ui-refresh-pages-settings.css"))).find((r) => r.selector === `${PREFIX} .ui-group-title`)!.body);
-    for (const sel of [".am-section-heading h2", ".am-detail-section-heading h2", ".am-release-inbox h2", ".am-empty h3"]) {
+    for (const sel of [".am-section-heading h2", ".am-detail-section-heading h2", ".am-empty h1"]) {
       const got = rule(sel);
       for (const prop of ["font-family", "font-size", "font-weight", "line-height"]) expect(got[prop], `${sel} ${prop}`).toBe(group[prop]);
     }
@@ -117,7 +118,8 @@ describe("页头（Page Layout Spec「页头固定四件」）", () => {
     // Header and tabs: styles/ui-refresh-page-frame.css (styles/ui-refresh-page-frame.test.ts).
     expect(RULES.some((r) => /\.am-page-(header|tabs)\b/.test(r.selector))).toBe(false);
     expect(rule(".am-toolbar")).toMatchObject({ width: "100%", margin: "0 0 12px" });
-    expect(rule(".am-toolbar .am-search")).toMatchObject({ "min-height": "28px", background: "var(--c-fill-2)", "border-radius": "var(--r-2)" });
+    // The search is the shared SearchField (its filled box comes from ui-refresh.css); this sheet only sizes it.
+    expect(rule(".am-toolbar .am-toolbar-search")).toEqual({ flex: "0 1 360px", "min-width": "200px" });
   });
 
   it("智能体原样式表里的衬线页标题 / 分区标题都有覆盖（新加一个没接上会红）", () => {

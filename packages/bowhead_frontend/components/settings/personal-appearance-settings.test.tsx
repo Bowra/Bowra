@@ -274,6 +274,18 @@ describe("PersonalAppearanceSettings", () => {
     ).toBe(false);
   });
 
+  it("offers Retry with its refresh arrow when saving failed", () => {
+    state.status = "error";
+    renderIntl(<PersonalAppearanceSettings />);
+    const retry = screen.getByRole("button", { name: "重新读取" });
+    expect(retry.closest(".ui-banner__actions")).not.toBeNull();
+    const glyph = retry.querySelector("svg");
+    expect(glyph?.getAttribute("width")).toBe("14");
+    expect(glyph?.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(retry);
+    expect(state.load).toHaveBeenCalledWith(true);
+  });
+
   it("places the theme preview after the quick appearance controls", () => {
     renderIntl(<PersonalAppearanceSettings />);
 

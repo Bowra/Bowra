@@ -20,8 +20,14 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { ConfirmDialog, useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
 import { Notice } from "@/components/ui/notice";
-import { Folder, Plus, RefreshCw, Shield, Trash, Upload, Users, X } from "@/components/icons";
+import { Banner } from "@/components/ui/banner";
+import { EmptyState } from "@/components/ui/state-block";
+import { Pagination } from "@/components/ui/pagination";
+import { PeopleImportDialog } from "@/components/settings/people-import-dialog";
+import { SettingsHeaderSlot } from "@/components/settings/settings-shell";
+import { Folder, Plus, RefreshCw, Trash, Upload, Users, X } from "@/components/icons";
 import { fetchMe } from "@/lib/auth-api";
 import { getAuthCapabilities, type AuthCapabilities } from "@/lib/invite-api";
 import {
@@ -73,6 +79,7 @@ function parseBatchEmails(raw: string) {
 
 export function SettingsPeople() {
   const t = useTranslations("settings.people");
+  const tCommon = useTranslations("common");
   const directoryText = useTranslations("localDirectory");
   const [localDirectory, setLocalDirectory] = useState(false);
   const [organization, setOrganization] = useState<{ teamId: string; member: AdminMemberRow } | null>(null);
@@ -108,6 +115,7 @@ export function SettingsPeople() {
   const [bulkRemovalResult, setBulkRemovalResult] = useState<{ removed: number; failed: string[] } | null>(null);
   const [canViewCredits, setCanViewCredits] = useState(false);
   const [activeView, setActiveView] = useState<"members" | "invites">("members");
+  const [importTeamId, setImportTeamId] = useState<string | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingDiscardOpen, setOnboardingDiscardOpen] = useState(false);
   const [inviteSpaceSearch, setInviteSpaceSearch] = useState("");
@@ -130,6 +138,10 @@ export function SettingsPeople() {
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteEmailError, setInviteEmailError] = useState<string | null>(null);
+  // Field problems are named when 发送邀请 / 添加成员 is clicked (config-form D1); the buttons are not disabled for them.
+  const [inviteSpaceChoiceError, setInviteSpaceChoiceError] = useState<string | null>(null);
+  const [batchInviteError, setBatchInviteError] = useState<string | null>(null);
+  const [createFieldErrors, setCreateFieldErrors] = useState<{ name?: string; email?: string }>({});
   const [spaceAdminV2, setSpaceAdminV2] = useState(false);
   const [inviteSpaces, setInviteSpaces] = useState<TeamSpaceRow[]>([]);
   const [inviteSpacesLoading, setInviteSpacesLoading] = useState(false);
@@ -478,17 +490,22 @@ export function SettingsPeople() {
 
   async function sendInvite() {
     const email = inviteEmail.trim().toLowerCase();
-    if (!email || !canManageMembers) return;
+    if (!canManageMembers) return;
     setInviteError(null);
     setInviteEmailError(null);
+    setInviteSpaceChoiceError(null);
     setInviteMessage(null);
     setInviteLink(null);
-    if (!MEMBER_EMAIL_RE.test(email)) {
-      setInviteEmailError(t("err_invite_invalid_email"));
-      return;
-    }
-    if (spaceAdminV2 && inviteAssignmentMode === "spaces" && inviteWorkspaceIds.length === 0) {
-      setInviteError(t("err_invite_space_required"));
+    // Name every missing or wrong field at once, then move focus to the first (config-form D1).
+    const emailProblem = !email
+      ? tCommon("field_required", { field: t("invite_email_label") })
+      : !MEMBER_EMAIL_RE.test(email) ? t("err_invite_invalid_email") : null;
+    const spacesProblem = spaceAdminV2 && inviteAssignmentMode === "spaces" && inviteWorkspaceIds.length === 0
+      ? t("err_invite_space_required") : null;
+    if (emailProblem || spacesProblem) {
+      setInviteEmailError(emailProblem);
+      setInviteSpaceChoiceError(spacesProblem);
+      focusFirstInvalid();
       return;
     }
     setInviteBusy(true);
@@ -536,10 +553,19 @@ export function SettingsPeople() {
   }
 
   async function sendBatchInvites() {
-    if (!canManageMembers || batchEmails.emails.length === 0 || batchEmails.emails.length > MAX_BATCH_INVITES
-      || batchEmails.invalid.length > 0 || inviteBusy) return;
-    if (spaceAdminV2 && inviteAssignmentMode === "spaces" && inviteWorkspaceIds.length === 0) {
-      setInviteError(t("err_invite_space_required"));
+    if (!canManageMembers || inviteBusy) return;
+    setBatchInviteError(null);
+    setInviteSpaceChoiceError(null);
+    // The list problems (invalid addresses, over the limit) are already named under the list; an empty list is named here.
+    const listProblem = batchEmails.emails.length === 0
+      ? tCommon("field_required", { field: t("batch_invite_label") })
+      : batchEmails.invalid.length > 0 || batchEmails.emails.length > MAX_BATCH_INVITES ? "" : null;
+    const spacesProblem = spaceAdminV2 && inviteAssignmentMode === "spaces" && inviteWorkspaceIds.length === 0
+      ? t("err_invite_space_required") : null;
+    if (listProblem !== null || spacesProblem) {
+      if (listProblem) setBatchInviteError(listProblem);
+      setInviteSpaceChoiceError(spacesProblem);
+      focusFirstInvalid();
       return;
     }
     const assignment = spaceAdminV2 ? {
@@ -600,9 +626,16 @@ export function SettingsPeople() {
   async function createMember() {
     const email = createEmail.trim().toLowerCase();
     const displayName = createName.trim();
-    if (!canManageMembers || !email || !displayName) return;
-    if (!MEMBER_EMAIL_RE.test(email)) {
-      setCreateError(t("err_create_invalid_email"));
+    if (!canManageMembers) return;
+    const fieldErrors = {
+      name: displayName ? undefined : tCommon("field_required", { field: t("create_name_label") }),
+      email: !email
+        ? tCommon("field_required", { field: t("create_email_label") })
+        : MEMBER_EMAIL_RE.test(email) ? undefined : t("err_create_invalid_email"),
+    };
+    setCreateFieldErrors(fieldErrors);
+    if (fieldErrors.name || fieldErrors.email) {
+      focusFirstInvalid();
       return;
     }
     if (displayName.length > 120) {
@@ -681,24 +714,14 @@ export function SettingsPeople() {
 
   return (
     <div className="settings-people-page">
-      {requestedMemberId && requestedTeamMismatch ? <Notice tone="error">{t("workspace_notification_team_mismatch")}</Notice> : null}
-      <header className="settings-people-hero">
-        <div className="settings-people-hero__main">
-          <div className="settings-people-hero__eyebrow">
-            <Users size={14} />
-            {t("eyebrow")}
-          </div>
-          <h1 className="ui-page-title">{t("title")}</h1>
-          <p className="ui-page-desc">{t("subtitle")}</p>
-        </div>
-        <div className="settings-people-hero__actions">
-          {data ? (
-            <span className={`people-role-pill${canEditRoles ? " people-role-pill--edit" : ""}`}>
-              <Shield size={13} />
-              {t("your_role")} <strong>{roleLabel}</strong>
-            </span>
-          ) : null}
-          {canManageMembers && (directCreateAvailable || invitationCreationAvailable) ? (
+      {/* The route draws the head (title, eyebrow, description) through the role check; the page adds what depends on
+       * its state. */}
+      <SettingsHeaderSlot
+        // The caller's own team role, as plain text: it explains what this page lets them change.
+        meta={data ? <span className="people-role-note">{t("your_role")} <strong>{roleLabel}</strong></span> : null}
+        actions={canManageMembers && (directCreateAvailable || invitationCreationAvailable) ? (
+          <>
+            <Button icon={Upload} onClick={() => setImportTeamId(currentTeamId)}>{t("member_import.title")}</Button>
             <Button variant="primary" onClick={() => {
               setCreateMessage(null);
               setInviteMessage(null);
@@ -707,30 +730,23 @@ export function SettingsPeople() {
             }}>
               <Plus size={13} />{t(directCreateAvailable ? "add_member_title" : "invite_title")}
             </Button>
-          ) : null}
-        </div>
-      </header>
+          </>
+        ) : null}
+      />
+      {requestedMemberId && requestedTeamMismatch ? <Notice tone="error">{t("workspace_notification_team_mismatch")}</Notice> : null}
 
       {error ? (
-        <Notice tone="error">
-          <div className="people-notice-row">
-            <span>{t(hasStaleData ? "refresh_failed_stale" : "load_failed", { err: error })}</span>
-            <Button size="sm" onClick={reload}>{t("retry")}</Button>
-          </div>
-        </Notice>
+        <Banner tone="error" actions={<Button size="sm" onClick={reload}>{t("retry")}</Button>}>
+          {t(hasStaleData ? "refresh_failed_stale" : "load_failed", { err: error })}
+        </Banner>
       ) : null}
-      {isReadOnlyByRole ? <Notice tone="muted">{t("read_only_notice")}</Notice> : null}
+      {isReadOnlyByRole ? <Banner tone="info" announce="off">{t("read_only_notice")}</Banner> : null}
       {identityError && data ? (
-        <Notice tone="muted">
-          <div className="people-notice-row">
-            <span>{t("identity_failed")}</span>
-            <Button size="sm" onClick={reload}>{t("retry")}</Button>
-          </div>
-        </Notice>
+        <Banner actions={<Button size="sm" onClick={reload}>{t("retry")}</Button>}>{t("identity_failed")}</Banner>
       ) : null}
       {loading && !data ? <LoadingSkeleton rows={5} label={t("loading")} /> : null}
       {data && !authCapabilities && canManageMembers ? (
-        <Notice tone="muted">{t("onboarding_mode_unavailable")}</Notice>
+        <Banner announce="off">{t("onboarding_mode_unavailable")}</Banner>
       ) : null}
       {createMessage ? <Notice tone="success">{createMessage}</Notice> : null}
       {inviteMessage && !onboardingOpen ? <Notice tone="success">{inviteMessage}</Notice> : null}
@@ -779,7 +795,6 @@ export function SettingsPeople() {
                   </select>
                 </Field>
                 <div className="people-list-toolbar__actions">
-                  <PeoplePageSize size={pageSize} onChange={changePageSize} />
                   <Button size="sm" onClick={reload} disabled={loading}>
                     <RefreshCw size={13} />{t("refresh")}
                   </Button>
@@ -796,10 +811,10 @@ export function SettingsPeople() {
                   <Trash size={13} />{t("bulk_remove_action")}
                 </Button>
               </div> : null}
-              {!memberResultsPending ? <PeoplePagination position="top" page={memberPage} total={memberTotal} size={pageSize}
-                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} /> : null}
+              <PeoplePagination position="top" page={memberPage} total={memberTotal} size={pageSize} loading={memberResultsPending}
+                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} onSizeChange={changePageSize} />
               {memberResultsPending ? <Notice tone="muted">{t("searching")}</Notice> : memberTotal === 0 && (debouncedMemberSearch || memberRole) ? (
-                <div className="team-members-empty" role="status">{t("search_empty")}</div>
+                <EmptyState kind="no-match" layout="list" title={t("search_empty")} />
               ) : (
                 <MembersTable
                   items={data.items}
@@ -831,8 +846,8 @@ export function SettingsPeople() {
                   onClickRecovery={(member) => setRecoveryTarget(member)}
                 />
               )}
-              {!memberResultsPending ? <PeoplePagination position="bottom" page={memberPage} total={memberTotal} size={pageSize}
-                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} /> : null}
+              <PeoplePagination position="bottom" page={memberPage} total={memberTotal} size={pageSize} loading={memberResultsPending}
+                onPageChange={(page) => { setSelectedMemberIds([]); setMemberPage(page); }} />
             </div>
           ) : (
             <div role="tabpanel" id="people-panel-invites" aria-labelledby="people-tab-invites" className="people-view-panel">
@@ -842,25 +857,27 @@ export function SettingsPeople() {
                     value={inviteSearch} maxLength={120}
                     onChange={(event) => { setInviteSearch(event.target.value); setInvitePage(1); }} />
                 </Field>
-                <PeoplePageSize size={pageSize} onChange={changePageSize} />
               </div>
-              {!inviteResultsPending && !invitesError ? <PeoplePagination position="top" page={invitePage} total={invitesTotal} size={pageSize}
-                onPageChange={setInvitePage} /> : null}
-              {inviteResultsPending ? <Notice tone="muted">{t("searching")}</Notice> : invitesError ? <Notice tone="error"><div className="people-notice-row">
-                <span>{t("invites_load_failed")}</span>
-                <Button size="sm" onClick={reload}>{t("retry")}</Button>
-              </div></Notice> : <PendingInvites invites={invites} spaces={inviteSpaces} isFiltered={inviteFilterActive} canEdit={canManageMembers}
+              {!invitesError ? <PeoplePagination position="top" page={invitePage} total={invitesTotal} size={pageSize}
+                loading={inviteResultsPending} onPageChange={setInvitePage} onSizeChange={changePageSize} /> : null}
+              {inviteResultsPending ? <Notice tone="muted">{t("searching")}</Notice> : invitesError ? (
+                <EmptyState kind="error" layout="list" title={t("invites_load_failed")}
+                  primaryAction={{ label: t("retry"), onClick: reload }} />
+              ) : <PendingInvites invites={invites} spaces={inviteSpaces} isFiltered={inviteFilterActive} canEdit={canManageMembers}
                 busy={inviteBusy} onResend={resendInvite} onRevoke={revokeInvite} />}
-              {!inviteResultsPending && !invitesError ? <PeoplePagination position="bottom" page={invitePage} total={invitesTotal} size={pageSize}
-                onPageChange={setInvitePage} /> : null}
+              {!invitesError ? <PeoplePagination position="bottom" page={invitePage} total={invitesTotal} size={pageSize}
+                loading={inviteResultsPending} onPageChange={setInvitePage} /> : null}
             </div>
           )}
         </section>
       ) : null}
 
+      {importTeamId && importTeamId === currentTeamId ? (
+        <PeopleImportDialog teamId={importTeamId} onClose={() => setImportTeamId(null)} onApplied={reload} />
+      ) : null}
       {onboardingOpen && (directCreateAvailable || invitationCreationAvailable) ? (
         <Dialog variant="drawer" width={560} title={t(directCreateAvailable ? "add_member_title" : "invite_title")}
-          onClose={() => void closeOnboarding()} closeLabel={t("cancel")} busy={createBusy || inviteBusy}
+          onClose={() => void closeOnboarding()} closeLabel={tCommon("close")} busy={createBusy || inviteBusy}
           footer={<div className="people-invite-footer">
             {!directCreateAvailable && !inviteMessage && !batchInviteResults.length ? (
               <div className="people-invite-summary" aria-live="polite">
@@ -870,24 +887,17 @@ export function SettingsPeople() {
                 <span>{spaceAdminV2 && inviteAssignmentMode === "spaces"
                   ? t("invite_summary_spaces", { count: inviteWorkspaceIds.length, role: t(`workspace_role_${inviteWorkspaceRole}`) })
                   : t("invite_summary_team_only")}</span>
-                {spaceAdminV2 && inviteAssignmentMode === "spaces" && !inviteWorkspaceIds.length
-                  ? <span className="people-invite-summary__warning">{t("err_invite_space_required")}</span> : null}
               </div>
             ) : null}
             <div className="people-invite-footer__actions">
               <Button onClick={() => void closeOnboarding()} disabled={createBusy || inviteBusy}>{t("cancel")}</Button>
             {directCreateAvailable ? (
-              <Button variant="primary" onClick={() => void createMember()}
-                disabled={createBusy || !createEmail.trim() || !createName.trim()}>
+              <Button variant="primary" onClick={() => void createMember()} disabled={createBusy}>
                 {createBusy ? t("create_busy") : t("add_member_submit")}
               </Button>
             ) : (
               <Button variant="primary" onClick={() => void (batchInviteMode ? sendBatchInvites() : sendInvite())}
-                disabled={inviteBusy || (batchInviteMode
-                  ? !batchEmails.emails.length || batchEmails.emails.length > MAX_BATCH_INVITES
-                    || batchEmails.invalid.length > 0 || batchInviteResults.length > 0
-                  : !inviteEmail.trim()) || inviteWorkspaceIds.length > 20
-                  || (spaceAdminV2 && inviteAssignmentMode === "spaces" && inviteWorkspaceIds.length === 0)}>
+                disabled={inviteBusy || (batchInviteMode && batchInviteResults.length > 0)}>
                 {inviteBusy ? (batchInviteMode
                   ? t("batch_invite_progress", { done: batchInviteProgress, total: batchEmails.emails.length })
                   : t("invite_sending")) : t(batchInviteMode
@@ -899,13 +909,17 @@ export function SettingsPeople() {
           {directCreateAvailable ? (
             <>
               <p className="people-dialog-copy">{t("add_member_description")}</p>
-              <Field id="settings-people-create-name" label={t("create_name_label")}>
+              <Field id="settings-people-create-name" label={t("create_name_label")} error={createFieldErrors.name}>
                 <input id="settings-people-create-name" className="settings-input" value={createName}
-                  maxLength={120} onChange={(event) => setCreateName(event.target.value)} />
+                  maxLength={120} aria-invalid={createFieldErrors.name ? true : undefined}
+                  aria-describedby={createFieldErrors.name ? "settings-people-create-name-error" : undefined}
+                  onChange={(event) => { setCreateName(event.target.value); setCreateFieldErrors((current) => ({ ...current, name: undefined })); }} />
               </Field>
-              <Field id="settings-people-create-email" label={t("create_email_label")}>
+              <Field id="settings-people-create-email" label={t("create_email_label")} error={createFieldErrors.email}>
                 <input id="settings-people-create-email" className="settings-input" type="email" value={createEmail}
-                  onChange={(event) => setCreateEmail(event.target.value)} />
+                  aria-invalid={createFieldErrors.email ? true : undefined}
+                  aria-describedby={createFieldErrors.email ? "settings-people-create-email-error" : undefined}
+                  onChange={(event) => { setCreateEmail(event.target.value); setCreateFieldErrors((current) => ({ ...current, email: undefined })); }} />
               </Field>
               {createError ? <Notice tone="error">{createError}</Notice> : null}
             </>
@@ -918,10 +932,12 @@ export function SettingsPeople() {
                 <Segment value="batch" disabled={batchInviteResults.length > 0}>{t("invite_batch")}</Segment>
               </SegmentedControl>
               {batchInviteMode ? <>
-                <Field id="settings-people-batch-invite" label={t("batch_invite_label")}>
+                <Field id="settings-people-batch-invite" label={t("batch_invite_label")} error={batchInviteError}>
                   <textarea id="settings-people-batch-invite" className="settings-input" rows={6} maxLength={8192}
                     value={batchInviteText} readOnly={batchInviteResults.length > 0}
-                    onChange={(event) => { setBatchInviteText(event.target.value); setBatchInviteResults([]); }}
+                    aria-invalid={batchInviteError || batchEmails.invalid.length > 0 || batchEmails.emails.length > MAX_BATCH_INVITES ? true : undefined}
+                    aria-describedby={batchInviteError ? "settings-people-batch-invite-error" : undefined}
+                    onChange={(event) => { setBatchInviteText(event.target.value); setBatchInviteResults([]); setBatchInviteError(null); }}
                     placeholder={t("batch_invite_placeholder")} />
                 </Field>
                 <label className={`people-batch-file${batchInviteResults.length ? " is-disabled" : ""}`}>
@@ -942,14 +958,13 @@ export function SettingsPeople() {
                 {batchEmails.emails.length > MAX_BATCH_INVITES ? <Notice tone="error">
                   {t("batch_invite_limit", { max: MAX_BATCH_INVITES })}
                 </Notice> : null}
-              </> : <Field id="settings-people-team-invite" label={t("invite_email_label")}>
+              </> : <Field id="settings-people-team-invite" label={t("invite_email_label")} error={inviteEmailError}>
                 <input id="settings-people-team-invite" className="settings-input" type="email"
                   autoComplete="email" value={inviteEmail} aria-invalid={Boolean(inviteEmailError)}
                   aria-describedby={inviteEmailError ? "settings-people-team-invite-error" : undefined}
                   onChange={(event) => { setInviteEmail(event.target.value); setInviteEmailError(null); }}
                   placeholder={t("invite_email_placeholder")} />
               </Field>}
-              {inviteEmailError ? <Notice tone="error"><span id="settings-people-team-invite-error" role="alert">{inviteEmailError}</span></Notice> : null}
               <div className="people-onboarding-team-role">{t("invite_team_role_member")}</div>
               {spaceAdminV2 ? (
                 <fieldset className="people-assignment-fieldset">
@@ -962,7 +977,7 @@ export function SettingsPeople() {
                   </label>
                   <label className="people-assignment-choice">
                     <input type="radio" name="invite_assignment_mode" checked={inviteAssignmentMode === "team_only"}
-                      onChange={() => setInviteAssignmentMode("team_only")} />
+                      onChange={() => { setInviteAssignmentMode("team_only"); setInviteSpaceChoiceError(null); }} />
                     {t("invite_assignment_team_only")}
                   </label>
                   {inviteAssignmentMode === "spaces" ? (
@@ -978,6 +993,8 @@ export function SettingsPeople() {
                       <Field id="settings-people-space-search" label={t("space_search_label")}>
                         <input id="settings-people-space-search" className="settings-input" type="search"
                           ref={inviteSpaceSearchRef}
+                          aria-invalid={inviteSpaceChoiceError ? true : undefined}
+                          aria-describedby={inviteSpaceChoiceError ? "settings-people-space-error" : undefined}
                           value={inviteSpaceSearch} onChange={(event) => setInviteSpaceSearch(event.target.value)} />
                       </Field>
                       <div className="people-space-selection-meta">
@@ -1004,8 +1021,11 @@ export function SettingsPeople() {
                           <label key={space.workspace_id}>
                             <input type="checkbox" checked={inviteWorkspaceIds.includes(space.workspace_id)}
                               disabled={inviteWorkspaceIds.length >= 20 && !inviteWorkspaceIds.includes(space.workspace_id)}
-                              onChange={(event) => setInviteWorkspaceIds((current) => event.target.checked
-                                ? [...current, space.workspace_id] : current.filter((id) => id !== space.workspace_id))} />
+                              onChange={(event) => {
+                                setInviteSpaceChoiceError(null);
+                                setInviteWorkspaceIds((current) => event.target.checked
+                                  ? [...current, space.workspace_id] : current.filter((id) => id !== space.workspace_id));
+                              }} />
                             <span>{space.name}</span>
                           </label>
                         ))}
@@ -1014,7 +1034,9 @@ export function SettingsPeople() {
                           {t("space_search_empty")}
                         </div> : null}
                       </div>
-                      {!inviteWorkspaceIds.length ? <p className="people-form-hint">{t("err_invite_space_required")}</p> : null}
+                      {inviteSpaceChoiceError
+                        ? <p id="settings-people-space-error" className="people-form-error" role="alert">{inviteSpaceChoiceError}</p>
+                        : !inviteWorkspaceIds.length ? <p className="people-form-hint">{t("err_invite_space_required")}</p> : null}
                     </>
                   ) : null}
                   {inviteAssignmentMode === "team_only" ? <p className="people-form-hint">{t("invite_assignment_team_only_warning")}</p> : null}
@@ -1160,39 +1182,39 @@ export function SettingsPeople() {
   );
 }
 
-function PeoplePageSize({ size, onChange }: { size: number; onChange: (size: number) => void }) {
-  const t = useTranslations("settings.people");
-  return <label className="people-page-size">
-    <span>{t("page_size_label")}</span>
-    <select className="settings-input" value={size} onChange={(event) => onChange(Number(event.target.value))}>
-      {PAGE_SIZE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-    </select>
-  </label>;
-}
-
+/**
+ * The list's pager (shared Pagination, steps mode). The top bar also holds the page size; Pagination keeps it while the
+ * total is above the smallest size, so a list that fits one page at a larger size can still go back to a smaller one.
+ */
 function PeoplePagination({
   position,
   page,
   total,
   size,
+  loading,
   onPageChange,
+  onSizeChange,
 }: {
   position: "top" | "bottom";
   page: number;
   total: number;
   size: number;
+  loading: boolean;
   onPageChange: (page: number) => void;
+  onSizeChange?: (size: number) => void;
 }) {
   const t = useTranslations("settings.people");
-  const pages = Math.max(1, Math.ceil(total / size));
-  if (pages <= 1) return null;
-  return <nav className="people-pagination" aria-label={t(position === "top" ? "pagination_top_label" : "pagination_label")}>
-    <span>{t("pagination_status", { page, pages, total })}</span>
-    <div>
-      <Button size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>{t("previous_page")}</Button>
-      <Button size="sm" disabled={page >= pages} onClick={() => onPageChange(page + 1)}>{t("next_page")}</Button>
-    </div>
-  </nav>;
+  const start = total === 0 ? 0 : (page - 1) * size + 1;
+  return <Pagination
+    mode="steps"
+    label={t(position === "top" ? "pagination_top_label" : "pagination_label")}
+    page={page}
+    pageCount={Math.max(1, Math.ceil(total / size))}
+    range={total > 0 ? { start, end: Math.min(total, page * size), total } : undefined}
+    loading={loading}
+    onPageChange={onPageChange}
+    pageSize={onSizeChange ? { value: size, options: [...PAGE_SIZE_OPTIONS], onChange: onSizeChange } : undefined}
+  />;
 }
 
 function CreatedCredentialsDialog({
@@ -1329,7 +1351,7 @@ function PendingInvites({
 }) {
   const t = useTranslations("settings.people");
   if (invites.length === 0) {
-    return <div className="people-pending-empty" role="status">{t(isFiltered ? "pending_search_empty" : "pending_empty")}</div>;
+    return <EmptyState kind={isFiltered ? "no-match" : "empty"} layout="list" title={t(isFiltered ? "pending_search_empty" : "pending_empty")} />;
   }
   return (
     <div className="people-pending-list" aria-label={t("pending_title")}>

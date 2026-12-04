@@ -101,6 +101,20 @@ describe("TeamSpacesAdmin", () => {
     expect(screen.queryByTestId("workspace-i18n")).toBeNull();
   });
 
+  it("names an empty space name under the field when 新建 is clicked, instead of a disabled button", async () => {
+    vi.mocked(fetchTeamSpacesPage).mockResolvedValue({ items: spaces, next_cursor: null });
+    renderIntl(<TeamSpacesAdmin />);
+    await screen.findByText("Unjoined");
+    const create = screen.getByRole("button", { name: "+ 新建" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+    fireEvent.click(create);
+    expect(screen.getByRole("alert").textContent).toBe("请填写「新空间名称」。");
+    const name = screen.getByRole("textbox", { name: "新空间名称" });
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(name, { target: { value: "Ops" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("requires an explicit recovery administrator when an archived space has none", async () => {
     const archived: TeamSpaceRow = {
       ...spaces[1],

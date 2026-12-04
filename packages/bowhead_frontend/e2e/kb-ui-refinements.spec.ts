@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockAuthedApp } from "./_app-mocks";
+import { knowledgeBase, mockKnowledgeBases } from "./_knowledge-bases";
 
 const files = Array.from({ length: 25 }, (_, i) => ({
   file_id: `kbf_${i}`, filename: `合同-${String(i).padStart(2, "0")}.md`, mime_type: "text/markdown", size_bytes: 100,
@@ -7,6 +8,8 @@ const files = Array.from({ length: 25 }, (_, i) => ({
   uploaded_at: "2026-09-28T00:00:00Z", parse_status: "done", chunks_count: 1, version: 1, extracted_rows_status: "na", artifact_id: `art_${i}`,
 }));
 const question = "这份合同中约定的交付日期是什么？请同时说明延期条件和对应条款。";
+// The files live in My knowledge; its page is the file table.
+const MY_KNOWLEDGE = "/knowledge/base/?id=kb_my";
 const snapshot = {
   matrix: { matrix_id: "mx_test", name: "合同核对", can_edit: true, seq: 1, structure_seq: 1, poll_ms: 5000 },
   columns: ["empty", "null", "failed", "running"].map((id) => ({ column_id: id, name: id, question, type: "question", prompt_version: 1 })),
@@ -27,6 +30,13 @@ async function setup(page: Page, health = false, guard = false) {
       return json({ detail: "kb_service_unavailable" }, 503);
     }
     if (u.pathname.endsWith("/chunks")) return json({ chunks: [], total: 0 });
+    if (u.pathname.endsWith("/navigation")) {
+      return json({
+        file_id: u.pathname.split("/").at(-2), generation_id: null, source_version: 1, navigation_revision: 0, description: "",
+        description_kind: "name", coverage: "", categories: [], category_options: [], can_edit: false, generation_enabled: false,
+        generation_model: null, description_job: null,
+      });
+    }
     if (/\/files\/kbf_\d+$/.test(u.pathname)) return json(files.find((f) => u.pathname.endsWith(f.file_id)));
     if (u.pathname.endsWith("/files")) {
       const query = u.searchParams.get("q") || "";
@@ -37,11 +47,13 @@ async function setup(page: Page, health = false, guard = false) {
     }
     return json({ items: [], jobs: {}, stats: {} });
   });
+  // Directory and My knowledge itself; its file list (".../files") falls back to the route above.
+  await mockKnowledgeBases(page, [knowledgeBase({ id: "kb_my", file_count: files.length })], "ws_smoke");
 }
 
 test("keyboard file selection, filter menu and URL back/refresh restore the actual view", async ({ page }) => {
   await setup(page);
-  await page.goto("/knowledge/?tab=files&scope=personal&q=合同&sort=name&order=asc&page=2");
+  await page.goto(`${MY_KNOWLEDGE}&q=合同&sort=name&order=asc&page=2`);
   const row = page.locator('[data-file-id="kbf_20"]');
   await expect(row).toBeVisible();
   await expect(page.getByRole("searchbox", { name: "搜索知识库文件" })).toHaveValue("合同");
@@ -72,19 +84,18 @@ test("keyboard file selection, filter menu and URL back/refresh restore the actu
   await expect(page).toHaveURL(/page=2/);
 });
 
-test("preview errors stay compact and retry without closing the underlying drawer", async ({ page }) => {
+test("preview errors stay compact and retry inside the open reader", async ({ page }) => {
   await setup(page);
-  await page.goto("/knowledge/?file_id=kbf_0&scope=personal");
-  await page.getByTestId("kb-preview-button").click();
-  const modal = page.getByTestId("kb-preview-modal");
-  await expect(modal.getByTestId("kb-preview-error")).toBeVisible();
-  expect((await modal.boundingBox())!.height).toBeLessThan(400);
+  await page.goto(`${MY_KNOWLEDGE}&file_id=kbf_0`);
+  // The reader opens on Content; a failed preview shows its reason and a retry in place.
+  const reader = page.getByTestId("kb-file-drawer");
+  const error = reader.getByTestId("kb-preview-error");
+  await expect(error).toBeVisible();
+  expect((await error.boundingBox())!.height).toBeLessThan(400);
   await page.route("**/api/v1/kb/files/kbf_0/preview", (route) => route.fulfill({ contentType: "text/plain", body: "已恢复的原文" }));
-  await modal.getByRole("button", { name: "重试预览" }).click();
-  await expect(modal).toContainText("已恢复的原文");
-  await page.keyboard.press("Escape");
-  await expect(modal).toHaveCount(0);
-  await expect(page.getByTestId("kb-preview-button")).toBeFocused();
+  await error.getByRole("button", { name: "重试预览" }).click();
+  await expect(reader.getByTestId("kb-preview-content")).toContainText("已恢复的原文");
+  await expect(reader).toBeVisible();
 });
 
 for (const width of [1440, 320]) {
@@ -100,7 +111,8 @@ for (const width of [1440, 320]) {
         binding_state: "unverified", evidence_state: "unknown", eligibility_enforced: false,
       }) });
     });
-    await page.goto("/knowledge/?file_id=kbf_0&scope=personal");
+    await page.goto(`${MY_KNOWLEDGE}&file_id=kbf_0`);
+    await page.getByTestId("kb-reader-tab-details").click();
     const health = page.getByTestId("kb-file-health");
     await expect(health).toBeVisible();
     expect(checks).toBe(0);
@@ -132,7 +144,7 @@ for (const width of [1440, 390, 320]) {
       await empty.click();
       await expect(page.getByTestId("kb-matrix-panel")).toContainText(question);
       await expect(page.getByTestId("kb-matrix-panel")).toContainText("请核对原文");
-      await page.getByTestId("kb-matrix-panel").locator(".mx-back").click();
+      await page.getByTestId("kb-matrix-panel").getByRole("button", { name: "关闭", exact: true }).click();
     } else {
       await empty.click();
       // The bottom sheet's title bar names the column; the full question stays at the top of the body.
@@ -180,7 +192,8 @@ for (const width of [1440, 320]) {
       } });
     });
     await page.route("**/api/v1/kb/files/kbf_0/restore-source", route => route.fulfill({ json: { outcome: "different_content_requires_new_file" } }));
-    await page.goto("/knowledge/?file_id=kbf_0&scope=personal");
+    await page.goto(`${MY_KNOWLEDGE}&file_id=kbf_0`);
+    await page.getByTestId("kb-reader-tab-details").click();
     const health = page.getByTestId("kb-file-health");
     await health.getByRole("button", { name: "检查来源", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -199,9 +212,9 @@ for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await setup(page, true, true);
     const paused = { ...files[0], source_health: { state: "paused", reason: "source_missing", checked_at: "2026-09-28T00:00:00Z" } };
-    await page.route("**/api/v1/kb/files?**", route => route.fulfill({ json: { files: [paused], total: 1 } }));
+    await page.route("**/api/v1/kb/knowledge-bases/kb_my/files**", route => route.fulfill({ json: { files: [paused], total: 1 } }));
     await page.route("**/api/v1/kb/files/kbf_0", route => route.fulfill({ json: paused }));
-    await page.goto("/knowledge/?scope=personal");
+    await page.goto(MY_KNOWLEDGE);
     const row = page.getByTestId("kb-files-row").first();
     await expect(row.getByTestId("kb-source-status")).toHaveText("已暂停用于新任务");
     await row.click();
@@ -223,7 +236,7 @@ test("batch rebuilding previews cost and keeps one progress area", async ({ page
     return route.fulfill({ json: { files: 1, size_bytes: 100, ...(body.apply ? { job_id: "kbj_test", state: "running" } : {}) } });
   });
   await page.route("**/api/v1/kb/maintenance/rebuilds/kbj_test", route => route.fulfill({ json: { job_id: "kbj_test", state: "completed", total: 1, processed: 1, failed: 0, changed: 0 } }));
-  await page.goto("/knowledge/?scope=personal");
+  await page.goto(MY_KNOWLEDGE);
   await page.getByTestId("kb-files-row").first().getByRole("checkbox").click();
   const panel = page.getByTestId("kb-rebuild-batch");
   await panel.getByRole("button", { name: "批量重新解析…" }).click();

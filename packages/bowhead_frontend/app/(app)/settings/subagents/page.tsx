@@ -1,9 +1,10 @@
 "use client";
 
-// Agent Marketplace M1: legacy bookmarks land in the unified governance view
+// Agent Marketplace M1: legacy bookmarks of the team Agent list land on My Agents › 团队智能体
 // only while its short-lived rollout gate is active.
 import { useEffect } from "react";
 
+import { agentManagementHref } from "@/lib/agent-navigation";
 import { useAuthSession } from "@/lib/auth/auth-session-context";
 import { useAppRouter } from "@/lib/use-app-router";
 
@@ -24,7 +25,7 @@ export default function LegacyRedirect() {
     const canGovernTeam = session.me.is_team_admin
       || session.me.team_role === "owner"
       || session.me.team_role === "team_admin";
-    router.replace(canGovernTeam ? "/agents/manage/governance/" : "/agents/manage/");
+    router.replace(canGovernTeam ? agentManagementHref("team") : "/agents/manage/");
   }, [router, session.me, session.status]);
   return null;
 }

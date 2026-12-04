@@ -375,7 +375,9 @@ export type ReportSection = {
       /** When the run started (ISO 8601). Absent on code blocks written before it was recorded. */
       ran_at?: string;
       input_artifacts?: { artifact_id: string; filename?: string; mime?: string }[];
-      output_artifacts?: { artifact_id: string; filename?: string; mime?: string }[];
+      /** `data_role` is the runner's role for the file (`stdout` = the run's printed output). Absent on code
+       *  blocks persisted before it was kept and on files without a role. */
+      output_artifacts?: { artifact_id: string; filename?: string; mime?: string; data_role?: "stdout" | "structured" }[];
       summary_payload?: {
         n_lines: number;
         statement_summary: string;

@@ -66,7 +66,7 @@ Si se interrumpe la conexión, Bowra comprueba la solicitud original cuando vuel
 
 ## Identificar y descargar un archivo
 
-Los botones de archivos de los detalles de ejecución muestran el nombre original. Abre un archivo para comprobar su vista previa y descargar ese mismo original. Los títulos y descripciones escritos por IA no sustituyen el nombre en esos botones, tampoco en conversaciones anteriores. Un nombre identifica el archivo guardado; no certifica su contenido.
+Los botones de archivos de los detalles de ejecución muestran el nombre original. Lo que imprime un paso de código aparece como el botón Salida de la ejecución: selecciónalo para descargarlo y señálalo para ver el nombre del archivo. Abre un archivo para comprobar su vista previa y descargar ese mismo original. Los títulos y descripciones escritos por IA no sustituyen el nombre en esos botones, tampoco en conversaciones anteriores. Un nombre identifica el archivo guardado; no certifica su contenido.
 
 ## Contenido nuevo en Resultados
 

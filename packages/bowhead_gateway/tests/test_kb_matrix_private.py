@@ -1,7 +1,6 @@
-"""Only-me matrices (document matrix step 1, S8; ``FEATURE_KB_MATRIX_PRIVATE``).
+"""Only-me matrices (document matrix step 1, S8).
 
-Runs on the matrix head schema (``kb_matrices.visibility``, revision 0240). Covers creation with the switch
-on and off, the 404 every matrix route gives a non-creator (parametrized over the router, so a new route
+Runs on the matrix head schema (``kb_matrices.visibility``, revision 0240). Covers creation, the 404 every matrix route gives a non-creator (parametrized over the router, so a new route
 cannot be missed), list and Home filtering without an admin exception, personal files only in the creator's
 private matrix (per-file and batched checks; graduation stays strict), the visibility change and its
 refusals, the creator's preview, navigation roles, and the snapshot header.
@@ -48,9 +47,8 @@ class _KbStore:
 
 
 @pytest.fixture(autouse=True)
-def _switch(monkeypatch: pytest.MonkeyPatch) -> None:
+def _single_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WEB_CONCURRENCY", raising=False)
-    monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", "1")
 
 
 @pytest.fixture
@@ -138,7 +136,7 @@ async def test_creation_stores_only_me_and_accepts_the_creators_personal_files(e
     _as(env.app, U_MEMBER)
     r = _create(env, visibility="private", file_ids=[env.space, env.mine])
     assert r.status_code == 200, r.text
-    assert r.json()["visibility"] == "private" and "ignored_fields" not in r.json()
+    assert r.json()["visibility"] == "private"
     created = await env.store.get_matrix(r.json()["matrix_id"])
     assert created is not None and created.visibility == "private"
     assert [f["file_id"] for f in created.files] == [env.space, env.mine]
@@ -148,18 +146,6 @@ async def test_creation_stores_only_me_and_accepts_the_creators_personal_files(e
     _error(_create(env, file_ids=[env.mine]), 422, "personal_files_not_allowed")
     r = _create(env, file_ids=[env.space])
     assert r.status_code == 200 and r.json()["visibility"] == "space"
-
-
-async def test_with_the_switch_off_creation_ignores_the_option_and_reports_it(env, monkeypatch) -> None:
-    monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", "0")
-    _as(env.app, U_MEMBER)
-    r = _create(env, visibility="private", file_ids=[env.space])
-    assert r.status_code == 200, r.text
-    assert r.json()["visibility"] == "space" and r.json()["ignored_fields"] == ["visibility"]
-    created = await env.store.get_matrix(r.json()["matrix_id"])
-    assert created is not None and created.visibility == "space"
-    # Nothing private is created off: personal files are refused as in a Space matrix.
-    _error(_create(env, visibility="private", file_ids=[env.mine]), 422, "personal_files_not_allowed")
 
 
 # ─── gating: every matrix route answers a non-creator like a missing matrix ──
@@ -200,9 +186,7 @@ async def test_a_private_matrix_answers_every_route_like_a_missing_one_for_anyon
     _error(r, 404, "matrix_not_found")
 
 
-@pytest.mark.parametrize("switch", ["1", "0"], ids=["switch_on", "switch_off"])
-async def test_reads_and_the_list_hide_private_matrices_from_everyone_else_with_the_switch_on_or_off(env, monkeypatch, switch) -> None:
-    monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", switch)
+async def test_reads_and_the_list_hide_private_matrices_from_everyone_else(env) -> None:
     for caller in (U_MEMBER2, U_VIEWER, U_WS_ADMIN, U_TEAM_ADMIN):
         _as(env.app, caller)
         for path in ("/snapshot", "/export.xlsx", "/visibility", f"/cells/{env.space}/{env.col}/events"):
@@ -215,7 +199,7 @@ async def test_reads_and_the_list_hide_private_matrices_from_everyone_else_with_
     snapshot = env.client.get(_url(env, "/snapshot"), headers=_h(WS_A))
     assert snapshot.status_code == 200, snapshot.text
     header = snapshot.json()["matrix"]
-    assert header["visibility"] == "private" and header["can_change_visibility"] is (switch == "1")
+    assert header["visibility"] == "private" and header["can_change_visibility"] is True
 
 
 async def test_usage_events_of_a_private_matrix_come_only_from_its_creator(env, monkeypatch) -> None:
@@ -395,18 +379,6 @@ async def test_navigation_roles_are_refused_on_private_matrices(env) -> None:
     assert r.status_code == 200, r.text
     error = _error(_set(env, "private", env.shared), 422, "matrix_navigation_columns_block_private")
     assert error["columns"] == ["Amount"]
-
-
-async def test_the_visibility_change_is_refused_with_the_switch_off(env, monkeypatch) -> None:
-    monkeypatch.setenv("FEATURE_KB_MATRIX_PRIVATE", "0")
-    _as(env.app, U_MEMBER)
-    _error(_set(env, "private", env.shared), 422, "matrix_visibility_unavailable")
-    env.client.post(_url(env, "/files/remove"), json={"file_ids": [env.mine]}, headers=_h(WS_A))
-    _error(_set(env, "space"), 422, "matrix_visibility_unavailable")
-    # The current value is not a change; renaming in the same request still works.
-    r = env.client.patch(_url(env), json={"visibility": "private", "name": "Mine 2"}, headers=_h(WS_A))
-    assert r.status_code == 200 and r.json() == {"matrix_id": env.private.matrix_id, "name": "Mine 2", "visibility": "private"}
-    assert env.client.get(_url(env, "/visibility"), headers=_h(WS_A)).json()["can_change"] is False
 
 
 async def test_personal_files_cannot_land_in_a_matrix_that_stopped_being_private(env) -> None:

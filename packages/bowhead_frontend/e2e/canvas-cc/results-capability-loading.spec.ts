@@ -34,6 +34,12 @@ async function seedReport(page: Page) {
   const { turn_id: turnId, session_id: sessionId } = await (await sent).json();
   await expect(page.locator('[data-presentation="results-reading"]')).toHaveCount(1);
   await expect(page).toHaveURL(/session=/);
+  // Results stays closed after a Turn. A desktop reader opens it from its strip, and the conversation
+  // remembers that, so the reload below returns to Results; the phone opens on Chat and uses its tab.
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await page.locator(".v2-ws-edge--canvas").click();
+    await expect(page.locator('[data-presentation="results-reading"]')).toBeVisible();
+  }
   // The shared mock persists canvas sections but returns turns: [] for every
   // session. Supply the completed turn at that external boundary so F5 actually
   // mounts ChatWorkbench (an empty session otherwise opens the work homepage).

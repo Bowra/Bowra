@@ -20,8 +20,7 @@ ARGUMENTS = '{"section_id": "sec_4a5c8d7d2b6e"}'
     [
         ({"input_preview": "", "arguments_preview": ARGUMENTS}, ""),
         ({"input_preview": "2024 营业额", "arguments_preview": ARGUMENTS}, "2024 营业额"),
-        # Events from emitters without a label keep the earlier fallback.
-        ({"arguments_preview": "sales.xlsx"}, "sales.xlsx"),
+        ({"arguments_preview": "sales.xlsx"}, ""),
     ],
 )
 def test_step_detail_never_replaces_an_empty_label_with_raw_arguments(payload, detail) -> None:

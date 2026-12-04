@@ -124,4 +124,21 @@ describe.each(locales)("tier defaults errors — $locale", (entry) => {
     expect(await screen.findByText(entry.managed)).toBeTruthy();
     expectNoTechnicalErrorText();
   });
+
+  it("keeps an out-of-range quota as a field error without saving", async () => {
+    const fetch = vi.spyOn(global, "fetch").mockResolvedValueOnce(creditsResponse());
+
+    renderLocalized(entry);
+
+    fireEvent.click((await screen.findAllByRole("button", { name: entry.edit }))[0]);
+    const input = screen.getByRole("spinbutton");
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: entry.save }));
+
+    const message = entry.messages.admin.credits.invalid_number;
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe(message);
+    expect(screen.queryByTestId("error-notice")).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });

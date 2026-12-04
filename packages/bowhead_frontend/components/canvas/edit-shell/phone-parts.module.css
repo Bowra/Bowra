@@ -19,7 +19,8 @@
 .statusText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statusDot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c-warn); }
 .touch { min-height: 44px; }
-.iconTouch { flex: none; width: 44px; height: 44px; }
+/* An IconButton: its base rule sizes it at (0,3,0), so the 44 px target needs the hook prefix. */
+:global(:root:root) .iconTouch.iconTouch { width: 44px; height: 44px; }
 
 .saveBar {
   flex: none;

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { apiJson } from "@/lib/api-client";
@@ -15,6 +17,16 @@ import { withUiHooks } from "./ui-hook-classes";
 const styles = withUiHooks(rawStyles, "ui-integ");
 
 const endpoint = "/api/v1/integrations/feishu/admin/connection";
+const feishuPermissions = [
+  ["permission_direct_message", "im:message.p2p_msg:readonly"],
+  ["permission_group_mention", "im:message.group_at_msg:readonly"],
+  ["permission_send_message", "im:message:send_as_bot"],
+  ["permission_reactions", "im:message.reactions:write_only"],
+  ["permission_streaming_card", "cardkit:card:write"],
+  ["permission_upload_file", "im:resource:upload"],
+  ["permission_read_contacts", "contact:contact:readonly_as_app"],
+  ["permission_read_email", "contact:user.email:readonly"],
+] as const;
 type Ingress = "webhook" | "long_connection";
 type Connection = {
   revision: number;
@@ -39,7 +51,11 @@ type Connection = {
   };
 };
 
-type Binding = { user_id: string; name: string; version: string | null };
+type Binding = { user_id: string; name: string; email?: string | null; version: string; invalid?: boolean };
+
+function bindingDisplayName(binding: Binding): string {
+  return binding.name === binding.user_id ? binding.email || binding.name : binding.name;
+}
 
 function mutate<T>(path: string, method: string, body?: object): Promise<T> {
   return apiJson<T>(path, {
@@ -265,8 +281,8 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
                   <p className={layout.note}>{t(mode === "webhook" ? "webhook_requirement" : "socket_requirement")}</p>
                   {mode === "webhook" ? (
                     <div className={layout.pair}>
-                      {secretField("verification_token", "Verification Token", config.verification_token_configured)}
                       {secretField("encrypt_key", "Encrypt Key", config.encrypt_key_configured)}
+                      {secretField("verification_token", "Verification Token", config.verification_token_configured)}
                     </div>
                   ) : null}
                 </div>
@@ -306,26 +322,52 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
                 </div>
               </section>
               <section className={layout.card} aria-labelledby="feishu-check-transport">
-                <h2 id="feishu-check-transport">{t("reception_section")}</h2>
+                <div className={layout.row}>
+                  <h2 id="feishu-check-transport">{t("reception_section")}</h2>
+                  {config.event_ingress === "webhook" ? (
+                    <Badge>Webhook</Badge>
+                  ) : phase === "connected" ? (
+                    <Badge tone="positive">{t("connected")}</Badge>
+                  ) : null}
+                </div>
                 <p className={layout.note}>{t(config.event_ingress === "webhook" ? "webhook_help" : "socket_help")}</p>
-                {config.event_ingress === "webhook" ? (
-                  <>
-                    <CopyValue label={t("event_url")} value={config.event_url} status={t(config.event_verified ? "verified" : "waiting")} />
-                    <CopyValue label={t("card_url")} value={config.card_url} status={t(config.card_verified ? "verified" : "waiting")} />
-                  </>
-                ) : (
+                {config.event_ingress === "long_connection" && phase !== "connected" ? (
                   <p role="status" className={layout.note}>
                     {t(phase === "stopping" ? "reconnecting" : phase)}
                     {config.long_connection?.start_error ? ` · ${config.long_connection.start_error}` : ""}
                   </p>
-                )}
-                {config.event_ingress === "long_connection" && !config.enabled ? <p className={layout.note}>{t("long_enable_hint")}</p> : null}
-                {config.enabled ? (
-                  <ul className={layout.receipts}>
-                    <li>{t(config.test_message_received ? "message_received" : "message_pending")}</li>
-                    <li>{t(config.test_card_received ? "card_received" : "card_pending")}</li>
-                  </ul>
                 ) : null}
+                {config.event_ingress === "long_connection" && !config.enabled ? <p className={layout.note}>{t("long_enable_hint")}</p> : null}
+                <div className="ui-feishu-subscriptions">
+                  <FeishuSetupGroup id="feishu-event-subscription" title={t("event_subscription")} consolePath={t("event_console_path")}>
+                    <FeishuSetupValue label={t("message_subscription_name")} value="im.message.receive_v1" />
+                    {config.event_ingress === "webhook" && config.event_url ? (
+                      <FeishuSetupValue
+                        label={t("event_url")}
+                        value={config.event_url}
+                        status={t(config.event_verified ? "verified" : "waiting")}
+                      />
+                    ) : null}
+                    {config.enabled ? <p className={layout.note}>{t(config.test_message_received ? "message_received" : "message_pending")}</p> : null}
+                  </FeishuSetupGroup>
+                  <FeishuSetupGroup id="feishu-card-subscription" title={t("card_subscription")} consolePath={t("card_console_path")}>
+                    <FeishuSetupValue label={t("card_subscription_name")} value="card.action.trigger" />
+                    {config.event_ingress === "webhook" && config.card_url ? (
+                      <FeishuSetupValue
+                        label={t("card_url")}
+                        value={config.card_url}
+                        status={t(config.card_verified ? "verified" : "waiting")}
+                      />
+                    ) : null}
+                    {config.enabled ? <p className={layout.note}>{t(config.test_card_received ? "card_received" : "card_pending")}</p> : null}
+                  </FeishuSetupGroup>
+                </div>
+                <FeishuSetupGroup id="feishu-api-permissions" title={t("api_permissions")} consolePath={t("api_permissions_console_path")}>
+                  {feishuPermissions.map(([label, value]) => (
+                    <FeishuSetupValue key={value} label={t(label)} value={value} />
+                  ))}
+                  <p className={layout.note}>{t("permission_contact_data_range")}</p>
+                </FeishuSetupGroup>
                 <div className={layout.actions}>
                   <Button disabled={busy} onClick={() => void run(() => apiJson(endpoint))}>
                     {t("refresh")}
@@ -367,7 +409,7 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
         </TabPanel>
         {config.revision > 0 ? (
           <TabPanel value="bindings">
-            <section className={layout.card}>
+            <section className={`${layout.card} ${layout.bindingCard}`}>
               <Bindings />
             </section>
           </TabPanel>
@@ -377,7 +419,33 @@ function ConnectionEditor({ config, onChange }: { config: Connection; onChange: 
   );
 }
 
-function CopyValue({ label, value, status }: { label: string; value?: string; status?: string }) {
+function FeishuSetupGroup({ id, title, consolePath, children }: { id: string; title: string; consolePath: string; children: ReactNode }) {
+  return (
+    <section className="ui-feishu-setup-group" aria-labelledby={id}>
+      <header>
+        <h3 id={id}>{title}</h3>
+        <p className={layout.note}>{consolePath}</p>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function FeishuSetupValue({ label, value, status }: { label: string; value: string; status?: string }) {
+  const labelId = useId();
+  return (
+    <div className="ui-feishu-setup-value">
+      <div>
+        <span id={labelId}>{label}</span>
+        <code>{value}</code>
+        {status ? <p className={layout.note}>{status}</p> : null}
+      </div>
+      <CopyButton text={value} fallbackPrompt={label} size="sm" aria-describedby={labelId} />
+    </div>
+  );
+}
+
+function CopyValue({ label, value }: { label: string; value?: string }) {
   const t = useTranslations("settings.feishu_team");
   const [copied, setCopied] = useState(false);
   if (!value) return null;
@@ -398,7 +466,6 @@ function CopyValue({ label, value, status }: { label: string; value?: string; st
           {t(copied ? "copied" : "copy")}
         </Button>
       </div>
-      {status ? <p className={layout.note}>{status}</p> : null}
     </div>
   );
 }
@@ -410,11 +477,12 @@ function Bindings() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const selectedName = selected ? bindingDisplayName(selected) : "";
 
   useEffect(() => {
     const abort = new AbortController();
-    apiJson<Binding[]>(endpoint + "/bindings", { signal: abort.signal })
-      .then(setRows)
+    apiJson<(Omit<Binding, "version"> & { version: string | null })[]>(endpoint + "/bindings", { signal: abort.signal })
+      .then((result) => setRows(result.filter((row): row is Binding => Boolean(row.version))))
       .catch((failure: unknown) => {
         if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : t("error"));
       });
@@ -422,7 +490,6 @@ function Bindings() {
   }, [revision, t]);
 
   async function unbind(binding: Binding) {
-    if (!binding.version) return;
     setBusy(true);
     setError("");
     try {
@@ -441,26 +508,43 @@ function Bindings() {
       <p className={layout.note}>{t("bindings_help")}</p>
       {error ? <p role="alert">{error}</p> : null}
       {rows?.length ? (
-        <ul className={layout.bindingList}>
-          {rows.map((binding) => (
-            <li key={binding.user_id}>
-              <span>{binding.name}</span>{" "}
-              {binding.version ? (
-                <Button variant="ghost" onClick={() => setSelected(binding)}>
+        <ul role="list" aria-label={t("bindings")} className={layout.bindingList}>
+          {rows.map((binding) => {
+            const name = bindingDisplayName(binding);
+            return (
+              <li key={binding.user_id} className={layout.bindingRow}>
+                <div className={layout.bindingIdentity}>
+                  <span className={layout.bindingName} dir="auto">
+                    {name}
+                  </span>
+                  {binding.email && binding.email !== name ? (
+                    <span className={layout.bindingEmail} dir="ltr">
+                      {binding.email}
+                    </span>
+                  ) : null}
+                </div>
+                <Badge className={layout.bindingStatus} tone={binding.invalid ? "warning" : "positive"}>
+                  {t(binding.invalid ? "invalid_binding" : "bound")}
+                </Badge>
+                <Button variant="ghost" className={layout.bindingAction} onClick={() => setSelected(binding)}>
                   {t("unbind")}
                 </Button>
-              ) : (
-                <span>{t("not_bound")}</span>
-              )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p>{t(rows === null ? "loading" : "no_bindings")}</p>
+        <p className={layout.note} role="status">
+          {t(rows === null ? "loading" : "no_bindings")}
+        </p>
       )}
       {selected ? (
         <Dialog title={t("unbind")} onClose={() => setSelected(null)}>
-          <p>{t("unbind_confirm", { name: selected.name })}</p>
+          <p className={layout.bindingIdentity}>
+            {t("unbind_confirm", {
+              name: selected.email && selected.email !== selectedName ? `${selectedName} (${selected.email})` : selectedName,
+            })}
+          </p>
           <Button disabled={busy} onClick={() => void unbind(selected)}>
             {t("unbind")}
           </Button>

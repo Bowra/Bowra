@@ -8,16 +8,24 @@
  * Privacy boundary: turn_id does not link to /admin/turns/{id}.
  */
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { Download } from "lucide-react";
 
 import { AdminShell } from "@/components/admin-shell";
+import { Badge } from "@/components/ui/badge";
+import { BackLink } from "@/components/ui/back-link";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { EmptyState } from "@/components/ui/state-block";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { AdminRouteState } from "@/components/shell/AdminRouteState";
 import { AccessWhoCanHelpWhenEnabled } from "@/components/access/access-request-panel";
 import { EditUserModal } from "@/components/admin/credits/edit-user-modal";
 import { GrantCreditModal } from "@/components/admin/credits/grant-credit-modal";
 import { LedgerTable } from "@/components/admin/credits/ledger-table";
+import { CreditTierBadge } from "@/components/admin/credits/credit-badges";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import {
   AdminCreditsError,
@@ -28,8 +36,6 @@ import {
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import type { CreditCapabilities, MeUser } from "@/lib/auth-api";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
-import { useAppRouter } from "@/lib/use-app-router";
-import { CharIcon, CharIconText } from "@/components/char-icon";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
 /**
@@ -43,7 +49,7 @@ import { withHttpFailureReason } from "@/lib/user-facing-error";
 export default function CreditUserDrilldownPage() {
   const t = useTranslations("admin.credits");
   return (
-    <Suspense fallback={<div className="legacy-credits-user-fallback">{t("loading")}</div>}>
+    <Suspense fallback={<LoadingSkeleton rows={4} label={t("loading")} />}>
       <CreditUserDrilldownInner />
     </Suspense>
   );
@@ -51,7 +57,6 @@ export default function CreditUserDrilldownPage() {
 
 function CreditUserDrilldownInner() {
   const t = useTranslations("admin.credits");
-  const router = useAppRouter();
   const searchParams = useSearchParams();
   const user_id = searchParams.get("user_id") ?? "";
 
@@ -122,23 +127,23 @@ function CreditUserDrilldownInner() {
     );
   }
 
+  const backLink = <BackLink href="/admin/credits/" label={t("page_title")} />;
+
   return (
     <AdminShell current="credits" mobileTitle={t("page_title")}>
       <div className="admin-config-page admin-credits-user-page">
-        <button
-          type="button"
-          onClick={() => router.push("/admin/credits")}
-          className="legacy-credits-back"
-        ><CharIcon ch="←" /> {t("page_title")}</button>
+        {/* The user's email is the page title, so until it loads the back link stands alone. */}
+        {loading || error || !user ? backLink : null}
 
         {loading ? (
           <LoadingSkeleton rows={4} label={t("loading")} />
         ) : error ? (
-          <div className="legacy-credits-user-error">{error}</div>
+          <EmptyState kind="error" title={error} />
         ) : user ? (
           <>
             <UserHeader
               user={user}
+              crumb={backLink}
               capabilities={creditCaps}
               onEdit={() => setEditing(true)}
               onGrant={() => setGranting(true)}
@@ -167,8 +172,9 @@ function CreditUserDrilldownInner() {
   );
 }
 
-function UserHeader({ user, capabilities, onEdit, onGrant }: {
+function UserHeader({ user, crumb, capabilities, onEdit, onGrant }: {
   user: CreditUserRow;
+  crumb: ReactNode;
   capabilities: CreditCapabilities | null;
   onEdit: () => void;
   onGrant: () => void;
@@ -178,43 +184,47 @@ function UserHeader({ user, capabilities, onEdit, onGrant }: {
     capabilities?.credit_user_quota_write || capabilities?.credit_user_tier_write
   );
   return (
-    <header className="legacy-credits-user-head">
-      <div>
-        <h1 className="ui-page-title legacy-credits-user-title">{user.email}</h1>
-        <div className="legacy-credits-user-meta">
+    <SettingsPageHeader
+      crumb={crumb}
+      title={user.email}
+      meta={(
+        <>
           {user.display_name ? (
             <span className="legacy-credits-user-name">{user.display_name}</span>
           ) : null}
-          <span className={`legacy-credits-tier${user.tier === "ultra" ? " is-ultra" : ""}`}>{user.tier.toUpperCase()}</span>
-          {user.status === "removed" ? (
-            <span className="legacy-credits-tag legacy-credits-tag--removed legacy-credits-tag--head">{t("removed_user_badge")}</span>
-          ) : null}
-        </div>
-        <div className="legacy-credits-user-balance">
-          {t("balance_label")} {user.credit_balance.toLocaleString()} / {user.credit_quota.toLocaleString()} <CharIcon ch="⚡" />
-          {" · "}
-          <CharIconText ch="⚡" at="end">{t("spend_30d_label", { spend: user.spend_30d.toLocaleString() })}</CharIconText>
-        </div>
-      </div>
-      <div className="legacy-credits-user-actions">
-        <a
-          href={csvDownloadUrl("user_ledger", { user_id: user.user_id })}
-          download
-          className="ui-btn legacy-credits-head-btn"
-        >
-          ⬇ {t("csv_ledger_download")}
-        </a>
-        <button type="button" onClick={onEdit} disabled={user.status === "removed" || !canEdit} className="ui-btn legacy-credits-head-btn">
-          {t("row_action_edit")}
-        </button>
-        <button type="button" onClick={onGrant} disabled={user.status === "removed" || !capabilities?.credit_grant} className="ui-btn ui-btn--primary legacy-credits-head-btn">
+          <CreditTierBadge tier={user.tier} />
+          {user.status === "removed" ? <Badge tone="outline">{t("removed_user_badge")}</Badge> : null}
+          <span className="legacy-credits-user-balance">
+            {t("balance_label")}{" "}
+            {t("credit_amount", {
+              amount: `${user.credit_balance.toLocaleString()} / ${user.credit_quota.toLocaleString()}`,
+              count: user.credit_quota,
+            })}
+            {" · "}
+            {t("spend_30d_label", {
+              spend: t("credit_amount", { amount: user.spend_30d.toLocaleString(), count: user.spend_30d }),
+            })}
+          </span>
+        </>
+      )}
+      secondary={(
+        <>
+          <ButtonLink href={csvDownloadUrl("user_ledger", { user_id: user.user_id })} download icon={Download}>
+            {t("csv_ledger_download")}
+          </ButtonLink>
+          <Button onClick={onEdit} disabled={user.status === "removed" || !canEdit}>
+            {t("row_action_edit")}
+          </Button>
+        </>
+      )}
+      primary={(
+        <Button variant="primary" onClick={onGrant} disabled={user.status === "removed" || !capabilities?.credit_grant}>
           {t("row_action_grant")}
-        </button>
-      </div>
-    </header>
+        </Button>
+      )}
+    />
   );
 }
-
 
 function creditCapabilities(user: MeUser | null): CreditCapabilities | null {
   return user?.credit_capabilities ?? user?.capabilities?.credit ?? null;

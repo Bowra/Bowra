@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Tag } from "lucide-react";
 
 import {
   changeAgentTeamTagStatus,
@@ -10,9 +11,17 @@ import {
   type AgentTeamTagManager,
 } from "@/lib/agents-api";
 import { ApiError } from "@/lib/api-client";
+import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/state-block";
+import { Input, Select } from "@/components/ui/input";
 
-export function AgentTeamTagGovernance() {
+/**
+ * The Team's Agent tag vocabulary. As a page section it carries its eyebrow and title; inside the 管理标签 dialog
+ * (`variant="dialog"`) the dialog's title names it and the eyebrow is left out, the rest unchanged.
+ */
+export function AgentTeamTagGovernance({ variant = "section" }: { variant?: "section" | "dialog" } = {}) {
   const t = useTranslations("agents_marketplace");
   const [manager, setManager] = useState<AgentTeamTagManager | null>(null);
   const [available, setAvailable] = useState(true);
@@ -22,6 +31,8 @@ export function AgentTeamTagGovernance() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const rowIdBase = useId();
+  const lockedReasonId = (tagId: string) => `${rowIdBase}-${tagId}-locked`;
 
   const load = useCallback(async () => {
     try {
@@ -104,11 +115,15 @@ export function AgentTeamTagGovernance() {
 
   if (!available) return null;
 
+  const dialog = variant === "dialog";
+  const Root = dialog ? "div" : "section";
   return (
-    <section className="am-tag-governance" aria-labelledby="team-tag-governance-title">
+    <Root className="am-tag-governance" data-variant={dialog ? "dialog" : undefined} aria-labelledby={dialog ? undefined : "team-tag-governance-title"}>
       <header>
-        <div><span>{t("team_tags_eyebrow")}</span><h2 id="team-tag-governance-title">{t("team_tags_title")}</h2><p>{t("team_tags_body")}</p></div>
-        <div className="am-tag-create"><input aria-label={t("team_tags_create_placeholder")} name="team-agent-tag" autoComplete="off" value={newTag} maxLength={40} disabled={busy !== null} onChange={(event) => setNewTag(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void create(); } }} placeholder={t("team_tags_create_placeholder")} /><button type="button" disabled={busy !== null || !newTag.trim()} onClick={() => void create()}>{busy === "create" ? t("team_tags_creating") : t("team_tags_create")}</button></div>
+        {dialog
+          ? <div><p>{t("team_tags_body")}</p></div>
+          : <div><span>{t("team_tags_eyebrow")}</span><h2 id="team-tag-governance-title">{t("team_tags_title")}</h2><p>{t("team_tags_body")}</p></div>}
+        <div className="am-tag-create"><Input aria-label={t("team_tags_create_placeholder")} name="team-agent-tag" value={newTag} maxLength={40} disabled={busy !== null} onValueChange={setNewTag} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void create(); } }} placeholder={t("team_tags_create_placeholder")} /><Button size="sm" disabled={busy !== null || !newTag.trim()} loading={busy === "create"} onClick={() => void create()}>{busy === "create" ? t("team_tags_creating") : t("team_tags_create")}</Button></div>
       </header>
       {error ? <p className="am-release-error" role="alert">{error}</p> : null}
       {notice ? <p className="am-release-notice" role="status">{notice}</p> : null}
@@ -116,20 +131,54 @@ export function AgentTeamTagGovernance() {
         <div className="am-tag-governance-list">
           {manager.items.map((item) => (
             <article key={item.id}>
-              <div><strong>{item.display_name}</strong><span data-state={item.status}>{t(`team_tags_state_${item.status}` as never)}</span>{item.status === "merged" && item.merged_into_id ? <small>{t("team_tags_alias_of", { name: namesById.get(item.merged_into_id) ?? item.merged_into_id })}</small> : null}{aliasTargetIds.has(item.id) ? <small>{t("team_tags_alias_target_locked")}</small> : null}</div>
+              <div><strong>{item.display_name}</strong><span data-state={item.status}>{t(`team_tags_state_${item.status}` as never)}</span>{item.status === "merged" && item.merged_into_id ? <small>{t("team_tags_alias_of", { name: namesById.get(item.merged_into_id) ?? item.merged_into_id })}</small> : null}{aliasTargetIds.has(item.id) ? <small id={lockedReasonId(item.id)}>{t("team_tags_alias_target_locked")}</small> : null}</div>
               {item.status !== "merged" ? <div className="am-tag-governance-actions">
-                <select aria-label={t("team_tags_merge_target", { name: item.display_name })} value={mergeTargets[item.id] ?? ""} disabled={busy !== null || aliasTargetIds.has(item.id) || activeTags.filter((candidate) => candidate.id !== item.id).length === 0} onChange={(event) => setMergeTargets((current) => ({ ...current, [item.id]: event.target.value }))}>
-                  <option value="">{t("team_tags_choose_target")}</option>
-                  {activeTags.filter((candidate) => candidate.id !== item.id).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.display_name}</option>)}
-                </select>
-                <button type="button" disabled={busy !== null || !mergeTargets[item.id] || aliasTargetIds.has(item.id)} onClick={() => void change(item.id, item.row_version, "merge")}>{t("team_tags_merge")}</button>
-                <button type="button" disabled={busy !== null || aliasTargetIds.has(item.id)} onClick={() => void change(item.id, item.row_version, item.status === "active" ? "deactivate" : "reactivate")}>{t(item.status === "active" ? "team_tags_deactivate" : "team_tags_reactivate")}</button>
+                <Select width="auto" aria-label={t("team_tags_merge_target", { name: item.display_name })} value={mergeTargets[item.id] ?? ""} disabled={busy !== null || aliasTargetIds.has(item.id) || activeTags.filter((candidate) => candidate.id !== item.id).length === 0}
+                  disabledReasonId={aliasTargetIds.has(item.id) ? lockedReasonId(item.id) : undefined}
+                  options={[{ value: "", label: t("team_tags_choose_target") }, ...activeTags.filter((candidate) => candidate.id !== item.id).map((candidate) => ({ value: candidate.id, label: candidate.display_name }))]}
+                  onValueChange={(target) => setMergeTargets((current) => ({ ...current, [item.id]: target }))} />
+                <Button size="sm" disabled={busy !== null || !mergeTargets[item.id] || aliasTargetIds.has(item.id)} onClick={() => void change(item.id, item.row_version, "merge")}>{t("team_tags_merge")}</Button>
+                <Button size="sm" disabled={busy !== null || aliasTargetIds.has(item.id)} onClick={() => void change(item.id, item.row_version, item.status === "active" ? "deactivate" : "reactivate")}>{t(item.status === "active" ? "team_tags_deactivate" : "team_tags_reactivate")}</Button>
               </div> : null}
             </article>
           ))}
         </div>
-      ) : <p className="am-tag-governance-empty">{t("team_tags_empty")}</p>}
+      ) : <EmptyState layout="list" title={t("team_tags_empty")} />}
       {confirmDialog}
-    </section>
+    </Root>
+  );
+}
+
+/**
+ * 管理标签 on My Agents › 团队智能体: opens the vocabulary in the shared Dialog. Hidden in the same case as the vocabulary
+ * itself, when the server answers 404 (the tab is already for owners and team admins only).
+ */
+export function AgentTeamTagsButton() {
+  const t = useTranslations("agents_marketplace");
+  const [available, setAvailable] = useState(true);
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getAgentTeamTags().then(() => {
+      if (!cancelled) setAvailable(true);
+    }).catch((cause: unknown) => {
+      // Any other failure keeps the button: the dialog reads again and says what went wrong.
+      if (!cancelled) setAvailable(!(cause instanceof ApiError && cause.status === 404));
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (!available) return null;
+  return (
+    <>
+      <Button ref={triggerRef} icon={Tag} onClick={() => setOpen(true)}>{t("team_tags_manage")}</Button>
+      {open ? (
+        <Dialog title={t("team_tags_title")} onClose={() => setOpen(false)} returnFocusRef={triggerRef} width={720}>
+          <AgentTeamTagGovernance variant="dialog" />
+        </Dialog>
+      ) : null}
+    </>
   );
 }

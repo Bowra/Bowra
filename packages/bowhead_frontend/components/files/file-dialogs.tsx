@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * file-management-v2 P1/P2 — deletion confirmation, KB guidance overlays, and Toast.
+ * file-management-v2 P1/P2 — deletion confirmation and KB guidance overlays (notices use the global toast).
  *
  * Replace old page's direct `confirm()` / `alert()` calls (M1 PRD promised Toast+undo, never delivered).
  * Three deletion paths (PRD §4.3.1):
@@ -10,21 +10,18 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { Button } from "@/components/ui/button";
 import { DialogShell } from "@/components/ui/dialog";
-import { Radio, RadioGroup } from "@/components/ui/radio-group";
-import {
-  Library as LucideLibrary,
-  TriangleAlert as LucideTriangleAlert,
-} from "lucide-react";
-import { LucideGlyph } from "@/components/icon-refresh";
-import { CharIcon } from "@/components/char-icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { Notice } from "@/components/ui/notice";
+import { X } from "@/components/icons";
 import { KbIngestionNotice } from "@/components/knowledge/kb-ingestion-notice";
 import {
   KnowledgeBaseTargetPicker,
   canAddToKnowledgeBase,
   defaultKnowledgeBaseTarget,
 } from "@/components/knowledge/bases/kb-target-picker";
-import { useKnowledgeBaseDirectory, useKnowledgeBasesEnabled } from "@/components/knowledge/bases/use-knowledge-bases";
+import { useKnowledgeBaseDirectory } from "@/components/knowledge/bases/use-knowledge-bases";
 import { useKbIngestionReadiness } from "@/lib/kb-ingestion-readiness";
 import { directoryKnowledgeBases } from "@/lib/knowledge-bases-api";
 
@@ -37,19 +34,16 @@ export type FilesDialog =
   | { kind: "del-bulk"; count: number; blocked: number; onConfirm: () => void }
   | { kind: "restore-bulk"; count: number; onConfirm: () => void }
   | { kind: "purge"; count: number; blocked: number; onConfirm: () => void }
-  /** Knowledge bases on: `knowledgeBaseId` names the chosen knowledge base and `scope` is its home. */
-  | { kind: "kb-add"; name: string; onConfirm: (scope: KbScope, knowledgeBaseId?: string) => void }
+  /** `knowledgeBaseId` names the chosen knowledge base and `scope` is its home. */
+  | { kind: "kb-add"; name: string; onConfirm: (scope: KbScope, knowledgeBaseId: string) => void }
   | { kind: "kb-remove"; name: string; onConfirm: () => void };
 
-function WarnIcon() {
+/** A one-line note under a confirmation's body, there when the dialog opens, so it is read in order (not announced). */
+function DialogNote({ tone, children }: { tone: "warning" | "info"; children: React.ReactNode }) {
   return (
-    <LucideGlyph icon={LucideTriangleAlert} size={15} aria-hidden />
-  );
-}
-
-function BookIcon() {
-  return (
-    <LucideGlyph icon={LucideLibrary} size={15} aria-hidden />
+    <Notice tone={tone} announce="off" className="files-dialog-note">
+      {children}
+    </Notice>
   );
 }
 
@@ -60,31 +54,20 @@ export function FilesDialogs({
   dlg,
   onClose,
   canPromoteToTeam,
-  spaceName,
-  spaceReadOnly = false,
   knowledgeBaseTarget = null,
 }: {
   dlg: FilesDialog | null;
   onClose: () => void;
-  /** null = identity not yet returned: placeholder team card, submission disabled; never flash “仅团队管理员” first. */
+  /** A Team owner or admin, who may configure the embedding model; null = identity not yet returned. */
   canPromoteToTeam: boolean | null;
-  /** Current space name; null = no available space (disable space card). */
-  spaceName: string | null;
-  /** The caller is a viewer of the current Space: Space knowledge is read-only for them. */
-  spaceReadOnly?: boolean;
-  /** Knowledge bases on: the preselected "Add to" target (`?add_to_kb=`), used when you can add to it. */
+  /** The preselected "Add to" target (`?add_to_kb=`), used when you can add to it. */
   knowledgeBaseTarget?: string | null;
 }) {
   const t = useTranslations("files_page");
-  const [scope, setScope] = useState<KbScope>("personal");
   const readiness = useKbIngestionReadiness(dlg?.kind === "kb-add");
-  const knowledgeBases = useKnowledgeBasesEnabled();
-  useEffect(() => {
-    if (!dlg) setScope("personal");
-  }, [dlg]);
   if (!dlg) return null;
 
-  if (dlg.kind === "kb-add" && knowledgeBases) {
+  if (dlg.kind === "kb-add") {
     return (
       <KnowledgeBaseAddDialog
         name={dlg.name}
@@ -97,88 +80,6 @@ export function FilesDialogs({
     );
   }
 
-  if (dlg.kind === "kb-add") {
-    // Design 07·B: scope cards match KB upload dialog; Space includes its name.
-    const identityLoading = canPromoteToTeam === null;
-    const card = (k: KbScope, title: string, desc: string, disabled: boolean, lock?: string) => (
-      <Radio
-        key={k}
-        value={k}
-        className={`kb-scope-card${scope === k ? " on" : ""}${disabled ? " disabled" : ""}`}
-        data-testid={`kb-scope-${k}`}
-        disabled={disabled}
-      >
-        <span className="radio" aria-hidden />
-        <span className="txt">
-          <span className="title">{title}</span>
-          <span className="desc">{desc}</span>
-        </span>
-        {lock ? <span className="lock">{lock}</span> : null}
-      </Radio>
-    );
-    return (
-      <DialogShell
-        onClose={onClose}
-        mount="inline"
-        labelledBy="kb-add-title"
-        backdropClassName="scrim"
-        backdropStyle={SCRIM_STYLE}
-        panelClassName="md"
-      >
-        <div className="md-hd">
-          <div className="legacy-files-dialog-headtext">
-            <h3 id="kb-add-title">{t("kb.kb_add")}</h3>
-            <div className="sub">{t("kb.kb_add_sub", { name: dlg.name })}</div>
-          </div>
-          <button type="button" className="md-x" aria-label={t("drawer.close")} onClick={onClose}><CharIcon ch="✕" aria-hidden /></button>
-        </div>
-        <div className="md-bd">
-          <KbIngestionNotice state={readiness.state} canConfigure={canPromoteToTeam === true} onRetry={readiness.retry} />
-          <div className="md-label" id="kb-add-scope-label">{t("kb.kb_scope_title")}</div>
-          <RadioGroup<KbScope>
-            className="kb-scope-radios"
-            orientation="both"
-            aria-labelledby="kb-add-scope-label"
-            value={scope}
-            onValueChange={setScope}
-          >
-          {card("personal", t("kb.kb_scope_personal"), t("kb.kb_scope_personal_desc"), false)}
-          {card(
-            "space",
-            spaceName ? t("kb.kb_scope_space_named", { name: spaceName }) : t("kb.kb_scope_space"),
-            !spaceName ? t("kb.kb_scope_no_space") : spaceReadOnly ? t("kb.kb_scope_space_read_only") : t("kb.kb_scope_space_desc"),
-            !spaceName || spaceReadOnly,
-          )}
-          {identityLoading ? (
-            <div className="kb-scope-card disabled" data-testid="kb-scope-team-loading" aria-busy>
-              <span className="radio" aria-hidden />
-              <span className="txt"><span className="skelline legacy-files-skelline--scope" /></span>
-            </div>
-          ) : (
-            card(
-              "team",
-              t("kb.kb_scope_team"),
-              t("kb.kb_scope_team_desc"),
-              !canPromoteToTeam,
-              canPromoteToTeam ? undefined : t("kb.kb_scope_team_lock"),
-            )
-          )}
-          </RadioGroup>
-        </div>
-        <div className="md-ft">
-          <button type="button" className="btn ghost" onClick={onClose}>{t("dialog.cancel")}</button>
-          <button
-            type="button"
-            className="btn pri"
-            data-testid="kb-add-confirm"
-            disabled={identityLoading || readiness.state !== "ready"}
-            onClick={() => { if (readiness.state === "ready") dlg.onConfirm(scope); }}
-          >{t("kb.kb_add_confirm")}</button>
-        </div>
-      </DialogShell>
-    );
-  }
-
   let body: React.ReactNode = null;
 
   if (dlg.kind === "del") {
@@ -187,8 +88,8 @@ export function FilesDialogs({
         <h3>{t("dialog.del_title")}</h3>
         <p>{t("dialog.del_body", { name: dlg.name })}</p>
         <div className="mrow">
-          <button type="button" className="btn ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn danger" onClick={dlg.onConfirm}>{t("dialog.confirm_delete")}</button>
+          <Button variant="ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="danger" onClick={dlg.onConfirm}>{t("dialog.confirm_delete")}</Button>
         </div>
       </>
     );
@@ -198,13 +99,10 @@ export function FilesDialogs({
       <>
         <h3>{t("dialog.ref_title")}</h3>
         <p>{t("dialog.ref_body", { name: dlg.name })}</p>
-        <div className="warnbox">
-          <WarnIcon />
-          <div>{t("dialog.ref_warn")}</div>
-        </div>
+        <DialogNote tone="warning">{t("dialog.ref_warn")}</DialogNote>
         <div className="mrow">
-          <button type="button" className="btn ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn danger" onClick={dlg.onConfirm}>{t("dialog.ref_confirm")}</button>
+          <Button variant="ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="danger" onClick={dlg.onConfirm}>{t("dialog.ref_confirm")}</Button>
         </div>
       </>
     );
@@ -213,13 +111,10 @@ export function FilesDialogs({
       <>
         <h3>{t("dialog.kb_title")}</h3>
         <p>{t("dialog.kb_body", { name: dlg.name })}</p>
-        <div className="kbbox">
-          <BookIcon />
-          <div>{t("dialog.kb_hint")}</div>
-        </div>
+        <DialogNote tone="info">{t("dialog.kb_hint")}</DialogNote>
         <div className="mrow">
-          <button type="button" className="btn ghost" onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn pri" onClick={dlg.onGoto}>{t("dialog.kb_cta")}</button>
+          <Button variant="ghost" onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="primary" onClick={dlg.onGoto}>{t("dialog.kb_cta")}</Button>
         </div>
       </>
     );
@@ -232,8 +127,8 @@ export function FilesDialogs({
           {dlg.blocked > 0 ? ` ${t("dialog.del_bulk_kb_note", { count: dlg.blocked })}` : ""}
         </p>
         <div className="mrow">
-          <button type="button" className="btn ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn danger" onClick={dlg.onConfirm}>{t("dialog.confirm_delete")}</button>
+          <Button variant="ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="danger" onClick={dlg.onConfirm}>{t("dialog.confirm_delete")}</Button>
         </div>
       </>
     );
@@ -244,22 +139,16 @@ export function FilesDialogs({
       <>
         <h3>{t("dialog.purge_title", { count: dlg.count })}</h3>
         <p>{t("dialog.purge_body")}</p>
-        <div className="warnbox">
-          <WarnIcon />
-          <div>{t("dialog.purge_warn")}</div>
-        </div>
+        <DialogNote tone="warning">{t("dialog.purge_warn")}</DialogNote>
         {dlg.blocked > 0 ? (
           // Server blocks KB-referenced files; never silently skip, first explain how many will remain.
-          <div className="kbbox">
-            <BookIcon />
-            <div>{t("dialog.purge_kb_note", { count: dlg.blocked })}</div>
-          </div>
+          <DialogNote tone="info">{t("dialog.purge_kb_note", { count: dlg.blocked })}</DialogNote>
         ) : null}
         <div className="mrow">
-          <button type="button" className="btn ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn danger" data-testid="purge-confirm" onClick={dlg.onConfirm}>
+          <Button variant="ghost" data-dialog-initial-focus onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="danger" data-testid="purge-confirm" onClick={dlg.onConfirm}>
             {t("dialog.purge_confirm")}
-          </button>
+          </Button>
         </div>
       </>
     );
@@ -269,8 +158,8 @@ export function FilesDialogs({
         <h3>{t("kb.kb_remove_title")}</h3>
         <p>{t("kb.kb_remove_body")}</p>
         <div className="mrow">
-          <button type="button" className="btn ghost" onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn sec" onClick={dlg.onConfirm}>{t("kb.remove")}</button>
+          <Button variant="ghost" onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="secondary" onClick={dlg.onConfirm}>{t("kb.remove")}</Button>
         </div>
       </>
     );
@@ -280,8 +169,8 @@ export function FilesDialogs({
         <h3>{t("dialog.restore_bulk_title", { count: dlg.count })}</h3>
         <p>{t("dialog.restore_bulk_body")}</p>
         <div className="mrow">
-          <button type="button" className="btn ghost" onClick={onClose}>{t("dialog.cancel")}</button>
-          <button type="button" className="btn pri" onClick={dlg.onConfirm}>{t("bulk.restore")}</button>
+          <Button variant="ghost" onClick={onClose}>{t("dialog.cancel")}</Button>
+          <Button variant="primary" onClick={dlg.onConfirm}>{t("bulk.restore")}</Button>
         </div>
       </>
     );
@@ -301,7 +190,7 @@ export function FilesDialogs({
 }
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.7): "Add to knowledge base" picks a knowledge base instead of a scope:
+ * Knowledge bases (PRD §4.7): "Add to knowledge base" picks a knowledge base instead of a scope:
  * the preferred target (`?add_to_kb=`) when you can add to it, else My knowledge (the default before knowledge bases, so
  * a file is shared with the Space only when the person picks that), else the current Space's default; ones you cannot
  * add to stay visible with the reason. Same embedding-model check.
@@ -316,7 +205,7 @@ function KnowledgeBaseAddDialog({
 }: {
   name: string;
   onClose: () => void;
-  onConfirm: (scope: KbScope, knowledgeBaseId?: string) => void;
+  onConfirm: (scope: KbScope, knowledgeBaseId: string) => void;
   readiness: ReturnType<typeof useKbIngestionReadiness>;
   canConfigure: boolean;
   preferredId: string | null;
@@ -348,7 +237,7 @@ function KnowledgeBaseAddDialog({
           <h3 id="kb-add-title">{t("kb.kb_add")}</h3>
           <div className="sub">{t("kb.kb_add_sub", { name })}</div>
         </div>
-        <button type="button" className="md-x" aria-label={t("drawer.close")} onClick={onClose}><CharIcon ch="✕" aria-hidden /></button>
+        <IconButton label={t("drawer.close")} icon={<X />} onClick={onClose} />
       </div>
       <div className="md-bd">
         <KbIngestionNotice state={readiness.state} canConfigure={canConfigure} onRetry={readiness.retry} />
@@ -356,7 +245,7 @@ function KnowledgeBaseAddDialog({
         {error && !directory ? (
           <div role="alert" className="kb-add-target-error" data-testid="kb-add-target-error">
             <span>{tBases("directory_failed")}</span>
-            <button type="button" className="btn ghost" onClick={refresh}>{tCommon("retry")}</button>
+            <Button variant="ghost" onClick={refresh}>{tCommon("retry")}</Button>
           </div>
         ) : (
           <div className="kb-add-target">
@@ -372,41 +261,14 @@ function KnowledgeBaseAddDialog({
         )}
       </div>
       <div className="md-ft">
-        <button type="button" className="btn ghost" onClick={onClose}>{t("dialog.cancel")}</button>
-        <button
-          type="button"
-          className="btn pri"
+        <Button variant="ghost" onClick={onClose}>{t("dialog.cancel")}</Button>
+        <Button
+          variant="primary"
           data-testid="kb-add-confirm"
           disabled={!confirmable}
           onClick={() => { if (confirmable && target) onConfirm(target.home, target.id); }}
-        >{t("kb.kb_add_confirm")}</button>
+        >{t("kb.kb_add_confirm")}</Button>
       </div>
     </DialogShell>
-  );
-}
-
-export type FilesToast = {
-  id: string;
-  text: string;
-  /** Navigation action (e.g. View processing progress). */
-  action?: { label: string; href: string };
-};
-
-export function FilesToasts({ list }: { list: FilesToast[] }) {
-  if (!list.length) return null;
-  return (
-    <div className="toasts">
-      {list.map((x) => (
-        <div className="toast" key={x.id}>
-          <span>{x.text}</span>
-          {x.action ? (
-            <>
-              <span className="vsep" aria-hidden />
-              <a className="tact" href={x.action.href}>{x.action.label}</a>
-            </>
-          ) : null}
-        </div>
-      ))}
-    </div>
   );
 }

@@ -13,6 +13,7 @@ import { Lock as LucideLock, PanelLeftClose as LucidePanelLeftClose } from "luci
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { ChangeRow } from "@/components/canvas/object";
 import styles from "./document-editor.module.css";
@@ -37,9 +38,7 @@ export function DocumentOutline({ headings, currentKey, pageCount, onSelect, onH
     <nav className={styles.outline} aria-label={t("outline")}>
       <div className={styles.outlineHead}>
         <h2 className={styles.outlineTitle}>{t("outline")}</h2>
-        <button type="button" className="v2-icon-btn" aria-label={t("outline_hide")} title={t("outline_hide")} onClick={onHide}>
-          <LucideGlyph icon={LucidePanelLeftClose} size={16} aria-hidden="true" />
-        </button>
+        <IconButton label={t("outline_hide")} icon={<LucideGlyph icon={LucidePanelLeftClose} size={16} />} onClick={onHide} />
       </div>
       {headings.length ? (
         <ol className={styles.outlineList}>

@@ -7,17 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 from bowhead_core.agent_knowledge_policy import KnowledgeAccessError, KnowledgeScope
 from bowhead_core.kb.knowledge_base_access import KnowledgeLevels, knowledge_base_selection, named_knowledge_base_id, selected_usable
-from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
 from bowhead_core.kb.permission import KbPermission, ScopeContext
 
 if TYPE_CHECKING:
     import aiosqlite
 
 KNOWLEDGE_TOOLS = frozenset({"kb_search", "kb_list_tables", "kb_query_records", "kb_get_record", "kb_list_sources"})
-KNOWLEDGE_BASES_OFF_HINT = (
-    "This Agent reads selected knowledge bases, which are turned off on this deployment, so it has no knowledge source. "
-    "Tell the user: an administrator can turn knowledge bases on, or the Agent's owner can choose other knowledge sources."
-)
 NO_USABLE_KNOWLEDGE_BASE_HINT = (
     "None of this Agent's selected knowledge bases are available to you here. A Space's knowledge bases apply only in that Space, "
     "and another person's My knowledge never applies. Ask the Agent's owner to review its knowledge sources, or ask for access."
@@ -43,11 +38,8 @@ async def knowledge_levels_of(ctx) -> KnowledgeLevels | None:
 async def _knowledge_base_ceiling(ctx, scope: KnowledgeScope) -> tuple[tuple[str, ...], KnowledgeLevels | None, str | None]:
     """The scope's selected knowledge bases the invoker can use in this context, the levels, and why none.
 
-    With ``FEATURE_KNOWLEDGE_BASES`` off nothing is usable (fail closed, never widened). Levels that
-    cannot be resolved refuse the read as unavailable rather than as an empty selection.
+    Levels that cannot be resolved refuse the read as unavailable rather than as an empty selection.
     """
-    if not knowledge_bases_enabled():
-        return (), None, KNOWLEDGE_BASES_OFF_HINT
     levels = await knowledge_levels_of(ctx)
     if levels is None:
         raise KnowledgeAccessError("knowledge_source_authorization_unavailable")

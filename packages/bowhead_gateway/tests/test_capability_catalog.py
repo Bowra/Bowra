@@ -98,13 +98,36 @@ async def test_member_catalog_is_scoped_metadata_without_source_configuration(ca
     data = response.json()
     assert [item["display_name"] for item in data["tools"]] == ["Read inventory"]
     assert data["capabilities"] == [
-        {"id": created[0]["id"], "name": "Active bundle", "description": "Reusable reads", "tool_count": 1, "skill_count": 0}
+        {"id": created[0]["id"], "name": "Active bundle", "description": "Reusable reads", "tool_count": 1, "skill_count": 0, "status": "active"}
     ]
     assert build.await_args.kwargs["team_id"] == "team_a"
     assert build.await_args.kwargs["actor_user_id"] == "u_member"
     for private in ("private-source-id", "secret-revision", "Private confirmation", "/private-api", "tool_refs", "skill_grants"):
         assert private not in response.text
     assert (await client.post("/api/v1/capability-catalog", json={})).status_code == 405
+
+
+@pytest.mark.integration
+async def test_team_admin_catalog_lists_disabled_team_plugins_with_their_status(catalog_context, monkeypatch):
+    client, store = catalog_context
+    monkeypatch.setattr(
+        capability_catalog.SubagentAuthoringCatalogService, "build", AsyncMock(return_value=SimpleNamespace(native_tools=(), team_tools=()))
+    )
+    plugins = TeamPluginStore(store.db_path)
+    active = await plugins.create(
+        team_id="team_a", actor_user_id="u_member", name="Active bundle", description="", tool_refs=["web_search"], skill_grants=[]
+    )
+    off = await plugins.create(
+        team_id="team_a", actor_user_id="u_member", name="Disabled bundle", description="", tool_refs=["web_search"], skill_grants=[]
+    )
+    await plugins.set_enabled(team_id="team_a", plugin_id=off["id"], enabled=False, expected_row_version=off["row_version"])
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE team_members SET role='team_admin' WHERE user_id='u_member'")
+        await db.commit()
+    response = await client.get("/api/v1/capability-catalog")
+    assert response.status_code == 200, response.text
+    statuses = {item["id"]: item["status"] for item in response.json()["capabilities"]}
+    assert statuses == {active["id"]: "active", off["id"]: "disabled"}
 
 
 @pytest.mark.integration

@@ -35,6 +35,7 @@ from bowhead_core.public_entries import PublicEntryStore
 from bowhead_core.rate_card import ModelUsageLine, credits_for_model_lines
 from bowhead_core.space_governance import (
     SpaceGovernanceError,
+    member_import_space_check,
     normalize_space_name,
     normalize_space_role,
 )
@@ -4045,6 +4046,137 @@ class UserStore:
                 await db.rollback()
                 raise
 
+    @_repeat_when_authority_busy
+    async def import_team_member(
+        self,
+        *,
+        team_id: str,
+        actor_id: str,
+        email: str,
+        nickname: str | None,
+        space_keys: set[str],
+        tier: str,
+        max_seats: int | None,
+        local: bool,
+        preview: bool,
+        nickname_error: str | None,
+        space_alternatives: dict[str, set[str]] | None = None,
+        expected_space_check: str | None = None,
+    ) -> tuple[str, str | None, dict[str, tuple[str, str | None]]]:
+        """Resolve and optionally apply one email and its Space assignments atomically."""
+        async with diagnostic_connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN" if preview else "BEGIN IMMEDIATE")
+            if await _read_team_role_in_tx(db, user_id=actor_id, team_id=team_id, require_active_principal=True) not in {"owner", "team_admin"}:
+                raise SpaceGovernanceError("not_team_admin")
+            async with db.execute(
+                "SELECT u.id,u.status,tm.status AS membership_status FROM users u "
+                "LEFT JOIN team_members tm ON tm.user_id=u.id AND tm.team_id=? WHERE u.email=?",
+                (team_id, normalize_email(email)),
+            ) as cur:
+                existing = await cur.fetchone()
+
+            user_id = str(existing["id"]) if existing else None
+            if existing and (existing["status"] != "active" or existing["membership_status"] not in {None, "active"}):
+                return "inactive_member", None, {}
+            if existing is None and nickname_error:
+                return nickname_error, None, {}
+            if existing is None:
+                method = "created"
+            elif existing["membership_status"] == "active":
+                method = "existing"
+            else:
+                method = "joined" if local else "invited"
+
+            spaces: dict[str, tuple[str, str | None]] = {}
+            alternatives = space_alternatives or {}
+            candidate_keys = space_keys | alternatives.keys() | {key for keys in alternatives.values() for key in keys}
+            if candidate_keys:
+                matches: dict[str, list[aiosqlite.Row]] = {}
+                async with db.execute(
+                    "SELECT w.id,w.name,w.name_key,w.status,wm.status AS membership_status FROM workspaces w "
+                    "LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=? WHERE w.team_id=?",
+                    (user_id, team_id),
+                ) as cur:
+                    for row in await cur.fetchall():
+                        name_key = row["name_key"] or normalize_space_name(row["name"])[1]
+                        if name_key in candidate_keys:
+                            matches.setdefault(name_key, []).append(row)
+                selected_keys = space_keys.copy()
+                for literal, keys in alternatives.items():
+                    selected_keys.update((literal,) if literal in matches else keys)
+                for key in selected_keys:
+                    candidates = matches.get(key, [])
+                    if not candidates:
+                        spaces[key] = ("space_missing", None)
+                    elif len(candidates) != 1:
+                        spaces[key] = ("space_ambiguous", None)
+                    else:
+                        candidate = candidates[0]
+                        workspace_id = str(candidate["id"])
+                        if candidate["status"] != "active":
+                            spaces[key] = ("space_archived", None)
+                        elif candidate["membership_status"] == "active":
+                            spaces[key] = ("space_existing", workspace_id)
+                        else:
+                            spaces[key] = ("space_invited" if method == "invited" else "space_added", workspace_id)
+
+            if expected_space_check is not None and member_import_space_check(spaces) != expected_space_check:
+                return "import_spaces_changed", None, spaces
+            if preview or method == "invited":
+                return method, None, spaces
+            if method in {"created", "joined"} and max_seats is not None:
+                if await self.count_active_seats(team_id, conn=db) >= max_seats:
+                    return "seat_full", None, {}
+            if method == "created":
+                user = await self.create_user(team_id=team_id, email=email, display_name=nickname, tier=tier, connection=db)
+                user_id = user.id
+            elif method == "joined":
+                await self.assert_can_add_team_seat(team_id, connection=db)
+                await db.execute(
+                    "INSERT INTO team_members(id,user_id,team_id,role,status,created_at) VALUES (?,?,?,?,?,?)",
+                    (_id("om"), user_id, team_id, "member", "active", _now()),
+                )
+            if method != "existing":
+                await self.write_admin_audit_log(
+                    actor_user_id=actor_id,
+                    team_id=team_id,
+                    action="team_member_import",
+                    target_kind="user",
+                    target_id=user_id,
+                    scope="team",
+                    payload={"method": method},
+                    conn=db,
+                )
+            added = []
+            for status, workspace_id in spaces.values():
+                if status != "space_added":
+                    continue
+                cursor = await db.execute(
+                    "INSERT INTO workspace_members(workspace_id,user_id,role,invited_by,joined_at,status) "
+                    "VALUES (?,?,'viewer',?,?,'active') ON CONFLICT(workspace_id,user_id) DO UPDATE SET "
+                    "role=excluded.role,invited_by=excluded.invited_by,joined_at=excluded.joined_at,status='active' "
+                    "WHERE workspace_members.status <> 'active'",
+                    (workspace_id, user_id, actor_id, _now()),
+                )
+                if cursor.rowcount:
+                    added.append(workspace_id)
+            if added:
+                await self.write_admin_audit_log(
+                    actor_user_id=actor_id,
+                    team_id=team_id,
+                    action="team_member_import_space_grants",
+                    target_kind="user",
+                    target_id=user_id,
+                    scope="team",
+                    payload={"workspace_ids": added, "role": "viewer"},
+                    conn=db,
+                )
+            if added or method != "existing":
+                await self._bump_team_membership_epoch_conn(db, team_id)
+            await db.commit()
+            return method, user_id, spaces
+
     async def create_invite_intent(
         self,
         *,
@@ -7945,6 +8077,7 @@ class UserStore:
         team_role: str = "member",
         token_version: int = 1,
         public_entry_id: str | None = None,
+        preserve_existing_grants: bool = False,
     ) -> dict[str, Any]:
         """Create or merge one Team invitation and its initial Space grants."""
 
@@ -7975,6 +8108,20 @@ class UserStore:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 now = _now()
+                if preserve_existing_grants:
+                    if await _read_team_role_in_tx(db, user_id=invited_by, team_id=team_id, require_active_principal=True) not in {
+                        "owner",
+                        "team_admin",
+                    }:
+                        raise SpaceGovernanceError("not_team_admin")
+                    async with db.execute(
+                        "SELECT u.status,tm.status AS membership_status FROM users u "
+                        "LEFT JOIN team_members tm ON tm.user_id=u.id AND tm.team_id=? WHERE u.email=?",
+                        (team_id, email_norm),
+                    ) as cur:
+                        identity = await cur.fetchone()
+                    if identity is None or identity["status"] != "active" or identity["membership_status"] is not None:
+                        raise SpaceGovernanceError("import_member_changed")
                 await db.execute(
                     "UPDATE team_invite_tokens SET status='expired' WHERE team_id=? AND invited_email=? AND status='active' AND expires_at<?",
                     (team_id, email_norm, now),
@@ -7992,13 +8139,18 @@ class UserStore:
                         list(normalized_grants),
                     ) as cur:
                         workspace_rows = {row["id"]: row for row in await cur.fetchall()}
-                    for workspace_id in normalized_grants:
+                    for workspace_id in list(normalized_grants):
                         workspace = workspace_rows.get(workspace_id)
                         if workspace is None or workspace["team_id"] != team_id or workspace["status"] != "active":
+                            if preserve_existing_grants:
+                                del normalized_grants[workspace_id]
+                                continue
                             raise SpaceGovernanceError(
                                 "invalid_initial_workspace_grant",
                                 {"workspace_id": workspace_id},
                             )
+                if preserve_existing_grants and not normalized_grants:
+                    assignment_mode = "team_only"
                 async with db.execute(
                     "SELECT id,assignment_mode,assignment_revision FROM team_invite_tokens WHERE team_id=? AND invited_email=? AND status='active'",
                     (team_id, email_norm),
@@ -8038,10 +8190,9 @@ class UserStore:
                         (invite_id,),
                     ) as cur:
                         current_grants = {str(row["workspace_id"]): str(row["role"]) for row in await cur.fetchall()}
-                    if assignment_mode == "team_only" and current_grants:
+                    if assignment_mode == "team_only" and current_grants and not preserve_existing_grants:
                         raise SpaceGovernanceError("invite_has_workspace_grants")
-                    merged = dict(current_grants)
-                    merged.update(normalized_grants)
+                    merged = {**normalized_grants, **current_grants} if preserve_existing_grants else {**current_grants, **normalized_grants}
                     if len(merged) > 20:
                         raise SpaceGovernanceError("too_many_initial_workspace_grants")
                     changed = False
@@ -8067,20 +8218,21 @@ class UserStore:
                         method = "grant_merged"
                     else:
                         method = "already_present"
-                await self.write_admin_audit_log(
-                    actor_user_id=invited_by,
-                    team_id=team_id,
-                    action="team_invite_assignment_created",
-                    target_kind="invite",
-                    target_id=invite_id,
-                    scope="team",
-                    payload={
-                        "assignment_mode": assignment_mode,
-                        "grant_count": len(normalized_grants),
-                        "method": method,
-                    },
-                    conn=db,
-                )
+                if not preserve_existing_grants or method != "already_present":
+                    await self.write_admin_audit_log(
+                        actor_user_id=invited_by,
+                        team_id=team_id,
+                        action="team_invite_assignment_created",
+                        target_kind="invite",
+                        target_id=invite_id,
+                        scope="team",
+                        payload={
+                            "assignment_mode": assignment_mode,
+                            "grant_count": len(normalized_grants),
+                            "method": method,
+                        },
+                        conn=db,
+                    )
                 await db.commit()
             except Exception:
                 await db.rollback()
@@ -9310,25 +9462,20 @@ class UserStore:
         mode: str,  # "balance_only" | "balance_and_quota"
         confirm: bool = False,
     ) -> dict[str, Any]:
-        """周期 reset. confirm=False → preview only; True → 真做 + audit.
+        """Preview or apply a period reset, subject to the Team's 24-hour cooldown.
 
-        Cooldown: 距上次同 team reset < 24h → 抛 RuntimeError("cooldown:NNNN")
-        其中 NNNN 是 retry_after_seconds.
-
-        balance_only:
-          - 每个 active user.credit_balance ← user.credit_quota
-          - team_credit_balance ← team_credit_quota
-          - 写 audit + ledger reason='period_reset' (per user one row, delta=balance change)
-
-        balance_and_quota:
-          - 每个 active user 按 tier_credits 重写 quota + balance
-          - team_credit_balance ← team_credit_quota
+        Top up the Team and active members to their quotas while preserving surplus.
+        The balance-and-quota mode first applies member quotas from tier defaults.
+        Confirmation advances the period and records an audit event and member top-ups.
         """
         if mode not in ("balance_only", "balance_and_quota"):
             raise ValueError(f"invalid mode: {mode}")
 
         async with diagnostic_connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
+            if confirm:
+                # Hold the write lock while checking cooldown and reading current balances.
+                await db.execute("BEGIN IMMEDIATE")
 
             # cooldown check
             async with db.execute(
@@ -9369,12 +9516,10 @@ class UserStore:
                     "quota": int(u["credit_quota"]),
                     "balance": int(u["credit_balance"]),
                 }
-                if mode == "balance_only":
-                    after = dict(before)
-                    after["balance"] = before["quota"]
-                else:  # balance_and_quota
+                after = dict(before)
+                if mode == "balance_and_quota":
                     new_q = int(tier_credits.get(u["tier"], before["quota"]))
-                    after = {"tier": before["tier"], "quota": new_q, "balance": new_q}
+                    after["quota"] = new_q
                     if before["quota"] != new_q:
                         custom_overrides.append(
                             {
@@ -9384,6 +9529,7 @@ class UserStore:
                                 "new_quota": new_q,
                             }
                         )
+                after["balance"] = max(before["balance"], after["quota"])
                 plan.append(
                     {
                         "user_id": u["id"],
@@ -9394,7 +9540,7 @@ class UserStore:
                 )
 
             team_balance_before = int(team_row["team_credit_balance"])
-            team_balance_after = int(team_row["team_credit_quota"])
+            team_balance_after = max(team_balance_before, int(team_row["team_credit_quota"]))
 
             preview = {
                 "users": plan,
@@ -9407,8 +9553,6 @@ class UserStore:
             if not confirm:
                 return {"ok": False, "preview": preview, "affected_users": len(plan)}
 
-            # really do it
-            await db.execute("BEGIN IMMEDIATE")
             try:
                 now_iso = _now()
                 for p in plan:
@@ -9417,7 +9561,7 @@ class UserStore:
                         (p["after"]["tier"], p["after"]["quota"], p["after"]["balance"], now_iso, p["user_id"], team_id),
                     )
                     delta = p["after"]["balance"] - p["before"]["balance"]
-                    if delta != 0:
+                    if delta > 0:
                         await db.execute(
                             "INSERT INTO credit_ledger(id,user_id,team_id,workspace_id,"
                             "turn_id,delta,reason,tokens_input,tokens_output,created_at) "
@@ -9426,8 +9570,8 @@ class UserStore:
                         )
                 # team reset
                 await db.execute(
-                    "UPDATE teams SET team_credit_balance=team_credit_quota, team_credit_period_start=? WHERE id=?",
-                    (now_iso, team_id),
+                    "UPDATE teams SET team_credit_balance=?, team_credit_period_start=? WHERE id=?",
+                    (team_balance_after, now_iso, team_id),
                 )
                 # Audit (complete snapshot permits manual rollback after mistakes)
                 await db.execute(

@@ -8,14 +8,19 @@
  * Copy: changes here do **not** automatically apply to existing users.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { ErrorNotice, shownError, type ShownError } from "@/components/error-notice";
+import { Button } from "@/components/ui/button";
 import { DialogShell } from "@/components/ui/dialog";
+import { Field, fieldDescribedBy } from "@/components/ui/field";
+import { EmptyState } from "@/components/ui/state-block";
 
 import { fetchTeamCredits, updateTierCredits } from "@/lib/admin-credits-api";
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import { CharIcon } from "@/components/char-icon";
+import { errorDiagnosticsFrom } from "@/lib/error-presentation";
 
 interface TierCredits {
   pro: number;
@@ -77,12 +82,7 @@ export function TierDefaults({ teamId, onChange, refreshTick }: Props) {
     return (
       <section className="legacy-credits-card">
         <SectionHeader>{t("tier_defaults")}</SectionHeader>
-        <div
-          role="alert"
-          className="legacy-credits-summary-error"
-        >
-          {error || t("err_generic")}
-        </div>
+        <EmptyState kind="error" layout="inline" title={error || t("err_generic")} />
       </section>
     );
   }
@@ -129,19 +129,16 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
 function TierRow({ label, value, onEdit, editLabel }: {
   label: string; value: number; onEdit: () => void; editLabel: string;
 }) {
+  const t = useTranslations("admin.credits");
   return (
     <div className="legacy-credits-tier-row">
       <div className="legacy-credits-tier-main">
         <span className="legacy-credits-tier-label">{label}</span>
         <span className="legacy-credits-tier-value">
-          {value.toLocaleString()} <CharIcon ch="⚡" />
+          {t("credit_amount", { amount: value.toLocaleString(), count: value })}
         </span>
       </div>
-      <button
-        type="button"
-        onClick={onEdit}
-        className="legacy-credits-tier-edit"
-      >{editLabel}</button>
+      <Button variant="ghost" size="sm" onClick={onEdit}>{editLabel}</Button>
     </div>
   );
 }
@@ -155,16 +152,22 @@ function EditTierModal({ tier, currentValue, allValues, onClose, onSaved, userFa
   userFacingError: (cause: unknown) => string;
 }) {
   const t = useTranslations("admin.credits");
+  const idBase = useId();
+  const inputId = `${idBase}-quota`;
   const [value, setValue] = useState(String(currentValue));
   const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  // A value out of range is a field error under the input; a failed save is an ErrorNotice.
+  const [fieldErr, setFieldErr] = useState<string | null>(null);
+  const [err, setErr] = useState<ShownError | null>(null);
 
   const save = async () => {
     const n = parseInt(value, 10);
     if (isNaN(n) || n < 1 || n > 999_999_999) {
-      setErr(t("invalid_number"));
+      setFieldErr(t("invalid_number"));
+      document.getElementById(inputId)?.focus();
       return;
     }
+    setFieldErr(null);
     setSaving(true);
     setErr(null);
     try {
@@ -172,7 +175,7 @@ function EditTierModal({ tier, currentValue, allValues, onClose, onSaved, userFa
       await updateTierCredits(updated);
       onSaved();
     } catch (e: unknown) {
-      setErr(userFacingError(e));
+      setErr(shownError(userFacingError(e), e));
     } finally {
       setSaving(false);
     }
@@ -189,28 +192,35 @@ function EditTierModal({ tier, currentValue, allValues, onClose, onSaved, userFa
       <h3 className="legacy-credits-tier-title">
         {tier.toUpperCase()} {t("edit_quota_label")}
       </h3>
-      <input
-        type="number"
-        min={1} max={999_999_999}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        disabled={saving}
-        className="ui-input legacy-input-tier-default"
-      />
+      <Field id={inputId} label={t("edit_quota_label")} error={fieldErr}>
+        <input
+          id={inputId}
+          type="number"
+          min={1} max={999_999_999}
+          value={value}
+          onChange={(e) => { setValue(e.target.value); setFieldErr(null); }}
+          disabled={saving}
+          aria-invalid={fieldErr ? true : undefined}
+          aria-describedby={fieldDescribedBy(inputId, { error: Boolean(fieldErr) })}
+          className="ui-input legacy-input-tier-default"
+        />
+      </Field>
       {err ? (
-        <div className="legacy-credits-tier-error">
-          {err}
-        </div>
+        <ErrorNotice message={err.message} diagnostics={errorDiagnosticsFrom(err.error)} surface="settings" />
       ) : null}
       <div className="credits-modal-foot legacy-credits-modal-foot legacy-credits-modal-foot--spaced">
-        <button
-          type="button" onClick={onClose} disabled={saving}
-          className="credits-btn credits-btn--secondary"
-        >{t("cancel_button")}</button>
-        <button
-          type="button" onClick={save} disabled={saving}
-          className="credits-btn credits-btn--primary"
-        >{saving ? "..." : t("save_button")}</button>
+        <Button onClick={onClose} disabled={saving}>
+          {t("cancel_button")}
+        </Button>
+        <Button
+          variant="primary"
+          loading={saving}
+          onClick={() => {
+            if (!saving) void save();
+          }}
+        >
+          {t("save_button")}
+        </Button>
       </div>
     </DialogShell>
   );

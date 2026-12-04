@@ -6,6 +6,9 @@ import { renderIntl } from "@/__tests__/intl-render";
 import type { CreditUserRow } from "@/lib/admin-credits-api";
 import messagesZh from "@/messages/zh-CN.json";
 
+/** The row ⋯ is named with the member, like the other row menus. */
+const moreFor = (email: string) => messagesZh.admin.credits.more_actions_for.replace("{name}", email);
+
 const user: CreditUserRow = {
   user_id: "usr_test",
   email: "member@example.com",
@@ -46,7 +49,7 @@ describe("UsersTable row menu", () => {
     renderIntl(
       <UsersTable refreshTick={0} onAfterMutate={() => {}} capabilities={null} onAdjustTeamQuota={() => {}} />,
     );
-    const more = await screen.findByRole("button", { name: messagesZh.admin.credits.more_aria });
+    const more = await screen.findByRole("button", { name: moreFor(user.email) });
     fireEvent.click(more);
     expect(screen.getByRole("menu")).toBeTruthy();
     await waitFor(() => expect(io.watching(more)).toBe(1));
@@ -62,7 +65,7 @@ describe("UsersTable row menu", () => {
 // Behavior batch A: disabled items always show their reason on line two.
 describe("UsersTable row menu disabled reasons", () => {
   async function openMenu() {
-    fireEvent.click(await screen.findByRole("button", { name: messagesZh.admin.credits.more_aria }));
+    fireEvent.click(await screen.findByRole("button", { name: moreFor(user.email) }));
     return screen.getByRole("menu");
   }
   const reasonOf = (name: string) => {
@@ -90,6 +93,30 @@ describe("UsersTable row menu disabled reasons", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("a removed member without usage keeps the menu reachable, with every item unavailable and explained", async () => {
+    const api = await import("@/lib/admin-credits-api");
+    vi.mocked(api.fetchCreditUsers).mockResolvedValueOnce({
+      items: [{ ...user, status: "removed", last_activity_at: null }],
+      total: 1,
+      page: 1,
+      size: 20,
+    } as never);
+    const c = messagesZh.admin.credits;
+    renderIntl(
+      <UsersTable
+        refreshTick={0}
+        onAfterMutate={() => {}}
+        capabilities={{ credit_grant: true, credit_user_quota_write: true } as never}
+        onAdjustTeamQuota={() => {}}
+      />,
+    );
+    await openMenu();
+    expect(reasonOf(c.row_action_edit).reason).toBe(c.row_reason_removed);
+    expect(reasonOf(c.row_action_grant).reason).toBe(c.row_reason_removed);
+    expect(reasonOf(c.row_action_drilldown).reason).toBe(c.row_reason_no_usage);
+    expect(reasonOf(`${c.row_action_reset_user_menu}…`).reason).toBe(c.row_reason_removed);
+  });
+
   it("reset user balance is a danger item that confirms first; cancel does not reset", async () => {
     const c = messagesZh.admin.credits;
     renderIntl(
@@ -102,10 +129,30 @@ describe("UsersTable row menu disabled reasons", () => {
     );
     await openMenu();
     const reset = screen.getByRole("menuitem", { name: `${c.row_action_reset_user}…` });
-    expect(reset.getAttribute("data-danger")).toBe("true");
+    expect(reset.classList.contains("is-danger")).toBe(true);
     fireEvent.click(reset);
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: messagesZh.common.cancel }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("UsersTable show removed filter", () => {
+  it("is a pressed filter chip that reloads the first page with removed users", async () => {
+    const api = await import("@/lib/admin-credits-api");
+    const fetchUsers = vi.mocked(api.fetchCreditUsers);
+    fetchUsers.mockClear();
+    renderIntl(
+      <UsersTable refreshTick={0} onAfterMutate={() => {}} capabilities={null} onAdjustTeamQuota={() => {}} />,
+    );
+    const chip = await screen.findByRole("button", { name: messagesZh.admin.credits.filter_show_removed });
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(fetchUsers).toHaveBeenCalledWith(expect.objectContaining({ include_removed: false })));
+
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() =>
+      expect(fetchUsers).toHaveBeenLastCalledWith(expect.objectContaining({ include_removed: true, page: 1 })),
+    );
   });
 });

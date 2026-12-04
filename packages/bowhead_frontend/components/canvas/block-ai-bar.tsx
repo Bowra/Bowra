@@ -20,10 +20,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { FloatingPortal } from "@floating-ui/react";
 import type { Editor } from "@tiptap/react";
 import { useTranslations } from "next-intl";
-import { Spark, Send } from "@/components/icons";
+import { Spark, Send, X } from "@/components/icons";
+import { IconButton } from "@/components/ui/icon-button";
 import { useReportCenterStyle } from "./use-report-center";
 import { aiRewriteDraftKey, readAiRewriteDraft, writeAiRewriteDraft } from "@/lib/ai-rewrite-drafts";
-import { CharIcon } from "@/components/char-icon";
 import { RadioGroup, Radio } from "@/components/ui/radio-group";
 import { blockRewriteScopes, scopeStillMatches, REWRITE_INSTRUCTION_LIMIT, type RewriteScope } from "@/lib/ai-rewrite-scope";
 import { AiRewriteDecoKey, setAiRewriteDeco } from "@/lib/canvas-pm-adapter/extensions/ai-rewrite-decorations";
@@ -210,14 +210,7 @@ export function BlockAIBar({ editor, sectionId, onClose, floatingRef, onSubmit, 
               aria-label={t("placeholder")}
             />
             <span className="rc-ai-kbd">↵</span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t("close")}
-              className="legacy-rc-ai-close"
-            >
-              <CharIcon ch="×" />
-            </button>
+            <IconButton label={t("close")} icon={<X />} onClick={onClose} />
             <button
               type="button"
               className="rc-ai-send"

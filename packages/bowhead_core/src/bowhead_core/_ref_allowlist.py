@@ -49,6 +49,7 @@ _FIGURE_KINDS = frozenset({"chart", "image"})
 from bowhead_core import model_view as _model_view  # noqa: E402
 from bowhead_core._ref_validation import _NUM_RE as _NUM_SRC_RE  # noqa: E402
 from bowhead_core._ref_validation import _REF_RE  # noqa: E402
+from bowhead_core.artifact_store import datarc_workspace_label  # noqa: E402
 from bowhead_core.chart.binding_catalog import bounded_catalog  # noqa: E402
 from bowhead_core.model_view import USER_OWNED_SOURCES as _USER_OWNED_SOURCES  # noqa: E402
 
@@ -233,7 +234,7 @@ class RefAllowlist:
         """这个 kind 现在有哪些可选项：`[(simple_id, real_id, 一句话说明), …]`。
 
         ★ 给**拒绝提示**用的：只说「你给的 id 不对」时，模型只能接着猜——116 实测
-        `t_17e216c2316b` 就这么猜了 52 次、画布里一张图都没有。把可选项当场列出来，
+        An observed task guessed 52 times without producing a chart; list the supported choices explicitly,
         它一步就能改对。说明取 `origin`（产出这份数据的那句查询原文），比文件名可辨认。
 
         ⚠ 挑选**复用 `_items_for_prompt`**，和 `<available_refs>` 同一口径（`data` 按
@@ -349,6 +350,11 @@ class RefAllowlist:
                 # whereas previously it knew only each dataset's filename.
                 if getattr(art, "origin_query", None):
                     meta["origin"] = art.origin_query
+                # The Datarc workspace a bi_query result was read from. The list spans every helper
+                # and Turn of the session, so a query text alone cannot tell two workspaces' files apart.
+                workspace = datarc_workspace_label(art)
+                if workspace:
+                    meta["workspace"] = workspace
                 # Batch 2d: bytes (the only dimension distinguishing near-duplicate datasets without migration; see to_prompt_xml comments)
                 if getattr(art, "size", None):
                     meta["size"] = art.size
@@ -436,6 +442,8 @@ class RefAllowlist:
                 )
             for sid, _real_id, meta in items:
                 attrs = [f'kind="{kind}"', f'id="{sid}"']
+                if meta.get("workspace"):
+                    attrs.append(f'workspace="{_attr(meta["workspace"])}"')
                 # filename: artifact uses `filename`, KB chunk uses `file_name`
                 fname = meta.get("filename") or meta.get("file_name")
                 # Batch 2d: omit raw filenames for machine-produced data. They do not help the peer do its job

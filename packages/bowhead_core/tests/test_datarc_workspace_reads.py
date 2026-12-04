@@ -361,3 +361,65 @@ def test_step_label_leads_with_the_named_workspace():
     long = _prettify_input_preview("bi_query", {"queries": ["营" * 130, "b", "c"], "workspace": "电商销售场景"})
     assert long.startswith("电商销售场景 · 营") and long.endswith("… +2 more") and len(long) <= 120
     assert _prettify_input_preview("bi_query", {"queries": ["上月营业额"]}) == "上月营业额"
+
+
+async def _with_source_columns(ctx, tmp_path):
+    """The content target after migration 0248: result files record their Datarc workspace."""
+    from importlib import import_module
+
+    import aiosqlite
+
+    migration = import_module("bowhead_core.migrations.versions.0248_artifact_datarc_source")
+    ctx = await _with_store(ctx, tmp_path)
+    async with aiosqlite.connect(ctx.artifact_store.db_path) as db:
+        for column, declaration in migration.COLUMNS:
+            await db.execute(f"ALTER TABLE artifacts ADD COLUMN {column} {declaration}")
+        await db.commit()
+    return ctx
+
+
+async def test_query_result_files_record_the_workspace_they_were_read_from(reg, tmp_path):
+    ctx = await _with_source_columns(context(), tmp_path)
+    b = await reg.get("bi_query").handler({"queries": [QUERY], "workspace": "Source B"}, ctx)
+    a = await reg.get("bi_query").handler({"queries": [QUERY + " Top 3"]}, ctx)
+    recorded = {aid: await ctx.artifact_store.get(aid) for aid in (a["artifact_id"], b["artifact_id"])}
+    assert (recorded[b["artifact_id"]].datarc_workspace_id, recorded[b["artifact_id"]].datarc_workspace_name) == ("2", "Source B")
+    assert (recorded[a["artifact_id"]].datarc_workspace_id, recorded[a["artifact_id"]].datarc_workspace_name) == ("1", "Source A")
+
+
+async def test_a_pinned_run_names_its_selected_workspace_from_the_roster(reg, tmp_path):
+    reader = Reader()
+    # Scheduled runs, approvals, Slack and workflow solidify pass the selected ID without its name or a roster.
+    ctx = await _with_source_columns(context(switcher=None, roster=(), reader=reader, selected=("1", "", "member_1")), tmp_path)
+    first = await reg.get("bi_query").handler({"queries": [QUERY]}, ctx)
+    second = await reg.get("bi_query").handler({"queries": [QUERY + " Top 3"]}, ctx)
+    assert first["data_source"] == second["data_source"] == {"tool": "datarc", "context_id": "1", "context_name": "Source A"}
+    assert reader.roster_reads == ["usr_actor"]
+    assert reader.authorized == [] and ctx.datarc.downloads == [("1", "member_1"), ("1", "member_1")]
+    assert (await ctx.artifact_store.get(first["artifact_id"])).datarc_workspace_name == "Source A"
+    # A display name only: the selection, its revision and its snapshot are unchanged.
+    state = ensure_datarc_run(ctx)
+    assert state.current.selection.name == "" and state.current.revision == 0
+
+
+async def test_a_pinned_run_naming_its_own_workspace_by_id_gets_the_name(reg):
+    ctx = context(switcher=None, roster=(), selected=("1", "", "member_1"))
+    result = await reg.get("bi_schema").handler({"workspace": "1"}, ctx)
+    assert result["data_source"]["context_name"] == "Source A"
+
+
+async def test_an_unreadable_roster_leaves_the_name_empty_and_is_read_once(reg):
+    reader = Reader(roster_error=RuntimeError("datarc down"))
+    ctx = context(switcher=None, roster=(), reader=reader, selected=("1", "", "member_1"))
+    for _ in range(2):
+        result = await reg.get("bi_schema").handler({}, ctx)
+        assert result["data_source"] == {"tool": "datarc", "context_id": "1", "context_name": ""}
+    assert reader.roster_reads == ["usr_actor"]
+
+
+async def test_a_run_that_knows_the_name_reads_no_roster(reg):
+    reader = Reader()
+    ctx = context(switcher=None, roster=(), reader=reader)
+    result = await reg.get("bi_schema").handler({}, ctx)
+    assert result["data_source"]["context_name"] == "Source A"
+    assert reader.roster_reads == []

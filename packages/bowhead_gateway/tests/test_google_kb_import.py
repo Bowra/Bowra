@@ -89,9 +89,7 @@ async def test_imports_picked_files_as_the_caller_with_office_export(ready) -> N
     assert export.url.params["mimeType"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-@pytest.mark.parametrize("switch", ["0", "1"])
-async def test_the_target_knowledge_base_reaches_the_shared_checks_only_while_knowledge_bases_are_on(ready, monkeypatch, switch) -> None:
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", switch)
+async def test_the_target_knowledge_base_reaches_the_shared_checks(ready, monkeypatch) -> None:
     seen: list[dict] = []
 
     async def authorize(_request, user, *, scope, scope_id, **target):
@@ -107,7 +105,7 @@ async def test_the_target_knowledge_base_reaches_the_shared_checks_only_while_kn
     ready.google.token_responses.append((200, {"access_token": "admin-access", "expires_in": 3600}))
     body = routes.KbImportBody(file_ids=[_PDF], scope="personal", scope_id="usr_x", knowledge_base_id="kbase_" + "a" * 24)
     assert (await routes.kb_import(body, ready.env.request, BackgroundTasks(), ready.env.admin))["results"][0]["ok"]
-    expected = {"knowledge_base_id": "kbase_" + "a" * 24} if switch == "1" else {}
+    expected = {"knowledge_base_id": "kbase_" + "a" * 24}
     assert seen == [expected, expected]
 
 

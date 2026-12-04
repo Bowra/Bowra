@@ -9,15 +9,15 @@ Confirme el equipo y el espacio correctos, la cuenta de la persona y el trabajo 
 ## Añadir un miembro
 
 1. Abra el espacio de destino y elija **Configuración del espacio → Miembros**.
-2. Seleccione **Añadir miembro**, busque a la persona y elija un rol.
-3. Guarde el cambio.
+2. En **Añadir un miembro existente del equipo**, busque a la persona por nombre o correo y selecciónela. Solo aparecen los miembros del equipo que aún no están en este espacio.
+3. Elija un rol y seleccione **Añadir al espacio**.
 4. Pida a la persona que actualice la página, seleccione el espacio y confirme que puede ver las entradas necesarias.
 
 Use **Colaborador** para el trabajo habitual, **Lector** para la revisión de solo lectura y **Administrador del espacio** solo para quien deba gestionar miembros o configuración admitida del espacio.
 
 ## Cambiar o retirar el acceso
 
-Abra la lista de miembros, seleccione al miembro existente, cambie su rol o retire su acceso y guarde. Vuelva a abrir la lista para confirmarlo. La retirada termina el acceso futuro a través de ese espacio. No elimina el trabajo propio de la persona ni revoca automáticamente permisos independientes de equipo, recursos o datos.
+En la lista de miembros, elija un rol nuevo al final de la fila de la persona. Un rol superior se aplica de inmediato. Un rol inferior, por ejemplo de Administrador a Miembro o Lector, o de Miembro a Lector, pide confirmación primero: el cuadro de diálogo indica la persona, el rol actual y el nuevo, y lo que perderá. Elija **Cambiar rol** para aplicarlo o **Cancelar** para conservar el rol actual. Si reduce su propio rol, ya no podrá cambiar roles ni quitar miembros en esta página. Para retirar el acceso, elija **⋯ → Eliminar…** en la fila y confirme. Vuelva a abrir la lista para comprobar el resultado. La retirada termina el acceso futuro a través de ese espacio. No elimina el trabajo propio de la persona ni revoca automáticamente permisos independientes de equipo, recursos o datos.
 
 ## Gestionar espacios en la configuración del equipo
 

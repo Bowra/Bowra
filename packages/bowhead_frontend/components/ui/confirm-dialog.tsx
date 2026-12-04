@@ -6,15 +6,27 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Dialog, type DialogPresentationOption } from "@/components/ui/dialog";
 
-/** In-app confirmation (replaces browser-native confirm). Initially focus Cancel,
- *  so accidental Enter does not execute a dangerous action; `children` extend the area between description and buttons (e.g. extra switches). */
+/**
+ * In-app confirmation (replaces browser-native confirm). Initially focus Cancel, so accidental Enter does not execute a
+ * dangerous action; `children` extend the area between description and buttons (e.g. extra switches).
+ *
+ * - `role="alertdialog"` for a choice that interrupts and cannot be undone (a permanent deletion); `dialog` by default.
+ * - `busy`: both buttons and dismissal are off and the confirm button shows its spinner in place.
+ * - `confirmDisabled`: the confirm action cannot run yet (nothing to clear). It stays focusable (`aria-disabled`),
+ *   ignores presses, and `confirmDisabledReason` is written under the content and linked to it.
+ */
 export function ConfirmDialog({
   title,
+  eyebrow,
   description,
   confirmLabel,
   cancelLabel,
   tone = "danger",
   busy = false,
+  confirmDisabled = false,
+  confirmDisabledReason,
+  closeOnBackdrop,
+  role = "dialog",
   onCancel,
   onConfirm,
   children,
@@ -22,12 +34,21 @@ export function ConfirmDialog({
   presentation,
 }: {
   title: ReactNode;
+  /** A short line above the title (the kind of confirmation); see Dialog `eyebrow`. */
+  eyebrow?: ReactNode;
   description?: ReactNode;
   confirmLabel: ReactNode;
   cancelLabel?: ReactNode;
   /** `discard`: Canvas close guard (C14) — the destructive action is a red-text secondary button. */
   tone?: "danger" | "primary" | "discard";
   busy?: boolean;
+  /** The confirm action is unavailable; give the visible reason in `confirmDisabledReason`. */
+  confirmDisabled?: boolean;
+  confirmDisabledReason?: ReactNode;
+  /** See Dialog `closeOnBackdrop` (default true). */
+  closeOnBackdrop?: boolean;
+  /** `alertdialog` for an irreversible choice that interrupts (a permanent deletion); `dialog` by default. */
+  role?: "dialog" | "alertdialog";
   onCancel: () => void;
   onConfirm: () => void;
   children?: ReactNode;
@@ -38,12 +59,17 @@ export function ConfirmDialog({
 }) {
   const tCommon = useTranslations("common");
   const descriptionId = useId();
+  const reasonId = useId();
+  const showReason = confirmDisabled && Boolean(confirmDisabledReason);
   return (
     <Dialog
       title={title}
+      eyebrow={eyebrow}
+      role={role}
       describedBy={description ? descriptionId : undefined}
       onClose={onCancel}
       busy={busy}
+      closeOnBackdrop={closeOnBackdrop}
       layer="top"
       returnFocusRef={returnFocusRef}
       presentation={presentation}
@@ -55,8 +81,11 @@ export function ConfirmDialog({
           <Button
             variant={tone === "danger" ? "danger" : tone === "discard" ? "secondary" : "primary"}
             className={tone === "discard" ? "settings-button--destructive-text" : undefined}
-            onClick={onConfirm}
+            onClick={confirmDisabled ? undefined : onConfirm}
             disabled={busy}
+            loading={busy}
+            aria-disabled={confirmDisabled || undefined}
+            aria-describedby={showReason ? reasonId : undefined}
           >
             {confirmLabel}
           </Button>
@@ -65,6 +94,7 @@ export function ConfirmDialog({
     >
       {description ? <div id={descriptionId} className="settings-dialog__description">{description}</div> : null}
       {children}
+      {showReason ? <p id={reasonId} className="settings-dialog__reason">{confirmDisabledReason}</p> : null}
     </Dialog>
   );
 }

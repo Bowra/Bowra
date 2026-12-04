@@ -1,10 +1,9 @@
 /**
- * Knowledge base grant report (organization phase 1, slice 6, behind FEATURE_KNOWLEDGE_BASES): typed client for
+ * Knowledge base grant report (organization phase 1, slice 6): typed client for
  * `GET /api/v1/resource-grants/knowledge-base-report` (gateway `kb_grant_report.py`).
  *
  * Read-only. Every `kb_scope` and `kb_file` grant of the Team with who it applies to, its target, what it
- * restricts today and a suggested mapping to knowledge base members. The route answers 404 while the switch is
- * off, so callers render the report only when `/me` reports `capabilities.knowledge_bases`.
+ * restricts today and a suggested mapping to knowledge base members.
  */
 import { appFetch as fetch } from "@/lib/base-path";
 import { readApiError } from "@/lib/api-client";

@@ -105,6 +105,10 @@ test.describe("admin access page", () => {
         body: JSON.stringify({ items: [] }),
       });
     });
+    await page.route("**/api/v1/admin/spaces?*", (route) => route.fulfill({ json: {
+      items: [{ workspace_id: "ws_sales", name: "Sales Space", status: "active" }],
+      next_cursor: null,
+    } }));
     await page.route("**/api/v1/permissions/explain", async (route) => {
       await route.fulfill({
         status: 200,
@@ -158,11 +162,15 @@ test.describe("admin access page", () => {
     await expect(
       page.getByRole("heading", { name: /访问控制|Access/, level: 1 }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: /Sales ws_sales/ })).toBeVisible();
-    await page.getByPlaceholder("space_id").fill("ws_sales");
-    await page.getByPlaceholder("resource_id").last().fill("workspace:ws_sales");
-    await page.getByRole("button", { name: /解释|Explain/ }).click();
-    await expect(page.locator("code", { hasText: "allowed_by_grant" })).toBeVisible();
+    // The group's Space reads by name, not by ID.
+    await expect(page.getByRole("button", { name: /Sales.*Sales Space/ })).toBeVisible();
+    const explain = page.locator("section", { has: page.getByRole("heading", { name: /解释|Explain/ }) });
+    await explain.getByRole("combobox", { name: /空间|Space/ }).click();
+    await page.getByRole("listbox").getByRole("option", { name: /Sales Space/ }).click();
+    await explain.getByPlaceholder("resource_id").fill("workspace:ws_sales");
+    await explain.getByRole("button", { name: /解释|Explain/ }).click();
+    await expect(explain.getByText(/一条适用于你的「允许」授权覆盖了这项权限|An allow grant that applies to you covers this permission/)).toBeVisible();
+    await expect(explain.locator("code", { hasText: "allowed_by_grant" })).toHaveCount(0);
     await expect(page.getByText(/版本 2|epoch 2/i)).toBeVisible();
   });
 
@@ -173,6 +181,7 @@ test.describe("admin access page", () => {
         posted = true;
         const body = JSON.parse(route.request().postData() || "{}");
         expect(body.name).toBe("Finance");
+        expect(body.workspace_id).toBe("ws_sales");
         await route.fulfill({
           status: 201,
           contentType: "application/json",
@@ -195,9 +204,12 @@ test.describe("admin access page", () => {
     });
 
     await page.goto("/admin/access/");
-    await page.getByRole("textbox", { name: /名称|Name/ }).fill("Finance");
-    await page.getByRole("textbox", { name: /空间 ID|Space ID/ }).fill("ws_finance");
-    await page.getByRole("button", { name: /创建|Create/ }).click();
+    // The explain form below has its own Space picker, so address the create-group form.
+    const createGroup = page.locator("form.access-form").first();
+    await createGroup.getByRole("textbox", { name: /名称|Name/ }).fill("Finance");
+    await createGroup.getByRole("combobox", { name: /空间|Space/ }).click();
+    await page.getByRole("listbox").getByRole("option", { name: /Sales Space/ }).click();
+    await createGroup.getByRole("button", { name: /创建|Create/ }).click();
     await expect.poll(() => posted).toBe(true);
   });
 

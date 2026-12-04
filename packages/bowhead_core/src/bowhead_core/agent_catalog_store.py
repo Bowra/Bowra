@@ -399,18 +399,27 @@ class AgentCatalogStore:
         return _source_from_row(row) if row else None
 
     async def owner_labels(self, owner_ids: set[str]) -> dict[str, str]:
+        """How catalog cards name a creator: the display name, else the part of the email before @.
+
+        The same rule as files, knowledge bases, notifications and share dialogs; the whole address is never
+        shown to the Team (critique 2026-12-01).
+        """
         if not owner_ids:
             return {}
         placeholders = ",".join("?" for _ in owner_ids)
         async with (
             open_shared_ctx(self.db_path) as db,
             db.execute(
-                f"SELECT id,COALESCE(NULLIF(display_name,''),email,id) FROM users WHERE id IN ({placeholders})",  # noqa: S608
+                f"SELECT id,display_name,email FROM users WHERE id IN ({placeholders})",  # noqa: S608
                 tuple(sorted(owner_ids)),
             ) as cursor,
         ):
             rows = await cursor.fetchall()
-        return {str(row[0]): str(row[1]) for row in rows}
+        labels: dict[str, str] = {}
+        for user_id, display_name, email in rows:
+            label = str(display_name or "").strip() or str(email or "").partition("@")[0].strip() or str(user_id)
+            labels[str(user_id)] = label
+        return labels
 
     async def team_tag_resolution(self, *, team_id: str) -> dict[str, AgentTeamTag]:
         from bowhead_core.agent_taxonomy import AgentTaxonomyStore

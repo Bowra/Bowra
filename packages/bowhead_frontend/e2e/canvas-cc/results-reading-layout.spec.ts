@@ -25,6 +25,12 @@ async function openReport(page: Page) {
   await expect(page.locator(".canvas-report-article")).toBeAttached();
 }
 
+/** Results stays closed after a Turn until the reader opens it from its strip. */
+async function openResults(page: Page) {
+  await page.locator(".v2-ws-edge--canvas").click();
+  await expect(page.locator(".v2-ws-right")).toBeVisible();
+}
+
 for (const [locale, messages] of [["en-US", en], ["zh-CN", zh], ["de-DE", de], ["fr-FR", fr]] as const) {
   test.describe(`Canvas UI repairs in ${locale}`, () => {
     test.use({ hasTouch: true });
@@ -111,7 +117,7 @@ for (const [locale, messages] of [["en-US", en], ["zh-CN", zh], ["de-DE", de], [
       expect(inspectStyles).toEqual(sourceStyles);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
-      await page.locator(".results-report-actions .ws-menu-wrap > .v2-icon-btn").click();
+      await page.locator(".results-report-actions .ws-menu-wrap > .ui-icon-btn").click();
       const menu = page.getByRole("menu");
       await expect(menu.locator(".results-report-menu-group .danger")).toHaveCount(2);
       await page.keyboard.press("End");
@@ -125,6 +131,7 @@ for (const [locale, messages] of [["en-US", en], ["zh-CN", zh], ["de-DE", de], [
 test("desktop report reading width expands prose and keeps a local reversible margin choice", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await openReport(page);
+  await openResults(page);
   await page.getByRole("button", { name: "放大成果（隐藏对话）", exact: true }).click();
   const paragraph = page.locator('.canvas-report-article [data-section-kind="narrative"] p').first();
   await expect(paragraph).toBeVisible();
@@ -160,10 +167,11 @@ for (const width of [1280, 768, 390]) {
       const bounds = element.getBoundingClientRect();
       const body = element.closest(".results-body--artifact")!;
       const pane = body.getBoundingClientRect();
-      const controls = body.querySelector(".safe-html-preview-status")!.getBoundingClientRect();
+      // A phone keeps the HTML controls in its single toolbar, so only a wider pane has the status row.
+      const controls = body.querySelector(".safe-html-preview-status")?.getBoundingClientRect();
       const hint = body.querySelector(".safe-html-preview-hint")!.getBoundingClientRect();
       return { height: bounds.height, unused: pane.bottom - hint.bottom, bottom: hint.bottom, paneBottom: pane.bottom,
-        overlap: Math.max(controls.bottom - bounds.top, bounds.bottom - hint.top) };
+        overlap: Math.max(controls ? controls.bottom - bounds.top : 0, bounds.bottom - hint.top) };
     });
     await expect.poll(async () => Math.abs((await measure()).unused)).toBeLessThan(20);
     const tall = await measure();
@@ -207,6 +215,7 @@ for (const width of [1280, 768, 390]) {
 test("retained reports do not add gutters to file or code viewers", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openReport(page);
+  await openResults(page);
   await expect(page.locator(".canvas-report-article")).toBeVisible();
   const reportPadding = await page.locator(".results-body--report").evaluate((element) => getComputedStyle(element).paddingInlineStart);
   for (const [title, bodyClass, padding] of [
@@ -456,7 +465,8 @@ test("the report library uses the existing Word export job on phone and desktop"
     const request = await job;
     expect(request.postDataJSON()).toMatchObject({ fmt: "docx" });
     await expect.poll(() => new URL(page.url()).searchParams.has("export")).toBe(false);
-    const download = page.locator(".rc-export-toast").getByRole("link", { name: zh.export_ui.download, exact: true });
+    // The finished export shows in the global toast.
+    const download = page.getByTestId("toast-success").getByRole("link", { name: new RegExp(`^${zh.export_ui.download}`) });
     await expect(download).toBeVisible();
     await expect(download).toHaveAttribute("href", downloadPath);
   }

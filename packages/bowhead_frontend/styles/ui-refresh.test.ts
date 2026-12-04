@@ -50,8 +50,8 @@ describe("styles/ui-refresh.css: every rule starts with the :root:root prefix", 
       ".cbadge",
       ".legacy-badge-sched",
       ".ui-status-dot",
-      ".sset .fchip",
-      ".member-cell__avatar",
+      ".ui-filter-chip",
+      ".ui-avatar",
     ]) {
       expect(all, family).toContain(family);
     }
@@ -217,7 +217,6 @@ describe("第三批：浮层（菜单、弹窗、抽屉、Toast、Tooltip）", (
       ".mset-modal",
       ".sset .modal",
       ".files-main .modal",
-      ".memory-modal-box",
       ".v29-modal",
       ".settings-dialog-backdrop",
       ".settings-dialog--drawer",
@@ -377,6 +376,9 @@ describe("第三批：浮层（菜单、弹窗、抽屉、Toast、Tooltip）", (
     const phone = REFRESH_MEDIA_BLOCKS.find((m) => m.prelude.includes("max-width: 639px"));
     const container = phone?.rules.find((r) => r.selector.includes(".legacy-toast-container"));
     expect(norm(container?.body ?? "")).toMatch(/left: 10px;.*right: 10px;|right: 10px;.*left: 10px;/);
+    // Both placements start below a published row of controls (the Results header), never on top of it.
+    expect(norm(container?.body ?? "")).toContain("var(--toast-top-clearance, 0px)");
+    expect(ruleFor(`${PREFIX} .legacy-toast-container`)).toContain("var(--toast-top-clearance, 0px)");
     const tip = norm(RULES.find((r) => r.selector.includes(".unified-sidebar-tooltip,") && r.selector.includes(".composer-v2__tooltip"))?.body ?? "");
     has(tip, "max-width", "240px");
     has(tip, "padding", "6px 9px");
@@ -436,7 +438,6 @@ describe("base-layer classes moved from inline styles", () => {
       // Batch 3: inline menu/Toast styles.
       "legacy-menu-model-item",
       "legacy-menu-space-item",
-      "legacy-menu-credits-item",
       "legacy-menu-font-item",
       "legacy-toast",
     ]) {
@@ -565,7 +566,6 @@ describe("第四批：页面结构与数据表格", () => {
       ".admin-config-page",
       "h1.ui-page-title",
       ".ui-page-desc",
-      ".settings-people-hero__eyebrow",
       ".ui-section-title",
       ".ui-section-card",
       ".ui-table-frame",
@@ -581,17 +581,10 @@ describe("第四批：页面结构与数据表格", () => {
       ".f-row",
       ".memory-v2-item",
       ".ui-row-more",
-      ".kb-pagebtn",
-      ".f-pager .pgb",
-      ".ui-pager-btn",
-      ".people-pagination",
-      ".team-spaces-pagination",
+      ".ui-pagination__btn",
       ".f-tools",
       ".ui-empty",
-      ".team-members-empty",
-      ".memory-v2-empty",
-      ".kb-upload .drop",
-      ".sset .dropzone",
+      ".ui-dropzone",
     ]) {
       expect(all, family).toContain(family);
     }
@@ -674,7 +667,7 @@ describe("第四批：页面结构与数据表格", () => {
     const offenders = BATCH4.filter((r) => /var\(--c-line(?:-2)?\)/.test(r.body)).map((r) => norm(r.selector));
     expect(offenders).toEqual([]);
     expect(BATCH4.filter((r) => r.body.includes("var(--c-separator)")).length).toBeGreaterThan(10);
-    has(ruleFor(`${PREFIX} .kb-upload .drop`), "border", "1.5px dashed var(--c-control-line)");
+    has(ruleFor(`${PREFIX} .ui-dropzone`), "border", "1.5px dashed var(--c-control-line)");
   });
 
   it("行尾「⋯」：表格行里默认隐藏，悬停 / 键盘聚焦 / 菜单打开时出现，触屏常显", () => {
@@ -694,17 +687,16 @@ describe("第四批：页面结构与数据表格", () => {
   });
 
   it("分页 28 高（控件高）、当前页强调色浅底；拖放区 r4、拖入时强调色边框 + 浅底；空状态居中的发丝线卡片", () => {
-    const btn = ruleFor(`${PREFIX} :is(.kb-pagebtn, .f-pager .pgb, .ui-pager-btn)`);
+    const btn = ruleFor(`${PREFIX} .ui-pagination__btn`);
     has(btn, "height", "var(--control-h-md)");
     has(btn, "min-width", "var(--control-h-md)");
-    // Icon + label sit on one line (CharIconText renders an SVG and text; a grid stacked them).
+    // The step icon and its label sit on one line.
     has(btn, "display", "inline-flex");
-    has(ruleFor(`${PREFIX} .kb-pagebtn.active`), "background", "var(--c-accent-soft)");
-    has(ruleFor(`${PREFIX} .kb-upload .drop`), "border-radius", "var(--r-4)");
-    const over = ruleFor(`${PREFIX} .kb-upload .drop.active`);
+    has(ruleFor(`${PREFIX} .ui-dropzone`), "border-radius", "var(--r-4)");
+    const over = ruleFor(`${PREFIX} .ui-dropzone.is-active`);
     has(over, "border-color", "var(--c-accent)");
     has(over, "background", "var(--c-accent-soft)");
-    has(ruleFor(`${PREFIX} :is(.ui-empty, .team-members-empty, .people-pending-empty, .memory-v2-empty)`), "text-align", "center");
+    has(ruleFor(`${PREFIX} :is(.ui-empty, .people-pending-empty)`), "text-align", "center");
   });
 
   it("every legacy- class used in TSX is defined in a stylesheet", () => {
@@ -716,7 +708,7 @@ describe("第四批：页面结构与数据表格", () => {
           .flatMap((value) => Array.from(value.matchAll(/(?:^|\s)(legacy-[a-z0-9]+(?:-{1,2}[a-z0-9]+)*)/g), (m) => m[1])),
       ),
     );
-    for (const name of ["legacy-members-cell", "legacy-credits-th", "legacy-credits-pagebtn", "legacy-scheduled-title"]) {
+    for (const name of ["legacy-members-cell", "legacy-credits-th", "legacy-ai-sched-count"]) {
       expect(used.has(name), name).toBe(true);
     }
     expect([...used].filter((name) => !defined.has(name))).toEqual([]);

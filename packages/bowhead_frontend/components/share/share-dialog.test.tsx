@@ -137,7 +137,7 @@ describe("ShareDialog", () => {
     await screen.findByText("Avery");
     expect(screen.getByRole("status").textContent).toMatch(explicitlyDisabled ? /disabled for this deployment/ : /could not be verified/);
     expect(fetchTeamDirectory).not.toHaveBeenCalled();
-    const team = screen.getByRole("radio", { name: /Whole company/ });
+    const team = screen.getByRole("radio", { name: /Whole team/ });
     expect(team.hasAttribute("disabled") || team.getAttribute("aria-disabled") === "true").toBe(true);
     fireEvent.click(team);
     expect(putAudience).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe("ShareDialog", () => {
     vi.mocked(getShares).mockResolvedValue(SHARED);
     vi.mocked(putAudience).mockRejectedValueOnce(new ApiError(403, "disabled", { code: "content_sharing_disabled" }));
     renderIntl(<ShareDialog kind="report" resourceId="rpt_1" onClose={vi.fn()} />, { locale: "en-US" });
-    fireEvent.click(await screen.findByRole("radio", { name: /Whole company/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Whole team/ }));
     expect((await screen.findByRole("status")).textContent).toMatch(/disabled for this deployment/);
     expect(screen.getByText("Avery")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Remove/ })).toBeTruthy();

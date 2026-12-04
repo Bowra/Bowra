@@ -377,7 +377,7 @@ async def test_request_attachments_auto_pinned(
 ) -> None:
     """M1 RD-2: request.attachments are auto-pinned to the session every turn
     (turn-lifecycle pin), so an upload attached in turn 1 survives to later
-    turns with NO re-upload — the s_a9b693829c3d lost-PPT fix. Default-ON.
+    turns with NO re-upload — the an observed conversation lost-PPT fix. Default-ON.
     """
     from unittest.mock import AsyncMock
 

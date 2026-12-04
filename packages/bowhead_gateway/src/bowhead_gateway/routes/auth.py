@@ -28,8 +28,6 @@ from urllib.parse import quote
 
 import jwt
 from bowhead_core.file_library import enabled as file_library_enabled
-from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
-from bowhead_core.kb.matrix_store import private_matrices_enabled
 from bowhead_core.local_directory import local_directory_enabled
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
@@ -118,6 +116,7 @@ from bowhead_core.kb.generations import use_guard_enabled
 from bowhead_core.language_context import german_ai_output_enabled
 from bowhead_core.space_governance import (
     SpaceGovernanceError,
+    resolve_default_space,
     space_admin_v2_enabled,
 )
 from bowhead_core.team_operations_report import record_team_presence
@@ -131,17 +130,21 @@ router = APIRouter()
 
 
 @router.get("/login-capabilities")
-async def login_capabilities(request: Request) -> dict[str, object]:
+async def login_capabilities(request: Request, response: Response) -> dict[str, object]:
     """Public, credential-free projection of sign-in methods usable right now."""
     from bowhead_gateway.auth_policy import configured_oauth_providers
     from bowhead_gateway.edition_identity import identity_adapter
 
     adapter = identity_adapter(request.app)
     oidc_available = await adapter.login_available(request) if adapter is not None else False
-    return {
+    response.headers["Cache-Control"] = "no-store"
+    capabilities = {
         "oauth_providers": list(configured_oauth_providers()),
         "enterprise_oidc": oidc_available,
     }
+    if additional := getattr(adapter, "additional_login_capabilities", None):
+        capabilities.update(await additional(request))
+    return capabilities
 
 
 # ─── helpers ────────────────────────────────────────────
@@ -163,13 +166,6 @@ def _agent_draft_trial_feature_on() -> bool:
     from bowhead_core.agent_owner_trial import agent_draft_trial_enabled
 
     return agent_draft_trial_enabled()
-
-
-def _docx_inline_edit_feature_on() -> bool:
-    """FEATURE_DOCX_INLINE_EDIT: Word page previews and in-browser editing (rollout register: Word inline edit)."""
-    from bowhead_core.docx_inline_edit_flag import docx_inline_edit_enabled
-
-    return docx_inline_edit_enabled()
 
 
 def _shopify_plugin_feature_on() -> bool:
@@ -2730,9 +2726,6 @@ async def me(
             "agent_release_bar": False,
             "agent_draft_trial": False,
             "file_library": False,
-            "docx_inline_edit": False,
-            "knowledge_bases": False,
-            "kb_matrix_private": False,
             "subagent_authoring": {
                 "authoring": False,
                 "draft_chat_edit": False,
@@ -2856,12 +2849,6 @@ async def me(
         "agent_draft_trial": _agent_draft_trial_feature_on(),
         "local_directory": local_directory_enabled(),
         "file_library": file_library_enabled(),
-        # Deployment switch for Word page previews and in-browser Word editing (docx inline edit design §7).
-        "docx_inline_edit": _docx_inline_edit_feature_on(),
-        # Deployment switch for named knowledge bases, their members and moves (knowledge base phase 1 §7).
-        "knowledge_bases": knowledge_bases_enabled(),
-        # Deployment switch for only-me document matrices (document matrix step 1 §8, FEATURE_KB_MATRIX_PRIVATE).
-        "kb_matrix_private": private_matrices_enabled(),
         # The notification center is on (BOWHEAD_NOTIFICATION_CENTER): the three keys gate the
         # Notifications help, the task form's "only when flagged" and the reminder-email switch.
         "notification_reach": _notification_center_on(),
@@ -3067,10 +3054,9 @@ async def list_my_workspaces(
 ) -> dict:
     """Return persisted Space memberships and the preferred active Space."""
     items = await store.list_workspaces_for_user(user.id, team_id=user.team_id)
-    active_id = (user.preferences or {}).get("last_workspace_id")
-    # Validate active_id is in items (E-WS-7: ws deleted → FE falls to items[0])
-    if active_id and not any(i["workspace_id"] == active_id for i in items):
-        active_id = items[0]["workspace_id"] if items else None
+    preferred = (user.preferences or {}).get("last_workspace_id")
+    # Clients already use the first item when no preference has been saved.
+    active_id = resolve_default_space([item["workspace_id"] for item in items], preferred) if preferred else None
     return {
         "items": items,
         "active_id": active_id,

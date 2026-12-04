@@ -14,6 +14,8 @@ import { useTranslations } from "next-intl";
 import { Dialog } from "@/components/ui/dialog";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { X } from "@/components/icons";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ArtifactPreview } from "@/components/canvas/artifact-preview";
 import { KbColumn } from "@/components/files/kb-column";
@@ -177,13 +179,16 @@ export function FileDrawer({
           />
         </div>);
 
+  // The details Dialog stacks above the page's add and remove dialogs, so close it before opening one of them.
+  const leaveDetails = (action: () => void) => () => { setDetails(false); action(); };
+
   const detailContent = details && (<>
 
           {libraryFile && (
             <div className="dr-sec">
               {!file.deleted_at && <>
-                {libraryFile.kb_known === false ? <p>{lt("reason.unknown_reference")}</p> : <KbColumn file={file} onAdd={onAddToKb} />}
-                {file.kb && <Button size="sm" onClick={onRemoveFromKb}>{t("kb.remove")}</Button>}
+                {libraryFile.kb_known === false ? <p>{lt("reason.unknown_reference")}</p> : <KbColumn file={file} onAdd={leaveDetails(onAddToKb)} />}
+                {file.kb && <Button size="sm" onClick={leaveDetails(onRemoveFromKb)}>{t("kb.remove")}</Button>}
               </>}
               {libraryFile.retention_days != null && <p>
                 {lt("period")} · {libraryFile.retention_days ? lt("days", { n: libraryFile.retention_days }) : lt("off")}
@@ -303,7 +308,7 @@ export function FileDrawer({
     <div className="dr" role="complementary">
       {(!libraryFile || file.deleted_at) && <div className="dr-head">
         <div className="dr-title">{file.filename}</div>
-        <button type="button" className="iact" onClick={onClose} aria-label={td("close")}><CharIcon ch="✕" aria-hidden /></button>
+        <IconButton label={td("close")} icon={<X />} onClick={onClose} />
       </div>}
 
       <div className="dr-scroll">

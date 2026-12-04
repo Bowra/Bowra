@@ -185,17 +185,22 @@ def _match(roster: list[dict[str, str]], query: str) -> tuple[dict[str, str] | N
 async def datarc_workspace_call_context(raw: Any, ctx: Any) -> tuple[Any, dict[str, Any] | None]:
     """The context one Tool call runs on for ``workspace=raw``, or a refusal that read nothing.
 
-    Omitted, blank or the selected workspace return ``ctx`` itself with no Datarc call.
-    Another accessible workspace returns a shallow copy projected onto that workspace and
-    its member; ``ctx`` and the run's selection are never modified.
+    Omitted, blank or the selected workspace return ``ctx`` itself. Another accessible
+    workspace returns a shallow copy projected onto that workspace and its member; the run's
+    selection is never modified. The only change to ``ctx`` is a missing display name of the
+    selected workspace (see ``_fill_selected_name``).
     """
     query, refusal = _requested(raw)
-    if refusal is not None or query is None:
+    if refusal is not None:
         return ctx, refusal
+    if query is None:
+        await _fill_selected_name(ctx)
+        return ctx, None
     state = ensure_datarc_run(ctx)
     current = accepted_datarc_selection(ctx)
     selected_id = str(current.datarc_workspace_id or "")
     if selected_id and _norm(query) in {_norm(selected_id), _norm(current.name or selected_id)}:
+        await _fill_selected_name(ctx)
         return ctx, None
     access = _read_access(ctx, current)
     if access is None or current.client is None:
@@ -209,6 +214,8 @@ async def datarc_workspace_call_context(raw: Any, ctx: Any) -> tuple[Any, dict[s
         return ctx, refusal
     assert chosen is not None
     if chosen["id"] == selected_id:
+        if not str(getattr(ctx, "active_datarc_workspace_name", "") or ""):
+            ctx.active_datarc_workspace_name = chosen["name"]
         return ctx, None
     key = (chosen["id"], connection_revision, current.user_id)
     prepared = state.read_scopes.get(key)
@@ -235,6 +242,35 @@ async def datarc_workspace_call_context(raw: Any, ctx: Any) -> tuple[Any, dict[s
     call_ctx = copy.copy(ctx)
     project_datarc_scope(call_ctx, DatarcExecutionScope(prepared, READ_SCOPE_REVISION))
     return call_ctx, None
+
+
+async def _fill_selected_name(ctx: Any) -> None:
+    """Set the selected workspace's display name when the run was started without it.
+
+    Pinned runs (scheduled, approvals, Slack, workflow solidify) carry the selected ID but no
+    name, so results would record ``context_name: ""``. One roster read, which the connection's
+    reader caches, supplies it. It sets ``ctx.active_datarc_workspace_name`` only: the selection,
+    its revision and its snapshot are unchanged. A failed read or no match leaves it empty.
+    """
+    if str(getattr(ctx, "active_datarc_workspace_name", "") or ""):
+        return
+    state = ensure_datarc_run(ctx)
+    current = accepted_datarc_selection(ctx)
+    selected_id = str(current.datarc_workspace_id or "")
+    if not selected_id:
+        return
+    if current.name:
+        ctx.active_datarc_workspace_name = current.name
+        return
+    if selected_id not in state.selected_names:
+        # Looked up once per run, whatever the outcome, so a failing roster is not retried on every call.
+        state.selected_names[selected_id] = ""
+        access = _read_access(ctx, current)
+        roster = await _roster(ctx, access[0], current.user_id) if access is not None else None
+        name = next((item["name"] for item in roster or () if item["id"] == selected_id), "")
+        state.selected_names[selected_id] = name if name != selected_id else ""
+    if state.selected_names[selected_id]:
+        ctx.active_datarc_workspace_name = state.selected_names[selected_id]
 
 
 ToolHandler = Callable[[dict[str, Any], Any], Awaitable[Any]]

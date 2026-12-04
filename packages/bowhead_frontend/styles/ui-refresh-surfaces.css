@@ -279,11 +279,7 @@
  * ═════════════════════════════════════════════════════════════ */
 :root:root
   :is(
-    .am-dialog footer button,
-    .am-fork-dialog > footer button,
-    .am-filter-sheet > footer button,
-    .artifact-viewer-modal .artifact-viewer-actions a,
-    .artifact-viewer-modal .artifact-viewer-actions button,
+    .artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .rc-inspect-panel .v2-chart-action-btn,
     .reference-parameter-panel footer button,
     .legacy-credits-quota-btn,
@@ -331,17 +327,12 @@
 /* Primary buttons */
 :root:root
   :is(
-    .am-dialog footer button,
-    .am-fork-dialog > footer button,
-    .am-filter-sheet > footer button,
     .rc-inspect-panel .v2-chart-action-btn,
     .reference-parameter-panel footer button,
     .legacy-credits-quota-btn,
     .legacy-share-btn,
     .legacy-ctool-btn
   ):is(
-    .am-action-primary,
-    .am-filter-apply,
     .is-primary,
     .reference-parameter-panel__apply,
     .legacy-credits-quota-btn--primary,
@@ -363,9 +354,10 @@
   --ui-btn-fg: var(--c-accent);
   --ui-btn-press-shadow: none;
 }
-/* Danger buttons: both are confirmation actions in dialog footers (click executes directly); solid red per decision 23 */
+/* Danger buttons: both are confirmation actions in dialog footers (click executes directly); solid red per decision 23.
+ * The Agent unhire confirmation is the shared danger Button in the .am-dialog footer, which the shared rule paints as red text. */
 :root:root
-  :is(.am-dialog footer button, .legacy-share-btn):is(.am-danger-confirm, .legacy-share-btn--danger) {
+  :is(.am-dialog footer .settings-button, .legacy-share-btn):is(.settings-button--danger, .legacy-share-btn--danger) {
   --ui-btn-bg: var(--c-err);
   --ui-btn-bg-hover: var(--c-err-hover);
   --ui-btn-bg-press: var(--c-err);
@@ -374,20 +366,10 @@
   --ui-btn-press-shadow: none;
   --ui-btn-press-filter: brightness(0.92);
 }
-/* The primary action beside result-object ⋯ previously had !important accent border: refresh uses secondary button + accent text (--c-accent-text outside material guarantees 4.5:1) */
-:root:root .artifact-viewer-modal .artifact-viewer-actions .result-object-action-primary {
-  border-color: transparent !important;
-  color: var(--c-accent-text) !important;
-  font-weight: 600 !important;
-}
 /* States */
 :root:root
   :is(
-    .am-dialog footer button,
-    .am-fork-dialog > footer button,
-    .am-filter-sheet > footer button,
-    .artifact-viewer-modal .artifact-viewer-actions a,
-    .artifact-viewer-modal .artifact-viewer-actions button,
+    .artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .rc-inspect-panel .v2-chart-action-btn,
     .reference-parameter-panel footer button,
     .legacy-credits-quota-btn,
@@ -401,11 +383,7 @@
 }
 :root:root
   :is(
-    .am-dialog footer button,
-    .am-fork-dialog > footer button,
-    .am-filter-sheet > footer button,
-    .artifact-viewer-modal .artifact-viewer-actions a,
-    .artifact-viewer-modal .artifact-viewer-actions button,
+    .artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .rc-inspect-panel .v2-chart-action-btn,
     .reference-parameter-panel footer button,
     .legacy-credits-quota-btn,
@@ -418,11 +396,7 @@
 }
 :root:root
   :is(
-    .am-dialog footer button,
-    .am-fork-dialog > footer button,
-    .am-filter-sheet > footer button,
-    .artifact-viewer-modal .artifact-viewer-actions a,
-    .artifact-viewer-modal .artifact-viewer-actions button,
+    .artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .rc-inspect-panel .v2-chart-action-btn,
     .reference-parameter-panel footer button,
     .legacy-credits-quota-btn,
@@ -435,11 +409,7 @@
 }
 :root:root
   :is(
-    .am-dialog footer button,
-    .am-fork-dialog > footer button,
-    .am-filter-sheet > footer button,
-    .artifact-viewer-modal .artifact-viewer-actions a,
-    .artifact-viewer-modal .artifact-viewer-actions button,
+    .artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .rc-inspect-panel .v2-chart-action-btn,
     .reference-parameter-panel footer button,
     .legacy-credits-quota-btn,
@@ -455,11 +425,7 @@
 @media (pointer: coarse) {
   :root:root
     :is(
-      .am-dialog footer button,
-      .am-fork-dialog > footer button,
-      .am-filter-sheet > footer button,
-      .artifact-viewer-modal .artifact-viewer-actions a,
-      .artifact-viewer-modal .artifact-viewer-actions button,
+      .artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
       .rc-inspect-panel .v2-chart-action-btn,
       .reference-parameter-panel footer button,
       .legacy-credits-quota-btn,
@@ -474,15 +440,7 @@
 
 /* ── Icon buttons (close): square control height, transparent background, secondary icon, filled hover ── */
 :root:root
-  :is(
-    .am-filter-close,
-    .am-fork-dialog > header > button,
-    .rc-inspect-close,
-    .kb-upload .kb-x,
-    .legacy-share-close,
-    .legacy-ctool-close,
-    .v2-mobile-drawer-close
-  ) {
+  :is(.legacy-share-close, .legacy-ctool-close, .v2-mobile-drawer-close) {
   box-sizing: border-box;
   display: inline-grid;
   place-items: center;
@@ -502,34 +460,14 @@
   cursor: pointer;
 }
 :root:root
-  :is(
-    .am-filter-close,
-    .am-fork-dialog > header > button,
-    .rc-inspect-close,
-    .kb-upload .kb-x,
-    .legacy-share-close,
-    .legacy-ctool-close,
-    .v2-mobile-drawer-close
-  ):hover:not(:disabled) {
+  :is(.legacy-share-close, .legacy-ctool-close, .v2-mobile-drawer-close):hover:not(:disabled) {
   background: var(--c-fill-1);
   color: var(--c-ink);
 }
 :root:root
-  :is(
-    .am-filter-close,
-    .am-fork-dialog > header > button,
-    .rc-inspect-close,
-    .kb-upload .kb-x,
-    .legacy-share-close,
-    .legacy-ctool-close,
-    .v2-mobile-drawer-close
-  ):focus-visible {
+  :is(.legacy-share-close, .legacy-ctool-close, .v2-mobile-drawer-close):focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
-}
-:root:root .am-filter-close svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* ═════════════════════════════════════════════════════════════
@@ -718,27 +656,6 @@
   font-size: 0.75rem;
 }
 
-/* Period-reset dialog mode switching: underline tabs (batch 2 .ui-tabs--underline spec) */
-:root:root .legacy-credits-mode-tabs {
-  gap: 20px;
-  border-bottom: var(--hairline) solid var(--c-separator);
-}
-:root:root .legacy-credits-mode-tab {
-  padding: 8px 0;
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  border-bottom: 2px solid transparent;
-}
-:root:root .legacy-credits-mode-tab.is-active {
-  color: var(--c-ink);
-  font-weight: 600;
-  border-bottom-color: var(--c-accent);
-}
-:root:root .legacy-credits-mode-tab:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 2px;
-}
 :root:root .legacy-credits-modal-error {
   border-radius: var(--r-2);
 }
@@ -870,7 +787,7 @@
   padding: 5px 10px 5px 6px;
   gap: 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-item);
   background: transparent;
   color: var(--c-ink);
   font-family: var(--font-control);
@@ -2207,71 +2124,6 @@
 }
 :root:root .legacy-share-roster-kept-icon {
   color: var(--c-ink-3);
-}
-/* Search: Component Spec search — filled background, no border, --r-2; focus switches to solid background with focus halo */
-:root:root .legacy-share-search-box {
-  height: var(--control-h-lg);
-  gap: 6px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: var(--c-fill-2);
-  box-shadow: none;
-  color: var(--c-ink-3);
-}
-:root:root .legacy-share-search-box.is-focus {
-  border: 0;
-  background: var(--c-surface);
-  box-shadow:
-    inset 0 0 0 1px var(--c-accent),
-    0 0 0 3px var(--c-accent-soft);
-}
-:root:root .legacy-share-search-input {
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-}
-:root:root .legacy-share-search-input::placeholder {
-  color: var(--c-ink-4);
-}
-@media (pointer: coarse) {
-  :root:root .legacy-share-search-box {
-    height: var(--control-h-touch);
-  }
-}
-/* Candidate dropdown: solid overlay (same layer as dialog, no material), --r-3, rows 32 high, filled hover */
-:root:root .legacy-share-suggest {
-  padding: 6px;
-  border: 0;
-  border-radius: var(--r-3);
-  background: var(--c-surface);
-  box-shadow: var(--shadow-overlay);
-}
-:root:root .legacy-share-suggest-row {
-  min-height: var(--menu-item-h, 32px);
-  padding: 4px 10px;
-  border-radius: var(--r-2);
-}
-:root:root .legacy-share-suggest-row.is-hover {
-  background: var(--c-fill-2);
-}
-:root:root .legacy-share-suggest-name {
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  font-weight: 500;
-}
-:root:root .legacy-share-suggest-meta {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: 0.71875rem;
-}
-:root:root .legacy-share-suggest-add {
-  color: var(--c-accent-text);
-  font-family: var(--font-control);
-}
-:root:root .legacy-share-suggest-more {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
 }
 /* Roster: gap 8 between count and permission note, wrapping when narrow (previously cramped as 3权限 on mobile) */
 :root:root .legacy-share-roster-head {

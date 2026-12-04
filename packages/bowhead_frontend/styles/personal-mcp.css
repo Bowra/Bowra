@@ -112,6 +112,10 @@
   gap: 6px;
   min-width: 0;
 }
+/* A shared Field label (the add wizard opens inside this panel) keeps its 「可选」 marker on the label's line. */
+.personal-mcp-panel label.settings-field__label {
+  display: block;
+}
 .personal-mcp-panel label:has(input[type="checkbox"]) {
   display: flex;
   gap: 10px;
@@ -979,7 +983,7 @@
   }
 }
 
-/* Connections tab: the team 「管理工具源」 layout (summary left, add right, one note line, shared source rows). */
+/* Connections tab: the team 「管理团队工具连接」 layout (summary left, add right, one note line, shared source rows). */
 .personal-mcp-toolbar {
   display: flex;
   flex-wrap: wrap;

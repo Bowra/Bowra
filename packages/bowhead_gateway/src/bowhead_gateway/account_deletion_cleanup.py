@@ -12,7 +12,7 @@ from bowhead_core._db import execute_and_close
 from bowhead_core.account_deletion import AccountDeletionError
 from bowhead_core.account_erasure import _POLICY, _q
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
-from bowhead_core.sqlite_domains import APPENDED_COLUMNS, APPENDED_TABLES, DOMAIN_TARGET_FILES, domain_database_path
+from bowhead_core.sqlite_domains import APPENDED_TABLES, DOMAIN_TARGET_FILES, appended_columns, domain_database_path
 
 
 def _reviewed_secondary(filename: str, tables: dict[str, list[str]], actual: set[str]) -> dict[str, list[str]]:
@@ -27,7 +27,7 @@ def _reviewed_secondary(filename: str, tables: dict[str, list[str]], actual: set
     appended = {table for table, (owner, _revision) in APPENDED_TABLES.items() if owner == domain and table in tables}
     if appended and actual == set(tables) - appended:
         return {
-            table: [column for column in columns if column not in APPENDED_COLUMNS.get(table, ((), ""))[0]]
+            table: [column for column in columns if column not in appended_columns(table)]
             for table, columns in tables.items()
             if table not in appended
         }

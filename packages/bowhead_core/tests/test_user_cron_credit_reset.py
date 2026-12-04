@@ -163,16 +163,22 @@ async def test_current_month_period_start_is_not_due(store: UserStore, tmp_path:
 
 @pytest.mark.asyncio
 async def test_reset_is_idempotent_within_month(store: UserStore, tmp_path: Path) -> None:
-    """重置完立刻再问一次 → 不再 due(period_start 已被推到本月)。"""
+    """A retry with a stale due list cannot refill credit spent after the reset."""
     team = await store.create_team(name="T", max_seats=5)
-    await store.create_user(team_id=team.id, email="u@t.example", password="Passw0rd!", tier="ultra")
+    user = await store.create_user(team_id=team.id, email="u@t.example", password="Passw0rd!", tier="ultra")
     await _set_team_period_start(store.db_path, team.id, "2026-07-01T00:00:00+00:00")
+    await _spend(store.db_path, user.id, 1000)
 
     due = await teams_due_for_monthly_reset(str(store.db_path))
     assert due == [team.id]
     await monthly_credit_reset(str(store.db_path), team_ids=due)
 
     assert await teams_due_for_monthly_reset(str(store.db_path)) == []
+    await _spend(store.db_path, user.id, 2000)
+    result = await monthly_credit_reset(str(store.db_path), team_ids=due)
+    assert result["teams_reset"] == 0
+    assert await _wallet(store.db_path, user.id) == (30_000, 28_000)
+    assert await _ledger(store.db_path, user.id) == [(1000, "period_reset")]
 
 
 @pytest.mark.asyncio
@@ -249,6 +255,31 @@ async def test_reset_writes_no_ledger_row_when_balance_unchanged(store: UserStor
 
     assert await _ledger(store.db_path, u.id) == []
     assert res["ledger_rows"] == 0
+
+
+@pytest.mark.asyncio
+async def test_reset_preserves_member_and_team_balances_above_quota(store: UserStore) -> None:
+    team = await store.create_team(name="T", max_seats=5)
+    user = await store.create_user(team_id=team.id, email="u@t.example", password="Passw0rd!", tier="ultra")
+    await _set_team_period_start(store.db_path, team.id, "2026-07-01T00:00:00+00:00")
+    await _set_tier_credits(store.db_path, team.id, {"ultra": 20_000})
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE users SET credit_balance = 100000 WHERE id = ?", (user.id,))
+        await db.execute("UPDATE teams SET team_credit_balance = team_credit_quota + 1000 WHERE id = ?", (team.id,))
+        await db.commit()
+
+    due = await teams_due_for_monthly_reset(str(store.db_path))
+    result = await monthly_credit_reset(str(store.db_path), team_ids=due)
+
+    assert await _wallet(store.db_path, user.id) == (20_000, 100_000)
+    assert await _ledger(store.db_path, user.id) == []
+    assert result["ledger_rows"] == 0
+    assert await teams_due_for_monthly_reset(str(store.db_path)) == []
+    async with (
+        aiosqlite.connect(store.db_path) as db,
+        db.execute("SELECT team_credit_balance - team_credit_quota FROM teams WHERE id = ?", (team.id,)) as cur,
+    ):
+        assert await cur.fetchone() == (1000,)
 
 
 @pytest.mark.asyncio

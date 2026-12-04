@@ -1320,6 +1320,7 @@ function useSSERunner(
   onSendInitSettled: UseTurnRunnerArgs["onSendInitSettled"],
   onWorkspaceSettingsTurnAccepted: UseTurnRunnerArgs["onWorkspaceSettingsTurnAccepted"],
   onWorkspaceSettingsAccessDenied: UseTurnRunnerArgs["onWorkspaceSettingsAccessDenied"],
+  sendInitFailureShownOnPage: UseTurnRunnerArgs["sendInitFailureShownOnPage"],
 ): TurnRunnerState {
   const [state, setState] = useState<TurnRunnerState>(INITIAL_STATE);
   const pendingSubmissionRef = useRef<{
@@ -2049,14 +2050,17 @@ function useSSERunner(
         if (!ownsPresentation()) return;
         console.error("SSE runner init failed", { status, code });
         const reasonCode = resolveChatSendErrorReason(code, status);
-        if (reasonCode === "team_model_unconfigured") {
-          // credential-readiness D5: branch by can_act (direct admins to configure themselves; provide members
-          // a contact). Fetch role asynchronously; failure falls back to role-neutral baseline (resolver never throws).
-          void resolveModelUnconfiguredPresentation().then((p) => {
-            toast({ kind: "error", text: p.message });
-          });
-        } else {
-          toast({ kind: "error", text: getChatSendErrorMessage(reasonCode) });
+        // When the page's strip states this reason, a toast would repeat it (announced twice) and cover the strip's end.
+        if (!sendInitFailureShownOnPage?.()) {
+          if (reasonCode === "team_model_unconfigured") {
+            // credential-readiness D5: branch by can_act (direct admins to configure themselves; provide members
+            // a contact). Fetch role asynchronously; failure falls back to role-neutral baseline (resolver never throws).
+            void resolveModelUnconfiguredPresentation().then((p) => {
+              toast({ kind: "error", text: p.message });
+            });
+          } else {
+            toast({ kind: "error", text: getChatSendErrorMessage(reasonCode) });
+          }
         }
         setState((s) => ({ ...s, running: false, sendErrorReason: reasonCode }));
       }
@@ -3954,6 +3958,12 @@ export interface UseTurnRunnerArgs {
     turnId: string, binding: NonNullable<ComposerSubmissionWireSnapshot["workspaceSettingsBinding"]>,
   ) => void;
   onWorkspaceSettingsAccessDenied?: (binding: NonNullable<ComposerSubmissionWireSnapshot["workspaceSettingsBinding"]>) => void;
+  /**
+   * Whether the page will show a send-init failure's reason in its own durable strip (`sendErrorReason`). When it
+   * returns true the runner raises no error toast, so the failure is stated and announced once; the toast stays for
+   * pages without the strip, or while the page hides it. Called at failure time.
+   */
+  sendInitFailureShownOnPage?: () => boolean;
   /** Explicit full reference source. Never infer tokens from the display message. */
   referenceInputDocument?: InputDocument | null;
   /** Exact local draft revision captured before a reference POST. */
@@ -4204,6 +4214,7 @@ export function useTurnRunner(args: UseTurnRunnerArgs): TurnRunnerState {
     args.onSendInitSettled,
     args.onWorkspaceSettingsTurnAccepted,
     args.onWorkspaceSettingsAccessDenied,
+    args.sendInitFailureShownOnPage,
   );
   return args.mode === "mock" ? mock : sse;
 }

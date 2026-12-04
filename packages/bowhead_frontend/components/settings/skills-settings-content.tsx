@@ -1,20 +1,9 @@
 "use client";
 
 /**
- * Shared Skills settings content — complete IA/visual redesign (2026-07-10).
- *
- * Three-level IA (verbatim translation of Claude Design handoff,
- * docs/sprints/skills-page-redesign/design-handoff + design brief §2):
- *   ① “我的 skill”: upload + chat-generated combined (origin downgraded to badge), dual-CTA empty state.
- *   ② “团队技能”: team skills visible to current user (workflow_creator flag off → whole group omitted);
- *                      team governance at /team/settings/workflows, switches here affect current user only.
- *   ③ “内置能力库”: four categories (analysis/documents/design/platform,
- *                      frontmatter category authoritative + slug-prefix fallback), collapsible groups.
- * Enable/disable = per-user switch (update after server confirms; “只影响你自己的会话”); foundational skills
- * (analyst-framework/analyst-sop-output-contract) require confirmation to disable.
- * Removed pagination/per-page bulk/checkbox/mono slug as main title.
- * Details = right drawer (components/skill-drawer.tsx, replacing centered modal).
- * Style scope .sset (styles/skills-settings.css).
+ * Shared Skills settings content. See docs/design/Agent-Skill-Tool概念关系.md for
+ * the Skill and Tool management boundaries. The original UI handoff is at
+ * docs/sprints/skills-page-redesign/design-handoff in private revision 2287df83b.
  */
 
 import { useCapabilityManagementDestination } from "@/components/capabilities/capability-management-link";
@@ -75,6 +64,7 @@ import { formatByteSize } from "@/lib/format";
 /** Personal skill storage allowance shown in the storage line. */
 const SKILL_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024;
 import { DialogShell } from "@/components/ui/dialog";
+import { FilterChip, FilterChipGroup } from "@/components/ui/filter-chip";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { Switch } from "@/components/ui/switch";
 import { ErrorNotice } from "@/components/error-notice";
@@ -99,7 +89,7 @@ import {
   X,
 } from "@/components/icons";
 import { randomUuid } from "@/lib/random-id";
-import { CharIcon, CharIconText } from "@/components/char-icon";
+import { CharIconText } from "@/components/char-icon";
 import { AccessRequestPanel } from "@/components/access/access-request-panel";
 import { accessRequestsEnabledFrom } from "@/lib/use-access-requests-enabled";
 
@@ -1172,27 +1162,17 @@ export function SkillsSettingsContent({
                 ) : null}
               </div>
               <div className="chips">
-                {catChips.map(({ key, label }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`fchip${cat === key ? " on" : ""}`}
-                    aria-pressed={cat === key}
-                    onClick={() => setCat(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <span className="sep" />
-                <button
-                  type="button"
-                  className={`fchip toggle${onlyEnabled ? " on" : ""}`}
-                  aria-pressed={onlyEnabled}
-                  onClick={() => setOnlyEnabled((v) => !v)}
-                >
-                  <span className="tk">{onlyEnabled ? <CharIcon ch="✓" /> : ""}</span>
+                <FilterChipGroup
+                  mode="single"
+                  aria-label={t("filter.category_label")}
+                  value={cat}
+                  onValueChange={(next) => setCat(next as CatFilter)}
+                  options={catChips.map(({ key, label }) => ({ value: key, label }))}
+                />
+                <span className="sep" aria-hidden="true" />
+                <FilterChip check pressed={onlyEnabled} onPressedChange={setOnlyEnabled}>
                   {t("filter.only_enabled")}
-                </button>
+                </FilterChip>
               </div>
             </div>
 

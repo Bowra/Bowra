@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/locale";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
 import { agentArtworkStyle } from "./agent-artwork";
 import { agentMark } from "./agent-mark";
+import { EmptyState } from "@/components/ui/state-block";
 
 function formatDate(value: string, locale: string): string {
   return formatDateTime(value, locale, { dateStyle: "medium" }) || value;
@@ -39,13 +40,20 @@ export function AgentReleaseInbox({ totalCount = 0 }: { totalCount?: number }) {
     return () => { cancelled = true; };
   }, [reloadToken]);
 
+  const count = Math.max(totalCount, items.length);
+  // The 待审批 tab already names this page, so there is no card title; one line gives the count and what is reviewed,
+  // in the same form as the 团队智能体 summary line.
   return (
-    <section className="am-release-inbox" aria-labelledby="am-release-inbox-title" aria-busy={loading}>
-      <header>
-        <div><span>{t("release_inbox_eyebrow")}</span><h2 id="am-release-inbox-title">{t("release_inbox_title")}</h2><p>{t("release_inbox_body")}</p></div>
-        <strong>{t("release_inbox_count", { count: Math.max(totalCount, items.length) })}</strong>
-      </header>
-      {error ? <div className="am-release-inbox-empty"><p>{t("release_inbox_failed")}</p><button type="button" onClick={() => setReloadToken((value) => value + 1)}>{t("retry")}</button></div> : loading ? <div className="am-release-inbox-loading"><i /><i /></div> : items.length ? (
+    <section className="am-release-inbox" aria-label={t("release_inbox_title")} aria-busy={loading}>
+      {!error && !loading && items.length ? (
+        <p className="am-mt-summary">
+          <span>{t.rich("release_inbox_count", { count, b: (chunks) => <b>{chunks}</b> })}</span>
+          <span aria-hidden="true">·</span>
+          <span>{t("release_inbox_body")}</span>
+        </p>
+      ) : null}
+      <div className="am-release-inbox-card">
+      {error ? <EmptyState kind="error" layout="list" title={t("release_inbox_failed")} primaryAction={{ label: t("retry"), onClick: () => setReloadToken((value) => value + 1) }} /> : loading ? <div className="am-release-inbox-loading"><i /><i /></div> : items.length ? (
         <div className="am-release-inbox-list" data-layout={queueV2 ? "v2" : undefined}>
           {items.map((item) => (
             <a key={item.candidate_id} href={appPath(`${item.detail_url}&agent_id=${encodeURIComponent(item.agent_id)}`)}>
@@ -55,7 +63,8 @@ export function AgentReleaseInbox({ totalCount = 0 }: { totalCount?: number }) {
             </a>
           ))}
         </div>
-      ) : <div className="am-release-inbox-empty"><strong>{t("release_inbox_empty_title")}</strong><p>{t("release_inbox_empty_body")}</p></div>}
+      ) : <EmptyState layout="list" title={t("release_inbox_empty_title")} body={t("release_inbox_empty_body")} />}
+      </div>
     </section>
   );
 }

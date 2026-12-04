@@ -1,4 +1,5 @@
-"""Repeated identical tool calls (docs/sprints/agent-repeat-guard-2026-11-16/tech-design.md §3.2–§3.5)."""
+"""Repeated identical tool calls (docs/sprints/agent-repeat-guard-2026-11-16/tech-design.md §3.2–§3.5,
+changed by docs/sprints/sandbox-workdir-repeat-loops-2026-12-03/tech-design.md §3.7–§3.8)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from bowhead_core._ref_allowlist import RefAllowlist
 from bowhead_core.agent_coach import register_agent_coach_tools
-from bowhead_core.agent_repeat_guard import RepeatChain, call_key, notice_text, refusal_text, result_digest
+from bowhead_core.agent_repeat_guard import RepeatChain, artifact_contents, call_key, content_arguments, notice_text, refusal_text, result_digest
 from bowhead_core.agent_run_limits import PROGRESS_REFERENCE_KINDS, REPEAT_NOTICE_AT, REPEAT_REFUSE_FROM
 from bowhead_core.kb.management_tools import register_management_tools
 from bowhead_core.tool_registry import ToolRegistry, ToolSchema, ToolSpec
@@ -73,8 +74,9 @@ def test_chain_counts_decisions_and_notices_at_three_and_five() -> None:
     assert [notice_text("python_sandbox", p) is not None for p in positions] == [p in REPEAT_NOTICE_AT for p in positions]
     third = notice_text("python_sandbox", 3)
     fifth = notice_text("python_sandbox", 5)
-    assert third is not None and "call 3 in a row of python_sandbox" in third and "not run" not in third
-    assert fifth is not None and f"From the {REPEAT_REFUSE_FROM}th identical call in a row, the call is not run." in fifth
+    assert third is not None and "python_sandbox has now run 3 times in this run" in third and "not run" not in third
+    assert "input file contents" in third
+    assert fifth is not None and f"From the {REPEAT_REFUSE_FROM}th time, the call is not run." in fifth
 
 
 def test_copies_in_one_decision_count_once() -> None:
@@ -85,16 +87,30 @@ def test_copies_in_one_decision_count_once() -> None:
     assert _observe(chain, 2) == 3
 
 
-def test_another_call_a_changed_result_or_a_failure_breaks_the_chain() -> None:
+def test_calls_in_between_do_not_reset_but_a_changed_result_or_a_failure_does() -> None:
     chain = RepeatChain()
-    for decision in range(4):
+    for decision in range(0, 8, 2):
         _observe(chain, decision)
-    assert _observe(chain, 4, code="print(2)") == 1  # another executed call starts a new chain
-    assert _observe(chain, 5) == 1
-    assert _observe(chain, 6) == 2
-    assert _observe(chain, 7, result=_rerun(stdout="changed\n")) == 1  # same call, new result
-    assert _observe(chain, 8, failed=True) is None  # failures are not part of a chain
-    assert _observe(chain, 9) == 1
+        assert _observe(chain, decision + 1, code=f"print('other {decision}')") == 1  # each other call counts on its own
+    assert chain.executed("python_sandbox", {"code": "print(1)"}) == 4
+    assert _observe(chain, 8) == 5
+    assert _observe(chain, 9, result=_rerun(stdout="changed\n")) == 1  # same call, new result
+    assert _observe(chain, 10, result=_rerun(stdout="changed\n")) == 2
+    assert _observe(chain, 11, failed=True) is None  # a failure resets this call only
+    assert chain.executed("python_sandbox", {"code": "print(1)"}) == 0
+    assert chain.executed("python_sandbox", {"code": "print('other 0')"}) == 1
+    assert _observe(chain, 12) == 1
+
+
+def test_an_alternating_loop_is_refused_from_the_eighth_time() -> None:
+    """the observed deployment an observed task: seven identical runs, one other call, seven more (spike §3)."""
+    chain = RepeatChain()
+    for decision in range(REPEAT_REFUSE_FROM - 1):
+        assert chain.refusal_position("python_sandbox", {"code": "print(1)"}) is None
+        _observe(chain, 2 * decision)
+        _observe(chain, 2 * decision + 1, code="print('verify')")
+    assert chain.refusal_position("python_sandbox", {"code": "print(1)"}) == REPEAT_REFUSE_FROM
+    assert chain.refusal_position("python_sandbox", {"code": "print('verify')"}) == REPEAT_REFUSE_FROM
 
 
 def test_status_polls_and_refused_calls_are_transparent() -> None:
@@ -114,28 +130,83 @@ def test_refused_from_the_eighth_and_positions_keep_counting() -> None:
         _observe(chain, decision)
     assert chain.refusal_position("python_sandbox", {"code": "print(1)"}) is None
     _observe(chain, REPEAT_REFUSE_FROM - 2)
-    assert chain.count == REPEAT_REFUSE_FROM - 1
+    assert chain.executed("python_sandbox", {"code": "print(1)"}) == REPEAT_REFUSE_FROM - 1
     assert chain.refusal_position("python_sandbox", {"code": "print(1)"}) == REPEAT_REFUSE_FROM
     assert chain.refusal_position("python_sandbox", {"code": "print(2)"}) is None
-    chain.note_refused(20)
-    chain.note_refused(20)  # a second copy in the same decision
+    chain.note_refused("python_sandbox", {"code": "print(1)"}, 20)
+    chain.note_refused("python_sandbox", {"code": "print(1)"}, 20)  # a second copy in the same decision
+    chain.note_refused("python_sandbox", {"code": "print(2)"}, 20)  # never ran: nothing to count
     assert chain.refusal_position("python_sandbox", {"code": "print(1)"}) == REPEAT_REFUSE_FROM + 1
-    text = refusal_text("python_sandbox", REPEAT_REFUSE_FROM, chain.count)
-    assert text.startswith("not_run: this is call 8 in a row of python_sandbox") and "the previous 7 returned the same result" in text
+    text = refusal_text("python_sandbox", REPEAT_REFUSE_FROM + 1, chain.executed("python_sandbox", {"code": "print(1)"}))
+    assert text.startswith("not_run: python_sandbox already ran 7 times in this run with exactly the same arguments")
+    assert "It was not run again." in text
 
 
 def test_subagent_return_is_never_refused() -> None:
     chain = RepeatChain()
     for decision in range(REPEAT_REFUSE_FROM + 2):
         chain.observe("subagent_return", {"payload": {}}, result=result_digest({"ok": True}), failed=False, decision=decision)
-    assert chain.count == REPEAT_REFUSE_FROM + 2
+    assert chain.executed("subagent_return", {"payload": {}}) == REPEAT_REFUSE_FROM + 2
     assert chain.refusal_position("subagent_return", {"payload": {}}) is None
 
 
 def test_resumed_run_continues_the_chain_from_retained_invocations() -> None:
     invocations = [SimpleNamespace(tool_name="python_sandbox", arguments={"code": "print(1)"}, result=_rerun(), error=None) for _ in range(4)]
+    invocations.insert(2, SimpleNamespace(tool_name="read", arguments={"key": "a"}, result={"ok": True}, error=None))
     chain = RepeatChain.from_invocations(invocations, is_failure=lambda inv: inv.error is not None, is_status_poll=lambda name: False)
     assert _observe(chain, 0) == 5
+
+
+_DATA_SHA = "a" * 64
+
+
+def _copy_run(input_id: str, output_id: str) -> dict:
+    """One an observed conversation "prepare data" run: the previous copy in, an identical copy out."""
+    return {
+        "ok": True,
+        "result_json": {
+            "input_artifacts": [{"key": "data", "artifact_id": input_id, "size": 120, "sha256": _DATA_SHA}],
+            "outputs": [{"name": "data.json", "artifact_id": output_id, "size": 120, "sha256": _DATA_SHA}],
+        },
+    }
+
+
+def test_input_files_are_compared_by_content() -> None:
+    """Each run declared the previous run's identical copy as input: new ids, same content (spike §2)."""
+    chain = RepeatChain()
+    ids = [f"art_{index:012x}" for index in range(1, REPEAT_REFUSE_FROM + 2)]
+    for decision in range(REPEAT_REFUSE_FROM - 1):
+        arguments = {"code": "copy()", "inputs": {"data": {"artifact_id": ids[decision]}}}
+        result = _copy_run(ids[decision], ids[decision + 1])
+        chain.learn_contents(result)
+        assert chain.observe("python_sandbox", arguments, result=result_digest(result), failed=False, decision=decision) == decision + 1
+    # The next copy's input id was reported as an output of the last run, so it is known before execution.
+    next_arguments = {"code": "copy()", "inputs": {"data": {"artifact_id": ids[REPEAT_REFUSE_FROM - 1]}}}
+    assert chain.refusal_position("python_sandbox", next_arguments) == REPEAT_REFUSE_FROM
+    unknown = {"code": "copy()", "inputs": {"data": {"artifact_id": "art_ffffffffffff"}}}
+    assert chain.refusal_position("python_sandbox", unknown) is None
+
+
+def test_content_digests_are_read_only_from_well_formed_reports() -> None:
+    result = {
+        "outputs": [
+            {"artifact_id": "art_0123456789ab", "sha256": "b" * 64},
+            {"artifact_id": "art_0123456789ac", "sha256": "not-a-digest"},
+            {"artifact_id": "file-1", "sha256": "c" * 64},
+        ],
+        "nested": [[{"artifact_id": "art_0123456789ad", "sha256": "d" * 64}]],
+    }
+    assert artifact_contents(result) == {"art_0123456789ab": "b" * 64, "art_0123456789ad": "d" * 64}
+    contents = artifact_contents(result)
+    assert content_arguments({"a": ["art_0123456789ab", "art_0123456789ab-x"], "b": 1}, contents) == {
+        "a": [f"sha256:{'b' * 64}", "art_0123456789ab-x"],
+        "b": 1,
+    }
+    assert call_key("t", {"f": "art_0123456789ab"}, contents) == call_key("t", {"f": "art_0123456789ff"}, {"art_0123456789ff": "b" * 64})
+    chain = RepeatChain()
+    chain.learn_contents(result)
+    chain.learn_contents({"artifact_id": "art_0123456789ab", "sha256": "e" * 64})  # an artifact keeps its first digest
+    assert chain.contents["art_0123456789ab"] == "b" * 64
 
 
 def test_declared_status_polls_are_exactly_the_built_in_operation_reads() -> None:

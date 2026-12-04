@@ -9,6 +9,7 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { ListTime } from "@/components/ui/list-time";
+import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableRow } from "@/components/ui/table";
 import { appPath } from "@/lib/base-path";
 import { formatShortDateTime } from "@/lib/locale";
@@ -96,9 +97,9 @@ export function MatrixSection({
         )}
       </div>
       {loading ? (
-        <div className="emptyline">{t("loading")}</div>
+        <EmptyState kind="loading" layout="inline" announce="off" title={t("loading")} />
       ) : matrices.length === 0 ? (
-        <div className="emptyline">{t("empty_body_m2")}</div>
+        <EmptyState layout="inline" announce="off" title={t("empty_body_m2")} />
       ) : (
         <Table label={t("crumb_matrices")} className="mx-list-table" frameClassName="mx-list-frame" data-testid="kb-matrix-table">
             <thead>
@@ -147,44 +148,32 @@ export function MatrixSection({
   );
 }
 
+/** The extraction results: one group of the Extraction tables tab, headed like the template groups (name + count + one line). */
 export function TemplateRecordsSection({
   views,
   loading,
   onOpen,
-  variant = "section",
 }: {
   views: TemplateViewSummary[];
   loading: boolean;
   onOpen: (viewId: string) => void;
-  /**
-   * "section" (default): today's Extracted Results view with its own header. "group": one group of the
-   * Extraction tables tab (knowledge bases switch on), headed like the template groups (name + count + one line).
-   */
-  variant?: "section" | "group";
 }) {
   const t = useTranslations("kbMatrix");
   const tn = useTranslations("knowledge_base.nav_v2");
   const tTabs = useTranslations("knowledge_bases.tabs");
   const locale = useLocale();
-  const Root = variant === "group" ? "section" : "div";
   return (
-    <Root className={variant === "group" ? "tgrp" : undefined} data-testid="kb-records-section">
-      {variant === "group" ? (
-        <div className="tgh">
-          <span className="t">{tTabs("results_group")}</span>
-          {loading ? null : <span className="n">{views.length}</span>}
-          <span className="d">{tTabs("results_group_desc")}</span>
-        </div>
-      ) : (
-        <div className="viewhd">
-          <span className="d">{tn("records_desc")}</span>
-        </div>
-      )}
+    <section className="tgrp" data-testid="kb-records-section">
+      <div className="tgh">
+        <span className="t">{tTabs("results_group")}</span>
+        {loading ? null : <span className="n">{views.length}</span>}
+        <span className="d">{tTabs("results_group_desc")}</span>
+      </div>
       {loading ? (
-        <div className="emptyline">{t("loading")}</div>
+        <EmptyState kind="loading" layout="inline" announce="off" title={t("loading")} />
       ) : views.length === 0 ? (
-        <div className="emptyline" data-testid="kb-records-empty">
-          {tn("records_empty")}
+        <div data-testid="kb-records-empty">
+          <EmptyState layout="inline" announce="off" title={tn("records_empty")} />
         </div>
       ) : (
         <div className="mxlist">
@@ -197,6 +186,6 @@ export function TemplateRecordsSection({
           ))}
         </div>
       )}
-    </Root>
+    </section>
   );
 }

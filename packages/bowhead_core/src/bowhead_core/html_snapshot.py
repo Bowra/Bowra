@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bowhead_skill.runtime import _resolve_workdir_root
+
 _LOG = logging.getLogger(__name__)
 
 TRANSFORM_NAME = "html-preview-transform.js"
@@ -110,18 +112,22 @@ async def capture(kind: str, content: bytes) -> HtmlSnapshot:
         raise HtmlSnapshotUnavailable("render_failed")
     if not 0 < len(content) <= MAX_HTML_VIEW_SOURCE:
         raise HtmlSnapshotUnavailable("too_large")
-    root, url, token = (
-        os.environ.get(name, "") for name in ("BOWHEAD_SKILL_WORKDIR_ROOT", "BOWHEAD_SANDBOX_EXECUTOR_URL", "BOWHEAD_SANDBOX_EXECUTOR_TOKEN")
-    )
+    url = os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_URL", "")
+    token = os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "")
     transform = _transform()
-    if not root or not url or not token or transform is None:
+    if not url or not token or transform is None:
         raise HtmlSnapshotUnavailable("renderer_unavailable")
     from bowhead_core.documents.authoring_executor import AuthoringExecutor
 
-    executor = AuthoringExecutor(root=Path(root), url=url, token=token)
     try:
+        root = _resolve_workdir_root()
+        if not root:
+            raise HtmlSnapshotUnavailable("renderer_unavailable")
+        executor = AuthoringExecutor(root=Path(root), url=url, token=token)
         async with asyncio.timeout(READINESS_WAIT_SECONDS):
             readiness = await executor.capabilities()
+    except HtmlSnapshotUnavailable:
+        raise
     except Exception as exc:
         _LOG.info("html_snapshot.failed kind=%s error_type=%s code=%s", kind, type(exc).__name__, getattr(exc, "code", ""))
         raise HtmlSnapshotUnavailable("renderer_unavailable") from exc

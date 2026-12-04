@@ -16,12 +16,12 @@ Having no custom cases does not prevent release and does not require an acceptan
 2. Choose the intended audience and save the sharing settings. If the Agent has personal tools bound, the audience section reminds you that colleagues cannot use them. Check that the other tools available to colleagues are enough for their tasks.
 3. Use the release action offered by the page. Some flows show **Run security checks**; others show **Test this change**, which tests your latest saved draft against the released version in one step. An Agent only you use can be released at any time with **Release as v2** (with an optional release note): the test is information, so a failed, inconclusive or missing test doesn't stop it, and the dialog says in one line what the test showed. Once the test passes, shared Agents use **Submit for review (as v2)**, which also takes an optional release note that reviewers and version history show.
 4. Review warnings, complete required changes, and submit the version.
-5. If approval is required, a team owner or administrator opens **My Agents → Team approvals**, selects **Start review** on the request and approves or declines it:
+5. If approval is required, a team owner or administrator opens **My Agents → Pending approvals** (in the **Team** group; the tab's number counts the waiting requests), selects **Start review** on the request and approves or declines it:
    - The page title is "Review: _Agent name_", with the submission time and the version that approval releases.
    - On a **first share** (until now only the Owner used the Agent), a note asks for a review of the whole configuration, and **Full configuration** is open: approval covers the whole Agent, not only this change. Later shared releases open only **What changed**.
    - **What changed** shows the submission note, then one line per item: who can use it (for example "Only me → 1 member", marked **Wider scope** when it grows), name, one-line description, instructions, model, main responsibility, what it can use, knowledge sources and structured output. Changed items say **Changed**; the rest share one line, "Same as vN". Added and removed Plugins, Tools and Skills are listed separately. The review page does not show the instructions text or a line diff.
    - **Your decision** lists, most important first: what to look at, answer quality, risk and the automatic semantic review. Select **Approve and release vN**, or **Decline…**, choose the main reason in the dialog, then select **Confirm decline**. **Continue reviewing** cancels without submitting a decision. A reviewer who is also the Owner also sees **Withdraw this submission**.
-   - The result appears under the buttons, for example "Approved. v3 is now visible to 1 member". People already using the Agent get an update notice; people who haven't hired it get no notice and need to hire it under **Shared with me**. **Copy link** copies the Agent's link to send them.
+   - The result appears under the buttons, for example "Approved. v3 is now visible to 1 member". People already using the Agent get an update notice; people who haven't hired it get no notice and need to hire it under **Shared with me**. **Copy link** copies the Agent's link to send them, and **Back to pending approvals** (or **‹ Pending approvals** at the top left) returns to the list.
 
 Version evaluation is enabled by default. Choose a Space you can access for the comparison, wait for the results, and resolve any blocking issues. Releasing an Agent only you use is your decision, whatever the test says; publishing for other members requires a passing test and team review. Your administrator can explicitly disable version evaluation.
 
@@ -39,7 +39,7 @@ Colleagues newly added to the audience get no notice; they hire the Agent under 
 
 ## Update or withdraw
 
-Save and release a new version when behavior changes. Existing colleagues may continue to use the prior published version until the new version is approved and available. Withdraw sharing or disable the Agent when it must no longer be used; review dependent Skills and workflows first.
+Save and release a new version when behavior changes. Existing colleagues may continue to use the prior published version until the new version is approved and available. Withdraw sharing or disable the Agent when it must no longer be used; review dependent Skills first.
 
 You do not need to republish after editing a Skill the Agent uses. From its next call, the published Agent uses the latest approved version of a team Skill and the current version of your personal Skill.
 

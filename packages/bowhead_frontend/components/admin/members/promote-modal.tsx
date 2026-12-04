@@ -17,6 +17,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { AlertTriangle, Shield } from "@/components/icons";
+import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
@@ -153,9 +154,7 @@ export function PromoteModal({
       )}
     >
       <div className="target-info">
-        <div className="target-info__avatar" aria-hidden="true">
-          {(member.display_name || member.email).slice(0, 1).toUpperCase()}
-        </div>
+        <Avatar name={member.display_name || member.email} self={isSelf} />
         <div className="target-info__body">
           <div className="target-info__name">
             {member.display_name || member.email}

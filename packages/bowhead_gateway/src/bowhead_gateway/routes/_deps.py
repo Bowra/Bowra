@@ -3,7 +3,7 @@
 require_team_admin — 当前团队 owner/team_admin 门；credit 系依赖按
 credit_capabilities_for_role 的角色能力矩阵执行；审计管理员和普通成员不取得额度管理权。
 
-设计见 docs/V3-admin-credits-tech-design.md §1.1.
+设计见 docs/design/credits-administration.md#11-role-and-action-guards.
 """
 
 from __future__ import annotations

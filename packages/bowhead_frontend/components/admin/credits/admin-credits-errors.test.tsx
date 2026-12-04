@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -69,6 +70,14 @@ function codedError(status: number, code: string): Response {
       headers: { "content-type": "application/json" },
     },
   );
+}
+
+function periodResetPreviewResponse(): Response {
+  return Response.json({
+    ok: false,
+    preview: { users: [], custom_quota_overrides: [], team_balance_before: 100, team_balance_after: 100 },
+    affected_users: 0,
+  });
 }
 
 function renderLocalized(
@@ -150,21 +159,70 @@ describe.each(locales)("admin credit errors — $locale", (entry) => {
     expectNoTechnicalErrorText();
   });
 
-  it("localizes period-reset load failures", async () => {
-    vi.spyOn(global, "fetch").mockResolvedValueOnce(
-      codedError(404, "team_not_found"),
+  it("requires a successful preview of the selected period reset mode", async () => {
+    const responses = [
+      periodResetPreviewResponse(), codedError(404, "team_not_found"), periodResetPreviewResponse(), Response.json({ ok: true }),
+    ];
+    const requests: unknown[] = [];
+    vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/admin/credits/period-reset")) return Response.json({});
+      requests.push(JSON.parse(String(init?.body)));
+      const response = responses.shift();
+      if (!response) throw new Error("Unexpected period reset request");
+      return response;
+    });
+    const onSuccess = vi.fn();
+    const modal = (mode: "balance_only" | "balance_and_quota") => (
+      <PeriodResetModal mode={mode} onClose={vi.fn()} onSuccess={onSuccess} onSwitchMode={vi.fn()} />
     );
-    renderLocalized(
-      entry,
-      <PeriodResetModal
-        mode="balance_only"
-        onClose={vi.fn()}
-        onSuccess={vi.fn()}
-        onSwitchMode={vi.fn()}
-      />,
-    );
+    const { rerender } = renderLocalized(entry, modal("balance_only"));
+    const confirm = () => screen.getByRole("button", { name: entry.messages.admin.credits.reset_confirm });
+    await screen.findByText("team_balance: 100 → 100");
+    expect(confirm().getAttribute("aria-disabled")).not.toBe("true");
 
+    rerender(
+      <NextIntlClientProvider locale={entry.locale} messages={entry.messages}>
+        {modal("balance_and_quota")}
+      </NextIntlClientProvider>,
+    );
     expect(await screen.findByText(entry.teamMissing)).toBeTruthy();
     expectNoTechnicalErrorText();
+    expect(confirm().getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByText("team_balance: 100 → 100")).toBeNull();
+    fireEvent.click(confirm());
+    expect(requests).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: entry.messages.common.retry }));
+    await screen.findByText("team_balance: 100 → 100");
+    fireEvent.click(confirm());
+    expect(requests).toEqual([
+      { mode: "balance_only", confirm: false },
+      { mode: "balance_and_quota", confirm: false },
+      { mode: "balance_and_quota", confirm: false },
+      { mode: "balance_and_quota", confirm: true },
+    ]);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
   });
+});
+
+it("reloads the preview before confirming again after a reset cooldown", async () => {
+  const entry = locales[1];
+  const cooldown = codedError(429, "credit_period_reset_cooldown");
+  cooldown.headers.set("Retry-After", "1");
+  const fetch = vi.spyOn(global, "fetch")
+    .mockResolvedValueOnce(periodResetPreviewResponse())
+    .mockResolvedValueOnce(cooldown)
+    .mockResolvedValueOnce(periodResetPreviewResponse());
+  renderLocalized(entry, <PeriodResetModal mode="balance_only" onClose={vi.fn()} onSuccess={vi.fn()} onSwitchMode={vi.fn()} />);
+  const confirm = screen.getByRole("button", { name: entry.messages.admin.credits.reset_confirm });
+  await screen.findByText("team_balance: 100 → 100");
+  fireEvent.click(confirm);
+
+  const retry = await screen.findByRole("button", { name: entry.messages.common.retry }, { timeout: 3_000 });
+  expect(confirm.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.queryByText("team_balance: 100 → 100")).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText("team_balance: 100 → 100");
+  expect(confirm.getAttribute("aria-disabled")).not.toBe("true");
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).confirm)).toEqual([false, true, false]);
 });

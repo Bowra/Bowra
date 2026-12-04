@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { decls, norm, parseRules, PREFIX, read, splitSelectors, stripComments, type Rule } from "./css-contract";
+import { decls, norm, parseRules, PREFIX, read, specificity, splitSelectors, stripComments, type Rule } from "./css-contract";
 
 function section(rel: string, marker: string, end?: string): Rule[] {
   const css = read(rel);
@@ -116,8 +116,7 @@ describe("Results controls", () => {
 
   it("toolbar and state buttons are secondary buttons: filled, borderless, system font, control height", () => {
     for (const sel of [
-      ".result-file-viewer .artifact-viewer-actions button",
-      ".result-file-viewer .artifact-viewer-actions a",
+      ".result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button))",
       ".results-explorer-state button",
       ".code-run-actions button",
     ]) {
@@ -131,11 +130,12 @@ describe("Results controls", () => {
     }
   });
 
-  it("one accent-text primary per toolbar: the first of two adjacent primaries drops back to ink", () => {
-    expect(rule(RESULTS, ".result-file-viewer .result-object-action-primary")).toMatchObject({ color: "var(--c-accent-text) !important" });
-    expect(rule(RESULTS, ".result-file-viewer .result-object-action-primary:has(+ .result-object-action-primary)")).toMatchObject({
-      color: "var(--c-ink) !important",
-    });
+  it("leaves shared Buttons in the object toolbar to their own variant (the one accent action), at the same specificity", () => {
+    const toolbar = RESULTS.find((r) => r.selector.includes(".result-file-viewer .artifact-viewer-actions") && r.selector.includes("results-nav-footer button"));
+    expect(toolbar).toBeDefined();
+    expect(toolbar!.selector).not.toMatch(/\.artifact-viewer-actions (a|button)\b/);
+    expect(specificity(toolbar!.selector)).toEqual([0, 4, 1]);
+    expect(RESULTS.some((r) => r.selector.includes("result-object-action-primary"))).toBe(false);
   });
 
   it("return bars are ghost toolbar buttons", () => {
@@ -189,10 +189,8 @@ describe("Object detail: no nested card", () => {
 });
 
 describe("States and icon tiers", () => {
-  it("state titles 14/600, state icon 20, error icon in the error colour", () => {
+  it("state titles 14/600 (the Results list states are the shared EmptyState)", () => {
     expect(rule(RESULTS, ".results-explorer-state strong")).toMatchObject({ "font-size": "var(--fs-base)", "font-weight": "600" });
-    expect(rule(RESULTS, ".results-state-icon svg")).toEqual({ width: "20px", height: "20px" });
-    expect(rule(RESULTS, ".results-state-icon[data-tone=\"error\"]")).toEqual({ color: "var(--c-err)" });
   });
 
   it("every svg size in the section is a 14 / 16 / 20 tier", () => {

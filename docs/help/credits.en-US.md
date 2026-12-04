@@ -10,7 +10,7 @@ Use this guide when you see an exhausted-credit message or need to allocate cred
 - Charges are based on the content actually processed in a turn and are applied when that turn finishes.
 - New work counts input, cache-hit input, and output tokens separately for each model. Each count is multiplied by the rate captured for that model call; the weighted counts are added across the work, divided by 1,000, and rounded up once. The default multipliers are all 1. Older entries keep their original calculation. A provider that reports cached tokens separately from input may show a different charge under the new calculation even with all three multipliers at 1.
 - A person needs both personal credit and credit remaining in the team pool to start new analysis.
-- Monthly allowances reset with the plan. Unused credit does not carry over.
+- At the start of each monthly period, personal balances and the team pool are topped up to their monthly allowances. Balances at or above the allowance carry over in full.
 
 ## Check and recover from exhausted credit
 
@@ -32,5 +32,7 @@ You can also change a member's allowance, plan, or balance directly. Confirm tha
 To keep a copy of a member's credit history, open their details from **Users** and select **Download credit ledger CSV**. The file contains that member's ledger; the **Download CSV** menu on the main credits page has team-wide exports.
 
 The usage details show the recorded model for each new model charge. Expand a row to see the input, cached input, and output counts and the multipliers used. Work that used several models lists each model separately. If a call cannot be matched to a confirmed model receipt, its remaining usage is shown as unknown and uses multipliers of 1; older records may also have no model. The member ledger CSV includes model names and the recorded model usage.
+
+Use **Period reset** to apply the same top-up rule to the team pool and active members. You can use existing member allowances or also update them from the plan defaults. Review the preview before confirming. If it fails to load, select **Retry**. You can run a manual reset once every 24 hours.
 
 Related: [Team roles and permissions](permissions/team-roles.en-US.md).

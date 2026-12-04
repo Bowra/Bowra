@@ -96,8 +96,12 @@ it("restores an earlier version into the editor, names the version it becomes, a
   vi.mocked(saveSpaceInstructions).mockResolvedValue({ ...current, version: 3, content: "Formal tone." });
   renderIntl(<SpaceInstructions />, { locale: "en-US" });
   fireEvent.change(await editor(), { target: { value: "My draft" } });
-  fireEvent.click(await screen.findByRole("button", { name: /^Version 1/ }));
-  expect(screen.getByText(labels.history_first)).toBeTruthy();
+  const row = await screen.findByRole("button", { name: /^Version 1/ });
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  expect(document.getElementById(row.getAttribute("aria-controls") ?? "")?.hidden).toBe(true);
+  fireEvent.click(row);
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(document.getElementById(row.getAttribute("aria-controls") ?? "")?.contains(screen.getByText(labels.history_first))).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: labels.restore }));
   expect((await editor()).value).toBe("Formal tone.");
   expect(screen.getByText(fill(labels.restoring_notice, { version: 1, next: 3, current: 2 }))).toBeTruthy();

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Settings tab of one knowledge base (FEATURE_KNOWLEDGE_BASES, PRD §4.2): name and description, owner and
+ * The Settings tab of one knowledge base (PRD §4.2): name and description, owner and
  * transfer, and the danger zone "Delete knowledge base…". Only managers see the tab.
  *
  * - Saving sends the revision the form was read from; a revision conflict says so and offers a reload.
@@ -22,6 +22,7 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
 import { SectionHeading } from "@/components/ui/section-heading";
+import { EmptyState } from "@/components/ui/state-block";
 import { ApiError } from "@/lib/api-client";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { kbFileError } from "@/lib/kb-file-error";
@@ -353,10 +354,12 @@ function KbTransferDialog({
         ) : members === null ? (
           <LoadingSkeleton rows={3} label={ts("candidates_loading")} />
         ) : candidates.length === 0 ? (
-          <div className="kbp-transfer__empty" data-testid="kb-transfer-empty">
-            <p>{ts("transfer_empty")}</p>
-            {onOpenMembers ? <Button size="sm" onClick={onOpenMembers}>{ts("open_members")}</Button> : null}
-          </div>
+          <EmptyState
+            layout="inline"
+            title={ts("transfer_empty")}
+            primaryAction={onOpenMembers ? { label: ts("open_members"), onClick: onOpenMembers } : undefined}
+            data-testid="kb-transfer-empty"
+          />
         ) : (
           <RadioGroup
             className="kbp-transfer__list"

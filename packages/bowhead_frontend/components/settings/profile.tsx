@@ -33,6 +33,7 @@ import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { SaveBar } from "@/components/ui/save-bar";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { getUserSettings, getUserSettingsView, setUserSetting } from "@/lib/api";
 import { apiVoid } from "@/lib/api-client";
 import { AccountDeletionControl } from "@/components/settings/account-deletion";
@@ -168,28 +169,22 @@ export function SettingsProfile() {
       tone: "discard",
     });
 
+  const header = <SettingsPageHeader title={t("title")} description={t("subtitle")} />;
   if (!me) {
-    // Keep the header and replace the content with grouped-card skeletons (Page Layout Spec §4).
-    if (!err) {
-      return (
-        <div className="legacy-profile-page">
-          <h1 className="ui-page-title legacy-profile-title">{t("title")}</h1>
-          <p className="ui-page-desc legacy-profile-desc">{t("subtitle")}</p>
-          <LoadingSkeleton variant="form" rows={3} label={t("loading")} />
-        </div>
-      );
-    }
-    return <Notice tone="error">{err}</Notice>;
+    // Keep the header and replace the content with grouped-card skeletons, or the load failure (Page Layout Spec §4).
+    return (
+      <div className="legacy-profile-page">
+        {header}
+        {err ? <Notice tone="error">{err}</Notice> : <LoadingSkeleton variant="form" rows={3} label={t("loading")} />}
+      </div>
+    );
   }
 
   const numberFormatter = new Intl.NumberFormat(undefined);
 
   return (
     <div className="legacy-profile-page">
-      <h1 className="ui-page-title legacy-profile-title">{t("title")}</h1>
-      <p className="ui-page-desc legacy-profile-desc">
-        {t("subtitle")}
-      </p>
+      {header}
 
       {msg ? <Notice tone="success">{msg}</Notice> : null}
       {err ? <Notice tone="error">{err}</Notice> : null}

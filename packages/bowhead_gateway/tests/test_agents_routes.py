@@ -3825,6 +3825,45 @@ async def test_knowledge_source_catalog_and_original_writer_use_current_actor_ac
     assert reopened["working_copy"]["definition"]["knowledge_access"]["file_ids"] == ["kbf_visible"]
 
 
+@pytest.mark.asyncio
+async def test_knowledge_source_catalog_checks_access_once_per_space(app_client, monkeypatch) -> None:
+    """Each check builds the caller's access context, so the catalog decides a Space's files together."""
+    from unittest.mock import AsyncMock
+
+    from bowhead_gateway import agent_knowledge_sources
+
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
+    client, db_path = app_client
+    _enable_revisioned_agent(db_path, audience_mode="private")
+    files = [
+        SimpleNamespace(file_id=f"kbf_note{i}", filename=f"Notes {i}", scope="personal", scope_id="user_1", team_id="team_1", soft_deleted_at=None)
+        for i in range(3)
+    ]
+    client._transport.app.state.kb_files_store = SimpleNamespace(
+        get=AsyncMock(side_effect=lambda identity: next((f for f in files if f.file_id == identity), None)),
+        list_active_for_team_all_scopes=AsyncMock(return_value=files),
+    )
+    decided = []
+    authorizer = agent_knowledge_sources.kb_file_authorizer
+
+    def recorded(*args, **kwargs):
+        authorize = authorizer(*args, **kwargs)
+        batch = authorize.batch
+
+        async def recorded_batch(group, *rest, **options):
+            decided.append([file.file_id for file in group])
+            return await batch(group, *rest, **options)
+
+        authorize.batch = recorded_batch
+        return authorize
+
+    monkeypatch.setattr(agent_knowledge_sources, "kb_file_authorizer", recorded)
+    response = await client.get("/api/v1/agents/osa_1/knowledge-sources")
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["items"]] == ["kbf_note0", "kbf_note1", "kbf_note2"]
+    assert decided == [["kbf_note0", "kbf_note1", "kbf_note2"]]
+
+
 @pytest.fixture(scope="module")
 def knowledge_files_schema(tmp_path_factory) -> Path:
     from alembic import command
@@ -3919,15 +3958,14 @@ async def test_knowledge_base_picker_waits_for_the_backfill_and_saves_only_usabl
             )
         connection.commit()
     client._transport.app.state.kb_files_store = KbFilesStore(files_db)
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
     url = "/api/v1/agents/osa_1/knowledge-base-sources"
 
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "0")
     off = await client.get(url)
     assert off.status_code == 200, off.text
     assert off.json() | {"max_selected": None} == {"enabled": False, "state": "disabled", "groups": [], "selected_items": [], "max_selected": None}
 
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1")
     state = {"value": "preparing"}
 
     async def backfill_state(_app, _team_id, *, start=True):

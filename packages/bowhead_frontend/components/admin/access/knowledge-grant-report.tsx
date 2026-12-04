@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Access control › Knowledge base grants (organization phase 1, slice 6; rendered only while `/me` reports
- * `capabilities.knowledge_bases`). Read-only: every `kb_scope` and `kb_file` grant of the Team with who it
+ * Access control › Knowledge base grants (organization phase 1, slice 6). Read-only: every `kb_scope` and `kb_file`
+ * grant of the Team with who it
  * applies to, its target by name, what it restricts today (and whether enforcement is on) and the knowledge
  * base members it would map to. Grants keep narrowing and never grant access; the mapping applies nothing.
  */
@@ -10,7 +10,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
+import { LoadMore } from "@/components/ui/load-more";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { EmptyState } from "@/components/ui/state-block";
 import { ApiError } from "@/lib/api-client";
 import { formatDateYMD } from "@/lib/format";
 import { knowledgeBaseName } from "@/lib/knowledge-base-display";
@@ -28,11 +30,10 @@ type Translator = (key: string, values?: Record<string, string | number>) => str
 /** Stored grant permissions with a label under `admin.access.grant.permission`. */
 const PERMISSION_LABELS = new Set(["view", "read", "use", "invoke", "edit", "write", "manage", "share", "admin"]);
 
-/** Localized load failure: 403 role, 404 switched off meanwhile, 422 stale page position, otherwise retry. */
+/** Localized load failure: 403 role, 422 stale page position, otherwise retry. */
 export function grantReportErrorKey(error: unknown): string {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === 403) return "load_forbidden";
-  if (status === 404) return "load_unavailable";
   if (status === 422) return "cursor_invalid";
   return "load_failed";
 }
@@ -343,28 +344,30 @@ export function KnowledgeGrantReport({ refreshKey = 0 }: { refreshKey?: number }
       ) : null}
       {loading && !report ? <LoadingSkeleton rows={2} label={t("loading")} /> : null}
       {error ? (
-        <div className="kb-grant-report__error">
-          <p role="alert">{error.message}</p>
-          <ErrorDiagnosticsInline error={error.error} surface="settings" />
-          <button type="button" className="ui-btn" onClick={() => setAttempt((n) => n + 1)}>{t("retry")}</button>
-        </div>
+        <EmptyState
+          kind="error"
+          layout="plain"
+          title={error.message}
+          primaryAction={{ label: t("retry"), onClick: () => setAttempt((n) => n + 1) }}
+          aside={<ErrorDiagnosticsInline error={error.error} surface="settings" />}
+        />
       ) : null}
-      {report && report.items.length === 0 ? <p className="kb-grant-report__empty">{t("empty")}</p> : null}
+      {report && report.items.length === 0 ? <EmptyState layout="inline" title={t("empty")} /> : null}
       {report && report.items.length > 0 ? (
         <ul className="kb-grant-report__list" aria-label={t("title")}>
           {report.items.map((item) => <GrantReportRow key={item.grant_id} item={item} enforced={report.enforced} />)}
         </ul>
       ) : null}
-      {moreError ? (
-        <div className="kb-grant-report__error">
-          <p role="alert">{moreError.message}</p>
-          <ErrorDiagnosticsInline error={moreError.error} surface="settings" />
-        </div>
-      ) : null}
-      {report?.next_cursor ? (
-        <button type="button" className="ui-btn kb-grant-report__more" onClick={() => void loadMore()} disabled={moreLoading}>
-          {moreLoading ? t("loading_more") : t("load_more")}
-        </button>
+      {report ? (
+        <LoadMore
+          hasMore={Boolean(report.next_cursor)}
+          loading={moreLoading}
+          // A failed batch keeps the report's own wording, which asks to press Load more again, so the retry
+          // button keeps that name; LoadMore adds the diagnostics.
+          error={moreError ? (moreError.error ?? moreError) : undefined}
+          labels={{ more: t("load_more"), loading: t("loading_more"), retry: t("load_more"), failed: moreError?.message }}
+          onLoadMore={loadMore}
+        />
       ) : null}
       <style jsx>{`
         .kb-grant-report {
@@ -389,8 +392,7 @@ export function KnowledgeGrantReport({ refreshKey = 0 }: { refreshKey?: number }
           letter-spacing: 0;
         }
         .kb-grant-report__head span,
-        .kb-grant-report__intro,
-        .kb-grant-report__empty {
+        .kb-grant-report__intro {
           color: var(--c-ink-3);
           font-size: 0.75rem;
         }
@@ -412,20 +414,6 @@ export function KnowledgeGrantReport({ refreshKey = 0 }: { refreshKey?: number }
           margin: 0;
           padding: 0;
           list-style: none;
-        }
-        .kb-grant-report__error {
-          display: grid;
-          gap: 8px;
-          justify-items: start;
-          margin-bottom: 12px;
-          color: var(--c-err-ink);
-          font-size: 0.8125rem;
-        }
-        .kb-grant-report__error p {
-          margin: 0;
-        }
-        .kb-grant-report__more {
-          margin-top: 10px;
         }
         .kb-grant-report__pill {
           display: inline-flex;

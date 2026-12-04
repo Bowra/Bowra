@@ -24,7 +24,7 @@ In einer normalen Unterhaltung kann ein Agent eine Fragekarte anzeigen, um einen
 
 ## Agent, Methode oder Tool auswählen
 
-Wenn der Editor ein Auswahlmenü für Kurzbefehle anzeigt, geben Sie `@` ein, um einen Agent auszuwählen, und `/`, um eine verfügbare Methode, ein Tool oder eine Capability auszuwählen. Deaktivierte Einträge sind nicht verfügbar; die Erklärung im Menü zeigt den Grund. Ausgewählte Ressourcen erscheinen als Chips im Editor. Wählen Sie einen Chip aus oder fokussieren Sie ihn mit der Tabulatortaste und drücken Sie die Eingabetaste, um erforderliche Parameter auszufüllen. **Parameter anwenden** aktualisiert den Entwurf; die Aufgabe muss anschließend noch gesendet werden.
+Wenn der Editor ein Auswahlmenü für Kurzbefehle anzeigt, geben Sie `@` ein, um einen Agent auszuwählen, und `/`, um einen verfügbaren Skill, ein Ergebnis oder ein Tool auszuwählen. Deaktivierte Einträge sind nicht verfügbar; die Erklärung im Menü zeigt den Grund. Ausgewählte Ressourcen erscheinen als Chips im Editor. Wählen Sie einen Chip aus oder fokussieren Sie ihn mit der Tabulatortaste und drücken Sie die Eingabetaste, um erforderliche Parameter auszufüllen. **Parameter anwenden** aktualisiert den Entwurf; die Aufgabe muss anschließend noch gesendet werden.
 
 Wenn eine Aufgabe einen Datarc-Arbeitsbereich benötigt, wählen Sie bei der Aufforderung einen Eintrag aus der Liste aus. Die ursprüngliche Aufgabe und ihre Anhänge bleiben während der Auswahl verfügbar. Eine zurückgezogene Datei, geänderte Berechtigung oder abgelaufene Aufgabenmaterialien können die Fortsetzung verhindern.
 

@@ -3,8 +3,8 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import messages from "../../edition/shared-messages/zh-CN.json";
 import { parseResultsQueryResponse, type ResultItemDTO, type ResultsQueryRequest } from "../../lib/results-api";
 
-// In-place Word editing (docs/sprints/docx-inline-edit-2026-11-26/tech-design.md §8; canvas W1–W10),
-// behind FEATURE_DOCX_INLINE_EDIT: the Results preview shows a Word file's pages, 编辑 opens the
+// In-place Word editing (docs/sprints/docx-inline-edit-2026-11-26/tech-design.md §8; canvas W1–W10):
+// the Results preview shows a Word file's pages, 编辑 opens the
 // editor in the shared shell, paragraphs are found on the PDF.js text of the pages and edited there.
 
 const apiPort = process.env.PLAYWRIGHT_API_PORT ?? "18080";
@@ -82,13 +82,6 @@ function inventory(id: string, version: number, overrides: Record<string, unknow
 async function openDocument(page: Page, options: { refusal?: string } = {}) {
   const state = { latest: "art_doc_1", saved: null as unknown, gone: false };
   await page.request.post(`http://127.0.0.1:${apiPort}/api/v1/_test/reset`);
-  await page.route("**/api/v1/auth/me", async (route: Route) => {
-    const response = await route.fetch();
-    const body = await response.json() as { capabilities?: Record<string, unknown> };
-    await route.fulfill({ response, json: { ...body, capabilities: {
-      ...(body.capabilities ?? {}), docx_inline_edit: true,
-    } } });
-  });
   await page.route("**/api/v1/chat/sessions/*/reference-queue?*", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/v1/results/capabilities", (route) => route.fulfill({ json: {
     dto_version: 1, workspace: true, complete_list: true, scale_nav: true, max_page_size: 50,

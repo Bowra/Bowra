@@ -96,23 +96,6 @@
 .toolSpacer { flex: 1 1 0; min-width: 8px; }
 .hint { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--c-ink-3); font-size: var(--fs-sm); text-overflow: ellipsis; }
 
-/* One notice at a time under the toolbar. */
-.noticeRow {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  box-sizing: border-box;
-  padding: 6px 12px 6px 16px;
-  background: var(--c-surface-2);
-  box-shadow: inset 0 calc(-1 * var(--hairline, 1px)) 0 var(--c-separator);
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-.noticeText { flex: 1 1 auto; min-width: 0; }
-
 /* Body: page strip, page, panel, icon rail. */
 .body { display: flex; flex: 1; min-height: 0; }
 .strip {

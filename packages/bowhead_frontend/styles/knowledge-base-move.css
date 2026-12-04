@@ -1,4 +1,4 @@
-/* Knowledge bases (FEATURE_KNOWLEDGE_BASES, organization phase 1 slice 4): knowledge-base-move. Tokens only; font sizes in rem.
+/* Knowledge bases (organization phase 1 slice 4): knowledge-base-move. Tokens only; font sizes in rem.
  * Target picker ("Add to" in upload and Add from Files, the move dialog's list), the move dialog, and the file details rows
  * "Knowledge base" / "Who has access". */
 
@@ -74,11 +74,6 @@
 .kb-target-option:disabled .kb-target-option__meta,
 .kb-target-option:disabled .kb-target-option__dot {
   opacity: 0.55;
-}
-.kb-target-empty {
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--c-ink-2);
 }
 
 /* Upload dialog and Files page "Add to knowledge base": a long list scrolls inside the dialog body. */

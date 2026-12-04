@@ -59,12 +59,8 @@ describe("mappings start with the :root:root prefix", () => {
 
 describe("mappings (Page Layout Spec)", () => {
   it("成员页：「你的角色」不是页头徽标，工具行字段名只给读屏、同排居中", () => {
-    expect(exact(".settings-people-hero__actions > .people-role-pill.people-role-pill")).toMatchObject({
-      background: "transparent",
-      "box-shadow": "none",
-      padding: "0",
-      color: "var(--c-ink-3)",
-    });
+    expect(exact(".people-role-note")).toMatchObject({ color: "var(--c-ink-3)", "font-size": "var(--fs-sm)" });
+    expect(exact(".people-role-note strong")).toMatchObject({ color: "var(--c-ink-2)", "font-weight": "600" });
     expect(exact(".people-list-toolbar > .settings-field > .settings-field__label")).toMatchObject({ position: "absolute", width: "1px", clip: "rect(0 0 0 0)" });
     expect(exact(".people-list-toolbar")).toMatchObject({ "align-items": "center" });
   });

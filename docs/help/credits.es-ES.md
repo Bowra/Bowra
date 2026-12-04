@@ -8,7 +8,7 @@ Use esta guía cuando vea un mensaje de créditos agotados o necesite asignar cr
 - Los cargos se basan en el contenido realmente procesado durante un turno y se aplican al finalizarlo.
 - El trabajo nuevo cuenta por separado los tokens de entrada, entrada recuperada de caché y salida de cada modelo. Cada recuento se multiplica por la tarifa registrada para esa llamada; los recuentos ponderados se suman para todo el trabajo, se dividen entre 1000 y se redondean hacia arriba una sola vez. Los multiplicadores predeterminados son 1. Los registros antiguos conservan su cálculo original. Un proveedor que informe de los tokens en caché por separado de la entrada puede mostrar un cargo distinto con el cálculo nuevo incluso si los tres multiplicadores son 1.
 - Una persona necesita créditos personales y créditos disponibles en el fondo del equipo para iniciar análisis nuevo.
-- Las asignaciones mensuales se reinician con el plan. Los créditos no utilizados no se acumulan.
+- Al comienzo de cada período mensual, los saldos personales y el fondo del equipo se recargan hasta su cuota mensual. Los saldos iguales o superiores a esa cuota se conservan íntegramente.
 
 ## Comprobar y resolver créditos agotados
 
@@ -32,5 +32,7 @@ También puede cambiar directamente la asignación, el plan o el saldo de un mie
 Para guardar una copia del historial de créditos de un miembro, abra sus detalles desde **Usuarios** y seleccione **Descargar libro de créditos CSV**. El archivo contiene el libro de ese miembro; el menú **Descargar CSV** de la página principal ofrece exportaciones de todo el equipo.
 
 Los detalles de uso muestran el modelo registrado para cada cargo nuevo. Despliegue una fila para ver los recuentos de entrada, entrada en caché y salida y los multiplicadores usados. Si se usaron varios modelos, cada uno aparece por separado. Si una llamada no se puede asociar con un recibo confirmado del modelo, el uso restante aparece como desconocido y usa multiplicadores de 1; los registros antiguos también pueden carecer de modelo. El CSV del libro del miembro incluye los nombres de modelos y el uso registrado.
+
+Use **Restablecimiento del periodo** para aplicar la misma regla de recarga al fondo del equipo y a los miembros activos. Puede usar sus cuotas actuales o actualizarlas según los valores predeterminados del plan. Revise la vista previa antes de confirmar. Si no se carga, seleccione **Reintentar**. Puede realizar un restablecimiento manual cada 24 horas.
 
 Relacionado: [Roles y permisos del equipo](permissions/team-roles.en-US.md).

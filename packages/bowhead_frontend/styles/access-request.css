@@ -156,30 +156,9 @@
   color: var(--c-ink);
 }
 
-/* Expanded settings page */
-.acr-x-seg {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-lg);
-  background: var(--c-fill-1, var(--c-surface-2));
+/* Expanded settings page. The scope switch is the shared SegmentedControl. */
+.acr-x-scope {
   margin-bottom: 16px;
-}
-.acr-x-seg-btn {
-  font: inherit;
-  font-size: 0.78125rem;
-  padding: 4px 12px;
-  border-radius: var(--radius-md);
-  border: 0;
-  background: transparent;
-  color: var(--c-ink-2);
-  cursor: pointer;
-}
-.acr-x-seg-btn.is-active {
-  background: var(--c-surface);
-  color: var(--c-ink);
-  font-weight: 600;
-  box-shadow: 0 0 0 0.5px var(--c-line), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 .acr-x-grants {
   font-size: 0.75rem;
@@ -204,6 +183,10 @@
   align-items: center;
   flex-wrap: wrap;
 }
+/* The closed More options panel (useDisclosure sets hidden). */
+.acr-x-decide-row[hidden] {
+  display: none;
+}
 .acr-x-input {
   flex: 1;
   min-width: 160px;
@@ -227,6 +210,9 @@
   flex: 1;
 }
 .acr-x-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font: inherit;
   font-size: 0.75rem;
   border: 0;

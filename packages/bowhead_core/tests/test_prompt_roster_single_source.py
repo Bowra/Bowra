@@ -42,7 +42,6 @@ def test_planner_static_rules_do_not_name_default_agents(agent_name: str) -> Non
     [
         ("data", "compute", "data-query post"),
         ("compute", "compute", "run-code and data-chart post"),
-        ("deck", "consultant", "PPT slide-deck post"),
         ("knowledge", "kb-analyst", "KB document research post"),
         ("image_gen", "marketing-analyst", "image-generation post"),
     ],
@@ -88,6 +87,70 @@ def test_power_bi_only_team_agent_can_hold_data_role() -> None:
     assert "MUST spawn powerbi-analyst" in prompt
     assert "The run-code and data-chart post currently has no holder" in prompt
     assert "Pure calculation / charts / running code MUST spawn powerbi-analyst" not in prompt
+
+
+# An undeclared custom Agent that can run Python, as created on 116 on 2026-12-01 (member-weekly-summary).
+_CUSTOM_PYTHON_AGENT = PeerEntry(
+    name="member-weekly-summary",
+    description="Summarizes last week's new members by channel.",
+    source="team",
+    agent_id="osa_member_weekly",
+    tool_names=frozenset({"add_chart", "bi_concept_resolve", "bi_query", "bi_schema", "python_sandbox"}),
+)
+
+
+def _prompt_for(peers: list[PeerEntry]) -> str:
+    return build_lead_system_prompt("ws_test", facts=[], peers=peers)
+
+
+def test_custom_python_agent_does_not_take_run_code_role_from_compute() -> None:
+    peers = [*default_prompt_peers(), _CUSTOM_PYTHON_AGENT]
+
+    roster = build_prompt_roster(peers)
+    prompt = _prompt_for(peers)
+
+    assert roster.holder("compute") == "compute"
+    assert "Pure calculation / charts / running code MUST spawn compute" in prompt
+    assert "MUST spawn member-weekly-summary" not in prompt
+    assert "→ **member-weekly-summary**" not in prompt
+
+
+def test_custom_python_agent_runs_code_when_compute_is_off() -> None:
+    peers = [peer for peer in default_prompt_peers() if peer.name != "compute"] + [_CUSTOM_PYTHON_AGENT]
+
+    roster = build_prompt_roster(peers)
+
+    assert roster.holder("compute") == "member-weekly-summary"
+    assert roster.holder("deck") == "consultant"
+    assert "Pure calculation / charts / running code MUST spawn member-weekly-summary" in _prompt_for(peers)
+
+
+def test_compute_takes_new_decks_without_the_consultant() -> None:
+    peers = [peer for peer in default_prompt_peers() if peer.name != "consultant"] + [_CUSTOM_PYTHON_AGENT]
+
+    roster = build_prompt_roster(peers)
+    prompt = _prompt_for(peers)
+
+    assert roster.holder("deck") == "compute"
+    assert "(Exception: a **new PPT slide deck** → also **compute**; it writes the .pptx file in the sandbox" in prompt
+    assert "→ compute: it writes a new deck in the sandbox and may borrow a reference's style" in prompt
+    assert "PPT slide-deck post currently has no holder" not in prompt
+    assert "no Agent for new presentations" not in prompt
+    assert "**Not** compute" not in prompt
+    assert "consultant" not in prompt
+
+
+def test_new_deck_role_is_empty_without_consultant_and_compute() -> None:
+    """A custom run-code holder proves no presentation output, so it does not inherit new decks."""
+    peers = [peer for peer in default_prompt_peers() if peer.name not in {"consultant", "compute"}] + [_CUSTOM_PYTHON_AGENT]
+
+    roster = build_prompt_roster(peers)
+    prompt = _prompt_for(peers)
+
+    assert roster.holder("compute") == "member-weekly-summary"
+    assert roster.holder("deck") is None
+    assert "New PPT slide-deck post currently has no holder" in prompt
+    assert "configuration state" in prompt
 
 
 def test_manifest_default_and_explicit_default_are_byte_identical() -> None:

@@ -295,7 +295,6 @@ async def resolve_knowledge_levels(
     caller: KnowledgeCaller,
     *,
     load_team_principals: Callable[[], Awaitable[TeamPrincipals]] | None = None,
-    named: bool = True,
 ) -> KnowledgeLevels:
     """Resolve the caller's level on every knowledge base it can use in its context.
 
@@ -304,17 +303,11 @@ async def resolve_knowledge_levels(
     such entries exist, ``load_team_principals`` loads them and the query runs once more;
     without a loader those entries do not apply (narrower, never wider). ``db`` None stands for
     a files database before revision 0239, which can hold no knowledge base rows.
-
-    ``named`` False (the knowledge base switch off, C3) hides every named knowledge base: each is
-    reported as excluded, member entries are ignored and core is never read, so defaults keep
-    exactly today's levels and named files are refused.
     """
     if not caller.user_id or not caller.team_id:
         return KnowledgeLevels({}, {})
     rows = await _query(db, caller) if db is not None else []
-    if not named:
-        rows = [(*row[:7], 0, 0) for row in rows]
-    if named and db is not None and load_team_principals is not None and any(row[8] for row in rows):
+    if db is not None and load_team_principals is not None and any(row[8] for row in rows):
         principals = await load_team_principals()
         caller = KnowledgeCaller(
             user_id=caller.user_id,
@@ -336,9 +329,6 @@ async def resolve_knowledge_levels(
         homes[identity] = (str(home), str(home_id))
         if is_default:
             defaults.add(identity)
-        elif not named:
-            excluded.add(identity)
-            continue
         level = _level(caller, str(home), bool(is_default), str(audience), str(audience_level), owner, int(listed or 0))
         if level > 0:
             levels[identity] = level

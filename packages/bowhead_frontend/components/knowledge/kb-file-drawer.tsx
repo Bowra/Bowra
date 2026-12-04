@@ -21,6 +21,8 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "
 import { createPortal } from "react-dom";
 
 import { DialogShell } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
+import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { kbFileError } from "@/lib/kb-file-error";
@@ -50,7 +52,7 @@ import { KbPreviewContent, kbPreviewSupported } from "./kb-preview";
 import { sidePanelEscape } from "./side-panel-escape";
 import { KbFileHealth } from "./kb-file-health";
 import { KbStatusPill, type ExtractionState } from "./kb-status-pill";
-import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer, useKnowledgeBasesEnabled } from "./bases/use-knowledge-bases";
+import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer } from "./bases/use-knowledge-bases";
 
 type Translator = (key: string, values?: Record<string, string | number>) => string;
 
@@ -136,11 +138,8 @@ interface Props {
   onUseInChat?: () => void;
   /** Opened with a pointer: focus the panel instead of the close button, so no focus ring shows until the keyboard is used. */
   openedWithPointer?: boolean;
-  /** Change visible scope; omitted (no permission) hides entry. Replaced by `onMove` while knowledge bases are on. */
-  onChangeScope?: () => void;
   /**
-   * Knowledge bases (FEATURE_KNOWLEDGE_BASES): "Move to another knowledge base…" (the caller opens `KbMoveDialog`);
-   * omitted hides the entry. Disabled with the reason while the file may not be moved (`can_change_scope`).
+   * "Move to another knowledge base…" (the caller opens `KbMoveDialog`); omitted hides the entry. Disabled with the reason while the file may not be moved (`can_change_scope`).
    */
   onMove?: () => void;
   /** Bind template; omitted hides entry. */
@@ -171,7 +170,6 @@ export function KbFileReader({
   hitQuery = "",
   hitSource = "search",
   onUseInChat,
-  onChangeScope,
   onMove,
   onBindTemplate,
   openedWithPointer = false,
@@ -179,7 +177,6 @@ export function KbFileReader({
 }: Props) {
   const t = useTranslations("knowledge_base.drawer");
   const tBases = useTranslations("knowledge_bases.drawer");
-  const knowledgeBases = useKnowledgeBasesEnabled();
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [navigationDirty, setNavigationDirty] = useState(false);
   const [closeQueued, setCloseQueued] = useState(false);
@@ -358,7 +355,7 @@ export function KbFileReader({
     : formatBytes(file.size_bytes);
 
   const menuActions: RowAction[] = [];
-  if (ready && knowledgeBases && onMove) {
+  if (ready && onMove) {
     menuActions.push({
       id: "move",
       label: tBases("move"),
@@ -367,7 +364,6 @@ export function KbFileReader({
       disabledReason: file.can_change_scope ? undefined : tBases("move_reason"),
     });
   }
-  if (ready && !knowledgeBases && onChangeScope) menuActions.push({ id: "scope", label: t("change_scope"), onSelect: () => onChangeScope() });
   if (ready && onBindTemplate) menuActions.push({ id: "bind", label: t("bind_template"), onSelect: () => onBindTemplate() });
   if (canDelete) menuActions.push({ id: "delete", label: t("delete"), danger: true, disabled: deleting, onSelect: () => void handleDelete() });
   const showDownload = ready || (!failReason && state !== "uploading");
@@ -385,15 +381,11 @@ export function KbFileReader({
       ) : null}
       <div className="kbr-titlerow">
         {narrow && !embedded && (
-          <button type="button" className="kb-x" onClick={() => void requestClose()} aria-label={t("back_aria")}>
-            <IconChevL />
-          </button>
+          <IconButton label={t("back_aria")} icon={<IconChevL />} onClick={() => void requestClose()} />
         )}
         <h2 className="kbr-name dr-name">{file.filename}</h2>
         {!narrow && !embedded && (
-          <button ref={closeRef} type="button" className="kb-x" onClick={() => void requestClose()} aria-label={t("close_aria")}>
-            <IconX />
-          </button>
+          <IconButton ref={closeRef} label={t("close_aria")} icon={<IconX />} onClick={() => void requestClose()} />
         )}
       </div>
       <div className="kbr-state dr-state">
@@ -465,11 +457,8 @@ export function KbFileReader({
           </div>
         </div>
       ) : null}
-      {error && (
-        <p role="alert" className="dr-error">
-          {error}
-        </p>
-      )}
+      {/* Why a download or delete failed: one short line in the drawer. */}
+      {error && <Notice tone="error">{error}</Notice>}
     </>
   );
 
@@ -520,14 +509,7 @@ export function KbFileReader({
   const details = (
     <>
       <dl className="meta">
-        {knowledgeBases ? (
-          <KnowledgeBaseRows file={file} fallback={scopeText} />
-        ) : (
-          <>
-            <dt>{t("meta_scope")}</dt>
-            <dd>{scopeText}</dd>
-          </>
-        )}
+        <KnowledgeBaseRows file={file} fallback={scopeText} />
         <dt>{t("meta_uploaded_by")}</dt>
         <dd>{file.uploaded_by_name ?? "—"}</dd>
         <dt>{t("meta_uploaded_at")}</dt>
@@ -610,7 +592,7 @@ export function KbFileReader({
 }
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.5): "Knowledge base" (a link to its page) and "Who has access" (its
+ * Knowledge bases (PRD §4.5): "Knowledge base" (a link to its page) and "Who has access" (its
  * audience and how many people can use and edit it, read lazily from its member summary, plus "View members").
  * A knowledge base outside this Space's directory (opened from a citation) is read by its ID; a default one there
  * falls back to today's visibility text.

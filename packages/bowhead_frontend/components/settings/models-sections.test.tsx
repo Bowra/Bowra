@@ -226,7 +226,7 @@ describe("scoped model settings", () => {
 
   it("keeps the KB count automatic until edited and includes an explicit edit in review", async () => {
     show("assignments");
-    fireEvent.click(await screen.findByText("检索返回数量", { selector: "summary" }));
+    fireEvent.click(await screen.findByText("检索返回数量", { selector: ".ui-disclosure__label" }));
     const count = await screen.findByRole("combobox", { name: "检索返回数量" });
     expect((count as HTMLSelectElement).value).toBe("15");
     expect(configApi.saveAdminLlmConfig).not.toHaveBeenCalled();
@@ -429,7 +429,7 @@ describe("scoped model settings", () => {
     unconfigured.config.media.active.image_gen = "";
     vi.mocked(configApi.fetchAdminLlmConfig).mockResolvedValue(unconfigured);
     show("external");
-    const imageRow = (await screen.findByText("图片生成")).closest(".overview-external-rows > div") as HTMLElement;
+    const imageRow = (await screen.findByText("图像生成")).closest(".overview-external-rows > div") as HTMLElement;
     expect(within(imageRow).getByText("未配置")).toBeTruthy();
     fireEvent.click(within(imageRow).getByRole("button", { name: "配置" }));
     expect(navigation.push).toHaveBeenCalledWith("/team/settings/models/external/image/");
@@ -793,7 +793,7 @@ describe("automatic assignment maintenance", () => {
     saved.features = { ...saved.features, model_assignment_reconciliation: true } as typeof saved.features;
     vi.mocked(configApi.fetchAdminLlmConfig).mockResolvedValue(saved);
     const view = show("assignments");
-    fireEvent.click(await screen.findByText(messages.settings.models.overview.kb_options, { selector: "summary" }));
+    fireEvent.click(await screen.findByText(messages.settings.models.overview.kb_options, { selector: ".ui-disclosure__label" }));
     const select = await waitFor(() => {
       const control = view.container.querySelector<HTMLSelectElement>('select[name="vision_model"]');
       expect(control).toBeTruthy();

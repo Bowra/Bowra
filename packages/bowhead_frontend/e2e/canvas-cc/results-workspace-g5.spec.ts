@@ -33,6 +33,12 @@ async function sendMessage(page: import("@playwright/test").Page, message: strin
   await textarea.press("Enter");
 }
 
+/** Results stays closed after a Turn until the reader opens it from its strip. */
+async function openResults(page: import("@playwright/test").Page) {
+  await page.locator(".v2-ws-edge--canvas").click();
+  await expect(page.locator(".v2-ws-right")).toBeVisible();
+}
+
 async function openNavigator(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "成果", exact: true }).click();
   const navigator = page.getByRole("dialog", { name: "成果导航", exact: true });
@@ -57,7 +63,7 @@ test("G5 desktop: IA, Report persistence, Code output and Unsupported actions", 
   await page.goto("/");
   await sendMessage(page, "resultsworkspace");
 
-  await expect(page.locator(".v2-ws-right")).toBeVisible({ timeout: 20_000 });
+  await openResults(page);
   await expect(page.getByRole("tablist", { name: "报告视图" })).toHaveCount(0);
   await expect(page.locator('[data-presentation="results-reading"]')).toHaveCount(1);
   await expect(page.locator(".results-report-object-toolbar")).toBeVisible();
@@ -176,7 +182,7 @@ test("G5 desktop: IA, Report persistence, Code output and Unsupported actions", 
   navigator = await openNavigator(page);
   await navigator.locator(".results-nav-item", { hasText: "source-bundle.zip" }).click();
   await expect(page).toHaveURL(/result=art_unsupported.*mode=details/);
-  await expect(page.getByRole("link", { name: "下载", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^下载\s*（在新标签页打开）$/ })).toBeVisible();
   await page.getByRole("button", { name: "更多操作", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "在文件中管理", exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: "反馈此格式", exact: true }).click();
@@ -288,6 +294,7 @@ test("G5 session switch closes navigation before hydrate and drops source Result
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/");
     await sendMessage(page, "resultsworkspace");
+    await openResults(page);
     const navigator = await openNavigator(page);
     await navigator.locator(".results-nav-item", { hasText: "代码与运行" }).click();
     await expect(page).toHaveURL(/result=code/);
@@ -497,6 +504,7 @@ test("G5 mobile: list to detail keeps 44px targets without horizontal overflow",
 test("G5 Safe HTML full view keeps the sandbox frame inside the focus loop", async ({ page }) => {
   await page.goto("/");
   await sendMessage(page, "resultsworkspace");
+  await openResults(page);
 
   const navigator = await openNavigator(page);
   await navigator.locator(".results-nav-item", { hasText: "executive-brief.html" }).click();
@@ -513,6 +521,7 @@ test("G5 Safe HTML full view keeps the sandbox frame inside the focus loop", asy
 test("G5 native video is a default Preview and rejects a Raw route", async ({ page }) => {
   await page.goto("/");
   await sendMessage(page, "resultsworkspace");
+  await openResults(page);
 
   const navigator = await openNavigator(page);
   await navigator.locator(".results-nav-item", { hasText: "walkthrough.mp4" }).click();

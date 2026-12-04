@@ -75,6 +75,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 780 
     await expect(dialog.getByRole("textbox", { name: "追加团队口径" })).toHaveValue("Keep this draft");
     await page.screenshot({ path: testInfo.outputPath("skills-recovered.png") });
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    // The typed override is unsaved, so the leave guard (5fc95620ef) asks first; discarding closes the dialog.
+    await page.getByRole("button", { name: "放弃修改", exact: true }).click();
+    await expect(dialog).toBeHidden();
     await expect(configure).toBeFocused();
 
     await gotoFromBlank(page, "/agents/charts/");

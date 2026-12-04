@@ -9,7 +9,15 @@ import type { ReactNode } from "react";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import zhMessages from "@/messages/zh-CN.json";
-import { EditorPanel, EditorRail, EditorShell, EditorToolbar, EditorTopBar, type ShellPanelId } from "./editor-shell";
+import {
+  EditorNoticeRow,
+  EditorPanel,
+  EditorRail,
+  EditorShell,
+  EditorToolbar,
+  EditorTopBar,
+  type ShellPanelId,
+} from "./editor-shell";
 
 afterEach(() => {
   cleanup();
@@ -41,6 +49,33 @@ describe("EditorTopBar (canvas GBar)", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭全屏" }));
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "退出编辑" })).toBeInTheDocument();
+  });
+});
+
+describe("EditorNoticeRow (strip Banner under the toolbar)", () => {
+  it("announces only the message and keeps the action and the 知道了 text dismiss outside it", () => {
+    const onDismiss = vi.fn();
+    const { container } = renderIntl(
+      <EditorNoticeRow action={<button type="button">打开清单</button>} onDismiss={onDismiss} dismissLabel="知道了">
+        有 2 处内容在页面上找不到。
+      </EditorNoticeRow>,
+    );
+    const strip = container.querySelector(".ui-banner")!;
+    expect(strip.className).toBe("ui-banner ui-banner--strip");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("有 2 处内容在页面上找不到。");
+    const dismiss = screen.getByRole("button", { name: "知道了" });
+    expect(status.contains(dismiss)).toBe(false);
+    expect(status.contains(screen.getByRole("button", { name: "打开清单" }))).toBe(false);
+    // A text action, not the Banner's ✕.
+    expect(container.querySelector(".ui-banner__dismiss")).toBeNull();
+    fireEvent.click(dismiss);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no actions row for a message alone", () => {
+    const { container } = renderIntl(<EditorNoticeRow>智能体正在修改这份文件。</EditorNoticeRow>);
+    expect(container.querySelector(".ui-banner__actions")).toBeNull();
   });
 });
 

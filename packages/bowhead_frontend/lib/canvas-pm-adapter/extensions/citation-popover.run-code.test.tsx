@@ -150,8 +150,8 @@ describe("Run Code citation: drawer", () => {
     expect(meta).toHaveTextContent(zhMessages.code_block.lang_label_python);
     expect(meta.textContent).toMatch(/运行于 .*2026/);
     const table = await within(dialog).findByTestId("source-panel-table");
-    const code = within(dialog).getByTestId("source-panel-run-code");
-    expect(code.tagName).toBe("DETAILS");
+    const code = within(dialog).getByText(zhMessages.source_panel.run_code).closest("details")!;
+    expect(code).toHaveClass("source-panel-run-code");
     expect(code).not.toHaveAttribute("open");
     expect(code.querySelector("code")?.textContent).toBe(CODE);
     // Output first, code after it.
@@ -167,7 +167,7 @@ describe("Run Code citation: drawer", () => {
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByTestId("source-panel-table");
     expect(within(dialog).queryByTestId("source-panel-run-meta")).toBeNull();
-    expect(within(dialog).queryByTestId("source-panel-run-code")).toBeNull();
+    expect(within(dialog).queryByText(zhMessages.source_panel.run_code)).toBeNull();
   });
 
   it("follows the interface language", async () => {

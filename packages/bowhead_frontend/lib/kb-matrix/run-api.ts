@@ -104,17 +104,14 @@ function mx(matrixId: string): string {
 
 // ─── matrices ───────────────────────────────────────────────
 
-/**
- * `visibility` (step 1 S8) is sent only when given; the server ignores it while only-me matrices are off and
- * then answers `visibility: "space"` with `ignored_fields: ["visibility"]`.
- */
+/** `visibility` (step 1 S8) is sent only when given; the server creates the matrix for Space members otherwise. */
 export async function createMatrix(
   workspaceId: string,
   name: string,
   fileIds: string[],
   columns: NewColumnIn[],
   visibility?: MatrixVisibility,
-): Promise<{ matrix_id: string; visibility?: MatrixVisibility; ignored_fields?: string[] }> {
+): Promise<{ matrix_id: string; visibility?: MatrixVisibility }> {
   const r = await fetch(BASE, {
     method: "POST",
     headers: headers(true),
@@ -145,7 +142,7 @@ export async function renameMatrix(matrixId: string, name: string): Promise<stri
 /** What changing who can see a matrix would do (step 1 S8; the creator only, 403 `matrix_creator_required` otherwise). */
 export interface MatrixVisibilityPreview {
   visibility: MatrixVisibility;
-  /** Only-me matrices are enabled and the caller may edit. */
+  /** The caller may edit. */
   can_change: boolean;
   /** Names of the other people who changed a cell or started a run here (unresolved names are only counted). */
   contributors: string[];
@@ -165,9 +162,9 @@ export async function fetchMatrixVisibility(matrixId: string): Promise<MatrixVis
 }
 
 /**
- * Change who can see the matrix (the creator, while only-me matrices are on). Refusals carry their reason:
- * 422 `matrix_personal_files_block_space` (with the files), 409 `matrix_visibility_runs_active`, 422
- * `matrix_navigation_columns_block_private` (with the columns), 422 `matrix_visibility_unavailable`.
+ * Change who can see the matrix (the creator). Refusals carry their reason: 422 `matrix_personal_files_block_space`
+ * (with the files), 409 `matrix_visibility_runs_active`, 422 `matrix_navigation_columns_block_private` (with the
+ * columns).
  */
 export async function setMatrixVisibility(matrixId: string, visibility: MatrixVisibility): Promise<MatrixVisibility> {
   const r = await fetch(mx(matrixId), { method: "PATCH", headers: headers(true), body: JSON.stringify({ visibility }) });

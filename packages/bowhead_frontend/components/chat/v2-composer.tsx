@@ -137,6 +137,8 @@ function inputTransient(draft: InputDraftContent & { expectedRevision: string | 
 // ThetaCancelButton retired with chat-redesign Phase 1.2 — inline ⏹ button
 // reinstated below; cancel UX gets a v8-token-aware redesign in Phase 1.5.
 
+export type ComposerQuoteResult = "inserted" | "quote_wrong_session" | "quote_locked" | "quote_capacity";
+
 /**
  * Lets the page discard this composer's persisted draft before an explicit
  * “New work” reset remounts it. Returns false (and keeps the draft) when a
@@ -148,6 +150,7 @@ export interface ComposerDraftControl {
   /** Chat turn feedback D5: the failure card's Retry runs the composer's own Replay, with the same
    *  single-flight and mutation guards. Returns false when the composer refused to start it. */
   requestReplay: () => boolean;
+  appendQuote: (text: string, scopeSignature: string) => ComposerQuoteResult;
   /** What the composer holds right now, so a caller can stage a message only into an empty composer. */
   readInput: () => { text: string; hasAttachments: boolean; hasInputDocument: boolean };
 }
@@ -839,6 +842,10 @@ function V2ComposerScope({
     draft: InputDraftContent;
   } | null>(null);
   const currentValueRef = useRef("");
+  // A document prefilled for the Owner (Create Agent's "@Coach …", Use this Agent) is a suggestion, not their draft:
+  // it is saved only once they change it, so leaving without editing leaves no draft behind (critique 2026-12-01).
+  // Holds the fingerprint of the untouched prefill; cleared for good at the first change.
+  const untouchedPrefillRef = useRef<string | null>(null);
   const chartPrefillRef = useRef<{ text: string; fileId: string; scope: string } | null>(null);
   const currentItemsRef = useRef<AttachmentItem[]>([]);
   const currentDraftScopeRef = useRef<ComposerDraftScope | null>(null);
@@ -893,6 +900,7 @@ function V2ComposerScope({
   }, [submitRequest]);
   // Latest Replay entry for the imperative control (assigned where requestReplay is defined).
   const requestReplayRef = useRef<(() => boolean) | null>(null);
+  const appendQuoteRef = useRef<ComposerDraftControl["appendQuote"] | null>(null);
   const submissionHandedOffRef = useRef(false);
   const [cancelPending, setCancelPending] = useState(false);
   const stopPending = cancelPending || stopRequested;
@@ -1091,7 +1099,9 @@ function V2ComposerScope({
       === ordinaryDraftFingerprint(draft.message, draft.attachments, draft.input_document, draft.documentRevision)
       && ordinaryDraftPendingWritesRef.current === 0
     );
-    const flush = ownsDraft && !unreadableEmpty && !alreadySaved;
+    const untouchedPrefill = untouchedPrefillRef.current !== null
+      && untouchedPrefillRef.current === ordinaryDraftFingerprint(draft.message, draft.attachments, draft.input_document, draft.documentRevision);
+    const flush = ownsDraft && !unreadableEmpty && !alreadySaved && !untouchedPrefill;
     if (!flush && draftOperationsRef.current.size === 0 && ordinaryDraftPendingWritesRef.current === 0 && !acceptedCleanupRef.current) return;
     const expectedRevision = ordinaryDraftRevisionRef.current;
     const transient = { ...draft, expectedRevision };
@@ -1203,6 +1213,7 @@ function V2ComposerScope({
     const control: ComposerDraftControl = {
       stageDocumentRevision: (request) => stageDocumentRevisionRef.current!(request),
       requestReplay: () => requestReplayRef.current?.() ?? false,
+      appendQuote: (text, scope) => appendQuoteRef.current?.(text, scope) ?? "quote_locked",
       readInput: () => ({ text: currentValueRef.current, hasAttachments: itemsRef.current.length > 0, hasInputDocument: inputDocumentRef.current !== null }),
       // New work explicitly abandons the current input: await queued saves, then CAS-delete only the revision
       // known to this instance. Retain pending submissions, conflicts, unreadable drafts and newer versions from other tabs.
@@ -1311,6 +1322,12 @@ function V2ComposerScope({
     setInputDocument(document);
     setPlainVal(message);
     setInputResetKey((key) => key + 1);
+    untouchedPrefillRef.current = ordinaryDraftFingerprint(
+      message,
+      currentItemsRef.current.filter((item) => item.status === "done" && item.fileId).map(attachmentItemToRef),
+      document,
+      documentRevisionRef.current,
+    );
     onPrefillInputDocumentConsumed?.("applied");
     requestAnimationFrame(() => focusComposerFallback(composerRef.current, textareaRef.current));
   }, [draftConflict, draftReadBlocked, onPrefillInputDocumentConsumed, ordinaryDraftHydrating, prefillInputDocument, recoveryLocked, referenceInputEnabled]);
@@ -1592,6 +1609,10 @@ function V2ComposerScope({
       scope: draftPersistenceScope,
       draft: { message: val, attachments, ...(inputDocument ? { input_document: inputDocument } : {}), ...(documentRevision ? { documentRevision } : {}) },
     };
+    if (untouchedPrefillRef.current !== null) {
+      if (untouchedPrefillRef.current === fingerprint) return;
+      untouchedPrefillRef.current = null;
+    }
     if (
       ordinaryDraftPendingWritesRef.current === 0
       && ordinaryDraftRevisionRef.current
@@ -3051,6 +3072,27 @@ function V2ComposerScope({
     && authSession?.me?.capabilities?.composer?.reference_plan !== true;
   // A trial takes a plain question: the Agent is fixed (the chip above) and no @ or / reference may join it.
   const showReferenceEditor = Boolean(draftPersistenceScope && referenceInputEnabled && !trialChat || inputDocument?.nodes.some((node) => node.type === "reference"));
+  appendQuoteRef.current = (text, scope) => {
+    if (scope !== draftScopeSignature || draftDiscardedForResetRef.current) return "quote_wrong_session";
+    if (!composerMountedRef.current || mutationIsBlocked() || effectiveHidden
+      || (disabled && !inSteerMode) || (showReferenceEditor && !referenceInputEnabled)) return "quote_locked";
+    const previous = inputValueRef.current;
+    const quote = text + "\n\n";
+    if (!previous.endsWith(quote)) {
+      const separator = previous && !previous.endsWith("\n") ? "\n\n" : "";
+      const next = previous + separator + quote;
+      setVal(next, true);
+      if (inputValueRef.current !== next) return "quote_capacity";
+    }
+    onInputInteraction?.();
+    requestAnimationFrame(() => {
+      if (!composerMountedRef.current || scope !== draftScopeSignatureRef.current) return;
+      focusComposerFallback(composerRef.current, textareaRef.current);
+      const input = textareaRef.current;
+      input?.setSelectionRange(input.value.length, input.value.length);
+    });
+    return "inserted";
+  };
   // One visible prompt for both inputs: read-only (licensing §13.2, sending disabled), steering (prod-bug-bash-038 #11:
   // mid-turn Enter adds an instruction) or ordinary. The input's accessible name follows it, without the decorative
   // steering glyph. ⚠ Both the textarea and the reference editor read these: real deployments render the reference

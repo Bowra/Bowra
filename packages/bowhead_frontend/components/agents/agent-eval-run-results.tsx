@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Markdown } from "@/lib/md";
 import { getAgentEvalRunCaseAnswers, type AgentEvalQuality, type AgentEvalRun, type AgentEvalRunCaseAnswers } from "@/lib/agents-api";
 import { AttemptPointVerdicts, PointCalibrationNotices } from "./agent-eval-point-verdicts";
+import { Disclosure } from "@/components/ui/disclosure";
 
 /** Execution and answer criteria are independent; every model judgment remains advisory. */
 export function AnswerQuality({ quality }: { quality?: AgentEvalQuality }) {
@@ -42,10 +43,13 @@ export function AgentEvalRunResults({ agentId, run }: { agentId: string; run: Ag
   return <div className="am-ci-answers">
     {cases.map((result, index) => {
       const value = answers[result.case_revision_id];
-      return <details key={result.case_revision_id} className="am-ci-answer" onToggle={(event) => {
-        if (event.currentTarget.open) void load(result.case_revision_id);
-      }}>
-        <summary>{t("eval_case_result", { number: index + 1, question: result.task || result.case_key })}</summary>
+      return <div key={result.case_revision_id} className="am-ci-answer">
+        <Disclosure
+          appearance="row"
+          onOpenChange={(open) => { if (open) void load(result.case_revision_id); }}
+          summary={t("eval_case_result", { number: index + 1, question: result.task || result.case_key })}
+        >
+        <div className="am-ci-answer-body">
         {value ? <>
           <PointCalibrationNotices definitions={value.points} />
           {value.attempts.map((attempt) => <div key={attempt.attempt}>
@@ -59,7 +63,9 @@ export function AgentEvalRunResults({ agentId, run }: { agentId: string; run: Ag
           </div>)}
         </> : failures.has(result.case_revision_id) ? <p role="alert" className="am-ci-note">{t("eval_answers_failed")} <Button variant="ghost" size="sm" onClick={() => void load(result.case_revision_id)}>{t("eval_answers_retry")}</Button></p>
           : <p role="status" className="am-ci-note">{t("eval_answers_loading")}</p>}
-      </details>;
+        </div>
+        </Disclosure>
+      </div>;
     })}
     {!cases.length ? <p className="am-ci-note">{t("eval_incomplete_result")}</p> : null}
   </div>;

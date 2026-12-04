@@ -8,7 +8,7 @@
  */
 import { useTranslations } from "next-intl";
 
-import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer, useKnowledgeBasesEnabled } from "@/components/knowledge/bases/use-knowledge-bases";
+import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer } from "@/components/knowledge/bases/use-knowledge-bases";
 import type { FileDTO, FileKbStatus } from "@/lib/api";
 import { appPath } from "@/lib/base-path";
 import { kbFileState, type KbFileState } from "@/lib/kb-file-status";
@@ -22,40 +22,30 @@ export type KbColumnView =
   | { kind: "suggested" }
   | { kind: "not_added"; canAdd: boolean };
 
-/**
- * Deep link to this knowledge-base file: open its scope (space files include their space, which the knowledge-base page switches to) and details drawer.
- */
-export function kbFileHref(kb: Pick<FileKbStatus, "file_id" | "scope"> & { workspace_id?: string | null }): string {
-  const q = new URLSearchParams({ scope: kb.scope });
-  if (kb.scope === "space" && kb.workspace_id) q.set("space", kb.workspace_id);
-  q.set("file_id", kb.file_id);
-  return appPath(`/knowledge/?${q.toString()}`);
-}
+type KbStatusTarget = Pick<FileKbStatus, "file_id" | "scope"> & { workspace_id?: string | null };
 
 /**
- * Where "View in knowledge base" (and its progress / retry variants) goes. Knowledge bases on: the knowledge base page,
- * which resolves the file's knowledge base and selects the file; Space files carry their Space. Off: today's address.
+ * Where "View in knowledge base" (and its progress / retry variants) goes: the knowledge base page, which resolves the
+ * file's knowledge base and selects the file; Space files carry their Space. Unprefixed, for `AppLink` and toast links.
  */
-export function kbStatusHref(
-  kb: Pick<FileKbStatus, "file_id" | "scope"> & { workspace_id?: string | null },
-  knowledgeBases: boolean,
-): string {
-  if (!knowledgeBases) return kbFileHref(kb);
+export function kbStatusRoute(kb: KbStatusTarget): string {
   const href = knowledgeBaseFileHref(kb.file_id);
-  return appPath(kb.scope === "space" && kb.workspace_id ? `${href}&space=${encodeURIComponent(kb.workspace_id)}` : href);
+  return kb.scope === "space" && kb.workspace_id ? `${href}&space=${encodeURIComponent(kb.workspace_id)}` : href;
 }
 
-export function kbColumnView(
-  f: Pick<FileDTO, "in_kb" | "kb" | "kb_promotable" | "kind" | "kb_outdated">,
-  knowledgeBases = false,
-): KbColumnView {
+/** `kbStatusRoute` with the deployment prefix, for plain anchors and document navigation. */
+export function kbStatusHref(kb: KbStatusTarget): string {
+  return appPath(kbStatusRoute(kb));
+}
+
+export function kbColumnView(f: Pick<FileDTO, "in_kb" | "kb" | "kb_promotable" | "kind" | "kb_outdated">): KbColumnView {
   if (f.kb) {
     const state = kbFileState(f.kb);
     return {
       kind: "added",
       state,
       pct: state === "processing" ? (f.kb.parse_progress_pct ?? null) : null,
-      href: kbStatusHref(f.kb, knowledgeBases),
+      href: kbStatusHref(f.kb),
       // File versions: the entry indexes an older version; the user adds this one to update it.
       ...(f.kb_outdated ? { outdated: true } : {}),
     };
@@ -83,7 +73,7 @@ const LINK_KEY: Record<KbFileState, string> = {
 };
 
 /**
- * Knowledge bases on: "Added to <knowledge base> · status", named from the current Space's directory (My, this
+ * "Added to <knowledge base> · status", named from the current Space's directory (My, this
  * Space, Team). A knowledge base the directory does not list (another Space's) keeps today's "Added · status".
  */
 function AddedToKnowledgeBase({ knowledgeBaseId, className, status }: { knowledgeBaseId: string; className: string; status: string }) {
@@ -97,14 +87,13 @@ function AddedToKnowledgeBase({ knowledgeBaseId, className, status }: { knowledg
 export function KbColumn({ file, onAdd }: { file: FileDTO; onAdd: () => void }) {
   const t = useTranslations("files_page");
   const tk = useTranslations("knowledge_base");
-  const knowledgeBases = useKnowledgeBasesEnabled();
-  const view = kbColumnView(file, knowledgeBases);
+  const view = kbColumnView(file);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
 
   if (view.kind === "added") {
     const status = `${tk(`file_state.${view.state}`)}${view.pct != null ? ` ${view.pct}%` : ""}`;
     const badgeClass = `kbbadge ${BADGE_CLASS[view.state]}`;
-    const knowledgeBaseId = knowledgeBases ? file.kb?.knowledge_base_id : null;
+    const knowledgeBaseId = file.kb?.knowledge_base_id;
     return (
       <div className="kbcol" data-testid="kb-col">
         {knowledgeBaseId ? (

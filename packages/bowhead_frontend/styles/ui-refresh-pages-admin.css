@@ -127,7 +127,7 @@
   font-size: 0.75rem;
 }
 /* Trailing ⋯ 44×44, always visible (touch has no hover) */
-:root:root .ui-list-row-actions :is(.ui-row-more, .legacy-credits-more) {
+:root:root .ui-list-row-actions .ui-row-more {
   width: 44px;
   height: 44px;
   min-width: 44px;
@@ -145,6 +145,27 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+:root:root .people-import-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+:root:root .people-import-spaces {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+:root:root .people-import-row .ui-list-row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* Original audit table had its frame on .admin-audit-page .audit-table; wrap list rows in a content-surface frame too */
 
 /* Credit-user list line two: disabled / admin markers do not shrink; truncate long display names; reasons for unavailable details go below the row */
@@ -154,7 +175,7 @@
   gap: 6px;
   min-width: 0;
 }
-:root:root .credits-user-listrow-sub > :is(.legacy-credits-tag, .legacy-credits-tier) {
+:root:root .credits-user-listrow-sub > .ui-badge {
   flex: none;
 }
 /* On mobile, stop nesting a padded credit card around another list frame: reduce card padding to 16 / 12,
@@ -203,16 +224,9 @@
   }
 }
 
-/* ═══ Credits: wrap page-header and user-detail actions on narrow screens to prevent page overflow ═══ */
-:root:root .legacy-credits-head-actions,
-:root:root .legacy-credits-user-actions {
-  flex-wrap: wrap;
-  flex-shrink: 1;
-  min-width: 0;
-}
-/* Without period-reset permission, use shared disabled styling (batch-one buttons), without an extra 0.55 opacity */
-:root:root .legacy-credits-head-btn--dim-disabled:disabled {
-  opacity: 0.4;
+/* ═══ Credits: the "show removed" filter chip stays at the end of the users toolbar ═══ */
+:root:root .legacy-credits-toolbar > .ui-filter-chip {
+  margin-left: auto;
 }
 
 /* @section tail:turns — Page-by-page acceptance cleanup · turn replay (/admin/turns, the actual destination of Turn Tracking in the admin menu): follow Page Layout Spec
@@ -261,13 +275,10 @@
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: -2px;
 }
-:root:root :is(.legacy-turns-muted, .legacy-turns-hint, .legacy-turns-state) {
+:root:root .legacy-turns-state {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: 0.78125rem;
-}
-:root:root .legacy-turns-muted {
-  padding: 6px 8px;
 }
 :root:root .legacy-turns-table {
   border-collapse: collapse;
@@ -300,17 +311,6 @@
   font-size: var(--fs-sm);
   line-height: 1.55;
 }
-:root:root .approval-card.legacy-turns-error {
-  margin: 0 0 16px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: var(--r-3);
-  background: var(--c-err-soft);
-  color: var(--c-ink);
-  font-family: var(--font-control);
-  font-size: 0.78125rem;
-  box-shadow: none;
-}
 :root:root .legacy-turns-snapshot {
   margin-top: 32px;
   padding: 14px 16px;
@@ -328,13 +328,9 @@
 :root:root .legacy-turns-k {
   color: var(--c-ink-3);
 }
-:root:root .legacy-turns-summary {
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
 :root:root .legacy-turns-content {
-  margin-top: 8px;
+  /* The Disclosure panel above it already leaves 8 (build slice C9). */
+  margin-top: 0;
   padding: 10px 12px;
   border-radius: var(--r-2);
   background: var(--c-surface-2);

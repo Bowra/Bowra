@@ -3,14 +3,11 @@
 /**
  * V7 Knowledge Base · /knowledge — KB management page (interaction design 2b).
  *
- * Left sidebar lists only content types: Files / Document Matrices / Extracted Results / Templates (?tab=files|matrix|records|templates).
- * Files is the kb-management file manager (scope, filters, search, bulk operations, upload); MatrixTab renders the other three.
- *
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.1 Q1): with the switch on the tabs are Knowledge bases (the directory,
- * `?tab=bases`, the default; old `?tab=files` links open it) / Document matrix / Extraction tables / Templates. The header's
- * Add files opens the upload dialog aimed at the current Space's default knowledge base (else My knowledge), and New
- * knowledge base opens ⑤. Legacy file links (`?file_id=`, citations, global search, the Files column) move to the file's
- * knowledge base page. With the switch off the page is exactly today's.
+ * Knowledge bases (PRD §4.1 Q1): the tabs are Knowledge bases (the directory, `?tab=bases`, the default; old
+ * `?tab=files` links open it) / Document matrix / Extraction tables / Templates; MatrixTab renders the last three. The
+ * header's Add files opens the upload dialog aimed at the current Space's default knowledge base (else My knowledge),
+ * and New knowledge base opens ⑤. Legacy file links (`?file_id=`, citations, global search, the Files column) move to
+ * the file's knowledge base page.
  */
 
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -27,12 +24,12 @@ import {
   PageMobileAction,
   PageTabs,
 } from "@/components/shell/page-frame";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
-import { KbFilesManager } from "@/components/knowledge/kb-files-manager";
 import { KbIndexNotice } from "@/components/knowledge/kb-index-notice";
 import {
   KB_BASES_SECTIONS,
-  KB_SECTIONS,
   type KbNavCounts,
   type KbSection,
   extractionTablesListedCount,
@@ -43,11 +40,7 @@ import { KbUploadModal } from "@/components/knowledge/kb-upload-modal";
 import { KbCreateDialog } from "@/components/knowledge/bases/kb-create-dialog";
 import { KbDirectory } from "@/components/knowledge/bases/kb-directory";
 import { defaultUploadTarget } from "@/components/knowledge/bases/kb-directory-shared";
-import {
-  useKnowledgeBaseDirectory,
-  useKnowledgeBaseNamer,
-  useKnowledgeBasesEnabled,
-} from "@/components/knowledge/bases/use-knowledge-bases";
+import { useKnowledgeBaseDirectory, useKnowledgeBaseNamer } from "@/components/knowledge/bases/use-knowledge-bases";
 import { MatrixTab, type MatrixSectionKey } from "@/components/knowledge/matrix/matrix-tab";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
 import { requestSpaceAssignment } from "@/lib/auth-api";
@@ -55,12 +48,10 @@ import { fetchKbCapabilities, type KbCapabilities } from "@/lib/kb-capabilities-
 import { listDocTypesWithStats } from "@/lib/kb-knowledge-tables-api";
 import { listMatrices } from "@/lib/kb-matrix/snapshot-api";
 import { listTeamTemplates } from "@/lib/kb-matrix/team-template-api";
-import { templateViewsFrom, templatesListedCount } from "@/lib/kb-matrix/template-view";
-import type { KbFileDTO, KbListScope, KbScope } from "@/lib/kb-api";
+import type { KbFileDTO } from "@/lib/kb-api";
 import { chunkLinkOrigin, knowledgeBaseFileHref, knowledgeBaseHref } from "@/lib/knowledge-base-display";
 import { directoryKnowledgeBases, knowledgeBaseOfFile, notifyKnowledgeBasesChanged } from "@/lib/knowledge-bases-api";
 import { useSpaceSelection } from "@/lib/use-space";
-import { appPath } from "@/lib/base-path";
 import { useAppRouter } from "@/lib/use-app-router";
 import { toast } from "@/lib/use-toast";
 
@@ -83,17 +74,10 @@ function KnowledgePageInner() {
   const auth = useAuthRedirect();
   const tTabs = useTranslations("knowledge_bases.tabs");
   const tDir = useTranslations("knowledge_bases.directory");
-  // FEATURE_KNOWLEDGE_BASES: both read the same /me; either one being known is enough.
-  const kbEnabled = useKnowledgeBasesEnabled() || auth.me?.capabilities?.knowledge_bases === true;
-  const section: KbSection = resolveKbSection(
-    searchParams?.get("tab") ?? null,
-    searchParams?.get("view") ?? null,
-    { knowledgeBases: kbEnabled },
-  );
+  const section: KbSection = resolveKbSection(searchParams?.get("tab") ?? null, searchParams?.get("view") ?? null);
   const [navCounts, setNavCounts] = useState<
     { space: string; matrix: number; records: number; templates: number } | { space: string; failed: true } | null
   >(null);
-  const [uploadRequest, setUploadRequest] = useState(0);
   // credential-readiness R9: inline status hints for three KB capabilities (member-readable endpoint; failures silently show no hint).
   const [kbCaps, setKbCaps] = useState<KbCapabilities | null>(null);
   // Null before space hydration; badge effect below depends on it and refetches on settlement/switch.
@@ -107,12 +91,7 @@ function KnowledgePageInner() {
   const [assignmentState, setAssignmentState] = useState<"idle" | "submitting" | "sent" | "error">("idle");
   const fileIdParam = searchParams?.get("file_id") ?? null;
   const chunkIdParam = searchParams?.get("chunk_id") ?? null;
-  // Deep-link scope: ?scope=personal|space|team|all (legacy workspace equals space; "all" comes from the scope filter);
-  // space files also carry ?space=<space id>.
-  const scopeRaw = searchParams?.get("scope") ?? null;
-  const scopeParam: KbListScope | null = scopeRaw === "workspace"
-    ? "space"
-    : scopeRaw === "personal" || scopeRaw === "space" || scopeRaw === "team" || scopeRaw === "all" ? scopeRaw : null;
+  // Space files of legacy file links also carry ?space=<space id>.
   const spaceParam = searchParams?.get("space") ?? null;
   const returnToSetup = searchParams?.get("from") === "setup"
     && Boolean(auth.me?.capabilities?.team_onboarding);
@@ -120,17 +99,15 @@ function KnowledgePageInner() {
     activeSpaceId && spaces.some((space) => space.id === activeSpaceId),
   );
   const hasNoAccessibleSpace = !spacesLoading && !spacesError && spaces.length === 0;
-  // Knowledge bases: the shared directory read (tab count, upload default); no request with the switch off.
-  const kbDirectory = useKnowledgeBaseDirectory({
-    enabled: kbEnabled && auth.status === "authed" && activeSpaceIsAccessible,
-  });
+  // The shared directory read (tab count, upload default).
+  const kbDirectory = useKnowledgeBaseDirectory({ enabled: auth.status === "authed" && activeSpaceIsAccessible });
   const namer = useKnowledgeBaseNamer();
-  const [kbUpload, setKbUpload] = useState<{ scope: KbScope; knowledgeBaseId: string | null } | null>(null);
+  const [kbUpload, setKbUpload] = useState<{ knowledgeBaseId: string | null } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const uploadedRef = useRef<KbFileDTO[]>([]);
   // Legacy file links (citations "Open in knowledge base", global search, the Files column) open the file's
   // knowledge base page, which resolves the knowledge base and switches to the named Space first.
-  const legacyFileRedirect = kbEnabled && section === "bases" && fileIdParam
+  const legacyFileRedirect = section === "bases" && fileIdParam
     ? knowledgeBaseFileHref(fileIdParam, chunkIdParam, chunkLinkOrigin(searchParams?.toString())) + (spaceParam ? `&space=${encodeURIComponent(spaceParam)}` : "")
     : null;
   const redirectedRef = useRef<string | null>(null);
@@ -167,18 +144,13 @@ function KnowledgePageInner() {
           space,
           matrix: matrices.length,
           // Knowledge bases (Q1): Extraction tables = definitions plus results; Templates = matrix templates only.
-          records: kbEnabled ? extractionTablesListedCount(docTypes) : templateViewsFrom(docTypes).length,
-          templates: kbEnabled ? matrixTemplatesListedCount(docTypes.items, team) : templatesListedCount(docTypes.items, team),
+          records: extractionTablesListedCount(docTypes),
+          templates: matrixTemplatesListedCount(docTypes.items, team),
         });
       })
       .catch(() => { if (!cancelled) setNavCounts({ space, failed: true }); });
     return () => { cancelled = true; };
-  }, [auth.status, activeSpaceId, activeSpaceIsAccessible, countsKey, kbEnabled]);
-
-  // Header upload request applies only in Files view; clear on leaving so returning never reopens dialog.
-  useEffect(() => {
-    if (section !== "files") setUploadRequest(0);
-  }, [section]);
+  }, [auth.status, activeSpaceId, activeSpaceIsAccessible, countsKey]);
 
   useEffect(() => {
     if (auth.status !== "authed" || !activeSpaceIsAccessible) return;
@@ -282,18 +254,9 @@ function KnowledgePageInner() {
     router.push(sectionHref(next), { scroll: false });
   };
   const onUpload = () => {
-    if (kbEnabled) {
-      // The page owns the upload dialog here (the directory has no file table): aim it at the current Space's
-      // default knowledge base, else My knowledge (PRD §4.7); the dialog lets the person pick another target.
-      const target = defaultUploadTarget(kbDirectory.directory);
-      setKbUpload({
-        scope: target ? target.home : activeSpaceId ? "space" : "personal",
-        knowledgeBaseId: target?.id ?? null,
-      });
-      return;
-    }
-    if (section !== "files") openSection("files");
-    setUploadRequest((n) => n + 1);
+    // The page owns the upload dialog (the directory has no file table): aim it at the current Space's default
+    // knowledge base, else My knowledge (PRD §4.7); the dialog lets the person pick another target.
+    setKbUpload({ knowledgeBaseId: defaultUploadTarget(kbDirectory.directory)?.id ?? null });
   };
   // Single-file and ZIP completions arrive one file at a time; announce them once.
   const onKbUploaded = (dto: KbFileDTO) => {
@@ -325,146 +288,67 @@ function KnowledgePageInner() {
       : "failed" in navCounts
         ? {}
         : { matrix: navCounts.matrix, records: navCounts.records, templates: navCounts.templates };
-  if (kbEnabled) {
-    // The directory tab counts the knowledge bases listed; a failed read shows no count.
-    counts.bases = kbDirectory.directory
-      ? directoryKnowledgeBases(kbDirectory.directory).length
-      : kbDirectory.error ? undefined : null;
-  }
-  const tabSections = kbEnabled ? KB_BASES_SECTIONS : KB_SECTIONS;
-  const tabLabel = (key: KbSection) => (kbEnabled ? tTabs(`section_${key}`) : t(`nav_v2.section_${key}`));
-  if (kbEnabled) {
-    return (
-      <KnowledgeBasesPage
-        title={t("title")}
-        section={section}
-        redirecting={Boolean(legacyFileRedirect)}
-        returnToSetup={returnToSetup}
-        capabilityNotice={degradedKbCaps.length > 0 && kbCaps ? (
-          <CapabilityNotice degraded={degradedKbCaps} caps={kbCaps} canSetup={Boolean(auth.me?.capabilities?.team_onboarding)} />
-        ) : null}
-        tabs={(
-          <PageTabs
-            label={t("nav_v2.nav_label")}
-            testId="kb-nav"
-            onNavigate={(item) => openSection(item.key as KbSection)}
-            items={tabSections.map((key) => ({
-              key,
-              label: tabLabel(key),
-              href: sectionHref(key),
-              current: key === section,
-              count: counts[key],
-              testId: `kb-nav-${key}`,
-            }))}
-          />
-        )}
-        description={
-          section === "bases"
-            ? tTabs("description_bases")
-            : section === "records" || section === "templates"
-              ? tTabs(`description_${section}`)
-              : t("nav_v2.description_matrix")
-        }
-        isTeamAdmin={auth.isTeamAdmin}
-        matrixKey={`${auth.me?.id}:${auth.me?.team_id}:${activeSpaceId}`}
-        onUpload={onUpload}
-        onCreate={() => setCreateOpen(true)}
-      >
-        {kbUpload ? (
-          <KbUploadModal
-            defaultScope={kbUpload.scope}
-            defaultKnowledgeBaseId={kbUpload.knowledgeBaseId}
-            onClose={() => setKbUpload(null)}
-            onUploaded={onKbUploaded}
-          />
-        ) : null}
-        {createOpen ? (
-          <KbCreateDialog
-            onClose={() => setCreateOpen(false)}
-            onCreated={(kb) => {
-              setCreateOpen(false);
-              router.push(knowledgeBaseHref(kb.id));
-            }}
-          />
-        ) : null}
-      </KnowledgeBasesPage>
-    );
-  }
+  // The directory tab counts the knowledge bases listed; a failed read shows no count.
+  counts.bases = kbDirectory.directory
+    ? directoryKnowledgeBases(kbDirectory.directory).length
+    : kbDirectory.error ? undefined : null;
   return (
-    // PageFrame (Header, Language & Paging Spec §2, §6 #15): shared header, underline tabs, 1120 column.
-    <PageFrame
+    <KnowledgeBasesPage
       title={t("title")}
-      mobileActions={<PageMobileAction label={t("upload_button")} icon={Upload} onClick={onUpload} testId="kb-mobile-upload" />}
-    >
-      <div className="kb-page kb-page-v2">
-        {returnToSetup ? (
-          <div className="kb-v2-banner">
-            <span>{setupReturnT("context")}</span>
-            <button type="button" className="kb-v2-bannerlink" onClick={() => router.push("/setup")}>
-              {setupReturnT("action")}
-            </button>
-          </div>
-        ) : null}
-        <PageHeader
-          description={(
-            <>
-              {t(`nav_v2.description_${section}`)}
-              {section === "files" && <> <a href={appPath("/files/")}>{t("nav_v2.library_files")}</a></>}
-            </>
-          )}
-          // The Files view owns the page's primary action. Other tabs have their own primary
-          // (New matrix, Run, New template), so the upload entry stays available as secondary.
-          primary={section === "files" ? (
-            <PageActionButton icon={Upload} data-testid="kb-head-upload" onClick={onUpload}>
-              {t("upload_button")}
-            </PageActionButton>
-          ) : undefined}
-          secondary={section === "files" ? undefined : (
-            <PageActionButton variant="secondary" icon={Upload} data-testid="kb-head-upload" onClick={onUpload}>
-              {t("upload_button")}
-            </PageActionButton>
-          )}
-        />
-        {degradedKbCaps.length > 0 && kbCaps && (
-          <CapabilityNotice degraded={degradedKbCaps} caps={kbCaps} canSetup={Boolean(auth.me?.capabilities?.team_onboarding)} />
-        )}
+      section={section}
+      redirecting={Boolean(legacyFileRedirect)}
+      returnToSetup={returnToSetup}
+      capabilityNotice={degradedKbCaps.length > 0 && kbCaps ? (
+        <CapabilityNotice degraded={degradedKbCaps} caps={kbCaps} canSetup={Boolean(auth.me?.capabilities?.team_onboarding)} />
+      ) : null}
+      tabs={(
         <PageTabs
           label={t("nav_v2.nav_label")}
           testId="kb-nav"
           onNavigate={(item) => openSection(item.key as KbSection)}
-          items={KB_SECTIONS.map((key) => ({
+          items={KB_BASES_SECTIONS.map((key) => ({
             key,
-            label: t(`nav_v2.section_${key}`),
+            label: tTabs(`section_${key}`),
             href: sectionHref(key),
             current: key === section,
             count: counts[key],
             testId: `kb-nav-${key}`,
           }))}
         />
-        {section === "files" ? <KbIndexNotice canManage={auth.isTeamAdmin} /> : null}
-        <div className="kbshell">
-          <div className="kbmain">
-            {section === "files" ? (
-              <KbFilesManager
-                viewQuery={searchKey}
-                initialFileId={fileIdParam}
-                initialChunkId={chunkIdParam}
-                initialScope={scopeParam}
-                initialSpaceId={spaceParam}
-                uploadRequest={uploadRequest}
-              />
-            ) : (
-              // Switch off: resolveKbSection never yields "bases".
-              <MatrixTab key={`${auth.me?.id}:${auth.me?.team_id}:${activeSpaceId}`} section={section as MatrixSectionKey} />
-            )}
-          </div>
-        </div>
-      </div>
-    </PageFrame>
+      )}
+      description={
+        section === "bases"
+          ? tTabs("description_bases")
+          : section === "records" || section === "templates"
+            ? tTabs(`description_${section}`)
+            : t("nav_v2.description_matrix")
+      }
+      isTeamAdmin={auth.isTeamAdmin}
+      matrixKey={`${auth.me?.id}:${auth.me?.team_id}:${activeSpaceId}`}
+      onUpload={onUpload}
+      onCreate={() => setCreateOpen(true)}
+    >
+      {kbUpload ? (
+        <KbUploadModal
+          defaultKnowledgeBaseId={kbUpload.knowledgeBaseId}
+          onClose={() => setKbUpload(null)}
+          onUploaded={onKbUploaded}
+        />
+      ) : null}
+      {createOpen ? (
+        <KbCreateDialog
+          onClose={() => setCreateOpen(false)}
+          onCreated={(kb) => {
+            setCreateOpen(false);
+            router.push(knowledgeBaseHref(kb.id));
+          }}
+        />
+      ) : null}
+    </KnowledgeBasesPage>
   );
 }
 
-/** Capability banner (vision, rerank, row extraction), shared by both page layouts. */
+/** Capability banner (vision, rerank, row extraction). */
 function CapabilityNotice({
   degraded,
   caps,
@@ -476,36 +360,33 @@ function CapabilityNotice({
 }) {
   const t = useTranslations("knowledge_base");
   const router = useAppRouter();
+  // There when the page opens, so it is read in order rather than announced.
   return (
-    <div className="kb-v2-banner" data-testid="kb-capability-notice">
-      <span>{t("capability_notice.prefix")}</span>
-      <span>
-        {degraded
-          .map((k) => t("capability_notice.item", {
-            name: t(`capability_notice.names.${k}`),
-            state: t(`capability_notice.states.${caps[k]}`),
-          }))
-          .join(t("capability_notice.separator"))}
-      </span>
-      {canSetup ? (
-        <button
-          type="button"
-          className="kb-v2-bannerlink"
-          data-testid="kb-capability-notice-setup"
-          onClick={() => router.push("/setup")}
-        >
+    <Banner
+      tone="info"
+      announce="off"
+      title={t("capability_notice.prefix")}
+      data-testid="kb-capability-notice"
+      actions={canSetup ? (
+        <Button size="sm" data-testid="kb-capability-notice-setup" onClick={() => router.push("/setup")}>
           {t("capability_notice.view_setup")}
-        </button>
-      ) : (
-        <span className="muted">{t("capability_notice.needs_admin")}</span>
-      )}
-    </div>
+        </Button>
+      ) : undefined}
+    >
+      {degraded
+        .map((k) => t("capability_notice.item", {
+          name: t(`capability_notice.names.${k}`),
+          state: t(`capability_notice.states.${caps[k]}`),
+        }))
+        .join(t("capability_notice.separator"))}
+      {canSetup ? null : <> <span>{t("capability_notice.needs_admin")}</span></>}
+    </Banner>
   );
 }
 
 /**
- * The Knowledge page with the knowledge base switch on (PRD §4.1): the directory tab and the three matrix tabs,
- * the header's Add files / New knowledge base, and the banners and notices of today's page.
+ * The Knowledge page (PRD §4.1): the directory tab and the three matrix tabs, the header's Add files / New knowledge
+ * base, and the banners and notices.
  */
 function KnowledgeBasesPage({
   title,
@@ -556,12 +437,13 @@ function KnowledgeBasesPage({
     >
       <div className="kb-page kb-page-v2 kbd-page">
         {returnToSetup ? (
-          <div className="kb-v2-banner">
-            <span>{setupReturnT("context")}</span>
-            <button type="button" className="kb-v2-bannerlink" onClick={() => router.push("/setup")}>
-              {setupReturnT("action")}
-            </button>
-          </div>
+          // There when the page opens (the user came from team setup), so it is read in order, not announced.
+          <Banner
+            announce="off"
+            actions={<Button size="sm" onClick={() => router.push("/setup")}>{setupReturnT("action")}</Button>}
+          >
+            {setupReturnT("context")}
+          </Banner>
         ) : null}
         <PageHeader
           description={description}
@@ -594,7 +476,7 @@ function KnowledgeBasesPage({
                 <KbDirectory />
               )
             ) : (
-              <MatrixTab key={matrixKey} section={section as MatrixSectionKey} knowledgeBasesLayout />
+              <MatrixTab key={matrixKey} section={section as MatrixSectionKey} />
             )}
           </div>
         </div>

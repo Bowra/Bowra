@@ -7,13 +7,15 @@ import json
 import logging
 from typing import Any
 
-from bowhead_gateway.feishu.bridge import FeishuTurnBridge, parse_message_event
+from bowhead_gateway.access_context import AccessContextError
+from bowhead_gateway.feishu.bridge import FeishuTurnBridge, card_operator_open_id, parse_message_event
 from bowhead_gateway.feishu.client import FeishuClient
 from bowhead_gateway.feishu.config import FeishuAppConfig
 from bowhead_gateway.feishu.connections import FeishuConnection, FeishuConnections
 from bowhead_gateway.feishu.long_connection import FeishuConnectionRuntime, FeishuLongConnectionWorker
-from bowhead_gateway.feishu.renderer import onboarding_card
+from bowhead_gateway.feishu.renderer import onboarding_card, space_selected_card
 from bowhead_gateway.feishu.security import FeishuSecurityConfig
+from bowhead_gateway.im.clear_session import ClearTarget
 
 logger = logging.getLogger(__name__)
 
@@ -99,16 +101,15 @@ class FeishuChannel:
         body.pop("tenant_key", None)
         body.pop("_try_email_binding", None)
         body.pop("_binding_version", None)
+        body.pop("_clear_target", None)
+        body.pop("_space_intro_pending", None)
         if header.get("event_type") == "card.action.trigger":
             self.note_receipt(connection, "card")
             if not connection.config.enabled:
                 return {"toast": {"type": "info", "content": "The connection is currently disabled."}}
-            event = body.get("event")
-            operator = event.get("operator", {}) if isinstance(event, dict) else {}
-            open_id = operator.get("open_id") if isinstance(operator, dict) else None
             binding = await self.app.state.feishu_event_store.get_binding(
                 tenant_key=body["header"]["tenant_key"],
-                open_id=str(open_id or ""),
+                open_id=card_operator_open_id(body.get("event")),
             )
             if not binding:
                 return {"toast": {"type": "warning", "content": "Link your Feishu account to this Team before using this card."}}
@@ -173,7 +174,7 @@ class FeishuChannel:
                 if body["header"].get("event_type") == "card.action.trigger":
                     await self._deliver_card(bridge, body)
                 else:
-                    await self._deliver_message(connection, key, bridge, body)
+                    await self._deliver_message(connection, key, bridge, body, attempts)
             except Exception:
                 logger.exception("feishu.inbox_event_failed")
                 retry = True
@@ -184,16 +185,35 @@ class FeishuChannel:
         toast = result.get("toast", {})
         event = body["event"]
         token = event.get("token")
-        operator_id = event.get("operator", {}).get("open_id")
+        operator_id = card_operator_open_id(event)
+        context = event.get("context") if isinstance(event.get("context"), dict) else {}
+        if result.get("progress_message_id") and result["progress_message_id"] == context.get("open_message_id"):
+            # The resumed mirror owns the same card and may have already delivered the answer.
+            return
         if token and operator_id and toast.get("content"):
+            action = event.get("action", {}).get("value", {})
+            if isinstance(action, dict) and action.get("single_choice") is True and toast.get("type") == "warning":
+                await bridge.client.send_message(
+                    receive_id_type="open_id",
+                    receive_id=operator_id,
+                    msg_type="text",
+                    content={"text": toast["content"]},
+                    tenant_key=body["header"]["tenant_key"],
+                )
+                return
+            card = (
+                space_selected_card(toast["content"])
+                if isinstance(action, dict) and action.get("bowhead_action") == "workspace_select" and toast.get("type") == "success"
+                else onboarding_card(title=toast["content"], body="")
+            )
             await bridge.client.update_callback_card(
                 token=token,
                 open_id=operator_id,
-                card=onboarding_card(title=toast["content"], body=""),
+                card=card,
                 tenant_key=body["header"]["tenant_key"],
             )
 
-    async def _deliver_message(self, connection: FeishuConnection, key: str, bridge: FeishuTurnBridge, body: dict[str, Any]) -> None:
+    async def _deliver_message(self, connection: FeishuConnection, key: str, bridge: FeishuTurnBridge, body: dict[str, Any], attempts: int) -> None:
         inbound = parse_message_event(body, bot_open_id=bridge.config.bot_open_id)
         if inbound is None:
             return
@@ -206,23 +226,31 @@ class FeishuChannel:
         if await self.app.state.feishu_event_store.has_source_turn(inbound.tenant_key, inbound.message_id):
             return
         if binding is None and body.get("_try_email_binding") is True:
-            email = await bridge.lookup_directory_email(inbound.sender_open_id, tenant_key=inbound.tenant_key)
-            version = (
-                await self.connections.bind_email_and_adopt_message(
-                    connection, key, body, tenant_key=inbound.tenant_key, open_id=inbound.sender_open_id, email=email
-                )
-                if email
-                else None
+            emails = await bridge.lookup_directory_emails(inbound.sender_open_id, tenant_key=inbound.tenant_key)
+            version, checked = await self.connections.bind_email_and_adopt_message(
+                connection, key, body, tenant_key=inbound.tenant_key, open_id=inbound.sender_open_id, emails=emails
             )
             if version is None:
                 if await self.app.state.feishu_event_store.get_binding(tenant_key=inbound.tenant_key, open_id=inbound.sender_open_id) is None:
-                    await bridge.prompt_account_binding(inbound, email=email)
+                    await bridge.prompt_account_binding(inbound, directory_emails=checked)
                 return
             body["_binding_version"] = version
             current = await self.app.state.feishu_event_store.get_binding(tenant_key=inbound.tenant_key, open_id=inbound.sender_open_id)
             if current is None or current.created_at != version:
                 return
-        result = await bridge.handle_message_event(body)
+            binding = current
+        body["_space_intro_pending"] = bool(binding and binding.space_intro_pending)
+        if inbound.message_type == "text" and inbound.text.strip() == "/clear":
+
+            async def checkpoint(target: ClearTarget) -> None:
+                current = await self.app.state.feishu_event_store.get_binding(tenant_key=inbound.tenant_key, open_id=inbound.sender_open_id)
+                if current is None or current.created_at != body.get("_binding_version"):
+                    raise AccessContextError("team_access_denied", 403)
+                await self.connections.checkpoint_message(connection.id, key, attempts, {**body, "_clear_target": target})
+
+            result = await bridge.handle_message_event(body, clear_target=body.get("_clear_target"), checkpoint_clear=checkpoint)
+        else:
+            result = await bridge.handle_message_event(body)
         if result.get("status") == "failed":
             raise RuntimeError("Feishu message processing failed")
 

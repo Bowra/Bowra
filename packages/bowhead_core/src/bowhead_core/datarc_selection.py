@@ -157,6 +157,9 @@ class DatarcRunState:
     # Per-call workspace reads authorized in this run, keyed by (workspace, connection revision,
     # user). Never published: the run's current scope is unchanged by them.
     read_scopes: dict[tuple[str, str, str], DatarcSelection] = field(default_factory=dict, repr=False)
+    # Display names of a selected workspace the run started without (pinned runs), by workspace ID;
+    # "" once a lookup found none. Never part of the selection or its snapshot.
+    selected_names: dict[str, str] = field(default_factory=dict, repr=False)
 
     def publish(self, selection: DatarcSelection) -> DatarcExecutionScope:
         self.current = DatarcExecutionScope(selection, self.current.revision + 1)

@@ -2,12 +2,37 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
+from bowhead_core.user_settings_store import UserSettingsStore
+from bowhead_core.user_store import User
 from bowhead_gateway.agent_coach_after_edit import coach_after_edit
+from bowhead_gateway.routes import user_settings
+from bowhead_gateway.routes.auth import _current_user
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_user_settings_kb_file_scope import client as client
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+async def client(tmp_path: Path) -> TestClient:
+    store = UserSettingsStore(tmp_path / "settings.db")
+    await store.init()
+    app = FastAPI()
+    app.state.user_settings_store = store
+    app.include_router(user_settings.router)
+    current = {"id": "u_a"}
+    app.dependency_overrides[_current_user] = lambda: User(
+        id=current["id"], email=f"{current['id']}@example.test", team_id="team_1", tier="ultra", email_verified=True
+    )
+    test_client = TestClient(app)
+    test_client.current = current  # type: ignore[attr-defined]
+    return test_client
 
 
 @pytest.mark.parametrize("value", ["check", "ask"])

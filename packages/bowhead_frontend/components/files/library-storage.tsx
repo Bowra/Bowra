@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { ListRow, ListRows } from "@/components/ui/list-rows";
-import { Notice } from "@/components/ui/notice";
 import { CanvasSection, SectionHeading } from "@/components/ui/section-heading";
+import { EmptyState } from "@/components/ui/state-block";
 import { StatTiles } from "@/components/ui/stat-tiles";
 import { libraryRead, type LibrarySummary } from "@/lib/file-library";
 import { fmtSize } from "@/lib/files-taxonomy";
@@ -43,10 +44,25 @@ export function LibraryStorage({
   const quota = summary?.storage_quota;
   return (
     <div className="library-storage">
-      {error && (
-        <Notice tone="error">
-          {t("usage_error")} <Button onClick={() => setRetry((n) => n + 1)}>{f("state.retry")}</Button>
-        </Notice>
+      {/* Nothing loaded yet: the failure replaces the overview. A refresh that fails keeps the last overview below. */}
+      {error && !summary && (
+        <EmptyState
+          kind="error"
+          title={t("usage_error")}
+          primaryAction={{ label: f("state.retry"), onClick: () => setRetry((n) => n + 1) }}
+        />
+      )}
+      {error && summary && (
+        <Banner
+          tone="error"
+          actions={
+            <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
+              {f("state.retry")}
+            </Button>
+          }
+        >
+          {t("usage_error")}
+        </Banner>
       )}
       {!summary && !error && <p role="status">{f("loading")}</p>}
       {summary && (

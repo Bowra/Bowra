@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import errno
 import hashlib
 import json
 import logging
@@ -20,6 +21,7 @@ from bowhead_core.documents.authoring_executor import AuthoringExecutor
 from bowhead_core.documents.authoring_formats import PPTX_PROFILE, WORD_PROFILE
 from bowhead_core.documents.authoring_protocol import MAX_FILE, MAX_VIEW_PDF
 from bowhead_core.documents.package_io import OFFICE_MIMES, office_upload_mime
+from bowhead_core.documents.request import DocumentRequestError
 from bowhead_core.results_read_model import artifact_supports_raw, derive_artifact_viewer_profile
 from fastapi import HTTPException, Response
 
@@ -36,6 +38,7 @@ PREVIEW_LIMIT = 100 * 1024 * 1024  # Same maximum as file upload, not the Raw bu
 log = logging.getLogger(__name__)
 _MAX_PRESENTATION_JOBS = 4
 _PRESENTATION_QUEUE_SECONDS = 30
+_PREVIEW_CONFIGURATION_ERRORS = frozenset({"sandbox_workdir_missing", "sandbox_workdir_unusable", "sandbox_url_missing", "sandbox_token_missing"})
 
 
 class ArtifactRepresentationDTO(FilePreviewDTO):
@@ -48,7 +51,13 @@ class ArtifactRepresentationDTO(FilePreviewDTO):
 
 
 def representation_error(kind: str) -> HTTPException:
-    statuses = {"unsupported": 415, "too_large": 413, "corrupt": 422, "unavailable": 503, "busy": 503, "scope_unavailable": 404}
+    statuses = {
+        "unsupported": 415,
+        "too_large": 413,
+        "corrupt": 422,
+        "scope_unavailable": 404,
+        **dict.fromkeys((*_PREVIEW_CONFIGURATION_ERRORS, "sandbox_unreachable", "sandbox_auth_failed", "unavailable", "busy"), 503),
+    }
     code = "artifact_scope_unavailable" if kind == "scope_unavailable" else f"artifact_representation_{kind}"
     headers = {"Cache-Control": "no-store"}
     if kind == "busy":
@@ -234,10 +243,6 @@ async def build_document_view(
     previews: PresentationPreviewCoordinator | None,
 ) -> Response:
     """A Word document's pages, rendered once per version like slides (docx inline edit design §5.1)."""
-    from bowhead_core.docx_inline_edit_flag import docx_inline_edit_enabled
-
-    if not docx_inline_edit_enabled():
-        raise representation_error("unavailable")
     return await _build_page_view(store, art, executor, previews, _DOCX_VIEW)
 
 
@@ -255,7 +260,12 @@ async def _build_page_view(
     if executor is None or previews is None:
         raise representation_error("unavailable")
     version = await _presentation_source_version(store, art)
-    document = executor()
+    try:
+        document = executor()
+    except DocumentRequestError as exc:
+        reason = exc.field if exc.field and exc.field in _PREVIEW_CONFIGURATION_ERRORS else "unavailable"
+        log.warning("%s artifact_id=%s error_code=%s", view.log_event, art.id, reason)
+        raise representation_error(reason) from exc
     # A version renders once: its kept render is served while the stored object and the renderer
     # (contract, generation and executor) are the same (docx inline edit design §5.2). Work done by
     # another executor is not shared, kept or in flight.
@@ -293,7 +303,13 @@ async def _build_page_view(
             source = await _read_prefix(store, art, art.size + 1)
             if len(source) != art.size:
                 raise representation_error("corrupt")
-            rendered = await view.render(renderer, source)
+            try:
+                rendered = await view.render(renderer, source)
+            except OSError as exc:
+                if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+                    raise
+                log.warning("%s artifact_id=%s error_code=sandbox_workdir_unusable", view.log_event, art.id)
+                raise representation_error("sandbox_workdir_unusable") from exc
             if version is not None:
                 await write_view(store.backend, art.id, view.kind, source=str(version), renderer=view_renderer, pdf=rendered)
             return rendered
@@ -304,9 +320,19 @@ async def _build_page_view(
     except (httpx2.HTTPError, ValueError, OSError) as exc:
         code = getattr(exc, "code", type(exc).__name__)
         log.warning("%s artifact_id=%s error_code=%s", view.log_event, art.id, code)
+        if isinstance(exc, httpx2.TransportError):
+            raise representation_error("sandbox_unreachable") from exc
+        if isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code in {401, 403}:
+            raise representation_error("sandbox_auth_failed") from exc
         if code in {"document_slide_limit", "document_page_limit", "file_office_package_limit", "document_preview_limit"}:
             raise representation_error("too_large") from exc
-        if code in {"file_office_invalid_package", "file_office_duplicate_part", "document_pdf_invalid", "document_pdf_page_mismatch"}:
+        if code in {
+            "file_office_invalid_package",
+            "file_office_duplicate_part",
+            "document_pdf_invalid",
+            "document_pdf_page_mismatch",
+            "document_render_failed",
+        }:
             raise representation_error("corrupt") from exc
         raise representation_error("unavailable") from exc
     return _pdf_response(pdf)

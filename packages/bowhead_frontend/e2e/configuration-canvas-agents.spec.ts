@@ -429,9 +429,11 @@ for (const width of [390, 1440]) test(`a saved case receipt keeps the original r
 });
 
 // Canvas object fields (D9: the identifier lives under the collapsed “高级” section).
-const displayName = (page: Page) => page.getByRole("textbox", { name: "名称", exact: true });
+// Optional fields carry 「可选」 after the label (config-form D1), which is part of the accessible name.
+const displayName = (page: Page) => page.getByRole("textbox", { name: "名称 可选", exact: true });
 const instructions = (page: Page) => page.getByRole("textbox", { name: "工作说明", exact: true });
-const composerInput = (page: Page) => page.getByRole("textbox", { name: "问点什么…", exact: true });
+// While a Turn runs the composer takes steering input under another name (mid-run steering, 1.7.49).
+const composerInput = (page: Page) => page.getByRole("textbox", { name: /^问点什么…$|^输入补充指令/ });
 
 async function identifier(page: Page) {
   const toggle = page.getByRole("button", { name: /^高级/ });
@@ -652,6 +654,15 @@ test("generating and adopting a suggestion keep the continuous editor and existi
   await expect(page.getByRole("textbox", { name: /^用途说明/ })).toHaveValue("Proposed task");
   await expect(displayName(page)).toHaveValue("Agent A");
   expect(fixture.writes).toHaveLength(0);
+});
+
+test("an Agent draft open on Home selects My Agents in the sidebar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockDrafts(page, true);
+  await page.goto("/?agent_draft=sad_a");
+  await expect(displayName(page)).toHaveValue("Agent A");
+  await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("unified-nav-new_work")).not.toHaveAttribute("aria-current", "page");
 });
 
 test("the first accepted conversation retains the home draft editor and its original target", async ({
@@ -981,7 +992,7 @@ for (const width of [412, 1440]) {
     await save.click();
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0]).toMatchObject({ row_version: 1, name: "Saved Plugin", tool_refs: ["bi_query"] });
-    const description = page.getByRole("textbox", { name: "介绍", exact: true });
+    const description = page.getByRole("textbox", { name: "介绍 可选", exact: true });
     await description.fill("Newer local input");
     await backTo(page, "Saved Plugin", "Agent A").click();
     await expect(instructions(page)).toHaveValue("retained-parent");
@@ -1193,8 +1204,8 @@ for (const width of [412, 1440]) for (const locale of ["zh-CN", "en-US"]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.context().addCookies([{ name: "NEXT_LOCALE", value: locale, url: String(testInfo.project.use.baseURL) }]);
     const fixture = await mockDrafts(page);
-    const copy = locale === "zh-CN" ? { name: "名称", create: "创建私有智能体", receipt: "智能体已创建", steps: "最多步数", close: "关闭「Agent A」", manage: "管理智能体" }
-      : { name: "Name", create: "Create private Agent", receipt: "Agent created", steps: "Maximum steps", close: "Close “Agent A”", manage: "Manage Agent" };
+    const copy = locale === "zh-CN" ? { name: "名称 可选", create: "创建私有智能体", receipt: "智能体已创建", access: "可见范围", close: "关闭「Agent A」", manage: "管理智能体" }
+      : { name: "Name Optional", create: "Create private Agent", receipt: "Agent created", access: "Access", close: "Close “Agent A”", manage: "Manage Agent" };
     const compact = width < 480;
     const objectName = (label: string) => compact
       ? page.getByRole("button", { name: new RegExp(`^${label} · `) })
@@ -1218,7 +1229,9 @@ for (const width of [412, 1440]) for (const locale of ["zh-CN", "en-US"]) {
     await page.getByRole("button", { name: copy.create, exact: true }).click();
     const receipt = page.getByRole("group", { name: `${copy.receipt} Agent A`, exact: true });
     await expect(receipt.getByText("Agent A", { exact: true })).toBeVisible();
-    await expect(receipt.locator("dl")).toContainText(copy.steps);
+    // The receipt summarises what the Agent can use and who can use it; per-Agent step limits left it with the
+    // unified run limits (f879d46307).
+    await expect(receipt.locator("dl")).toContainText(copy.access);
     await expect(receipt.getByRole("button", { name: copy.manage, exact: true })).toBeVisible();
     expect(fixture.creations).toEqual(["sad_a"]);
     await expect(objectName("Agent A")).toBeVisible();

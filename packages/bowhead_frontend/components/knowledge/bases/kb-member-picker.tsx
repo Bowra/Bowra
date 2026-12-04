@@ -1,24 +1,26 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES): the "add members" picker of the Members tab and the Share dialog
+ * Knowledge bases: the "add members" picker of the Members tab and the Share dialog
  * (PRD §4.2, §4.3; technical design §3.1 Members).
  *
  * Search is by name, never by ID. People come from the Team directory; a Space knowledge base offers only members
  * of its Space (Q2), read from the Space member list and intersected with the directory. Groups come from the
  * groups directory, and the server decides whether a group applies (C8). Spaces are offered only for Team knowledge
  * bases and stand for that Space's members (C9). Both directory endpoints degrade to empty lists while they are
- * unavailable, so an empty unfiltered directory (the caller is always in it) is reported as unavailable. Space viewers
- * can only use a Space knowledge base, so choosing one offers only "Can use", with the reason.
+ * unavailable, so an empty unfiltered directory (the caller is always in it) is reported as unavailable; a search that
+ * fails outright says so in the list with Retry. Space viewers can only use a Space knowledge base, so choosing one
+ * offers only "Can use", with the reason.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { DirectoryPicker, type DirectoryLoad, type DirectoryPrincipalOf } from "@/components/ui/directory-picker";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { Notice } from "@/components/ui/notice";
 import { ApiError, apiJson } from "@/lib/api-client";
-import { fetchTeamDirectory, fetchTeamGroups, type DirectoryGroup, type DirectoryUser } from "@/lib/content-share-api";
+import { fetchTeamGroups, searchTeamDirectory, type DirectoryGroup, type DirectoryUser } from "@/lib/content-share-api";
 import { kbFileError } from "@/lib/kb-file-error";
 import {
   KNOWLEDGE_BASE_LEVELS,
@@ -122,16 +124,8 @@ export function KbLevelMenu({
   );
 }
 
-type Candidate =
-  | { kind: "space"; id: string; name: string }
-  | { kind: "group"; group: DirectoryGroup }
-  | { kind: "user"; user: DirectoryUser };
-
-function candidatePrincipal(candidate: Candidate, t: Translator): KbPickedPrincipal {
-  if (candidate.kind === "space") return { principal_type: "space", principal_id: candidate.id, name: candidate.name };
-  if (candidate.kind === "group") return { principal_type: "group", principal_id: candidate.group.id, name: candidate.group.name };
-  return { principal_type: "user", principal_id: candidate.user.id, name: userName(candidate.user, t) };
-}
+type KbKind = "space" | "group" | "user";
+type KbPrincipal = DirectoryPrincipalOf<KbKind>;
 
 function userName(user: DirectoryUser, t: Translator): string {
   return user.display_name?.trim() || user.email_masked || t("unnamed_user");
@@ -146,7 +140,6 @@ const PEOPLE_TARGET = 8;
 const MAX_AUTO_PAGES = 5;
 /** Groups and Spaces shown while nothing is typed. */
 const IDLE_LIMIT = 5;
-const SEARCH_DEBOUNCE_MS = 180;
 
 /** The Space's member IDs and their roles (`admin`, `member`, `viewer`). */
 type SpaceMembers = { status: "idle" | "loading" | "ready" | "failed"; roles: ReadonlyMap<string, string> };
@@ -164,6 +157,10 @@ export interface KbMemberPickerProps {
   autoFocus?: boolean;
 }
 
+/**
+ * The search is the shared DirectoryPicker with this page's own `load`; the page keeps the pick, the level, Add, the
+ * notices and the error. A pick stays in the search box until it is added or the text is edited.
+ */
 export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, autoFocus = false }: KbMemberPickerProps) {
   const t = useTranslations("knowledge_bases.members");
   const tCommon = useTranslations("knowledge_bases.common");
@@ -172,308 +169,163 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
   const isSpace = kb.home === "space";
   const isTeam = kb.home === "team";
 
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<KbPickedPrincipal | null>(null);
+  const [selected, setSelected] = useState<KbPrincipal | null>(null);
   const [level, setLevel] = useState<KnowledgeBaseLevel>("use");
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [refocus, setRefocus] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [people, setPeople] = useState<DirectoryUser[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [searching, setSearching] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [directoryUnavailable, setDirectoryUnavailable] = useState(false);
-  const [groups, setGroups] = useState<DirectoryGroup[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<SpaceMembers>({ status: isSpace ? "loading" : "idle", roles: new Map() });
-  const requestRef = useRef(0);
+  // The searches read these; the state above drives what the page shows.
+  const spaceRoles = useRef<Promise<ReadonlyMap<string, string> | null> | null>(null);
+  const allGroups = useRef<Promise<DirectoryGroup[]> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listboxId = useId();
-  const optionIdPrefix = useId();
 
-  // Groups are a bounded one-shot list; a Space knowledge base also needs its Space's member IDs (Q2).
+  // A Space knowledge base needs its Space's member IDs (Q2): read with the page, so a failure is explained up front.
   useEffect(() => {
-    let alive = true;
-    fetchTeamGroups()
-      .then((result) => {
-        if (alive) setGroups(result.items);
-      })
-      // A failed read leaves no groups to offer; people and Spaces stay searchable.
-      .catch(() => undefined);
-    if (isSpace) {
-      setSpaceMembers({ status: "loading", roles: new Map() });
-      apiJson<{ members?: Array<{ user_id: string; role?: string | null }> }>(`/api/v1/workspaces/${encodeURIComponent(kb.home_id)}/members`)
-        .then((result) => {
-          if (alive) {
-            setSpaceMembers({ status: "ready", roles: new Map((result.members ?? []).map((member) => [member.user_id, member.role ?? ""])) });
-          }
-        })
-        .catch(() => {
-          if (alive) setSpaceMembers({ status: "failed", roles: new Map() });
-        });
+    if (!isSpace) {
+      spaceRoles.current = null;
+      return;
     }
+    let alive = true;
+    setSpaceMembers({ status: "loading", roles: new Map() });
+    const read = apiJson<{ members?: Array<{ user_id: string; role?: string | null }> }>(
+      `/api/v1/workspaces/${encodeURIComponent(kb.home_id)}/members`,
+    )
+      .then((result) => new Map((result.members ?? []).map((member) => [member.user_id, member.role ?? ""])) as ReadonlyMap<string, string>)
+      .catch(() => null);
+    spaceRoles.current = read;
+    void read.then((roles) => {
+      if (alive) setSpaceMembers(roles ? { status: "ready", roles } : { status: "failed", roles: new Map() });
+    });
     return () => {
       alive = false;
     };
   }, [isSpace, kb.home_id]);
 
-  const spaceRoles = spaceMembers.roles;
-  // Where people come from: the directory, nothing (the Space member list failed), or not yet known.
-  const peopleSource: "directory" | "none" | "pending" = !isSpace
-    ? "directory"
-    : spaceMembers.status === "ready"
-      ? "directory"
-      : spaceMembers.status === "failed"
-        ? "none"
-        : "pending";
-
   /** Reads directory pages from `cursor`; a Space knowledge base keeps reading until enough Space members match. */
-  const readPeople = useCallback(
-    async (term: string, cursor: number) => {
-      let items: DirectoryUser[] = [];
-      let next: number | null = cursor;
-      let raw = 0;
-      for (let page = 0; page < MAX_AUTO_PAGES && next != null; page += 1) {
-        const result = await fetchTeamDirectory(term || undefined, next);
-        raw += result.items.length;
-        items = items.concat(isSpace ? result.items.filter((user) => spaceRoles.has(user.id)) : result.items);
-        next = result.next_cursor;
-        if (!isSpace || items.length >= PEOPLE_TARGET) break;
-      }
-      return { items, next, raw };
-    },
-    [isSpace, spaceRoles],
-  );
-
-  // Debounced first page per query; out-of-order answers are dropped.
-  useEffect(() => {
-    if (peopleSource === "pending") return;
-    setNextCursor(null);
-    if (peopleSource === "none") {
-      setPeople([]);
-      setSearching(false);
-      return;
+  const readPeople = async (term: string, cursor: number, signal: AbortSignal) => {
+    const roles = isSpace ? await spaceRoles.current : null;
+    // Without the Space member list no one can be offered; the notice below says so.
+    if (isSpace && !roles) return { items: [] as DirectoryUser[], next: null, raw: 0, read: false };
+    let items: DirectoryUser[] = [];
+    let next: number | null = cursor;
+    let raw = 0;
+    for (let page = 0; page < MAX_AUTO_PAGES && next != null; page += 1) {
+      const result = await searchTeamDirectory(term || undefined, next, signal);
+      raw += result.items.length;
+      items = items.concat(roles ? result.items.filter((user) => roles.has(user.id)) : result.items);
+      next = result.next_cursor;
+      if (!roles || items.length >= PEOPLE_TARGET) break;
     }
-    const term = query.trim();
-    setSearching(true);
-    const timer = setTimeout(async () => {
-      const request = ++requestRef.current;
-      // The directory answers an empty page when it is unavailable; a network failure reads the same way.
-      const result = await readPeople(term, 0).catch(() => ({ items: [] as DirectoryUser[], next: null, raw: 0 }));
-      if (request !== requestRef.current) return;
-      setPeople(result.items);
-      setNextCursor(result.next);
-      setSearching(false);
-      // The caller is an active Team member, so an empty unfiltered directory means it is unavailable.
-      if (!term) setDirectoryUnavailable(result.raw === 0);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query, readPeople, peopleSource]);
+    return { items, next, raw, read: true };
+  };
 
-  const loadMore = useCallback(async () => {
-    if (nextCursor == null || loadingMore) return;
-    setLoadingMore(true);
-    const request = requestRef.current;
-    try {
-      const result = await readPeople(query.trim(), nextCursor);
-      if (request !== requestRef.current) return;
-      setPeople((previous) => [...previous, ...result.items]);
-      setNextCursor(result.next);
-    } catch {
-      // Keep what is listed; "Load more" stays available to try again.
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [loadingMore, nextCursor, query, readPeople]);
-
-  const term = selected ? "" : query.trim();
-  const candidates = useMemo<Candidate[]>(() => {
+  // Spaces only for a Team knowledge base (C9), groups from the groups directory (the server decides whether one
+  // applies, C8), people from the directory; while nothing is typed, at most a few Spaces and groups.
+  const load: DirectoryLoad<KbKind> = async (term, cursor, signal) => {
+    const first = cursor === null;
+    const [people, groups] = await Promise.all([
+      readPeople(term, typeof cursor === "number" ? cursor : 0, signal),
+      first
+        ? (allGroups.current ??= fetchTeamGroups()
+            .then((result) => result.items)
+            // A failed read leaves no groups to offer; people and Spaces stay searchable.
+            .catch(() => []))
+        : [],
+    ]);
+    // The directory answers an empty page when it is unavailable; the caller is an active Team member, so an empty
+    // unfiltered directory means it is unavailable.
+    if (first && !term && people.read && !signal.aborted) setDirectoryUnavailable(people.raw === 0);
     const limit = term ? Number.POSITIVE_INFINITY : IDLE_LIMIT;
-    const spaceCandidates: Candidate[] = isTeam
-      ? spaces
-          .filter((space) => !excluded.has(principalKey("space", space.id)) && matches(space.name, term))
-          .slice(0, limit)
-          .map((space) => ({ kind: "space", id: space.id, name: space.name }))
-      : [];
-    const groupCandidates: Candidate[] = groups
-      .filter((group) => !excluded.has(principalKey("group", group.id)) && matches(group.name, term))
+    const listed = (type: KbKind, id: string) => !excluded.has(principalKey(type, id));
+    const spaceItems: KbPrincipal[] =
+      first && isTeam
+        ? spaces
+            .filter((space) => listed("space", space.id) && matches(space.name, term))
+            .slice(0, limit)
+            .map((space) => ({ type: "space", id: space.id, name: space.name }))
+        : [];
+    const groupItems: KbPrincipal[] = groups
+      .filter((group) => listed("group", group.id) && matches(group.name, term))
       .slice(0, limit)
-      .map((group) => ({ kind: "group", group }));
-    const userCandidates: Candidate[] = people
-      .filter((user) => !excluded.has(principalKey("user", user.id)))
-      .map((user) => ({ kind: "user", user }));
-    return [...spaceCandidates, ...groupCandidates, ...userCandidates];
-  }, [excluded, groups, isTeam, people, spaces, term]);
-
-  useEffect(() => {
-    setActiveIndex((index) => Math.min(index, Math.max(0, candidates.length - 1)));
-  }, [candidates.length]);
-
-  const choose = (candidate: Candidate) => {
-    const principal = candidatePrincipal(candidate, t);
-    setSelected(principal);
-    setQuery(principal.name);
-    setOpen(false);
-    setError(null);
+      .map((group) => ({ type: "group", id: group.id, name: group.name, group }));
+    const userItems: KbPrincipal[] = people.items.map((user) => ({ type: "user", id: user.id, name: userName(user, t), user }));
+    return { items: [...spaceItems, ...groupItems, ...userItems], nextCursor: people.next };
   };
 
   // Space viewers can only use a Space knowledge base (the server refuses more); Team admins among them who manage it
   // anyway are automatic managers and never offered here.
-  const viewerOnly = isSpace && selected?.principal_type === "user" && spaceRoles.get(selected.principal_id) === "viewer";
+  const viewerOnly = isSpace && selected?.type === "user" && spaceMembers.roles.get(selected.id) === "viewer";
+
+  // The search box is disabled while adding; focus returns to it once it is enabled again.
+  useEffect(() => {
+    if (!refocus || adding) return;
+    setRefocus(false);
+    inputRef.current?.focus();
+  }, [adding, refocus]);
 
   const add = async () => {
     if (!selected || adding || busy) return;
+    const picked: KbPickedPrincipal = { principal_type: selected.type, principal_id: selected.id, name: selected.name };
     setAdding(true);
     setError(null);
     try {
-      await onAdd(selected, viewerOnly ? "use" : level);
+      await onAdd(picked, viewerOnly ? "use" : level);
       setSelected(null);
-      setQuery("");
       setLevel("use");
-      inputRef.current?.focus();
+      setRefocus(true);
     } catch (caught) {
-      setError(memberChangeErrorText(caught, { name: selected.name, home: kb.home }, t, tErrors));
+      setError(memberChangeErrorText(caught, { name: picked.name, home: kb.home }, t, tErrors));
     } finally {
       setAdding(false);
     }
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!open) {
-        setOpen(true);
-        return;
-      }
-      if (!candidates.length) return;
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      setActiveIndex((index) => (index + step + candidates.length) % candidates.length);
-      return;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      if (open && candidates[activeIndex]) choose(candidates[activeIndex]);
-      else if (selected) void add();
-      return;
-    }
-    if (event.key === "Escape" && open) {
-      // Close the results only; the dialog stays open.
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-    }
-  };
-
   const placeholder = t(isTeam ? "picker_placeholder_team" : "picker_placeholder_space");
-  const showResults = open && !selected;
-  const activeId = showResults && candidates[activeIndex] ? `${optionIdPrefix}-${activeIndex}` : undefined;
-  const peopleUnavailable = peopleSource === "none";
-  const searchPending = searching || peopleSource === "pending";
-  // With nothing typed and no directory, the unavailable notice below explains the empty list.
-  const emptyText =
-    !candidates.length && !searchPending && !(directoryUnavailable && !term)
-      ? t(isSpace ? "picker_no_results_space" : "picker_no_results_team")
-      : null;
-
-  const groupLabel = (kind: Candidate["kind"]) =>
-    kind === "space" ? t("picker_group_spaces") : kind === "group" ? t("picker_group_groups") : t("picker_group_people");
 
   return (
-    <div
-      className="kbm-picker"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
-      }}
-    >
-      <div className="kbm-picker-row">
-        <div className="kbm-picker-search">
-          <input
-            ref={inputRef}
-            type="search"
-            className="ui-input kbm-picker-input"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={showResults}
-            aria-controls={listboxId}
-            aria-activedescendant={activeId}
-            aria-labelledby={labelledBy}
-            aria-label={labelledBy ? undefined : placeholder}
-            placeholder={placeholder}
-            value={query}
-            autoFocus={autoFocus}
-            disabled={adding}
-            onFocus={() => setOpen(true)}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setSelected(null);
-              setOpen(true);
-              setActiveIndex(0);
-              setError(null);
-            }}
-            onKeyDown={onKeyDown}
-          />
-          {showResults ? (
-            <div id={listboxId} role="listbox" aria-label={t("picker_results_label")} className="kbm-results">
-              {candidates.map((candidate, index) => {
-                const principal = candidatePrincipal(candidate, t);
-                const previous = candidates[index - 1];
-                const header = !previous || previous.kind !== candidate.kind;
-                const meta =
-                  candidate.kind === "space"
-                    ? t("picker_space_meta")
-                    : candidate.kind === "group"
-                      ? t("picker_group_members", { count: candidate.group.member_count })
-                      : candidate.user.email_masked;
-                return (
-                  <div key={principalKey(principal.principal_type, principal.principal_id)} role="presentation">
-                    {header ? (
-                      <div role="presentation" className="kbm-results-group">
-                        {groupLabel(candidate.kind)}
-                      </div>
-                    ) : null}
-                    <div
-                      id={`${optionIdPrefix}-${index}`}
-                      role="option"
-                      aria-selected={index === activeIndex}
-                      className={`kbm-result${index === activeIndex ? " is-active" : ""}`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onClick={() => choose(candidate)}
-                    >
-                      <span className="kbm-result-name">{principal.name}</span>
-                      {meta ? <span className="kbm-result-meta">{meta}</span> : null}
-                    </div>
-                  </div>
-                );
-              })}
-              {searchPending && !candidates.length ? (
-                <div role="presentation" className="kbm-results-note">
-                  {t("picker_searching")}
-                </div>
-              ) : null}
-              {emptyText ? (
-                <div role="presentation" className="kbm-results-note">
-                  {emptyText}
-                </div>
-              ) : null}
-              {nextCursor != null && !peopleUnavailable ? (
-                <div role="presentation" className="kbm-results-more">
-                  <Button
-                    variant="plain"
-                    size="sm"
-                    loading={loadingMore}
-                    disabled={loadingMore}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => void loadMore()}
-                  >
-                    {loadingMore ? t("picker_loading_more") : t("picker_load_more")}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+    <div className="kbm-picker">
+      <div
+        className="kbm-picker-row"
+        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+          // Enter in the search box with a pick held (the list is closed) adds it.
+          if (event.key !== "Enter" || event.defaultPrevented || event.target !== inputRef.current || !selected) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          void add();
+        }}
+      >
+        <DirectoryPicker<KbKind>
+          label={placeholder}
+          labelledBy={labelledBy}
+          placeholder={placeholder}
+          kinds={isTeam ? ["space", "group", "user"] : ["group", "user"]}
+          load={load}
+          isExcluded={(principal) => excluded.has(principalKey(principal.type, principal.id))}
+          renderMeta={(principal) =>
+            principal.type === "space"
+              ? t("picker_space_meta")
+              : principal.type === "group"
+                ? t("picker_group_members", { count: principal.group.member_count })
+                : principal.user.email_masked
+          }
+          // With nothing typed and no directory, the unavailable notice below explains the empty list.
+          emptyText={(term) => (directoryUnavailable && !term ? null : t(isSpace ? "picker_no_results_space" : "picker_no_results_team"))}
+          selected={selected}
+          onPick={(principal) => {
+            setSelected(principal);
+            setError(null);
+          }}
+          onDeselect={() => {
+            setSelected(null);
+            setError(null);
+          }}
+          disabled={adding}
+          autoFocus={autoFocus}
+          inputRef={inputRef}
+          className="kbm-picker-search"
+        />
         {viewerOnly ? (
           <span className="kbm-level-fixed" data-testid="kb-member-picker-level-fixed">
             {tCommon("level_use")}
@@ -488,7 +340,7 @@ export function KbMemberPicker({ kb, excluded, busy = false, onAdd, labelledBy, 
       <p className="kbm-picker-hint">{t(isSpace ? "picker_hint_space" : "picker_hint_team")}</p>
       {viewerOnly && selected ? <Notice tone="muted">{t("reason_space_viewer", { name: selected.name })}</Notice> : null}
       {directoryUnavailable ? <Notice tone="muted">{t("picker_directory_unavailable")}</Notice> : null}
-      {peopleUnavailable ? <Notice tone="muted">{t("picker_space_members_unavailable")}</Notice> : null}
+      {isSpace && spaceMembers.status === "failed" ? <Notice tone="muted">{t("picker_space_members_unavailable")}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
     </div>
   );

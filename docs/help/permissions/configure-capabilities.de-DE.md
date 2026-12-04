@@ -24,7 +24,7 @@ Wenn der Hinweis nicht verfügbar ist, richten Sie sich nach den Anforderungen a
 
 ## Integrierten Subagent aktivieren oder deaktivieren
 
-Teamverantwortliche und Teamadministratoren öffnen **Agents → Integrierte Agents verwalten** und verwenden den Aktivierungsschalter der gewünschten Zeile. Lesen Sie gegebenenfalls die Auswirkungen vor der Bestätigung. Warten Sie, bis die Zeile den gewünschten Status anzeigt. **Systemvorgaben** und **Angepasst** zeigen, ob Teamänderungen vorliegen.
+Teamverantwortliche und Teamadministratoren öffnen **Agents → Integrierte Agents verwalten** und verwenden den Aktivierungsschalter der gewünschten Zeile. Lesen Sie gegebenenfalls die Auswirkungen vor der Bestätigung. Warten Sie, bis die Zeile den gewünschten Status anzeigt. **Systemvorgaben** und **Angepasst** zeigen, ob Teamänderungen vorliegen. Ist der **Berater für Strategiedecks** deaktiviert, erstellt der **Daten- und Berechnungsanalyst** neue Präsentationen.
 
 Die Liste enthält auch **Coach** und den **Konfigurationsagent**. Bei diesen beiden können Sie nur aktivieren oder deaktivieren sowie Namen und Beschreibung ändern. Die übrigen Felder blendet der Dialog aus, weil Modell, Skills und Anweisungen vom Produkt festgelegt sind. Ein deaktivierter integrierter Agent erscheint nicht mehr im Agent-Marktplatz und in der @-Liste im Chat und erhält keine neuen Aufgaben. Wenn Sie ein Feld ändern, das ein Agent nicht zulässt, schlägt das Speichern fehl und die Meldung nennt das Feld.
 
@@ -69,6 +69,20 @@ Im Ausführungsverlauf erstellt **Neue Präsentation erstellen** eine neue bearb
 
 Zuständigkeit und Skills helfen dem System bei der Auswahl eines Agents. Sie gewähren Mitgliedern keine Datenberechtigungen und stellen nicht sicher, dass ein externes Tool konfiguriert ist. Produktdefinierte Tools, Ausgabeformate und Aufrufe anderer Agents können in dieser Konfiguration nicht beliebig ersetzt werden.
 
+### Auf der eigenen Seite des Agents konfigurieren
+
+Wenn sich beim Auswählen einer Zeile in der Liste die eigene Seite des Agents öffnet statt eines Konfigurationsfensters, gehen Sie so vor:
+
+1. Wählen Sie unter **Agents → Integrierte Agents** die Zeile des Agents. Der Seitenkopf zeigt seinen Namen; darunter steht **Angepasst** oder **Deaktiviert**, wenn Ihr Team ihn geändert oder deaktiviert hat.
+2. Ändern Sie unter **Name und Zweck** den **Anzeigenamen** und **Wann er gefragt wird**. Der Hauptassistent entscheidet anhand dieses Textes, ob er den Agent um Hilfe bittet; er darf bis zu 200 Zeichen lang sein.
+3. Unter **Was er nutzen kann** sehen Sie seine Tools, gruppiert nach dem Plugin, aus dem sie stammen. Sie lassen sich nicht ändern; wenn Sie andere Tools brauchen, erstellen Sie unter **Meine Agenten** einen neuen Agent.
+4. Wählen Sie neben **Skills** die Option **Skills hinzufügen**, suchen oder filtern Sie nach **Integrierter Skill** oder **Team-Skill**, markieren Sie die Skills und wählen Sie **Fertig**. Es werden nur Skills angezeigt, die für das ganze Team verfügbar sind; **Abbrechen** ändert die Auswahl nicht. Mit **Entfernen** nehmen Sie einen Skill heraus, den der Agent nicht mehr braucht.
+5. Passen Sie bei Bedarf unter **Ausführung** die **Hauptverantwortung** und die **Modellstufe** an und unter **Teamvorgaben** die **Ergänzung des Teams** (sie wird an die ursprünglichen Anweisungen angehängt und ersetzt sie nicht).
+6. Wenn unten die Speicherleiste erscheint, wählen Sie **Speichern**; **Verwerfen** stellt die zuletzt gespeicherten Werte wieder her. Wenn Sie die Seite mit ungespeicherten Änderungen verlassen, werden Sie zuerst gefragt, ob Sie sie verwerfen möchten.
+7. **Deaktivieren**, **Aktivieren** und **Auf Standard zurücksetzen** finden Sie im **⋯**-Menü im Seitenkopf. Speichern oder verwerfen Sie ungespeicherte Änderungen, bevor Sie zurücksetzen.
+
+Leere Felder folgen dem Systemstandard, auch bei künftigen Updates. Wenn das Speichern fehlschlägt, nennt die Speicherleiste den Grund; muss ein einzelnes Feld geändert werden, steht die Erklärung darunter, etwa wenn **Wann er gefragt wird** Wörter wie „bevorzugt“ oder „muss“ enthält, die den Hauptassistenten zu diesem Agent lenken.
+
 ## Zuständige Stelle für weitere Freigaben finden
 
 | Bedarf                                                             | Zuständige Stelle                                                                                                                                     |
@@ -79,8 +93,8 @@ Zuständigkeit und Skills helfen dem System bei der Auswahl eines Agents. Sie ge
 | Anweisungen oder Skills eines von einem Mitglied erstellten Agents | Erstellende Person dieses Agents                                                                                                                      |
 | Eine vom Produkt nicht angebotene Plattformfunktion                | Zuständige Produktpflege                                                                                                                              |
 
-Ein Outcome beschreibt das zugesagte Ergebnis eines Agents und kann Nachweise oder Verfügbarkeit anzeigen. Ein Team-Plugin bündelt Tools und Skills für die Auswahl durch Agent-Autoren. Beides ersetzt keine Berechtigung für Funktionen, Tools oder Daten.
+Die Detailseite eines Agents zeigt zuerst, was er für Sie tun kann, welche Fragen Sie ihm stellen können, wer ihn bereitstellt, mit wessen Berechtigungen er arbeitet und was er ändern kann. Prüfstand, Implementierungsnachweise und Verfügbarkeit jeder Verantwortung (Outcome) stehen unten auf der Seite unter **Technische Details**, standardmäßig eingeklappt, für Administratoren und Erstellende. Ein Team-Plugin bündelt Tools und Skills für die Auswahl durch Agent-Autoren. Weder eine Verantwortung noch ein Plugin ersetzt die Berechtigung für Funktionen, Tools oder Daten.
 
-## Gemeinsame Workflows verwalten
+## Team-Skills verwalten
 
-Wenn Team-Workflows verfügbar sind, öffnen Sie die Verwaltung aus dem Workflow-Katalog. Prüfen Sie offene Freigaben und die veröffentlichte Liste. Verwenden Sie die verfügbaren Aktionen zum Teilen, Aktivieren, Deaktivieren oder Löschen. Prüfen Sie vorher die angezeigten Auswirkungen auf laufende oder geplante Arbeit. Eigene Workflows finden Sie weiterhin unter **Skills und Workflows → Meine**.
+Teamverantwortliche und Administratoren öffnen **Fähigkeitszentrum → Skills** und wählen im **⋯**-Menü der Kopfzeile **Team-Skills verwalten**. Prüfen Sie offene Freigaben und die veröffentlichte Liste. Verwenden Sie die verfügbaren Aktionen zum Teilen, Aktivieren, Deaktivieren oder Löschen. Prüfen Sie vorher die angezeigten Auswirkungen auf laufende oder geplante Arbeit. Eigene Skills finden Sie weiterhin unter **Skills → Meine**.

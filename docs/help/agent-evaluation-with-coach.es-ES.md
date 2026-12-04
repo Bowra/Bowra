@@ -15,7 +15,7 @@ Los cambios de Coach en un agente existente ya están en su borrador. Revísalos
 
 Para una propuesta pendiente en **Configurar**, revisa su propósito y los campos afectados y selecciona **Guardar estos cambios en el borrador**. Expande **Revisar o ajustar cambios** solo si quieres inspeccionar las diferencias o aceptar parte de la propuesta.
 
-Las pruebas sugeridas muestran sus preguntas y criterios de respuesta disponibles. Selecciona **Añadir estas pruebas** para añadir el conjunto pendiente o expande **Revisar o ajustar pruebas** para editar o seleccionar elementos individuales. Añadir pruebas guarda la cobertura; no las ejecuta ni publica el agente. Si el conjunto cambió, Coach debe reconsiderar las sugerencias frente al conjunto actual.
+Las pruebas sugeridas muestran sus preguntas y criterios de respuesta disponibles. Selecciona **Añadir estas pruebas** para añadir el conjunto pendiente o expande **Revisar o ajustar pruebas** para editar o seleccionar elementos individuales: un encabezado nombra **Tarea del caso** y **Resultados esperados y puntuación (JSON)**, y cada sugerencia es una fila con la tarea a la izquierda y las expectativas a la derecha. Añadir pruebas guarda la cobertura; no las ejecuta ni publica el agente. Si el conjunto cambió, Coach debe reconsiderar las sugerencias frente al conjunto actual.
 
 También puedes pedir a Coach que revise una prueba guardada. La propuesta la identifica como un cambio en una prueba existente. Selecciona **Actualizar estas pruebas**, o **Guardar estos cambios de pruebas** si el conjunto también añade pruebas. Expande **Revisar o ajustar pruebas** para comparar el contenido original y el propuesto. Al aceptarla se conserva la misma prueba y su historial; no se ejecuta. Elimina pruebas en **Evaluar**.
 
@@ -100,7 +100,7 @@ Con menos de tres casos, la tarjeta muestra recuentos en vez de porcentajes. Si 
 
 Cuando Coach añade casos para un criterio, uno queda reservado. Coach no puede ver la pregunta ni las respuestas de ese caso; solo sabe si se superó. Si un cambio también supera el caso reservado, el agente ha mejorado realmente y no solo en las preguntas que Coach vio.
 
-En la pestaña **Evaluar** del agente, cada caso tiene un interruptor **Reservado** con la línea «Coach no puede ver este caso, por lo que comprueba si un cambio realmente ayudó». El signo de interrogación de al lado abre los detalles. Puedes:
+En la pestaña **Evaluar** del agente, una línea sobre los casos dice «Coach no puede ver los casos marcados como “Reservado”, así que comprueban si un cambio realmente ayudó». El signo de interrogación de al lado abre los detalles, y cada caso solo tiene su interruptor **Reservado**. Puedes:
 
 - Activarlo para otro caso del mismo criterio; la marca de reserva se mueve allí.
 - Desactivarlo. Si es el único caso reservado del criterio, se pide confirmación y los informes posteriores de Coach indican que el cambio no pudo comprobarse de forma independiente para ese criterio.

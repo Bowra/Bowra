@@ -799,3 +799,49 @@ async def test_due_erasure_removes_the_accounts_llm_request_records(store: UserS
     async with aiosqlite.connect(store.db_path) as db:
         for table in ("llm_request_records", "llm_request_chunks", "llm_request_changes"):
             assert (await (await db.execute(f"SELECT COUNT(*) FROM {table}")).fetchone())[0] == 0, table
+
+
+async def test_directory_schema_allows_retirement_and_keeps_team_directory(tmp_path: Path) -> None:
+    from anyio import to_thread
+    from bowhead_cli.migrate import upgrade
+    from bowhead_core._db import open_pooled_read_ctx
+    from bowhead_core.account_erasure import reviewed_schema
+
+    path = tmp_path / "sqlite" / "bowhead.db"
+    await to_thread.run_sync(upgrade, f"sqlite:///{path}")
+    store = UserStore(path)
+    team = await store.create_team(name="Directory Team")
+    retired = await store.create_user(team_id=team.id, email="departing@example.com")
+    remaining = await store.create_user(team_id=team.id, email="remaining@example.com")
+
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO scim_connections(id,team_id,tenant_url,expires_at,created_at) VALUES ('scim_conn',?,'https://example.com',?,?)",
+            (team.id, (NOW + timedelta(days=180)).isoformat(), NOW.isoformat()),
+        )
+        db.execute(
+            "INSERT INTO scim_groups(id,connection_id,display_name,version,created_at,updated_at) VALUES ('scim_grp','scim_conn','Group',1,?,?)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+        db.executemany(
+            "INSERT INTO scim_users(id,connection_id,user_id,user_name,attributes,active,version,created_at,updated_at) "
+            "VALUES (?,'scim_conn',?,?,'{}',1,1,?,?)",
+            [
+                (scim_id, user.id, user.email, NOW.isoformat(), NOW.isoformat())
+                for scim_id, user in (("scim_retired", retired), ("scim_remaining", remaining))
+            ],
+        )
+        db.executemany(
+            "INSERT INTO scim_members(connection_id,group_id,user_id) VALUES ('scim_conn','scim_grp',?)",
+            [("scim_retired",), ("scim_remaining",)],
+        )
+
+    async with open_pooled_read_ctx(path) as db:
+        await reviewed_schema(db)
+    await request_account_deletion(store, retired.id, now=NOW)
+
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT id FROM scim_connections").fetchall() == [("scim_conn",)]
+        assert db.execute("SELECT id FROM scim_groups").fetchall() == [("scim_grp",)]
+        assert db.execute("SELECT id FROM scim_users").fetchall() == [("scim_remaining",)]
+        assert db.execute("SELECT user_id FROM scim_members").fetchall() == [("scim_remaining",)]

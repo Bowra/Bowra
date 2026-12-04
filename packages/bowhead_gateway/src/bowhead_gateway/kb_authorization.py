@@ -11,7 +11,6 @@ from bowhead_core._db import open_pooled_read_ctx
 from bowhead_core.access_control import AccessContext, normalize_workspace_role, resource_grants_enforce_enabled
 from bowhead_core.agent_knowledge_policy import KnowledgeAccessError
 from bowhead_core.kb.knowledge_base_access import KnowledgeCaller, KnowledgeLevels, TeamPrincipals, named_knowledge_base_id
-from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
 from bowhead_core.kb.permission import KbPermission, ScopeContext
 from bowhead_core.kb.schemas import KbFileDTO
 
@@ -70,7 +69,7 @@ async def knowledge_levels_for(ctx: AccessContext, *, files_store: Any, user_sto
         return TeamPrincipals(space_ids=spaces, team_group_ids=groups)
 
     try:
-        levels = await resolve(knowledge_caller(ctx), load_team_principals=team_principals, named=knowledge_bases_enabled())
+        levels = await resolve(knowledge_caller(ctx), load_team_principals=team_principals)
     except Exception as exc:
         logger.warning("kb.knowledge_levels_unavailable user=%s team=%s err=%s", ctx.user_id, ctx.team_id, type(exc).__name__)
         return None
@@ -94,7 +93,7 @@ async def kb_file_decisions(
     resource grants are enforced, its ``kb_file`` and ``kb_scope`` grants must allow it
     too. Raises when the grant decisions cannot be read. The caller's knowledge base levels
     are resolved through ``files_store`` only when a file is in a named knowledge base, or for
-    a write while knowledge bases are on (member entries on a default can raise write rights);
+    a write (member entries on a default can raise write rights);
     without ``files_store`` named files are refused and defaults keep today's rule.
     """
     read_options = {"connection": connection} if connection is not None else {}
@@ -107,7 +106,7 @@ async def kb_file_decisions(
         space_viewer=ctx.workspace_role == "viewer",
     )
     in_team = [file for file in files if not file.soft_deleted_at and file.team_id == ctx.team_id]
-    if files_store is not None and in_team and (any(named_knowledge_base_id(file) for file in in_team) or (write and knowledge_bases_enabled())):
+    if files_store is not None and in_team and (write or any(named_knowledge_base_id(file) for file in in_team)):
         scope.knowledge_levels = await knowledge_levels_for(ctx, files_store=files_store, user_store=user_store, access_store=access_store)
     eligible = [
         file

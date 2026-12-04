@@ -667,15 +667,20 @@ describe("UnifiedSidebar", () => {
     ).toBe("expanded");
   });
 
-  it("opens the capability overview directly from the expanded sidebar", async () => {
+  it("expands Capability Center from its name and opens the overview from its first child", async () => {
     setViewport(1600);
     renderIntl(<UnifiedSidebar onNewSession={() => "created"} sessions={sessions} />);
 
     const capabilities = screen.getByTestId("unified-nav-capabilities");
-    expect(capabilities.tagName).toBe("A");
-    expect(capabilities.getAttribute("href")).toBe("/capabilities/");
-
+    expect(capabilities.tagName).toBe("BUTTON");
+    const before = capabilities.getAttribute("aria-expanded");
     fireEvent.click(capabilities);
+    expect(push).not.toHaveBeenCalled();
+    expect(capabilities.getAttribute("aria-expanded")).not.toBe(before);
+
+    const overview = screen.getByTestId("unified-nav-overview");
+    expect(overview.getAttribute("href")).toBe("/capabilities/");
+    fireEvent.click(overview);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/capabilities/"));
   });
 
@@ -696,11 +701,31 @@ describe("UnifiedSidebar", () => {
       expect(await screen.findByRole("menuitem", { name: "我的智能体" })).toHaveProperty("href", expect.stringContaining("/bowhead/agents/manage/hired/"));
       fireEvent.click(screen.getByRole("menuitem", { name: "我的智能体" }));
     } else {
-      expect(entry.getAttribute("href")).toBe("/bowhead/agents/manage/hired/");
-      expect(screen.getByTestId("unified-nav-my_agents").getAttribute("aria-current")).toBe("page");
-      fireEvent.click(entry);
+      expect(entry.tagName).toBe("BUTTON");
+      const myAgents = screen.getByTestId("unified-nav-my_agents");
+      expect(myAgents.getAttribute("aria-current")).toBe("page");
+      fireEvent.click(myAgents);
     }
     await waitFor(() => expect(push).toHaveBeenCalledWith("/agents/manage/hired/"));
+  });
+
+  it("selects My Agents and opens Agents while Home shows the creation surface", async () => {
+    const identity = await vi.mocked(fetchMe)();
+    vi.mocked(fetchMe).mockResolvedValue({ ...identity, capabilities: { subagent_management_v2: true } });
+    navigationState.pathname = "/";
+    navigationState.search = "agent_draft=sad_1";
+    setViewport(1600);
+    renderIntl(
+      <UnifiedSidebar
+        onNewSession={() => "created"}
+        sessions={{ ...sessions, currentSessionId: null }}
+        sidebarDestination={{ primaryId: "agents", leafId: "my_agents" }}
+      />,
+    );
+    const myAgents = await screen.findByTestId("unified-nav-my_agents");
+    expect(myAgents.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("unified-nav-agents").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("unified-nav-new_work").getAttribute("aria-current")).toBeNull();
   });
 
   it("keeps an existing Owner deep link selected when the market is unavailable", async () => {
@@ -729,21 +754,21 @@ describe("UnifiedSidebar", () => {
     expect(screen.getAllByRole("link", { name: "知识库" }).length).toBeGreaterThan(0);
   });
 
-  it("puts the group overview before children in compact flyouts", () => {
+  it("lists only the children in compact flyouts", () => {
     compactRail();
     renderIntl(<UnifiedSidebar onNewSession={() => "created"} sessions={sessions} />);
 
     fireEvent.click(screen.getByRole("button", { name: "资料库" }));
-    // Library does not enter an overview page; the overlay lists only subitems.
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["文件", "知识库"]);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   });
 
-  it("opens the capability overview from its compact resource menu", async () => {
+  it("opens the capability overview from the first child of its compact menu", async () => {
     compactRail();
     renderIntl(<UnifiedSidebar onNewSession={() => "created"} sessions={sessions} />);
     fireEvent.click(screen.getByRole("button", { name: "能力中心" }));
-    const entry = screen.getByRole("menuitem", { name: "能力中心" });
+    expect(screen.queryByRole("menuitem", { name: "能力中心" })).toBeNull();
+    const entry = screen.getByRole("menuitem", { name: "概览" });
     expect(entry.getAttribute("href")).toBe("/capabilities/");
     fireEvent.click(entry);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/capabilities/"));
@@ -938,8 +963,9 @@ describe("UnifiedSidebar", () => {
     expect(
       screen.getByTestId("unified-nav-reports").getAttribute("href"),
     ).toBe("/bowhead/reports/");
+    fireEvent.click(screen.getByTestId("unified-nav-capabilities"));
     expect(
-      screen.getByTestId("unified-nav-capabilities").getAttribute("href"),
+      screen.getByTestId("unified-nav-overview").getAttribute("href"),
     ).toBe("/bowhead/capabilities/");
     expect(
       screen.getByTestId("unified-nav-reports").getAttribute("aria-current"),

@@ -3894,7 +3894,7 @@ async def test_idle_session_delete_rejects_an_open_v1_turn(tmp_path: Path) -> No
 
 
 @pytest.mark.anyio
-async def test_idle_v1_session_delete_and_undo_preserve_the_committed_turn(tmp_path: Path) -> None:
+async def test_idle_v1_session_delete_preserves_the_committed_turn(tmp_path: Path) -> None:
     db_path = _create_db(tmp_path)
     runtime = await _runtime(db_path)
     await runtime.bus.emit(OrchestratorEvent("final_answer", "t_1", {"text": "Complete"}))
@@ -3907,24 +3907,17 @@ async def test_idle_v1_session_delete_and_undo_preserve_the_committed_turn(tmp_p
         expected_user_id="u_1",
         require_idle=True,
     )
-    revived = await lifecycle.revive(
-        session_id="s_1",
-        actor_audit_ref="u_1",
-        request_id="sidebar-undo-idle",
-        expected_user_id="u_1",
-    )
-    assert deleted.changed and revived.changed
+    assert deleted.changed
     with sqlite3.connect(db_path) as connection:
-        assert connection.execute("SELECT deleted_at,active_turn_id FROM sessions WHERE id='s_1'").fetchone() == (None, None)
+        deleted_at, active_turn_id = connection.execute("SELECT deleted_at,active_turn_id FROM sessions WHERE id='s_1'").fetchone()
+        assert deleted_at is not None and active_turn_id is None
         assert connection.execute("SELECT state FROM turn_generations WHERE turn_id='t_1'").fetchone() == ("closed",)
         assert connection.execute("SELECT COUNT(*) FROM turn_terminal_receipts WHERE turn_id='t_1'").fetchone() == (1,)
-        assert connection.execute("SELECT final_answer,delivery_fence_epoch FROM turns WHERE id='t_1'").fetchone() == ("Complete", 2)
+        assert connection.execute("SELECT final_answer,delivery_fence_epoch FROM turns WHERE id='t_1'").fetchone() == ("Complete", 1)
 
 
 @pytest.mark.anyio
-async def test_idle_delete_retry_reuses_visibility_identity_and_later_deletion_gets_a_new_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_idle_delete_retry_reuses_visibility_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     db_path = _create_db(tmp_path)
     runtime = await _runtime(db_path)
     await runtime.bus.emit(OrchestratorEvent("final_answer", "t_1", {"text": "Complete"}))
@@ -3945,10 +3938,6 @@ async def test_idle_delete_retry_reuses_visibility_identity_and_later_deletion_g
     assert retry_id == first_id
     monkeypatch.setattr(lifecycle, "_commit_operation", commit)
     assert (await lifecycle.soft_delete(**mutation, request_id=retry_id)).changed
-    await lifecycle.revive(session_id="s_1", actor_audit_ref="u_1", expected_user_id="u_1", request_id="undo-retried-delete")
-    next_id = await lifecycle.visibility_request_id(**identity)
-    assert next_id != first_id
-    assert (await lifecycle.soft_delete(**mutation, request_id=next_id)).changed
     assert (await SessionStore(db_path).get_session("s_1")).deleted_at is not None
 
 
@@ -4027,11 +4016,7 @@ async def test_legacy_session_lifecycle_primitives_reject_migrated_schema(
     with pytest.raises(SessionProtocolManagedError):
         await sessions.soft_delete_session("s_1")
     with pytest.raises(SessionProtocolManagedError):
-        await sessions.revive_session("s_1", user_id="u_1")
-    with pytest.raises(SessionProtocolManagedError):
         await sessions.delete_session(session_id="s_1", user_id="u_1")
-    with pytest.raises(SessionProtocolManagedError):
-        await sessions.undelete_session(session_id="s_1", user_id="u_1")
 
     with sqlite3.connect(db_path) as connection:
         assert connection.execute("SELECT deleted_at FROM sessions WHERE id='s_1'").fetchone() == (None,)
@@ -4068,11 +4053,7 @@ async def test_partial_terminal_schema_aborts_legacy_startup_and_writes(
     with pytest.raises(SessionProtocolManagedError):
         await sessions.soft_delete_session("s_partial")
     with pytest.raises(SessionProtocolManagedError):
-        await sessions.revive_session("s_partial", user_id="u_1")
-    with pytest.raises(SessionProtocolManagedError):
         await sessions.delete_session(session_id="s_partial", user_id="u_1")
-    with pytest.raises(SessionProtocolManagedError):
-        await sessions.undelete_session(session_id="s_partial", user_id="u_1")
     with pytest.raises(SessionProtocolManagedError):
         await sessions.get_active_turn_identity("s_partial")
 
@@ -4216,34 +4197,6 @@ async def test_prepared_lifecycle_fences_new_admission_until_delete_commits(
 
 
 @pytest.mark.anyio
-async def test_opposite_lifecycle_action_conflicts_with_prepared_operation(
-    tmp_path: Path,
-) -> None:
-    runtime = await _runtime(_create_db(tmp_path))
-    lifecycle = SessionLifecycleCoordinator(
-        SessionStore(runtime.store.db_path),
-        runtime.store,
-    )
-    await lifecycle._prepare(
-        session_id="s_1",
-        actor_audit_ref="u_1",
-        request_id="delete_req",
-        action="soft_delete",
-    )
-
-    with pytest.raises(SessionLifecycleError, match="session_lifecycle_conflict"):
-        await lifecycle.revive(
-            session_id="s_1",
-            actor_audit_ref="u_1",
-            request_id="revive_req",
-            expected_user_id="u_1",
-        )
-
-    with sqlite3.connect(runtime.store.db_path) as connection:
-        assert connection.execute("SELECT action,state FROM session_lifecycle_operations").fetchall() == [("soft_delete", "prepared")]
-
-
-@pytest.mark.anyio
 async def test_v1_linked_canvas_and_session_delete_commit_atomically_and_replay(
     tmp_path: Path,
 ) -> None:
@@ -4302,66 +4255,11 @@ async def test_v1_linked_canvas_and_session_delete_commit_atomically_and_replay(
 
 
 @pytest.mark.anyio
-async def test_v1_session_lifecycle_revive_bumps_visibility_epoch(
-    tmp_path: Path,
-) -> None:
-    db_path = _create_db(tmp_path)
-    runtime = await _runtime(db_path)
-    request = TurnRequest(
-        session_id="s_1",
-        workspace_id="ws_1",
-        user_id="u_1",
-        member_uid="m_1",
-        text="hello",
-        turn_id="t_1",
-        team_id="team_1",
-    )
-    await runtime.store.ensure_auth_scope_epochs(terminal_auth_resolve_context(request))
-    lifecycle = SessionLifecycleCoordinator(SessionStore(db_path), runtime.store)
-    await lifecycle.soft_delete(
-        session_id="s_1",
-        actor_audit_ref="u_1",
-        request_id="canvas-delete-2",
-        expected_user_id="u_1",
-    )
-
-    revived = await lifecycle.revive(
-        session_id="s_1",
-        actor_audit_ref="u_1",
-        request_id="feishu-message-2",
-        expected_user_id="u_1",
-    )
-    replay = await lifecycle.revive(
-        session_id="s_1",
-        actor_audit_ref="u_1",
-        request_id="feishu-message-2",
-        expected_user_id="u_1",
-    )
-
-    assert revived.changed is True
-    assert replay == revived
-    with sqlite3.connect(db_path) as connection:
-        deleted_at = connection.execute("SELECT deleted_at FROM sessions WHERE id='s_1'").fetchone()[0]
-        epoch = connection.execute(
-            """
-            SELECT epoch FROM terminal_auth_scope_epochs
-            WHERE scope_kind='session_visibility' AND team_id='team_1' AND scope_ref='s_1'
-            """
-        ).fetchone()[0]
-    assert deleted_at is None
-    assert epoch == 3
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("action", ["soft_delete", "revive"])
 async def test_session_lifecycle_rejects_future_protocol_without_mutation(
     tmp_path: Path,
-    action: str,
 ) -> None:
     db_path = _create_db(tmp_path)
     with sqlite3.connect(db_path) as connection:
-        if action == "revive":
-            connection.execute("UPDATE sessions SET deleted_at='2026-08-01T00:00:00Z' WHERE id='s_1'")
         connection.execute(
             """
             INSERT INTO turns(
@@ -4380,25 +4278,17 @@ async def test_session_lifecycle_rejects_future_protocol_without_mutation(
         SessionLifecycleError,
         match="terminal_protocol_future_version",
     ):
-        if action == "soft_delete":
-            await lifecycle.soft_delete(
-                session_id="s_1",
-                actor_audit_ref="u_1",
-                request_id="future-delete",
-                expected_user_id="u_1",
-            )
-        else:
-            await lifecycle.revive(
-                session_id="s_1",
-                actor_audit_ref="u_1",
-                request_id="future-revive",
-                expected_user_id="u_1",
-            )
+        await lifecycle.soft_delete(
+            session_id="s_1",
+            actor_audit_ref="u_1",
+            request_id="future-delete",
+            expected_user_id="u_1",
+        )
 
     with sqlite3.connect(db_path) as connection:
         deleted_at = connection.execute("SELECT deleted_at FROM sessions WHERE id='s_1'").fetchone()[0]
         operations = connection.execute("SELECT COUNT(*) FROM session_lifecycle_operations").fetchone()[0]
-    assert (deleted_at is not None) is (action == "revive")
+    assert deleted_at is None
     assert operations == 0
 
 

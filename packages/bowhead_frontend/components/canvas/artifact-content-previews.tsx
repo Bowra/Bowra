@@ -18,7 +18,7 @@ import { Tab, TabList, Tabs } from "@/components/ui/tabs";
 import { SearchField } from "@/components/ui/search-field";
 import { Markdown } from "@/lib/md";
 import type { ArtifactViewerProfile } from "@/lib/artifact-viewer-profile";
-import { copyTextWithFallback } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/components/ui/copy-button";
 import { CharIcon } from "@/components/char-icon";
 import { HighlightedCode } from "@/components/highlighted-code";
 
@@ -180,7 +180,8 @@ export function ArtifactTextPreview({
   onViewChange: Dispatch<SetStateAction<TextViewState>>;
 }) {
   const t = useTranslations("artifact_viewer");
-  const [copied, setCopied] = useState(false);
+  const common = useTranslations("common");
+  const copyFeedback = useCopyFeedback(1500);
   const readableText = useMemo(() => readablePreviewText(text, profile, raw), [profile, raw, text]);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (reader?.findOpen) searchRef.current?.focus(); }, [reader?.findOpen]);
@@ -189,14 +190,12 @@ export function ArtifactTextPreview({
     ? readableText.toLocaleLowerCase().split(view.query.toLocaleLowerCase()).length - 1
     : 0;
 
-  const copy = async () => {
-    if (!(await copyTextWithFallback(readableText, t("text_copy")))) {
-      setCopied(false);
-      return; // Used the prompt fallback; do not falsely report a successful copy
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
+  // A manual copy through the prompt fallback is not reported as copied; the failure stays until the next attempt.
+  const copy = () => {
+    if (copyFeedback.busy) return;
+    void copyFeedback.copy(readableText, t("text_copy"));
   };
+  const copied = copyFeedback.state === "copied";
 
   return (
     <div className={reader ? "artifact-text-preview artifact-reader-text" : "artifact-text-preview"}>
@@ -228,9 +227,9 @@ export function ArtifactTextPreview({
         >
           {t("text_wrap")}
         </button>
-        <button type="button" onClick={() => void copy()}>
+        <button type="button" onClick={copy}>
           {copied ? <Check size={12} aria-hidden="true" /> : null}
-          {copied ? t("text_copied") : t("text_copy")}
+          {copied ? t("text_copied") : copyFeedback.state === "failed" ? common("copy_failed") : t("text_copy")}
         </button>
       </div>}
       {!raw && profile === "markdown" ? (

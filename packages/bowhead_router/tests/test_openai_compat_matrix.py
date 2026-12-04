@@ -1,6 +1,6 @@
 """M3.2 · OpenAI-compat 多家 provider 兼容矩阵 contract 测试.
 
-设计文档: docs/M157-routing-user-pref-design.md §4.5
+设计文档: docs/design/chat-pipeline.en-US.md#composer-model-preference
 docs/OPENAI_COMPAT_PROVIDERS.md (列已验证 base_url + 已知 quirk)
 
 只验证 adapter 能针对各家 base_url 正确构造 request, 不打真 API. 真 e2e 跑 vs 各家

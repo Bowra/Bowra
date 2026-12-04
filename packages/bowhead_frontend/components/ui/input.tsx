@@ -8,6 +8,7 @@
  * - `autoComplete` defaults to "off": browsers otherwise fill login emails into address fields.
  * - Read-only values are not an input state: use `Field readOnly` (label, value as text, reason).
  * - Passwords and tokens use `SecretInput`, numbers with a unit `NumberInput`, search boxes `SearchField`.
+ * - `prefix` puts fixed text or an icon before the value inside the same box (an identifier's `#`, a source icon).
  */
 
 import {
@@ -69,13 +70,18 @@ export function useFieldWiring(props: { id?: string; invalid?: boolean; describe
 
 export interface InputProps
   extends ControlLook,
-    Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "size" | "width" | "value" | "readOnly" | "children"> {
-  /** Search → SearchField; password → SecretInput; number → NumberInput. */
-  type?: "text" | "url" | "email" | "tel";
+    Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "size" | "width" | "value" | "readOnly" | "children" | "prefix"> {
+  /** Search → SearchField; password → SecretInput; number → NumberInput. Dates and times use the browser's picker. */
+  type?: "text" | "url" | "email" | "tel" | "date" | "time" | "datetime-local";
   value: string;
   onValueChange?: (value: string) => void;
   /** Monospace for IDs, URLs, keys and templates; also turns spell check and auto-capitalisation off. */
   mono?: boolean;
+  /**
+   * Fixed text or an icon shown before the value, inside the box. It is not part of the value and is hidden from
+   * screen readers: the label names the field. With a prefix, `className` and the width apply to the box.
+   */
+  prefix?: ReactNode;
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
@@ -88,6 +94,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     width,
     size,
     mono = false,
+    prefix,
     autoComplete = "off",
     spellCheck,
     autoCapitalize,
@@ -99,14 +106,14 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   ref,
 ) {
   const wiring = useFieldWiring({ id, invalid, describedBy });
-  return (
+  const input = (
     <input
       {...rest}
       {...wiring}
       ref={ref}
       type={type}
       value={value}
-      className={controlClassName({ width, size, mono }, className)}
+      className={prefix == null ? controlClassName({ width, size, mono }, className) : "ui-input-affix__control"}
       autoComplete={autoComplete}
       spellCheck={spellCheck ?? (mono ? false : undefined)}
       autoCapitalize={autoCapitalize ?? (mono ? "off" : undefined)}
@@ -115,6 +122,24 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         onValueChange?.(event.target.value);
       }}
     />
+  );
+  if (prefix == null) return input;
+  return (
+    // The box carries the input look; a press on the prefix or padding puts the caret in the input.
+    <span
+      className={controlClassName({ width, size, mono }, "ui-input-affix", className)}
+      onMouseDown={(event) => {
+        const control = event.currentTarget.querySelector("input");
+        if (!control || event.target === control || control.disabled) return;
+        event.preventDefault();
+        control.focus();
+      }}
+    >
+      <span className="ui-input-affix__prefix" aria-hidden="true">
+        {prefix}
+      </span>
+      {input}
+    </span>
   );
 });
 
@@ -133,6 +158,11 @@ export interface SelectProps
   options?: SelectOption[];
   /** A disabled empty first option, shown while nothing is chosen. */
   placeholder?: string;
+  /**
+   * While disabled: the id of the reason shown beside it. The select then stays focusable (`aria-disabled`), is
+   * described by the reason and ignores changes, so keyboard users can reach the reason. Without it, `disabled` is native.
+   */
+  disabledReasonId?: string;
 }
 
 /**
@@ -146,6 +176,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     onChange,
     options,
     placeholder,
+    disabledReasonId,
+    disabled,
     invalid,
     width,
     size,
@@ -153,21 +185,39 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     className,
     id,
     children,
+    onMouseDown,
+    onKeyDown,
     "aria-describedby": describedBy,
     ...rest
   },
   ref,
 ) {
-  const wiring = useFieldWiring({ id, invalid, describedBy });
+  const softDisabled = Boolean(disabled && disabledReasonId);
+  const wiring = useFieldWiring({ id, invalid, describedBy: joinIds(describedBy, softDisabled ? disabledReasonId : undefined) });
   return (
     <select
       {...rest}
       {...wiring}
       ref={ref}
       value={value}
+      disabled={disabled && !softDisabled}
+      aria-disabled={softDisabled || undefined}
       autoComplete={autoComplete}
       className={controlClassName({ width, size }, className)}
+      onMouseDown={(event) => {
+        // Soft-disabled: take focus, but do not open the list.
+        if (softDisabled) {
+          event.preventDefault();
+          event.currentTarget.focus();
+        }
+        onMouseDown?.(event);
+      }}
+      onKeyDown={(event) => {
+        if (softDisabled && event.key !== "Tab") event.preventDefault();
+        onKeyDown?.(event);
+      }}
       onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+        if (softDisabled) return;
         onChange?.(event);
         onValueChange?.(event.target.value);
       }}
@@ -198,6 +248,11 @@ export interface TextareaProps
   /** Grow with the content up to `maxRows`, then scroll. */
   autoResize?: boolean;
   maxRows?: number;
+  /**
+   * Something is rewriting the text right now (an AI rewrite): the box looks read-only and ignores typing, but stays
+   * focusable and selectable, and is marked `aria-busy`. A value that can never be edited is `Field readOnly` instead.
+   */
+  busy?: boolean;
 }
 
 /** Multi-line text. Key/value and JSON editing use the key/value table, not a Textarea. */
@@ -212,6 +267,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     resize = "vertical",
     autoResize = false,
     maxRows = 12,
+    busy = false,
     rows = 3,
     autoComplete = "off",
     spellCheck,
@@ -252,6 +308,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       ref={setRef}
       rows={rows}
       value={value}
+      readOnly={busy || undefined}
+      aria-busy={busy || undefined}
       autoComplete={autoComplete}
       spellCheck={spellCheck ?? (mono ? false : undefined)}
       className={controlClassName({ width, mono }, "ui-textarea", resize === "none" || autoResize ? "ui-input--fixed" : null, className)}

@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * Knowledge-base UX cleanup P1 (interaction design 05 · C)—Extraction Templates group and New Template purpose selection in the Templates view.
+ * Knowledge-base UX cleanup P1 (interaction design 05 · C)—the extraction tables group of the Extraction tables tab.
  *
- * Extraction template = kind=manual doc_type (bound during upload, automatically extracts fields), managed in the Templates view.
+ * Extraction table = kind=manual doc_type (bound during upload, automatically extracts fields).
  * Edit/delete reuse the server's admin-or-creator gate
  * (canManageTemplate); cards without permission show neither action.
  */
 
 import { useTranslations } from "next-intl";
 
-import { DialogShell } from "@/components/ui/dialog";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { EmptyState } from "@/components/ui/state-block";
 import type { KbDocTypeDTO } from "@/lib/kb-knowledge-tables-api";
 import { canManageTemplate } from "@/lib/kb-matrix/template-view";
 
@@ -49,7 +49,7 @@ export function ExtractionTemplateGroup({
         <span className="d">{t("group_extraction_desc")}</span>
       </div>
       {items.length === 0 ? (
-        <div className="emptyline">{emptyText ?? t("group_extraction_empty")}</div>
+        <EmptyState layout="inline" announce="off" title={emptyText ?? t("group_extraction_empty")} />
       ) : (
         <div className="tcards">
           {items.map((dt) => {
@@ -88,56 +88,5 @@ export function ExtractionTemplateGroup({
         </div>
       )}
     </section>
-  );
-}
-
-export type TemplatePurpose = "matrix" | "extraction";
-
-/** New Template first asks the purpose: matrix column group → new-matrix flow (Save as Template in a matrix); automatic upload extraction → extraction-template wizard. */
-export function TemplatePurposeDialog({
-  onPick,
-  onClose,
-}: {
-  onPick: (purpose: TemplatePurpose) => void;
-  onClose: () => void;
-}) {
-  const t = useTranslations("knowledge_base.nav_v2");
-  return (
-    <DialogShell
-      onClose={onClose}
-      labelledBy="kb-tpl-purpose-title"
-      backdropClassName="kb-overlay"
-      panelClassName="kb-modal"
-      panelProps={{ "data-testid": "kb-tpl-purpose" } as Record<string, string>}
-    >
-      <div className="kb-modal-head">
-        <h3 id="kb-tpl-purpose-title">{t("new_template")}</h3>
-        <div className="sub">{t("purpose_sub")}</div>
-      </div>
-      <div className="kb-modal-body">
-        <button type="button" className="kb-scope-card kb-purpose" data-testid="kb-tpl-purpose-matrix" onClick={() => onPick("matrix")}>
-          <span>
-            <span className="title">{t("purpose_matrix_title")}</span>
-            <span className="desc">{t("purpose_matrix_desc")}</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className="kb-scope-card kb-purpose"
-          data-testid="kb-tpl-purpose-extraction"
-          onClick={() => onPick("extraction")}
-        >
-          <span>
-            <span className="title">{t("purpose_extraction_title")}</span>
-            <span className="desc">{t("purpose_extraction_desc")}</span>
-          </span>
-        </button>
-      </div>
-      <div className="kb-modal-foot">
-        <button type="button" className="kb-btn kb-btn-ghost" onClick={onClose}>
-          {t("cancel")}
-        </button>
-      </div>
-    </DialogShell>
   );
 }

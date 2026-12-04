@@ -51,21 +51,21 @@ describe("credits admin glyphs", () => {
     expectRefreshedGlyph(button, "▾", "end", message);
   });
 
-  it("user drill-down: ⚡ after the 30-day spend", async () => {
+  it("user drill-down: balance and 30-day spend name the credit unit in words", async () => {
     const { container } = renderIntl(<CreditUserDrilldownPage />);
     await screen.findByText("user@example.com");
     const balance = container.querySelector(".legacy-credits-user-balance") as HTMLElement;
-    const spend = catalogText("zh-CN", "admin.credits.spend_30d_label", { spend: (1234).toLocaleString() });
-    const glyphs = balance.querySelectorAll("svg.bh-glyph");
-    expect(glyphs).toHaveLength(2);
-    expect(glyphs[1].getAttribute("aria-label")).toBe("⚡");
-    expect(balance.lastChild).toBe(glyphs[1]);
-    expect(balance.textContent?.endsWith(` · ${spend} `)).toBe(true);
+    const amount = (value: string, count: number) => catalogText("zh-CN", "admin.credits.credit_amount", { amount: value, count });
+    const spend = catalogText("zh-CN", "admin.credits.spend_30d_label", { spend: amount((1234).toLocaleString(), 1234) });
+    expect(balance.querySelectorAll("svg.bh-glyph")).toHaveLength(0);
+    expect(balance.textContent).toBe(
+      `${catalogText("zh-CN", "admin.credits.balance_label")} ${amount("120 / 500", 500)} · ${spend}`,
+    );
   });
 
   it("downloads the selected user's credit ledger directly", async () => {
     renderIntl(<CreditUserDrilldownPage />);
-    const link = await screen.findByRole("link", { name: "⬇ 下载额度流水 CSV" });
+    const link = await screen.findByRole("link", { name: "下载额度流水 CSV" });
     expect(link.getAttribute("href")).toBe("/api/v1/admin/credits/export.csv?scope=user_ledger&user_id=u_1");
     expect(link.hasAttribute("download")).toBe(true);
   });

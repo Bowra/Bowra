@@ -35,16 +35,16 @@ function rule(sel: string, media?: RegExp): Record<string, string> {
 describe("acceptance B: call sites use classes instead of inline styles", () => {
   it("call sites use the base-layer classes and the inline styles stay removed", () => {
     const expectations: [string, string[], RegExp[]][] = [
-      ["app/(app)/admin/access/page.tsx", ["ui-input legacy-access-input", "legacy-access-btn"], [/const (compactInput|actionButton)|style=\{(compactInput|actionButton)\}/]],
+      ["app/(app)/admin/access/page.tsx", ["<Field id=", "<Input", "<Select", "<Button"], [/const (compactInput|actionButton)|style=\{(compactInput|actionButton)\}/, /ui-input|ui-btn/]],
       ["app/(app)/admin/approvals/page.tsx", ["legacy-approvals-toolbar", "legacy-approval-card--pending", "legacy-risk-badge"], [/style=\{\{/, /palette/]],
       ["app/(app)/admin/turns/page.tsx", ["legacy-turns-layout", "legacy-turns-table", "legacy-turns-content"], [/style=\{\{/]],
-      ["app/(app)/admin/credits/page.tsx", ["legacy-credits-head-btn legacy-credits-head-btn--dim-disabled"], [/style=\{\{/]],
-      ["app/(app)/admin/credits/users/page.tsx", ["legacy-credits-user-head", "legacy-credits-back"], [/style=\{\{/, /const btn:/]],
-      ["components/admin/credits/csv-download-button.tsx", ["legacy-credits-csv-menu", "legacy-credits-csv-item"], [/boxShadow/]],
+      ["app/(app)/admin/credits/page.tsx", ["<CsvDownloadButton />", "<Button"], [/style=\{\{/, /legacy-credits-head-btn/]],
+      ["app/(app)/admin/credits/users/page.tsx", ["<SettingsPageHeader", "<BackLink href=\"/admin/credits/\""], [/style=\{\{/, /const btn:/]],
+      ["components/admin/credits/csv-download-button.tsx", ["useMenu(", "ui-row-menu-item"], [/boxShadow/, /addEventListener/]],
       ["components/admin/credits/tier-defaults.tsx", ["legacy-credits-card", "legacy-credits-tier-row"], [/cardStyle/]],
-      ["components/admin/credits/summary-card.tsx", ["legacy-credits-stat-value", "legacy-credits-severity"], [/cardStyle|poolColor/]],
-      ["components/admin/credits/ledger-table.tsx", ["legacy-credits-ledger-type ${typeTone(type)}", "legacy-credits-th legacy-credits-th--${align}", "ui-pager-btn legacy-credits-pagebtn"], [/style=\{/, /const (cardStyle|tdStyle)|function typeColor/]],
-      ["components/admin/credits/users-table.tsx", ["legacy-credits-toolbar", "legacy-credits-balance-track", "legacy-credits-attn-go"], [/cardStyle|sectionHeader|errorBannerStyle|attentionSeverityColor/]],
+      ["components/admin/credits/summary-card.tsx", ["legacy-credits-stat-value", "<AttentionSeverityBadge", "<FilterMenuButton"], [/cardStyle|poolColor/, /legacy-credits-view-select/]],
+      ["components/admin/credits/ledger-table.tsx", ["<Badge tone={typeTone(type)}", "<FilterMenuButton", "legacy-credits-th legacy-credits-th--${align}", "<Pagination mode=\"steps\""], [/style=\{/, /const (cardStyle|tdStyle)|function typeColor/]],
+      ["components/admin/credits/users-table.tsx", ["legacy-credits-toolbar", "legacy-credits-balance-track", "legacy-credits-attn-go", "<FilterMenuButton"], [/cardStyle|sectionHeader|errorBannerStyle|attentionSeverityColor/, /<select/]],
     ];
     for (const [file, present, absent] of expectations) {
       const src = read(file);
@@ -97,7 +97,7 @@ describe("手机列表行（取舍 12；窄屏规格「管理类表格」）", (
   });
 
   it("行尾 ⋯ 44×44 常显", () => {
-    expect(rule(".ui-list-row-actions :is(.ui-row-more, .legacy-credits-more)")).toMatchObject({ width: "44px", height: "44px", opacity: "1" });
+    expect(rule(".ui-list-row-actions .ui-row-more")).toMatchObject({ width: "44px", height: "44px", opacity: "1" });
   });
 
   it("点整行打开：标题按钮的点击区铺满整行，状态与 ⋯ 叠在它之上", () => {
@@ -111,7 +111,7 @@ describe("手机列表行（取舍 12；窄屏规格「管理类表格」）", (
   });
 
   it("额度用户列表行：第二行的套餐与标记不收缩、显示名省略；手机上卡片内边距收窄、列表铺到卡片边", () => {
-    expect(rule(".credits-user-listrow-sub > :is(.legacy-credits-tag, .legacy-credits-tier)")).toEqual({ flex: "none" });
+    expect(rule(".credits-user-listrow-sub > .ui-badge")).toEqual({ flex: "none" });
     expect(rule(".credits-user-listrow-name")).toMatchObject({ "min-width": "0", "text-overflow": "ellipsis", "white-space": "nowrap" });
     expect(rule(".legacy-credits-card", /max-width: 639\.98px/)).toEqual({ padding: "16px 12px" });
   });

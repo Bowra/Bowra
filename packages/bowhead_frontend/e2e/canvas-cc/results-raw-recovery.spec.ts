@@ -67,8 +67,10 @@ for (const width of [412, 1280]) {
     await expect(
       page.locator('[data-presentation="results-reading"]'),
     ).toHaveCount(1);
+    // Results stays closed after a Turn until the reader opens it: its tab on a phone, its strip on a desktop.
     if (width < 768)
       await page.getByRole("tab", { name: RESULTS_TAB }).click();
+    else await page.locator(".v2-ws-edge--canvas").click();
     const detail = await (
       await page.request.get(`/api/v1/sessions/${sessionId}`)
     ).json();

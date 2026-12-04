@@ -1,11 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { useState } from "react";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import cases from "../../../bowhead_core/tests/fixtures/break-even-cases.json";
-import { ChatAnswerCard } from "./BreakEvenCard";
+import { AnswerCardQuoteContext, ChatAnswerCard } from "./BreakEvenCard";
 
 afterEach(cleanup);
 
@@ -88,4 +88,27 @@ it.each([{}, { answer_card: { kind: "break_even", version: 2, initial: {} } }, p
 it("keeps an earlier generation's payload out of a resumed answer", () => {
   renderIntl(<ChatAnswerCard generation={2} payload={{ ...payload("100", "60", "12000"), execution_generation: 1 }} />);
   expect(screen.queryByRole("region")).toBeNull();
+});
+
+it("quotes the localized edited amounts, including a valid scenario with no break-even volume", () => {
+  const insert = vi.fn<(text: string) => "inserted" | "quote_locked">(() => "inserted");
+  const data = payload("10", "6", "40");
+  renderIntl(<AnswerCardQuoteContext.Provider value={insert}>
+    <ChatAnswerCard payload={{ answer_card: { ...data.answer_card, initial: { ...data.answer_card.initial, currency: "EUR" } } }} />
+  </AnswerCardQuoteContext.Provider>, { locale: "de-DE" });
+  const price = screen.getByRole("textbox", { name: /Stückpreis/ });
+  const button = screen.getByRole("button", { name: "Aktuelles Ergebnis zitieren" });
+  fireEvent.change(price, { target: { value: "8,50" } });
+  fireEvent.click(button);
+  expect(insert).toHaveBeenCalledWith("Gewinnschwellenrechnung (EUR). Stückpreis 8,50, variable Stückkosten 6, Fixkosten 40. Gewinnschwelle: 16 Stück.");
+  fireEvent.change(price, { target: { value: "5" } });
+  fireEvent.click(button);
+  expect(insert.mock.lastCall?.[0]).toContain("Die Gewinnschwelle ist nicht erreichbar.");
+  insert.mockReturnValueOnce("quote_locked");
+  fireEvent.click(button);
+  expect(screen.getByRole("alert")).toHaveTextContent("Eingabefeld");
+  fireEvent.change(price, { target: { value: "-1" } });
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(button);
+  expect(insert).toHaveBeenCalledTimes(3);
 });

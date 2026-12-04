@@ -2,10 +2,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * Desktop-sidebar session deletion (docs/design/组件统一-技术设计.md “行为批 A：菜单”, session-deletion section): on hover-capable devices,
- * session-row “⋯” and inline actions appear together on hover / keyboard focus; Delete Session has no confirmation/“…” and offers Undo afterward.
+ * the session row reveals “⋯” on hover or keyboard focus. Delete Session opens a confirmation dialog.
  * The row has no inline Pin / Archive buttons, “⋯” is its only action (its menu holds Pin, Archive and Delete).
  * Check expanded sidebar and compact Recent Sessions popover.
- * Intercept deletion/undo requests via page.route; no database writes.
+ * Intercept deletion requests via page.route to avoid database writes.
  */
 
 const TITLE = "华东 Q3 下滑归因";
@@ -20,10 +20,6 @@ async function setup(page: Page) {
     calls.push("delete");
     await route.fulfill({ status: 204, body: "" });
   });
-  await page.route(`**/api/v1/sessions/${SESSION_ID}/undelete`, async (route) => {
-    calls.push(`undelete:${route.request().method()}`);
-    await route.fulfill({ status: 204, body: "" });
-  });
   await page.route("**/api/v1/metrics/event", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }),
   );
@@ -36,21 +32,21 @@ const moreOf = (row: Locator) => row.getByRole("button", { name: `更多会话�
 const opacityOf = (locator: Locator) =>
   locator.evaluate((node) => getComputedStyle(node.closest(".unified-work-more-wrap")!).opacity);
 
-async function deleteAndUndo(page: Page, row: Locator, calls: string[]) {
-  const del = page.getByRole("menuitem", { name: "删除会话" });
-  await expect(del).toHaveText("删除会话");
+async function confirmDeletion(page: Page, row: Locator, calls: string[]) {
+  const del = page.getByRole("menuitem", { name: "删除会话…" });
+  await expect(del).toHaveText("删除会话…");
   await expect(del).toHaveAttribute("data-danger", "true");
   await del.click();
-  await expect(page.getByRole("dialog", { name: /删除/ })).toHaveCount(0);
+  const dialog = page.getByRole("dialog", { name: /删除/ });
+  await expect(dialog).toBeVisible();
+  expect(calls).toEqual([]);
+  await dialog.getByRole("button", { name: "删除会话" }).click();
   await expect.poll(() => calls).toEqual(["delete"]);
   await expect(row).toHaveCount(0);
   await expect(page.getByText(`已删除“${TITLE}”`)).toBeVisible();
-  await page.getByRole("button", { name: "撤销" }).click();
-  await expect.poll(() => calls).toEqual(["delete", "undelete:POST"]);
-  await expect(row).toHaveCount(1);
 }
 
-test("expanded sidebar: hovering a row shows “⋯”; Delete Session deletes at once and Undo restores it", async ({ page }) => {
+test("expanded sidebar: hovering a row shows “⋯”; Delete Session confirms and removes it", async ({ page }) => {
   const calls = await setup(page);
   const row = rowOf(page);
   await expect(row).toBeVisible();
@@ -72,9 +68,9 @@ test("expanded sidebar: hovering a row shows “⋯”; Delete Session deletes a
 
   await more.click();
   // Moving pointer into menu ends row hover, but “⋯” stays visible.
-  await page.getByRole("menuitem", { name: "删除会话" }).hover();
+  await page.getByRole("menuitem", { name: "删除会话…" }).hover();
   await expect.poll(() => opacityOf(more)).toBe("1");
-  await deleteAndUndo(page, rowOf(page), calls);
+  await confirmDeletion(page, rowOf(page), calls);
 });
 
 test("keyboard: Tab reaches the row menu, Enter opens it and Escape returns focus", async ({ page, browserName }) => {
@@ -98,11 +94,11 @@ test("keyboard: Tab reaches the row menu, Enter opens it and Escape returns focu
   const menu = page.getByRole("menu", { name: `更多会话操作：${TITLE}` });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
-  await expect(menu.getByRole("menuitem", { name: "删除会话" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "删除会话…" })).toBeVisible();
   // Rename opens a dialog; Pin follows it and Delete remains last.
   await expect(menu.getByRole("menuitem").first()).toHaveText("重命名…");
   await expect(menu.getByRole("menuitem").nth(1)).toHaveText(/^(置顶|取消置顶)$/);
-  await expect(menu.getByRole("menuitem").last()).toHaveText("删除会话");
+  await expect(menu.getByRole("menuitem").last()).toHaveText("删除会话…");
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
   await page.keyboard.press("Escape");
@@ -111,7 +107,7 @@ test("keyboard: Tab reaches the row menu, Enter opens it and Escape returns focu
   await expect.poll(() => opacityOf(more)).toBe("1");
 });
 
-test("紧凑侧栏的「最近会话」浮层里同样能删除、撤销", async ({ page }) => {
+test("compact sidebar: confirms and deletes from Recent Sessions", async ({ page }) => {
   const calls = await setup(page);
   await page.getByRole("button", { name: "收起侧栏" }).click();
   await expect(page.getByTestId("unified-sidebar")).toHaveAttribute("data-presentation", "compact");
@@ -124,7 +120,7 @@ test("紧凑侧栏的「最近会话」浮层里同样能删除、撤销", async
   await expect.poll(() => opacityOf(more)).toBe("1");
   await more.click();
   await expect(flyout).toBeVisible();
-  await deleteAndUndo(page, rowOf(page), calls);
+  await confirmDeletion(page, rowOf(page), calls);
 });
 
 test.describe("触屏", () => {

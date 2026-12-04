@@ -13,14 +13,18 @@ import { releaseEvidence } from "@/lib/agent-release-evidence";
 import { releaseNoteText } from "@/lib/agent-release-notes";
 import { appPath } from "@/lib/base-path";
 import { formatDateTime } from "@/lib/locale";
-import { toast } from "@/lib/use-toast";
 import { ResourceDiff } from "@/components/ui/resource-diff";
-import { AgentBreadcrumb } from "./agent-breadcrumb";
+import { BackLink } from "@/components/ui/back-link";
 import { agentArtworkStyle } from "./agent-artwork";
 import { useCiConfirm } from "./agent-ci-shared";
 import { agentMark } from "./agent-mark";
 import { agentReleaseReasonKey } from "./agent-release-reason";
 import { PluginUpdateNotice } from "./plugin-update-notice";
+import { Banner } from "@/components/ui/banner";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { Disclosure } from "@/components/ui/disclosure";
 
 type Diff = AgentReleaseCandidateDetail["diff"];
 
@@ -137,13 +141,7 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
     || ["unavailable", "skipped", "not_run", "unknown"].includes(semantic.status));
   const safetyReasons = [...new Set(candidate.safety.summary.reason_codes.map((code) => t(agentReleaseReasonKey(code) as never)))];
 
-  const copyLink = () => {
-    const url = new URL(appPath(`/agents/detail/?${new URLSearchParams({ id: agentId })}`), window.location.origin).toString();
-    void navigator.clipboard?.writeText(url).then(
-      () => toast({ kind: "success", text: t("release_bar_link_copied") }),
-      () => toast({ kind: "error", text: url }),
-    );
-  };
+  const agentLink = () => new URL(appPath(`/agents/detail/?${new URLSearchParams({ id: agentId })}`), window.location.origin).toString();
   const resultText = effectiveCompletion === "activated"
     ? candidate.audience.mode === "teamwide"
       ? tList("review_result_teamwide", { version })
@@ -168,7 +166,7 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
 
   return (
     <div className="am-page am-release-page" data-layout="v2">
-      <AgentBreadcrumb documentLink href="/agents/manage/governance/" label={tList("view_team")} />
+      <BackLink navigation="document" href="/agents/manage/governance/" label={tList("view_team")} />
       <header className="am-review-hero">
         <span className="am-management-mark" aria-hidden="true" style={agentArtworkStyle(`${agentId}:${detail.agent.display_name}`)}>{agentMark(detail.agent.display_name)}</span>
         <div>
@@ -179,7 +177,7 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
           </span>
         </div>
       </header>
-      {error ? <div className="am-notice" role="alert"><span style={{ whiteSpace: "pre-line" }}>{error}</span><button type="button" onClick={onDismissError}>{t("dismiss")}</button></div> : null}
+      {error ? <Banner tone="error" onDismiss={onDismissError} dismissLabel={t("dismiss")}><span style={{ whiteSpace: "pre-line" }}>{error}</span></Banner> : null}
       <PluginUpdateNotice updates={detail.plugin_updates} skillUpdates={detail.skill_updates} />
 
       <div className="am-review-layout">
@@ -222,8 +220,8 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
             <ResourceDiff input={{ plugins: detail.diff.plugin_items, tools: detail.diff.tool_changes, skills: detail.diff.skill_changes }} />
           </section>
 
-          <details className="am-review-card am-review-v2-card" open={firstShare || undefined}>
-            <summary>{tList("review_full_heading", { version })}</summary>
+          <section className="am-review-card am-review-v2-card">
+            <Disclosure appearance="row" defaultOpen={firstShare} summary={tList("review_full_heading", { version })}>
             <dl className="am-review-v2-facts">
               <div><dt>{tList("review_field_name")}</dt><dd>{listingName}</dd></div>
               <div><dt>{tList("review_field_description")}</dt><dd>{listingDescription || t("release_review_listing_empty")}</dd></div>
@@ -240,7 +238,8 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
               <div><dt>{tList("review_field_audience")}</dt><dd>{audienceText(candidate.audience)}</dd></div>
               <div><dt>{tList("review_field_data")}</dt><dd>{t("release_review_audience_boundary")}</dd></div>
             </dl>
-          </details>
+            </Disclosure>
+          </section>
 
           {versionEvaluation || legacyEvaluation ? <section className="am-review-card am-review-v2-card" aria-labelledby="am-review-v2-tests">
             <h2 id="am-review-v2-tests">{tList("review_tests_heading")}</h2>
@@ -279,23 +278,23 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
               </div>
             </dl>
             {!effectiveCompletion ? <div className="am-review-actions">
-              {detail.actions.approve ? <button type="button" className="am-action-primary" disabled={busy !== null || legacyEvaluation?.release_gate.ready === false || versionEvaluation?.decision_availability.approve === false} onClick={onApprove}>
+              {detail.actions.approve ? <Button variant="primary" disabled={busy !== null || legacyEvaluation?.release_gate.ready === false || versionEvaluation?.decision_availability.approve === false} loading={busy === "approve"} onClick={onApprove}>
                 {busy === "approve" ? t("release_approving") : tList("review_approve", { version })}
-              </button> : null}
-              {detail.actions.reject ? <button type="button" disabled={busy !== null || versionEvaluation?.decision_availability.reject === false} onClick={onReject}>
+              </Button> : null}
+              {detail.actions.reject ? <Button disabled={busy !== null || versionEvaluation?.decision_availability.reject === false} loading={busy === "reject"} onClick={onReject}>
                 {busy === "reject" ? t("release_rejecting") : tList("review_reject")}
-              </button> : null}
-              {detail.actions.withdraw ? <button type="button" className="am-review-v2-link" disabled={busy !== null} onClick={() => void withdraw()}>
+              </Button> : null}
+              {detail.actions.withdraw ? <Button variant="plain" size="sm" disabled={busy !== null} loading={busy === "withdraw"} onClick={() => void withdraw()}>
                 {busy === "withdraw" ? t("release_withdrawing") : tList("review_withdraw")}
-              </button> : null}
+              </Button> : null}
             </div> : null}
             {!effectiveCompletion ? <small>{t("release_review_runtime_note")}</small> : null}
             {effectiveCompletion && resultText ? (
               <div className="am-review-v2-result" role="status" tabIndex={-1} ref={resultRef} data-state={effectiveCompletion}>
                 <p>{resultText}</p>
                 <div>
-                  {effectiveCompletion === "activated" ? <button type="button" onClick={copyLink}>{tList("review_copy_link")}</button> : null}
-                  <a href={appPath("/agents/manage/governance/")}>{tList("review_back_to_queue")}</a>
+                  {effectiveCompletion === "activated" ? <CopyButton text={agentLink} label={tList("review_copy_link")} copiedLabel={t("release_bar_link_copied")} fallbackPrompt={t("copy_link_prompt")} /> : null}
+                  <ButtonLink navigation="document" href="/agents/manage/governance/">{tList("review_back_to_queue")}</ButtonLink>
                 </div>
               </div>
             ) : null}

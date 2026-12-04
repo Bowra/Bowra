@@ -244,12 +244,11 @@ test.describe("Option A unified sidebar", () => {
     await expect(
       page.getByTestId("capability-center"),
     ).toBeVisible();
-    const capabilitiesLink = page.getByTestId("unified-nav-capabilities");
-    await expect(capabilitiesLink).toHaveAttribute("href", "/capabilities/");
-    await expect(capabilitiesLink).toHaveAttribute("aria-current", "page");
-    await expect(
-      page.getByTestId("unified-nav-capabilities-toggle"),
-    ).toHaveAttribute("aria-expanded", "true");
+    // The group name only expands; its Overview child is the selected link.
+    await expect(page.getByTestId("unified-nav-capabilities")).toHaveAttribute("aria-expanded", "true");
+    const overview = page.getByTestId("unified-nav-overview");
+    await expect(overview).toHaveAttribute("href", "/capabilities/");
+    await expect(overview).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("unified-nav-skills")).toHaveAttribute(
       "href",
       "/skills/",

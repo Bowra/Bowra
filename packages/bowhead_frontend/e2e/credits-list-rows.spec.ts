@@ -82,14 +82,16 @@ for (const width of [320, 375, 390]) {
         expect(await title.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
         const email = index === 0 ? LONG_EMAIL : `removed.${LONG_EMAIL}`;
         await expect(title.locator("[title]")).toHaveAttribute("title", email);
-        await expect(r.getByRole("button", { name: email })).toHaveCount(1);
-        // Markers fully visible (inside second row's visible box, unshrunk).
-        const tag = sub.locator(".legacy-credits-tag");
-        await expect(tag).toHaveCount(1);
+        // Exact: the row ⋯ is named "<email> 的更多操作", which also contains the address.
+        await expect(r.getByRole("button", { name: email, exact: true })).toHaveCount(1);
+        // Row two holds two badges: the plan first, then the admin or removed marker; both fully visible (unshrunk).
+        const badges = sub.locator(".ui-badge");
+        await expect(badges).toHaveCount(2);
+        const tag = badges.nth(1);
         await fullyVisible(tag, sub);
         await expect(tag).toHaveText(index === 0 ? "管理员" : "已停用");
         // Plan badge also sits on row two (not at row end), fully visible.
-        const tier = sub.locator(".legacy-credits-tier");
+        const tier = badges.nth(0);
         await fullyVisible(tier, sub);
         await expect(tier).toHaveText(index === 0 ? "ULTRA" : "PRO");
         // Ellipsize an overlong display name without pushing markers out.
@@ -123,7 +125,7 @@ for (const width of [320, 375, 390]) {
       await gone.locator(".ui-list-row-title").click();
       expect(await page.evaluate(() => window.creditsListRowsEvents)).toEqual([]);
 
-      await row(page, 1).getByRole("button", { name: `removed.${LONG_EMAIL}` }).click();
+      await row(page, 1).getByRole("button", { name: `removed.${LONG_EMAIL}`, exact: true }).click();
       expect(await page.evaluate(() => window.creditsListRowsEvents)).toEqual([
         "push:/admin/credits/users/?user_id=usr_removed_long",
       ]);

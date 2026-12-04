@@ -17,21 +17,22 @@ import { useTranslations } from "next-intl";
 
 import { PageFrame, PageHeader } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { Pagination } from "@/components/ui/pagination";
+import { EmptyState } from "@/components/ui/state-block";
+import { X } from "@/components/icons";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { CategoryBadge } from "@/components/files/category-badge";
 import {
   FilesDialogs,
-  FilesToasts,
   type FilesDialog,
-  type FilesToast,
   type KbScope,
 } from "@/components/files/file-dialogs";
 import { LibraryBrowser } from "@/components/files/library-browser";
 import { type LibraryFile } from "@/lib/file-library";
 import { FileDrawer } from "@/components/files/file-drawer";
 import { useResultPinActions } from "@/lib/use-result-pin-actions";
-import { KbColumn, kbStatusHref } from "@/components/files/kb-column";
-import { useKnowledgeBasesEnabled } from "@/components/knowledge/bases/use-knowledge-bases";
+import { KbColumn, kbStatusHref, kbStatusRoute } from "@/components/files/kb-column";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { Tab, TabList, Tabs } from "@/components/ui/tabs";
 import { appPath } from "@/lib/base-path";
@@ -135,7 +136,6 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const t = useTranslations("files_page");
   const tKb = useTranslations("knowledge_base");
   const lt = useTranslations("file_library");
-  const knowledgeBases = useKnowledgeBasesEnabled();
   /** Knowledge bases: `?add_to_kb=<id>` preselects that target in "Add to knowledge base" (the dialog does not open by itself). */
   const [addToKbTarget] = useState<string | null>(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("add_to_kb"),
@@ -149,12 +149,9 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const [counts, setCounts] = useState<Record<FilesTab, number>>({ assets: 0, run: 0, trash: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  /** null = identity has not arrived (show a team-card placeholder in the add-to-knowledge-base dialog without briefly showing a lock). */
+  /** A Team owner or admin (the add dialog offers embedding-model setup); null = identity has not arrived. */
   const [canPromoteToTeam, setCanPromoteToTeam] = useState<boolean | null>(null);
-  const { activeId: activeSpaceId, items: spaces, loading: spacesLoading } = useSpaceSelection();
-  const activeSpaceName = spaces.find((w) => w.id === activeSpaceId)?.name ?? null;
-  // Space viewers cannot add files to Space knowledge; Team owners and admins keep that right.
-  const activeSpaceReadOnly = canPromoteToTeam !== true && spaces.find((w) => w.id === activeSpaceId)?.role === "viewer";
+  const { activeId: activeSpaceId, loading: spacesLoading } = useSpaceSelection();
 
   // Filters (category chips / business category are secondary frontend filters; the backend already fetches the tab's kind set)
   const [qInput, setQInput] = useState("");
@@ -190,7 +187,6 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   }, [activeSpaceId]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [dlg, setDlg] = useState<FilesDialog | null>(null);
-  const [toasts, setToasts] = useState<FilesToast[]>([]);
   const [flashId, setFlashId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingUpload[]>([]);
   /** P4 usage split: bytes for assets / run data. Display both separately so users know which group to clean up. */
@@ -198,17 +194,6 @@ function FilesPageContent({ modern }: { modern: boolean }) {
   const uploading = pending.some((p) => !p.error);
   const uploadRef = useRef<HTMLInputElement>(null);
   const focusHandled = useRef(false);
-
-  const pushToast = useCallback((text: string, action?: FilesToast["action"]) => {
-    const id = Math.random().toString(36).slice(2);
-    setToasts((l) => [...l, { id, text, action }]);
-    if (action) {
-      // Give linked notices enough time for users to click
-      setTimeout(() => setToasts((l) => l.filter((x) => x.id !== id)), 8000);
-    } else {
-      setTimeout(() => setToasts((l) => l.filter((x) => x.id !== id)), 3200);
-    }
-  }, []);
 
   const fetchList = useCallback(async () => {
     if (modern) { setRevision(v=>v+1); return; }
@@ -381,7 +366,10 @@ function FilesPageContent({ modern }: { modern: boolean }) {
       }
     }
     if (ok.length === 0 && inDocument > 0 && kbRejected === 0) {
-      pushToast(inDocumentVersion > 1 ? t("errors.file_in_document_version", { n: inDocumentVersion }) : t("errors.file_in_document"));
+      globalToast({
+        kind: "error",
+        text: inDocumentVersion > 1 ? t("errors.file_in_document_version", { n: inDocumentVersion }) : t("errors.file_in_document"),
+      });
       return;
     }
     // A single deletion hits the backend safeguard → show the guidance dialog instead of failing silently
@@ -433,8 +421,8 @@ function FilesPageContent({ modern }: { modern: boolean }) {
     };
     // If all deletions fail without knowledge-base blocking, say "删除失败", not "已删除 0 个文件"
     // (the latter sounds successful, so users will not retry)
-    if (ok.length === 0 && blocked === 0) pushToast(t("toast.delete_failed", { count: ids.length }));
-    else if (ok.length === 0 && blocked > 0) pushToast(t("toast.all_blocked", { count: blocked }));
+    if (ok.length === 0 && blocked === 0) globalToast({ kind: "error", text: t("toast.delete_failed", { count: ids.length }) });
+    else if (ok.length === 0 && blocked > 0) globalToast({ kind: "warning", text: t("toast.all_blocked", { count: blocked }) });
     else if (blocked > 0) undoToast(t("toast.deleted_partial", { count: ok.length, blocked }));
     else if (ok.length === 1) {
       // File versions: deleting a file deletes every version, and Undo restores them together.
@@ -443,7 +431,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
       undoToast(earlier > 0 ? t("toast.deleted_versions", { name, count: earlier }) : t("toast.deleted", { name }));
     }
     else undoToast(t("toast.deleted_n", { count: ok.length }));
-  }, [fetchList, gotoKb, knownFiles, pushToast, refreshCounts, refreshUsage, t]);
+  }, [fetchList, gotoKb, knownFiles, refreshCounts, refreshUsage, t]);
 
   const askDelete = useCallback((f: FileDTO) => {
     // D2: knowledge-base files cannot be deleted here; offer guidance without a bypass.
@@ -467,24 +455,28 @@ function FilesPageContent({ modern }: { modern: boolean }) {
 
   const askAddToKb = useCallback((f: FileDTO) => {
     if (!f.kb_promotable) {
-      pushToast(t("kb.kb_unsupported"));
+      globalToast({ kind: "warning", text: t("kb.kb_unsupported") });
       return;
     }
     setDlg({
       kind: "kb-add",
       name: f.filename,
-      onConfirm: (scope: KbScope, knowledgeBaseId?: string) => {
+      onConfirm: (scope: KbScope, knowledgeBaseId: string) => {
         setDlg(null);
         void (async () => {
           try {
-            // Knowledge bases on: the chosen knowledge base of that home; off: today's call, unchanged.
-            const added = knowledgeBaseId ? await promoteFileToKb(f.file_id, scope, knowledgeBaseId) : await promoteFileToKb(f.file_id, scope);
-            if (knowledgeBases) notifyKnowledgeBasesChanged();
+            // The chosen knowledge base of that home.
+            const added = await promoteFileToKb(f.file_id, scope, knowledgeBaseId);
+            notifyKnowledgeBasesChanged();
             await fetchList();
             // FR7.4: after adding, link to processing progress in the knowledge base (open the matching scope and file drawer)
-            pushToast(t("kb.kb_added", { name: midTruncate(f.filename, 24) }), {
-              label: t("kb_col.view_progress"),
-              href: kbStatusHref({ file_id: added.file_id, scope, workspace_id: added.workspace_id }, knowledgeBases),
+            globalToast({
+              kind: "success",
+              text: t("kb.kb_added", { name: midTruncate(f.filename, 24) }),
+              link: {
+                label: t("kb_col.view_progress"),
+                href: kbStatusRoute({ file_id: added.file_id, scope, workspace_id: added.workspace_id }),
+              },
             });
           } catch (e) {
             const msg = (e as Error).message;
@@ -502,12 +494,12 @@ function FilesPageContent({ modern }: { modern: boolean }) {
             };
             // Knowledge bases: finite knowledge-base codes (not found, level, home mismatch, original in the trash).
             const knowledgeBaseKey = known[msg] ? undefined : KB_FILE_ERROR_KEY[msg];
-            pushToast(knowledgeBaseKey ? tKb(knowledgeBaseKey) : t(known[msg] ?? "kb.kb_failed"));
+            globalToast({ kind: "error", text: knowledgeBaseKey ? tKb(knowledgeBaseKey) : t(known[msg] ?? "kb.kb_failed") });
           }
         })();
       },
     });
-  }, [fetchList, pushToast, t, tKb, knowledgeBases]);
+  }, [fetchList, t, tKb]);
 
   const askRemoveFromKb = useCallback((f: FileDTO) => {
     setDlg({
@@ -518,9 +510,9 @@ function FilesPageContent({ modern }: { modern: boolean }) {
         void (async () => {
           try {
             await removeFileFromKb(f.file_id);
-            if (knowledgeBases) notifyKnowledgeBasesChanged();
+            notifyKnowledgeBasesChanged();
             await fetchList();
-            pushToast(t("kb.kb_removed", { name: midTruncate(f.filename, 24) }));
+            globalToast({ kind: "success", text: t("kb.kb_removed", { name: midTruncate(f.filename, 24) }) });
           } catch (e) {
             const msg = (e as Error).message;
             const messageKey = {
@@ -528,12 +520,12 @@ function FilesPageContent({ modern }: { modern: boolean }) {
               forbidden: "kb.kb_remove_forbidden",
               removal_failed: "kb.kb_remove_failed",
             }[msg] ?? "kb.kb_remove_failed";
-            pushToast(t(messageKey));
+            globalToast({ kind: "error", text: t(messageKey) });
           }
         })();
       },
     });
-  }, [fetchList, pushToast, t, knowledgeBases]);
+  }, [fetchList, t]);
 
   /** P4 permanent deletion. The server only deletes files owned by the user and already in trash; knowledge-base references block deletion
    *  (returning kb_blocked). Report that count to users instead of silently deleting fewer files. */
@@ -546,12 +538,12 @@ function FilesPageContent({ modern }: { modern: boolean }) {
       await fetchList();
       await refreshCounts();
       await refreshUsage();
-      if (r.kb_blocked > 0) pushToast(t("toast.purged_partial", { count: r.purged, blocked: r.kb_blocked }));
-      else pushToast(t("toast.purged", { count: r.purged }));
+      if (r.kb_blocked > 0) globalToast({ kind: "warning", text: t("toast.purged_partial", { count: r.purged, blocked: r.kb_blocked }) });
+      else globalToast({ kind: "success", text: t("toast.purged", { count: r.purged }) });
     } catch (e) {
-      pushToast(t(fileError(e, "purge")));
+      globalToast({ kind: "error", text: t(fileError(e, "purge")) });
     }
-  }, [fetchList, pushToast, refreshCounts, refreshUsage, t]);
+  }, [fetchList, refreshCounts, refreshUsage, t]);
 
   const askPurge = useCallback((ids: string[]) => {
     const blocked = ids.filter((id) => knownFiles.get(id)?.in_kb).length;
@@ -564,11 +556,11 @@ function FilesPageContent({ modern }: { modern: boolean }) {
       setOpenId(null);
       await fetchList();
       await refreshCounts();
-      pushToast(t("toast.restored", { name: midTruncate(f.filename, 24) }));
+      globalToast({ kind: "success", text: t("toast.restored", { name: midTruncate(f.filename, 24) }) });
     } catch (e) {
-      pushToast(t(fileError(e, "restore")));
+      globalToast({ kind: "error", text: t(fileError(e, "restore")) });
     }
-  }, [fetchList, pushToast, refreshCounts, refreshUsage, t]);
+  }, [fetchList, refreshCounts, refreshUsage, t]);
 
   const onUpload = useCallback(async (file: File) => {
     const localId = Math.random().toString(36).slice(2);
@@ -643,7 +635,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
       onClose={close}
       onDelete={() => askDelete(file)}
       onRestore={() => void doRestore(file)}
-      onGotoKb={() => file.kb ? window.location.assign(kbStatusHref(file.kb, knowledgeBases)) : gotoKb()}
+      onGotoKb={() => file.kb ? window.location.assign(kbStatusHref(file.kb)) : gotoKb()}
       onUseInChat={() => useInNewChat(file)}
       onAddToKb={() => askAddToKb(file)}
       onRemoveFromKb={() => askRemoveFromKb({ ...file, file_id: file.kb_artifact_id ?? file.file_id })}
@@ -673,34 +665,50 @@ function FilesPageContent({ modern }: { modern: boolean }) {
     }
     if (error) {
       return (
-        <div className="f-state">
-          <p><b>{t("state.error_title")}</b>{t("state.error_body")}</p>
-          <button type="button" className="btn sec" onClick={() => void fetchList()}>{t("state.retry")}</button>
-        </div>
+        <EmptyState
+          kind="error"
+          layout="list"
+          title={t("state.error_title")}
+          body={t("state.error_body")}
+          primaryAction={{ label: t("state.retry"), onClick: () => void fetchList() }}
+        />
       );
     }
     if (!rows.length && q) {
       return (
-        <div className="f-state">
-          <p><b>{t("state.no_match_title", { q })}</b>{t("state.no_match_body")}</p>
-          <button type="button" className="btn sec" onClick={() => setQInput("")}>{t("state.clear_search")}</button>
-        </div>
+        <EmptyState
+          kind="no-match"
+          layout="list"
+          title={t("state.no_match_title", { q })}
+          body={t("state.no_match_body")}
+          secondaryActions={[{ label: t("state.clear_search"), onClick: () => setQInput("") }]}
+        />
       );
     }
     if (!rows.length) {
+      // A tab that is empty on arrival is not announced.
+      if (tab === "assets") {
+        return (
+          <EmptyState
+            layout="list"
+            announce="off"
+            title={t("state.empty_assets_title")}
+            body={t("state.empty_assets_body")}
+            primaryAction={{
+              label: uploading ? t("upload_uploading") : t("upload_btn"),
+              busy: uploading,
+              onClick: () => uploadRef.current?.click(),
+            }}
+          />
+        );
+      }
       return (
-        <div className="f-state">
-          {tab === "assets" && (
-            <>
-              <p><b>{t("state.empty_assets_title")}</b>{t("state.empty_assets_body")}</p>
-              <button type="button" className="btn pri" disabled={uploading} onClick={() => uploadRef.current?.click()}>
-                {uploading ? t("upload_uploading") : t("upload_btn")}
-              </button>
-            </>
-          )}
-          {tab === "run" && <p><b>{t("state.empty_run_title")}</b>{t("state.empty_run_body")}</p>}
-          {tab === "trash" && <p><b>{t("state.empty_trash_title")}</b>{t("state.empty_trash_body")}</p>}
-        </div>
+        <EmptyState
+          layout="list"
+          announce="off"
+          title={tab === "run" ? t("state.empty_run_title") : t("state.empty_trash_title")}
+          body={tab === "run" ? t("state.empty_run_body") : t("state.empty_trash_body")}
+        />
       );
     }
 
@@ -745,20 +753,15 @@ function FilesPageContent({ modern }: { modern: boolean }) {
                 {p.error ? (
                   <>
                     <button type="button" className="kbmanage" onClick={() => retryUpload(p)}>{t("state.retry")}</button>
-                    <button
-                      type="button"
-                      className="iact"
-                      aria-label={t("bulk.cancel")}
+                    <IconButton
+                      size="sm"
+                      label={t("bulk.cancel")}
+                      icon={<X />}
                       onClick={() => setPending((l) => l.filter((x) => x.localId !== p.localId))}
-                    ><CharIcon ch="✕" aria-hidden /></button>
+                    />
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    className="iact"
-                    aria-label={t("bulk.cancel")}
-                    onClick={() => p.ctrl.abort()}
-                  ><CharIcon ch="✕" aria-hidden /></button>
+                  <IconButton size="sm" label={t("bulk.cancel")} icon={<X />} onClick={() => p.ctrl.abort()} />
                 )}
               </div>
             </div>
@@ -868,11 +871,14 @@ function FilesPageContent({ modern }: { modern: boolean }) {
             );
           })}
         </div>
-        <div className="f-pager">
-          <button type="button" className="pgb" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}><CharIcon ch="←" /></button>
-          <span>{t("page_indicator", { page, total: totalPages })}</span>
-          <button type="button" className="pgb" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}><CharIcon ch="→" /></button>
-        </div>
+        <Pagination
+          mode="steps"
+          className="f-pagination"
+          page={page}
+          pageCount={totalPages}
+          loading={loading}
+          onPageChange={(next) => setOffset((next - 1) * PAGE_SIZE)}
+        />
       </>
     );
   };
@@ -1025,7 +1031,7 @@ function FilesPageContent({ modern }: { modern: boolean }) {
           onDelete={() => askDelete(openRow)}
           onRestore={() => void doRestore(openRow)}
           onGotoKb={() => {
-            if (openRow.kb) window.location.assign(kbStatusHref(openRow.kb, knowledgeBases));
+            if (openRow.kb) window.location.assign(kbStatusHref(openRow.kb));
             else gotoKb();
           }}
           onUseInChat={() => useInNewChat(openRow)}
@@ -1070,7 +1076,10 @@ function FilesPageContent({ modern }: { modern: boolean }) {
                     setSel(failed);
                     await fetchList();
                     await refreshCounts();
-                    pushToast([t("toast.restored_n", { count: restored }), failureMessage].filter(Boolean).join(" "));
+                    globalToast({
+                      kind: failed.length === 0 ? "success" : restored === 0 ? "error" : "warning",
+                      text: [t("toast.restored_n", { count: restored }), failureMessage].filter(Boolean).join(" "),
+                    });
                   })();
                 },
               })}
@@ -1102,11 +1111,8 @@ function FilesPageContent({ modern }: { modern: boolean }) {
         dlg={dlg}
         onClose={() => setDlg(null)}
         canPromoteToTeam={canPromoteToTeam}
-        spaceName={activeSpaceName}
-        spaceReadOnly={activeSpaceReadOnly}
         knowledgeBaseTarget={addToKbTarget}
       />
-      <FilesToasts list={toasts} />
     </PageFrame>
   );
 }

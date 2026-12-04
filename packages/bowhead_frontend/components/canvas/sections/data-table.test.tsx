@@ -195,3 +195,13 @@ describe("DataTableSection · legacy shape adapter (0.39.8 #4)", () => {
     window.removeEventListener(CANVAS_FOCUS_DATA_EVENT, listener);
   });
 });
+
+describe("DataTableSection without rows (critique D3)", () => {
+  it.each(["canvas", "chat", "export"] as const)("says the figure has no data on the %s surface", (surface) => {
+    const data = { id: "sec_empty", kind: "data_table", caption: "门店明细", columns: [{ key: "store", label: "Store" }], rows: [] } as unknown as DataTableSectionData;
+    const { getByText, container } = renderWithIntl(<DataTableSection data={data} surface={surface} />);
+    expect(getByText("This figure has no data to show").className).toBe("rc-figure-empty");
+    expect(container.querySelector("table")).toBeNull();
+  });
+});
+

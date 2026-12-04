@@ -1,5 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.1 Q1): the Knowledge page with the switch on, and proof that the
-// switch off keeps today's page (tabs, labels, the Files manager, upload and file deep links).
+// Knowledge bases (PRD §4.1 Q1): the Knowledge page's tabs, counts, header actions, upload and legacy file links.
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -11,7 +10,6 @@ import type { KnowledgeBaseDirectory } from "@/lib/knowledge-bases-api";
 
 const mocks = vi.hoisted(() => ({
   search: "",
-  caps: {} as Record<string, unknown>,
   push: vi.fn(),
   replace: vi.fn(),
   docTypes: vi.fn(),
@@ -20,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   notifyChanged: vi.fn(),
   dir: { directory: null as KnowledgeBaseDirectory | null, loading: false, error: null as Error | null, refresh: vi.fn() },
-  dirEnabled: [] as boolean[],
 }));
 
 vi.mock("@/lib/kb-capabilities-api", () => ({ fetchKbCapabilities: vi.fn().mockResolvedValue(null) }));
@@ -32,16 +29,9 @@ vi.mock("@/components/shell/AppShell", () => ({
     </div>
   ),
 }));
-vi.mock("@/components/knowledge/kb-files-manager", () => ({
-  KbFilesManager: ({ uploadRequest, initialFileId }: { uploadRequest?: number; initialFileId?: string | null }) => (
-    <div data-testid="files-manager" data-upload-request={String(uploadRequest)} data-file-id={initialFileId ?? ""} />
-  ),
-}));
 vi.mock("@/components/knowledge/kb-index-notice", () => ({ KbIndexNotice: () => <div data-testid="index-notice" /> }));
 vi.mock("@/components/knowledge/matrix/matrix-tab", () => ({
-  MatrixTab: ({ section, knowledgeBasesLayout }: { section?: string; knowledgeBasesLayout?: boolean }) => (
-    <div data-testid="matrix-tab" data-section={section ?? ""} data-kb-layout={String(Boolean(knowledgeBasesLayout))} />
-  ),
+  MatrixTab: ({ section }: { section?: string }) => <div data-testid="matrix-tab" data-section={section ?? ""} />,
 }));
 vi.mock("@/components/knowledge/bases/kb-directory", () => ({ KbDirectory: () => <div data-testid="kb-directory-stub" /> }));
 vi.mock("@/components/knowledge/bases/kb-create-dialog", () => ({
@@ -54,15 +44,13 @@ vi.mock("@/components/knowledge/bases/kb-create-dialog", () => ({
 }));
 vi.mock("@/components/knowledge/kb-upload-modal", () => ({
   KbUploadModal: ({
-    defaultScope,
     defaultKnowledgeBaseId,
     onUploaded,
   }: {
-    defaultScope: string;
     defaultKnowledgeBaseId?: string | null;
     onUploaded: (dto: Record<string, unknown>) => void;
   }) => (
-    <div role="dialog" aria-label="upload-stub" data-scope={defaultScope} data-kb={defaultKnowledgeBaseId ?? ""}>
+    <div role="dialog" aria-label="upload-stub" data-kb={defaultKnowledgeBaseId ?? ""}>
       <button
         type="button"
         onClick={() => onUploaded({ file_id: "f_new", filename: "排班规则.md", scope: "space", scope_id: "ws_1", knowledge_base_id: "kb_ops" })}
@@ -76,10 +64,8 @@ vi.mock("@/components/knowledge/bases/use-knowledge-bases", async (importOrigina
   const actual = await importOriginal<typeof import("@/components/knowledge/bases/use-knowledge-bases")>();
   return {
     ...actual,
-    useKnowledgeBaseDirectory: ({ enabled = true }: { enabled?: boolean } = {}) => {
-      mocks.dirEnabled.push(enabled);
-      return enabled ? mocks.dir : { directory: null, loading: true, error: null, refresh: vi.fn() };
-    },
+    useKnowledgeBaseDirectory: ({ enabled = true }: { enabled?: boolean } = {}) =>
+      enabled ? mocks.dir : { directory: null, loading: true, error: null, refresh: vi.fn() },
   };
 });
 vi.mock("@/lib/knowledge-bases-api", async (importOriginal) => {
@@ -93,7 +79,7 @@ vi.mock("@/lib/use-toast", async (importOriginal) => {
 vi.mock("@/lib/auth/use-auth-redirect", () => ({
   useAuthRedirect: () => ({
     status: "authed",
-    me: { id: "u_1", team_id: "team_1", capabilities: mocks.caps },
+    me: { id: "u_1", team_id: "team_1", capabilities: {} },
     isTeamAdmin: false,
     error: null,
   }),
@@ -127,12 +113,10 @@ function dt(id: string, kind: string, total: number) {
 
 beforeEach(() => {
   mocks.search = "";
-  mocks.caps = { knowledge_bases: true };
   mocks.push.mockReset();
   mocks.replace.mockReset();
   mocks.toast.mockReset();
   mocks.notifyChanged.mockReset();
-  mocks.dirEnabled = [];
   mocks.dir = { directory: directoryFixture(), loading: false, error: null, refresh: vi.fn() };
   // 2 extraction tables (one with results) + a graduated template with results → 3 extraction-table objects;
   // seed + template + graduated + 1 Team library entry → 4 matrix templates.
@@ -145,7 +129,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("/knowledge · knowledge bases switch on", () => {
+describe("/knowledge", () => {
   it("tabs are Knowledge bases / Document matrix / Extraction tables / Templates, counted by what each lists", async () => {
     renderIntl(<KnowledgePage />);
     const nav = await screen.findByTestId("kb-nav");
@@ -162,7 +146,6 @@ describe("/knowledge · knowledge bases switch on", () => {
     expect(screen.getByTestId("kb-nav-templates")).toHaveTextContent("模板4");
     expect(screen.queryByTestId("kb-nav-files")).not.toBeInTheDocument();
     expect(screen.getByTestId("kb-directory-stub")).toBeInTheDocument();
-    expect(screen.queryByTestId("files-manager")).not.toBeInTheDocument();
   });
 
   it("a failed directory read shows no count on its tab", async () => {
@@ -187,10 +170,7 @@ describe("/knowledge · knowledge bases switch on", () => {
     if (section === "bases") {
       expect(screen.getByTestId("kb-directory-stub")).toBeInTheDocument();
     } else {
-      const tab = screen.getByTestId("matrix-tab");
-      expect(tab).toHaveAttribute("data-section", section);
-      // Extraction tables merge results with definitions; Templates keep matrix templates only (MatrixTab layout).
-      expect(tab).toHaveAttribute("data-kb-layout", "true");
+      expect(screen.getByTestId("matrix-tab")).toHaveAttribute("data-section", section);
     }
   });
 
@@ -225,7 +205,6 @@ describe("/knowledge · knowledge bases switch on", () => {
     // In place, on any tab: no navigation to another tab.
     expect(mocks.push).not.toHaveBeenCalled();
     const upload = screen.getByRole("dialog", { name: "upload-stub" });
-    expect(upload).toHaveAttribute("data-scope", "space");
     expect(upload).toHaveAttribute("data-kb", "kb_space");
 
     fireEvent.click(within(upload).getByRole("button", { name: "upload-it" }));
@@ -246,7 +225,6 @@ describe("/knowledge · knowledge bases switch on", () => {
     renderIntl(<KnowledgePage />);
     fireEvent.click(await screen.findByTestId("kb-head-upload"));
     const upload = screen.getByRole("dialog", { name: "upload-stub" });
-    expect(upload).toHaveAttribute("data-scope", "personal");
     expect(upload).toHaveAttribute("data-kb", "kb_my");
   });
 
@@ -276,56 +254,4 @@ describe("/knowledge · knowledge bases switch on", () => {
     await screen.findByTestId("matrix-tab");
     expect(mocks.replace).not.toHaveBeenCalled();
   });
-});
-
-describe("/knowledge · knowledge bases switch off", () => {
-  beforeEach(() => {
-    mocks.caps = {};
-  });
-
-  it("keeps today's tabs, labels, counts, header and Files manager, and reads no directory", async () => {
-    renderIntl(<KnowledgePage />);
-    const nav = await screen.findByTestId("kb-nav");
-    expect(within(nav).getAllByRole("link").map((link) => link.querySelector("span")?.textContent)).toEqual([
-      "文件",
-      "文档矩阵",
-      "提取结果",
-      "模板",
-    ]);
-    await waitFor(() => expect(screen.getByTestId("kb-nav-records")).toHaveTextContent("提取结果2"));
-    expect(screen.getByTestId("kb-nav-templates")).toHaveTextContent("模板6");
-    expect(screen.getByTestId("files-manager")).toBeInTheDocument();
-    expect(screen.getByTestId("index-notice")).toBeInTheDocument();
-    expect(screen.getByTestId("kb-head-upload")).toHaveTextContent("添加知识");
-    expect(screen.queryByTestId("kb-head-new-kb")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("kb-directory-stub")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "资料库 › 文件" })).toBeInTheDocument();
-    expect(mocks.dirEnabled.every((enabled) => !enabled)).toBe(true);
-  });
-
-  it("keeps file deep links and the header upload in the Files manager", async () => {
-    mocks.search = "scope=space&space=ws_1&file_id=f_1&chunk_id=c_1";
-    renderIntl(<KnowledgePage />);
-    const files = await screen.findByTestId("files-manager");
-    expect(files).toHaveAttribute("data-file-id", "f_1");
-    expect(mocks.replace).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("kb-head-upload"));
-    expect(files).toHaveAttribute("data-upload-request", "1");
-    expect(screen.queryByRole("dialog", { name: "upload-stub" })).not.toBeInTheDocument();
-  });
-
-  it.each([["tab=records", "records"], ["tab=templates", "templates"], ["tab=bases", "files"]])(
-    "?%s keeps today's view without the knowledge base layout",
-    async (search, section) => {
-      mocks.search = search;
-      renderIntl(<KnowledgePage />);
-      if (section === "files") {
-        expect(await screen.findByTestId("files-manager")).toBeInTheDocument();
-        return;
-      }
-      const tab = await screen.findByTestId("matrix-tab");
-      expect(tab).toHaveAttribute("data-section", section);
-      expect(tab).toHaveAttribute("data-kb-layout", "false");
-    },
-  );
 });

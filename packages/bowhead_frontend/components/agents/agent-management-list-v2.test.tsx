@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api-client";
 import {
   archiveAgent,
   getAgentReleaseInboxCount,
+  getAgentTeamTags,
   getAgentRolePreferences,
   getAgentUnhireImpact,
   getAgentWorkingCopy,
@@ -33,10 +34,13 @@ import { toast } from "@/lib/use-toast";
 import { setAgentReleaseBarCapabilityForTest } from "@/lib/use-agent-release-bar-capability";
 import { AgentManagement } from "./agent-management";
 
-const session = vi.hoisted(() => ({ directUse: true, drafting: true, manualDrafting: true, handoff: vi.fn() }));
+const session = vi.hoisted(() => ({ directUse: true, drafting: true, manualDrafting: true, teamRole: undefined as string | undefined, handoff: vi.fn() }));
 vi.mock("@/lib/use-space", () => ({ useSpaceSelection: () => ({ activeId: "ws_current", loading: false, error: null }) }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { team_id: "team_current", capabilities: { composer: { agent_start_use: session.directUse }, subagent_authoring: { authoring: session.drafting, unified_draft: session.manualDrafting } } } }),
+  useOptionalAuthSession: () => ({
+    status: "authenticated",
+    me: { team_id: "team_current", team_role: session.teamRole, capabilities: { subagent_management_v2: true, composer: { agent_start_use: session.directUse }, subagent_authoring: { authoring: session.drafting, unified_draft: session.manualDrafting } } },
+  }),
 }));
 vi.mock("@/lib/subagent-drafts-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/subagent-drafts-api")>();
@@ -59,6 +63,7 @@ vi.mock("@/lib/agents-api", () => ({
   getAgentRolePreferences: vi.fn(),
   getAgentUnhireImpact: vi.fn(),
   getAgentReleaseInboxCount: vi.fn(),
+  getAgentTeamTags: vi.fn(),
   getAgentWorkingCopy: vi.fn(),
   hireAgent: vi.fn(),
   listAgentReleaseInbox: vi.fn(),
@@ -136,24 +141,45 @@ describe("My Agents tables with the release bar switch on", () => {
     vi.mocked(getAgentRolePreferences).mockResolvedValue({ kind: "agent_role_preferences", schema_version: 1, candidates_truncated: false, roles: [] });
     vi.mocked(listSubagentDrafts).mockResolvedValue([]);
     vi.mocked(listManualSubagentDrafts).mockResolvedValue([]);
+    vi.mocked(getAgentTeamTags).mockResolvedValue({ kind: "agent_team_tag_manager", schema_version: 1, taxonomy_version: "t1", items: [], limits: { team: 50, per_agent: 5 } });
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
     setAgentReleaseBarCapabilityForTest(null);
+    session.teamRole = undefined;
   });
 
-  it("names the team tab 团队审批 on the same route with the same badge, without intro cards", async () => {
+  it("groups 待审批 (with its count) and 团队智能体 after a 团队 label, each on its own route, without intro cards", async () => {
     window.history.replaceState({}, "", "/agents/manage/created/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("created", [agent("osa_1", "商品比价")]));
     renderIntl(<AgentManagement />);
 
-    const tab = await screen.findByRole("link", { name: /团队审批/ });
-    expect(tab.getAttribute("href")).toContain("/agents/manage/governance/");
-    await waitFor(() => expect(tab.textContent).toContain("2"));
-    expect(screen.queryByRole("link", { name: /团队治理/ })).toBeNull();
+    const tabs = await screen.findByRole("navigation", { name: "智能体管理视图" });
+    const pending = within(tabs).getByRole("link", { name: /待审批/ });
+    expect(pending.getAttribute("href")).toBe("/agents/manage/governance/");
+    await waitFor(() => expect(pending.textContent).toContain("2"));
+    const team = within(tabs).getByRole("link", { name: "团队智能体" });
+    expect(team.getAttribute("href")).toBe("/agents/manage/team/");
+    // Personal tabs first, then a divider and the 团队 label before the two Team tabs.
+    expect(Array.from(tabs.querySelectorAll(".ui-page-tab, .ui-page-tabs-group, .ui-page-tabs-divider")).map((node) => node.textContent))
+      .toEqual(["我聘用的", "我创建的", "分享给我的", "已归档", "", "团队", "待审批2", "团队智能体"]);
+    expect(screen.queryByRole("link", { name: /团队审批|团队治理/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: "维护你创建的智能体" })).toBeNull();
+    // A personal tab keeps the personal head.
+    expect(screen.getByText(/关闭只影响你自己/)).toBeTruthy();
+  });
+
+  it("leaves out the Team group when the server does not show the team view", async () => {
+    window.history.replaceState({}, "", "/agents/manage/hired/");
+    vi.mocked(listManagedAgents).mockResolvedValue({ ...collection("hired", []), views: { hired: true, created: true, shared: true, archived: true, team: false } });
+    renderIntl(<AgentManagement />);
+
+    const tabs = await screen.findByRole("navigation", { name: "智能体管理视图" });
+    await waitFor(() => expect(within(tabs).queryByRole("link", { name: "团队智能体" })).toBeNull());
+    expect(within(tabs).queryByRole("link", { name: /待审批/ })).toBeNull();
+    expect(tabs.querySelector(".ui-page-tabs-group")).toBeNull();
   });
 
   it("shows unfinished drafts in a strip above the table and deletes a manual draft in its Space", async () => {
@@ -217,14 +243,14 @@ describe("My Agents tables with the release bar switch on", () => {
     expect(within(row).getByRole("link", { name: "管理 商品比价" }).getAttribute("href")).toContain("/agents/manage/?agent_id=osa_1");
     expect(within(row).getByRole("link", { name: /^商品比价/ }).getAttribute("href")).toContain("/agents/manage/?agent_id=osa_1");
     expect(rowOf("门店周报").textContent).toContain("未发布");
-    expect(rowOf("门店周报").textContent).toContain("已停用");
+    expect(rowOf("门店周报").textContent).toContain("我已关闭");
     expect(rowOf("KB 写入").textContent).toContain("用不了");
     expect(rowOf("KB 写入").textContent).toContain("仅自己");
     expect(screen.queryByText("旧周报")).toBeNull();
     const pointer = screen.getByText(/另有 1 个已归档的智能体在/);
     expect(within(pointer).getByRole("link", { name: "已归档" }).getAttribute("href")).toContain("/agents/manage/archived/");
     const menu = await openRowMenu("商品比价 的更多操作");
-    expect(menuItemNames(menu)).toEqual(["开始使用", "停用", "归档…", "解聘…"]);
+    expect(menuItemNames(menu)).toEqual(["开始使用", "为我关闭", "归档…", "解聘…"]);
 
     // The whole row opens the workbench; its checkbox and ⋯ do not.
     fireEvent.keyDown(menu, { key: "Escape" });
@@ -264,7 +290,7 @@ describe("My Agents tables with the release bar switch on", () => {
     expect(screen.getByText("筛选出 1 个，共 2 个")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: "按名称或介绍搜索" }), { target: { value: "" } });
 
-    await chooseFilter("status", "已停用");
+    await chooseFilter("status", "我已关闭");
     expect(screen.getByText("Beta 门店周报")).toBeTruthy();
     expect(screen.queryByText("Alpha 比价")).toBeNull();
     await chooseFilter("status", "全部");
@@ -354,14 +380,14 @@ describe("My Agents tables with the release bar switch on", () => {
     expect(within(bar).getByRole("button", { name: "选择筛选出的全部 3 个智能体" })).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: "选择筛选出的全部智能体" }) as HTMLInputElement).indeterminate).toBe(true);
 
-    fireEvent.click(within(bar).getByRole("button", { name: "停用" }));
+    fireEvent.click(within(bar).getByRole("button", { name: "为我关闭" }));
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(setAgentPersonalStatus).toHaveBeenCalledWith("osa_1", "disabled", 1);
     expect(setAgentPersonalStatus).toHaveBeenCalledWith("osa_2", "disabled", 1);
     expect(setAgentPersonalStatus).not.toHaveBeenCalledWith("osa_3", expect.anything(), expect.anything());
     const call = vi.mocked(toast).mock.calls[0][0];
     expect(call.kind).toBe("warning");
-    expect(call.text).toBe("已停用 1 个智能体；1 个没停用：商品比价 你没有权限改它的状态。");
+    expect(call.text).toBe("已为你关闭 1 个智能体；1 个没关闭：商品比价 你没有权限改它的状态。");
     expect(screen.getByRole("group", { name: "批量操作所选智能体" }).textContent).toContain("已选 1 个智能体");
     expect((screen.getByRole("checkbox", { name: "选择 商品比价" }) as HTMLInputElement).checked).toBe(true);
 
@@ -369,6 +395,27 @@ describe("My Agents tables with the release bar switch on", () => {
     await waitFor(() => expect(screen.queryByText("门店周报")).toBeNull());
     expect(screen.getByText("商品比价")).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: "选择 商品比价" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("says how far a bulk action has got while each Agent's request runs", async () => {
+    window.history.replaceState({}, "", "/agents/manage/created/");
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("created", [agent("osa_1", "商品比价"), agent("osa_2", "门店周报")]));
+    let finishSecond!: () => void;
+    vi.mocked(setAgentPersonalStatus).mockImplementation(async (agentId) => {
+      if (agentId === "osa_2") await new Promise<void>((resolve) => { finishSecond = resolve; });
+      return MUTATION;
+    });
+    renderIntl(<AgentManagement />);
+    await screen.findByText("商品比价");
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择 商品比价" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择 门店周报" }));
+    const bar = screen.getByRole("group", { name: "批量操作所选智能体" });
+    fireEvent.click(within(bar).getByRole("button", { name: "为我关闭" }));
+    // On 116 each Agent took about 2.5 s and the bar only greyed out; now it counts.
+    await waitFor(() => expect(within(bar).getByRole("status").textContent).toBe("正在关闭 1 / 2 个智能体…"));
+    await act(async () => { finishSecond(); });
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(screen.queryByText(/正在关闭/)).toBeNull();
   });
 
   it("asks before archiving the selected Agents, naming them, then archives each through its workbench version", async () => {
@@ -406,6 +453,10 @@ describe("My Agents tables with the release bar switch on", () => {
     expect(rowOf("商品比价").textContent).toContain("Avery");
     expect(rowOf("商品比价").textContent).toContain("团队默认分配");
     expect(screen.queryByText("KB Reader")).toBeNull();
+    // The default 在用 filter hides two of the three rows, so the count says so (116: 「共 35 个」 over 19 rows).
+    expect(screen.getByText("筛选出 1 个，共 3 个")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "来源" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "我已关闭 1 个" }).classList.contains("settings-button--ghost")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "另有 1 个现在用不了" }));
     expect(rowOf("可用性原因").textContent).toContain("所有者把它归档了，取消归档前都用不了");
     fireEvent.click(within(rowOf("可用性原因")).getByRole("button", { name: "解聘 可用性原因…" }));
@@ -413,10 +464,22 @@ describe("My Agents tables with the release bar switch on", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    await chooseFilter("status", "已停用");
-    fireEvent.click(within(rowOf("KB Reader")).getByRole("button", { name: "重新启用 KB Reader" }));
+    await chooseFilter("status", "我已关闭");
+    fireEvent.click(within(rowOf("KB Reader")).getByRole("button", { name: "重新开启 KB Reader" }));
     await waitFor(() => expect(setAgentPersonalStatus).toHaveBeenCalledWith("osa_off", "active", 3));
-    expect(await screen.findByText("已重新启用「KB Reader」")).toBeTruthy();
+    expect(await screen.findByText("已重新开启「KB Reader」")).toBeTruthy();
+  });
+
+  it("leaves out a half of the 我聘用的 line that has nothing to open", async () => {
+    window.history.replaceState({}, "", "/agents/manage/hired/");
+    const archived = agent("osa_gone", "可用性原因", { relationship: "team", lifecycle_state: "archived", availability: { discoverable: true, hireable: false, runnable: false, reasons: [], public_reason: "agent_retired" }, actions: { ...ACTIONS, disable: false } });
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("hired", [agent("osa_1", "商品比价", { relationship: "team" }), archived]));
+    renderIntl(<AgentManagement />);
+
+    const others = await screen.findByRole("button", { name: "另有 1 个现在用不了" });
+    expect(others.classList.contains("settings-button--ghost")).toBe(true);
+    expect(screen.queryByRole("button", { name: /我已关闭 0 个/ })).toBeNull();
+    expect(others.closest("p")?.textContent).toBe("另有 1 个现在用不了");
   });
 
   it("words the viewer's own unavailable Agents as theirs and sends them to 管理", async () => {
@@ -502,10 +565,9 @@ describe("My Agents tables with the release bar switch on", () => {
     expect(within(table).getByRole("link", { name: "查看版本与恢复 Dogfood 发布链路" }).getAttribute("href")).toContain("/agents/manage/?agent_id=osa_old");
   });
 
-  it("keeps the approval queue on 团队审批 and lists the team's Agents with 团队默认 in ⋯", async () => {
+  it("keeps only the approval queue on 待审批, under the Team head and without its eyebrow", async () => {
     window.history.replaceState({}, "", "/agents/manage/governance/");
-    const teamDefault = agent("osa_1", "商品比价", { team_default: { enabled: true, policy_version: 1, row_version: 1 }, actions: { ...ACTIONS, manage_team_default: true } });
-    vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [teamDefault, agent("osa_2", "门店周报", { relationship: "team", actions: { ...ACTIONS, manage: false } })]));
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [agent("osa_1", "商品比价")]));
     vi.mocked(listAgentReleaseInbox).mockResolvedValue({
       kind: "agent_release_inbox", schema_version: 1, count: 1,
       items: [{
@@ -515,21 +577,91 @@ describe("My Agents tables with the release bar switch on", () => {
         submitted_at: "2026-11-24T09:47:00Z", detail_url: "/agents/manage/?release_candidate=arc_1",
       }],
     } as never);
-    vi.mocked(previewAgentTeamDefault).mockResolvedValue({ kind: "agent_team_default_preview", schema_version: 1, action: "remove", affected_count: 3, opted_out_count: 0 } as never);
     renderIntl(<AgentManagement />);
 
     const queue = await screen.findByRole("link", { name: /商品比价.*开始审批/ });
     expect(queue.closest(".am-release-inbox-list")?.getAttribute("data-layout")).toBe("v2");
-    expect(screen.getByRole("link", { name: /团队审批/ }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: /待审批/ }).getAttribute("aria-current")).toBe("page");
+    const inbox = screen.getByRole("region", { name: "待审批的智能体版本" });
+    // The tab names the page: no card title, one line with the count and what is reviewed.
+    expect(within(inbox).queryByRole("heading", { level: 2 })).toBeNull();
+    expect(inbox.querySelector(".am-mt-summary")?.textContent).toBe("1 个版本待审批·你审批的是所有者提交时的版本，之后没提交的修改不在其中。");
+    expect(screen.queryByText("团队发布门")).toBeNull();
+    expect(screen.getByText("管理团队里的智能体：审批发布、设团队默认、整理标签。这里的修改对整个团队生效。")).toBeTruthy();
+    expect(screen.queryByText(/关闭只影响你自己/)).toBeNull();
+    // The team table, its summary and 管理标签 belong to 团队智能体.
+    await waitFor(() => expect(listManagedAgents).toHaveBeenCalledWith("team", { cursor: undefined, limit: 48 }));
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: "管理标签" })).toBeNull();
+  });
+
+  it("lists the team's Agents on 团队智能体 with the summary line, 管理 and 团队默认 in ⋯", async () => {
+    session.teamRole = "owner";
+    window.history.replaceState({}, "", "/agents/manage/team/");
+    const teamDefault = agent("osa_1", "商品比价", { team_default: { enabled: true, policy_version: 1, row_version: 1 }, actions: { ...ACTIONS, manage_team_default: true } });
+    const blocked = agent("osa_3", "上架受阻", { relationship: "team", actions: { ...ACTIONS, manage: false }, listing_safety: { effective_status: "blocked", deterministic_status: "blocked", semantic_status: "not_run", listing_hash: null, reasons: [] } });
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [teamDefault, agent("osa_2", "门店周报", { relationship: "team", actions: { ...ACTIONS, manage: false } }), blocked]));
+    vi.mocked(previewAgentTeamDefault).mockResolvedValue({ kind: "agent_team_default_preview", schema_version: 1, action: "remove", affected_count: 3, opted_out_count: 0 } as never);
+    renderIntl(<AgentManagement />);
+
     const table = await screen.findByRole("table", { name: "团队里的智能体" });
+    expect(screen.getByRole("link", { name: "团队智能体" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByText("管理团队里的智能体：审批发布、设团队默认、整理标签。这里的修改对整个团队生效。")).toBeTruthy();
+    expect(listAgentReleaseInbox).not.toHaveBeenCalled();
+    // The overview's numbers over the same rows, and its link carrying this tab back.
+    const summary = document.querySelector<HTMLElement>(".am-mt-summary")!;
+    expect(summary.textContent).toBe("3 个智能体 · 团队默认 1 · 上架检查受阻 1·查看概览 ›");
+    expect(within(summary).getByRole("link", { name: "查看概览 ›" }).getAttribute("href")).toBe("/agents/dashboard/?return_view=team");
     expect(within(table).queryByRole("checkbox")).toBeNull();
     expect(rowOf("商品比价").textContent).toContain("是 · 新成员自动聘用");
-    expect(within(rowOf("商品比价")).getByRole("link", { name: "配置与分享 商品比价" })).toBeTruthy();
+    expect(within(rowOf("商品比价")).getByRole("link", { name: "管理 商品比价" }).getAttribute("href")).toContain("return_view=team");
+    expect(within(rowOf("门店周报")).queryByRole("link", { name: /^管理/ })).toBeNull();
+    expect(screen.queryByText("配置与分享")).toBeNull();
     await chooseFilter("teamDefault", "否");
     expect(screen.queryByText("是 · 新成员自动聘用")).toBeNull();
     await chooseFilter("teamDefault", "全部");
     await chooseRowAction("商品比价 的更多操作", "取消团队默认…");
     expect(await screen.findByRole("dialog", { name: /商品比价/ })).toBeTruthy();
     expect(previewAgentTeamDefault).toHaveBeenCalledWith("osa_1", "remove");
+  });
+
+  it("leaves 查看概览 out of the summary when the viewer may not open the overview", async () => {
+    window.history.replaceState({}, "", "/agents/manage/team/");
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [agent("osa_1", "商品比价")]));
+    renderIntl(<AgentManagement />);
+
+    await screen.findByRole("table", { name: "团队里的智能体" });
+    expect(document.querySelector(".am-mt-summary")?.textContent).toBe("1 个智能体 · 团队默认 0 · 上架检查受阻 0");
+    expect(screen.queryByRole("link", { name: "查看概览 ›" })).toBeNull();
+  });
+
+  it("opens the tag vocabulary from 管理标签 in a dialog, without its section eyebrow", async () => {
+    window.history.replaceState({}, "", "/agents/manage/team/");
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [agent("osa_1", "商品比价")]));
+    renderIntl(<AgentManagement />);
+
+    await screen.findByRole("table", { name: "团队里的智能体" });
+    const trigger = await screen.findByRole("button", { name: "管理标签" });
+    // At the toolbar's right end, outside its search region.
+    expect(screen.getByRole("search").contains(trigger)).toBe(false);
+    expect(screen.queryByRole("region", { name: "团队智能体标签" })).toBeNull();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "团队智能体标签" });
+    expect(within(dialog).getByText(/所有者可用的共享词汇/)).toBeTruthy();
+    expect(within(dialog).getByRole("textbox", { name: /新建标签/ })).toBeTruthy();
+    expect(within(dialog).queryByText("共享词汇")).toBeNull();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("hides 管理标签 when the tag vocabulary answers 404, as the section did", async () => {
+    window.history.replaceState({}, "", "/agents/manage/team/");
+    vi.mocked(getAgentTeamTags).mockRejectedValue(new ApiError(404, "Not found"));
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [agent("osa_1", "商品比价")]));
+    renderIntl(<AgentManagement />);
+
+    await screen.findByRole("table", { name: "团队里的智能体" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "管理标签" })).toBeNull());
   });
 });

@@ -24,7 +24,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { notify } from "@/lib/use-toast";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
+import { EmptyState } from "@/components/ui/state-block";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   MATRIX_FILES_PER_CHANGE,
   type NewColumnIn,
@@ -81,7 +82,7 @@ import { AddFilesDialog } from "./add-files-dialog";
 import { CitePopover } from "./cite-popover";
 import { type ColMenuAction, type RunMenuAction, ColMenu, RunMenu } from "./column-menu";
 import { GraduateDialog } from "./graduate-dialog";
-import { IcCaret, IcCheck, IcDownload, IcGrid, IcPlay, IcPlus, IcX } from "./matrix-icons";
+import { IcCaret, IcDownload, IcGrid, IcPlay, IcPlus, IcX } from "./matrix-icons";
 import { MatrixHeader } from "./matrix-header";
 import { MatrixToolbar } from "./matrix-toolbar";
 import { OptionsEditor } from "./options-editor";
@@ -139,8 +140,6 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
   const t = useTranslations("kbMatrix");
   const locale = useLocale();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
-  // S8: only-me matrices are enabled in this deployment (`/me` `capabilities.kb_matrix_private`).
-  const privateMatrices = useOptionalAuthSession()?.me?.capabilities?.kb_matrix_private === true;
   const storedSnapshot = useMatrixSnapshot();
   const [initialized, setInitialized] = useState(false);
   // A newly mounted permission scope must not paint the previous store contents.
@@ -255,8 +254,18 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
     [matrixId, say, runApiErr],
   );
 
+  // The side panels sit at the page edge above the page (portaled, --z-drawer, no scrim), so the run confirmation,
+  // which renders in the page, would open underneath them. Close them first.
+  const closePanels = useCallback(() => {
+    setPanel(null);
+    setFileView(null);
+    setAddcol(false);
+    setEditCol(null);
+  }, []);
+
   const openRunModal = useCallback(
     async (scope: RunScope, columnName?: string, trigger?: HTMLElement | null, trial = false) => {
+      closePanels();
       setPendingRun({ scope, columnName, estimate: null, trigger, trial, trialEstimate: null });
       try {
         const est = await estimateRun(matrixId, scope);
@@ -267,7 +276,7 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
         say("error", runApiErr(e));
       }
     },
-    [matrixId, say, runApiErr, loadTrialEstimate],
+    [matrixId, say, runApiErr, loadTrialEstimate, closePanels],
   );
 
   const onTrialChange = useCallback(
@@ -1070,13 +1079,15 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
       ) : isMobile ? (
         <MatrixMobile snapshot={snapshot} />
       ) : filterEmpty ? (
-        <div className="mx-gridempty" data-testid={failedOnly ? "kb-matrix-failempty" : "kb-matrix-filterempty"}>
-          <div className="illus"><IcCheck s={30} /></div>
-          <h3>{t(failedOnly ? "fail_empty_title" : "filter_empty_title")}</h3>
-          <p className="p">{t(failedOnly ? "fail_empty_body" : "filter_empty_body")}</p>
-          <button type="button" className="kb-btn kb-btn-primary" onClick={clearFilters}>
-            {t("filter_clear")}
-          </button>
+        // "Failed only" with nothing left is good news; any other filter that leaves no rows is a no-match.
+        <div className="mx-gridstate" data-testid={failedOnly ? "kb-matrix-failempty" : "kb-matrix-filterempty"}>
+          <EmptyState
+            kind={failedOnly ? "success" : "no-match"}
+            layout="plain"
+            title={t(failedOnly ? "fail_empty_title" : "filter_empty_title")}
+            body={t(failedOnly ? "fail_empty_body" : "filter_empty_body")}
+            primaryAction={{ label: t("filter_clear"), onClick: clearFilters }}
+          />
         </div>
       ) : (
         <MatrixGrid
@@ -1162,6 +1173,7 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
                     const scope: RunScope = { kind: "stale_column", column_id: editCol.columnId };
                     const est = await estimateRun(matrixId, scope);
                     if (est.cells_pending > 0) {
+                      closePanels();
                       setPendingRun({ scope, columnName: updated.name, estimate: est, postEdit: true });
                     }
                   } catch (e2) {
@@ -1245,7 +1257,7 @@ export function MatrixViewM2({ matrixId, onBack, onHome }: { matrixId: string; o
         <AddFilesDialog
           matrixName={snapshot.title}
           presentFileIds={new Set(snapshot.rows.map((r) => r.fileId))}
-          personalFiles={snapshot.visibility === "private" ? "allowed" : privateMatrices ? "space_matrix" : "unavailable"}
+          personalFiles={snapshot.visibility === "private" ? "allowed" : "space_matrix"}
           busy={busy}
           error={addError}
           onClose={() => setAddingFiles(false)}
@@ -1312,9 +1324,7 @@ function EditColumnPanel({
         <div style={{ flex: 1 }}>
           <div className="col">{t("editcol_title")}</div>
         </div>
-        <button type="button" className="mx-back" aria-label={t("close")} onClick={onClose}>
-          <IcX s={16} />
-        </button>
+        <IconButton label={t("close")} icon={<IcX s={16} />} onClick={onClose} />
       </div>
       <div className="mx-panel-body">
         <div className="mx-seclabel" style={{ marginTop: 0 }}>{t("editcol_name")}</div>

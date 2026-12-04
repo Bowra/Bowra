@@ -24,7 +24,7 @@ Sind Änderungen ungespeichert:
 ## Wo es verwendet wird
 
 - **Persönliche Einstellungen**: Konto (Anzeigename, Antwortstil).
-- **Team-Einstellungen**: Modelle (Entwürfe; die Leiste zeigt **Prüfen und anwenden**), Aufbewahrungsdauer von Referenzmaterial und Auswahl des Diagrammstils.
+- **Team-Einstellungen**: Modelle (Entwürfe; die Leiste zeigt **Prüfen und anwenden**), Aufbewahrungsdauer von Referenzmaterial, Auswahl des Diagrammstils und Diagrammstil-Editor (die Leiste zeigt **Entwurf speichern**).
 - **Bereichseinstellungen**: Allgemein (Name und Beschreibung des Bereichs).
 
 Die Feishu-Integration verwendet **Konfiguration speichern** unter dem Verbindungsformular.

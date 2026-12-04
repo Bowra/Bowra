@@ -116,7 +116,7 @@ interface WireFullSnapshot {
     template_doc_type_id?: string | null;
     /** Step 1 S8 (absent from older backends: a Space matrix). */
     visibility?: MatrixVisibility;
-    /** The caller created the matrix and only-me matrices are enabled (absent: false). */
+    /** The caller created the matrix (absent: false). */
     can_change_visibility?: boolean;
   };
   columns: WireColumn[];

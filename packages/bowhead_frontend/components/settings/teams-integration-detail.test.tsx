@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { catalogText, expectRefreshedGlyph } from "@/__tests__/catalog-glyph";
+import { catalogText } from "@/__tests__/catalog-glyph";
 import { renderIntl } from "@/__tests__/intl-render";
 import { ApiError } from "@/lib/api-client";
+import { fetchMe, type MeUser } from "@/lib/auth-api";
 
 const state = vi.hoisted(() => ({ fetchConfig: vi.fn(), saveConfig: vi.fn() }));
 
@@ -13,6 +15,11 @@ vi.mock("@/lib/teams-integration-api", () => ({
   updateTeamsAdminConfig: (values: unknown) => state.saveConfig(values),
 }));
 
+vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/lib/auth-api", () => ({ fetchMe: vi.fn() }));
+
+import TeamsIntegrationPage from "@/app/(app)/team/settings/integrations/teams/page";
 import { TeamsIntegrationDetail } from "./teams-integration-detail";
 
 afterEach(() => {
@@ -20,14 +27,26 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("TeamsIntegrationDetail back button glyph", () => {
-  it("renders ← before the back label", async () => {
+describe("Teams integration route head", () => {
+  it("keeps the title and back link through the role check, then adds the setup guide toggle", async () => {
+    let resolveMe: (me: MeUser) => void = () => {};
+    vi.mocked(fetchMe).mockReturnValue(new Promise<MeUser>((resolve) => { resolveMe = resolve; }));
     state.fetchConfig.mockResolvedValue({ configured: false, status: "draft" });
-    renderIntl(<TeamsIntegrationDetail />);
-    await waitFor(() => expect(state.fetchConfig).toHaveBeenCalled());
-    const message = catalogText("zh-CN", "settings.integrations.detail_common.back");
-    const back = screen.getByRole("button", { name: (name) => name.endsWith(message) });
-    expectRefreshedGlyph(back, "←", "start", message);
+    renderIntl(<TeamsIntegrationPage />);
+    const head = screen.getByRole("banner");
+    const title = within(head).getByRole("heading", { level: 1, name: "Microsoft Teams" });
+    const back = within(head).getByRole("link", { name: catalogText("zh-CN", "settings.integrations.detail_common.back") });
+    expect(back.getAttribute("href")).toMatch(/\/team\/settings\/integrations\/$/);
+    expect(title.closest("header")?.contains(back)).toBe(true);
+    expect(head.querySelector(".ui-page-header__actions")).toBeNull();
+
+    resolveMe({ id: "u1", team_role: "team_admin", is_team_admin: true } as MeUser);
+    const toggle = await within(head).findByRole("button", { name: catalogText("zh-CN", "settings.integrations.teams.help_show") });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(within(head).getByRole("button", { name: catalogText("zh-CN", "settings.integrations.teams.help_hide") }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("heading", { name: catalogText("zh-CN", "settings.integrations.teams.help_title") })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 });
 

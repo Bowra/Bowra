@@ -4,10 +4,10 @@ Connect a remote MCP service to let an Agent you own use external tools when you
 
 ## Add a connection and select tools
 
-1. Open **Capability Center → My Connections** (`/connections/`) and select **Add an MCP connection** at the top right. It opens the same wizard as the team **New Tool**.
+1. Open **Capability Center → My Connections** (`/connections/`) and select **Add an MCP connection** at the top right. It opens the same wizard as **Add MCP tool** under the team's **Manage team Tool connections**.
 2. Pick a preset at the top (GitHub, DeepWiki, Context7; Notion, Linear and Stripe as well when the deployment address is HTTPS), or enter a remote MCP address. If the service needs a token, enter it under **Access token** and choose **Bearer** or **API Key**; for an API key, enter the header name the service requires.
-3. Select **Parse**. Bowhead reads the service's tool list; nothing is saved in this step.
-4. Check the tools to use (all are checked when there are 12 or fewer), enter a connection name and select **Add connection**. The tool list is read again when it is saved; if a checked tool disappeared from the service in the meantime, the final step says how many were not chosen.
+3. Select **Read tools**. Bowhead reads the service's tool list; nothing is saved in this step.
+4. Check the tools to use (all are checked when there are 12 or fewer), enter a connection name and select **Add connection**. The tool list is read again when it is saved; if a checked tool disappeared from the service in the meantime, the final step says how many were not chosen. If you close the wizard after entering an address or reading tools, it first asks **Discard these changes?**
 5. If the connection was saved but the tool choice was not, the final step says why. Select **Choose Tools** on the connection's row to choose them again.
 
 Saved credentials cannot be read back. Leave credentials blank while editing to retain them; an API key's saved header name is shown and can be changed on its own; enter new credentials when changing the authentication method. Bowra supports remote HTTP(S) MCP services, not local commands. Cloud deployments require public HTTPS; internal deployments may use internal addresses. Use trusted services and least-privilege credentials.
@@ -16,7 +16,7 @@ Saved credentials cannot be read back. Leave credentials blank while editing to 
 
 Some MCP services ask you to sign in with your own account instead of giving you a token, for example Notion, Linear, Sentry or n8n. When the wizard finds that a service asks for a sign-in, it says so and names where you will sign in.
 
-1. Enter the remote MCP address and select **Parse**, then **Continue**. Check the connection name and select **Save and sign in**.
+1. Enter the remote MCP address and select **Read tools**, then **Continue**. Check the connection name and select **Save and sign in**.
 2. Sign in at the service and approve the access it asks for. Some services let you narrow what Bowhead may do (for example read only); the tools that work later follow that choice.
 3. Back in **My Connections**, select **Choose Tools** on the connection's row and save. The connection shows where you signed in.
 
@@ -26,12 +26,12 @@ A sign-in that was cancelled or not finished shows **Sign-in not finished** with
 
 Some services only accept apps registered by their administrator (for example GitHub, Google and Microsoft). Bowhead cannot sign in to those yet; use a personal token or API key if the service offers one.
 
-| Situation                                                           | Where to connect                                | Whose account the service sees                  |
-| ------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
-| The team shares one service account managed by an administrator     | Capability Center → Tools → Manage tool sources | The administrator's sign-in, shared by the team |
-| Each person should act as themselves and the service offers sign-in | My Connections → Sign in to the service         | Your own                                        |
-| The service gives you a personal token or API key                   | My Connections → Bearer Token / API Key         | Your own                                        |
-| Slack                                                               | My Connections → Connect My Slack               | Your own, through the team's Slack app          |
+| Situation                                                           | Where to connect                                         | Whose account the service sees                  |
+| ------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
+| The team shares one service account managed by an administrator     | Capability Center → Tools → Manage team Tool connections | The administrator's sign-in, shared by the team |
+| Each person should act as themselves and the service offers sign-in | My Connections → Sign in to the service                  | Your own                                        |
+| The service gives you a personal token or API key                   | My Connections → Bearer Token / API Key                  | Your own                                        |
+| Slack                                                               | My Connections → Connect My Slack                        | Your own, through the team's Slack app          |
 
 ## Connect your Slack
 

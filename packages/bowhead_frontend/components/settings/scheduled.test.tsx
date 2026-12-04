@@ -57,6 +57,17 @@ import {
   cronToHuman,
 } from "./scheduled";
 import { resetViewerTimeZoneForTests } from "@/lib/time-zone";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { SettingsHeaderHost } from "./settings-shell";
+
+/** The page as its route draws it: the route's head carries the page's count and New action. */
+function HeadedScheduled() {
+  return (
+    <SettingsHeaderHost header={<SettingsPageHeader title="Scheduled" />}>
+      <SettingsScheduled />
+    </SettingsHeaderHost>
+  );
+}
 
 const JOB = {
   id: "job_1",
@@ -93,7 +104,7 @@ describe("SettingsScheduled progressive error disclosure", () => {
     readSpacesMock.mockResolvedValue({ items: [] });
     fetchScheduledJobsMock.mockResolvedValue({ items: [JOB], active_count: 20, max_active: 20 });
     patchScheduledJobMock.mockResolvedValue({ ...JOB, status: "paused" });
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect(await screen.findByText("当前账号已启用 20 / 20 个定时任务。暂停一个已启用的任务即可腾出名额。")).toBeTruthy();
     const create = screen.getByRole<HTMLButtonElement>("button", { name: "新建定时任务" });
     expect(create.disabled).toBe(true);
@@ -186,7 +197,7 @@ describe("SettingsScheduled progressive error disclosure", () => {
     );
     readSpacesMock.mockResolvedValue({ items: [] });
 
-    renderIntl(<SettingsScheduled />, { locale: "de-DE" });
+    renderIntl(<HeadedScheduled />, { locale: "de-DE" });
 
     expect(
       await screen.findByText(deMessages.entitlement_error.codes.seat_exceeded),
@@ -216,7 +227,7 @@ describe("SettingsScheduled progressive error disclosure", () => {
     );
     readSpacesMock.mockResolvedValue({ items: [] });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     expect(
       await screen.findByText(
@@ -245,7 +256,7 @@ describe("SettingsScheduled progressive error disclosure", () => {
     });
     readSpacesMock.mockResolvedValue({ items: [] });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect((await screen.findAllByText("Daily review")).length).toBe(2);
     fireEvent.click(screen.getByTitle("运行历史"));
 
@@ -341,7 +352,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     );
     createScheduledJobMock.mockResolvedValue({ ...JOB, id: "job_new" });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await openNewDrawer();
     await waitFor(() => expect(fetchBindableWorkflowsMock).toHaveBeenCalled());
 
@@ -363,7 +374,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     fetchBindableWorkflowsMock.mockResolvedValue({ items: WORKFLOWS });
     createScheduledJobMock.mockResolvedValue({ ...JOB, id: "job_new" });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await openNewDrawer();
 
     const select = await waitFor(() => {
@@ -395,7 +406,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     fetchBindableWorkflowsMock.mockResolvedValue({ items: WORKFLOWS });
     createScheduledJobMock.mockResolvedValue({ ...JOB, id: "job_new" });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await openNewDrawer();
     const select = await waitFor(() => {
       const el = workflowSelect();
@@ -421,7 +432,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
       "/team/settings/scheduled/?bind=team_skill%3Ask_month",
     );
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     const select = await waitFor(() => {
       const el = workflowSelect();
@@ -443,7 +454,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     expect(await screen.findAllByText("月度复盘")).toBeTruthy();
   });
@@ -459,7 +470,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     expect(await screen.findAllByText("· 张三")).toBeTruthy();
   });
@@ -468,7 +479,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     fetchScheduledJobsMock.mockResolvedValue({ items: [JOB] });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     await screen.findAllByText("Daily review");
     expect(screen.queryByText("月度复盘")).toBeNull();
@@ -480,7 +491,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     expect(await screen.findAllByText("待手动运行")).toBeTruthy();
     expect(screen.queryByText("运行中")).toBeNull();
@@ -490,7 +501,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     fetchScheduledJobsMock.mockResolvedValue({ items: [JOB] });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
 
     expect(await screen.findAllByText("运行中")).toBeTruthy();
   });
@@ -505,7 +516,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     fetchBindableWorkflowsMock.mockResolvedValue({ items: WORKFLOWS });
     patchScheduledJobMock.mockResolvedValue(bound);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await chooseRowAction("Daily review 的更多操作", "编辑");
     const select = await waitFor(() => {
       const el = workflowSelect();
@@ -541,7 +552,7 @@ describe("SettingsScheduled run deliveries", () => {
     });
     readSpacesMock.mockResolvedValue({ items: [] });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect((await screen.findAllByText("Daily review")).length).toBe(2);
     fireEvent.click(screen.getByTitle("运行历史"));
 
@@ -561,7 +572,7 @@ describe("SettingsScheduled delivery mode", () => {
     readSpacesMock.mockResolvedValue(SPACES);
     patchScheduledJobMock.mockResolvedValue(delivering);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await chooseRowAction("Daily review 的更多操作", "编辑");
     fireEvent.click(await screen.findByText("仅在标记时"));
     fireEvent.click(screen.getByText("保存"));
@@ -576,7 +587,7 @@ describe("SettingsScheduled delivery mode", () => {
     readSpacesMock.mockResolvedValue(SPACES);
     patchScheduledJobMock.mockResolvedValue(flagged);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await chooseRowAction("Daily review 的更多操作", "编辑");
     await screen.findByText("保存");
     expect(screen.queryByText("仅在标记时")).toBeNull();
@@ -604,7 +615,7 @@ describe("SettingsScheduled 失效态", () => {
     fetchScheduledJobsMock.mockResolvedValue({ items: [pausedJob(code)] });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect(await screen.findByText(copy)).toBeTruthy();
     expect(document.body.textContent).not.toContain(code);
     expect(screen.getByText("重新绑定")).toBeTruthy();
@@ -617,7 +628,7 @@ describe("SettingsScheduled 失效态", () => {
     });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect(
       await screen.findByText(
         zhMessages.settings.scheduled.errors.team_model_unconfigured,
@@ -633,7 +644,7 @@ describe("SettingsScheduled 失效态", () => {
     });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect(
       await screen.findByText(zhMessages.settings.scheduled.pause_reason_unknown),
     ).toBeTruthy();
@@ -647,7 +658,7 @@ describe("SettingsScheduled 失效态", () => {
     readSpacesMock.mockResolvedValue(SPACES);
     fetchBindableWorkflowsMock.mockResolvedValue({ items: WORKFLOWS });
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     fireEvent.click(await screen.findByText("重新绑定"));
 
     // One each in eyebrow and title.
@@ -665,7 +676,7 @@ describe("SettingsScheduled 失效态", () => {
     });
     readSpacesMock.mockResolvedValue(SPACES);
 
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     expect((await screen.findAllByText("Daily review")).length).toBe(2);
     expect(
       screen.queryByText(zhMessages.settings.scheduled.errors.recipe_lost),
@@ -680,7 +691,7 @@ describe("SettingsScheduled 行尾「⋯」（外观段第四批）", () => {
     runScheduledJobNowMock.mockResolvedValue({ run_id: "run_1", status: "running" });
     fetchScheduledJobRunsMock.mockResolvedValue({ items: [] });
     deleteScheduledJobMock.mockResolvedValue(undefined);
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
   };
 
   it("orders the menu Run now, Edit, Delete; Edit opens the edit drawer", async () => {
@@ -758,7 +769,7 @@ describe("SettingsScheduled default time zone", () => {
     fetchScheduledJobsMock.mockResolvedValue({ items: [] });
     readSpacesMock.mockResolvedValue(SPACES);
     createScheduledJobMock.mockResolvedValue({ ...JOB, id: "job_new" });
-    renderIntl(<SettingsScheduled />);
+    renderIntl(<HeadedScheduled />);
     await openNewDrawer();
     fillRequiredFields();
     fireEvent.click(screen.getByText("保存"));

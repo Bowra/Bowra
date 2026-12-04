@@ -2,9 +2,13 @@
 
 import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { Ellipsis as LucideEllipsis } from "lucide-react";
 
 import { Chat, Edit, FileDown, Folder, MoreH, Pin, RefreshCw } from "@/components/icons";
 import { FileShareAction } from "@/components/share/file-share-action";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { IconButton } from "@/components/ui/icon-button";
 import { MenuFloating, MenuItemReason, useMenu, useMenuItem } from "@/components/ui/menu";
 import { appPath } from "@/lib/base-path";
 import type {
@@ -89,7 +93,7 @@ export function ResultObjectActions({
   const canViewDetails = capabilities.has("view_details") && Boolean(onModeChange);
   const canViewHistory = capabilities.has("view_history") && Boolean(onOpenHistory);
   const canSendFeedback = capabilities.has("feedback_unsupported") && Boolean(onFeedbackUnsupported);
-  // Decks and, while FEATURE_DOCX_INLINE_EDIT is on, Word files (docx inline edit design §8.4).
+  // Decks and Word files (docx inline edit design §8.4).
   const canEditPresentation = (capabilities.has("edit_presentation") || capabilities.has("edit_document")) && Boolean(onEditPresentation);
   const canPin = capabilities.has("pin_result");
   const pinActions = useResultPinActions("results", { enabled: canPin });
@@ -117,6 +121,13 @@ export function ResultObjectActions({
   const returns = compact?.returns ?? [];
   const menuLabel = t("more_actions");
   const download = downloadLabel ?? t("download");
+  // Edit, reference and a primary download sit side by side on wide toolbars; only the last one shown is emphasized
+  // (accent text), so each toolbar has one emphasis and the others are ordinary secondary buttons.
+  const showEdit = canEditPresentation && !compact;
+  const showReference = canReference && !compact;
+  const showDownload = downloadIsPrimary && canDownload;
+  const emphasized = showDownload ? "download" : showReference ? "reference" : showEdit ? "edit" : null;
+  const variantFor = (key: "edit" | "reference" | "download") => (emphasized === key ? "accent" : "secondary");
 
   const renderActions = (openShare?: () => void) => {
     const hasFileActions = downloadInMenu || canManage || canPin || canViewHistory || canSendFeedback || Boolean(openShare);
@@ -124,52 +135,53 @@ export function ResultObjectActions({
     return (
       <>
         {canEditPresentation && compact ? (
-          <button type="button" className="result-object-actions-trigger" aria-label={t("edit_presentation")} title={t("edit_presentation")}
-            onClick={(event) => onEditPresentation?.(event.currentTarget)}>
-            <Edit size={15} aria-hidden="true" />
-          </button>
+          <IconButton className="result-object-actions-trigger" label={t("edit_presentation")} icon={<Edit />}
+            onClick={(event) => onEditPresentation?.(event.currentTarget)} />
         ) : null}
-        {canEditPresentation && !compact ? (
-          <button type="button" className="result-object-action-primary" data-fit-key="edit" title={t("edit_presentation")}
+        {showEdit ? (
+          <Button variant={variantFor("edit")} icon={Edit} data-fit-key="edit" title={t("edit_presentation")}
             onClick={(event) => onEditPresentation?.(event.currentTarget)}>
-            <Edit size={13} aria-hidden="true" />
             <span className="result-action-label">{t("edit_presentation")}</span>
-          </button>
+          </Button>
         ) : null}
-        {canReference && !compact ? (
-          <button type="button" className="result-object-action-primary" data-fit-key="reference"
+        {showReference ? (
+          <Button variant={variantFor("reference")} icon={Chat} data-fit-key="reference"
             title={referenceLabel ?? t("reference_in_chat")} onClick={onReference}>
-            <Chat size={13} aria-hidden="true" />
             <span className="result-action-label">{referenceLabel ?? t("reference_in_chat")}</span>
-          </button>
+          </Button>
         ) : null}
-        {downloadIsPrimary && canDownload ? (
-          <a
-            className="result-object-action-primary"
-            href={downloadHref}
-            target="_blank"
-            rel="noreferrer"
-            onClick={onDownload}
-          >
-            <FileDown size={13} aria-hidden="true" />
+        {showDownload ? (
+          // A download opens in a new tab, as before (the server answers with an attachment).
+          <ButtonLink variant={variantFor("download")} icon={FileDown} href={downloadHref} external onClick={onDownload}>
             {download}
-          </a>
+          </ButtonLink>
         ) : null}
         {!compact && shareFilename ? <FileShareAction artifactId={artifactId} filename={shareFilename} /> : null}
         {hasMenuActions || (compact && canReference) ? (
           <div className="result-object-actions-menu">
-            <button
-              type="button"
-              ref={menu.refs.setReference}
-              className="result-object-actions-trigger"
-              aria-label={menuLabel}
-              title={menuLabel}
-              data-fit-key="more"
-              {...menu.getReferenceProps()}
-            >
-              <MoreH size={15} aria-hidden="true" />
-              {compact ? null : <span className="result-action-label">{menuLabel}</span>}
-            </button>
+            {compact ? (
+              <IconButton
+                ref={menu.refs.setReference}
+                className="result-object-actions-trigger"
+                label={menuLabel}
+                icon={<MoreH />}
+                expanded={menuOpen}
+                {...menu.getReferenceProps()}
+              />
+            ) : (
+              // Icon only on wide toolbars; the label shows below 640 and leaves first when the header fits its width.
+              <Button
+                ref={menu.refs.setReference}
+                className="result-object-actions-trigger"
+                icon={LucideEllipsis}
+                aria-label={menuLabel}
+                title={menuLabel}
+                data-fit-key="more"
+                {...menu.getReferenceProps()}
+              >
+                <span className="result-action-label">{menuLabel}</span>
+              </Button>
+            )}
             <MenuFloating menu={menu}>
               <div
                 ref={menu.refs.setFloating}

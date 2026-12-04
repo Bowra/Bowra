@@ -19,7 +19,7 @@ vi.mock("@/lib/api", () => ({
   getWorkspaceSettings: vi.fn(),
   setWorkspaceSetting: vi.fn(),
 }));
-vi.mock("@/lib/team-storage", () => ({ getActiveTeamId: () => "team_original" }));
+vi.mock("@/lib/team-storage", async (original) => ({ ...(await original<typeof import("@/lib/team-storage")>()), getActiveTeamId: () => "team_original" }));
 vi.mock("@/lib/use-space", () => ({ useSpace: () => ({ activeId: "ws_original", items: [] }), invalidateSpaces: vi.fn() }));
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<typeof import("@/lib/api-client")>()), apiJson: vi.fn() }));
 const target = { page: "space_general" as const, userId: "u_owner", teamId: "team_original", workspaceId: "ws_original" };

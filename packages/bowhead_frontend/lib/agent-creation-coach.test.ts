@@ -28,6 +28,7 @@ function control(input: { text?: string; hasAttachments?: boolean; hasInputDocum
     discardForNewWork: async () => true,
     stageDocumentRevision: async () => ({ status: "stale" }),
     requestReplay: () => false,
+    appendQuote: () => "quote_locked",
     readInput: () => ({ text: input.text ?? "", hasAttachments: input.hasAttachments ?? false, hasInputDocument: input.hasInputDocument ?? false }),
   };
 }

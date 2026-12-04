@@ -6,7 +6,7 @@ export { CanvasFooterPortal, CanvasObjectSurface, useCanvasObjectFooter, useRepo
 export { CanvasObjectHeader } from "./header";
 export { ChangeRow, ChangeValueView, type ChangeRowState } from "./change-row";
 export { CanvasObjectFooter, type CanvasFooterPrimary, type CanvasFooterSecondary } from "./footer";
-export { StateBlock, type StateBlockAction } from "./state-block";
+export { StateBlock, type StateBlockAction } from "@/components/ui/state-block";
 export { ObjectMarker, ObjectStatusBadge, Spinner, objectStatusMarker, type CanvasObjectMarker, type CanvasObjectStatus } from "./status-badge";
 export { canvasCloseGuardOptions, useCanvasCloseGuard } from "./close-guard";
 export { NarrowStatus } from "./narrow-status";

@@ -1,4 +1,4 @@
-/* Knowledge bases (FEATURE_KNOWLEDGE_BASES, organization phase 1 slice 4): knowledge-base-page. Tokens only; font sizes in rem. */
+/* Knowledge bases (organization phase 1 slice 4): knowledge-base-page. Tokens only; font sizes in rem. */
 
 /* ── One knowledge base's page (components/knowledge/bases/kb-page.tsx, mockups ② ⑩ ⑫) ── */
 .kbp-crumb {
@@ -47,9 +47,6 @@
 }
 .kbp-title-row .ui-page-title {
   min-width: 0;
-}
-.kbp-back {
-  text-decoration: none;
 }
 .kbp-use-only {
   margin: 0 0 12px;
@@ -200,17 +197,6 @@
 .kbp-transfer__option span {
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
-}
-.kbp-transfer__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.kbp-transfer__empty p {
-  margin: 0;
-  color: var(--c-ink-3);
-  font-size: var(--fs-md);
 }
 
 /* ── Phone (< 768 the shared header hides; ⑫): crumb, badges and wrapped actions in the body ── */

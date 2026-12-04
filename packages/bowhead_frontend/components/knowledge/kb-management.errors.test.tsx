@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import type { KbDocTypeDTO } from "@/lib/kb-knowledge-tables-api";
 import type { KbFileDTO } from "@/lib/kb-api";
+import type { KnowledgeBaseDTO } from "@/lib/knowledge-bases-api";
 import messagesEn from "@/messages/en-US.json";
 import messagesZh from "@/messages/zh-CN.json";
 
@@ -23,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   reparse: vi.fn(),
   extract: vi.fn(),
   bulkDelete: vi.fn(),
-  bulkScope: vi.fn(),
   bulkBind: vi.fn(),
   download: vi.fn(),
   deleteFile: vi.fn(),
@@ -44,18 +44,21 @@ vi.mock("@/lib/kb-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/kb-api")>();
   return {
     ...actual,
-    fetchKbFiles: (...args: unknown[]) => mocks.fetchFiles(...args),
     getKbFile: (...args: unknown[]) => mocks.getFile(...args),
     searchKb: (...args: unknown[]) => mocks.search(...args),
     reparseKbFile: (...args: unknown[]) => mocks.reparse(...args),
     extractRowsKbFile: (...args: unknown[]) => mocks.extract(...args),
     bulkDeleteKbFiles: (...args: unknown[]) => mocks.bulkDelete(...args),
-    bulkChangeKbFilesScope: (...args: unknown[]) => mocks.bulkScope(...args),
     bulkBindKbFilesDocType: (...args: unknown[]) => mocks.bulkBind(...args),
     downloadKbFileBlob: (...args: unknown[]) => mocks.download(...args),
     deleteKbFile: (...args: unknown[]) => mocks.deleteFile(...args),
     fetchKbFileChunks: (...args: unknown[]) => mocks.fetchChunks(...args),
   };
+});
+
+vi.mock("@/lib/knowledge-bases-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/knowledge-bases-api")>();
+  return { ...actual, listKnowledgeBaseFiles: (...args: unknown[]) => mocks.fetchFiles(...args) };
 });
 
 vi.mock("./kb-me", async (importOriginal) => {
@@ -79,7 +82,24 @@ import { KbDocTypeModal } from "./kb-doctype-modal";
 import { KbFileDrawer } from "./kb-file-drawer";
 import { KbFilesManager } from "./kb-files-manager";
 import { KbPreviewContent } from "./kb-preview";
-import { KbScopeModal } from "./kb-scope-modal";
+
+const KB: KnowledgeBaseDTO = {
+  id: "kbase_contracts",
+  is_default: false,
+  home: "personal",
+  home_id: "u_me",
+  name: "Contracts",
+  description: null,
+  audience: "owner",
+  audience_level: "use",
+  level: "manage",
+  owner: { user_id: "u_me", name: "Me" },
+  can: { add_files: true, manage: true, transfer: true, delete: true },
+  file_count: 1,
+  failed_count: 0,
+  updated_at: "2026-09-24T00:00:00Z",
+  revision: 1,
+};
 
 const file: KbFileDTO = {
   file_id: "kbf_contract",
@@ -132,11 +152,6 @@ const locales = [
     messages: messagesZh,
     grantDenied:
       "团队「访问控制」里的资源授权不允许你执行此操作。这些授权只有团队负责人或团队管理员能修改；如需访问，请联系他们。",
-    scope: "团队",
-    next: "下一步",
-    confirm: "确认迁移",
-    scopeReason:
-      "管理员移动其他成员的文件时，需要填写至少 10 个字符的原因。",
     apply: "应用",
     bind:
       "所选的不是提取表，不能用来提取文件，请重新选择一张提取表。",
@@ -153,11 +168,6 @@ const locales = [
     messages: messagesEn,
     grantDenied:
       "A resource grant in the Team's Access settings doesn't allow this. Only the Team owner or a Team admin can change these grants; contact them if you need access.",
-    scope: "Team",
-    next: "Next",
-    confirm: "Confirm migration",
-    scopeReason:
-      "Administrators must provide a reason of at least 10 characters when moving another member's file.",
     apply: "Apply",
     bind:
       "The selection is not an extraction table and can't be used to extract files. Choose an extraction table.",
@@ -210,11 +220,6 @@ beforeEach(() => {
     succeeded: 0,
     failed: 0,
   });
-  mocks.bulkScope.mockResolvedValue({
-    results: [],
-    succeeded: 0,
-    failed: 0,
-  });
   mocks.bulkBind.mockResolvedValue({
     results: [],
     succeeded: 0,
@@ -241,7 +246,7 @@ describe.each(locales)("KB management errors — $locale", (entry) => {
 
     render(
       <Provider entry={entry}>
-        <KbFilesManager />
+        <KbFilesManager knowledgeBase={KB} uploadRequest={0} />
       </Provider>,
     );
 
@@ -251,58 +256,6 @@ describe.each(locales)("KB management errors — $locale", (entry) => {
     expect(document.body.textContent).not.toContain("resource_grant_denied");
     expect(document.body.textContent).not.toContain(
       "RAW_GRANT_POLICY_AND_RESOURCE_ID",
-    );
-  });
-
-  it("localizes a HTTP 200 partial scope failure by error_code", async () => {
-    mocks.bulkScope.mockResolvedValue({
-      results: [
-        {
-          file_id: file.file_id,
-          ok: false,
-          error: "RAW_SCOPE_DATABASE_DIAGNOSTIC",
-          error_code: "kb_scope_change_reason_required",
-        },
-      ],
-      succeeded: 0,
-      failed: 1,
-    });
-
-    render(
-      <Provider entry={entry}>
-        <KbScopeModal
-          targets={[
-            {
-              file_id: file.file_id,
-              filename: file.filename,
-              scope: "personal",
-              owner_id: "u_me",
-            },
-          ]}
-          bulk={false}
-          me={{
-            user_id: "u_me",
-            workspace_id: "ws_main",
-            team_id: "team_main",
-            is_team_admin: true,
-          }}
-          onClose={() => undefined}
-          onMigrated={() => undefined}
-          toast={() => undefined}
-        />
-      </Provider>,
-    );
-
-    fireEvent.click(screen.getByText(entry.scope));
-    fireEvent.click(screen.getByRole("button", { name: entry.next }));
-    fireEvent.click(screen.getByRole("button", { name: entry.confirm }));
-
-    expect(await screen.findByText(entry.scopeReason)).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain(
-      "RAW_SCOPE_DATABASE_DIAGNOSTIC",
-    );
-    expect(document.body.textContent).not.toContain(
-      "kb_scope_change_reason_required",
     );
   });
 

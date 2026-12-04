@@ -10,6 +10,7 @@ import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu
 import { useAuthSession, useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
 import { agentDetailOrigin, type AgentDetailOrigin } from "@/lib/agent-navigation";
+import { agentDashboardHref } from "@/lib/agent-dashboard";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -125,6 +126,15 @@ export function AgentPageFrame({
   );
 }
 
+/** Whether the viewer may open the Agent overview (`/agents/dashboard/`, an owner and team admin page). */
+export function useAgentDashboardAccess(): boolean {
+  const session = useOptionalAuthSession();
+  const role = teamRoleForUser(session?.me);
+  return session?.status === "authenticated"
+    && Boolean(session.me?.capabilities?.subagent_management_v2)
+    && (role === "owner" || role === "team_admin");
+}
+
 /** Header ⋯ items (D2): Agent overview and built-in configuration, each with its existing visibility. */
 export function useAgentHeaderMenuActions(): RowAction[] {
   const pageT = useTranslations("agents_page");
@@ -133,10 +143,10 @@ export function useAgentHeaderMenuActions(): RowAction[] {
   const session = useOptionalAuthSession();
   const role = teamRoleForUser(session?.me);
   const admin = role === "owner" || role === "team_admin";
-  const dashboardVisible = session?.status === "authenticated"
-    && Boolean(session.me?.capabilities?.subagent_management_v2)
-    && admin;
+  const dashboardVisible = useAgentDashboardAccess();
   const builtinsVisible = admin && Boolean(session?.me?.capabilities?.subagent_creator);
+  // The overview's back link returns to the page it was opened from (a My Agents tab, the marketplace or the charts).
+  const dashboardPath = agentDashboardHref(usePathname() ?? "");
   // Navigation items are real links (menu contract): a plain click navigates in-app, modified clicks open new tabs.
   const link = (path: string) => ({
     href: appPath(path),
@@ -148,9 +158,9 @@ export function useAgentHeaderMenuActions(): RowAction[] {
     },
   });
   return useMemo(() => [
-    ...(dashboardVisible ? [{ id: "dashboard", label: pageT("menu_overview"), ...link("/agents/dashboard/") }] : []),
+    ...(dashboardVisible ? [{ id: "dashboard", label: pageT("menu_overview"), ...link(dashboardPath) }] : []),
     ...(builtinsVisible ? [{ id: "builtins", label: centers("manage_builtins"), ...link("/team/settings/subagents/") }] : []),
-  ], [builtinsVisible, centers, dashboardVisible, pageT, router]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [builtinsVisible, centers, dashboardPath, dashboardVisible, pageT, router]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Shared page actions with a distinct title for each Agent destination. */

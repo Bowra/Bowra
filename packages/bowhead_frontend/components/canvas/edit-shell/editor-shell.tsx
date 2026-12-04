@@ -34,8 +34,10 @@ import {
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
+import { IconButton } from "@/components/ui/icon-button";
 import styles from "./edit-shell.module.css";
 
 export type ShellPanelId = "changes" | "items" | "keys";
@@ -192,9 +194,7 @@ export function EditorTopBar({
         <span className={styles.barSeparator} aria-hidden="true" />
         <Button variant="plain" onClick={onExit}>{t("exit")}</Button>
         {onCloseFullView ? (
-          <button type="button" className="v2-icon-btn" aria-label={t("close_full_view")} title={t("close_full_view")} onClick={onCloseFullView}>
-            <LucideGlyph icon={LucideX} size={16} aria-hidden="true" />
-          </button>
+          <IconButton label={t("close_full_view")} icon={<LucideGlyph icon={LucideX} size={16} />} onClick={onCloseFullView} />
         ) : null}
       </div>
     </header>
@@ -253,12 +253,8 @@ export function EditorToolbar({
   const zoomLabel = (value: ShellZoom) => t(value === "fit" ? "zoom_fit" : value === "100" ? "zoom_100" : "zoom_150");
   return (
     <div className={styles.toolbar} role="toolbar" aria-label={t("toolbar_label")}>
-      <button type="button" className="v2-icon-btn" aria-label={undo.label} title={undo.label} disabled={undo.disabled} onClick={undo.onClick}>
-        <LucideGlyph icon={LucideUndo2} size={16} aria-hidden="true" />
-      </button>
-      <button type="button" className="v2-icon-btn" aria-label={redo.label} title={redo.label} disabled={redo.disabled} onClick={redo.onClick}>
-        <LucideGlyph icon={LucideRedo2} size={16} aria-hidden="true" />
-      </button>
+      <IconButton label={undo.label} icon={<LucideGlyph icon={LucideUndo2} size={16} />} disabled={undo.disabled} onClick={undo.onClick} />
+      <IconButton label={redo.label} icon={<LucideGlyph icon={LucideRedo2} size={16} />} disabled={redo.disabled} onClick={redo.onClick} />
       <span className={styles.toolSeparator} aria-hidden="true" />
       <FilterMenuButton<ShellZoom>
         value={zoom}
@@ -273,13 +269,9 @@ export function EditorToolbar({
           <Button size="sm" variant="plain" aria-expanded={false} onClick={pages.onShowStrip}>
             <LucideGlyph icon={LucidePanelLeft} size={16} aria-hidden="true" />{pages.label ?? t("pages")}
           </Button>
-          <button type="button" className="v2-icon-btn" aria-label={t("previous_page")} disabled={pages.page <= 1} onClick={pages.onPrevious}>
-            <LucideGlyph icon={LucideChevronLeft} size={16} aria-hidden="true" />
-          </button>
+          <IconButton label={t("previous_page")} icon={<LucideGlyph icon={LucideChevronLeft} size={16} />} disabled={pages.page <= 1} onClick={pages.onPrevious} />
           <span className={styles.pageOf} aria-live="polite">{t("page_of", { page: pages.page, count: pages.count })}</span>
-          <button type="button" className="v2-icon-btn" aria-label={t("next_page")} disabled={pages.page >= pages.count} onClick={pages.onNext}>
-            <LucideGlyph icon={LucideChevronRight} size={16} aria-hidden="true" />
-          </button>
+          <IconButton label={t("next_page")} icon={<LucideGlyph icon={LucideChevronRight} size={16} />} disabled={pages.page >= pages.count} onClick={pages.onNext} />
         </>
       ) : null}
       <span className={styles.toolSeparator} aria-hidden="true" />
@@ -311,7 +303,11 @@ export function EditorToolbar({
   );
 }
 
-/** A line under the toolbar: one notice at a time, which the person can dismiss when it allows. */
+/**
+ * A line under the toolbar: one notice at a time, as a strip Banner. Only the message is announced; the action and the
+ * text dismiss (知道了, never ✕) sit in the Banner's actions, outside the live region. Dismissing moves focus to what
+ * follows the line, through the Banner's own dismiss.
+ */
 export function EditorNoticeRow({ children, action, onDismiss, dismissLabel }: {
   children: ReactNode;
   action?: ReactNode;
@@ -319,11 +315,9 @@ export function EditorNoticeRow({ children, action, onDismiss, dismissLabel }: {
   dismissLabel?: string;
 }) {
   return (
-    <div className={styles.noticeRow} role="status">
-      <span className={styles.noticeText}>{children}</span>
-      {action}
-      {onDismiss ? <Button size="sm" variant="plain" onClick={onDismiss}>{dismissLabel}</Button> : null}
-    </div>
+    <Banner layout="strip" actions={action} onDismiss={onDismiss} dismissLabel={dismissLabel} dismissAppearance="text">
+      {children}
+    </Banner>
   );
 }
 
@@ -397,9 +391,7 @@ export function EditorPanel({ id, title, subtitle, onClose, footer, children, fo
           {title}
           {subtitle ? <span className={styles.panelSubtitle}>{subtitle}</span> : null}
         </h2>
-        <button type="button" className="v2-icon-btn" aria-label={t("close_panel", { title })} title={t("close_panel_hint")} onClick={onClose}>
-          <LucideGlyph icon={LucideX} size={16} aria-hidden="true" />
-        </button>
+        <IconButton label={t("close_panel", { title })} title={t("close_panel_hint")} icon={<LucideGlyph icon={LucideX} size={16} />} onClick={onClose} />
       </div>
       <div className={styles.panelBody}>{children}</div>
       {footer ? <div className={styles.panelFooter}>{footer}</div> : null}

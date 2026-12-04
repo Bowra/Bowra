@@ -41,7 +41,6 @@ export type KbMatrixMutationErrorKey =
   | "err_visibility_runs_active"
   | "err_navigation_role_private"
   | "err_navigation_columns_block_private"
-  | "err_visibility_unavailable"
   | "err_creator_required"
   | "err_grad_personal_files"
   | "err_visibility_changed"
@@ -105,7 +104,6 @@ export const KB_MATRIX_MUTATION_ERROR_KEY: Readonly<
   matrix_verify_files_empty: "err_verify_files_empty",
   // Step 1 S8: only-me matrices.
   matrix_navigation_role_private: "err_navigation_role_private",
-  matrix_visibility_unavailable: "err_visibility_unavailable",
   matrix_creator_required: "err_creator_required",
   matrix_visibility_changed: "err_visibility_changed",
   graduation_rows_failed: "err_grad_rows_failed",

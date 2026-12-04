@@ -1,29 +1,9 @@
-"""AnalysisPayload — subagent → composer 的结构化输出契约（M137 expert-report）.
+"""Structured peer returns for Lead and report composition.
 
-设计文档：``docs/M137-expert-report-architecture.md``
-Spike 验证：``reports/spike-M137/decision.md`` — Qwen 5/5 通过结构 + 内容质量
-
-# 本文件做什么
-
-定义 subagent 用 `subagent_return(payload=...)` 回 Lead 的 schema. 老的"自由 narrative
-+ 散落 add_chart"输出路径仍然保留（M1 双写，M4 才关）；这层 schema 是新增的可选路径.
-
-# Schema 决策点
-
-- ``Insight.confidence`` 是 **required**（默认 "med"）—— spike 实测 Qwen 不主动填，
-  设 required + 默认值后强制 prompt 引导填.
-- ``Insight.caveats`` 故意 **没有** —— spike 发现 Qwen 把 caveats 全部丢顶层
-  ``AnalysisPayload.caveats``，不要双写字段制造 confusion.
-- ``EvidenceBlock`` 的 4 种 kind 通过对应字段区分（chart_section_id / computation_artifact_id /
-  table_artifact_id / callout_text），同时只能填一个，由 ``validate_payload`` 校验.
-
-# 不变量（与 design doc / SOP 一致）
-
-- ``len(insights) ∈ [1, 7]`` —— 太少不算报告，太多违反 MECE
-- 每个 ``insight.evidence`` 至少 1 个 block，最多 5 个
-- ``insight.narrative`` 长度 ∈ [30, 1200] 字（缺省代笔=卡片后放宽，2026-08-13）
-- 每个 ``Recommendation`` 至少 ``priority + action``；P0 必须有 ``owner``
-- ``EvidenceBlock`` 同时只能有一个 ``*_id`` / ``callout_text`` 字段非空
+Validation considers error envelopes before deliverables and analytical payloads.
+Revisions and server-confirmed report authorship can omit fields required for a
+new analytical report. Explicit evidence retains its shape checks in every
+applicable validation path.
 """
 
 from __future__ import annotations

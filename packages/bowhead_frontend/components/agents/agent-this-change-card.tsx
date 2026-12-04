@@ -9,6 +9,7 @@ import { useId, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import { ChevronRight } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { summarizeDraftChanges } from "@/lib/agent-draft-changes";
 import type { AgentDraftChange } from "@/lib/agents-api";
 import type { TestChangeState } from "./agent-version-validation";
@@ -76,7 +77,7 @@ export function AgentThisChangeCard({
             <h3 id={titleId}>{t("version_change_same_title", { live })}</h3>
             <p>{t("version_change_same_body")}</p>
           </div>
-          {onOpenConfig ? <button type="button" className="am-this-change-go" onClick={onOpenConfig}>{t("version_change_go_config")}</button> : null}
+          {onOpenConfig ? <Button variant="plain" size="sm" onClick={onOpenConfig}>{t("version_change_go_config")}</Button> : null}
         </header>
       </section>
     );
@@ -90,7 +91,7 @@ export function AgentThisChangeCard({
       <dt>{label}</dt>
       <dd>{value}</dd>
       {action?.onClick ? (
-        <button type="button" className="am-this-change-go" onClick={action.onClick}>{action.label}<ChevronRight size={14} aria-hidden="true" /></button>
+        <Button variant="plain" size="sm" onClick={action.onClick}>{action.label}<ChevronRight size={14} aria-hidden="true" /></Button>
       ) : <span />}
     </div>
   );

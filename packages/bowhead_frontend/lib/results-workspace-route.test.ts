@@ -6,6 +6,7 @@ import {
   isStableResultToken,
   normalizeCanonicalResultsUrl,
   parseResultsRoute,
+  savedVersionLocation,
   writeResultsExplorerRoute,
   writeResultsRoute,
 } from "./results-workspace-route";
@@ -117,6 +118,20 @@ describe("Results Workspace canonical route", () => {
       parseResultsRoute(`result=${"a".repeat(257)}`),
     ).toMatchObject({ type: "invalid" });
     expect(isStableResultToken("art_a:b.c-1")).toBe(true);
+  });
+
+  it("moves the address to the version a save made, keeping the rest of the route", () => {
+    const current = new URL("https://bowhead.test/bowhead/?session=s_1&result=art_v8&mode=preview&locale=zh");
+    const next = savedVersionLocation(current, "art_v9");
+    expect(next?.searchParams.get("result")).toBe("art_v9");
+    expect(next?.searchParams.get("mode")).toBe("preview");
+    expect(next?.searchParams.get("session")).toBe("s_1");
+    expect(next?.searchParams.get("locale")).toBe("zh");
+    expect(next?.pathname).toBe("/bowhead/");
+    expect(savedVersionLocation(next!, "art_v9")).toBeNull();
+    expect(savedVersionLocation(new URL("https://bowhead.test/?session=s_1&result=report"), "art_v9")).toBeNull();
+    expect(savedVersionLocation(new URL("https://bowhead.test/?session=s_1"), "art_v9")).toBeNull();
+    expect(savedVersionLocation(current, "not a token")).toBeNull();
   });
 
   it("writes canonical state while preserving session and report intent", () => {

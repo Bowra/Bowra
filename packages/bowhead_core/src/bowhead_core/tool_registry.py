@@ -332,7 +332,7 @@ def _drop_repeated_csv_header_rows(
 # ONLY for the advisory `_cache_hint` field — exact cache key (with all
 # path-affecting params) still controls actual fetch / hit.
 #
-# Prod evidence: t_d6a63c92 had 5 queries sharing "2025年7-12月 + 8省 + 销售达成金额"
+# Prod evidence: an observed task had 5 queries sharing "2025年7-12月 + 8省 + 销售达成金额"
 # prefix but differing on `Top 20` / `按代表分组` / `Destination` suffix → 0 cache
 # hit. With semantic key, all 5 fall into 1-2 buckets, peer gets hint to reuse.
 
@@ -1967,7 +1967,7 @@ class ToolRegistry:
         Sprint omicron Phase C2: filter on visible_to_llm field — hidden tools
         (deprecated aliases) excluded even if in whitelist.
         """
-        from bowhead_core.kb.management_tools import available, management_schema
+        from bowhead_core.kb.management_tools import available
 
         names = whitelist or list(self._specs)
         from bowhead_core.tool_delivery_review import terminal_review_schema
@@ -1976,9 +1976,7 @@ class ToolRegistry:
         for name in names:
             if name in self._specs and self._specs[name].visible_to_llm and available(name):
                 spec = self._specs[name]
-                # Knowledge management Tools also name a knowledge base while knowledge bases are on.
-                schema = management_schema(name, spec.schema) if spec.team_tool_binding is None else spec.schema
-                schemas.append(terminal_review_schema(schema, spec.terminal_payload_field) if spec.terminal_payload_field else schema)
+                schemas.append(terminal_review_schema(spec.schema, spec.terminal_payload_field) if spec.terminal_payload_field else spec.schema)
         return schemas
 
     async def admit(
@@ -2516,7 +2514,7 @@ def build_default_registry() -> ToolRegistry:
         # followup-context-deck #1 (2026-06-11): datarc returns all workspace **declared** dimensions,
         # but only used=true dimensions have queryable data. NL queries on used=false dimensions silently fall back to
         # default dimensions (autoGroup, e.g. 中文品牌) → wrong-dimension data + _parse.unknown_words,
-        # misleading the LLM into endless rewording/retries (s_ee09a8953acc: only 10 of 77 dimensions had used=true;
+        # misleading the LLM into endless rewording/retries (an observed conversation: only 10 of 77 dimensions had used=true;
         # user requested "按省份 top5", but 中文省份 had used=false → all 12 attempts fell back to brand rankings).
         # Root fix: expose only queryable used=true dimensions to the LLM. Missing schema dimension → existing prompt directs the LLM
         # to immediate domain_mismatch (subagent.py:222 "bail immediately when schema lacks the requested dimension"),
@@ -2849,6 +2847,8 @@ def build_default_registry() -> ToolRegistry:
                     # Row count can only be calculated now (downstream must reread the blob, which will be reclaimed).
                     # Uses: near-duplicate detection (22% of within-turn near duplicates differ only by row count) + scale warnings below.
                     row_count=len(csv_rows),
+                    # The Datarc workspace these rows were read from, so listings in later Turns can name it.
+                    datarc_source=out.get("data_source") if isinstance(out.get("data_source"), dict) else None,
                 )
                 out["artifact_id"] = art.id
                 if isinstance(out.get("data_source"), dict):
@@ -3223,7 +3223,7 @@ def build_default_registry() -> ToolRegistry:
         # Sample data: prefer rows (slow-path), fall back to metrics (fast-path).
         # prod-bug-bash-038 #1: bumped 5 → 10 so LLM sees enough rows to trust the
         # preview (5 was triggering "incomplete data" hallucination → 3× retry loop
-        # per trace t_c5403e7c). Also surface `total_rows` so LLM knows full count.
+        # per trace an observed task). Also surface `total_rows` so LLM knows full count.
         sample_rows: list[Any] = (sub.get("rows") or [])[:10]
         metrics_summary: list[dict[str, Any]] = []
         if not sample_rows and isinstance(sub.get("metrics"), list):
@@ -3539,7 +3539,7 @@ def build_default_registry() -> ToolRegistry:
     _WORKSPACE_TOUR_SOFT_LIMIT = 5
 
     # ─── tool_list_workspaces（bi-workspace-list，2026-09-02）────────
-    # Production s_a233883d468a: Lead is structurally blind to "我有哪些工作区"; accessible lists exist on ctx every turn
+    # Production an observed conversation: Lead is structurally blind to "我有哪些工作区"; accessible lists exist on ctx every turn
     # but appear only in three patches: switch failure / did_you_mean / catalog after skipping picker.
     # Model truthfully answers "我没有工具能列出工作区". This tool provides a direct read-only list entry.
     # The hint states mechanism facts only (per-call `workspace` reads, switching for later Turns); whether

@@ -2,5 +2,6 @@
 
 Las versiones del código tienen un historial independiente; no implican la publicación de imágenes ni de un servicio alojado.
 
+- [v1.8.27](releases/v1.8.27.es-ES.md) — Reutiliza resultados anteriores, edita archivos Office y recibe respuestas Feishu más completas.
 - [v1.8.5](releases/v1.8.5.es-ES.md) — Explora una lista de resultados, organiza bases con nombre y usa Bowra en español.
 - [v1.7.95 (English)](releases/v1.7.95.en-US.md)

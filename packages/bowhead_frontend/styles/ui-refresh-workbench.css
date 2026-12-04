@@ -21,6 +21,23 @@
   --c-separator-strong: color-mix(in srgb, var(--c-ink) 24%, transparent);
 }
 
+:root:root .break-even-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  border-block-start: 1px solid var(--c-line-2);
+}
+
+/* ── License condition (components/chat/entitlement-banner.tsx): the shared Banner itself sits under the top bar
+ * (main.v2-main after v2-main-head), inset 8 / 16 and pushing the workspace down, never overlaying it. This sheet loads
+ * after styles/ui-refresh.css, so the placement wins over the Banner's own page margin. ── */
+:root:root .ent-banner {
+  flex: none;
+  margin: var(--space-2) var(--space-4) var(--space-4);
+}
+
 /* ═══ Running status band shell (Chat Cards Spec D1: the conversation card shell — r4, hairline border, no shadow, content surface).
  *     The completion summary and the failure card are ChatCards (styles/ui-refresh-cards.css). ═══ */
 :root:root .bh-band {
@@ -458,54 +475,11 @@
   color: var(--c-accent-text);
 }
 
-/* ═══ Message actions: 28-square icon buttons (touch 44), names in Tooltip and screen-reader labels; latest answer always shows actions ═══ */
+/* ═══ Message actions: a row of shared IconButtons (28 square, touch 44; names in the Tooltip); the latest answer always shows them ═══ */
 :root:root .bh-msg-actions {
   gap: 2px;
   min-height: 28px;
   margin: 6px 0 2px;
-}
-:root:root .bh-msg-actions__btn {
-  position: relative;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-2);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  transition:
-    background-color var(--dur-fast) linear,
-    color var(--dur-fast) linear;
-}
-:root:root .bh-msg-actions__btn svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-:root:root .bh-msg-actions__btn:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
-}
-:root:root .bh-msg-actions__btn:active {
-  background: var(--c-fill-2);
-}
-:root:root .bh-msg-actions__btn:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 1px;
-}
-/* Names only for screen readers and Tooltip (button has aria-label) */
-:root:root .bh-msg-actions__btn > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-/* Thumbs-down given: the button stays in the accent ink while pressed; pressing again removes it */
-:root:root .bh-msg-actions__btn[aria-pressed="true"] {
-  color: var(--c-accent-text);
 }
 /* Thumbs-down dialog (answer-feedback-dialog.tsx, Claude Design L0-b): intro line, reasons as shared
    checkboxes in two columns, comment, consent checkbox with the owner line */
@@ -559,35 +533,10 @@
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
 }
-/* Copied state shows in place for 1.5 seconds (no Toast): button expands to check + text */
-:root:root .bh-msg-actions__btn[data-state="copied"] {
-  width: auto;
-  gap: 4px;
-  padding: 0 6px;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-}
-:root:root .bh-msg-actions__btn[data-state="copied"] > span {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip: auto;
-}
-:root:root .bh-msg-actions__btn[data-state="copied"] svg {
-  width: 14px;
-  height: 14px;
-}
 @media (hover: hover) and (pointer: fine) {
   :root:root .bh-msg-actions[data-latest="1"] {
     opacity: 1;
     pointer-events: auto;
-  }
-}
-@media (pointer: coarse) {
-  :root:root .bh-msg-actions__btn {
-    width: 44px;
-    height: 44px;
   }
 }
 

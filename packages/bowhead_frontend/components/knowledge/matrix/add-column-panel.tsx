@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 import { type ColumnDraft, type NewColumnIn, draftColumn } from "@/lib/kb-matrix/run-api";
 
 import { IcChevR, IcSpark, IcSpin, IcX } from "./matrix-icons";
+import { IconButton } from "@/components/ui/icon-button";
 import { OptionsEditor } from "./options-editor";
 import { TypePicker8 } from "./type-picker";
 
@@ -108,9 +109,7 @@ export function AddColumnPanel({ matrixId, onClose, onCreate, creating }: AddCol
         <div style={{ flex: 1 }}>
           <div className="col">{t("addcol_title")}</div>
         </div>
-        <button type="button" className="mx-back" aria-label={t("close")} onClick={onClose}>
-          <IcX s={16} />
-        </button>
+        <IconButton label={t("close")} icon={<IcX s={16} />} onClick={onClose} />
       </div>
       <div className="mx-panel-body">
         <textarea

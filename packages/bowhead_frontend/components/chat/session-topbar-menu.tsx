@@ -19,6 +19,7 @@ import { useTranslations } from "next-intl";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { SessionActionMenu, type SessionMenuAction } from "@/components/sidebar/session-action-menu";
 import { truncateSessionTitle, useSessionLifecycleErrorText } from "@/components/sidebar/work-recovery";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SessionArchiveError } from "@/lib/api";
 import { copyTextWithFallback } from "@/lib/clipboard";
 import { notifySessionListChanged } from "@/lib/session-list-events";
@@ -46,10 +47,8 @@ export interface SessionTopbarMenuProps {
   onRestore?: () => void | Promise<unknown>;
   /** A running session cannot be archived; the reason is read with the disabled item. */
   archiveDisabledReason?: string | null;
-  /** Soft-delete the session: no confirmation, eight-second Undo (same as the session row). */
+  /** Delete the session after confirmation. */
   onDelete?: () => SessionTopbarMutationResult | Promise<SessionTopbarMutationResult>;
-  /** Undo for Delete; without it the toast offers no Undo. */
-  onUndelete?: () => void | Promise<unknown>;
   /** A running session cannot be deleted; the reason is read with the disabled item. */
   deleteDisabledReason?: string | null;
   /** Opens the rename dialog (owned by the page); omit to leave Rename out. */
@@ -73,7 +72,6 @@ export function SessionTopbarMenu({
   onRestore,
   archiveDisabledReason,
   onDelete,
-  onUndelete,
   deleteDisabledReason,
   onRename,
   onCompactContext,
@@ -85,21 +83,23 @@ export function SessionTopbarMenu({
   const shortTitle = truncateSessionTitle(title ?? "");
   const lifecycleErrorText = useSessionLifecycleErrorText();
   const inFlightRef = useRef(false);
+  const { confirm, dialog } = useConfirmDialog();
 
   const copy = async () => {
     const ok = await copyTextWithFallback(sessionDiagnosticText(sessionId, turnId, transport), tCard("copy_fallback_prompt"));
     if (ok) toast({ kind: "success", text: tCard("copied") });
   };
 
-  // Same feedback as the sidebar row (components/sidebar/work-recovery.tsx): past-tense toast with an eight-second
-  // Undo, the Gateway's lifecycle reason on refusal, the same action telemetry (surface "topbar"), and one
-  // request at a time.
   const runLifecycle = async (kind: "archive" | "delete") => {
     const run = kind === "archive" ? onArchive : onDelete;
-    const undo = kind === "archive" ? onRestore : onUndelete;
     if (!run || inFlightRef.current) return;
     inFlightRef.current = true;
     try {
+      if (kind === "delete" && !(await confirm({
+        title: tSession("rail_delete_confirm_title", { title: shortTitle }),
+        description: tSession("rail_delete_confirm_description"),
+        confirmLabel: tSession("rail_delete_title"),
+      }))) return;
       if ((await run()) === "cancelled") {
         track("bowhead_sidebar_session_action_total", { action: kind, outcome: "blocked", surface: "topbar" });
         return;
@@ -117,24 +117,29 @@ export function SessionTopbarMenu({
       inFlightRef.current = false;
     }
     track("bowhead_sidebar_session_action_total", { action: kind, outcome: "success", surface: "topbar" });
+    const text = tSession(`rail_${kind}_done`, { title: shortTitle });
+    if (kind === "delete") {
+      toast({ kind: "success", text });
+      return;
+    }
     toast({
       kind: "success",
       undo: true,
-      text: tSession(`rail_${kind}_done`, { title: shortTitle }),
+      text,
       durationMs: 8_000,
-      action: undo
+      action: onRestore
         ? {
-            label: tSession(`rail_${kind}_undo`),
+            label: tSession("rail_archive_undo"),
             onAction: async () => {
               try {
-                await undo();
+                await onRestore();
                 track("bowhead_sidebar_session_action_total", { action: "undo", outcome: "success", surface: "topbar" });
               } catch (error) {
                 notifySessionListChanged();
                 track("bowhead_sidebar_session_action_total", { action: "undo", outcome: "error", surface: "topbar" });
                 toast({
                   kind: "error",
-                  text: lifecycleErrorText(error, tSession(kind === "archive" ? "rail_restore_failed" : "rail_delete_undo_failed")),
+                  text: lifecycleErrorText(error, tSession("rail_restore_failed")),
                 });
                 throw error;
               }
@@ -185,11 +190,11 @@ export function SessionTopbarMenu({
       icon: <LucideGlyph icon={Copy} size={16} aria-hidden="true" />,
       onSelect: () => void copy(),
     },
-    // The destructive item comes last behind a separator. Delete is undoable, so it has no "…" and no confirmation.
     ...(onDelete
       ? [{
           id: "delete",
           label: tSession("rail_delete_title"),
+          opensDialog: true,
           icon: <LucideGlyph icon={Trash2} size={16} aria-hidden="true" />,
           danger: true,
           disabled: Boolean(deleteDisabledReason),
@@ -200,11 +205,14 @@ export function SessionTopbarMenu({
   ];
 
   return (
-    <SessionActionMenu
-      label={shortTitle ? tSession("rail_more_actions_for", { title: shortTitle }) : t("session_menu_label")}
-      actions={actions}
-      wrapperClassName="session-topbar-menu"
-      triggerClassName="session-topbar-menu__trigger"
-    />
+    <>
+      <SessionActionMenu
+        label={shortTitle ? tSession("rail_more_actions_for", { title: shortTitle }) : t("session_menu_label")}
+        actions={actions}
+        wrapperClassName="session-topbar-menu"
+        triggerClassName="session-topbar-menu__trigger"
+      />
+      {dialog}
+    </>
   );
 }

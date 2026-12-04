@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useLocale, useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import {
   applyAgentChangeProposal,
   createAgentCoachProposal,
@@ -311,13 +312,8 @@ export function useInstructionsOptimize(options: InstructionsOptimizeOptions): I
     void start();
   };
 
-  const copyForAdmin = () => {
-    const text = t("copy_admin_text", { agent: latest.current.agentName });
-    void navigator.clipboard?.writeText(text).then(
-      () => toast({ kind: "success", text: t("copied") }),
-      () => toast({ kind: "error", text }),
-    );
-  };
+  // Read at click time: the Agent's name can change after the failure appeared.
+  const adminNote = () => t("copy_admin_text", { agent: latest.current.agentName });
 
   const empty = !options.text.trim();
   const awaitingDecision = Boolean(shown);
@@ -366,7 +362,7 @@ export function useInstructionsOptimize(options: InstructionsOptimizeOptions): I
       case "model_unconfigured":
         return canConfigureModels
           ? <a className="settings-button settings-button--secondary settings-button--sm" href={appPath(JUDGE_MODEL_SETTINGS_PATH)}>{t("open_models")}</a>
-          : <Button size="sm" variant="secondary" onClick={copyForAdmin}>{t("copy_admin")}</Button>;
+          : <CopyButton size="sm" text={adminNote} label={t("copy_admin")} copiedLabel={t("copied")} fallbackPrompt={t("copy_admin_prompt")} />;
       case "unknown":
       case "bad_format":
       case "guarded":

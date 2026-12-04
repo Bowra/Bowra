@@ -90,7 +90,6 @@ _COVERED: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {
     ("GET", "/api/v1/kb/files/{file_id}/download"): ("kb_file", {}),
     ("DELETE", "/api/v1/kb/files/{file_id}"): ("kb_file", {}),
     ("DELETE", "/api/v1/kb/files/by-artifact/{artifact_id}"): ("kb_artifact", {}),
-    ("PATCH", "/api/v1/kb/files/{file_id}/scope"): ("kb_file", {_JSON: {"new_scope": "team", "new_scope_id": TEAM}}),
     ("PATCH", "/api/v1/kb/files/{file_id}/doc_type"): ("kb_file", {_JSON: {"doc_type_id": None}}),
     ("POST", "/api/v1/kb/files/{file_id}/reparse"): ("kb_file", {}),
     ("POST", "/api/v1/kb/files/{file_id}/verify"): ("kb_file", {}),
@@ -114,7 +113,7 @@ _COVERED: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {
         "kb_file",
         {_JSON: {"expected_source_version": 1, "expected_generation_id": "gen_probe", "expected_revision": 0, "action_id": "probe_action"}},
     ),
-    # Knowledge bases (FEATURE_KNOWLEDGE_BASES): another member's My knowledge answers like an unknown ID.
+    # Knowledge bases: another member's My knowledge answers like an unknown ID.
     ("GET", "/api/v1/kb/knowledge-bases/{knowledge_base_id}"): ("knowledge_base", {}),
     ("PATCH", "/api/v1/kb/knowledge-bases/{knowledge_base_id}"): ("knowledge_base", {_JSON: {"revision": 1, "name": "probe"}}),
     ("DELETE", "/api/v1/kb/knowledge-bases/{knowledge_base_id}"): ("knowledge_base", {"query": "?file_count=0"}),
@@ -258,7 +257,6 @@ async def env(initialize_migrated_kb_files_database, tmp_path: Path, monkeypatch
         initial_parse_status="done",
     )
     # The owner's My knowledge: it exists (as every home's default does) and only the owner can use it.
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     ids = {
         "artifact": art.id,
         "html_artifact": html_art.id,

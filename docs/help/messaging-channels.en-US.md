@@ -12,22 +12,44 @@ On the Slack and Teams pages, a save bar appears at the bottom once you change s
 
 After setup, test from an eligible member account and check the setup or error status for the specific channel. The integration routes to a Bowhead Team and uses the member’s available access.
 
-For data questions, check that your linked account can access the intended Datarc workspace. If a clarification directs you to Bowhead Web, open the original conversation there to continue.
+For data questions, check that your linked account can access the intended Datarc workspace. In a Feishu direct chat, Bowhead updates the task card when it needs input, if Feishu allows the update. Use the buttons or dropdown for a supported single choice. Your selection continues the original task if you still have access to its Space. The task card confirms your selection, then shows the result when it is ready. When the card offers **Write your own answer on the web**, use it to open the original conversation and enter your own answer. For questions that require the web, choose **Answer on the web**. Approvals also link to the original conversation. In groups, the prompt is visible only to the person who asked.
+
+Read the completed answer on the original Feishu task card when it can display the whole answer. If the card cannot be updated, look for a new reply. A text answer that is too long for a card arrives in one or more text messages.
+
+Feishu result cards can show a short conclusion or topic in the answer's language. When no title is available, the card opens with the answer.
+
+If the original conversation's Team is out of credits, the question stays open. Ask a Team administrator to replenish credits, then answer the same card again.
+
+After you delete a Slack conversation in Bowhead, the next message to the bot in the same Slack thread starts a new Bowhead conversation.
+
+When a task delivers a file such as PDF, Word, Excel, PowerPoint, or CSV, the bot replies with the attachment in the original Feishu chat. This also applies to group chats where the Team has enabled public answers. If the file exceeds 30 MB or Feishu delivery fails, use the **Download in Bowhead** button when available. If the card has no button, open the original Bowhead conversation and download the named file from **Results**. For native delivery, grant the Feishu app permission to upload files (`im:resource` or `im:resource:upload`) and publish the updated app.
 
 ## Set up Feishu
 
 Open **Connection** and enter the App ID and App Secret under **Application credentials**. Choose Webhook or long connection under **Receive events** and review **Group chat behavior**. Select **Save configuration** below the form to continue to **Verify setup**.
 
-- **Webhook** requires a Team HTTPS address reachable by Feishu. Copy the message and card URLs from **Verify setup** into the Feishu developer console and configure both subscriptions.
-- **Long connection** requires outbound access from Bowhead to Feishu. In the console, choose long connection for both subscriptions. Bowhead replaces the Feishu connection when you change its credentials. Web requests, live responses, and scheduled tasks continue running. Switching to Webhook or disabling the integration closes the previous long connection.
+- **Webhook** requires a Team HTTPS address reachable by Feishu. In the Feishu developer console, open **Events & Callbacks → Encryption Strategy** and copy **Encrypt Key**, then **Verification Token**, into the matching Bowhead fields. After saving, return to **Events & Callbacks** in Feishu. In **Event Configuration** and **Callback Configuration**, choose to send to the developer’s server. Copy each URL from **Verify setup** into **Request URL** on the matching tab.
+- **Long connection** requires outbound access from Bowhead to Feishu. In the console, choose long connection for both subscriptions and skip the **Request URL** fields. Bowhead replaces the Feishu connection when you change its credentials. Web requests, live responses, and scheduled tasks continue running. Switching to Webhook or disabling the integration closes the previous long connection.
 
-If you used a previous Feishu setup, review the application under **Connection** and configure the current subscription addresses. Members may need to bind again.
+In **Verify setup → Receive events**, copy each identifier into its matching Feishu section. Add **Receive messages v2.0** under **Event Configuration** and **Card postback interaction (new)** under **Callback Configuration**. The **API permissions** block lists the app-identity scopes to look up in **Permissions & Scopes**, including those for group mentions, streaming cards, file delivery, and automatic email binding.
 
-Enable the bot and grant the app permission to read user email fields in the Feishu directory. Include the intended members in the app’s directory visibility scope, then publish the app. Test the application credentials, enable the connection, then send a private message and test a card action. In **Member bindings**, you can unlink a member who needs to authorize again.
+If you used a previous Feishu setup, review the application under **Connection** and check both subscriptions. Members may need to bind again.
 
-Message the bot to get started. If the Feishu directory email matches a verified email on an active Bowhead account in this Team, the bot links the account automatically and processes your first message. It uses the same Feishu conversation for later questions in the same Space. You can follow progress in the card and answer supported clarification prompts in Feishu. If automatic linking is unavailable or a Team administrator has unlinked the account, open the binding card, sign in to Bowhead, and authorize with the same Feishu account. If the authorization redirect is unavailable on your network, select **Confirm in the bot**, send the displayed command to the bot in a private chat, then check the result. Use **Member authorization redirect URL** in the developer console if you offer Feishu authorization. In a group, mention the bot. A Team administrator controls whether the bot can answer publicly.
+Enable the bot and grant the app permission to read user email fields in the Feishu directory. Include the intended members in the app’s directory visibility scope, then publish the app. Test the application credentials, enable the connection, then send a private message and test a card action. Under **Member bindings**, find existing bindings for the current Feishu app by Bowhead display name or account email. A binding is marked **Invalid** if the account no longer has access. You can unlink a linked or invalid account to remove all its associations for this Feishu app. If the associations changed since you opened the list, refresh it before confirming.
+
+Message the bot to get started. The bot checks your Feishu enterprise email first, then your other directory email if needed. It tries to link the first active account in this Team whose verified email matches and processes your first message if automatic linking succeeds. If an existing binding blocks that account, confirm the link manually. If automatic linking is unavailable, the private card lists any addresses checked. It uses the same Feishu conversation for later questions in the same Space. The progress card shows the current step or a short update. You can answer supported clarification prompts in Feishu and view the full run in Bowhead. If automatic linking is unavailable or a Team administrator has unlinked the account, open the binding card, sign in to Bowhead, and authorize with the same Feishu account. Send your question again after completing manual linking. If the authorization redirect is unavailable on your network, select **Confirm in the bot**, send the displayed command to the bot in a private chat, then check the result. Use **Member authorization redirect URL** in the developer console if you offer Feishu authorization. In a group, mention the bot. A Team administrator controls whether the bot can answer publicly.
+
+If you delete the current Feishu conversation in Bowhead, your next message to the bot starts a new conversation.
+
+Send `/clear` to delete your current Bowhead conversation. The bot confirms the current Space. Your next ordinary message starts a new conversation in that Space. If a task is running, wait for it to finish before sending `/clear` again. In Feishu groups that allow the bot to answer, mention it with the command. The bot sends the confirmation privately.
+
+Feishu uses the Space you selected in that chat. Otherwise it opens your last saved Bowhead web Space if you can still access it in this Team, or the first available Space in your Team’s list. You can send `/space` to switch. The bot confirms the name of the Space you switched to.
+
+After you first link your account, the bot tells you which Space it will use before it starts processing your first question.
 
 Feishu uses your current data workspace selection for the conversation. If you have not selected one, lack access, or the data service is unavailable, the task still appears in Bowhead and the Feishu card explains the applicable issue. Other work can continue.
+
+Completed analysis can show tables and charts directly in the Feishu answer card. Tap a chart to inspect it. A large table labels the rows and columns shown. Use **View full results** to open the original conversation in Bowhead for the complete table, chart, or report.
 
 ## Using Teams personal chat
 

@@ -589,6 +589,11 @@ describe("mobile results new-content dot and the maximize shortcut", () => {
   });
 
   const shortcut = { key: "|", code: "Backslash", metaKey: true, shiftKey: true };
+  // The tooltip that names the shortcut is linked to the button as its description.
+  const maxBtnHint = (button: HTMLElement) => {
+    const id = button.getAttribute("aria-describedby");
+    return id ? document.getElementById(id)?.textContent : null;
+  };
 
   it("maximizes and restores the results pane with the desktop shortcut, and names it in the hint", async () => {
     canvasState.sections = [{ id: "sec_1", kind: "narrative", text: "Report" }];
@@ -602,8 +607,11 @@ describe("mobile results new-content dot and the maximize shortcut", () => {
     fireEvent.keyDown(window, { ...shortcut, key: "\\", shiftKey: false });
     expect(container.querySelector(".v2-workspace.canvas-maxed")).toBeNull();
     const maxBtn = screen.getByRole("button", { name: "放大成果（隐藏对话）" });
-    // jsdom has no keyboard layout: hint specifies the US-layout \ key position.
-    expect(maxBtn.getAttribute("title")).toMatch(/\((Ctrl\+Shift\+|⌘⇧)\\ · 美式键盘的 \\ 键位\)$/);
+    // The shared tooltip carries the hint (no native title). jsdom has no keyboard layout: the hint specifies the
+    // US-layout \ key position.
+    expect(maxBtn.hasAttribute("title")).toBe(false);
+    act(() => maxBtn.focus());
+    await waitFor(() => expect(maxBtnHint(maxBtn)).toMatch(/\((Ctrl\+Shift\+|⌘⇧)\\ · 美式键盘的 \\ 键位\)$/));
     expect(maxBtn.getAttribute("aria-keyshortcuts")).toMatch(/Shift\+\\$/);
   });
 
@@ -618,7 +626,8 @@ describe("mobile results new-content dot and the maximize shortcut", () => {
       const { container } = renderWorkbench(false);
       await waitFor(() => expect(container.querySelector(".v2-split-divider")).not.toBeNull());
       const maxBtn = screen.getByRole("button", { name: "放大成果（隐藏对话）" });
-      await waitFor(() => expect(maxBtn.getAttribute("title")).toMatch(/\((Ctrl\+Shift\+|⌘⇧)#\)$/));
+      act(() => maxBtn.focus());
+      await waitFor(() => expect(maxBtnHint(maxBtn)).toMatch(/\((Ctrl\+Shift\+|⌘⇧)#\)$/));
       expect(maxBtn.getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+Shift\+#$/);
     } finally {
       Reflect.deleteProperty(nav, "keyboard");

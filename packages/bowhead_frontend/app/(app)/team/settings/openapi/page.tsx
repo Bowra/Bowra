@@ -14,6 +14,7 @@ import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { TeamSettingsRoute } from "@/components/settings/team-settings-route";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { appPath, publicBaseUrl, unprefixAppPath } from "@/lib/base-path";
 import { responseRequestId } from "@/lib/error-presentation";
@@ -117,13 +118,18 @@ export default function TeamOpenApiPage() {
     ["logs", t("tab_logs")],
   ];
   return (
-    <TeamSettingsRoute active="openapi">
+    <TeamSettingsRoute
+      active="openapi"
+      // The top bar repeats the H1; the head stays while the team role is checked or access is denied.
+      title={t("title")}
+      header={
+        <SettingsPageHeader
+          title={t("title")}
+          description={<>{t("subtitle")}<br />{t("pipeline_stop_note")}</>}
+        />
+      }
+    >
       <main className="team-openapi-page">
-        <header className="team-openapi-page__header">
-          <h1 className="ui-page-title">{t("title")}</h1>
-          <p className="ui-page-desc">{t("subtitle")}</p>
-          <p className="ui-page-desc">{t("pipeline_stop_note")}</p>
-        </header>
         <Tabs value={tab} onValueChange={setTab}>
           <TabList appearance="underline" className="team-openapi-tabs">
             {tabs.map(([id, label]) => (
@@ -264,17 +270,25 @@ function KeysPanel({ t }: { t: T }) {
       {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
       {token ? (
         <Notice tone="success">
-          <strong>{t("token_once_title")}</strong>
-          <br />
-          {t("token_once_hint")}
-          <code className="team-openapi-token">{token}</code>
-          <CopyButton
-            text={token}
-            fallbackPrompt={t("token_copy_prompt")}
-            label={t("token_copy")}
-            copiedLabel={t("token_copied")}
-            size="sm"
-          />
+          <Field
+            id="openapi-new-token"
+            label={t("token_once_title")}
+            hint={t("token_once_hint")}
+            readOnly={{
+              mono: true,
+              actions: (
+                <CopyButton
+                  text={token}
+                  fallbackPrompt={t("token_copy_prompt")}
+                  label={t("token_copy")}
+                  copiedLabel={t("token_copied")}
+                  size="sm"
+                />
+              ),
+            }}
+          >
+            {token}
+          </Field>
         </Notice>
       ) : null}
       <section className="team-openapi-card">
@@ -566,18 +580,26 @@ function DocsPanel({ t }: { t: T }) {
           <h3>{t("base_path_label")}</h3>
           <p>{t("base_path_hint")}</p>
           <code>{t("base_path_description")}</code>
-          <p>{t("reference_markdown_hint")}</p>
-          <div className="team-openapi-reference__download-url">
-            <code>{referenceMarkdownUrl}</code>
-            <CopyButton
-              text={referenceMarkdownUrl}
-              fallbackPrompt={t("reference_markdown_copy_prompt")}
-              label={t("reference_markdown_copy")}
-              copiedLabel={t("reference_markdown_copied")}
-              size="sm"
-              disabled={!referenceMarkdownUrl}
-            />
-          </div>
+          <Field
+            id="openapi-reference-markdown-url"
+            className="team-openapi-reference__download-url"
+            label={t("reference_markdown_hint")}
+            readOnly={{
+              mono: true,
+              actions: (
+                <CopyButton
+                  text={referenceMarkdownUrl}
+                  fallbackPrompt={t("reference_markdown_copy_prompt")}
+                  label={t("reference_markdown_copy")}
+                  copiedLabel={t("reference_markdown_copied")}
+                  size="sm"
+                  disabled={!referenceMarkdownUrl}
+                />
+              ),
+            }}
+          >
+            {referenceMarkdownUrl}
+          </Field>
         </section>
         <div className="team-openapi-auth">
           <code>Authorization: Bearer &lt;token&gt;</code>

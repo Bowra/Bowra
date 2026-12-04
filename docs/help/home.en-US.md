@@ -14,7 +14,7 @@ The guide has three levels: this home page, topic areas, and task guides. Articl
 ## Remember three boundaries
 
 1. **Teams and spaces** decide where people collaborate. They do not automatically grant access to external business data.
-2. **Agents, Capabilities, Skills, and tools** decide how work is done. Being able to use an Agent does not grant permission to edit or publish it.
+2. **Agents, Plugins, Outcomes, Skills, and Tools** describe who does the work, which set of resources it uses, what result it promises, and how it gets done. Being able to use an Agent does not grant permission to edit or publish it.
 3. **Your data identity** decides what a query can see. Sharing an Agent, report, or space never transfers the author's data permissions.
 
 If a page says you do not have access, confirm the account, team, and space first. Record the message and resource name, then follow [Troubleshoot access](permissions/troubleshoot-access.en-US.md). If credits are exhausted, see [View and allocate credits](credits.en-US.md).

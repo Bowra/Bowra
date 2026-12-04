@@ -427,7 +427,7 @@ def _insights_are_callout_only(payload: dict[str, Any]) -> bool:
     """0.39.5 (prod walkthrough): true iff payload has ≥1 insight AND ALL
     insights are callout-only (no chart/computation/table artifact in evidence).
 
-    Real prod (turn t_af5d8dbe): peer compute LLM emits insights w/ kind=
+    Real prod (turn an observed task): peer compute LLM emits insights w/ kind=
     'computation' but forgets the artifact_id; payload_auto_fix R13 drops the
     bad evidence and R10 synthesizes callout-only replacement. The reform's
     auto-append decision table needs chart/computation/table evidence to find
@@ -1513,7 +1513,7 @@ def _make_handler() -> Any:
         # ─── M157 thin-path validation (dual-mode priority + canvas section anti-shell + tier one-to-one correspondence) ───
         # chat-trace-fix-3 (2026-05-15): graceful auto-fix; peers often inserted
         # add_chart sec_id into insight_section_ids, rejecting the entire payload,
-        # unrecovered through all 13 iterations, leaving no canvas report (observed t_a9524866).
+        # unrecovered through all 13 iterations, leaving no canvas report (observed an observed task).
         # Fix: strip IDs with kind != insight_card before validation; if none remain, use
         # inline insights[] (peers usually write both, so dropping one loses no content).
         _raw_insight_ids = payload.get("insight_section_ids") or []
@@ -1953,7 +1953,7 @@ def _make_handler() -> Any:
                 # set on `ctx` (peer ctx) which Lead never reads → double
                 # compose. Real bug from prod an observed task (18 sections,
                 # 9-section report duplicated).
-                # canvas-update-turn batch B0 (116 follow-up s_f2c1700cd1d3): revise/append strips payload
+                # canvas-update-turn batch B0 (116 follow-up an observed conversation): revise/append strips payload
                 # title/kpis/exec_summary, so eager often writes no sections (kinds=[]); do not mark composed then,
                 # or final Lead compose_skip_eager_done prevents the revision finisher from running (sources/provenance/B1 chrome rely on it).
                 if _kinds:

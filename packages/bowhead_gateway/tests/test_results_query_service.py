@@ -74,6 +74,21 @@ async def test_presenting_an_old_file_requires_snapshot_refresh_without_new_byte
         await query_owner_results(**kwargs, request_body=ResultsQueryRequestV1(surface="explorer"))
 
 
+@pytest.mark.asyncio
+async def test_presented_files_are_looked_up_by_id(tmp_path: Path) -> None:
+    """Deployments have no table statistics, so the plan follows the schema: each receipt item must fetch its
+    file by id, not walk every file of the Space (about 1 s per Results query on 116)."""
+    _, _, artifacts, session, _, _ = await _stores(tmp_path)
+    async with aiosqlite.connect(artifacts.db_path) as db:
+        cursor = await db.execute(
+            "EXPLAIN QUERY PLAN " + ArtifactStore._results_membership_cte() + "SELECT * FROM session_artifact_ids", [session.id] * 5 + [0]
+        )
+        plan = [row[-1] for row in await cursor.fetchall()]
+    assert [step for step in plan if step.startswith(("SEARCH presented", "SCAN presented"))] == [
+        "SEARCH presented USING INDEX sqlite_autoindex_artifacts_1 (id=?)"
+    ]
+
+
 async def _stores(tmp_path: Path):  # type: ignore[no-untyped-def]
     db_path = str(tmp_path / "bowhead.db")
     session_store = SessionStore(db_path)
@@ -964,3 +979,89 @@ def test_a_request_without_a_turn_filter_keeps_its_cursor_binding() -> None:
     assert results_query_filter_hash(query="", filters=filters.model_dump(mode="json", exclude_none=True)) == results_query_filter_hash(
         query="", filters=before
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_identically_named_files_carry_a_stable_duplicate_ordinal_per_group(tmp_path: Path) -> None:
+    """Results critique C1c: three "deck_spec.json · JSON · 6 KB" rows could not be told apart."""
+    session_store, canvas_store, artifact_store, session, data, _ = await _stores(tmp_path)
+    copies = [
+        await artifact_store.put_bytes(
+            content=f'{{"copy": {index}}}'.encode(),
+            filename="deck_spec.json",
+            mime="application/json",
+            source="python_sandbox",
+            created_by=session.user_id,
+            session_id=session.id,
+            kind="tool_data",
+        )
+        for index in range(3)
+    ]
+    deliverable = await artifact_store.put_bytes(
+        content=b"{}",
+        filename="deck_spec.json",
+        mime="application/json",
+        source="generated",
+        created_by=session.user_id,
+        session_id=session.id,
+        kind="deliverable",
+    )
+    async with aiosqlite.connect(artifact_store.db_path) as db:
+        # The newest copy is listed first; the ordinal follows first appearance, so it does not move as files arrive.
+        for index, artifact in enumerate(copies):
+            await db.execute("UPDATE artifacts SET created_at=? WHERE id=?", (f"2026-11-0{index + 1}T00:00:00Z", artifact.id))
+        await db.commit()
+    kwargs = {
+        "session": session,
+        "team_id": "team_results",
+        "scale_nav": True,
+        "session_store": session_store,
+        "canvas_store": canvas_store,
+        "artifact_store": artifact_store,
+        "cursor_codec": _codec(),
+    }
+    pages = [await query_owner_results(**kwargs, request_body=ResultsQueryRequestV1(surface="explorer", page_size=2))]
+    while pages[-1].next_cursor is not None:
+        pages.append(
+            await query_owner_results(
+                **kwargs,
+                request_body=ResultsQueryRequestV1(
+                    surface="explorer",
+                    page_size=2,
+                    snapshot_token=pages[0].snapshot_token,
+                    cursor=pages[-1].next_cursor,
+                ),
+            )
+        )
+    assert len(pages) > 1
+    listed = {item.key: item.display_context for page in pages for item in page.items}
+
+    assert [(listed[f"artifact:{copy.id}"].duplicate_ordinal, listed[f"artifact:{copy.id}"].duplicate_count) for copy in copies] == [
+        (1, 3),
+        (2, 3),
+        (3, 3),
+    ]
+    # The deliverable of the same name is alone in its group, and a unique title carries no numbers.
+    for key in (f"artifact:{deliverable.id}", f"artifact:{data.id}"):
+        assert (listed[key].duplicate_ordinal, listed[key].duplicate_count) == (None, None)
+
+    located = await query_owner_results(
+        **kwargs,
+        request_body=ResultsQueryRequestV1(surface="locate", anchor_key=f"artifact:{copies[1].id}", page_size=2),
+    )
+    anchor = next(item for item in located.items if item.key == f"artifact:{copies[1].id}")
+    assert (anchor.display_context.duplicate_ordinal, anchor.display_context.duplicate_count) == (2, 3)
+    # No execution relation is recorded, so none is claimed.
+    assert anchor.execution is None
+    assert anchor.display_context.execution_label is None
+
+    searched = await query_owner_results(
+        **kwargs,
+        request_body=ResultsQueryRequestV1(surface="explorer", query="deck_spec", filters=ResultsFiltersV1(primary="evidence")),
+    )
+    assert sorted((item.display_context.duplicate_ordinal, item.display_context.duplicate_count) for item in searched.items) == [
+        (1, 3),
+        (2, 3),
+        (3, 3),
+    ]

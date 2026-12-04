@@ -3,7 +3,7 @@
 The Lead calls this when the user clearly expresses a recurring schedule ("每天早上跑…"). It creates a
 scheduled job via the existing engine and returns a human-readable schedule the Lead MUST echo back for
 the user to confirm. Create-only; managing routines is the settings UI. Reuses the same cron validation
-as the create route. JTBD/design: docs/routines-conversational-tool-jtbd-2026-06-22.md.
+as the create route. Contract: docs/scheduled-task-design.md.
 """
 
 from __future__ import annotations
@@ -89,9 +89,7 @@ async def _handler(args: dict[str, Any], ctx: Any) -> Any:
 
     tz = str(args.get("tz") or request_time_zone_name(ctx) or turn_time_zone_name() or _FALLBACK_TZ)
     strategy = str(args.get("session_strategy") or "fresh")
-    # Basic format sanity only; cross-team recipient allowlisting is a pre-enable requirement (see
-    # JTBD doc) — the summary is delivered to these addresses, so don't ship external delivery broadly
-    # without verifying recipients against team membership.
+    # Check the address format here. The scheduled runner checks Team membership at delivery.
     emails = [e for e in (str(x).strip() for x in (args.get("notify_emails") or [])) if "@" in e and "." in e.rsplit("@", 1)[-1]][:_MAX_EMAILS]
     notify = {"email": emails, "deliver_on_success": True} if emails else {}
 

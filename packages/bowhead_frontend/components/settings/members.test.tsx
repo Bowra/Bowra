@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,24 +21,98 @@ afterEach(() => {
 });
 
 describe("SettingsMembers", () => {
-  it("adds an existing Team member without rendering an email invitation field", async () => {
-    const fetchMock = vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url.endsWith("/member-candidates")) {
-        return new Response(JSON.stringify({ items: [{ user_id: "u_1", email: "a@example.com", display_name: "Alice" }] }));
-      }
-      if (url.endsWith("/members") && init?.method === "POST") return new Response("{}", { status: 200 });
-      return new Response(JSON.stringify({ members: [] }));
+  describe("adding an existing Team member", () => {
+    const CANDIDATES = [
+      { user_id: "u_1", email: "alice@example.com", display_name: "Alice" },
+      { user_id: "u_3", email: "carol@corp.example", display_name: null },
+    ];
+    const mockFetch = (candidates: unknown[] = CANDIDATES) =>
+      vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/member-candidates")) return new Response(JSON.stringify({ items: candidates }));
+        if (url.endsWith("/members") && init?.method === "POST") return new Response("{}", { status: 200 });
+        return new Response(JSON.stringify({ members: [] }));
+      });
+    const openPicker = async () => {
+      const input = await screen.findByRole("combobox", { name: "团队成员" });
+      fireEvent.focus(input);
+      return input as HTMLInputElement;
+    };
+    // The picker's own options and status (the page's native selects have options too).
+    const pickerOptions = () => {
+      const list = screen.queryByRole("listbox");
+      return list ? within(list).queryAllByRole("option") : [];
+    };
+    const optionLabels = () => pickerOptions().map((option) => option.querySelector(".ui-combobox__label")?.textContent);
+    const pickerOption = (name: RegExp) => pickerOptions().find((option) => name.test(option.textContent ?? ""))!;
+    const pickerStatus = () => document.querySelector(".ui-combobox [role='status']")?.textContent;
+
+    it("picks from the Team members outside this Space, then adds with the chosen role, without an email invitation field", async () => {
+      const fetchMock = mockFetch();
+      render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
+      const input = await openPicker();
+      expect(screen.queryByLabelText("邮箱")).toBeNull();
+      expect(input.placeholder).toBe("按姓名或邮箱搜索");
+      await waitFor(() => expect(optionLabels()).toEqual(["Alice", "carol@corp.example"]));
+      // The email is the note beside a display name, and is not repeated when it already is the name.
+      expect(pickerOption(/Alice/).querySelector(".ui-combobox__meta")?.textContent).toBe("alice@example.com");
+      expect(pickerOption(/carol@corp.example/).querySelector(".ui-combobox__meta")).toBeNull();
+      const add = screen.getByRole("button", { name: "添加到空间" });
+      expect(add.hasAttribute("disabled")).toBe(true);
+      fireEvent.click(pickerOption(/Alice/));
+      expect(input.value).toBe("Alice");
+      fireEvent.change(screen.getByLabelText("角色"), { target: { value: "viewer" } });
+      fireEvent.click(add);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/workspaces/ws_1/members",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ user_id: "u_1", role: "viewer" }) }),
+      ));
+      expect(await screen.findByText("成员已添加到空间。")).toBeTruthy();
+      await waitFor(() => expect(input.value).toBe(""));
     });
-    render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
-    const select = await screen.findByLabelText("团队成员");
-    expect(screen.queryByLabelText("邮箱")).toBeNull();
-    fireEvent.change(select, { target: { value: "u_1" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加到空间" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/workspaces/ws_1/members",
-      expect.objectContaining({ method: "POST" }),
-    ));
+
+    it("searches the candidates by name or email without asking the server again", async () => {
+      const fetchMock = mockFetch();
+      render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
+      const input = await openPicker();
+      await waitFor(() => expect(optionLabels()).toHaveLength(2));
+      fireEvent.change(input, { target: { value: "CORP" } });
+      await waitFor(() => expect(optionLabels()).toEqual(["carol@corp.example"]));
+      fireEvent.change(input, { target: { value: "ali" } });
+      await waitFor(() => expect(optionLabels()).toEqual(["Alice"]));
+      fireEvent.change(input, { target: { value: "nobody" } });
+      await waitFor(() => expect(pickerStatus()).toBe("没有找到「nobody」。这里只列出还不在此空间的团队成员，换个姓名或邮箱试试。"));
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/member-candidates"))).toHaveLength(1);
+    });
+
+    it("says so when every Team member is already in the Space", async () => {
+      mockFetch([]);
+      render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
+      await openPicker();
+      await waitFor(() => expect(pickerStatus()).toBe("没有可添加的团队成员"));
+    });
+
+    it("does not keep a failed candidate read: the picker reads again and offers Retry", async () => {
+      let candidateReads = 0;
+      vi.spyOn(global, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/member-candidates")) {
+          candidateReads += 1;
+          // The page's read and the picker's first search fail; Retry succeeds.
+          if (candidateReads < 3) return new Response(JSON.stringify({ error: { code: "unexpected_failure" } }), { status: 500 });
+          return new Response(JSON.stringify({ items: CANDIDATES }));
+        }
+        return new Response(JSON.stringify({ members: [] }));
+      });
+      render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
+      expect(await screen.findByText(/未能加载空间成员/)).toBeTruthy();
+      await openPicker();
+      await waitFor(() => expect(pickerStatus()).toBe("没能搜索通讯录。已添加的成员不受影响，请重试。"));
+      expect(candidateReads).toBe(2);
+      fireEvent.click(screen.getByRole("button", { name: "重试" }));
+      await waitFor(() => expect(optionLabels()).toEqual(["Alice", "carol@corp.example"]));
+      expect(candidateReads).toBe(3);
+    });
   });
 
   describe("行尾「⋯」里的「移除」，仍走确认框（外观段第四批）", () => {
@@ -66,13 +140,26 @@ describe("SettingsMembers", () => {
       expect(item.className).toContain("is-danger");
       fireEvent.click(item);
       const dialog = await screen.findByRole("dialog", { name: "移除成员" });
-      expect(dialog).toBeTruthy();
+      expect(dialog.textContent).toContain("确认将 Bob 从当前空间移除？");
       expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/members/u_2"), expect.anything());
       fireEvent.click(screen.getAllByRole("button", { name: "移除" }).at(-1)!);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
         "/api/v1/workspaces/ws_1/members/u_2",
         expect.objectContaining({ method: "DELETE" }),
       ));
+    });
+
+    it("shows the display name with the email as a second line on desktop", async () => {
+      mockFetch();
+      renderPage();
+      await screen.findByText("Bob");
+      const rows = document.querySelectorAll("table.legacy-members-table tbody tr");
+      expect(rows[1].querySelector(".member-cell__name")?.textContent).toBe("Bob");
+      expect(rows[1].querySelector(".member-cell__email")?.textContent).toBe("bob@example.com");
+      // Without a display name, the email is the name and is not repeated.
+      expect(rows[0].querySelector(".member-cell__name")?.textContent).toBe("me@example.com");
+      expect(rows[0].querySelector(".member-cell__email")).toBeNull();
+      expect(screen.getByLabelText("Bob 的角色")).toBeTruthy();
     });
 
     it("disables the menu item when the current user is the last administrator", async () => {
@@ -101,7 +188,7 @@ describe("SettingsMembers", () => {
         expect(rows[0].querySelector(".ui-list-row-title [title]")?.getAttribute("title")).toBe("me@example.com");
         expect(rows[1].querySelector(".ui-list-row-title [title]")?.getAttribute("title")).toBe("Bob");
         expect(rows[1].querySelector(".ui-list-row-sub [title]")?.getAttribute("title")).toBe("bob@example.com");
-        const roleSelect = screen.getByLabelText("bob@example.com 的角色") as HTMLSelectElement;
+        const roleSelect = screen.getByLabelText("Bob 的角色") as HTMLSelectElement;
         expect(rows[1].querySelector(".ui-list-row-status")?.contains(roleSelect)).toBe(true);
         fireEvent.click(screen.getByRole("button", { name: "Bob 的更多操作" }));
         fireEvent.click(screen.getByRole("menuitem", { name: "移除…" }));
@@ -126,12 +213,86 @@ it.each(["role", "remove"] as const)("shows a rejected member %s operation in it
   render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
   await screen.findByText("Bob");
   if (operation === "role") {
-    fireEvent.change(screen.getByLabelText("bob@example.com 的角色"), { target: { value: "viewer" } });
+    fireEvent.change(screen.getByLabelText("Bob 的角色"), { target: { value: "viewer" } });
+    fireEvent.click(await screen.findByRole("button", { name: "修改角色" }));
   } else {
     fireEvent.click(screen.getByRole("button", { name: "Bob 的更多操作" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "移除…" }));
     fireEvent.click(await screen.findByRole("button", { name: "移除" }));
   }
-  expect(await screen.findByText(operation === "role" ? /未能修改该成员的角色/ : /未能移除该成员/)).toBeTruthy();
+  const notice = await screen.findByText(operation === "role" ? /未能修改该成员的角色/ : /未能移除该成员/);
+  // The failure stays inside the open confirmation, which keeps it in context.
+  expect(screen.getByRole("dialog").contains(notice)).toBe(true);
   expect(screen.queryByText("private detail")).toBeNull();
+});
+
+describe("changing a member's role", () => {
+  const MEMBERS = [
+    { user_id: "u_admin", role: "admin", joined_at: "2026-09-20T10:00:00Z", email: "me@example.com", display_name: "Me" },
+    { user_id: "u_ann", role: "admin", joined_at: "2026-09-20T11:00:00Z", email: "ann@example.com", display_name: "Ann" },
+    { user_id: "u_bob", role: "member", joined_at: "2026-09-21T10:00:00Z", email: "bob@example.com", display_name: "Bob" },
+  ];
+  const mockFetch = () =>
+    vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/member-candidates")) return new Response(JSON.stringify({ items: [] }));
+      if (init?.method === "PUT") return new Response("{}", { status: 200 });
+      return new Response(JSON.stringify({ members: MEMBERS }));
+    });
+  const roleCalls = (fetchMock: ReturnType<typeof mockFetch>) => fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT");
+  const renderPage = async () => {
+    render(<NextIntlClientProvider locale="zh-CN" messages={messages}><SettingsMembers /></NextIntlClientProvider>);
+    await screen.findByText("Bob");
+  };
+
+  it("applies a promotion at once, without asking", async () => {
+    const fetchMock = mockFetch();
+    await renderPage();
+    fireEvent.change(screen.getByLabelText("Bob 的角色"), { target: { value: "admin" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/workspaces/ws_1/members/u_bob/role",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ role: "admin" }) }),
+    ));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks before a demotion, naming the person, both roles and what they lose, and saves on confirm", async () => {
+    const fetchMock = mockFetch();
+    await renderPage();
+    const select = screen.getByLabelText("Ann 的角色") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "member" } });
+    const dialog = await screen.findByRole("dialog", { name: "把 Ann 改为成员？" });
+    expect(dialog.textContent).toContain("Ann 将从管理员改为成员，不能再管理此空间的设置和成员；日常协作不受影响。");
+    expect(dialog.textContent).not.toContain("这是你自己的角色");
+    expect(roleCalls(fetchMock)).toHaveLength(0);
+    expect(select.value).toBe("admin");
+    fireEvent.click(screen.getByRole("button", { name: "修改角色" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/workspaces/ws_1/members/u_ann/role",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ role: "member" }) }),
+    ));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the role when the demotion is cancelled", async () => {
+    const fetchMock = mockFetch();
+    await renderPage();
+    const select = screen.getByLabelText("Bob 的角色") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "viewer" } });
+    const dialog = await screen.findByRole("dialog", { name: "把 Bob 改为只读成员？" });
+    expect(dialog.textContent).toContain("Bob 将从成员改为只读成员，不能再在此空间进行日常编辑，只能查看获准查看的内容。");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(select.value).toBe("member");
+    expect(roleCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("says when the demotion is the caller's own role", async () => {
+    mockFetch();
+    await renderPage();
+    fireEvent.change(screen.getByLabelText("Me 的角色"), { target: { value: "viewer" } });
+    const dialog = await screen.findByRole("dialog", { name: "把 Me 改为只读成员？" });
+    expect(dialog.textContent).toContain("Me 将从管理员改为只读成员，不能再管理此空间的设置和成员，也不能再进行日常编辑，只能查看获准查看的内容。");
+    expect(dialog.textContent).toContain("这是你自己的角色。修改后，你将不能再在此页修改角色或移除成员。");
+  });
 });

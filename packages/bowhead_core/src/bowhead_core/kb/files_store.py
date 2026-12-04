@@ -960,15 +960,11 @@ class KbFilesStore:
         caller: KnowledgeCaller,
         *,
         load_team_principals: Callable[[], Awaitable[TeamPrincipals]] | None = None,
-        named: bool = True,
     ) -> KnowledgeLevels:
-        """The caller's level on every knowledge base it can use in its context (one indexed read).
-
-        ``named`` False hides named knowledge bases (the knowledge base switch off, C3).
-        """
+        """The caller's level on every knowledge base it can use in its context (one indexed read)."""
         async with open_pooled_read_ctx(self._db_path) as db:
             present = await self._knowledge_bases_present(db)
-            return await resolve_knowledge_levels(db if present else None, caller, load_team_principals=load_team_principals, named=named)
+            return await resolve_knowledge_levels(db if present else None, caller, load_team_principals=load_team_principals)
 
     async def get_knowledge_base(self, knowledge_base_id: str) -> KnowledgeBaseRow | None:
         """One stored knowledge base, deleted ones included; None when unknown or before revision 0239."""

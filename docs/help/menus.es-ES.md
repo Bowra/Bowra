@@ -16,11 +16,11 @@ Abra **Notas de versión** en el menú de la cuenta, entre **Centro de ayuda** e
 
 Abra **Configuración** desde el menú de la cuenta para acceder a la configuración personal, del equipo y del espacio actual. Abra **Consola de administración** para las páginas de operaciones y gobierno disponibles para su rol. Cada área tiene su propio directorio lateral.
 
-- La barra lateral principal mantiene primero Nuevo trabajo, Mis informes y Biblioteca, seguidos de **Agents** y **Centro de capacidades**, también en las páginas de recursos. Agents abre **Mis Agents → Contratados por mí**. Despliéguelo para abrir el mercado, Mis Agents o las clasificaciones.
-- Centro de capacidades abre su vista general y despliega **Skills y flujos**, **Tools**, **Plugins del equipo**, **Mis conexiones** y **Tareas programadas**. La disponibilidad depende de los permisos de su cuenta y las funciones activadas.
-- Las pestañas de Agents y los filtros de Skills permanecen dentro de sus páginas. Los detalles y la administración de Agents mantienen seleccionada esa sección; los demás catálogos y configuraciones mantienen seleccionado su recurso. Use la acción de administración del recurso cuando esté disponible y después su enlace de retorno. La administración abierta desde Administración del equipo vuelve a esa vista general; la abierta desde el filtro Mis Skills vuelve a ese filtro. Abrir enlaces de administración en otra pestaña del navegador también conserva el contexto de retorno admitido.
+- La barra lateral principal mantiene primero Nuevo trabajo, Mis informes y Biblioteca, seguidos de **Agents** y **Centro de capacidades**, también en las páginas de recursos. Al pulsar **Agents** solo se despliega: debajo están el mercado, Mis Agents (abre Contratados por mí) y las clasificaciones.
+- Al pulsar **Centro de capacidades** también solo se despliega: debajo están **Resumen**, **Skills y flujos**, **Tools**, **Plugins**, **Mis conexiones** y **Tareas programadas**. Biblioteca funciona igual. La disponibilidad depende de los permisos de su cuenta y las funciones activadas.
+- Las pestañas de Agents y los filtros de Skills permanecen dentro de sus páginas. Los detalles y la administración de Agents mantienen seleccionada esa sección; los demás catálogos y configuraciones mantienen seleccionado su recurso. Use la acción de administración del recurso cuando esté disponible y después su enlace de retorno. La administración abierta desde el Resumen vuelve al Resumen; la abierta desde el filtro Mis Skills vuelve a ese filtro. Abrir enlaces de administración en otra pestaña del navegador también conserva el contexto de retorno admitido.
 - Busque por nombre en los directorios de Configuración o Administración, o dentro de un catálogo de recursos. Los contadores muestran decisiones pendientes o tareas programadas activas. En Configuración y Administración, **Volver al trabajo** regresa a la página anterior.
-- En pantallas estrechas, abra la misma navegación con el botón de menú superior izquierdo. En la barra compacta, el icono de Centro de capacidades abre un menú con su vista general y páginas de recursos; Configuración y Administración conservan sus menús de grupo.
+- En pantallas estrechas, abra la misma navegación con el botón de menú superior izquierdo. En la barra compacta, cada icono de grupo abre un menú con sus páginas; en Centro de capacidades la primera es Resumen; Configuración y Administración conservan sus menús de grupo.
 
 ## Cambiar el idioma de la interfaz
 
@@ -30,18 +30,18 @@ La opción de idioma está en el menú de la cuenta. Consulte los pasos en [Conf
 
 Las acciones rojas cuyos nombres terminan en «…», como **Eliminar informe…**, **Borrar informe…** o **Retirar del equipo…**, eliminan contenido o retiran acceso. Al seleccionarlas se abre una confirmación que explica las consecuencias; **Cancelar** o Esc no cambian nada.
 
-Las eliminaciones reversibles son la excepción: **Eliminar conversación**, mover una memoria a la papelera y **Eliminar** en Archivos no piden confirmación ni terminan en «…». Después aparece **Deshacer** arriba durante al menos 8 segundos; selecciónelo para restaurar el elemento (consulte [Diálogos móviles y deshacer](mobile-dialogs-undo.en-US.md)). Si un informe enlaza al archivo, primero se muestra una advertencia de que dejarán de funcionar sus descargas desde el informe.
+Las eliminaciones reversibles son la excepción: mover una memoria a la papelera y **Eliminar** en Archivos no piden confirmación ni terminan en «…». Después aparece **Deshacer** arriba durante al menos 8 segundos; selecciónelo para restaurar el elemento (consulte [Diálogos móviles y deshacer](mobile-dialogs-undo.en-US.md)). Si un informe enlaza al archivo, primero se muestra una advertencia de que dejarán de funcionar sus descargas desde el informe.
 
 ## Dónde eliminar una conversación
 
 La eliminación está en «⋯» de la fila de la conversación en la barra lateral y en «⋯» a la derecha del título de la conversación abierta (en un teléfono, a la derecha de la barra superior). Ambos menús tienen las mismas opciones en el mismo orden:
 
-- En un ordenador, pase el puntero sobre una conversación de la barra lateral para mostrar «⋯» al final de la fila; selecciónelo y elija **Eliminar conversación**. **Fijar** y **Archivar conversación** también están allí; la fila solo muestra «⋯». También puede llegar al botón con Tab, abrirlo con Intro o flecha abajo, elegir con las flechas y cerrarlo con Esc. Si la barra está contraída, abra la lista desde **Conversaciones recientes** y haga lo mismo.
+- En un ordenador, pase el puntero sobre una conversación de la barra lateral para mostrar «⋯» al final de la fila; selecciónelo y elija **Eliminar conversación…**. **Fijar** y **Archivar conversación** también están allí; la fila solo muestra «⋯». También puede llegar al botón con Tab, abrirlo con Intro o flecha abajo, elegir con las flechas y cerrarlo con Esc. Si la barra está contraída, abra la lista desde **Conversaciones recientes** y haga lo mismo.
 - Las conversaciones aún no vistas muestran el título en negrita; los lectores de pantalla anuncian «No leído» después del título.
 - En un teléfono, abra la barra lateral; «⋯» siempre aparece en cada fila.
 - Una conversación en curso no se puede eliminar. Espere a que termine o deténgala primero.
 
-Eliminar una conversación no pide confirmación. Después aparece **Deshacer** arriba durante al menos 8 segundos.
+Confirme la eliminación para quitar la conversación de su lista. La eliminación no se puede deshacer.
 
 ## Cambiar el nombre de una conversación
 

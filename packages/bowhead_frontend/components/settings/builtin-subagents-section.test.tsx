@@ -8,11 +8,15 @@ import { chooseRowAction, menuItemNames, openRowMenu } from "@/__tests__/row-act
 import zh from "@/messages/zh-CN.json";
 import en from "@/messages/en-US.json";
 import type { BuiltinSubagent } from "@/lib/team-subagents-api";
+import { setAgentReleaseBarCapabilityForTest } from "@/lib/use-agent-release-bar-capability";
 
 const putMock = vi.fn();
 const clearMock = vi.fn();
 const skillsMock = vi.fn();
 const listMock = vi.fn();
+const pushMock = vi.fn();
+// Rows link to the Agent's own page with the Agent release bar switch on.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock, replace: vi.fn() }) }));
 vi.mock("@/lib/team-subagents-api", () => ({
   putBuiltinSubagentOverride: (...a: unknown[]) => putMock(...a),
   clearBuiltinSubagentOverride: (...a: unknown[]) => clearMock(...a),
@@ -151,6 +155,22 @@ describe("BuiltinSubagentCards", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(putMock).toHaveBeenCalled());
     expect(putMock.mock.calls[0][1]).toMatchObject({ skills: ["team-sop"], prompt_append: "Keep this draft" });
+  });
+
+  it("asks before closing with unsaved changes and explains a failed save without the raw response", async () => {
+    renderCards([item()]);
+    await configure();
+    fireEvent.change(await screen.findByLabelText("追加团队口径"), { target: { value: "团队口径" } });
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(await screen.findByRole("dialog", { name: "放弃这些修改？" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "放弃这些修改？" })).toBeNull());
+    expect(screen.getByLabelText("追加团队口径")).toHaveValue("团队口径");
+
+    putMock.mockRejectedValueOnce(new Error("RAW upstream 502 body"));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText(/没能保存这个内置智能体的设置/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("RAW upstream");
   });
 
   it("lets read-only viewers open the model and identifier from the name", async () => {
@@ -482,5 +502,65 @@ describe("BuiltinSubagentCards", () => {
     });
     expect(putMock.mock.calls[1][2]).toBe('"builtin:consultant:2"');
     expect(onChanged).toHaveBeenCalled();
+  });
+});
+
+describe("BuiltinSubagentCards with the Agent release bar (each Agent has its own page)", () => {
+  beforeEach(() => {
+    setAgentReleaseBarCapabilityForTest(true);
+    pushMock.mockReset();
+    putMock.mockReset().mockImplementation(async (name: string) => item({ name, enabled: false, overridden_fields: ["enabled"], row_version: 1 }));
+  });
+  afterEach(() => {
+    cleanup();
+    setAgentReleaseBarCapabilityForTest(null);
+  });
+
+  it("opens the Agent's page from its row and counts only the Tools a person would recognise", () => {
+    renderCards([
+      item({
+        // python_exec and python_sandbox are one Tool; skill_read and subagent_return are system parts.
+        tools: ["add_chart", "bi_query", "python_exec", "python_sandbox", "skill_read", "subagent_return"],
+        skills: ["team-sop"],
+      }),
+    ]);
+    const row = screen.getByTestId("builtin-row-consultant");
+    const link = within(row).getByRole("link", { name: zh.agents_marketplace.system_consultant_name });
+    expect(link).toHaveAttribute("href", "/team/settings/subagents/consultant/");
+    fireEvent.click(link);
+    expect(pushMock).toHaveBeenCalledWith("/team/settings/subagents/consultant/");
+    expect(within(row).getByText("工具 3 · 技能 1")).toBeInTheDocument();
+    // Configuration and details moved to the page, so no dialog opens from the row.
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps only enablement and Restore defaults in the row menu", async () => {
+    renderCards([item()]);
+    expect(menuItemNames(await openRowMenu(MENU))).toEqual(["停用"]);
+    cleanup();
+    renderCards([item({ enabled: false, overridden_fields: ["description"] })]);
+    expect(menuItemNames(await openRowMenu(MENU))).toEqual(["启用", "恢复默认"]);
+  });
+
+  it("still disables from the row with the existing consequence confirmation", async () => {
+    renderCards([item({ name: "compute", disable_warning: "disables_data_analysis" })]);
+    await disable();
+    expect(putMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "停用" }));
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    expect(putMock.mock.calls[0][1]).toMatchObject({ enabled: false });
+  });
+
+  it("leaves out what it cannot count and the menu a viewer cannot use", () => {
+    // An older server sends no Tool list: the row shows the Skill count only.
+    renderCards([item()], false);
+    const row = screen.getByTestId("builtin-row-consultant");
+    expect(within(row).getByText("技能 0")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: MENU })).toBeNull();
+    expect(within(row).getByRole("link")).toHaveAttribute("href", "/team/settings/subagents/consultant/");
+    cleanup();
+    // Coach uses only system parts and its Skills are product policy, so the row has no count at all.
+    renderCards([item({ name: "agent-coach", tools: ["agent_resource_open", "skill_read"], team_overrides: ["enabled", "display_name", "description"] })]);
+    expect(screen.getByTestId("builtin-row-agent-coach").querySelector(".builtin-agent-skill-count")).toBeNull();
   });
 });

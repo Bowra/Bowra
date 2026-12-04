@@ -22,15 +22,6 @@ describe("styles/kb-management.css: hit sizes and type tiles", () => {
   });
 });
 
-describe("styles/kb-management.css: pager", () => {
-  it("keeps the pager buttons in one unwrapped group with a tight gap for 44 px touch targets on phones", () => {
-    const own = RULES.filter((r) => r.media === null && splitSelectors(r.selector).some((s) => norm(s) === ".kb-pagenav")).map((r) => decls(r.body));
-    expect(own[0]).toMatchObject({ display: "flex", "flex-wrap": "nowrap" });
-    const phone = RULES.filter((r) => norm(r.media ?? "") === PHONE && splitSelectors(r.selector).some((s) => norm(s) === ".kb-pagenav"));
-    expect(decls(phone[0].body)["column-gap"]).toBe("4px");
-  });
-});
-
 describe("styles/kb-management.css: phone search row", () => {
   it("the search field takes its own full row at ≤ 640 px and no stronger rule shrinks it", () => {
     const phone = RULES.filter((r) => norm(r.media ?? "") === PHONE);

@@ -333,8 +333,6 @@ async def test_real_session_deletion_cancels_and_retains_request_and_events(ctx,
     assert len(await _sql(ctx, "SELECT * FROM document_job_links")) == 1
     assert await ctx.store.get(scope=SCOPE, job_id=receipt.job_id) is None
     assert await ctx.store.list_for_session(scope=SCOPE, session_id="s_doc") == []
-    assert (await lifecycle.revive(session_id="s_doc", actor_audit_ref="u_doc", request_id="revive", expected_user_id="u_doc")).changed
-    assert (await ctx.store.get(scope=SCOPE, job_id=receipt.job_id)).status == "cancelled"
 
 
 async def test_turn_completion_and_space_archive_do_not_cancel_existing_proposal(ctx) -> None:

@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { CircleAlert, CircleCheck, Info } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ProgressBar } from "@/components/ui/progress";
 import { useConfirmDialog, type ConfirmDialogOptions } from "@/components/ui/confirm-dialog";
 import { ErrorDiagnosticsInline } from "@/components/error-notice";
 import { copyTextWithFallback } from "@/lib/clipboard";
@@ -195,23 +196,9 @@ export function CopyDiagnosticsButton({ record, size = "sm" }: { record: () => R
   );
 }
 
-/** Determinate 6px progress bar; the label is read as "Model requests 63 / 120". */
+/** Determinate 6px progress bar (the shared ProgressBar in panel size); the label is read as "Model requests 63 / 120". */
 export function CiProgressBar({ value, max, label, tone = "accent" }: { value: number; max: number; label: string; tone?: "accent" | "warning" }) {
-  const safeMax = Math.max(1, max);
-  const clamped = Math.min(safeMax, Math.max(0, value));
-  return (
-    <div
-      className="am-ci-prog"
-      data-tone={tone}
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={safeMax}
-      aria-valuenow={clamped}
-    >
-      <i style={{ width: `${(clamped / safeMax) * 100}%` }} />
-    </div>
-  );
+  return <ProgressBar className="am-ci-prog" value={value} max={max} label={label} tone={tone} size={6} />;
 }
 
 /** Label/value rows on a fill surface (limits, progress, usage). */

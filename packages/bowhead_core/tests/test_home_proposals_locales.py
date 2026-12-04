@@ -106,7 +106,7 @@ def test_locale_tables_share_keys_and_format_placeholders() -> None:
     for locale, table in home_proposals._PROPOSAL_COPY.items():
         assert table.keys() == reference.keys(), locale
         for key, template in table.items():
-            assert set(placeholder.findall(template)) <= {"format", "label"}, (locale, key)
+            assert set(placeholder.findall(template)) <= {"format", "label", "product"}, (locale, key)
         assert "{format}" in table["create_title"], locale
         assert "{format}" in table["create_prompt"], locale
     assert set(home_proposals.CODEX_TRANSLATE_PLACEHOLDER_LOCALES) <= {"de-DE", "fr-FR"}
@@ -217,3 +217,35 @@ def test_skill_capability_ref_carries_the_chinese_and_english_titles() -> None:
     ref = skill_capability_ref(spec)
     assert ref.label == "Word 文档"
     assert ref.label_en == "Word documents"
+
+
+@pytest.mark.parametrize("locale", ["zh-CN", "en-US", "de-DE", "fr-FR", "es-ES"])
+def test_proposals_name_the_edition_and_use_the_scheduled_task_term(monkeypatch: pytest.MonkeyPatch, locale: str) -> None:
+    """Home critique C1e: cards read "Routine" untranslated and named Bowhead in the Community edition."""
+    monkeypatch.setattr(home_proposals, "product_name", lambda: "Bowra")
+
+    scheduled = _render(locale, _with_platforms(_SCHEDULER_TOOL), 4)
+    lead = _render(locale, _with_platforms(), 3)
+    text = json.dumps([*scheduled, *lead], ensure_ascii=False)
+
+    assert "automate" in {item["kind"] for item in scheduled}
+    assert str(lead[0]["reason"]).startswith("Bowra ")
+    assert "Bowhead" not in text
+    assert "Routine" not in text
+    assert next(ref for ref in platform_capability_refs((_SCHEDULER_TOOL,)) if ref.id == "platform:lead").label == "Bowra"
+
+
+def test_chinese_proposals_set_a_latin_label_apart_from_the_sentence() -> None:
+    """Home critique C1e: "当前可用的报告导出 Word支持产出 DOCX。" ran the label into the next word."""
+    rendered = _render("zh-CN", _with_platforms(_ZH_DOCX_SKILL, _EMAIL_TOOL), 4)
+    by_kind = {item["kind"]: item for item in rendered}
+
+    assert by_kind["create"]["reason"] == "当前空间可以用「报告导出 Word」生成 DOCX 文件。"
+    assert by_kind["act"]["title"] == "用「Send email」执行一项已确认的操作"
+
+
+def test_the_copy_fingerprint_follows_the_edition(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = home_proposals.proposal_copy_fingerprint("en-US")
+    monkeypatch.setattr(home_proposals, "product_name", lambda: "Bowra")
+
+    assert home_proposals.proposal_copy_fingerprint("en-US") != before

@@ -110,12 +110,8 @@ class MetricEntry:
     name: str
     content: str  # Formatted display value (e.g. "29.3亿"); the LLM should not use it directly because scaling is error-prone.
     value: str | float | None = None  # Actual numeric value (raw float; the LLM should prefer this).
-    # ⚠ There is **no** unit_type here: the repository audit on 2026-08-25 found no consumers of the computed field
-    #   (neither tool results nor core/gateway used it). It was removed with the keyword table used to infer it.
-    #   `docs/i18n-number-placeholders-design.md` proposes passing unit_type in tool results so
-    #   the LLM can write `[num:V:U]`, but this was never wired up. If implemented, metadata now flows through
-    #   `DatarcClient.measure_metadata()` + `bowhead_core.units.resolve()`，
-    #   Do not create another keyword table in the data-source layer.
+    # Read unit metadata through DatarcClient.measure_metadata() and bowhead_core.units.resolve().
+    # MetricEntry carries the raw value without inferring a unit from its formatted display value.
 
 
 @dataclass

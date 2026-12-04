@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -81,17 +82,29 @@ def _deployment_sandbox_defaults() -> dict[str, str]:
     return defaults
 
 
+# Work state (docs/sprints/sandbox-workdir-repeat-loops-2026-12-03/tech-design.md §3.1): one host directory per agent
+# run in a Turn under the same root as the call workdirs. Only the runner reads and writes it; it is never mounted.
+WORK_STATE_PREFIX = "bow-state-"
+
+
+def work_state_dir(run_key: str) -> Path:
+    """The work-state directory of one agent run (``"<turn_id>:<helper>"``), under the shared root when one resolves."""
+    root = _resolve_workdir_root() or tempfile.gettempdir()
+    return Path(root) / f"{WORK_STATE_PREFIX}{hashlib.sha256(run_key.encode('utf-8')).hexdigest()[:24]}"
+
+
 # feedback-0713 #4b (related): workdir reaper. keep_workdir=True + a new mkdtemp directory on every call
 # makes BOWHEAD_SKILL_WORKDIR_ROOT (production shared bind mount) grow without bound; it once filled the disk on 116.
 # Clean by age: default TTL 24h (far longer than wall_timeout and the post-delivery output consumption
 # window; host-path consumers such as consultant-deck read within the same turn). Throttle each process
-# to one scan every 10min; delete only this runtime's `bow-skill-` directories. Set TTL to 0 to disable.
+# to one scan every 10min; delete only this runtime's `bow-skill-` and `bow-state-` directories (a work state
+# in use is touched on every call). Set TTL to 0 to disable.
 _REAP_INTERVAL_SEC = 600.0
 _reap_last_ts = 0.0
 
 
 def _reap_stale_workdirs(root: Path, ttl_hours: float) -> int:
-    """删除 root 下超过 ttl 的 bow-skill-* workdir。best-effort, 永不 raise。"""
+    """Delete bow-skill-* call workdirs and bow-state-* work states under root older than the TTL; never raises."""
     import time as _time
 
     removed = 0
@@ -99,7 +112,7 @@ def _reap_stale_workdirs(root: Path, ttl_hours: float) -> int:
         cutoff = _time.time() - ttl_hours * 3600
         for d in root.iterdir():
             try:
-                if not d.is_dir() or not d.name.startswith("bow-skill-"):
+                if not d.is_dir() or not d.name.startswith(("bow-skill-", WORK_STATE_PREFIX)):
                     continue
                 if d.stat().st_mtime >= cutoff:
                     continue

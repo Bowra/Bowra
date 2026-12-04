@@ -7,6 +7,8 @@ type MockAuthedAppOptions = {
   composerSubmissionProtocol?: boolean;
   planning?: boolean;
   subagentManagement?: boolean;
+  /** `/me` `capabilities.agent_release_bar` (FEATURE_AGENT_RELEASE_BAR). */
+  agentReleaseBar?: boolean;
   kbHealthObservation?: boolean;
   kbUseGuard?: boolean;
   fileLibrary?: boolean;
@@ -164,7 +166,7 @@ export async function mockAuthedApp(page: Page, options: MockAuthedAppOptions = 
       team_id: "team_smoke",
       team_role: subagentManagement ? "owner" : undefined,
       is_team_admin: subagentManagement,
-      capabilities: planning || submissionProtocol || subagentManagement || options.kbHealthObservation || options.fileLibrary ? {
+      capabilities: planning || submissionProtocol || subagentManagement || options.agentReleaseBar || options.kbHealthObservation || options.fileLibrary ? {
         file_library: options.fileLibrary ?? false,
         ...(submissionProtocol ? {
           composer: {
@@ -175,6 +177,7 @@ export async function mockAuthedApp(page: Page, options: MockAuthedAppOptions = 
         } : {}),
         planning,
         subagent_management_v2: subagentManagement,
+        agent_release_bar: options.agentReleaseBar ?? false,
         kb_health_observation: options.kbHealthObservation ?? false,
         kb_use_guard: options.kbUseGuard ?? false,
       } : {},

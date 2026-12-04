@@ -186,7 +186,12 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
         ? [
             stat(h, "stat_builtin", plugins.filter((plugin) => plugin.family === "general").length),
             ...(data.catalog ? [stat(h, "stat_team", data.catalog.capabilities.length)] : []),
-            stat(h, "stat_off", plugins.filter((plugin) => plugin.team_disabled || plugin.my_disabled).length),
+            stat(
+              h,
+              "stat_off",
+              plugins.filter((plugin) => plugin.team_disabled || plugin.my_disabled).length
+                + (data.catalog?.capabilities.filter((plugin) => plugin.status === "disabled").length ?? 0),
+            ),
           ]
         : data.plugins === undefined
           ? undefined

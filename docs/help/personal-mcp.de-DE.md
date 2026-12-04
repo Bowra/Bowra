@@ -6,10 +6,10 @@ Verbinden Sie einen entfernten MCP-Dienst, damit Ihr privater Agent externe Tool
 
 Sind unter **Meine Agent-Tools** keine Tools verfügbar, fügen Sie eine Verbindung hinzu oder aktivieren Sie die benötigten Tools in einer bestehenden Verbindung. Klappen Sie dann den gewünschten Agenten auf.
 
-1. Öffnen Sie **Capability Center → Meine Verbindungen** (`/connections/`) und wählen Sie **MCP-Verbindung hinzufügen**. Es öffnet sich derselbe Assistent wie bei **Neues Tool** im Team.
+1. Öffnen Sie **Fähigkeitszentrum → Meine Verbindungen** (`/connections/`) und wählen Sie **MCP-Verbindung hinzufügen**. Es öffnet sich derselbe Assistent wie bei **MCP-Tool hinzufügen** unter **Team-Tool-Verbindungen verwalten**.
 2. Wählen Sie oben eine Voreinstellung (GitHub, DeepWiki, Context7; bei einer HTTPS-Adresse der Bereitstellung auch Notion, Linear und Stripe) oder geben Sie die Adresse eines entfernten MCP-Dienstes ein. Braucht der Dienst ein Token, tragen Sie es unter **Zugriffstoken** ein und wählen Sie **Bearer** oder **API Key**; bei einem API-Schlüssel geben Sie den vom Dienst geforderten Headernamen ein.
-3. Wählen Sie **Analysieren**. Bowhead liest die Tool-Liste des Dienstes; in diesem Schritt wird nichts gespeichert.
-4. Markieren Sie die zu verwendenden Tools (bei höchstens 12 Tools sind alle markiert), geben Sie einen Namen ein und wählen Sie **Verbindung hinzufügen**. Beim Speichern wird die Tool-Liste erneut gelesen; ist ein markiertes Tool inzwischen beim Dienst verschwunden, nennt der letzte Schritt, wie viele nicht ausgewählt wurden.
+3. Wählen Sie **Tools lesen**. Bowhead liest die Tool-Liste des Dienstes; in diesem Schritt wird nichts gespeichert.
+4. Markieren Sie die zu verwendenden Tools (bei höchstens 12 Tools sind alle markiert), geben Sie einen Namen ein und wählen Sie **Verbindung hinzufügen**. Beim Speichern wird die Tool-Liste erneut gelesen; ist ein markiertes Tool inzwischen beim Dienst verschwunden, nennt der letzte Schritt, wie viele nicht ausgewählt wurden. Schließen Sie den Assistenten, nachdem Sie eine Adresse eingegeben oder Tools gelesen haben, fragt er zuerst **Diese Änderungen verwerfen?**
 5. Wurde die Verbindung gespeichert, die Tool-Auswahl aber nicht, nennt der letzte Schritt den Grund. Wählen Sie dann in der Zeile der Verbindung **Tools auswählen**.
 
 Gespeicherte Zugangsdaten können nicht erneut angezeigt werden. Lassen Sie die Felder beim Bearbeiten leer, damit die Zugangsdaten erhalten bleiben. Der gespeicherte Header-Name eines API-Schlüssels wird angezeigt und lässt sich auch allein ändern. Geben Sie neue Zugangsdaten ein, wenn Sie die Authentifizierungsmethode ändern. Bowra unterstützt entfernte MCP-Dienste über HTTP(S), keine lokalen Befehle. Cloud-Bereitstellungen erfordern öffentliches HTTPS; bei internen Bereitstellungen sind interne Adressen zulässig. Verwenden Sie nur vertrauenswürdige Dienste und Zugangsdaten mit den geringstmöglichen Rechten.
@@ -18,7 +18,7 @@ Gespeicherte Zugangsdaten können nicht erneut angezeigt werden. Lassen Sie die 
 
 Manche MCP-Dienste stellen kein Token bereit, sondern verlangen eine Anmeldung mit Ihrem eigenen Konto, zum Beispiel Notion, Linear, Sentry oder n8n. Stellt der Assistent beim Lesen der Tools fest, dass der Dienst eine Anmeldung verlangt, weist er darauf hin und nennt, wo Sie sich anmelden.
 
-1. Geben Sie die Remote-MCP-Adresse ein, wählen Sie **Analysieren** und dann **Fortfahren**. Prüfen Sie den Namen und wählen Sie **Speichern und anmelden**.
+1. Geben Sie die Remote-MCP-Adresse ein, wählen Sie **Tools lesen** und dann **Fortfahren**. Prüfen Sie den Namen und wählen Sie **Speichern und anmelden**.
 2. Melden Sie sich beim Dienst an und genehmigen Sie den angeforderten Zugriff. Manche Dienste erlauben es, die Rechte von Bowhead einzuschränken (zum Beispiel nur Lesen); die später verfügbaren Tools richten sich nach dieser Wahl.
 3. Wählen Sie zurück unter **Meine Verbindungen** in der Zeile der Verbindung **Tools auswählen** und speichern Sie. Die Verbindung zeigt, wo Sie angemeldet sind.
 
@@ -28,12 +28,12 @@ Eine abgebrochene oder nicht abgeschlossene Anmeldung zeigt **Anmeldung nicht ab
 
 Manche Dienste akzeptieren nur Apps, die ihre Administration registriert hat (zum Beispiel GitHub, Google und Microsoft). Bei diesen kann sich Bowhead noch nicht anmelden; verwenden Sie ein persönliches Token oder einen API-Schlüssel, falls der Dienst diese anbietet.
 
-| Situation                                                                       | Wo verbinden                                       | Wessen Konto der Dienst sieht                      |
-| ------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- |
-| Das Team teilt ein Dienstkonto, das eine Administration verwaltet               | Fähigkeiten → Tools → Werkzeugquellen verwalten    | Die Anmeldung der Administration, vom Team geteilt |
-| Jede Person soll in eigenem Namen handeln, und der Dienst bietet eine Anmeldung | Meine Verbindungen → Beim Dienst anmelden          | Ihr eigenes                                        |
-| Der Dienst gibt Ihnen ein persönliches Token oder einen API-Schlüssel           | Meine Verbindungen → Bearer Token / API Key        | Ihr eigenes                                        |
-| Slack                                                                           | Meine Verbindungen → Eigenes Slack-Konto verbinden | Ihr eigenes, über die Slack-App des Teams          |
+| Situation                                                                       | Wo verbinden                                           | Wessen Konto der Dienst sieht                      |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| Das Team teilt ein Dienstkonto, das eine Administration verwaltet               | Fähigkeiten → Tools → Team-Tool-Verbindungen verwalten | Die Anmeldung der Administration, vom Team geteilt |
+| Jede Person soll in eigenem Namen handeln, und der Dienst bietet eine Anmeldung | Meine Verbindungen → Beim Dienst anmelden              | Ihr eigenes                                        |
+| Der Dienst gibt Ihnen ein persönliches Token oder einen API-Schlüssel           | Meine Verbindungen → Bearer Token / API Key            | Ihr eigenes                                        |
+| Slack                                                                           | Meine Verbindungen → Eigenes Slack-Konto verbinden     | Ihr eigenes, über die Slack-App des Teams          |
 
 ## Eigenes Slack-Konto verbinden
 

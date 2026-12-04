@@ -129,6 +129,19 @@ function syncResultsSession(url: URL, sessionId: string | null | undefined): voi
   if (sessionId && url.searchParams.has("session")) url.searchParams.set("session", sessionId);
 }
 
+/**
+ * The address once an editor open on the shown file saved `savedArtifactId`: the same route on the saved version, so a
+ * reload, or Back then Forward, opens what was saved instead of the version editing started from. Null when the
+ * address shows no file, already shows that version, or the ID is not a result token.
+ */
+export function savedVersionLocation(currentUrl: URL, savedArtifactId: string): URL | null {
+  const route = parseResultsRoute(currentUrl.searchParams);
+  if (route.type !== "artifact" || route.artifactId === savedArtifactId || !isStableResultToken(savedArtifactId)) return null;
+  const next = new URL(currentUrl.toString());
+  next.searchParams.set("result", savedArtifactId);
+  return next;
+}
+
 export function writeResultsRoute(
   currentUrl: URL,
   target: ResultsRouteTarget,

@@ -46,8 +46,8 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     // The release workbench also lists team capability bundles (none in this fixture).
     await page.route("**/api/v1/team-capabilities", (route) => route.fulfill({ json: [] }));
     await page.goto("/agents/manage/?agent_id=osa_optional");
-    // Owner configuration is split into views; optional methods live with the audience settings.
-    await page.getByRole("navigation", { name: "智能体配置内容" }).getByRole("link", { name: "可见范围" }).click();
+    // Optional methods live in the 谁能用、怎么上架 configuration section (the old view navigation is gone).
+    await page.getByRole("button", { name: /^谁能用、怎么上架/ }).click();
     await page.getByRole("button", { name: "配置可选方法" }).click();
     const choices = page.locator('input[name="agent-optional-skill"]');
     await expect(choices).toHaveCount(3);
@@ -58,7 +58,7 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     await panel.scrollIntoViewIfNeeded();
     const box = await panel.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= width + 1).toBeTruthy();
-    const contrasts = await panel.locator('.am-release-picker-grid > label[data-selected="true"]').evaluate((element) => {
+    const contrasts = await panel.locator(".am-release-picker-grid > label:has(> input:checked)").evaluate((element) => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
       const context = canvas.getContext("2d")!;
@@ -73,7 +73,7 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
         return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
       };
       const background = luminance(getComputedStyle(element).backgroundColor);
-      return [...element.querySelectorAll("strong, small, em")].map((text) => {
+      return [...element.querySelectorAll(".ui-check__label, small, em")].map((text) => {
         const foreground = luminance(getComputedStyle(text).color);
         return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
       });
@@ -90,6 +90,8 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     expect(writes[0].expected_row_version).toBeNull();
     await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled();
     await page.reload();
+    // The configuration sections open collapsed after a reload.
+    await page.getByRole("button", { name: /^谁能用、怎么上架/ }).click();
     await expect(page.getByRole("checkbox", { name: "允许用户为单个任务添加方法" })).toBeChecked();
     await expect(page.getByRole("combobox", { name: "每个任务最多选择" })).toHaveValue("2");
     expect(writes).toHaveLength(1);

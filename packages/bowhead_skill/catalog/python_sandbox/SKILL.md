@@ -53,7 +53,7 @@ Prefer `bi_query` for supported aggregation, time series and period comparisons.
 
 ## Files and injected inputs
 
-Each invocation has a fresh work directory and container:
+Each invocation uses a new isolated container. Within the same Agent run in one Turn, the runner restores the bounded working-file state under `/workdir` before the next code call:
 
 ```text
 /workdir/
@@ -144,3 +144,5 @@ Use an image only when the required visual is outside the native chart types. A 
 - Timeout: simplify the algorithm, split the task or request a timeout within the supported limit.
 
 The runtime supports a separately configured offline wheelhouse for declared Skill `sandbox_requirements`. Packages must already be present in the operator's reviewed lock, installed without an index and verified by hashes. Missing or unreviewed wheels fail closed; this is not permission to install arbitrary network packages. Keep runtime package inventory and redistribution review with the operator's runtime deployment.
+
+Working files under `/workdir` can be reused by that Agent during the same Turn. Files outside it, including `/tmp`, are cleared between calls. Other Agents, earlier Turns and uploaded files still require explicit authorized `inputs`. File-state limits and I/O failures can prevent retention; inspect the runner result instead of assuming every intermediate file was kept. This does not install additional libraries or change the separately configured executor.

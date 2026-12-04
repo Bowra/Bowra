@@ -3,7 +3,7 @@ import { AgentManagementRoute } from "@/components/agents/agent-management-route
 import { AgentPageFrame } from "@/components/agents/agent-page-frame";
 
 /**
- * My Agents and its tabs (hired, created, shared, archived, governance) are separate routes. Hosting the frame
+ * My Agents and its tabs (hired, created, shared, archived, and the Team tabs governance and team) are separate routes. Hosting the frame
  * and the management view here keeps the header, the tab bar and the loaded rows mounted when a tab changes,
  * so only the list area updates. The routes' pages render nothing; the view follows the path.
  */

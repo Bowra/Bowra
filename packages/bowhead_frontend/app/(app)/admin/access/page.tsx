@@ -1,22 +1,28 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { RuleGroupDialog } from "@/components/admin/access/local-directory-dialogs";
 import { Tab, Tabs, TabList, TabPanel } from "@/components/ui/tabs";
 import { KnowledgeGrantReport } from "@/components/admin/access/knowledge-grant-report";
-import { AccessField as Field, GrantTarget, teamMemberOptions, RESOURCE_KINDS, ResourceGrantForm, permissionsForResource } from "@/components/admin/access/resource-grant-form";
-import { useKnowledgeBasesEnabled } from "@/components/knowledge/bases/use-knowledge-bases";
+import { GrantTarget, teamMemberOptions, RESOURCE_KINDS, ResourceGrantForm, permissionsForResource } from "@/components/admin/access/resource-grant-form";
 import { DirectoryProvisioning } from "@/edition/directory-provisioning";
 import { AdminShell } from "@/components/admin-shell";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { AdminRouteState } from "@/components/shell/AdminRouteState";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { DirectoryPicker, type DirectoryLoad, type DirectoryPrincipalOf } from "@/components/ui/directory-picker";
+import { Field } from "@/components/ui/field";
+import { Input, Select } from "@/components/ui/input";
 import { AccessWhoCanHelpWhenEnabled } from "@/components/access/access-request-panel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableActionsCell, TableRow } from "@/components/ui/table";
 import {
   adminAccessErrorKey,
@@ -33,14 +39,10 @@ import {
   removeGroupMember,
   revokeResourceGrant,
 } from "@/lib/admin-access-api";
+import { fetchAdminMembers } from "@/lib/admin-members-api";
+import { fetchTeamSpaces, fetchTeamSpacesPage } from "@/lib/admin-spaces-api";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
 import { keepFocusAfterRemoval } from "@/lib/focus-after-removal";
-
-// Original inline compactInput / actionButton styles moved to legacy classes (styles/ui-controls-legacy.css “逐页验收 B”);
-// Inputs and buttons use the batch-1 appearance (styles/ui-refresh-pages-admin.css).
-const INPUT_CLASS = "ui-input legacy-access-input";
-const BUTTON_CLASS = "ui-btn ui-btn--primary legacy-access-btn";
-const REFRESH_BUTTON_CLASS = "ui-btn legacy-access-btn";
 
 // Match backend SHAREABLE_KINDS: revoking a team-wide allow grant on these resources uses set_audience(custom),
 // revoking all team-wide allow grants on the resource together (routes/access_control.py revoke_resource_grant).
@@ -55,15 +57,7 @@ type GrantConfirmTarget = {
   kind: "allow" | "deny" | "team_audience";
 };
 
-function grantConfirmTarget(g: {
-  id: string;
-  principal_type: string;
-  principal_id: string;
-  resource_kind: string;
-  resource_id: string;
-  permission: string;
-  effect: string;
-}): GrantConfirmTarget {
+function grantConfirmTarget(g: ResourceGrant, view: GrantView): GrantConfirmTarget {
   const kind = g.effect === "deny"
     ? "deny"
     : g.principal_type === "team" && TEAM_AUDIENCE_KINDS.has(g.resource_kind)
@@ -71,9 +65,9 @@ function grantConfirmTarget(g: {
       : "allow";
   return {
     id: g.id,
-    principal: `${g.principal_type} ${shortId(g.principal_id)}`,
-    resource: `${g.resource_kind} ${shortId(g.resource_id)}`,
-    permission: g.permission,
+    principal: view.principal,
+    resource: view.resource,
+    permission: view.permission,
     kind,
   };
 }
@@ -90,6 +84,87 @@ function shortId(id: string | null | undefined): string {
 }
 
 type TFn = (key: string, values?: Record<string, string | number>) => string;
+type AccessT = TFn & { has: (key: string) => boolean };
+type SpacePick = DirectoryPrincipalOf<"space">;
+
+/** Names the page can show for grant subjects; anything missing falls back to the short ID. */
+interface NameBook {
+  spaces: ReadonlyMap<string, string>;
+  members: ReadonlyMap<string, string>;
+  groups: ReadonlyMap<string, string>;
+  teamId: string | undefined;
+  teamName: string | null | undefined;
+}
+
+/** A grant as people read it: names first, then the translated kind and the short ID as the secondary line. */
+interface GrantView {
+  kind: string;
+  type: string;
+  resource: string;
+  resourceSub: string;
+  principal: string;
+  principalSub: string;
+  permission: string;
+}
+
+function translatedOr(t: AccessT, key: string, raw: string): string {
+  return t.has(key) ? t(key) : raw;
+}
+
+/** `org` is the legacy spelling of `team` on stored grants; its principal_id is the team id. */
+function grantPrincipalType(g: ResourceGrant): string {
+  return g.principal_type === "org" ? "team" : g.principal_type;
+}
+
+function grantPrincipalName(g: ResourceGrant, book: NameBook, t: AccessT): string | null {
+  switch (grantPrincipalType(g)) {
+    case "user":
+      return book.members.get(g.principal_id) ?? null;
+    case "group":
+      return book.groups.get(g.principal_id) ?? null;
+    case "workspace":
+      return book.spaces.get(g.principal_id) ?? null;
+    case "team":
+      return g.principal_id === book.teamId ? book.teamName || t("grant.current_team") : null;
+    default:
+      return null;
+  }
+}
+
+function grantResourceName(g: ResourceGrant, book: NameBook, t: AccessT): string | null {
+  if (g.resource_kind === "kb_scope") {
+    const separator = g.resource_id.indexOf(":");
+    const scope = separator > 0 ? g.resource_id.slice(0, separator) : "";
+    const scopeId = separator > 0 ? g.resource_id.slice(separator + 1) : "";
+    if (scope === "team") return t("grant.team_knowledge");
+    const space = scope === "workspace" || scope === "space" ? book.spaces.get(scopeId) : undefined;
+    return space ? t("grant_target_space_kb", { space }) : null;
+  }
+  if (g.resource_kind === "builtin_capability" && t.has(`grant.builtin.${g.resource_id}`)) {
+    return t(`grant.builtin.${g.resource_id}`);
+  }
+  return null;
+}
+
+function grantView(g: ResourceGrant, book: NameBook, t: AccessT): GrantView {
+  const kind = translatedOr(t, `grant.resource.${g.resource_kind}`, g.resource_kind);
+  const principalType = grantPrincipalType(g);
+  const type = translatedOr(t, `grant.principal.${principalType}`, principalType);
+  const resourceName = grantResourceName(g, book, t);
+  const principalName = grantPrincipalName(g, book, t);
+  return {
+    kind,
+    type,
+    resource: resourceName ?? shortId(g.resource_id),
+    resourceSub: resourceName ? `${kind} · ${shortId(g.resource_id)}` : kind,
+    principal: principalName ?? shortId(g.principal_id),
+    principalSub: principalName ? `${type} · ${shortId(g.principal_id)}` : type,
+    permission: translatedOr(t, `grant.permission.${g.permission}`, g.permission),
+  };
+}
+
+/** Self-explain answers only "allowed" or "denied"; the decision label already says that. */
+const EXPLAIN_REASONS_WITHOUT_DETAIL = new Set(["allowed", "denied"]);
 
 function resourcePlaceholder(kind: string, t: TFn): string {
   if (kind === "kb_scope") return t("ph_kb_scope");
@@ -107,6 +182,7 @@ export default function AdminAccessPage() {
   const t = useTranslations("admin.access");
   const directoryText = useTranslations("localDirectory");
   const [task, setTask] = useState("groups");
+  const idBase = useId();
   const [ruleDialog, setRuleDialog] = useState<{ teamId: string; group?: AccessGroup } | null>(null);
   const [memberLabel, setMemberLabel] = useState("");
   // Localize reasons from status and known backend detail; status/error codes and request ID go only into diagnostics.
@@ -139,8 +215,6 @@ export default function AdminAccessPage() {
     }
   };
   const auth = useAuthRedirect({ requireTeamAdmin: true });
-  // Knowledge bases (FEATURE_KNOWLEDGE_BASES): the read-only knowledge base grant report; off, the page is today's.
-  const knowledgeBases = useKnowledgeBasesEnabled();
   const teamId = auth.me?.team_id;
   const localDirectory = auth.me?.capabilities?.local_directory === true;
 
@@ -155,11 +229,16 @@ export default function AdminAccessPage() {
   const [groupForm, setGroupForm] = useState({
     name: "",
     description: "",
-    workspace_id: "",
   });
+  const [groupSpace, setGroupSpace] = useState<SpacePick | null>(null);
+  const [explainSpace, setExplainSpace] = useState<SpacePick | null>(null);
+  const [explainSpaceMissing, setExplainSpaceMissing] = useState(false);
+  const explainSpaceInput = useRef<HTMLInputElement>(null);
+  const archivedSpaces = useRef(new Set<string>());
+  const [spaceNames, setSpaceNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [memberNames, setMemberNames] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [memberForm, setMemberForm] = useState({ user_id: "", role: "member" });
   const [explainForm, setExplainForm] = useState({
-    workspace_id: "",
     resource_kind: "kb_scope",
     resource_id: "",
     permission: "read",
@@ -171,6 +250,29 @@ export default function AdminAccessPage() {
   );
 
   const reload = useCallback(() => setRefreshTick((t) => t + 1), []);
+  const nameBook: NameBook = useMemo(() => ({
+    spaces: spaceNames,
+    members: memberNames,
+    groups: new Map(groups.map((g) => [g.id, g.name])),
+    teamId: auth.me?.team_id,
+    teamName: auth.me?.team_name,
+  }), [spaceNames, memberNames, groups, auth.me?.team_id, auth.me?.team_name]);
+  // The Space picker searches the team's Spaces on the server, page by page; archived ones are marked.
+  const loadSpaces: DirectoryLoad<"space"> = useCallback(async (term, cursor) => {
+    const page = await fetchTeamSpacesPage({
+      status: "all",
+      q: term,
+      pageSize: 50,
+      cursor: typeof cursor === "string" ? cursor : null,
+    });
+    for (const space of page.items) {
+      if (space.status === "archived") archivedSpaces.current.add(space.workspace_id);
+    }
+    return {
+      items: page.items.map((space) => ({ type: "space" as const, id: space.workspace_id, name: space.name })),
+      nextCursor: page.next_cursor,
+    };
+  }, []);
 
   useEffect(() => {
     if (auth.status !== "authed") return;
@@ -190,6 +292,25 @@ export default function AdminAccessPage() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.status, refreshTick]);
+
+  // Names for the grant list and group scopes. Best effort: anything not found keeps its short ID.
+  useEffect(() => {
+    if (auth.status !== "authed") return;
+    let cancelled = false;
+    fetchTeamSpaces({ status: "all" })
+      .then((rows) => {
+        if (!cancelled) setSpaceNames(new Map(rows.map((space) => [space.workspace_id, space.name])));
+      })
+      .catch(() => undefined);
+    fetchAdminMembers({ page: 1, size: 100 })
+      .then((resp) => {
+        if (!cancelled) setMemberNames(new Map(resp.items.map((m) => [m.user_id, m.display_name || m.email])));
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -221,9 +342,10 @@ export default function AdminAccessPage() {
       await createAccessGroup({
         name: groupForm.name.trim(),
         description: groupForm.description.trim(),
-        workspace_id: groupForm.workspace_id.trim() || null,
+        workspace_id: groupSpace?.id ?? null,
       });
-      setGroupForm({ name: "", description: "", workspace_id: "" });
+      setGroupForm({ name: "", description: "" });
+      setGroupSpace(null);
       reload();
     } catch (err) {
       showFailure(err);
@@ -248,11 +370,16 @@ export default function AdminAccessPage() {
 
   async function onExplain(e: FormEvent) {
     e.preventDefault();
+    if (!explainSpace) {
+      setExplainSpaceMissing(true);
+      explainSpaceInput.current?.focus();
+      return;
+    }
     setError(null);
     try {
       const result = await explainPermission({
         ...explainForm,
-        workspace_id: explainForm.workspace_id.trim(),
+        workspace_id: explainSpace.id,
         resource_id: explainForm.resource_id.trim(),
       });
       setExplainResult(result);
@@ -282,18 +409,17 @@ export default function AdminAccessPage() {
   return (
     <AdminShell current="access" mobileTitle={t("title")}>
       <div className="admin-config-page access-page">
-        <header className="admin-config-page__header access-header">
-          <div>
-            <h1 className="ui-page-title">{t("title")}</h1>
-            <p className="ui-page-desc">{t("subtitle")}</p>
-          </div>
-          <button type="button" className={REFRESH_BUTTON_CLASS} onClick={reload}>
-            {t("refresh")}
-          </button>
-        </header>
+        <SettingsPageHeader
+          title={t("title")}
+          description={t("subtitle")}
+          secondary={<Button onClick={reload}>{t("refresh")}</Button>}
+        />
 
-        {error ? <div className="access-error" role="alert">{error.message}</div> : null}
-        {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
+        {error ? (
+          <Banner tone="error" actions={<ErrorDiagnosticsInline error={error.error} surface="settings" />}>
+            {error.message}
+          </Banner>
+        ) : null}
         {loading ? (
           <LoadingSkeleton rows={3} label={t("loading")} />
         ) : null}
@@ -310,35 +436,47 @@ export default function AdminAccessPage() {
             <div className="access-panel-head">
               <h2>{t("groups")}</h2>
               {localDirectory && teamId ? (
-                <button type="button" className={REFRESH_BUTTON_CLASS} onClick={() => setRuleDialog({ teamId })}>
+                <Button onClick={() => setRuleDialog({ teamId })}>
                   {directoryText("createRule")}
-                </button>
+                </Button>
               ) : <span>{groups.length}</span>}
             </div>
-            <form className="access-form" onSubmit={onCreateGroup}>
-              <Field label={t("name")}>
-                <input
+            <form className="access-form access-group-form" onSubmit={onCreateGroup}>
+              <Field id={`${idBase}-group-name`} label={t("name")} required>
+                <Input
                   required
-                  className={INPUT_CLASS}
                   value={groupForm.name}
-                  onChange={(e) => setGroupForm((f) => ({ ...f, name: e.target.value }))}
+                  onValueChange={(name) => setGroupForm((f) => ({ ...f, name }))}
                 />
               </Field>
-              <Field label={t("space_id")}>
-                <input
-                  className={INPUT_CLASS}
-                  value={groupForm.workspace_id}
-                  onChange={(e) => setGroupForm((f) => ({ ...f, workspace_id: e.target.value }))}
-                />
-              </Field>
-              <Field label={t("description")}>
-                <input
-                  className={INPUT_CLASS}
+              <Field id={`${idBase}-group-description`} label={t("description")}>
+                <Input
                   value={groupForm.description}
-                  onChange={(e) => setGroupForm((f) => ({ ...f, description: e.target.value }))}
+                  onValueChange={(description) => setGroupForm((f) => ({ ...f, description }))}
                 />
               </Field>
-              <button type="submit" className={BUTTON_CLASS}>{t("create")}</button>
+              <Field
+                id={`${idBase}-group-space`}
+                label={t("space_label")}
+                hint={t("group_space_hint")}
+                className="access-group-form__wide"
+              >
+                <DirectoryPicker<"space">
+                  label={t("space_label")}
+                  labelledBy={`${idBase}-group-space-label`}
+                  placeholder={t("space_placeholder")}
+                  kinds={["space"]}
+                  load={loadSpaces}
+                  renderMeta={(space) => (archivedSpaces.current.has(space.id) ? t("space_archived") : null)}
+                  emptyText={() => t("space_no_results")}
+                  selected={groupSpace}
+                  onPick={setGroupSpace}
+                  onDeselect={() => setGroupSpace(null)}
+                />
+              </Field>
+              <div className="access-group-form__actions">
+                <Button type="submit" variant="primary">{t("create")}</Button>
+              </div>
             </form>
             <div className="access-list">
               {groups.map((g) => (
@@ -350,10 +488,14 @@ export default function AdminAccessPage() {
                 >
                   <strong>{g.name}</strong>
                   {g.membership_rule && <span>{directoryText("ruleGroup")}</span>}
-                  <span>{shortId(g.workspace_id ?? "team-wide")} · {t("users_suffix", { count: g.member_count })}</span>
+                  <span>
+                    {g.workspace_id ? spaceNames.get(g.workspace_id) ?? shortId(g.workspace_id) : t("group_scope_team")}
+                    {" · "}
+                    {t("users_suffix", { count: g.member_count })}
+                  </span>
                 </button>
               ))}
-              {groups.length === 0 ? <div className="access-muted">{t("no_groups")}</div> : null}
+              {groups.length === 0 ? <EmptyState layout="inline" announce="off" title={t("no_groups")} /> : null}
             </div>
           </div>
 
@@ -365,9 +507,9 @@ export default function AdminAccessPage() {
             {selectedGroup?.membership_rule ? <div>
               <p>{directoryText("ruleGroup")} · {[selectedGroup.membership_rule.department, selectedGroup.membership_rule.title].filter(Boolean).join(" · ")}</p>
               {localDirectory && teamId && (
-                <button type="button" className={REFRESH_BUTTON_CLASS} onClick={() => setRuleDialog({ teamId, group: selectedGroup })}>
+                <Button onClick={() => setRuleDialog({ teamId, group: selectedGroup })}>
                   {directoryText("editRule")}
-                </button>
+                </Button>
               )}
             </div> : selectedGroup?.directory_managed ? <p>{t("directory_managed")}</p> : <form className="access-form" onSubmit={onAddMember}>
               {localDirectory ? <GrantTarget
@@ -380,25 +522,25 @@ export default function AdminAccessPage() {
                   setMemberLabel(option?.label ?? "");
                 }}
               /> :
-              <Field label={t("user_id")}>
-                <input
+              <Field id={`${idBase}-member-user`} label={t("user_id")} required>
+                <Input
                   required
-                  className={INPUT_CLASS}
+                  mono
                   value={memberForm.user_id}
-                  onChange={(e) => setMemberForm((f) => ({ ...f, user_id: e.target.value }))}
+                  onValueChange={(user_id) => setMemberForm((f) => ({ ...f, user_id }))}
                 />
               </Field>}
-              <Field label={t("role")}>
-                <select
-                  className={INPUT_CLASS}
+              <Field id={`${idBase}-member-role`} label={t("role")}>
+                <Select
                   value={memberForm.role}
-                  onChange={(e) => setMemberForm((f) => ({ ...f, role: e.target.value }))}
-                >
-                  <option value="member">{t("role_member")}</option>
-                  <option value="manager">{t("role_manager")}</option>
-                </select>
+                  onValueChange={(role) => setMemberForm((f) => ({ ...f, role }))}
+                  options={[
+                    { value: "member", label: t("role_member") },
+                    { value: "manager", label: t("role_manager") },
+                  ]}
+                />
               </Field>
-              <button type="submit" className={BUTTON_CLASS} disabled={!selectedGroup || !memberForm.user_id.trim()}>{t("add")}</button>
+              <Button type="submit" variant="primary" disabled={!selectedGroup || !memberForm.user_id.trim()}>{t("add")}</Button>
             </form>}
             <div className="access-table-wrap ui-table-frame">
               {listLayout ? (
@@ -456,7 +598,7 @@ export default function AdminAccessPage() {
                 </tbody>
               </Table>
               )}
-              {members.length === 0 ? <div className="access-muted">{t("no_members")}</div> : null}
+              {members.length === 0 ? <EmptyState layout="inline" announce="off" title={t("no_members")} /> : null}
             </div>
           </div>
         </section>
@@ -475,12 +617,14 @@ export default function AdminAccessPage() {
           <div className="access-table-wrap ui-table-frame">
             {listLayout ? (
               <ListRows label={t("resource_grants")} className="access-list-rows">
-                {grants.map((g) => (
+                {grants.map((g) => {
+                  const view = grantView(g, nameBook, t);
+                  return (
                   <ListRow
                     key={g.id}
-                    title={`${g.resource_kind} · ${shortId(g.resource_id)}`}
-                    subtitle={`${g.principal_type} ${shortId(g.principal_id)}`}
-                    meta={g.permission}
+                    title={`${view.kind} · ${view.resource}`}
+                    subtitle={`${view.type} · ${view.principal}`}
+                    meta={view.permission}
                     status={
                       <span className={g.effect === "deny" ? "pill deny" : "pill allow"}>
                         {t(g.effect === "deny" ? "effect_deny" : "effect_allow")}
@@ -488,17 +632,18 @@ export default function AdminAccessPage() {
                     }
                     actions={
                       <RowActionsMenu
-                        label={t("more_actions_for", { name: `${g.resource_kind} ${shortId(g.resource_id)}` })}
+                        label={t("more_actions_for", { name: `${view.resource} · ${view.principal}` })}
                         actions={[{
                           id: "revoke",
                           label: t("revoke"),
                           danger: true,
-                          onSelect: () => setPendingRevoke(grantConfirmTarget(g)),
+                          onSelect: () => setPendingRevoke(grantConfirmTarget(g, view)),
                         }]}
                       />
                     }
                   />
-                ))}
+                  );
+                })}
               </ListRows>
             ) : (
             <Table frame={false} className="access-table" label={t("resource_grants")}>
@@ -512,17 +657,19 @@ export default function AdminAccessPage() {
                 </tr>
               </thead>
               <tbody>
-                {grants.map((g) => (
+                {grants.map((g) => {
+                  const view = grantView(g, nameBook, t);
+                  return (
                   <TableRow key={g.id}>
                     <td>
-                      <strong>{g.resource_kind}</strong>
-                      <span>{shortId(g.resource_id)}</span>
+                      <strong>{view.resource}</strong>
+                      <span>{view.resourceSub}</span>
                     </td>
                     <td>
-                      <strong>{g.principal_type}</strong>
-                      <span>{shortId(g.principal_id)}</span>
+                      <strong>{view.principal}</strong>
+                      <span>{view.principalSub}</span>
                     </td>
-                    <td>{g.permission}</td>
+                    <td>{view.permission}</td>
                     <td>
                       <span className={g.effect === "deny" ? "pill deny" : "pill allow"}>
                         {t(g.effect === "deny" ? "effect_deny" : "effect_allow")}
@@ -530,78 +677,104 @@ export default function AdminAccessPage() {
                     </td>
                     <TableActionsCell>
                       <RowActionsMenu
-                        label={t("more_actions_for", { name: `${g.resource_kind} ${shortId(g.resource_id)}` })}
+                        label={t("more_actions_for", { name: `${view.resource} · ${view.principal}` })}
                         actions={[{
                           id: "revoke",
                           label: t("revoke"),
                           danger: true,
-                          onSelect: () => setPendingRevoke(grantConfirmTarget(g)),
+                          onSelect: () => setPendingRevoke(grantConfirmTarget(g, view)),
                         }]}
                       />
                     </TableActionsCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </tbody>
             </Table>
             )}
           </div>
         </section>
 
-        {knowledgeBases ? <KnowledgeGrantReport refreshKey={refreshTick} /> : null}
+        <KnowledgeGrantReport refreshKey={refreshTick} />
 
         </AccessTask>
         <AccessTask enabled={localDirectory} value="explain">
         <section className="access-panel access-wide">
           <div className="access-panel-head">
             <h2>{t("explain")}</h2>
-            <span>{explainResult ? explainResult.reason : t("idle")}</span>
+            <span>{explainResult ? t(explainResult.allowed ? "allowed" : "denied") : t("idle")}</span>
           </div>
           <form className="grant-form explain-form" onSubmit={onExplain}>
-            <input
+            <Field
+              id={`${idBase}-explain-space`}
+              label={t("space_label")}
+              error={explainSpaceMissing && !explainSpace ? t("space_required") : undefined}
               required
-              className={INPUT_CLASS}
-              placeholder={t("space_id_placeholder")}
-              value={explainForm.workspace_id}
-              onChange={(e) => setExplainForm((f) => ({ ...f, workspace_id: e.target.value }))}
-            />
-            <select
-              className={INPUT_CLASS}
-              value={explainForm.resource_kind}
-              onChange={(e) => {
-                const resourceKind = e.target.value;
-                setExplainForm((f) => ({
-                  ...f,
-                  resource_kind: resourceKind,
-                  permission: f.permission === "invoke" && !permissionsForResource(resourceKind).includes("invoke") ? "use" : f.permission,
-                }));
-              }}
             >
-              {RESOURCE_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
-            <input
-              required
-              className={INPUT_CLASS}
-              placeholder="resource_id"
-              title={resourcePlaceholder(explainForm.resource_kind, t)}
-              list={explainForm.resource_kind === "builtin_capability" ? "builtin-capability-options" : undefined}
-              value={explainForm.resource_id}
-              onChange={(e) => setExplainForm((f) => ({ ...f, resource_id: e.target.value }))}
-            />
-            <select
-              className={INPUT_CLASS}
-              value={explainForm.permission}
-              onChange={(e) => setExplainForm((f) => ({ ...f, permission: e.target.value }))}
+              <DirectoryPicker<"space">
+                label={t("space_label")}
+                labelledBy={`${idBase}-explain-space-label`}
+                placeholder={t("space_placeholder")}
+                kinds={["space"]}
+                load={loadSpaces}
+                renderMeta={(space) => (archivedSpaces.current.has(space.id) ? t("space_archived") : null)}
+                emptyText={() => t("space_no_results")}
+                selected={explainSpace}
+                onPick={(space) => {
+                  setExplainSpace(space);
+                  setExplainSpaceMissing(false);
+                }}
+                onDeselect={() => setExplainSpace(null)}
+                inputRef={explainSpaceInput}
+              />
+            </Field>
+            <Field id={`${idBase}-explain-kind`} label={t("grant.resource_kind")}>
+              <Select
+                value={explainForm.resource_kind}
+                onValueChange={(resourceKind) => {
+                  setExplainForm((f) => ({
+                    ...f,
+                    resource_kind: resourceKind,
+                    permission: f.permission === "invoke" && !permissionsForResource(resourceKind).includes("invoke") ? "use" : f.permission,
+                  }));
+                }}
+                options={RESOURCE_KINDS.map((k) => ({ value: k, label: t(`grant.resource.${k}`) }))}
+              />
+            </Field>
+            <Field id={`${idBase}-explain-resource`} label={t("grant.resource_label")} required>
+              <Input
+                required
+                mono
+                placeholder="resource_id"
+                title={resourcePlaceholder(explainForm.resource_kind, t)}
+                list={explainForm.resource_kind === "builtin_capability" ? "builtin-capability-options" : undefined}
+                value={explainForm.resource_id}
+                onValueChange={(resource_id) => setExplainForm((f) => ({ ...f, resource_id }))}
+              />
+            </Field>
+            <Field
+              id={`${idBase}-explain-permission`}
+              label={t("grant.permission_label")}
+              hint={t(`grant.permission_hint_${explainForm.permission}`)}
             >
-              {permissionsForResource(explainForm.resource_kind).map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
-            <button type="submit" className={BUTTON_CLASS}>{t("explain")}</button>
+              <Select
+                value={explainForm.permission}
+                onValueChange={(permission) => setExplainForm((f) => ({ ...f, permission }))}
+                options={permissionsForResource(explainForm.resource_kind).map((k) => ({ value: k, label: t(`grant.permission.${k}`) }))}
+              />
+            </Field>
+            <Button type="submit" variant="primary">{t("explain")}</Button>
           </form>
           {explainResult ? (
             <div className="explain-result">
               <span className={explainResult.allowed ? "status-ok" : "status-stop"}>
                 {explainResult.allowed ? t("allowed") : t("denied")}
               </span>
-              <code>{explainResult.reason}</code>
+              {t.has(`explain_reason_${explainResult.reason}`) ? (
+                <span>{t(`explain_reason_${explainResult.reason}`)}</span>
+              ) : EXPLAIN_REASONS_WITHOUT_DETAIL.has(explainResult.reason) ? null : (
+                <code>{explainResult.reason}</code>
+              )}
               {explainResult.shadow ? <span className="pill shadow">{t("shadow_badge")}</span> : null}
               <span>{t("role_meta", { role: explainResult.access_context.workspace_role || "-" })}</span>
               <span>{t("groups_meta", { count: (explainResult.access_context.group_ids || []).length })}</span>
@@ -674,13 +847,6 @@ export default function AdminAccessPage() {
           min-width: 0;
           color: var(--c-ink);
         }
-        .access-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: flex-start;
-          gap: 16px;
-          margin-bottom: 18px;
-        }
         .access-grid {
           display: grid;
           grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -710,8 +876,7 @@ export default function AdminAccessPage() {
           font-weight: 620;
           letter-spacing: 0;
         }
-        .access-panel-head span,
-        .access-muted {
+        .access-panel-head span {
           color: var(--c-ink-3);
           font-size: 0.75rem;
         }
@@ -723,20 +888,26 @@ export default function AdminAccessPage() {
           align-items: end;
           margin-bottom: 12px;
         }
+        /* Create group: name and description side by side, the Space picker with its hint on its own row, then Create
+           on the right. Top alignment keeps every label on one line whatever hint a field carries. */
+        .access-group-form {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          align-items: start;
+          gap: var(--space-3) var(--space-2);
+        }
+        .access-group-form > :global(.access-group-form__wide),
+        .access-group-form__actions {
+          grid-column: 1 / -1;
+        }
+        .access-group-form__actions {
+          display: flex;
+          justify-content: flex-end;
+        }
         .grant-form {
           grid-template-columns: 140px minmax(160px, 1fr) 130px minmax(160px, 1fr) 110px 90px minmax(120px, 1fr) auto;
         }
         .explain-form {
           grid-template-columns: minmax(140px, 1fr) 140px minmax(160px, 1fr) 110px auto;
-        }
-        .access-field {
-          display: grid;
-          gap: 4px;
-          min-width: 0;
-        }
-        .access-field span {
-          font-size: 0.6875rem;
-          color: var(--c-ink-3);
         }
         .access-list {
           display: grid;
@@ -859,28 +1030,12 @@ export default function AdminAccessPage() {
           color: var(--c-pos-ink);
           font-weight: 650;
         }
-        .access-error {
-          border: 1px solid var(--c-err-line);
-          background: var(--c-err-soft);
-          color: var(--c-err-ink);
-          border-radius: 8px;
-          padding: 10px 12px;
-          margin-bottom: 14px;
-          font-size: 0.8125rem;
-        }
         .access-placeholder {
           padding: 40px;
           text-align: center;
           color: var(--c-ink-3);
         }
         @media (max-width: 900px) {
-          .access-header {
-            flex-direction: column;
-            align-items: stretch;
-          }
-          .access-header > button {
-            align-self: flex-start;
-          }
           .access-grid {
             grid-template-columns: minmax(0, 1fr);
           }

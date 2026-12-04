@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { AlertTriangle, Shield } from "@/components/icons";
+import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
@@ -74,9 +75,7 @@ export function TransferOwnerDialog({
         {t("warning")}
       </Notice>
       <div className="target-info">
-        <div className="target-info__avatar" aria-hidden="true">
-          {name.slice(0, 1).toUpperCase()}
-        </div>
+        <Avatar name={name} />
         <div className="target-info__body">
           <div className="target-info__name">{name}</div>
           <div className="target-info__email">{member.email}</div>

@@ -5,7 +5,9 @@ import { useTranslations } from "next-intl";
 import { Lock } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { AppLink } from "@/components/ui/button-link";
 import { ChatCard, ChatCardHint } from "@/components/ui/card";
+import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
 
 /**
  * Created-Agent receipt (Canvas Objects Spec part 2 §6): a success ChatCard with the name, saved resources and visibility, a secondary “Manage agent” and the primary “Start using”. Creation is acknowledged even
@@ -15,7 +17,7 @@ import { ChatCard, ChatCardHint } from "@/components/ui/card";
  * (docs/design/agent-release-beginner-experience.md, Item 2). The status line shows even when the saved
  * configuration can't be read, because creation itself succeeded.
  */
-export function AgentCreationReceipt({ name, visibility, created = true, summary, readFailed, onRetry, onManage, onUse, onOpenEvaluate, onOpenWho }: {
+export function AgentCreationReceipt({ name, visibility, created = true, summary, readFailed, onRetry, onManage, onUse, evaluateHref, whoHref }: {
   name: string;
   /** The audience the Agent was created with: `creator_only`, `team_wide`, or anything else for selected people. */
   visibility: string;
@@ -30,19 +32,21 @@ export function AgentCreationReceipt({ name, visibility, created = true, summary
   onRetry: () => void;
   onManage: () => void;
   onUse?: () => void;
-  /** Open the Agent's Evaluate tab. */
-  onOpenEvaluate?: () => void;
-  /** Open Configure › Who can use it. */
-  onOpenWho?: () => void;
+  /** The Agent's Evaluate tab (an app route). */
+  evaluateHref?: string;
+  /** Configure › Who can use it (an app route). */
+  whoHref?: string;
 }) {
   const t = useTranslations("create_subagent");
   const usable = Boolean(summary && onUse);
   const privateAgent = visibility === "creator_only";
+  // The release bar renames the Evaluate tab to Test cases; the receipt names the tab the Agent page shows.
+  const casesTab = useAgentReleaseBarCapability();
   const released = t(privateAgent ? "canvas_receipt_released_private" : visibility === "team_wide" ? "canvas_receipt_released_team" : "canvas_receipt_released_custom");
-  const link = (onClick: (() => void) | undefined) => function ReceiptLink(chunks: ReactNode) {
-    return onClick ? <button type="button" className="ui-card__inline-link" onClick={onClick}>{chunks}</button> : <>{chunks}</>;
+  const link = (href: string | undefined) => function ReceiptLink(chunks: ReactNode) {
+    return href ? <AppLink className="ui-card__inline-link" href={href}>{chunks}</AppLink> : <>{chunks}</>;
   };
-  const rich = { b: (chunks: ReactNode) => <strong>{chunks}</strong>, evaluate: link(onOpenEvaluate), who: link(onOpenWho) };
+  const rich = { b: (chunks: ReactNode) => <strong>{chunks}</strong>, evaluate: link(evaluateHref), who: link(whoHref) };
   return (
     <ChatCard
       intent="success"
@@ -75,7 +79,7 @@ export function AgentCreationReceipt({ name, visibility, created = true, summary
       {created ? <ol className="ui-card__steps" aria-label={t("canvas_receipt_steps_label")}>
         {/* Name only the action this receipt renders: "Start using" exists only with direct use enabled. */}
         <li>{usable ? t.rich("canvas_receipt_step_try", rich) : t.rich("canvas_receipt_step_try_mention", { ...rich, name: name || t("canvas_created_agent") })}</li>
-        <li>{t.rich(privateAgent ? "canvas_receipt_step_confidence_share" : "canvas_receipt_step_confidence", rich)}</li>
+        <li>{t.rich(`${privateAgent ? "canvas_receipt_step_confidence_share" : "canvas_receipt_step_confidence"}${casesTab ? "_cases" : ""}`, rich)}</li>
       </ol> : null}
     </ChatCard>
   );

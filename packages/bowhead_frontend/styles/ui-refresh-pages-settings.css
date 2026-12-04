@@ -450,20 +450,38 @@
 /* @section accept-a:personal —— page-by-page acceptance A · personal settings: page mappings.
  * Every selector starts with :root:root; no literal colors or --c-line. */
 
-/* ═══ Personal settings · memory (memory-v2-content.tsx): selected chip row and loading skeleton align with filter-row left
- * (filter row indented 50 on wide screens, no indent at ≤720; see globals.css memory page) ═══ */
+/* ═══ Personal settings · memory (memory-v2-content.tsx): selected chip row, loading skeleton and empty list align with
+ * filter-row left (filter row indented 50 on wide screens, no indent at ≤720; see globals.css memory page) ═══ */
 :root:root .memory-v2-filters + .ui-filter-chips {
   margin-left: 50px;
 }
 :root:root .memory-v2-filters + .ui-filter-chips + .ui-skeleton,
-:root:root .memory-v2-filters + .ui-skeleton {
+:root:root .memory-v2-filters + .ui-skeleton,
+:root:root .memory-v2-filters + .ui-filter-chips + .ui-state,
+:root:root .memory-v2-filters + .ui-state {
   margin: 12px 0 0 50px;
 }
 @media (max-width: 720px) {
   :root:root .memory-v2-filters + .ui-filter-chips,
   :root:root .memory-v2-filters + .ui-filter-chips + .ui-skeleton,
-  :root:root .memory-v2-filters + .ui-skeleton {
+  :root:root .memory-v2-filters + .ui-skeleton,
+  :root:root .memory-v2-filters + .ui-filter-chips + .ui-state,
+  :root:root .memory-v2-filters + .ui-state {
     margin-left: 0;
+  }
+}
+/* Memory page head (SettingsPageHeader): the learning switch keeps its 260–330 width beside the title, and takes the
+ * whole row once the head wraps below 720. */
+:root:root .memory-v2-head .ui-page-header__actions {
+  flex: 0 1 330px;
+  min-width: min(260px, 100%);
+}
+:root:root .memory-v2-head .memory-v2-learning {
+  width: 100%;
+}
+@media (max-width: 720px) {
+  :root:root .memory-v2-head .ui-page-header__actions {
+    flex-basis: 100%;
   }
 }
 
@@ -479,9 +497,6 @@
 /* ═══ Personal settings · account (profile.tsx): three group cards, left label/right control; save bar after display-name/answer-style changes ═══ */
 :root:root .legacy-profile-page {
   max-width: none;
-}
-:root:root .ui-page-desc.legacy-profile-desc {
-  margin-bottom: 24px;
 }
 :root:root .legacy-profile-row > .legacy-profile-label {
   width: auto;
@@ -665,18 +680,9 @@
 :root:root .pa-page {
   width: 100%;
 }
-:root:root .pa-heading {
-  display: block;
-  margin: 0 0 24px;
-}
-:root:root .pa-heading .pa-scope-icon {
-  display: none;
-}
-:root:root .pa-heading .ui-page-desc {
-  margin-bottom: 0;
-}
 :root:root .pa-team-link {
-  margin-top: 6px;
+  /* In the page head's meta row, which already sits 8 below the description. */
+  margin-top: 0;
   color: var(--c-accent-text);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
@@ -827,16 +833,6 @@
   max-width: none;
   margin: 0;
   padding: 0;
-}
-:root:root .legacy-acr-empty {
-  padding: 32px 16px;
-  border: 0;
-  border-radius: var(--r-4);
-  background: var(--c-surface);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
 }
 :root:root .legacy-acr-list {
   gap: 0;
@@ -1062,27 +1058,17 @@
 /* @section accept-a:people —— page-by-page acceptance A · team/members and space settings: page mappings.
  * Every selector starts with :root:root; no literal colors or --c-line. */
 
-/* ═══ Team settings · members (people.tsx): header only one primary action (your-role text becomes plain explanation, not badge);
- * toolbar search/role filters hide field names (placeholders explain, names screen-reader only), controls/buttons centered on same row ═══ */
-:root:root .settings-people-hero__actions > .people-role-pill.people-role-pill {
-  min-height: 0;
-  height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+/* ═══ Team settings · members (people.tsx): the head has one primary action, and the caller's role is plain text in its
+ * meta, not a badge; toolbar search/role filters hide field names (placeholders explain, names screen-reader only),
+ * controls/buttons centered on same row ═══ */
+:root:root .people-role-note {
   color: var(--c-ink-3);
   font-family: var(--font-control);
   font-size: var(--fs-sm);
-  font-weight: 400;
 }
-:root:root .settings-people-hero__actions > .people-role-pill.people-role-pill strong {
+:root:root .people-role-note strong {
   color: var(--c-ink-2);
   font-weight: 600;
-}
-:root:root .settings-people-hero__actions > .people-role-pill.people-role-pill svg {
-  display: none;
 }
 :root:root .people-list-toolbar {
   align-items: center;
@@ -1101,15 +1087,11 @@
 :root:root .people-list-toolbar__actions {
   align-items: center;
 }
-/* Page size: field name/dropdown on same line */
-:root:root .people-list-toolbar .people-page-size {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+/* Members table: why the Owner's and the viewer's own selection boxes are unavailable for bulk removal. */
+:root:root .team-members-table .member-cell__reason {
   color: var(--c-ink-3);
-  font-family: var(--font-control);
   font-size: var(--fs-sm);
-  white-space: nowrap;
+  line-height: 1rem;
 }
 :root:root .people-view-panel > .ui-filter-chips {
   margin-top: -6px;
@@ -1154,6 +1136,24 @@
   font-size: var(--fs-sm);
 }
 :root:root .ui-members-list > .ui-table-frame {
+  margin-top: 8px;
+}
+/* Member cell: display name over the email, as in the team member table */
+:root:root .ui-members-list .member-cell__name {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1rem;
+}
+:root:root .ui-members-list .member-cell__email {
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm);
+  line-height: 1rem;
+}
+/* Lowering a role: what the person loses, then the note when it is the caller's own role */
+:root:root .ui-members-demote-desc > p {
+  margin: 0;
+}
+:root:root .ui-members-demote-desc > p + p {
   margin-top: 8px;
 }
 
@@ -1322,6 +1322,10 @@
 :root:root .ui-integ-page {
   gap: 20px;
 }
+/* The page's grid gap spaces the shared head (SettingsPageHeader) from the content; drop its own bottom margin. */
+:root:root .ui-integ-page > .ui-page-header {
+  margin-bottom: 0;
+}
 /* ── Integration forms (config-form S6): a step's form is a settings group between the step cards, the step
  * eyebrow above its title. ── */
 :root:root .ui-integ-form-group .ui-group-head .ui-integ-eyebrow {
@@ -1337,7 +1341,7 @@
   line-height: 1.4;
   text-transform: none;
 }
-:root:root :is(.ui-integ-page-header, .ui-integ-detail-header) {
+:root:root .ui-integ-detail-header {
   align-items: flex-end;
   gap: 16px;
 }
@@ -1368,14 +1372,7 @@
 
 /* ── Integration: buttons (custom module buttons align with shared: control height, --r-2, filled secondary, accent primary, ghost back) ── */
 :root:root
-  :is(
-    .ui-integ-refresh-button,
-    .ui-integ-back-button,
-    .ui-integ-primary-button,
-    .ui-integ-secondary-button,
-    .ui-integ-copy-button,
-    .ui-integ-stage-action
-  ) {
+  :is(.ui-integ-primary-button, .ui-integ-secondary-button, .ui-integ-copy-button, .ui-integ-stage-action) {
   box-sizing: border-box;
   width: auto;
   height: auto;
@@ -1394,13 +1391,7 @@
   box-shadow: none;
 }
 :root:root
-  :is(
-    .ui-integ-refresh-button,
-    .ui-integ-back-button,
-    .ui-integ-secondary-button,
-    .ui-integ-copy-button,
-    .ui-integ-stage-action
-  ):hover:not(:disabled) {
+  :is(.ui-integ-secondary-button, .ui-integ-copy-button, .ui-integ-stage-action):hover:not(:disabled) {
   border-color: transparent;
   background: var(--c-fill-3);
   color: var(--c-ink);
@@ -1413,18 +1404,6 @@
 :root:root .ui-integ-primary-button:hover:not(:disabled) {
   background: var(--c-accent-hover);
 }
-/* Back: accent-text ghost button, left-aligned, not full width */
-:root:root .ui-integ-back-button {
-  justify-self: start;
-  margin-left: -8px;
-  padding: 0 8px;
-  background: transparent;
-  color: var(--c-accent-text);
-}
-:root:root .ui-integ-back-button:hover:not(:disabled) {
-  background: var(--c-fill-1);
-  color: var(--c-accent-text);
-}
 :root:root .ui-integ-copy-button {
   min-height: calc(var(--control-h-md) - 4px);
   padding: 0 10px;
@@ -1434,14 +1413,7 @@
   min-width: 0;
 }
 :root:root
-  :is(
-    .ui-integ-refresh-button,
-    .ui-integ-back-button,
-    .ui-integ-primary-button,
-    .ui-integ-secondary-button,
-    .ui-integ-copy-button,
-    .ui-integ-stage-action
-  ):focus-visible {
+  :is(.ui-integ-primary-button, .ui-integ-secondary-button, .ui-integ-copy-button, .ui-integ-stage-action):focus-visible {
   outline: 2px solid var(--c-focus);
   outline-offset: 2px;
 }
@@ -1463,16 +1435,7 @@
 
 /* ── Integration: cards (content surface + hairline border + --r-4, no shadow/accent border) ── */
 :root:root
-  :is(
-    .ui-integ-provider-card,
-    .ui-integ-callback-card,
-    .ui-integ-teams-config-card,
-    .ui-integ-teams-help,
-    .ui-integ-stage,
-    .ui-integ-stage-nav,
-    .ui-integ-side-card,
-    .ui-integ-action-bar
-  ) {
+  :is(.ui-integ-provider-card, .ui-integ-teams-config-card, .ui-integ-teams-help, .ui-integ-stage, .ui-integ-stage-nav, .ui-integ-side-card, .ui-integ-action-bar) {
   border: 0;
   border-radius: var(--r-4);
   background: var(--c-surface);
@@ -1481,7 +1444,7 @@
 :root:root .ui-integ-stage[open] {
   box-shadow: 0 0 0 var(--hairline) var(--c-separator);
 }
-:root:root :is(.ui-integ-provider-card, .ui-integ-callback-card) {
+:root:root .ui-integ-provider-card {
   gap: 12px;
   padding: 16px;
 }
@@ -1489,7 +1452,7 @@
   gap: 16px;
   padding: 16px;
 }
-:root:root :is(.ui-integ-callback-card strong, .ui-integ-slack-app-intro strong) {
+:root:root .ui-integ-slack-app-intro strong {
   font-family: var(--font-control);
   font-size: var(--fs-md);
   font-weight: 650;
@@ -1504,7 +1467,7 @@
   letter-spacing: normal;
   line-height: 1.4;
 }
-:root:root :is(.ui-integ-provider-description, .ui-integ-callback-card p) {
+:root:root .ui-integ-provider-description {
   color: var(--c-ink-3);
   font-size: 0.78125rem;
   line-height: 1.5;
@@ -2032,10 +1995,10 @@
     position: static;
     box-shadow: 0 0 0 var(--hairline) var(--c-separator);
   }
-  :root:root :is(.ui-integ-page-header, .ui-integ-detail-header) {
+  :root:root .ui-integ-detail-header {
     align-items: stretch;
   }
-  :root:root :is(.ui-integ-page-header, .ui-integ-detail-header) > :is(.ui-integ-refresh-button, .ui-integ-back-button, .ui-integ-secondary-button) {
+  :root:root .ui-integ-detail-header > .ui-integ-secondary-button {
     align-self: flex-start;
     width: auto;
   }
@@ -2742,24 +2705,7 @@
 /* @section accept-a:ai —— page-by-page acceptance A · AI/data: page mappings.
  * Every selector starts with :root:root; no literal colors or --c-line. */
 
-/* ═══ Shared ai group: header (title/description left, sole primary action right), toolbar, section titles ═══ */
-:root:root .ai-page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 16px;
-  margin: 0 0 24px;
-}
-:root:root .ai-page-head-text {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-:root:root .ai-page-head-actions {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  margin-left: auto;
-}
+/* ═══ Shared ai group: toolbar, section titles (page heads are the shared SettingsPageHeader) ═══ */
 :root:root .ai-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -3075,21 +3021,6 @@
   font-family: var(--font-control);
   font-size: var(--fs-sm);
 }
-:root:root :is(.ai-sa-empty, .ai-wf-empty) {
-  padding: 40px 24px;
-  border: 0;
-  border-radius: var(--r-4);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-}
-:root:root :is(.ai-sa-empty-title, .ai-wf-empty-title) {
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-}
-:root:root :is(.ai-sa-empty-body, .ai-wf-empty-body) {
-  margin-top: 4px;
-  font-size: 0.78125rem;
-  line-height: 1.5;
-}
 
 /* ═══ Team processes (workflows/page.tsx; cards same shape as built-in agents, reuse ai-sa-*) ═══ */
 :root:root .ai-wf-approvals {
@@ -3131,34 +3062,12 @@
 }
 
 /* ═══ Scheduled tasks (scheduled.tsx) ═══ */
-:root:root .ai-page-head .ui-page-desc {
-  margin-bottom: 0;
-}
-/* Root was vertical flex gap 22: header bottom margin supplies first-block gap 24, other blocks gap 12 */
+/* Root was vertical flex gap 22; blocks now gap 12. The route-level head above the page keeps its shared 24 below. */
 :root:root .ai-sched {
   gap: 12px;
   max-width: none;
 }
-:root:root .ai-sched > .ai-page-head {
-  margin-bottom: 12px;
-}
-:root:root .ai-sched .ai-page-head-text {
-  gap: 2px;
-}
-/* Breadcrumb: mono uppercase small text → regular auxiliary 12px */
-:root:root .ai-sched-eyebrow {
-  gap: 6px;
-  color: var(--c-ink-4);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  letter-spacing: normal;
-  line-height: 1.4;
-  text-transform: none;
-}
-:root:root .ai-sched-title-row {
-  gap: 10px;
-}
-/* 3 / 10 beside title: neutral badge, tabular digits */
+/* 3 / 10 under the description (head meta): neutral badge, tabular digits */
 :root:root .ai-sched-count {
   display: inline-flex;
   align-items: center;
@@ -3209,43 +3118,6 @@
   letter-spacing: normal;
   text-transform: none;
 }
-/* Empty state: one icon, explain what will appear here, one next step */
-:root:root .ai-sched-empty {
-  gap: 6px;
-  padding: 40px 24px;
-  border: 0;
-  border-radius: var(--r-4);
-  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
-}
-:root:root .ai-sched-empty-ico {
-  width: 36px;
-  height: 36px;
-  margin-bottom: 4px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--c-fill-2);
-  color: var(--c-ink-3);
-}
-:root:root .ai-sched-empty-ico svg {
-  width: 18px;
-  height: 18px;
-}
-:root:root .ai-sched-empty-title {
-  font-size: var(--fs-md);
-}
-:root:root .ai-sched-empty-body {
-  margin-bottom: 6px;
-  font-size: 0.78125rem;
-  line-height: 1.5;
-}
-:root:root .ai-sched-btnpri {
-  gap: 6px;
-  height: var(--control-h-md);
-  padding: 0 12px;
-  border-radius: var(--r-2);
-  font-family: var(--font-control);
-}
-
 /* @section accept-a:look —— page-by-page acceptance A · appearance/everyday: page mappings.
  * Every selector starts with :root:root; no literal colors or --c-line. */
 
@@ -3640,20 +3512,6 @@
 :root:root .cs-page {
   width: 100%;
 }
-:root:root .cs-page__header {
-  margin-bottom: 24px;
-}
-:root:root .cs-back {
-  min-height: var(--control-h-md);
-  color: var(--c-accent-text);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-}
-:root:root .cs-back:focus-visible {
-  outline: 2px solid var(--c-focus);
-  outline-offset: 2px;
-  border-radius: var(--r-1);
-}
 :root:root .cs-editor-layout {
   gap: 24px;
 }
@@ -3756,5 +3614,63 @@
   }
   :root:root .ai-tools-card .tool-source-card-availability {
     gap: 8px !important;
+  }
+}
+
+/* Memory page Banners (build slice C4): keep the 14px gap the hand-written .memory-v2-warning had above them. */
+:root:root .ui-banner.memory-v2-refresh-banner {
+  margin: 14px 0 0;
+}
+
+/* A destructive group action (clear the configuration) sits apart, last in its group. */
+:root:root .ui-group > .ui-group-danger {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: var(--hairline) solid var(--c-separator);
+}
+:root:root .ui-feishu-subscriptions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+:root:root .ui-feishu-setup-group {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 12px;
+  border: 1px solid var(--c-separator);
+  border-radius: var(--r-3);
+  background: var(--c-bg);
+}
+
+:root:root .ui-feishu-setup-group h3 {
+  margin: 0 0 4px;
+  font: 650 var(--fs-md)/1.4 var(--font-control);
+}
+
+:root:root .ui-feishu-setup-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--c-separator);
+}
+
+:root:root .ui-feishu-setup-value code {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 620px) {
+  :root:root .ui-feishu-subscriptions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

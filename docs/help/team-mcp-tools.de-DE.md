@@ -6,10 +6,10 @@ Soll jedes Mitglied beim Dienst sein eigenes Konto statt eines geteilten verwend
 
 ## MCP-Verbindung auf Teamebene einrichten
 
-1. Öffnen Sie **Fähigkeiten → Tools → Werkzeugquellen verwalten** (Tab **Externe Werkzeugquellen**).
+1. Öffnen Sie **Fähigkeiten → Tools → Team-Tool-Verbindungen verwalten** (Tab **Externe Werkzeugquellen**).
 2. Fügen Sie einen MCP-Dienst mit Namen, Serveradresse und der erforderlichen Authentifizierung hinzu.
-3. Lassen Sie Bowra die verfügbaren Tools ermitteln und wählen Sie nur die Tools aus, die das Team benötigt.
-4. Speichern Sie die Verbindung und prüfen Sie ihren Status.
+3. Wählen Sie **Tools lesen** und lassen Sie Bowra die verfügbaren Tools ermitteln und wählen Sie nur die Tools aus, die das Team benötigt.
+4. Speichern Sie die Verbindung und prüfen Sie ihren Status. Schließen Sie den Assistenten, nachdem Sie eine Adresse eingegeben oder Tools gelesen haben, fragt er zuerst **Diese Änderungen verwerfen?**
 
 Verwenden Sie nur vertrauenswürdige Dienste und Zugangsdaten mit den geringstmöglichen Rechten. Prüfen Sie bei jedem Tool, welche Informationen an den externen Dienst übertragen werden und ob dieser Änderungen ausführen kann. In einer Cloud-Bereitstellung muss der Dienst über öffentliches HTTPS erreichbar sein; interne Bereitstellungen können interne Adressen verwenden.
 Wenn der Dienst OAuth verwendet, melden Sie sich mit einem Konto an, dessen zugängliche Inhalte mit dem Team geteilt werden dürfen. Agents berechtigter Mitglieder verwenden die Rechte dieses Kontos. Wählen Sie nach der Autorisierung die Tools der Quelle, speichern Sie die Auswahl und aktivieren Sie die Quelle. Filtern Sie lange Listen nach Kategorie und wählen Sie die angezeigten Ergebnisse gesammelt aus oder ab. Falls der Dienst die Rücksprungadresse ablehnt, öffnen Sie Bowhead über einen verifizierten öffentlichen HTTPS-Zugang und autorisieren Sie erneut.
@@ -81,7 +81,7 @@ Wenn Ihre Bereitstellung n8n-Workflow-Tools aktiviert, kann eine MCP-Quelle, die
 3. Wählen Sie neben einem Workflow **Prüfen**. Wählen Sie die Kategorie danach, was der Workflow mit Daten tut, schreiben Sie die Beschreibung, die das Modell liest, und prüfen Sie das Eingabeschema: die Felder des Webhook-Request-Bodys. Der Entwurf listet die Felder, die die veröffentlichte Version liest; ergänzen Sie Typen und kennzeichnen Sie Pflichtfelder.
 4. Wählen Sie **Freigeben**. Ab der nächsten Aufgabe ist der Workflow ein Tool.
 
-Der Assistent kann freigegebene Workflows in jeder Aufgabe verwenden. Um einem eigenen Agent die Workflows einer Quelle zu geben, erstellen Sie unter **Team-Einstellungen → Plugins** ein Plugin aus der Vorlage **n8n-Workflows** und wählen dieses Plugin im Agent aus.
+Der Assistent kann freigegebene Workflows in jeder Aufgabe verwenden. Um einem eigenen Agent die Workflows einer Quelle zu geben, erstellen Sie unter **Fähigkeitszentrum → Plugins → Team-Plugins verwalten** ein Plugin aus der Vorlage **n8n-Workflows** und wählen dieses Plugin im Agent aus.
 
 Gut zu wissen:
 

@@ -51,14 +51,14 @@ const SURFACES: Array<[string, ReactElement]> = [
 describe("workflow-solidify i18n", () => {
   it("zh-CN：与原中文逐字一致", () => {
     expect(text(SURFACES[0][1], "zh-CN")).toBe(
-      "草稿预览②触发 · 参数③形态 · 可见完成team 共享 skill全 team 可见error · 没跑起来a.py部分2s按意图现场实现",
+      "草稿预览②触发 · 参数③形态 · 可见完成团队共享技能全团队可见出错 · 没跑起来a.py部分2s按意图现场实现",
     );
     const card = text(<SolidifyCard scenario="step1" />, "zh-CN");
     expect(card).toContain("第 ② 步未抓到全文脚本——保留为「按意图现场实现」，不伪造半截代码。其余步骤已带可复用脚本。");
     expect(card).toContain("执行步骤body_md · 4 步");
     expect(card).toContain("触发：渠道毛利 / 口径核对 / 毛利异常");
     expect(text(<SolidifyCard scenario="conflict" />, "zh-CN")).toContain(
-      "同 team 已存在名为 channel-margin-reconcile 的流程，换个名字再保存。",
+      "团队里已有名为 channel-margin-reconcile 的技能，换个名字再保存。",
     );
     expect(text(<ManagePage scope="team" />, "zh-CN")).toContain("林珂 · 6.2 KB · 更新于 昨天");
     expect(text(<ManagePage scope="personal" />, "zh-CN")).toContain("3 个流程");

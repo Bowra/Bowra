@@ -318,7 +318,8 @@ async def _start_turn(app: Any, connection: SlackConnection, user: Any, workspac
         spawn_turn,
     )
 
-    session_id = _session_id(connection, channel_id, thread_ts, user.id)
+    orchestrator = getattr(app.state, "orchestrator", None)
+    session_id = await _current_session_id(orchestrator, connection, channel_id, thread_ts, user.id)
     language_context = await resolve_channel_turn_language(
         app,
         user_id=user.id,
@@ -329,7 +330,6 @@ async def _start_turn(app: Any, connection: SlackConnection, user: Any, workspac
     )
     # Refusals, the processing notice, and mirrored cards all use this turn's language.
     locale = language_context.ui_language
-    orchestrator = getattr(app.state, "orchestrator", None)
     workspace = await app.state.user_store.get_workspace(workspace_id)
     if orchestrator is None or workspace is None:
         await _post(connection, channel_id, im_interface_message("slack_not_ready", locale), thread_ts)
@@ -642,7 +642,9 @@ async def _copy_locale(
             user_id = await _store_for_app(app).get_identity(connection.id, slack_user_id)
         except Exception:  # noqa: BLE001 - The identity lookup only selects the copy language.
             logger.warning("slack.copy_locale_identity_failed connection=%s", connection.id)
-    session_id = _session_id(connection, channel_id, thread_ts, user_id) if user_id and channel_id else None
+    session_id = None
+    if user_id and channel_id:
+        session_id = await _current_session_id(getattr(app.state, "orchestrator", None), connection, channel_id, thread_ts, user_id)
     return await resolve_channel_copy_locale(
         app,
         user_id=user_id,
@@ -657,6 +659,13 @@ async def _copy_locale(
 def _session_id(connection: SlackConnection, channel_id: str, thread_ts: str, user_id: str) -> str:
     """Bowhead session for one Slack thread and user; shared by turns and their receipts."""
     return f"slack:{connection.id}:{channel_id}:{thread_ts}:{user_id}"
+
+
+async def _current_session_id(orchestrator: Any, connection: SlackConnection, channel_id: str, thread_ts: str, user_id: str) -> str:
+    from bowhead_gateway.turn_service import current_im_session_id
+
+    original = _session_id(connection, channel_id, thread_ts, user_id)
+    return await current_im_session_id(orchestrator, original, "s_slack_")
 
 
 def _store_for_app(app: Any) -> SlackStore:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
+from pydantic import AfterValidator, BaseModel, Field
 
 
 def _normalize_scope(v: str) -> str:
@@ -149,20 +149,9 @@ class KbFileDTO(BaseModel):
     # user adds the newer version. Shown only to the file's owner.
     newer_version: KbNewerVersionDTO | None = None
 
-    @model_serializer(mode="wrap")
-    def _knowledge_base_while_enabled(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:
-        """With FEATURE_KNOWLEDGE_BASES off, JSON (API responses) keeps today's fields exactly."""
-        data = handler(self)
-        if info.mode == "json" and isinstance(data, dict) and "knowledge_base_id" in data:
-            from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
-
-            if not knowledge_bases_enabled():
-                data.pop("knowledge_base_id")
-        return data
-
 
 class KbFileScopePatchRequest(BaseModel):
-    """PATCH /api/v1/kb/files/{file_id}/scope body."""
+    """The new scope of a file moved to a knowledge base in another home."""
 
     new_scope: KbScopeIn
     new_scope_id: str
@@ -175,7 +164,7 @@ class KbSearchRequest(BaseModel):
     query: str = Field(min_length=1)
     top_k: int | None = Field(default=None, ge=1, le=50, strict=True)
     scope_filter: list[KbScopeIn] | None = None
-    # One knowledge base's deep search (FEATURE_KNOWLEDGE_BASES); ignored while the switch is off.
+    # One knowledge base's deep search; omitted searches as before.
     knowledge_base_id: str | None = Field(default=None, max_length=64)
 
 

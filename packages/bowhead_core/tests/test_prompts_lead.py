@@ -170,7 +170,7 @@ def test_lead_prompt_deck_routing_keyword_present() -> None:
     """pptx-from-template M3w.2 (RD-8) + subagent-unification (consultant capstone):
     the LIVE Lead prompt must route deck/PPT requests (uploaded .pptx → "出/做 a PPT
     in this format") to a spawn — else the Lead chat-deflects (the prod
-    s_a9b693829c3d tool_count=0 root cause). As of the consultant capstone, deck
+    an observed conversation tool_count=0 root cause). As of the consultant capstone, deck
     requests route to **consultant** (its contract is the deck), while reports still
     route to compute. Content-level assertion only — LLM routing behavior is
     validated by dogfood, not a single-point prompt test (feedback_llm_emit_test_ill_posed)."""

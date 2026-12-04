@@ -149,9 +149,10 @@ test.describe("最大化快捷键 ⌘⇧\\ / Ctrl+Shift+\\", () => {
     })));
     await page.waitForTimeout(200);
     await expect(page.locator(".v2-workspace.canvas-maxed")).toHaveCount(0);
-    // Button hint includes shortcut.
-    const maxBtn = page.locator(".r-actions .v2-icon-btn").first();
-    await expect(maxBtn).toHaveAttribute("title", /Shift|⇧/);
+    // Button hint (the shared tooltip) includes shortcut.
+    const maxBtn = page.locator(".r-actions .ui-icon-btn").first();
+    await maxBtn.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(/Shift|⇧/);
   });
 });
 
@@ -215,7 +216,7 @@ test.describe("「成果」有新内容的圆点", () => {
     await open(page);
     await hydrate(page, SECTIONS);
     await expect(page.getByRole("separator")).toBeVisible();
-    await page.locator(".r-actions .v2-icon-btn").nth(1).click();
+    await page.locator(".r-actions .ui-icon-btn").nth(1).click();
     const edge = page.locator(".v2-ws-edge--canvas");
     await expect(edge).toBeVisible();
     await expect(edge).not.toHaveAttribute("data-has-new", "1");
@@ -227,7 +228,7 @@ test.describe("「成果」有新内容的圆点", () => {
     expect(await hitsItself(edge.locator(".v2-ws-new-count"))).toBe(true);
     await edge.click();
     await expect(page.getByRole("separator")).toBeVisible();
-    await page.locator(".r-actions .v2-icon-btn").nth(1).click();
+    await page.locator(".r-actions .ui-icon-btn").nth(1).click();
     await expect(page.locator(".v2-ws-edge--canvas")).not.toHaveAttribute("data-has-new", "1");
   });
 });
@@ -326,7 +327,7 @@ test.describe("报告 AI 改写：草稿与失败重试", () => {
     await narr.hover();
     await aiBtn.click();
     await input.fill("压到三句话");
-    await page.locator(".rc-ai-bar .legacy-rc-ai-close").click();
+    await page.locator(".rc-ai-bar").getByRole("button", { name: "关闭" }).click();
     await expect(input).toHaveCount(0);
     await narr.hover();
     await aiBtn.click();

@@ -1,4 +1,5 @@
 import { cleanup, render, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { toolDisplay } from "@/lib/tool-display";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -105,6 +106,33 @@ const CAPABILITY_REPORT = {
   },
 };
 
+/** The page's one collapsed Technical details section, found by its audience note. */
+function technicalDetails(): HTMLDetailsElement {
+  return screen.getByText("给管理员和创建者").closest("details") as HTMLDetailsElement;
+}
+
+function trustPanel(): HTMLElement {
+  return screen.getByRole("heading", { name: "信任与权限" }).closest("aside") as HTMLElement;
+}
+
+function trustRow(label: string): HTMLElement {
+  return within(trustPanel()).getByText(label).closest("div") as HTMLElement;
+}
+
+function trustLabels(): Array<string | null | undefined> {
+  return Array.from(trustPanel().querySelectorAll("dl > div")).map((row) => row.querySelector("dt")?.textContent);
+}
+
+const BUILT_IN = {
+  ...ITEM,
+  source: { kind: "system" as const, owner_label: "Bowhead", owner_user_id: null },
+  risk: { level: "managed", reasons: [] },
+  assignment: { status: "system_required" as const, source: "system", row_version: null },
+  availability: { discoverable: true, hireable: false, runnable: true, reasons: [] },
+  actions: { ...ITEM.actions, hire: false },
+  quality_evidence: { kind: "agent_quality_evidence" as const, schema_version: 1 as const, status: "missing", suites: [] },
+};
+
 describe("AgentDetail", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/agents/detail/?id=osa_1");
@@ -145,11 +173,11 @@ describe("AgentDetail", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "聘用这个智能体" }));
     await waitFor(() => expect(getAgentDetail).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole("button", { name: "停用个人使用" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "为我关闭" })).toBeTruthy();
     expect(screen.getByText(/操作已成功，但最新状态暂时无法刷新/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Finance Partner" })).toBeTruthy();
-    expect(screen.getByText("已加入“我的智能体团队”并启用")).toBeTruthy();
-    expect(screen.getByText(/主控智能体会在任务与能力匹配时考虑这个智能体/)).toBeTruthy();
+    expect(screen.getByText("已聘用，可以在对话里用。")).toBeTruthy();
+    expect(screen.queryByText("聘用后才能在对话里用。")).toBeNull();
     expect(screen.getByRole("link", { name: "管理已聘用智能体" })).toBeTruthy();
   });
 
@@ -157,16 +185,15 @@ describe("AgentDetail", () => {
     renderIntl(<AgentDetail />);
 
     expect(await screen.findByText(/查询获授权的业务数据/)).toBeTruthy();
-    expect(screen.getByText("能力定义已登记，实现证据仍待复核")).toBeTruthy();
-    expect(screen.getByText("当前对你不可用")).toBeTruthy();
+    // The verification log is folded into Technical details, never on the capability row itself.
+    const details = technicalDetails();
+    expect(within(details).getByText("能力定义已登记，实现证据仍待复核")).toBeTruthy();
+    expect(within(details).getByText("当前对你不可用")).toBeTruthy();
     // 116 dogfood 1.5.25: contract identifiers are not part of the reader's view; they sit behind "Technical details".
-    const toggle = screen.getByRole("button", { name: "技术详情" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
-    expect(panel.hidden).toBe(true);
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(panel.hidden).toBe(false);
+    // The shared Disclosure: a native details, closed until the reader opens it.
+    expect(details.open).toBe(false);
+    details.open = true;
+    const panel = details.querySelector<HTMLElement>(".am-capability-details-panel")!;
     expect(within(panel).getByText("dataset.request.v1").tagName).toBe("CODE");
     expect(within(panel).getByText("dataset.v1")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "复制 dataset.request.v1" })).toBeTruthy();
@@ -199,7 +226,7 @@ describe("AgentDetail", () => {
     expect(await screen.findByRole("heading", { name: "用到的插件和工具" })).toBeTruthy();
     expect(screen.getByText("数据分析")).toBeTruthy();
     expect(screen.getByText("插件 · v1")).toBeTruthy();
-    expect(screen.getByText("你的团队已停用")).toBeTruthy();
+    expect(screen.getByText("团队已关闭")).toBeTruthy();
   });
 
   it("does not call an owner's existing assignment a deliberate hire", async () => {
@@ -242,7 +269,57 @@ describe("AgentDetail", () => {
     expect(screen.getByText("管理员已限制你使用")).toBeTruthy();
     expect(screen.queryByText(/申请/)).toBeNull();
     expect(screen.queryByText("已加入“我的智能体团队”并启用")).toBeNull();
+    expect(screen.queryByText("已聘用，可以在对话里用。")).toBeNull();
     expect(within(panel).getByRole("link", { name: "管理已聘用智能体" })).toBeTruthy();
+  });
+
+  it("says once that a built-in Agent is included, without pointing at the hired list", async () => {
+    vi.mocked(getAgentDetail).mockResolvedValueOnce(BUILT_IN);
+    renderIntl(<AgentDetail />);
+
+    expect(await screen.findAllByText("已包含：主助手会在合适的时候请它帮忙，不用聘用。")).toHaveLength(1);
+    expect(screen.queryByText(/无需单独聘用/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "智能体启用状态" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "管理已聘用智能体" })).toBeNull();
+  });
+
+  it("tells a member who has not hired a team Agent that hiring comes first", async () => {
+    renderIntl(<AgentDetail />);
+
+    expect(await screen.findByText("聘用后才能在对话里用。")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "聘用这个智能体" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "智能体启用状态" })).toBeNull();
+  });
+
+  it("tells a hire it can be used in chat, and names a dependency that is not available", async () => {
+    vi.mocked(getAgentDetail).mockResolvedValueOnce({
+      ...ITEM,
+      assignment: { status: "active", source: "user_hired", row_version: 1 },
+      availability: { discoverable: true, hireable: false, runnable: true, reasons: [], limited: { name: "网页搜索", name_en: "Web search", more: 0 } },
+      actions: { ...ITEM.actions, hire: false, disable: true },
+    } as never);
+    renderIntl(<AgentDetail />);
+
+    const line = (await screen.findByText("已聘用，可以在对话里用。")).closest(".am-detail-status") as HTMLElement;
+    expect(within(line).getByRole("link", { name: "管理已聘用智能体" })).toBeTruthy();
+    expect(within(line).getByText("它要用到的 网页搜索 目前不可用，相关能力用不了，其余照常。")).toBeTruthy();
+    expect(screen.queryByText("聘用后才能在对话里用。")).toBeNull();
+    expect(screen.queryByRole("region", { name: "智能体启用状态" })).toBeNull();
+  });
+
+  it("keeps the panel for a hire whose dependencies are not ready", async () => {
+    vi.mocked(getAgentDetail).mockResolvedValueOnce({
+      ...ITEM,
+      assignment: { status: "active", source: "user_hired", row_version: 1 },
+      availability: { discoverable: true, hireable: false, runnable: false, reasons: [], public_reason: null },
+      actions: { ...ITEM.actions, hire: false },
+    } as never);
+    renderIntl(<AgentDetail />);
+
+    const panel = await screen.findByRole("region", { name: "智能体启用状态" });
+    expect(within(panel).getByText("已加入“我的智能体团队”并启用")).toBeTruthy();
+    expect(within(panel).getByText(/它依赖的东西还没就绪/)).toBeTruthy();
+    expect(screen.queryByText("已聘用，可以在对话里用。")).toBeNull();
   });
 
   it("does not point at the hired list for an Agent the viewer never hired", async () => {
@@ -282,6 +359,7 @@ describe("AgentDetail", () => {
     renderIntl(<AgentDetail />);
 
     expect(await screen.findByText("验证进行中")).toBeTruthy();
+    expect(screen.getByText("验证进行中").closest("details")).toBe(technicalDetails());
     expect(screen.queryByText("已验证，当前可用")).toBeNull();
   });
 
@@ -308,12 +386,49 @@ describe("AgentDetail", () => {
     });
     renderIntl(<AgentDetail />);
 
-    const toggle = await screen.findByRole("button", { name: "技术详情" });
-    fireEvent.click(toggle);
-    expect(screen.getByText("capi_data_query_native@1").closest("[hidden]")).toBeNull();
-    const repair = screen.getByRole("link", { name: "检查 Tool · bi_query" });
+    // The manager's to-do sits at the top of the main column, one line per affected capability.
+    const notice = (await screen.findByText("需要你处理")).closest("section") as HTMLElement;
+    const label = toolDisplay("bi_query").label;
+    expect(label).not.toBe("bi_query");
+    expect(within(notice).getByText(`「查询与分析数据」依赖的工具「${label}」在团队里还没就绪。`)).toBeTruthy();
+    // The repair link names the Tool as people know it, not its ref.
+    const repair = within(notice).getByRole("link", { name: `检查工具「${label}」` });
     expect(repair.getAttribute("href")).toContain("from_agent=osa_1");
-    expect(screen.getByText("另有 1 项运行时依赖会在执行前检查。")).toBeTruthy();
+    expect(screen.queryByText(/项必要依赖需要处理/)).toBeNull();
+    // The implementation ref and the runtime-dependency count stay with the technical evidence.
+    const details = technicalDetails();
+    expect(within(details).getByText("capi_data_query_native@1")).toBeTruthy();
+    expect(within(details).getByText("另有 1 项运行时依赖会在执行前检查。")).toBeTruthy();
+    expect(within(notice).queryByText(/运行时依赖/)).toBeNull();
+  });
+
+  it("shows the exact ref instead of a repair link when the viewer cannot open the Tool settings", async () => {
+    vi.mocked(getAgentCapabilityReport).mockResolvedValueOnce({
+      ...CAPABILITY_REPORT,
+      capabilities: CAPABILITY_REPORT.capabilities.map((capability) => ({
+        ...capability,
+        management: {
+          implementation_ref: null,
+          implementation_lifecycle: null,
+          missing_dependencies: [{ kind: "skill" as const, ref: "weekly-report" }],
+          unresolved_dependencies: [],
+        },
+      })),
+    });
+    renderIntl(<AgentDetail />);
+
+    const notice = (await screen.findByText("需要你处理")).closest("section") as HTMLElement;
+    expect(within(notice).getByText("「查询与分析数据」依赖的技能「weekly-report」在团队里还没就绪。")).toBeTruthy();
+    expect(within(notice).getByText("weekly-report", { selector: "code" })).toBeTruthy();
+    expect(within(notice).queryByRole("link")).toBeNull();
+  });
+
+  it("shows no attention notice to people the report gives no management evidence", async () => {
+    renderIntl(<AgentDetail />);
+
+    expect(await screen.findByText(/查询获授权的业务数据/)).toBeTruthy();
+    expect(screen.queryByText("需要你处理")).toBeNull();
+    expect(screen.queryByRole("link", { name: /检查工具/ })).toBeNull();
   });
 
   it("says a built-in Agent's listing is managed by the system, not that it needs attention", async () => {
@@ -344,8 +459,9 @@ describe("AgentDetail", () => {
     renderIntl(<AgentDetail />);
 
     expect(await screen.findByRole("heading", { name: "Finance Partner" })).toBeTruthy();
-    expect(screen.getByText("结果契约证据当前未开放")).toBeTruthy();
+    expect(within(technicalDetails()).getByText("职责对齐检查当前未开放")).toBeTruthy();
     expect(screen.getByText(/查询你有权访问的企业数据并完成汇总、比较或诊断/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "可以这样问它" })).toBeNull();
   });
 
   it("separates a capability evidence outage from the Agent detail response", async () => {
@@ -353,17 +469,37 @@ describe("AgentDetail", () => {
     renderIntl(<AgentDetail />);
 
     expect(await screen.findByRole("heading", { name: "Finance Partner" })).toBeTruthy();
-    expect(screen.getByText("结果契约证据暂时无法刷新")).toBeTruthy();
+    expect(within(technicalDetails()).getByText("职责对齐检查暂时无法刷新")).toBeTruthy();
     expect(screen.queryByText("暂时无法加载这个智能体，请稍后重试。")).toBeNull();
   });
 
-  it("explains how Agent, Skill, and Tool contribute without inventing dependencies", async () => {
+  it("explains Plugin, Tool, and Skill through the workbench explainer instead of fixed concept cards", async () => {
     renderIntl(<AgentDetail />);
 
-    expect(await screen.findByRole("heading", { name: "智能体 · 负责目标" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Skill · 提供方法" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Tool · 执行操作" })).toBeTruthy();
-    expect(screen.getByText(/不会增加任何数据权限/)).toBeTruthy();
+    const heading = await screen.findByRole("heading", { name: "它能替你做什么" });
+    const row = heading.parentElement as HTMLElement;
+    expect(within(row).getByText("插件、工具、技能有什么区别？")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "插件、工具、技能有什么区别？" }));
+    const popover = await screen.findByRole("dialog", { name: "插件、工具、技能有什么区别？" });
+    expect(within(popover).getByText(/^工具：/)).toBeTruthy();
+    expect(within(popover).getByText(/^技能：/)).toBeTruthy();
+    expect(within(popover).getByText(/^插件：/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "智能体 · 负责目标" })).toBeNull();
+    expect(screen.queryByText("能力说明")).toBeNull();
+  });
+
+  it("lists each capability by name and one sentence, without a state line", async () => {
+    renderIntl(<AgentDetail />);
+
+    const list = (await screen.findByRole("heading", { name: "查询与分析数据", level: 3 })).closest(".am-capability-list") as HTMLElement;
+    expect(within(list).getByText("查询获授权的业务数据，并返回带可追溯上下文的结构化数据集。")).toBeTruthy();
+    expect(within(list).queryByText("当前对你不可用")).toBeNull();
+    expect(within(list).queryByText("技术详情")).toBeNull();
+    expect(list.querySelector(".am-capability-state")).toBeNull();
+    // The old drift card with its direct counts no longer sits in the main column.
+    const main = list.closest(".am-detail-main") as HTMLElement;
+    const counts = within(main).getByText("直接使用的工具");
+    expect(counts.closest("details")).toBe(technicalDetails());
   });
 
   it("separates listing rules, semantic checks, runtime evidence, and Tool effect", async () => {
@@ -373,14 +509,21 @@ describe("AgentDetail", () => {
     });
     renderIntl(<AgentDetail />);
 
+    // The audit rows moved from the trust panel into Technical details, unchanged.
     expect(await screen.findByText("介绍规则已检查")).toBeTruthy();
-    expect(screen.getByText("语义安全检查尚未运行")).toBeTruthy();
-    expect(screen.getByText("尚未生成当前版本的运行时证据").closest("dd")?.getAttribute("data-state")).toBe("unknown");
-    expect(screen.getByText("可能修改外部系统中的内容")).toBeTruthy();
-    expect(screen.getByText("智能体调度状态")).toBeTruthy();
-    expect(screen.getByText("聘用后进入调度候选")).toBeTruthy();
-    expect(screen.getByText("该状态不代表每项 Outcome 已验证。")).toBeTruthy();
+    const details = technicalDetails();
+    expect(within(details).getByText("介绍规则已检查")).toBeTruthy();
+    expect(within(details).getByText("语义安全检查尚未运行")).toBeTruthy();
+    expect(within(details).getByText("尚未生成当前版本的运行时证据").closest("dd")?.getAttribute("data-state")).toBe("unknown");
+    expect(within(details).getByText("可能修改外部系统中的内容")).toBeTruthy();
+    expect(within(details).getByText("智能体调度状态")).toBeTruthy();
+    expect(within(details).getByText("聘用后进入调度候选")).toBeTruthy();
+    expect(within(details).getByText("该状态不代表每项结果都已验证。")).toBeTruthy();
     expect(screen.queryByText("已检查", { exact: true })).toBeNull();
+    const panel = trustPanel();
+    for (const label of ["介绍内容检查", "运行时安全证据", "运行操作风险", "效果证据", "智能体调度状态", "加入来源"]) {
+      expect(within(panel).queryByText(label)).toBeNull();
+    }
   });
 
   it("does not call a released version untested when no suite was run on its own", async () => {
@@ -396,12 +539,17 @@ describe("AgentDetail", () => {
     });
     renderIntl(<AgentDetail />);
 
-    const panel = (await screen.findByRole("heading", { name: "信任与权限" })).closest("aside") as HTMLElement;
-    const row = within(panel).getByText("效果证据").closest("div") as HTMLElement;
+    await screen.findByRole("heading", { name: "信任与权限" });
+    const tests = trustRow("测试结果");
+    expect(within(tests).getByText("还没单独运行").closest("dd")?.getAttribute("data-state")).toBe("missing");
+    // No case has run on its own, so there is no pass count to quote.
+    expect(within(tests).queryByText(/条用例通过/)).toBeNull();
+    const row = within(technicalDetails()).getByText("效果证据").closest("div") as HTMLElement;
     expect(within(row).getByText("还没单独运行").closest("dd")?.getAttribute("data-state")).toBe("missing");
     expect(within(row).getByText("这里只统计单独运行的评测；发布前的「测试这次修改」不计入。")).toBeTruthy();
-    const suite = screen.getByText("安全执行契约").closest("article") as HTMLElement;
-    expect(within(suite).getByText("还没单独运行")).toBeTruthy();
+    // A suite that never ran has no result to show: the trust row's one line replaces the zero-filled card (116, 1.8.27).
+    expect(screen.queryByRole("heading", { name: "这个版本真正测过什么" })).toBeNull();
+    expect(screen.queryByText("安全执行契约")).toBeNull();
     expect(screen.queryByText("尚未测试")).toBeNull();
   });
 
@@ -417,15 +565,109 @@ describe("AgentDetail", () => {
     });
     renderIntl(<AgentDetail />);
 
-    const panel = (await screen.findByRole("heading", { name: "信任与权限" })).closest("aside") as HTMLElement;
-    expect(within(panel).getByText("当前有效")).toBeTruthy();
+    await screen.findByRole("heading", { name: "信任与权限" });
+    const tests = trustRow("测试结果");
+    expect(within(tests).getByText("当前有效")).toBeTruthy();
+    expect(within(tests).getByText("3/3 条用例通过")).toBeTruthy();
     expect(screen.queryByText(/发布前的「测试这次修改」不计入/)).toBeNull();
   });
 
-  it("labels team listing copy as the creator's original", async () => {
+  it("offers a built-in Agent one example question per capability, at most three", async () => {
+    const capabilities = [
+      ["cap_data_query", "查询与分析数据", ["比较本季度和上季度的收入。", "列出收入最高的十个客户。"]],
+      ["cap_visualize", "制作图表与视觉内容", ["制作一张解释月度趋势的图表。"]],
+      ["cap_report", "撰写报告", ["根据这些结论生成一份管理报告。"]],
+      ["cap_analysis", "分析与推理", ["解释主要驱动因素并建议下一步行动。"]],
+    ] as const;
+    vi.mocked(getAgentDetail).mockResolvedValueOnce({
+      ...BUILT_IN,
+      capabilities: capabilities.map(([id]) => ({ id, label_key: id, label: id, category: "data" })),
+    });
+    vi.mocked(getAgentCapabilityReport).mockResolvedValueOnce({
+      ...CAPABILITY_REPORT,
+      capabilities: capabilities.map(([id, name, examples]) => ({ ...CAPABILITY_REPORT.capabilities[0], id, name, task_examples: [...examples] })),
+    });
     renderIntl(<AgentDetail />);
 
-    expect(await screen.findByText(/创建者原文/)).toBeTruthy();
+    const section = (await screen.findByRole("heading", { name: "可以这样问它" })).closest("section") as HTMLElement;
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText("比较本季度和上季度的收入。")).toBeTruthy();
+    expect(within(rows[0]).getByText("查询与分析数据")).toBeTruthy();
+    expect(within(rows[1]).getByText("制作一张解释月度趋势的图表。")).toBeTruthy();
+    expect(within(rows[2]).getByText("撰写报告")).toBeTruthy();
+    expect(within(section).queryByText("列出收入最高的十个客户。")).toBeNull();
+    expect(within(section).queryByText("解释主要驱动因素并建议下一步行动。")).toBeNull();
+    // Text only: people who can start a chat already have 开始使用.
+    expect(within(section).queryByRole("button")).toBeNull();
+    expect(within(section).queryByRole("link")).toBeNull();
+  });
+
+  it("leaves a team Agent's purpose to its own description instead of its capabilities' generic examples", async () => {
+    vi.mocked(getAgentCapabilityReport).mockResolvedValueOnce({
+      ...CAPABILITY_REPORT,
+      capabilities: [{ ...CAPABILITY_REPORT.capabilities[0], task_examples: ["解释主要驱动因素并建议下一步行动。"] }],
+    });
+    renderIntl(<AgentDetail />);
+
+    await screen.findByText(/查询获授权的业务数据/);
+    expect(screen.queryByRole("heading", { name: "可以这样问它" })).toBeNull();
+    expect(screen.queryByText("解释主要驱动因素并建议下一步行动。")).toBeNull();
+  });
+
+  it("folds the verification log into collapsed Technical details for admins and creators", async () => {
+    vi.mocked(getAgentCapabilityReport).mockResolvedValueOnce({
+      ...CAPABILITY_REPORT,
+      drift: { ...CAPABILITY_REPORT.drift, status: "review_required" as const },
+    });
+    renderIntl(<AgentDetail />);
+
+    await screen.findByText(/查询获授权的业务数据/);
+    const details = technicalDetails();
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("技术详情")).toBeTruthy();
+    const card = within(details).getByText("职责对齐检查").closest("section") as HTMLElement;
+    expect(card.getAttribute("data-state")).toBe("review_required");
+    expect(within(card).getByText("职责声明与当前依赖需要复核")).toBeTruthy();
+    expect(within(card).getByText("直接使用的工具").nextElementSibling?.textContent).toBe("1");
+    expect(within(details).getByText("每项职责的验证情况")).toBeTruthy();
+    expect(within(details).getByText("当前对你不可用")).toBeTruthy();
+    expect(within(details).getByText("介绍内容检查")).toBeTruthy();
+    // The last block of the main column, and the old vocabulary is gone.
+    expect((details.closest(".am-detail-main") as HTMLElement).lastElementChild).toBe(details);
+    expect(screen.queryByText(/结果契约/)).toBeNull();
+  });
+
+  it.each([
+    ["low", "只读取和计算。"],
+    ["medium", "会生成或修改报告和文件。"],
+    ["high", "会修改外部系统，会先问你。"],
+    ["unknown", "风险待确认。"],
+  ])("keeps a team Agent's trust panel to four rows and says what it changes at risk %s", async (level, sentence) => {
+    vi.mocked(getAgentDetail).mockResolvedValueOnce({ ...ITEM, risk: { level, reasons: [] } });
+    renderIntl(<AgentDetail />);
+
+    await screen.findByRole("heading", { name: "信任与权限" });
+    expect(trustLabels()).toEqual(["谁提供", "数据权限", "会动哪些东西", "测试结果"]);
+    expect(within(trustRow("谁提供")).getByText("由 Avery 创建")).toBeTruthy();
+    expect(within(trustRow("数据权限")).getByText("只用你自己的权限，聘用不会多给它权限。")).toBeTruthy();
+    expect(within(trustRow("会动哪些东西")).getByText(sentence)).toBeTruthy();
+    expect(within(trustRow("测试结果")).getByText("还没有公开的测试结果")).toBeTruthy();
+    // Without suites the trust row is enough; the bottom section stays away.
+    expect(screen.queryByRole("heading", { name: "这个版本真正测过什么" })).toBeNull();
+  });
+
+  it("keeps a built-in Agent's trust panel to three rows and hides its always-empty test results", async () => {
+    vi.mocked(getAgentDetail).mockResolvedValueOnce(BUILT_IN);
+    renderIntl(<AgentDetail />);
+
+    await screen.findByRole("heading", { name: "信任与权限" });
+    expect(trustLabels()).toEqual(["谁提供", "数据权限", "会动哪些东西"]);
+    expect(within(trustRow("谁提供")).getByText("由 Bowhead 提供")).toBeTruthy();
+    expect(within(trustRow("会动哪些东西")).getByText("按内置规则工作，修改外部系统前会先问你。")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "这个版本真正测过什么" })).toBeNull();
+    expect(screen.queryByText("还没有公开的测试结果")).toBeNull();
+    expect(screen.queryByText("还没有当前版本的证据")).toBeNull();
   });
 
   it("previews an exact release before creating a private Fork", async () => {
@@ -542,7 +784,7 @@ describe("AgentDetail", () => {
   it.each([
     ["not_hired", "聘用前"],
     ["active", "当前使用边界"],
-    ["personal_disabled", "重新启用前"],
+    ["personal_disabled", "重新开启前"],
     ["system_required", "系统提供的工作方式"],
     ["access_revoked", "权限变化后"],
   ] as const)("uses relationship-aware trust copy for %s", async (status, expected) => {

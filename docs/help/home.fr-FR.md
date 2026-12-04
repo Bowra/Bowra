@@ -14,7 +14,7 @@ Trois niveaux : cet accueil, les thèmes et les guides de tâches. Les sections 
 ## Trois périmètres à distinguer
 
 1. **Équipes et espaces** définissent où les personnes collaborent. Ils ne donnent pas automatiquement accès aux données métier externes.
-2. **Agents, capacités, Skills et outils** définissent les méthodes de travail. Utiliser un Agent ne donne pas le droit de le modifier ou de le publier.
+2. **Agents, plugins, résultats, Skills et outils** indiquent qui fait le travail, avec quelles ressources, pour quel résultat promis et de quelle façon. Utiliser un Agent ne donne pas le droit de le modifier ou de le publier.
 3. **Votre identité de données** définit les données visibles dans une requête. Partager un Agent, un rapport ou un espace ne transmet jamais les autorisations de données de son auteur.
 
 En cas d’accès refusé, vérifiez d’abord compte, équipe et espace. Notez le message et le nom de la ressource, puis consultez [Résoudre les problèmes d’accès](permissions/troubleshoot-access.fr-FR.md). Pour les crédits épuisés, voir [Consulter et attribuer des crédits](credits.fr-FR.md).

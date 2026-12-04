@@ -12,6 +12,7 @@ import {
 import clsx from "clsx";
 import { useLocale, useTimeZone, useTranslations } from "next-intl";
 
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { SessionGroup, SessionItem } from "@/lib/types";
 import {
   ArchiveBox,
@@ -60,8 +61,7 @@ import {
   type RecoveryRenderGroup,
 } from "./recovery-groups";
 import { CharIcon } from "@/components/char-icon";
-import { LucideGlyph } from "@/components/icon-refresh";
-import { ChevronDown } from "lucide-react";
+import { LoadMore } from "@/components/ui/load-more";
 import { OlderSessionsRow, type OlderSessionsPaging } from "./older-sessions-row";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 import { appPath } from "@/lib/base-path";
@@ -99,8 +99,6 @@ interface WorkRecoveryProps {
   onDelete?: (
     sessionId: string,
   ) => SessionMutationResult | Promise<SessionMutationResult>;
-  /** Undo previous soft deletion (success Toast Undo action). */
-  onUndelete?: (sessionId: string) => void | Promise<void>;
   /** Persist an owner-chosen title. The row shows the new title at once and rolls back on failure. */
   onRename?: (sessionId: string, title: string) => Promise<unknown>;
   onNavigateSearchResult?: (
@@ -139,7 +137,6 @@ export function WorkRecovery({
   onArchive,
   onRestore,
   onDelete,
-  onUndelete,
   onRename,
   onNavigateSearchResult,
   searchInputRef,
@@ -154,11 +151,11 @@ export function WorkRecovery({
   const t = useTranslations("session");
   const tPins = useTranslations("result_pins");
   const lifecycleErrorText = useSessionLifecycleErrorText();
+  const { confirm, dialog: deleteDialog } = useConfirmDialog();
   const resultPins = useResultPins(workspaceId, { enabled: resultPinsEnabled });
   const railListDate = useRailListDate();
   const locale = useLocale();
   // Behavior batch A: disabled items keep their label with the reason on a second line.
-  // Session deletion needs no confirmation or “…”; allow 8-second undo (2026-08-24 triage, 2026-09-27 user confirmation: undoable deletes need no confirmation).
   const [mode, setMode] = useState<"active" | "archived">("active");
   const search = useUnifiedWorkSearch(query, mode === "active");
   const [pendingPinIds, setPendingPinIds] = useState<Set<string>>(
@@ -448,14 +445,6 @@ export function WorkRecovery({
     }
   };
 
-  /**
-   * Soft-delete a session (feedback-triage-2026-08-24).
-   *
-   * Same structure as archiveItem: optimistic hiding + success Toast with Undo. Two differences:
-   * ① Leave archive count unchanged (deleted sessions never enter archive view);
-   * ② Backend 409 code is session_delete_active_turn: running sessions cannot be deleted,
-   *    or that turn keeps consuming credits with nowhere to view it.
-   */
   const deleteItem = async (item: SessionItem) => {
     if (
       !onDelete ||
@@ -466,6 +455,12 @@ export function WorkRecovery({
     }
     markLifecyclePending(item.id, true);
     try {
+      const title = truncateSessionTitle(item.title);
+      if (!(await confirm({
+        title: t("rail_delete_confirm_title", { title }),
+        description: t("rail_delete_confirm_description"),
+        confirmLabel: t("rail_delete_title"),
+      }))) return;
       const result = await onDelete(item.id);
       if (result === "cancelled") {
         track("bowhead_sidebar_session_action_total", {
@@ -481,43 +476,7 @@ export function WorkRecovery({
         outcome: "success",
         surface,
       });
-      toast({
-        kind: "success",
-        undo: true,
-        text: t("rail_delete_done", {
-          title: truncateSessionTitle(item.title),
-        }),
-        durationMs: 8_000,
-        action: onUndelete
-          ? {
-              label: t("rail_delete_undo"),
-              onAction: async () => {
-                try {
-                  await onUndelete(item.id);
-                  setHiddenActiveIds((current) => {
-                    const next = new Set(current);
-                    next.delete(item.id);
-                    return next;
-                  });
-                  track("bowhead_sidebar_session_action_total", {
-                    action: "undo",
-                    outcome: "success",
-                    surface,
-                  });
-                } catch (error) {
-                  notifySessionListChanged();
-                  track("bowhead_sidebar_session_action_total", {
-                    action: "undo",
-                    outcome: "error",
-                    surface,
-                  });
-                  toast({ kind: "error", text: lifecycleErrorText(error, t("rail_delete_undo_failed")) });
-                  throw error;
-                }
-              },
-            }
-          : undefined,
-      });
+      toast({ kind: "success", text: t("rail_delete_done", { title }) });
     } catch (error) {
       notifySessionListChanged();
       const isRunning =
@@ -698,6 +657,7 @@ export function WorkRecovery({
                   {
                     id: "delete",
                     label: t("rail_delete_title"),
+                    opensDialog: true,
                     icon: <Trash aria-hidden />,
                     danger: true,
                     disabled:
@@ -1021,7 +981,7 @@ export function WorkRecovery({
     if (!pending || olderLoading) return;
     if (olderError) {
       olderPendingRef.current = null;
-      focusInList(".older-sessions-error button");
+      focusInList(".older-sessions .ui-load-more__error button");
       return;
     }
     if (olderPages <= pending.pagesBefore) return;
@@ -1059,7 +1019,7 @@ export function WorkRecovery({
     if (!previousPage || previousPage === sessionGroupMore || sessionGroupMore.loading) return;
     searchMorePendingRef.current = null;
     if (sessionGroupMore.error) {
-      focusInList(".unified-search-more-error button");
+      focusInList(".unified-search-more .ui-load-more__error button");
       return;
     }
     const shown = new Set(firstSearchSessionIds);
@@ -1254,34 +1214,24 @@ export function WorkRecovery({
                         </div>
                       ) : null}
                       {items.map(renderSearchResult)}
-                      {group.kind === "session" && sessionGroupMore.error ? (
-                        <div className="older-sessions-error unified-search-more-error">
-                          <span role="status">
-                            {t("rail_search_more_failed")}
-                          </span>
-                          <button type="button" onClick={showMoreSessions}>
-                            {t("rail_search_retry")}
-                          </button>
-                        </div>
-                      ) : showMore ? (
-                        <button
-                          type="button"
-                          className={clsx("older-sessions-more", {
-                            "is-touch": surface === "drawer",
-                          })}
-                          aria-busy={sessionGroupMore.loading || undefined}
-                          aria-disabled={sessionGroupMore.loading || undefined}
-                          onClick={showMoreSessions}
-                        >
-                          <LucideGlyph
-                            icon={ChevronDown}
-                            size={14}
-                            aria-hidden="true"
+                      {group.kind === "session" && (sessionGroupMore.error || showMore) ? (
+                        // The same quiet LoadMore row as older sessions: one page per press, focus kept while busy.
+                        <div className="unified-search-more">
+                          <LoadMore
+                            variant="row"
+                            size={surface === "drawer" ? "touch" : "auto"}
+                            hasMore
+                            loading={sessionGroupMore.loading}
+                            error={sessionGroupMore.error || undefined}
+                            onLoadMore={showMoreSessions}
+                            labels={{
+                              more: t("rail_search_show_more", { count: remaining }),
+                              loading: t("rail_loading"),
+                              retry: t("rail_search_retry"),
+                              failed: t("rail_search_more_failed"),
+                            }}
                           />
-                          <span>
-                            {t("rail_search_show_more", { count: remaining })}
-                          </span>
-                        </button>
+                        </div>
                       ) : null}
                     </div>
                   );
@@ -1377,6 +1327,7 @@ export function WorkRecovery({
           onConfirm={(title) => void renameItem(renameTarget, title)}
         />
       ) : null}
+      {deleteDialog}
     </section>
   );
 }
@@ -1491,7 +1442,7 @@ function matchesFilter(item: SessionItem, filter: string): boolean {
 }
 
 /**
- * Error text for a refused session archive/delete/undo: the specific lifecycle reason when the Gateway names one,
+ * Error text when archiving, restoring an archive, or deleting a session fails: the specific lifecycle reason when the Gateway names one,
  * otherwise the caller's fallback. Shared by the session row menu and the title-bar menu.
  */
 export function useSessionLifecycleErrorText(): (error: unknown, fallback: string) => string {

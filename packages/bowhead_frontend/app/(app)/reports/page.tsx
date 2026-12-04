@@ -32,7 +32,7 @@ import { ReportStatusControl } from "@/components/canvas/report-status";
 import { reportStatusTransitions } from "@/lib/report-status-transitions";
 import { MenuFloating, useMenu, useMenuItem } from "@/components/ui/menu";
 import { useCanvasExport } from "@/lib/use-canvas-export";
-import { ExportToast, ExportsDrawer } from "@/components/canvas/export-ui";
+import { ExportHistoryParam, ExportsDrawer } from "@/components/canvas/export-ui";
 import { reportDisplayTitle } from "@/lib/report-title";
 import { AUTO_EXPORT_FMTS, copyPermissionedReportLink, reportExportHrefForSession, reportHrefForSession } from "@/lib/report-share";
 import { Doc, FileDown, Spinner } from "@/components/icons";
@@ -46,11 +46,13 @@ import { ActiveFilterChips } from "@/components/ui/active-filter-chips";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { useResultPinActions } from "@/lib/use-result-pin-actions";
 import { SearchField } from "@/components/ui/search-field";
+import { FilterChip } from "@/components/ui/filter-chip";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ListTime as SharedListTime } from "@/components/ui/list-time";
 import { useEntitlement } from "@/lib/entitlement-store";
 import { toast } from "@/lib/use-toast";
 import { AppLink, ButtonLink } from "@/components/ui/button-link";
+import { EmptyState } from "@/components/ui/state-block";
 import { appPath } from "@/lib/base-path";
 import type { ExportFmt } from "@/lib/use-canvas-export";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
@@ -93,7 +95,8 @@ export default function ReportsPage() {
   // R2: report whose status is changing (lock that card's status menu).
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   // Feishu 07.06 #25: per-row download menu state (stores report ID).
-  // WP1: unified export hook — busy key derived from lastArgs (locks current-row button), drawer opens per row.
+  // WP1: unified export hook — busy key derived from lastArgs (locks current-row button). The export history drawer
+  // opens for the canvas named by the export toast's history link (`?exports=<canvasId>`).
   const exportCtl = useCanvasExport();
   const [drawerCanvasId, setDrawerCanvasId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -304,8 +307,8 @@ export default function ReportsPage() {
     track("bowhead_report_library_total", { action: "copy_link" });
   };
 
-  // WP1 (design D5): consolidate start/poll/timeout into useCanvasExport;
-  // bottom ExportToast presents terminal states (download / failure retry / timeout directing to drawer).
+  // WP1 (design D5): consolidate start/poll/timeout into useCanvasExport, whose task reports progress and results
+  // (download / failure retry / timeout linking to export history) in the global toast.
   // Library export **does not start a job here**; navigate to the workbench report surface for export.
   //
   // Reason: `exportCtl.start(id, fmt)` carries no v2 payload and bypasses `prepareCanvasExport`,
@@ -355,17 +358,9 @@ export default function ReportsPage() {
           testId="reports-sort"
         />
         {/* B2: 0-section toggle. Default OFF (hide empty reports). admin/debug can reveal them. */}
-        <button
-          type="button"
-          onClick={toggleShowEmpty}
-          aria-pressed={showEmpty}
-          title={showEmpty ? t("toggle_empty_on_title") : t("toggle_empty_off_title")}
-          className="reports-filter-toggle"
-          data-active={showEmpty ? "true" : "false"}
-        >
-          {showEmpty ? t("toggle_empty_on") : t("toggle_empty_off")}
-          {emptyCount ? <span className="cnt">{emptyCount}</span> : null}
-        </button>
+        <FilterChip check pressed={showEmpty} onPressedChange={toggleShowEmpty} count={emptyCount || undefined}>
+          {t("toggle_empty_off")}
+        </FilterChip>
         {/* Toolbar count (D8): the true number of reports matching the search and filters. */}
         {!loading && !error ? (
           <span className="reports-toolbar-count" data-testid="reports-total" aria-live="polite">
@@ -386,40 +381,40 @@ export default function ReportsPage() {
       />
 
       {error ? (
-        <>
-          <section className="reports-state reports-state--error" role="alert">
-            <strong>{t("load_failed")}</strong>
-            <span>{error.message}</span>
-            <button type="button" onClick={() => void reload()}>
-              {t("retry")}
-            </button>
-          </section>
-          <ErrorDiagnosticsInline error={error.error} surface="route" />
-        </>
+        <EmptyState
+          kind="error"
+          title={t("load_failed")}
+          body={error.message}
+          primaryAction={{ label: t("retry"), onClick: () => void reload() }}
+          aside={<ErrorDiagnosticsInline error={error.error} surface="route" />}
+        />
       ) : loading ? (
         <LoadingSkeleton rows={4} label={t("loading_aria")} />
       ) : visibleItems.length === 0 ? (
-        <section className="reports-state">
-          <Doc aria-hidden="true" />
-          <strong>
-            {q
+        <EmptyState
+          // A search or Space filter that leaves nothing is announced; a library that is empty on arrival is not.
+          kind={q || workspaceFilter ? "no-match" : "empty"}
+          announce={q || workspaceFilter ? "polite" : "off"}
+          icon={q || workspaceFilter ? undefined : <Doc />}
+          title={
+            q
               ? t("empty_no_match")
               : hiddenEmpty > 0
                 ? t("empty_hidden")
                 : workspaceFilter
                   ? t("empty_workspace_filtered")
-                  : t("empty_none")}
-          </strong>
-          <span>
-            {q
+                  : t("empty_none")
+          }
+          body={
+            q
               ? t("empty_no_match_for", { q })
               : hiddenEmpty > 0
                 ? t("empty_all_zero_sections", { count: hiddenEmpty })
                 : workspaceFilter
                   ? t("empty_workspace_filtered_hint")
-                  : t("empty_hint")}
-          </span>
-        </section>
+                  : t("empty_hint")
+          }
+        />
       ) : (
         <section className="reports-list" aria-label={t("list_aria")}>
           {visibleItems.map((r, index) => {
@@ -602,12 +597,11 @@ export default function ReportsPage() {
           />
         </section>
       )}
-      <ExportToast
-        state={exportCtl.state}
-        onDismiss={exportCtl.dismiss}
-        onRetry={exportCtl.retry}
-        onRetryDefaultTheme={exportCtl.retryWithDefaultTheme}
-        onOpenHistory={() => setDrawerOpen(true)}
+      <ExportHistoryParam
+        onOpen={(canvasId) => {
+          setDrawerCanvasId(canvasId);
+          setDrawerOpen(true);
+        }}
       />
       <ExportsDrawer
         canvasId={drawerCanvasId}

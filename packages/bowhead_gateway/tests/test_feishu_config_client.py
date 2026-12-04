@@ -112,6 +112,36 @@ def test_db_backed_feishu_config_resolver_invalidating_default_row_clears_tenant
     assert resolver.resolve("tenant_a").app_id == "cli_db_two"
 
 
+@pytest.mark.asyncio
+async def test_feishu_client_uploads_the_original_file_as_multipart() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/open-apis/auth/v3/tenant_access_token/internal":
+            return httpx2.Response(200, json={"code": 0, "tenant_access_token": "tok_1", "expire": 7200})
+        assert request.url.path == "/open-apis/im/v1/files"
+        assert request.headers["Authorization"] == "Bearer tok_1"
+        assert request.headers["Content-Type"].startswith("multipart/form-data; boundary=")
+        assert b'name="file_type"\r\n\r\nstream' in request.content
+        assert b'name="file_name"\r\n\r\n' + "营收.pptx".encode() in request.content
+        assert b'name="file"; filename="' + "营收.pptx".encode() + b'"' in request.content
+        assert b"presentation-bytes" in request.content
+        return httpx2.Response(200, json={"code": 0, "data": {"file_key": "file_deck"}})
+
+    client = FeishuClient(
+        DbBackedFeishuAppConfigResolver(Settings(feishu_enabled=True, feishu_app_id="cli_app", feishu_app_secret="cli_secret"), ":memory:"),
+        transport=httpx2.MockTransport(handler),
+    )
+    try:
+        key = await client.upload_file(
+            filename="营收.pptx",
+            content=b"presentation-bytes",
+            mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            tenant_key="tenant_1",
+        )
+    finally:
+        await client.aclose()
+    assert key == "file_deck"
+
+
 def test_feishu_client_retries_idempotent_patch_request() -> None:
     attempts: list[str] = []
 
@@ -443,7 +473,7 @@ async def test_cardkit_stream_disables_streaming_before_updating_the_same_entity
         transport=httpx2.MockTransport(handler),
     )
     try:
-        card = renderer.card_entity(renderer.processing_card(text="Question"), streaming=True)
+        card = renderer.card_entity(renderer.processing_card(), streaming=True)
         card_id = await client.create_card_entity(card, tenant_key="tenant")
         await client.stream_card_text(card_id, "Partial answer", 1, tenant_key="tenant")
         await client.replace_card_entity(

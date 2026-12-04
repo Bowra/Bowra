@@ -1,6 +1,6 @@
 """ν2 v2 — _compute_response_kind post-hoc routing.
 
-Per tech-design-v2-pivot.md §核心改动: response_kind decided post-hoc from
+Legacy provisional compatibility: response_kind is decided from
 Lead's tool_invocations. Canvas-write tools (canvas.add_*) or spawn(compute) →
 CANVAS; everything else → CHAT.
 """

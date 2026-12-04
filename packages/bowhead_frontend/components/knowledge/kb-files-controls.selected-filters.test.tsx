@@ -1,6 +1,6 @@
 /**
  * Knowledge base polish (1.5.0): filter buttons name their values, and a selected-filters row appears at two or
- * more selected values (keyword, each status, each type, date; scope never counts).
+ * more selected values (keyword, each status, each type, date).
  */
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +37,6 @@ function props(over: Partial<KbFilesControlsProps> = {}): KbFilesControlsProps {
     onClearSheet: vi.fn(),
     onSetSort: vi.fn(),
     onClear: vi.fn(),
-    scopeFilter: <button type="button">scope</button>,
     ...over,
   };
 }
@@ -50,17 +49,20 @@ describe("filter buttons", () => {
   it("name up to two values, summarize more, and keep the sort button neutral with field and order", () => {
     renderIntl(<KbFilesControls {...props({ fStatus: new Set<StatusBucket>(["failed", "done"]), fTypes: new Set(["pdf", "doc", "sheet"]), fDays: 30 })} />);
     // Values follow menu order, not click order.
-    expect(document.querySelector('[data-kb-filter="status"]')).toHaveTextContent(`${zh.filter.status_label}：${zh.filter.status.done}、${zh.filter.status.failed}`);
-    expect(document.querySelector('[data-kb-filter="type"]')).toHaveTextContent(`${zh.filter.type_label}：PDF等 3 项`);
-    expect(document.querySelector('[data-kb-filter="date"]')).toHaveTextContent(`${zh.filter.date_label}：近 30 天`);
+    expect(screen.getByTestId("kb-filter-status")).toHaveTextContent(`${zh.filter.status_label}：${zh.filter.status.done}、${zh.filter.status.failed}`);
+    expect(screen.getByTestId("kb-filter-type")).toHaveTextContent(`${zh.filter.type_label}：PDF等 3 项`);
+    expect(screen.getByTestId("kb-filter-date")).toHaveTextContent(`${zh.filter.date_label}：${zh.filter.date.d30}`);
     const sort = screen.getByRole("button", { name: "排序：上传时间 · 新→旧" });
-    expect(sort).not.toHaveClass("active");
-    for (const id of ["status", "type", "date", "sort"]) expect(document.querySelector(`[data-kb-filter="${id}"] .kb-chevron`)).not.toBeNull();
+    expect(sort).not.toHaveAttribute("data-active");
+    for (const id of ["status", "type", "date", "sort"]) expect(screen.getByTestId(`kb-filter-${id}`).querySelector(".ui-filter-menu-button__chevron")).not.toBeNull();
+    // Deep search is a filter chip that keeps its sliders icon.
+    const deep = screen.getByRole("button", { name: zh.filter.deep_search });
+    expect(deep.querySelector(".ui-filter-chip__icon svg.lucide-sliders-horizontal")).not.toBeNull();
   });
 
   it("uses the locale's own separators (de-DE)", () => {
     renderIntl(<KbFilesControls {...props({ fStatus: new Set<StatusBucket>(["failed", "done"]) })} />, { locale: "de-DE" });
-    expect(document.querySelector('[data-kb-filter="status"]')).toHaveTextContent(`Status: ${de.filter.status.done}, ${de.filter.status.failed}`);
+    expect(screen.getByTestId("kb-filter-status")).toHaveTextContent(`Status: ${de.filter.status.done}, ${de.filter.status.failed}`);
   });
 });
 
@@ -87,7 +89,6 @@ describe("selected-filters row", () => {
     expect(row).toHaveTextContent(`${zh.filter.keyword}：合同`);
     expect(row).toHaveTextContent(`${zh.filter.type_label}：PDF`);
     expect(row).toHaveTextContent(`${zh.filter.date_label}：近 7 天`);
-    expect(row).not.toHaveTextContent("scope");
     fireEvent.click(within(row).getByRole("button", { name: `移除筛选：${zh.filter.keyword}：合同` }));
     expect(p.onClearQuery).toHaveBeenCalledTimes(1);
     fireEvent.click(within(row).getByRole("button", { name: "清除全部" }));
@@ -108,7 +109,7 @@ describe("selected-filters row", () => {
     fireEvent.click(removes()[0]);
     rerender(<Harness statuses={["failed"]} />);
     expect(screen.queryByRole("list", { name: zh.filter.selected_label })).toBeNull();
-    expect(document.activeElement).toBe(document.querySelector('[data-kb-filter="status"]'));
+    expect(document.activeElement).toBe(screen.getByTestId("kb-filter-status"));
   });
 });
 
@@ -116,7 +117,7 @@ describe("filter menus", () => {
   it("use two-line items instead of parenthesized notes and offer a clear item only when the group has a value", async () => {
     const p = props({ fStatus: new Set<StatusBucket>(["failed"]) });
     renderIntl(<KbFilesControls {...p} />);
-    fireEvent.click(document.querySelector<HTMLElement>('[data-kb-filter="status"]')!);
+    fireEvent.click(screen.getByTestId("kb-filter-status"));
     const processing = await screen.findByRole("menuitemcheckbox", { name: zh.filter.status.processing });
     expect(processing).toHaveAccessibleDescription(zh.filter.status_desc.processing);
     expect(processing.textContent).not.toMatch(/[()]/);
@@ -125,14 +126,30 @@ describe("filter menus", () => {
 
     cleanup();
     renderIntl(<KbFilesControls {...props()} />);
-    fireEvent.click(document.querySelector<HTMLElement>('[data-kb-filter="type"]')!);
+    fireEvent.click(screen.getByTestId("kb-filter-type"));
     expect(await screen.findByRole("menuitemcheckbox", { name: zh.filter.type.doc })).toHaveAccessibleDescription(zh.filter.type_desc.doc);
     expect(screen.queryByRole("menuitem", { name: zh.filter.clear_type })).toBeNull();
   });
 
+  it("date is a single-choice menu button that sets the days and leaves the accent off at All Time", async () => {
+    const p = props();
+    renderIntl(<KbFilesControls {...p} />);
+    const date = screen.getByTestId("kb-filter-date");
+    expect(date).toHaveTextContent(`${zh.filter.date_label}：${zh.filter.date.all}`);
+    expect(date).not.toHaveAttribute("data-active");
+    fireEvent.click(date);
+    expect(await screen.findByRole("menuitemradio", { name: zh.filter.date.all })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: zh.filter.date.d30 }));
+    expect(p.onSetDays).toHaveBeenCalledWith(30);
+
+    cleanup();
+    renderIntl(<KbFilesControls {...props({ fDays: 90 })} />);
+    expect(screen.getByTestId("kb-filter-date")).toHaveAttribute("data-active", "true");
+  });
+
   it("sort menu has labelled groups and field-specific order wording", async () => {
     renderIntl(<KbFilesControls {...props({ sortKey: "sizeMB" })} />);
-    fireEvent.click(document.querySelector<HTMLElement>('[data-kb-filter="sort"]')!);
+    fireEvent.click(screen.getByTestId("kb-filter-sort"));
     expect(await screen.findByRole("group", { name: zh.filter.sort_field })).toBeInTheDocument();
     const order = screen.getByRole("group", { name: zh.filter.sort_order_label });
     expect(within(order).getByRole("menuitemradio", { name: "大的在前" })).toHaveAttribute("aria-checked", "true");
@@ -141,30 +158,22 @@ describe("filter menus", () => {
 });
 
 describe("phone filter sheet", () => {
-  it("collapses filters behind 'Filters · N'; the sheet lists scope, status, type and date and applies at once", async () => {
-    const onScope = vi.fn();
+  it("collapses filters behind 'Filters · N'; the sheet lists status, type and date and applies at once", async () => {
     const p = props({
       narrow: true,
       fStatus: new Set<StatusBucket>(["failed", "done"]),
       fDays: 30,
       resultCount: 4,
-      scopeSheet: { scope: "space", onSelect: onScope, options: [
-        { id: "all", label: "全部", hint: "h", count: 9 },
-        { id: "space", label: "空间 · 零售", hint: "h", count: 4 },
-      ] },
     });
     renderIntl(<KbFilesControls {...p} />);
     // Phone toolbar: no inline status/type/date chips; sort stays reachable.
-    expect(document.querySelector('[data-kb-filter="status"]')).toBeNull();
-    expect(document.querySelector('[data-kb-filter="sort"]')).not.toBeNull();
+    expect(screen.queryByTestId("kb-filter-status")).toBeNull();
+    expect(screen.getByTestId("kb-filter-sort")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: `${zh.files_view.filters} · 3` }));
     const sheet = await screen.findByTestId("kb-filter-sheet");
-    for (const label of [zh.filter.scope_label, zh.filter.status_label, zh.filter.type_label, zh.filter.date_label]) {
+    for (const label of [zh.filter.status_label, zh.filter.type_label, zh.filter.date_label]) {
       expect(within(sheet).getByRole("heading", { name: label })).toBeInTheDocument();
     }
-    expect(within(sheet).getByTestId("kb-sheet-scope-space")).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(sheet).getByTestId("kb-sheet-scope-all"));
-    expect(onScope).toHaveBeenCalledWith("all");
     fireEvent.click(within(sheet).getByRole("checkbox", { name: zh.filter.type.doc }));
     expect(p.onToggleType).toHaveBeenCalledWith("doc");
     expect(within(sheet).getByRole("radio", { name: "近 30 天" })).toHaveAttribute("aria-checked", "true");

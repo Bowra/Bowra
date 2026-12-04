@@ -35,7 +35,10 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
 import { HelpPopover } from "@/components/ui/help-popover";
+import { Input, Textarea } from "@/components/ui/input";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
@@ -133,11 +136,8 @@ function ToolPicker({ id, tools, selected, disabled, onChange }: {
         const checked = selected.includes(tool.ref);
         const off = disabled || (!checked && full);
         return (
-          <label key={tool.ref} className="am-ci-ctl" data-disabled={off || undefined}>
-            <input type="checkbox" checked={checked} disabled={off}
-              onChange={() => onChange(checked ? selected.filter((ref) => ref !== tool.ref) : [...selected, tool.ref])} />
-            <span>{tool.name}</span>
-          </label>
+          <Checkbox key={tool.ref} checked={checked} disabled={off} label={tool.name}
+            onCheckedChange={() => onChange(checked ? selected.filter((ref) => ref !== tool.ref) : [...selected, tool.ref])} />
         );
       })}
       <p id={`${id}-hint`} className="am-ci-note">{t("eval_point_tool_hint")}</p>
@@ -469,9 +469,9 @@ export function EvalCasePoints({
         <span>{summary.wrong.length
           ? t("eval_point_basis_some_wrong", { count: summary.rows.length, wrong: summary.wrong.length })
           : t("eval_point_basis_all_right", { count: summary.rows.length })}</span>
-        <button type="button" className="am-ci-linkbtn" aria-expanded={basisOpen === point.id} aria-controls={listId} onClick={() => setBasisOpen((value) => value === point.id ? null : point.id)}>
+        <Button variant="plain" size="sm" aria-expanded={basisOpen === point.id} aria-controls={listId} onClick={() => setBasisOpen((value) => value === point.id ? null : point.id)}>
           {t(basisOpen === point.id ? "eval_point_basis_hide" : "eval_point_basis_view")}
-        </button>
+        </Button>
       </span>
     );
   };
@@ -632,11 +632,10 @@ export function EvalCasePoints({
                         <SegmentedControl<AgentEvalPointKind> value={kind} onValueChange={(value) => changeKind(point, value)} aria-label={t("eval_point_kind_label")}>
                           {KINDS.map((value) => <Segment key={value} value={value} disabled={disabled}>{t(`eval_point_kind_${value}` as never)}</Segment>)}
                         </SegmentedControl>
-                        <div className="am-ci-fld">
-                          <label htmlFor={textId}>{t("eval_point_text_label")}</label>
-                          <input id={textId} className="settings-input" value={point.text} maxLength={300} autoFocus onChange={(event) => update(point.id, { text: event.target.value })}
+                        <Field id={textId} label={t("eval_point_text_label")}>
+                          <Input value={point.text} maxLength={300} autoFocus onValueChange={(text) => update(point.id, { text })}
                             onKeyDown={(event) => { if (event.key === "Enter") toggleEditing(null); }} />
-                        </div>
+                        </Field>
                         {kind === "required_action" ? (
                           <ToolPicker id={`${id}-${point.id}-tools`} tools={tools} selected={actionTools(point.action)} disabled={disabled}
                             onChange={(refs) => changeTools(point, refs)} />
@@ -674,10 +673,9 @@ export function EvalCasePoints({
             <Badge size="sm" tone={draftKind === "required_action" ? "warning" : "neutral"}>{t(draftKind === "required_action" ? "eval_point_blocks" : "eval_point_informational")}</Badge>
             {" "}{t(draftKind === "required_action" ? "eval_point_kind_effect_blocks" : "eval_point_kind_effect_reference")}
           </p>
-          <div className="am-ci-fld">
-            <label htmlFor={`${id}-text`}>{t("eval_point_text_label")}</label>
-            <input id={`${id}-text`} className="settings-input" value={draftText} maxLength={300} disabled={disabled} autoFocus placeholder={t("eval_point_text_placeholder")} onChange={(event) => setDraftText(event.target.value)} />
-          </div>
+          <Field id={`${id}-text`} label={t("eval_point_text_label")}>
+            <Input value={draftText} maxLength={300} disabled={disabled} autoFocus placeholder={t("eval_point_text_placeholder")} onValueChange={setDraftText} />
+          </Field>
           {draftKind === "required_action" ? (
             <ToolPicker id={`${id}-tool`} tools={tools} selected={draftTools} disabled={disabled} onChange={setDraftTools} />
           ) : null}
@@ -688,9 +686,9 @@ export function EvalCasePoints({
           </div>
         </div>
       ) : points.length < MAX_POINTS ? (
-        <button type="button" className="am-ev-addp" disabled={disabled} onClick={() => setAdding(true)}>
+        <Button size="sm" variant="ghost" className="am-ev-addp" disabled={disabled} onClick={() => setAdding(true)}>
           <Plus size={14} aria-hidden />{t("eval_point_add")}
-        </button>
+        </Button>
       ) : null}
       {targets.length ? (
         <div className="am-ci-point-preview" aria-live="polite">
@@ -719,6 +717,27 @@ export function EvalCasePoints({
         </div>
       ) : null}
     </div>
+  );
+}
+
+const EVAL_HELD_OUT_INTRO_ID = "agent-eval-held-out-intro";
+
+/** What 留出 means, once above the case list (config-form R1); each case's switch is described by it. */
+export function EvalHeldOutIntro() {
+  const t = useTranslations("agents_marketplace");
+  const alignment = useAgentEvalAlignmentCapability();
+  if (!alignment) return null;
+  return (
+    <p className="am-ci-note am-ev-held-intro">
+      <span id={EVAL_HELD_OUT_INTRO_ID}>{t("eval_held_out_intro")}</span>
+      <HelpPopover label={t("eval_held_out_help_label")} title={t("eval_held_out_help_title")}>
+        <ul>
+          <li>{t("eval_held_out_help_coach")}</li>
+          <li>{t("eval_held_out_help_one")}</li>
+          <li>{t("eval_held_out_help_release")}</li>
+        </ul>
+      </HelpPopover>
+    </p>
   );
 }
 
@@ -762,27 +781,20 @@ export function EvalCaseCard({
       <div className="am-ev-case-h">
         <div className="am-ev-case-gn">
           {editingTask ? (
-            <textarea id={`agent-eval-case-${number - 1}`} aria-label={t("eval_case_label", { number })} className="settings-input" rows={2} value={task} disabled={disabled} maxLength={4000}
-              placeholder={t("eval_case_placeholder")} onChange={(event) => onTaskChange(event.target.value)} />
+            <Textarea id={`agent-eval-case-${number - 1}`} aria-label={t("eval_case_label", { number })} rows={2} value={task} disabled={disabled} maxLength={4000}
+              placeholder={t("eval_case_placeholder")} onValueChange={onTaskChange} />
           ) : (
             <b id={`${id}-title`}>{task.trim() || t("eval_case_untitled")}</b>
           )}
           <small>
             <span>{t("eval_case_meta", { number, count: pointCount })}</span>
+            {/* Only the switch per case: what 留出 means is written once above the list (EvalHeldOutIntro, config-form R1). */}
             {alignment ? <span className="am-ev-held">
-              <Switch id={`agent-eval-held-${number - 1}`} checked={heldOut} disabled={disabled} aria-describedby={`${id}-held-why`}
+              <Switch id={`agent-eval-held-${number - 1}`} checked={heldOut} disabled={disabled} aria-describedby={EVAL_HELD_OUT_INTRO_ID}
                 data-testid={`held-out-${number - 1}`} onCheckedChange={onHeldOutChange}><span /></Switch>
               <label htmlFor={`agent-eval-held-${number - 1}`}>{t("eval_held_out_label")}</label>
-              <HelpPopover label={t("eval_held_out_help_label")} title={t("eval_held_out_help_title")}>
-                <ul>
-                  <li>{t("eval_held_out_help_coach")}</li>
-                  <li>{t("eval_held_out_help_one")}</li>
-                  <li>{t("eval_held_out_help_release")}</li>
-                </ul>
-              </HelpPopover>
             </span> : null}
           </small>
-          {alignment ? <span id={`${id}-held-why`} className="am-ci-note">{t("eval_held_out_hint")}</span> : null}
         </div>
         <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onEditTask(!editingTask)}>{t(editingTask ? "eval_case_done" : "eval_case_edit")}</Button>
         <RowActionsMenu label={t("eval_case_menu", { number })} actions={actions} />

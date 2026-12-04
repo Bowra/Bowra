@@ -284,6 +284,7 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "wecom_connections",
         "wecom_jobs",
         "wecom_oauth_states",
+        "wecom_login_attempts",
         "user_audit_log",
         "user_federated_identities",
         "user_settings",
@@ -491,6 +492,7 @@ APPENDED_TABLES: dict[str, tuple[str, str]] = {
     "feishu_connections": ("core", "0244_feishu_connections"),
     "feishu_inbox": ("core", "0244_feishu_connections"),
     "feishu_binding_revocations": ("core", "0245_feishu_binding_revocations"),
+    "wecom_login_attempts": ("core", "0246_wecom_login"),
     "wecom_connections": ("core", "0236_wecom_integration"),
     "wecom_jobs": ("core", "0236_wecom_integration"),
     "wecom_oauth_states": ("core", "0236_wecom_integration"),
@@ -499,23 +501,37 @@ APPENDED_TABLES: dict[str, tuple[str, str]] = {
     "agent_owner_trial_turn": ("execution", "0234_owner_draft_trial"),
 }
 # Columns appended to a table after the domain split exist only in the domain layout; the legacy
-# single-file schema stays frozen at the reviewed split revision.
-APPENDED_COLUMNS: dict[str, tuple[tuple[str, ...], str]] = {
-    "feishu_binding_sessions": (("proof_digest", "redirect_uri"), "0244_feishu_connections"),
-    "wecom_oauth_states": (("started_at",), "0243_wecom_binding_revocation"),
-    "team_members": (("org_profile", "org_manager_id", "org_revision"), "0241_local_directory"),
-    "groups": (("directory_managed", "membership_rule"), "0241_local_directory"),
-    "kb_matrices": (("visibility",), "0240_matrix_cell_events"),
-    "kb_files": (("knowledge_base_id",), "0239_knowledge_bases"),
-    "teams_identity_bindings": (("confirmed_at",), "0235_teams_personal_chat"),
-    "teams_workspace_bindings": (("team_id",), "0235_teams_personal_chat"),
+# single-file schema stays frozen at the reviewed split revision. A table lists one
+# ``(columns, revision)`` entry per appending revision, oldest first.
+APPENDED_COLUMNS: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
+    "feishu_user_bindings": ((("space_intro_pending",), "0247_im_space_intro"),),
+    "wecom_bindings": ((("space_intro_pending",), "0247_im_space_intro"),),
+    "feishu_binding_sessions": ((("proof_digest", "redirect_uri"), "0244_feishu_connections"),),
+    "wecom_connections": ((("login_allowed", "login_revision"), "0246_wecom_login"),),
+    "wecom_oauth_states": ((("started_at",), "0243_wecom_binding_revocation"),),
+    "team_members": ((("org_profile", "org_manager_id", "org_revision"), "0241_local_directory"),),
+    "groups": ((("directory_managed", "membership_rule"), "0241_local_directory"),),
+    "kb_matrices": ((("visibility",), "0240_matrix_cell_events"),),
+    "kb_files": ((("knowledge_base_id",), "0239_knowledge_bases"),),
+    "teams_identity_bindings": ((("confirmed_at",), "0235_teams_personal_chat"),),
+    "teams_workspace_bindings": ((("team_id",), "0235_teams_personal_chat"),),
     "teams_activity_dedup": (
-        ("claim_owner", "claim_until", "delivery", "delivery_user_id", "delivery_seq", "delivery_due", "delivery_owner"),
-        "0235_teams_personal_chat",
+        (
+            ("claim_owner", "claim_until", "delivery", "delivery_user_id", "delivery_seq", "delivery_due", "delivery_owner"),
+            "0235_teams_personal_chat",
+        ),
     ),
-    "artifacts": (("version_of", "lineage_id", "version_no"), "0228_artifact_versions"),
-    "chat_turn_user_sources": (("selected_skills_json",), "0229_turn_selected_skills"),
+    "artifacts": (
+        (("version_of", "lineage_id", "version_no"), "0228_artifact_versions"),
+        (("datarc_workspace_id", "datarc_workspace_name"), "0248_artifact_datarc_source"),
+    ),
+    "chat_turn_user_sources": ((("selected_skills_json",), "0229_turn_selected_skills"),),
 }
+
+
+def appended_columns(table: str) -> tuple[str, ...]:
+    """Every column appended to ``table`` after the domain split, across its appending revisions."""
+    return tuple(column for columns, _revision in APPENDED_COLUMNS.get(table, ()) for column in columns)
 
 
 def domain_tables_at(domain: str, reached: Callable[[str], bool]) -> frozenset[str]:

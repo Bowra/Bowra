@@ -49,8 +49,12 @@ export function Field({
    * visible changes, since configuration forms mark only optional fields (D1). Do not combine with `marker="optional"`.
    */
   required?: boolean;
-  /** Read-only value mode: children render as text, with an optional reason saying why and what to do instead. */
-  readOnly?: { reason?: ReactNode };
+  /**
+   * Read-only value mode: children render as text, with an optional reason saying why and what to do instead.
+   * `actions` (a CopyButton, a dismiss button) sit after the value on its line; `mono` sets keys, URLs and tokens in
+   * the monospace face.
+   */
+  readOnly?: { reason?: ReactNode; actions?: ReactNode; mono?: boolean };
 }) {
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
@@ -86,7 +90,14 @@ export function Field({
       )}
       {readOnly ? (
         <div className="settings-field__value" role="group" aria-labelledby={labelId} aria-describedby={reasonId}>
-          <div className="settings-field__value-text">{children}</div>
+          {readOnly.actions ? (
+            <div className="settings-field__value-row">
+              <div className={readOnly.mono ? "settings-field__value-text settings-field__value-text--mono" : "settings-field__value-text"}>{children}</div>
+              <div className="settings-field__value-actions">{readOnly.actions}</div>
+            </div>
+          ) : (
+            <div className={readOnly.mono ? "settings-field__value-text settings-field__value-text--mono" : "settings-field__value-text"}>{children}</div>
+          )}
           {readOnly.reason ? <div id={reasonId} className="settings-field__reason">{readOnly.reason}</div> : null}
         </div>
       ) : (

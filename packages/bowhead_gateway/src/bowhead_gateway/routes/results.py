@@ -288,6 +288,9 @@ async def owner_result_versions(
     The same owner fences as the Results query: the session owner, history read
     access in its Space, and per-row membership, deletion and internal visibility.
     An unknown or foreign file and a foreign session are indistinguishable (404).
+    A removed version (pruned or deleted) still names its file, so a chat card that
+    points at it can offer the file's latest version; the removed version itself is
+    never listed, and a file with no live version left is a 404.
     """
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Vary"] = "Cookie"
@@ -311,7 +314,9 @@ async def owner_result_versions(
         if exc.status_code in {status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND}:
             raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable") from exc
         raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable") from exc
-    versions = await artifact_store.list_result_versions(session_id=session.id, user_id=user.id, artifact_id=body.artifact_id)
+    versions = await artifact_store.list_result_versions(
+        session_id=session.id, user_id=user.id, artifact_id=body.artifact_id, include_deleted_anchor=True
+    )
     if not versions:
         raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
     return ResultVersionsResponseV1(
@@ -406,11 +411,10 @@ async def owner_document_edit_inventory(
     user: User = Depends(_current_user),
 ) -> dict[str, Any]:
     """What a person can edit in place in a Word file in their Results (docx inline edit design §7.1)."""
-    from bowhead_gateway.document_edit_service import inventory, require_enabled, resolve_target
+    from bowhead_gateway.document_edit_service import inventory, resolve_target
 
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Vary"] = "Cookie"
-    require_enabled()
     session = await _presentation_edit_session(request, session_id, user)
     store = request.app.state.artifact_store
     target = await resolve_target(request.app, store, session_id=session.id, user_id=user.id, artifact_id=body.artifact_id)
@@ -428,11 +432,10 @@ async def owner_document_edits(
     user: User = Depends(_current_user),
 ) -> dict[str, Any]:
     """Save a person's Word edits as the next version, or as a new file for an upload (docx inline edit design §7.2)."""
-    from bowhead_gateway.document_edit_service import require_enabled, resolve_target, save_edits
+    from bowhead_gateway.document_edit_service import resolve_target, save_edits
 
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Vary"] = "Cookie"
-    require_enabled()
     session = await _presentation_edit_session(request, session_id, user)
     store = request.app.state.artifact_store
     target = await resolve_target(request.app, store, session_id=session.id, user_id=user.id, artifact_id=body.artifact_id)

@@ -3,7 +3,7 @@
 V3 单 pod 部署: in-memory dict + asyncio.Lock 即够. 多 pod 时换 redis,
 接口签名保持兼容 (cache_get/set/invalidate_team + idempotency_check/record).
 
-设计见 docs/V3-admin-credits-tech-design.md §1.2.
+设计见 docs/design/credits-administration.md#12-summary-cache-and-grant-replay.
 """
 
 from __future__ import annotations

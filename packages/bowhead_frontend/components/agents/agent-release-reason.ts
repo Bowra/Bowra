@@ -49,7 +49,6 @@ const RELEASE_ERROR_KEYS: Record<string, string> = {
   agent_knowledge_base_unavailable: "knowledge_sources_bases_error_unavailable",
   agent_knowledge_bases_preparing: "knowledge_sources_bases_preparing",
   agent_knowledge_bases_unavailable: "knowledge_sources_bases_unavailable",
-  agent_knowledge_bases_disabled: "knowledge_sources_bases_disabled",
   agent_skill_dependency_missing: "release_error_skill_dependency_missing",
   agent_dependency_blocked: "release_error_dependency_blocked",
   agent_runtime_extension_preservation_required: "release_error_extension_preservation",

@@ -26,7 +26,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -113,16 +112,6 @@ CELL_EVENT_LIMIT = 50
 # Who can see a matrix (``kb_matrices.visibility``, revision 0240; step 1 S8). ``space``: every member of its Space,
 # as before. ``private``: only its creator, whatever their role; such a matrix may hold the creator's personal files.
 MATRIX_VISIBILITY_VALUES = ("space", "private")
-
-
-def private_matrices_enabled() -> bool:
-    """``FEATURE_KB_MATRIX_PRIVATE`` (default on): new matrices may be created "only me" and the creator may change it.
-
-    An explicit ``0`` (or ``false``, ``no``, ``off``) turns it off: creation ignores the requested visibility (``space``)
-    and the visibility change is refused. Matrices that are already private stay visible to their creator only, with
-    their personal files; nothing becomes visible to others.
-    """
-    return os.environ.get("FEATURE_KB_MATRIX_PRIVATE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 RUN_STATUS_VALUES = ("running", "paused", "succeeded", "failed", "cancelling", "cancelled")

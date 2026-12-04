@@ -15,20 +15,30 @@
  *   - Extra Restore defaults action deletes delta row, returning to code defaults.
  *
  * Shared UI components provide controls and dialogs; scoped styles arrange the list and form.
+ *
+ * With the Agent release bar switch on (capability picker design §4 S5) each row opens the Agent's own page,
+ * `/team/settings/subagents/<name>/` (`builtin-subagent-page.tsx`), and the ⋯ keeps only enablement and Restore
+ * defaults; the configuration and details dialogs stay for the switch-off path.
  */
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { AppLink } from "@/components/ui/button-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, fieldDescribedBy } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
+import { withHttpFailureReason } from "@/lib/user-facing-error";
 import { PlanIcon, type PlanIconName } from "@/components/chat/plan-card/icons";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { agentKeyFor, agentMetaFor, useBuiltinAgentLabel, type AgentKey } from "@/components/chat/step-list/agent-meta";
 import { toast } from "@/lib/use-toast";
+import { builtinSubagentSettingsPath } from "@/lib/team-settings-paths";
+import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
+import { visibleBuiltinTools } from "@/components/settings/builtin-subagent-tools";
 import {
   clearBuiltinSubagentOverride,
   getSkillsCatalog,
@@ -40,13 +50,13 @@ import {
 } from "@/lib/team-subagents-api";
 
 /** Match backend MODEL_ALLOWLIST (builtin_subagent_override.py); out-of-range values return 422. */
-const MODEL_OPTIONS = ["analyst", "narrative", "modeler", "echo"] as const;
+export const MODEL_OPTIONS = ["analyst", "narrative", "modeler", "echo"] as const;
 
 /**
  * Localized label of a model tier. The tier values are routing identifiers (116 showed raw "analyst / narrative /
  * modeler / echo" in the dialog); an unknown future tier falls back to a neutral "System tier" label, never the code.
  */
-function useModelTierLabel(): (tier: string | null | undefined) => string {
+export function useModelTierLabel(): (tier: string | null | undefined) => string {
   const t = useTranslations("settings.subagents.builtin");
   return useCallback(
     (tier: string | null | undefined) =>
@@ -57,7 +67,7 @@ function useModelTierLabel(): (tier: string | null | undefined) => string {
   );
 }
 /** Lead prompt currently assigns these user-facing responsibility roles. */
-const PRIMARY_CAPABILITY_OPTIONS = [
+export const PRIMARY_CAPABILITY_OPTIONS = [
   "cap_data_query",
   "cap_analysis",
   "cap_compute",
@@ -67,9 +77,9 @@ const PRIMARY_CAPABILITY_OPTIONS = [
   "cap_visualize",
 ] as const;
 /** Match peer_block._MAX_SYSTEM_DESC_CHARS; Lead cannot see excess, so reject on write. */
-const MAX_DESCRIPTION = 200;
-const MAX_DISPLAY_NAME = 40;
-const MAX_PROMPT_APPEND = 4000;
+export const MAX_DESCRIPTION = 200;
+export const MAX_DISPLAY_NAME = 40;
+export const MAX_PROMPT_APPEND = 4000;
 const BUILTIN_SUMMARY_KEYS: Partial<Record<AgentKey, string>> = {
   business: "system_business_analyst_summary",
   compliance: "system_compliance_analyst_summary",
@@ -83,7 +93,7 @@ const BUILTIN_SUMMARY_KEYS: Partial<Record<AgentKey, string>> = {
 };
 
 /** Whether the Agent's manifest lets a Team change `field`; an older response without the list allows every field. */
-function allowsOverride(item: BuiltinSubagent, field: BuiltinOverrideField): boolean {
+export function allowsOverride(item: BuiltinSubagent, field: BuiltinOverrideField): boolean {
   return !item.team_overrides || item.team_overrides.includes(field);
 }
 
@@ -132,7 +142,7 @@ function BuiltinDetails({ item }: { item: BuiltinSubagent }) {
   );
 }
 
-function builtinName(item: BuiltinSubagent, translate: (key: AgentKey) => string): string {
+export function builtinName(item: BuiltinSubagent, translate: (key: AgentKey) => string): string {
   const override = item.override?.display_name;
   if (override?.trim()) return override;
   if (item.overridden_fields.includes("display_name")) return item.display_name || item.name;
@@ -140,7 +150,7 @@ function builtinName(item: BuiltinSubagent, translate: (key: AgentKey) => string
   return key === "generic" ? item.display_name || item.name : translate(key);
 }
 
-type DraftState = {
+export type DraftState = {
   display_name: string;
   description: string;
   model: string;
@@ -149,7 +159,7 @@ type DraftState = {
   skills: string[];
 };
 
-function draftFrom(item: BuiltinSubagent): DraftState {
+export function draftFrom(item: BuiltinSubagent): DraftState {
   // ⚠ Read item.override raw delta only, not adjacent effective values; effective description is
   // sanitized, so filling and saving it overwrites admin original (review P1-2).
   // Unoverridden fields remain empty, following default shown as placeholder, never filled
@@ -168,7 +178,7 @@ function draftFrom(item: BuiltinSubagent): DraftState {
 /** Write current delta back unchanged (PUT full final state, not PATCH), modifying only supplied field.
  *  ⚠ Source must be item.override raw delta, never adjacent effective values whose description is
  *  already sanitized; writing it back freezes sanitized output (review P1-2). */
-function bodyFrom(item: BuiltinSubagent, patch: { enabled?: boolean } = {}) {
+export function bodyFrom(item: BuiltinSubagent, patch: { enabled?: boolean } = {}) {
   const ov = item.override;
   // Fields the manifest doesn't allow are never written back (the route rejects them).
   const allowed = <T,>(field: BuiltinOverrideField, value: T | null | undefined): T | null =>
@@ -181,6 +191,23 @@ function bodyFrom(item: BuiltinSubagent, patch: { enabled?: boolean } = {}) {
     primary_capability: allowed("primary_capability", ov?.primary_capability),
     prompt_append: allowed("prompt_append", ov?.prompt_append),
     skills: allowed("skills", ov?.skills),
+  };
+}
+
+/**
+ * The full override body for a configuration draft (PUT is the target state, not a patch): trimmed values, empty means
+ * follow the default (null), and fields the manifest does not allow are never sent.
+ */
+export function overrideBodyFromDraft(item: BuiltinSubagent, draft: DraftState) {
+  const allows = (field: BuiltinOverrideField) => allowsOverride(item, field);
+  return {
+    enabled: item.enabled,
+    display_name: allows("display_name") ? draft.display_name.trim() || null : null,
+    description: allows("description") ? draft.description.trim() || null : null,
+    model: allows("model") ? draft.model || null : null,
+    primary_capability: allows("primary_capability") ? draft.primary_capability || null : null,
+    prompt_append: allows("prompt_append") ? draft.prompt_append.trim() || null : null,
+    skills: allows("skills") && draft.skills.length > 0 ? draft.skills : null,
   };
 }
 
@@ -209,6 +236,9 @@ function ConfigDialog({
   const skillsAllowed = allows("skills");
   const showExecution = allows("primary_capability") || allows("model");
   const showGuidance = skillsAllowed || allows("prompt_append");
+  // Config-form §4 leave guard: closing with unsaved overrides asks first (继续编辑 / 放弃修改).
+  const dirty = JSON.stringify(draft) !== JSON.stringify(draftFrom(item));
+  const { requestClose, guardDialog } = useDirtyCloseGuard(dirty && !busy, onClose);
 
   useEffect(() => {
     // Skills are platform policy for some Agents; don't load a picker the dialog won't show.
@@ -241,23 +271,12 @@ function ConfigDialog({
     setBusy(true);
     setError(null);
     try {
-      const next = await putBuiltinSubagentOverride(
-        item.name,
-        {
-          enabled: item.enabled,
-          display_name: allows("display_name") ? draft.display_name.trim() || null : null,
-          description: allows("description") ? draft.description.trim() || null : null,
-          model: allows("model") ? draft.model || null : null,
-          primary_capability: allows("primary_capability") ? draft.primary_capability || null : null,
-          prompt_append: allows("prompt_append") ? draft.prompt_append.trim() || null : null,
-          skills: skillsAllowed && draft.skills.length > 0 ? draft.skills : null,
-        },
-        item.etag,
-      );
+      const next = await putBuiltinSubagentOverride(item.name, overrideBodyFromDraft(item, draft), item.etag);
       onSaved(next);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // Say what failed and why, never the raw response text (CLAUDE.md actionable errors).
+      setError(withHttpFailureReason(t("save_failed"), e));
     } finally {
       savingRef.current = false;
       setBusy(false);
@@ -284,13 +303,13 @@ function ConfigDialog({
   return (
     <Dialog
       title={t("config_title", { name: builtinName(item, agentLabels) })}
-      onClose={onClose}
+      onClose={requestClose}
       returnFocusRef={returnFocusRef}
       busy={busy}
       width={680}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+          <Button variant="secondary" onClick={requestClose} disabled={busy}>
             {t("cancel")}
           </Button>
           <Button variant="primary" onClick={() => void save()} disabled={busy}>
@@ -478,6 +497,7 @@ function ConfigDialog({
         ) : null}
         <BuiltinDetails item={item} />
       </div>
+      {guardDialog}
     </Dialog>
   );
 }
@@ -515,14 +535,36 @@ function BuiltinDetailsDialog({
   );
 }
 
+
+/** "工具 N · 技能 M" for a row on the Agent's own page; a part is left out when there is nothing to count or change. */
+function useRowMeta(): (item: BuiltinSubagent) => string | null {
+  const t = useTranslations("settings.subagents.builtin");
+  return useCallback(
+    (item: BuiltinSubagent) => {
+      const tools = visibleBuiltinTools(item.tools);
+      const parts = [
+        // Older servers send no Tool list; Agents that only use system parts (Coach, the configuration Agent) list none.
+        tools && tools.length > 0 ? t("row_meta_tools", { count: tools.length }) : null,
+        allowsOverride(item, "skills") ? t("row_meta_skills", { count: item.skills.length }) : null,
+      ].filter((part): part is string => part !== null);
+      return parts.length > 0 ? parts.join(" · ") : null;
+    },
+    [t],
+  );
+}
+
 /**
  * Settings row (polish spec 2d): icon · display name · one-line purpose · skill count · ⋯. The slug and model live
  * in the configuration dialog's details; enablement is a badge, and its actions sit in the row menu.
+ *
+ * With `pageRows` (switch on) the whole row opens the Agent's own page: the name is a real link stretched over the
+ * row, the meta reads 工具 N · 技能 M, and the ⋯ keeps only enablement and Restore defaults.
  */
 function BuiltinAgentRow({
   item,
   manageable,
   busy,
+  pageRows,
   onConfigure,
   onToggle,
   onReset,
@@ -530,6 +572,7 @@ function BuiltinAgentRow({
   item: BuiltinSubagent;
   manageable: boolean;
   busy: boolean;
+  pageRows: boolean;
   onConfigure: (item: BuiltinSubagent, trigger: HTMLElement) => void;
   onToggle: (item: BuiltinSubagent) => void;
   onReset: (item: BuiltinSubagent) => void;
@@ -537,6 +580,7 @@ function BuiltinAgentRow({
   const t = useTranslations("settings.subagents.builtin");
   const agentLabels = useBuiltinAgentLabel();
   const listing = useTranslations("agents_marketplace");
+  const rowMeta = useRowMeta();
   const changed = item.overridden_fields.length > 0;
   const name = builtinName(item, agentLabels);
   const summaryKey = BUILTIN_SUMMARY_KEYS[agentKeyFor(item.name)];
@@ -547,65 +591,79 @@ function BuiltinAgentRow({
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Focus returns to the row's ⋯ after the dialog closes (the menu item itself unmounts with the menu).
   const menuTrigger = () => rowRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? rowRef.current ?? document.body;
+  const stateActions = manageable
+    ? [
+        ...(allowsOverride(item, "enabled")
+          ? [
+              item.enabled
+                ? { id: "disable", label: t("action_disable"), onSelect: () => onToggle(item) }
+                : { id: "enable", label: t("action_enable"), onSelect: () => onToggle(item) },
+            ]
+          : []),
+        ...(changed ? [{ id: "reset", label: t("action_reset"), onSelect: () => onReset(item) }] : []),
+      ]
+    : [];
+  const actions = pageRows
+    ? stateActions
+    : [
+        ...(manageable
+          ? [{ id: "configure", label: t("action_configure"), onSelect: () => onConfigure(item, menuTrigger()) }]
+          : []),
+        // Read-only identifier and model for everyone who can see the list (not only managers).
+        { id: "details", label: t("action_details"), onSelect: () => {
+          detailsReturnRef.current = menuTrigger();
+          setDetailsOpen(true);
+        } },
+        ...stateActions,
+      ];
+  let title: ReactNode = name;
+  if (pageRows) {
+    title = <AppLink href={builtinSubagentSettingsPath(item.name)} className="builtin-agent-row-link">{name}</AppLink>;
+  } else if (!manageable) {
+    // Viewers open read-only details from the name; managers use Configure in the row menu.
+    title = (
+      <button
+        ref={nameRef}
+        type="button"
+        className="builtin-agent-name-button"
+        onClick={() => {
+          detailsReturnRef.current = nameRef.current;
+          setDetailsOpen(true);
+        }}
+      >
+        {name}
+      </button>
+    );
+  }
+  const meta = pageRows ? rowMeta(item) : null;
   return (
-    <li ref={rowRef} data-testid={`builtin-row-${item.name}`} className="builtin-agent-row" data-enabled={item.enabled ? "true" : "false"}>
+    <li
+      ref={rowRef}
+      data-testid={`builtin-row-${item.name}`}
+      className={pageRows ? "builtin-agent-row is-link" : "builtin-agent-row"}
+      data-enabled={item.enabled ? "true" : "false"}
+    >
       <span className="builtin-agent-symbol" aria-hidden="true">
         <PlanIcon name={builtinIcon(item.name)} size={16} />
       </span>
       <div className="builtin-agent-content">
         <div className="builtin-agent-title-row">
-          <h3>
-            {manageable ? name : (
-              // Viewers open read-only details from the name; managers use Configure in the row menu.
-              <button
-                ref={nameRef}
-                type="button"
-                className="builtin-agent-name-button"
-                onClick={() => {
-                  detailsReturnRef.current = nameRef.current;
-                  setDetailsOpen(true);
-                }}
-              >
-                {name}
-              </button>
-            )}
-          </h3>
+          <h3>{title}</h3>
           {item.enabled ? null : <span className="builtin-agent-badge" data-tone="muted">{t("badge_disabled")}</span>}
           {changed ? <span className="builtin-agent-badge">{t("badge_changed")}</span> : null}
         </div>
         <p className="builtin-agent-description">{summary}</p>
       </div>
-      {allowsOverride(item, "skills") ? (
+      {pageRows ? (
+        meta ? <span className="builtin-agent-skill-count">{meta}</span> : null
+      ) : allowsOverride(item, "skills") ? (
         <span className="builtin-agent-skill-count" data-empty={item.skills.length === 0 ? "true" : undefined}>
           {t("row_meta", { skillCount: item.skills.length })}
         </span>
       ) : null}
-      <RowActionsMenu
-        label={t("more_actions_for", { name })}
-        busy={busy}
-        actions={[
-          ...(manageable
-            ? [{ id: "configure", label: t("action_configure"), onSelect: () => onConfigure(item, menuTrigger()) }]
-            : []),
-          // Read-only identifier and model for everyone who can see the list (not only managers).
-          { id: "details", label: t("action_details"), onSelect: () => {
-            detailsReturnRef.current = menuTrigger();
-            setDetailsOpen(true);
-          } },
-          ...(manageable
-            ? [
-                ...(allowsOverride(item, "enabled")
-                  ? [
-                      item.enabled
-                        ? { id: "disable", label: t("action_disable"), onSelect: () => onToggle(item) }
-                        : { id: "enable", label: t("action_enable"), onSelect: () => onToggle(item) },
-                    ]
-                  : []),
-                ...(changed ? [{ id: "reset", label: t("action_reset"), onSelect: () => onReset(item) }] : []),
-              ]
-            : []),
-        ]}
-      />
+      {actions.length > 0 ? (
+        <RowActionsMenu label={t("more_actions_for", { name })} busy={busy} actions={actions} />
+      ) : null}
       {detailsOpen ? (
         <BuiltinDetailsDialog item={item} summary={summary} returnFocusRef={detailsReturnRef} onClose={() => setDetailsOpen(false)} />
       ) : null}
@@ -614,25 +672,30 @@ function BuiltinAgentRow({
 }
 
 /**
- * Built-in Agent list and configuration/confirmation dialogs; page owns heading/count/empty state.
+ * Enable/disable and Restore defaults for one built-in, shared by the list rows and the Agent's own page. Disabling an
+ * Agent the team would miss asks first (`confirmDialog`); a stale enable/disable reloads the raw delta and writes once
+ * more with the latest ETag, so another admin's new configuration is never overwritten.
  */
-export function BuiltinSubagentCards({
-  items,
-  manageable,
+export function useBuiltinEnablementWrites({
   onItemChanged,
   onItemRemoved,
+  returnFocusRef,
 }: {
-  items: BuiltinSubagent[];
-  manageable: boolean;
   onItemChanged: (next: BuiltinSubagent) => void;
   onItemRemoved: (name: string) => void;
-}) {
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}): {
+  busy: boolean;
+  error: unknown;
+  clearError: () => void;
+  toggle: (item: BuiltinSubagent) => void;
+  reset: (item: BuiltinSubagent) => void;
+  confirmDialog: ReactNode;
+} {
   const t = useTranslations("settings.subagents.builtin");
   const agentLabels = useBuiltinAgentLabel();
-  const [configuring, setConfiguring] = useState<BuiltinSubagent | null>(null);
-  const configTriggerRef = useRef<HTMLElement | null>(null);
   const [confirmDisable, setConfirmDisable] = useState<BuiltinSubagent | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
@@ -666,7 +729,7 @@ export function BuiltinSubagentCards({
         if (typeof e === "object" && e !== null && "code" in e && e.code === "builtin_subagent_removed") {
           onItemRemoved(item.name);
         }
-        setError(e instanceof Error ? e.message : String(e));
+        setError(e);
       } finally {
         busyRef.current = false;
         setBusy(false);
@@ -676,7 +739,7 @@ export function BuiltinSubagentCards({
     [onItemChanged, onItemRemoved],
   );
 
-  const onToggle = (item: BuiltinSubagent) => {
+  const toggle = useCallback((item: BuiltinSubagent) => {
     if (busyRef.current) return;
     // Disabling built-in with risk warning must show consequences before admin acts.
     if (item.enabled && item.disable_warning) {
@@ -684,46 +747,84 @@ export function BuiltinSubagentCards({
       return;
     }
     void writeEnabled(item, !item.enabled);
-  };
+  }, [writeEnabled]);
 
-  const onReset = async (item: BuiltinSubagent) => {
+  const reset = useCallback((item: BuiltinSubagent) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    try {
-      onItemChanged(await clearBuiltinSubagentOverride(item.name));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
+    void clearBuiltinSubagentOverride(item.name)
+      .then((next) => {
+        onItemChanged(next);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(e))
+      .finally(() => {
+        busyRef.current = false;
+        setBusy(false);
+      });
+  }, [onItemChanged]);
+
+  const confirmDialog = confirmDisable ? (
+    <ConfirmDialog
+      title={t("disable_confirm_title", { name: builtinName(confirmDisable, agentLabels) })}
+      description={t(`disable_warning_${confirmDisable.disable_warning}` as never)}
+      confirmLabel={t("action_disable")}
+      cancelLabel={t("cancel")}
+      busy={busy}
+      returnFocusRef={returnFocusRef}
+      onCancel={() => setConfirmDisable(null)}
+      onConfirm={() => void writeEnabled(confirmDisable, false)}
+    />
+  ) : null;
+
+  return { busy, error, clearError: () => setError(null), toggle, reset, confirmDialog };
+}
+
+/**
+ * Built-in Agent list and configuration/confirmation dialogs; page owns heading/count/empty state.
+ */
+export function BuiltinSubagentCards({
+  items,
+  manageable,
+  onItemChanged,
+  onItemRemoved,
+}: {
+  items: BuiltinSubagent[];
+  manageable: boolean;
+  onItemChanged: (next: BuiltinSubagent) => void;
+  onItemRemoved: (name: string) => void;
+}) {
+  // Capability picker design §3: the Agent's own page ships with the Agent release bar switch.
+  const pageRows = useAgentReleaseBarCapability();
+  const [configuring, setConfiguring] = useState<BuiltinSubagent | null>(null);
+  const configTriggerRef = useRef<HTMLElement | null>(null);
+  const writes = useBuiltinEnablementWrites({ onItemChanged, onItemRemoved });
 
   if (items.length === 0) return null;
 
   return (
     <>
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {writes.error ? <Notice tone="error">{writes.error instanceof Error ? writes.error.message : String(writes.error)}</Notice> : null}
       <ul className="builtin-agents-list">
         {items.map((item) => (
           <BuiltinAgentRow
             key={item.name}
             item={item}
             manageable={manageable}
-            busy={busy}
+            busy={writes.busy}
+            pageRows={pageRows}
             onConfigure={(next, trigger) => {
               configTriggerRef.current = trigger;
               setConfiguring(next);
             }}
-            onToggle={onToggle}
-            onReset={(x) => void onReset(x)}
+            onToggle={writes.toggle}
+            onReset={writes.reset}
           />
         ))}
       </ul>
 
-      {configuring ? (
+      {configuring && !pageRows ? (
         <ConfigDialog
           key={`${configuring.name}:${configuring.etag}`}
           item={configuring}
@@ -733,17 +834,7 @@ export function BuiltinSubagentCards({
         />
       ) : null}
 
-      {confirmDisable ? (
-        <ConfirmDialog
-          title={t("disable_confirm_title", { name: builtinName(confirmDisable, agentLabels) })}
-          description={t(`disable_warning_${confirmDisable.disable_warning}` as never)}
-          confirmLabel={t("action_disable")}
-          cancelLabel={t("cancel")}
-          busy={busy}
-          onCancel={() => setConfirmDisable(null)}
-          onConfirm={() => void writeEnabled(confirmDisable, false)}
-        />
-      ) : null}
+      {writes.confirmDialog}
     </>
   );
 }

@@ -6,7 +6,6 @@ Tech design v3.6 §4. 8 endpoints per design:
 - GET    /api/v1/kb/files/{file_id}              (DTO)
 - GET    /api/v1/kb/files/{file_id}/download     (binary stream, can_read)
 - DELETE /api/v1/kb/files/{file_id}              (soft delete)
-- PATCH  /api/v1/kb/files/{file_id}/scope        (P0-O2/P0-P2 8 routing key migration + P1-N4 audit)
 - POST   /api/v1/kb/search                       (4-stage retriever pipeline)
 - GET    /api/v1/kb/files/{file_id}/chunks       (chunk list)
 
@@ -941,8 +940,7 @@ async def upload_file(
     # kb-knowledge-tables v1.0: optional doc_type_id binds file to a workspace doc_type
     # → worker runs StructuredExtractor and saves a KbExtractedRecord with extracted fields.
     doc_type_id: str | None = Form(None),
-    # Knowledge bases (behind FEATURE_KNOWLEDGE_BASES): the target knowledge base of the scope's
-    # home; omitted means its default, as today. Ignored while the switch is off.
+    # The target knowledge base of the scope's home; omitted means its default.
     knowledge_base_id: str | None = Form(None),
     user: User = Depends(_current_user),
     _feat: None = Depends(require_feature_licensed("kb")),  # §5.1 entitlement (additive to scope authz, INV-2)
@@ -998,24 +996,17 @@ async def upload_file(
     )
 
 
-def knowledge_base_target(knowledge_base_id: str | None) -> str | None:
-    """The requested target knowledge base while knowledge bases are on; None (today's default) otherwise."""
-    from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
-
-    return knowledge_base_id if knowledge_base_id and knowledge_bases_enabled() else None
-
-
 async def require_knowledge_base_target(
     request: Request, ctx: ScopeContext, *, scope: str, scope_id: str, knowledge_base_id: str | None
 ) -> str | None:
     """Check an upload or add target: the caller must be able to edit it, and it must be the scope's home.
 
-    Ignored (None) while knowledge bases are off, as the field was before. A target the caller
-    cannot see answers 404 ``knowledge_base_not_found``; one it can only use answers 403.
+    None without a target (the scope's default knowledge base). A target the caller cannot see
+    answers 404 ``knowledge_base_not_found``; one it can only use answers 403.
     """
     from bowhead_core.kb.knowledge_base_store import home_for_scope
 
-    target = knowledge_base_target(knowledge_base_id)
+    target = knowledge_base_id or None
     if target is None:
         return None
     row, _ = await _knowledge_base_check(target, ctx, _get_files_store(request), level=KNOWLEDGE_EDIT)
@@ -1146,7 +1137,7 @@ async def ingest_kb_file_bytes(
         file_id, _, _ = await files_store.create_admitted(
             action=KnowledgeAction(f"upload:{artifact.id}", "kb_ui", user.id, ctx.team_id, ctx.workspace_id),
             source_fingerprint=artifact.id,
-            knowledge_base_id=knowledge_base_target(knowledge_base_id),
+            knowledge_base_id=knowledge_base_id or None,
             artifact_id=artifact_id,
             filename=filename or "unnamed",
             mime_type=detected_mime,
@@ -1450,7 +1441,7 @@ async def _process_zip_bundle(
                     ctx.workspace_id,
                 ),
                 source_fingerprint=artifact.id,
-                knowledge_base_id=knowledge_base_target(knowledge_base_id),
+                knowledge_base_id=knowledge_base_id or None,
                 artifact_id=artifact.id,
                 filename=display_name,
                 mime_type=detected_mime,
@@ -1531,7 +1522,7 @@ async def upload_bundle(
     scope: KbScopeIn = Form(...),
     scope_id: str = Form(...),
     use_llm: bool = Form(False),
-    # The target knowledge base (FEATURE_KNOWLEDGE_BASES); every file of the bundle joins it.
+    # The target knowledge base; every file of the bundle joins it.
     knowledge_base_id: str | None = Form(None),
     user: User = Depends(_current_user),
     _feat: None = Depends(require_feature_licensed("kb")),  # §5.1 entitlement
@@ -2193,7 +2184,7 @@ class PromoteArtifactRequest(BaseModel):
     scope: KbScopeIn = "personal"
     knowledge_intent: Literal["add_to_knowledge"]
     action_id: str = Field(min_length=1, max_length=128)
-    # The target knowledge base of the scope's home (FEATURE_KNOWLEDGE_BASES); ignored while off.
+    # The target knowledge base of the scope's home; omitted means its default.
     knowledge_base_id: str | None = Field(default=None, max_length=64)
 
 
@@ -2345,8 +2336,8 @@ async def _change_file_scope_core(
 ) -> KbFileDTO:
     """Per-file scope change (perms + SQL update + chromadb migration + audit).
 
-    Shared by the single PATCH endpoint and bulk_scope. Raises HTTPException on
-    failure so bulk can capture it per item. kb-management REQ-1.4a.
+    Used by a move between knowledge bases in different homes. Raises HTTPException on
+    failure so the move can report it per file. kb-management REQ-1.4a.
 
     ``target_knowledge_base_id`` is a checked target knowledge base in the new scope's home (a
     move between knowledge bases across homes); None moves to the new scope's default, as
@@ -2476,18 +2467,6 @@ async def _change_file_scope_core(
     return _enrich_dto(final, ctx)
 
 
-@router.patch("/files/{file_id}/scope", response_model=KbFileDTO, dependencies=[Depends(require_not_readonly)])
-async def patch_file_scope(
-    file_id: str,
-    body: KbFileScopePatchRequest,
-    request: Request,
-    user: User = Depends(_current_user),
-) -> KbFileDTO:
-    """Scope change with cross-collection physical migration if needed."""
-    ctx = await _make_scope_context_checked(user, request)
-    return await _change_file_scope_core(file_id, body, ctx, request, user)
-
-
 # ─── bulk file ops (kb-management REQ-1.4) ────────────
 
 
@@ -2512,13 +2491,6 @@ class KbBulkResponse(BaseModel):
 
 class KbBulkDeleteRequest(BaseModel):
     file_ids: list[str]
-
-
-class KbBulkScopeRequest(BaseModel):
-    file_ids: list[str]
-    new_scope: KbScopeIn
-    new_scope_id: str
-    reason: str | None = None
 
 
 def _dedupe_ids(file_ids: list[str]) -> list[str]:
@@ -2588,26 +2560,6 @@ async def bulk_delete_files(
     ctx = await _make_scope_context_checked(user, request)
     ids = _dedupe_ids(body.file_ids)
     return await _run_bulk(ids, lambda fid: _delete_file_core(fid, ctx, request, user))
-
-
-@router.post("/files/bulk_scope", response_model=KbBulkResponse, dependencies=[Depends(require_not_readonly)])
-async def bulk_change_scope(
-    body: KbBulkScopeRequest,
-    request: Request,
-    user: User = Depends(_current_user),
-) -> KbBulkResponse:
-    ctx = await _make_scope_context_checked(user, request)
-    ids = _dedupe_ids(body.file_ids)
-    patch = KbFileScopePatchRequest(
-        new_scope=body.new_scope,
-        new_scope_id=body.new_scope_id,
-        reason=body.reason,
-    )
-
-    async def _one(fid: str) -> None:
-        await _change_file_scope_core(fid, patch, ctx, request, user)
-
-    return await _run_bulk(ids, _one)
 
 
 class KbDocTypePatchRequest(BaseModel):
@@ -3088,7 +3040,7 @@ async def _knowledge_base_search(request: Request, ctx: ScopeContext, knowledge_
     """The deep-search restriction to one knowledge base the caller can use; None searches as before."""
     from bowhead_core.kb.knowledge_base_access import KnowledgeBaseSearch
 
-    target = knowledge_base_target(knowledge_base_id)
+    target = knowledge_base_id or None
     if target is None:
         return None
     row, _ = await _knowledge_base_check(target, ctx, _get_files_store(request))
@@ -3335,5 +3287,5 @@ from bowhead_gateway.routes.kb_knowledge_bases import router as knowledge_bases_
 from bowhead_gateway.routes.kb_navigation import router as navigation_router  # noqa: E402
 
 router.include_router(navigation_router)
-# Knowledge bases (phase 1 slice 3): every route answers 404 while FEATURE_KNOWLEDGE_BASES is off.
+# Knowledge bases (phase 1 slice 3).
 router.include_router(knowledge_bases_router)

@@ -16,6 +16,8 @@ import { LucideGlyph } from "@/components/icon-refresh";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ListTime } from "@/components/ui/list-time";
+import { Notice } from "@/components/ui/notice";
+import { EmptyState } from "@/components/ui/state-block";
 import { fileTypeIcon } from "@/lib/file-type-icon";
 import { type KbFileDTO, fetchKbFiles, formatBytes, isParseInProgress } from "@/lib/kb-api";
 import { MATRIX_FILES_PER_CHANGE } from "@/lib/kb-matrix/run-api";
@@ -26,17 +28,17 @@ export const ADD_FILES_PAGE = 200;
 type Group = "space" | "team" | "personal";
 const GROUP_ORDER: Group[] = ["space", "team", "personal"];
 
-type DisabledReason = "present" | "personal" | "personal_space" | "not_ready" | "failed";
+type DisabledReason = "present" | "personal_space" | "not_ready" | "failed";
 
 /**
- * Personal files in this dialog (S8): "allowed" in the viewer's only-me matrix; otherwise refused, saying the
- * matrix is visible to Space members ("space_matrix") or, while only-me matrices are off, that they are coming.
+ * Personal files in this dialog (S8): "allowed" in the viewer's only-me matrix; otherwise ("space_matrix") refused,
+ * saying the matrix is visible to Space members.
  */
-export type PersonalFilesMode = "allowed" | "space_matrix" | "unavailable";
+export type PersonalFilesMode = "allowed" | "space_matrix";
 
 function disabledReason(file: KbFileDTO, present: ReadonlySet<string>, personal: PersonalFilesMode): DisabledReason | null {
   if (present.has(file.file_id)) return "present";
-  if (file.scope === "personal" && personal !== "allowed") return personal === "space_matrix" ? "personal_space" : "personal";
+  if (file.scope === "personal" && personal !== "allowed") return "personal_space";
   if (file.parse_status === "done") return null;
   return isParseInProgress(file.parse_status) || file.parse_status === "queued" || file.parse_status === "awaiting_upload"
     ? "not_ready"
@@ -45,7 +47,6 @@ function disabledReason(file: KbFileDTO, present: ReadonlySet<string>, personal:
 
 const REASON_KEY: Record<DisabledReason, string> = {
   present: "add_files_reason_present",
-  personal: "add_files_reason_personal",
   personal_space: "add_files_reason_personal_space",
   not_ready: "add_files_reason_not_ready",
   failed: "add_files_reason_failed",
@@ -54,7 +55,7 @@ const REASON_KEY: Record<DisabledReason, string> = {
 export function AddFilesDialog({
   matrixName,
   presentFileIds,
-  personalFiles = "unavailable",
+  personalFiles = "space_matrix",
   busy,
   error = null,
   onClose,
@@ -154,12 +155,12 @@ export function AddFilesDialog({
           {loading && files.length === 0 ? (
             <p className="mx-addfiles-state" role="status">{t("loading")}</p>
           ) : failed ? (
-            <div className="mx-addfiles-state">
-              <p role="alert">{t("add_files_load_failed")}</p>
-              <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
-                {t("matrix_unavailable_retry")}
-              </Button>
-            </div>
+            <EmptyState
+              kind="error"
+              layout="list"
+              title={t("add_files_load_failed")}
+              primaryAction={{ label: t("matrix_unavailable_retry"), onClick: () => setRetry((n) => n + 1) }}
+            />
           ) : groups.length === 0 ? (
             <p className="mx-addfiles-state">{term ? t("add_files_no_match", { q: term }) : t("add_files_none")}</p>
           ) : (
@@ -208,14 +209,13 @@ export function AddFilesDialog({
           )}
           {!loading && !failed && hasMore && <p className="mx-addfiles-state">{t("add_files_more", { n: files.length })}</p>}
         </div>
-        <p id={noteId} className={overLimit ? "mx-inlineerr" : "mx-addfiles-note"} role={overLimit ? "alert" : undefined}>
-          {overLimit ? t("add_files_limit", { limit: MATRIX_FILES_PER_CHANGE }) : t("add_files_note")}
-        </p>
-        {error && (
-          <p className="mx-inlineerr" role="alert" data-testid="kb-matrix-addfiles-error">
-            {error}
-          </p>
+        {/* The note describes the list; past the limit it becomes the error that keeps Add unavailable. */}
+        {overLimit ? (
+          <Notice tone="error" id={noteId}>{t("add_files_limit", { limit: MATRIX_FILES_PER_CHANGE })}</Notice>
+        ) : (
+          <p id={noteId} className="mx-addfiles-note">{t("add_files_note")}</p>
         )}
+        {error && <Notice tone="error" data-testid="kb-matrix-addfiles-error">{error}</Notice>}
       </div>
     </Dialog>
   );

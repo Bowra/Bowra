@@ -2,7 +2,7 @@
 
 import { appFetch as fetch, appPath } from "@/lib/base-path";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { useTranslations } from "next-intl";
@@ -29,6 +29,9 @@ import {
   type ResultsWorkspaceErrorClass,
 } from "@/lib/results-workspace-errors";
 import { X } from "@/components/icons";
+import { CopyButton } from "@/components/ui/copy-button";
+import { EmptyState } from "@/components/ui/state-block";
+import { fileExtension } from "@/lib/file-type-icon";
 import { Tab, TabList, Tabs } from "@/components/ui/tabs";
 import { ArtifactPreview, type PresentationEditHost } from "./artifact-preview";
 import { isPresentationEditing } from "./presentation-edit/handoff";
@@ -66,6 +69,14 @@ export type ArtifactItem = {
   manifest_artifact_id?: string | null;
 };
 export type ArtifactScope = "session" | "report";
+/**
+ * Why the focused file cannot be shown, once the workbench has checked (owner Results): `latestVersion` when only
+ * this version was removed (pruned or deleted) and the file has a newer one, `null` when nothing of the file
+ * remains. Leave the prop out while the cause is unknown; the viewer then shows the generic message with Retry.
+ */
+export type FocusedMissing = {
+  latestVersion: { number: number; onOpen: () => void } | null;
+};
 export type ArtifactRefreshReason =
   | "retry"
   | "turn-terminal"
@@ -259,6 +270,8 @@ export function DataTabFiles({
   onOpenArtifactHistory,
   onOpenFailed,
   presentationEdit,
+  focusedMissing = null,
+  missingBackAction = null,
 }: {
   sessionId: string | null;
   scope?: ArtifactScope;
@@ -286,6 +299,9 @@ export function DataTabFiles({
   onOpenFailed?: (errorClass: ResultsWorkspaceErrorClass) => void;
   /** Owner Results only: lets a deck be edited in place (pptx-inline-edit design §7). */
   presentationEdit?: Omit<PresentationEditHost, "sessionId">;
+  focusedMissing?: FocusedMissing | null;
+  /** Where the reader goes back to from a file that cannot be shown (the chat, report or Results list). */
+  missingBackAction?: { label: string; onSelect: () => void } | null;
 }) {
   const t = useTranslations("data_files");
   const [search, setSearch] = useState("");
@@ -345,41 +361,60 @@ export function DataTabFiles({
     setSelectedItem: setSelected,
   });
 
+  // The viewer body's own states: the pane is the frame, so they have no card (layout="plain").
   if (!sessionId) {
-    return (
-      <div className="v2-empty">
-        <p>{t("empty_no_session")}</p>
-      </div>
-    );
+    return <EmptyState layout="plain" announce="off" title={t("empty_no_session")} />;
   }
 
   if (viewerOnly) {
+    const retry = retryItems ? { label: t("retry"), onClick: retryItems } : undefined;
     if (err && !retainedForEditing) {
-      return (
-        <div className="v2-empty" role="alert">
-          <p>{t(`error_${err}`)}</p>
-          {retryItems ? (
-            <button type="button" onClick={retryItems}>{t("retry")}</button>
-          ) : null}
-        </div>
-      );
+      return <EmptyState kind="error" layout="plain" title={t(`error_${err}`)} primaryAction={retry} />;
     }
-    if ((!items && !retainedForEditing) || (focusArtifactId && !visibleSelected)) {
+    if (!items && !retainedForEditing) {
+      return <EmptyState kind="loading" layout="plain" title={t("loading")} />;
+    }
+    if (focusArtifactId && !visibleSelected) {
+      if (!items) return <EmptyState kind="loading" layout="plain" title={t("loading")} />;
+      const back = missingBackAction ? { label: missingBackAction.label, onClick: missingBackAction.onSelect } : undefined;
+      const latest = focusedMissing?.latestVersion;
+      if (latest) {
+        // Only this version is gone. The newer one opens on request, never by itself: it may differ from what the
+        // chat card delivered.
+        return (
+          <EmptyState
+            layout="plain"
+            title={t("version_unavailable_title")}
+            body={t("version_unavailable_body", { number: latest.number })}
+            primaryAction={{ label: t("open_latest_version", { number: latest.number }), onClick: latest.onOpen }}
+            secondaryActions={back ? [back] : undefined}
+            data-testid="focused-version-unavailable"
+          />
+        );
+      }
+      if (focusedMissing) {
+        return (
+          <EmptyState
+            layout="plain"
+            title={t("focused_gone_title")}
+            body={t("focused_gone_body")}
+            primaryAction={back ?? retry}
+            secondaryActions={back && retry ? [retry] : undefined}
+            data-testid="focused-file-gone"
+          />
+        );
+      }
       return (
-        <div className="v2-empty">
-          <p>{items ? t("focused_missing") : t("loading")}</p>
-          {items && retryItems ? (
-            <button type="button" onClick={retryItems}>{t("retry")}</button>
-          ) : null}
-        </div>
+        <EmptyState
+          layout="plain"
+          title={t("focused_missing")}
+          primaryAction={retry}
+          secondaryActions={back ? [back] : undefined}
+        />
       );
     }
     if (!visibleSelected) {
-      return (
-        <div className="v2-empty">
-          <p>{t("focused_missing")}</p>
-        </div>
-      );
+      return <EmptyState layout="plain" title={t("focused_missing")} />;
     }
     return (
       <FilePreviewer
@@ -819,23 +854,26 @@ function ArtifactDetails({
 }) {
   const t = useTranslations("results_workspace");
   const viewerT = useTranslations("artifact_viewer");
+  const diagnosticsHintId = useId();
   const createdAt = new Date(item.created_at);
-  const rows = [
+  // Values in the reader's words. The stored values (MIME, kind, origin, trust, source) and the artifact ID stay
+  // available through 复制诊断信息 below, and the MIME as the type's tooltip.
+  const rows: Array<[label: string, value: string, title?: string]> = [
     [t("detail_filename"), item.filename],
-    [t("detail_type"), item.mime || "—"],
+    [t("detail_type"), friendlyFileType(item, t), item.mime || undefined],
     [t("detail_size"), fmtArtifactSize(item.size)],
     [t("detail_source"), humanArtifactSource(item, t)],
-    [t("detail_kind"), item.kind || "—"],
-    [t("detail_origin"), item.origin || "—"],
-    [t("detail_trust"), item.trust || "—"],
+    [t("detail_kind"), humanArtifactKind(item, t)],
+    [t("detail_origin"), humanArtifactOrigin(item, t)],
+    [t("detail_trust"), humanArtifactTrust(item, t)],
     [
       t("detail_created"),
       Number.isNaN(createdAt.getTime())
         ? item.created_at
         : formatDateTime(createdAt, getCurrentLocale()),
     ],
-    [t("detail_id"), item.id],
   ];
+  const diagnostics = artifactDiagnostics(item);
   const head = (
       <div className={clsx("artifact-details-head", { "result-file-toolbar": compactToolbar })}>
         {compactToolbar?.title ?? <div>
@@ -868,17 +906,29 @@ function ArtifactDetails({
       </div>
   );
   return (
-    <div className="artifact-details">
+    <div className="artifact-details" data-artifact-details-id={item.id}>
       {headerHost && !compactToolbar ? createPortal(head, headerHost) : head}
       {compactToolbar ? <p className="result-file-details-note">{t("details_exact_object")}</p> : null}
       <dl>
-        {rows.map(([label, value]) => (
+        {rows.map(([label, value, title]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            <dd title={title}>{value}</dd>
           </div>
         ))}
       </dl>
+      <div className="artifact-details-diagnostics">
+        <p id={diagnosticsHintId}>{t("details_diagnostics_hint")}</p>
+        <CopyButton
+          appearance="text"
+          text={diagnostics.join("\n")}
+          promptText={diagnostics.join(" · ")}
+          fallbackPrompt={t("details_diagnostics_prompt")}
+          label={t("list_copy_diagnostics")}
+          aria-describedby={diagnosticsHintId}
+          data-testid="artifact-details-copy-diagnostics"
+        />
+      </div>
     </div>
   );
 }
@@ -907,5 +957,108 @@ function humanArtifactSource(
   if (item.kind === "tool_data" || item.source === "bi_fetch_rows") {
     return t("source_data");
   }
-  return item.source || t("source_generated");
+  // Any other producer is generated work; its stored name is in the copied diagnostics.
+  return t("source_generated");
+}
+
+const ARTIFACT_KINDS = new Set(["deliverable", "canvas_export", "user_upload", "tool_data", "sandbox_output", "web_clip"]);
+
+/** What the file is to the reader, by its stored kind (legacy rows without one are classified by source). */
+function humanArtifactKind(
+  item: ArtifactItem,
+  t: ReturnType<typeof useTranslations>,
+): string {
+  const kind = item.kind
+    || (item.source === "canvas_export" ? "canvas_export"
+      : item.source === "upload" ? "user_upload"
+        : item.source === "python_sandbox" || item.source === "sandbox_output" ? "sandbox_output"
+          : "tool_data");
+  return t(`kind_value.${ARTIFACT_KINDS.has(kind) ? kind : "other"}`);
+}
+
+const ARTIFACT_ORIGINS = new Set(["query", "compute", "upload", "export", "web", "deck", "other"]);
+
+/** How the file was made, from the Gateway's origin (artifact_origin.py). */
+function humanArtifactOrigin(
+  item: ArtifactItem,
+  t: ReturnType<typeof useTranslations>,
+): string {
+  if (!item.origin) return "—";
+  return t(`origin_value.${ARTIFACT_ORIGINS.has(item.origin) ? item.origin : "other"}`);
+}
+
+/** The catalog trust in words; a legacy export's specific reason is the notice above the viewer. */
+function humanArtifactTrust(
+  item: ArtifactItem,
+  t: ReturnType<typeof useTranslations>,
+): string {
+  const trust = item.trust;
+  if (trust === "trusted") return t("trust_value.trusted");
+  if (trust === "unverified") return t("trust_value.unverified");
+  if (trust === "export_copy_current") return t("trust_value.export_current");
+  if (trust?.startsWith("export_copy_legacy_")) return t("trust_value.legacy_export");
+  return "—";
+}
+
+const FILE_FAMILIES: ReadonlyArray<readonly [family: string, extensions: readonly string[]]> = [
+  ["presentation", ["ppt", "pptx", "key", "odp"]],
+  ["spreadsheet", ["xls", "xlsx", "csv", "tsv", "ods"]],
+  ["document", ["pdf", "doc", "docx", "rtf", "odt"]],
+  ["image", ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "heic"]],
+  ["web", ["html", "htm"]],
+  ["data", ["json", "jsonl", "ndjson", "xml", "yaml", "yml", "parquet"]],
+  ["text", ["txt", "md", "markdown", "log"]],
+  ["code", ["py", "js", "ts", "tsx", "sql", "sh", "ipynb"]],
+  ["archive", ["zip", "gz", "tar", "rar", "7z"]],
+  ["video", ["mp4", "mov", "webm"]],
+  ["audio", ["mp3", "wav", "m4a"]],
+];
+
+/** MIME types that name a format on their own, for a file saved without an extension. */
+const MIME_FORMATS: Readonly<Record<string, string>> = {
+  "application/pdf": "pdf",
+  "application/json": "json",
+  "application/zip": "zip",
+  "text/csv": "csv",
+  "text/html": "html",
+  "text/markdown": "md",
+  "text/plain": "txt",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+};
+
+/** A file type a person recognizes ("JSON 数据", "PPTX presentation") instead of the full MIME. */
+function friendlyFileType(
+  item: ArtifactItem,
+  t: ReturnType<typeof useTranslations>,
+): string {
+  const mime = (item.mime || "").split(";", 1)[0].trim().toLowerCase();
+  const format = fileExtension(item.filename) || MIME_FORMATS[mime] || "";
+  if (!format) return t("type_file");
+  const family = FILE_FAMILIES.find(([, extensions]) => extensions.includes(format))?.[0]
+    ?? (mime.startsWith("image/") ? "image"
+      : mime.startsWith("video/") ? "video"
+        : mime.startsWith("audio/") ? "audio"
+          : "file");
+  return t("type_value", { format: format.toUpperCase(), family: t(`type_family.${family}`) });
+}
+
+/** The stored facts behind the details, for support: one `key: value` line each. */
+function artifactDiagnostics(item: ArtifactItem): string[] {
+  const facts: Array<[string, string | null | undefined]> = [
+    ["artifact_id", item.id],
+    ["filename", item.filename],
+    ["mime", item.mime],
+    ["size_bytes", String(item.size)],
+    ["source", item.source],
+    ["kind", item.kind],
+    ["origin", item.origin],
+    ["trust", item.trust],
+    ["producer_kind", item.producer_kind],
+    ["created_at", item.created_at],
+  ];
+  return facts.flatMap(([key, value]) => (value ? [`${key}: ${value}`] : []));
 }

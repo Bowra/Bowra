@@ -1,6 +1,6 @@
 """Sprint chat-redesign p0-followup B4 — backend step_started input_preview prettify.
 
-Audit doc: docs/chat-redesign-prd-gap-audit-2026-05-23.md §3 D-2.
+Current Chat projection: docs/design/chat-pipeline.en-US.md#browser-state-and-replay.
 Spec: backend prettify is primary, FE format-input-preview.ts is backup.
 
 Pre-B4: step_started.input_preview emitted as raw JSON via `_preview()` →

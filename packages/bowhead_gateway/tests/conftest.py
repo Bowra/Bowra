@@ -241,6 +241,51 @@ def initialize_migrated_kb_files_database(migrated_kb_files_snapshot):
 
 
 @pytest.fixture(scope="session")
+def kb_files_head_snapshot(tmp_path_factory):
+    """The ``files`` target at the Alembic head (knowledge base tables included), outside a domain layout."""
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    from bowhead_core import migrations
+
+    path = tmp_path_factory.mktemp("kb-files-head") / "kb_files.db"
+    config = Config()
+    config.set_main_option("script_location", str(Path(migrations.__file__).resolve().parent))
+    config.set_main_option("sqlalchemy.url", f"sqlite:///{path}")
+    config.attributes["bowhead_target"] = "files"
+    command.upgrade(config, "head")
+    return path
+
+
+@pytest.fixture
+def initialize_kb_files_database_at_head(kb_files_head_snapshot, monkeypatch):
+    """Copy the head ``files`` schema before a test's KbFilesStore initializes it.
+
+    Outside a domain layout nothing registers the 0238 retention guard's SQL function, so plain
+    connections get a stand-in under which nothing is in the trash.
+    """
+    import sqlite3
+
+    import bowhead_core.sqlite_domain_runtime as runtime
+
+    original = runtime.DiagnosticConnection.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.create_function("bowhead_file_retention_unavailable_v1", 1, lambda _artifact_id: 0)
+
+    monkeypatch.setattr(runtime.DiagnosticConnection, "__init__", init)
+
+    def initialize(path):
+        with sqlite3.connect(kb_files_head_snapshot) as source, sqlite3.connect(path) as destination:
+            source.backup(destination)
+
+    return initialize
+
+
+@pytest.fixture(scope="session")
 def migrated_kb_matrix_snapshot(tmp_path_factory):
     """The ``matrix`` target at the Alembic head (cell history included), for tests that build a KbMatrixStore."""
     from pathlib import Path

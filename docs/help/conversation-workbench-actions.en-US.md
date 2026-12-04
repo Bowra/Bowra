@@ -67,7 +67,7 @@ If the connection is interrupted, Bowra checks the original request when you reo
 
 ## Identify and download a file
 
-File buttons in the execution details show the original filename. Open a file to check its preview and download that same original. AI-written titles and descriptions do not replace the filename on these buttons, including in older conversations. A filename identifies the saved file; it does not certify its contents.
+File buttons in the execution details show the original filename. What a code step printed appears as a Run output button: select it to download, and point at it to see the filename. Open a file to check its preview and download that same original. AI-written titles and descriptions do not replace the filename on these buttons, including in older conversations. A filename identifies the saved file; it does not certify its contents.
 
 ## New content on Results
 

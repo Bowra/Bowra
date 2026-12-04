@@ -178,8 +178,8 @@ from bowhead_router import (
 )
 
 # Sprint κ Phase B (per tech-design-r3 §1.2 — idle timeout per chunk).
-# 0.11.2: bumped 15→180s after prod t_297c3582.
-# ω-E (0.12.1): bumped 180→300s — t_ea12d573 shows 591s compute peer with
+# 0.11.2: bumped 15→180s after prod an observed task.
+# ω-E (0.12.1): bumped 180→300s — an observed task shows 591s compute peer with
 # multi-step subagent dispatch; thinking-model pauses can exceed 3min in
 # practice. The outer call deadline additionally bounds the drain.
 _KAPPA_STREAM_IDLE_TIMEOUT_SEC = 300.0
@@ -416,6 +416,9 @@ def _public_tool_result(tool_name: str, result: Any) -> tuple[Any, str | None]:
     if tool_name == "read_report" and isinstance(result, dict):
         # Saved prose must not become an alternate source-blind trace reader.
         public = {"ok": result.get("ok") is True, "report_read": True}
+        if result.get("read_only") is True:
+            # The report of the user's other conversation (cross-conversation results tech design §5.2).
+            public["other_conversation"] = True
         code = result.get("error")
         if code in {
             "invalid_report_selection",
@@ -423,6 +426,7 @@ def _public_tool_result(tool_name: str, result: Any) -> tuple[Any, str | None]:
             "report_read_too_large",
             "report_content_changed",
             "report_reader_unavailable",
+            "report_conversation_unavailable",
         }:
             public["error"] = code
         return public, None
@@ -1502,6 +1506,10 @@ def _build_compute_system_prompt() -> str:
 # maps each to localized cause-and-action copy). Never model prose or exception text.
 PUBLIC_STEP_ERROR_CODES = frozenset(
     {
+        # find_results could not read the file records (the lookup names the cause and what to do).
+        "find_results_unavailable",
+        # read_report was given a conversation outside the user's own live conversations in this Space.
+        "report_conversation_unavailable",
         "collaboration_unresolved",
         "collaboration_arguments_invalid",
         "collaboration_coordination_reply_only",
@@ -2193,7 +2201,7 @@ def _successful_web_fetch_urls(invocations: list[ToolInvocation]) -> frozenset[s
     return frozenset(urls)
 
 
-# LangGraph backend retired (Agent SDK research A2, docs/agent-sdk-evaluation-2026-08.md §8).
+# The retired LangGraph runner is described in docs/design/agent-runtime.en-US.md#1-architecture.
 # Only legacy remains; keep this alias because SubagentRunner/turn_runner signatures already reference it.
 # Removal merely broadens changes; retaining it creates no branch divergence.
 SubagentBackend = Literal["legacy"]
@@ -4571,10 +4579,13 @@ class SubagentRunner:
         _unreturned_work_noted = False
         # Consecutive model decisions whose every requested call was refused before execution.
         _refused_decisions = 0
-        # Repeated identical calls with identical results: notice at the 3rd and 5th, refuse from
-        # the 8th (docs/sprints/agent-repeat-guard-2026-11-16/tech-design.md). Status reads of
-        # background operations are declared on their ToolSpec and stay outside the chain.
+        # Repeated identical calls with identical results, counted per call across the run with input
+        # files compared by content: notice at the 3rd and 5th, refuse from the 8th
+        # (docs/sprints/agent-repeat-guard-2026-11-16/tech-design.md, changed by
+        # docs/sprints/sandbox-workdir-repeat-loops-2026-12-03/tech-design.md §3.7–§3.8). Status reads
+        # of background operations are declared on their ToolSpec and are not counted.
         from bowhead_core.agent_repeat_guard import RepeatChain
+        from bowhead_core.agent_repeat_guard import content_arguments as _repeat_content_arguments
         from bowhead_core.agent_repeat_guard import notice_text as _repeat_notice_text
         from bowhead_core.agent_repeat_guard import refusal_text as _repeat_refusal_text
         from bowhead_core.agent_repeat_guard import result_digest as _repeat_result_digest
@@ -4586,6 +4597,7 @@ class SubagentRunner:
         _repeat_chain = RepeatChain.from_invocations(invocations, is_failure=_is_inv_failure, is_status_poll=_repeat_status_poll)
 
         def _with_repeat_notice(tc: ToolCall, inv: ToolInvocation, content: str, *, failed: bool) -> str:
+            _repeat_chain.learn_contents(inv.result)
             position = _repeat_chain.observe(
                 tc.name,
                 tc.arguments or {},
@@ -4628,7 +4640,7 @@ class SubagentRunner:
 
         # Sprint chat-v4-streaming Phase 4G: per-iteration telemetry.
         # Emit one lightweight peer.iter each iteration so backend can diagnose stuck loops
-        # (prod issue D: turn t_5d9c0780's 9+ minute latency came from an invisible iteration loop).
+        # (prod issue D: turn an observed task's 9+ minute latency came from an invisible iteration loop).
         #
         # ★ turn-latency spike 2026-08-21: **stop excluding Lead here**.
         # Old comment claimed lead skipped because its own metrics lived on the Lead path;
@@ -5538,7 +5550,9 @@ class SubagentRunner:
                         if _np_inv.tool_name == "subagent_return":
                             _np_progressed = True
                         elif not _is_inv_failure(_np_inv):
-                            _np_fp = (_np_inv.tool_name, _query_fingerprint(_np_inv.tool_name, _np_inv.arguments or {}))
+                            # Input files by content: copying an unchanged file to a new artifact is not progress.
+                            _np_args = _repeat_content_arguments(_np_inv.arguments or {}, _repeat_chain.contents)
+                            _np_fp = (_np_inv.tool_name, _query_fingerprint(_np_inv.tool_name, _np_args))
                             if _np_fp not in _np_seen_success:
                                 _np_seen_success.add(_np_fp)
                                 _np_progressed = True
@@ -6961,7 +6975,7 @@ class SubagentRunner:
                     )
                     continue
 
-                # Repeated identical call with identical results: refused from the 8th in a row.
+                # Repeated identical call with identical results: refused from the 8th time in the run.
                 # A refused call feeds the refused-decision bound below like any other refusal.
                 _repeat_position = _repeat_chain.refusal_position(tc.name, tc.arguments or {}, status_poll=_repeat_status_poll(tc.name))
                 if _repeat_position is not None:
@@ -6976,12 +6990,12 @@ class SubagentRunner:
                     messages.append(
                         Message(
                             role="tool",
-                            content=_repeat_refusal_text(tc.name, _repeat_position, _repeat_chain.count),
+                            content=_repeat_refusal_text(tc.name, _repeat_position, _repeat_chain.executed(tc.name, tc.arguments or {})),
                             tool_call_id=tc.id,
                             name=tc.name,
                         )
                     )
-                    _repeat_chain.note_refused(iteration)
+                    _repeat_chain.note_refused(tc.name, tc.arguments or {}, iteration)
                     continue
 
                 # Hard circuit breaker: total same-tool failures ≥limit → hard denial.
@@ -10356,6 +10370,9 @@ class SubagentRunner:
                 if isinstance(_public_code, str) and _public_code in PUBLIC_STEP_ERROR_CODES:
                     # A finite server code lets the step name the cause instead of a generic failure.
                     _step_payload["error"]["code"] = _public_code
+                elif _surface_tool_name == "find_results" and _err_kind in PUBLIC_STEP_ERROR_CODES:
+                    # The lookup words its failure for the model in `error`; its kind is the finite code.
+                    _step_payload["error"]["code"] = _err_kind
                 if admission_block_code is not None:
                     _step_payload["error"] = {
                         "type": "agent_admission_blocked",
@@ -10515,7 +10532,7 @@ class SubagentRunner:
                 err_msg = inv.error or (inner.get("error") if isinstance(inner, dict) else None)
                 # Self-correctable arg slip (invalid_args) → not a user-facing
                 # error; the SkillCard should not show ✗ for a call the agent
-                # immediately retries (prod t_2e569479).
+                # immediately retries (prod an observed task).
                 if not inv.error and result_obj.get("error_kind") == "invalid_args":
                     err_msg = None
                 status = "error" if err_msg else "success"
@@ -10681,7 +10698,7 @@ def _extract_step_code_input(tool_name: str, arguments: Any) -> dict[str, Any] |
 
 # Sprint chat-redesign p0-followup B4 — backend `input_preview` prettify.
 #
-# Audit doc: docs/chat-redesign-prd-gap-audit-2026-05-23.md §3 D-2.
+# Current Chat projection: docs/design/chat-pipeline.en-US.md#browser-state-and-replay.
 # PRD ref: §4.1.4 (Step List Card per-row input visibility).
 #
 # Pre-B4: step_started.input_preview emitted raw JSON of tool arguments
@@ -10787,6 +10804,10 @@ def _input_preview_label(tool_name: str, args: Any) -> str:  # noqa: C901
 
     if tool_name == "kb_list_sources":
         # Its only arguments are a page size and an opaque continuation cursor.
+        return ""
+
+    if tool_name == "read_report":
+        # Section ids, switches and a conversation id: nothing in them is a word for users.
         return ""
 
     if tool_name == "find_results" and isinstance(args, dict):
@@ -11106,7 +11127,7 @@ def _skill_unavailable_step_error(result: Any) -> dict[str, Any] | None:
 # are not failures: HITL clarification sentinels (no per-user default workspace → tool_context_select card,
 # emitted by tool_registry's dependency gate), expected query misses (tool_switch_context finds no such name →
 # the model lists candidates and asks the user). Red execution-error steps alongside clarification cards/candidate lists
-# would make normal flows look broken (prod s_f7f79d3d2ceb #1/#2). New expected error_kind outcomes
+# would make normal flows look broken (prod an observed conversation #1/#2). New expected error_kind outcomes
 # must be managed centrally here: four consumers (tool_result.ok / step_done.state and its
 # sub_steps / turn_runner trace kind / subagent_graph bridge tool_result.ok) automatically
 # stay synchronized through _is_non_failure_result.
@@ -11637,6 +11658,17 @@ def _prettify_output_preview(
         return _t("已写入报告", "Written to report")
 
     if tool_name == "find_results" and isinstance(result, dict) and result.get("ok") is True:
+        if result.get("scope") == "my_conversations":
+            # Other conversations have no exact total: the shown files and reports, and whether more match.
+            files, reports = result.get("shown"), result.get("reports")
+            shown = (files if isinstance(files, int) else 0) + (len(reports) if isinstance(reports, list) else 0)
+            if shown > 0:
+                more = bool(result.get("more"))
+                return _t(
+                    f"在其他会话中找到 {shown}{'+' if more else ''} 个结果",
+                    f"Found {shown}{'+' if more else ''} result{'s' if shown != 1 or more else ''} in other conversations",
+                )
+            return _t("其他会话中没有匹配的结果", "No matching results in other conversations")
         found = result.get("total")
         if isinstance(found, int) and found > 0:
             return _t(f"找到 {found} 个结果", f"Found {found} result{'s' if found != 1 else ''}")
@@ -11644,7 +11676,9 @@ def _prettify_output_preview(
 
     if tool_name == "read_report" and isinstance(result, dict):
         if result.get("report_read") is True:
-            return _t("已读取报告", "Read report")
+            from bowhead_core.report_read_material import READ_OTHER_REPORT_STEP_SUMMARY, READ_REPORT_STEP_SUMMARY
+
+            return _t(*(READ_OTHER_REPORT_STEP_SUMMARY if result.get("other_conversation") is True else READ_REPORT_STEP_SUMMARY))
         outline = result.get("outline")
         sections = result.get("sections")
         figures = result.get("figures")
@@ -13150,7 +13184,7 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
 
                     if _after_miss and _allowed - _chart_allowed and _scope_all_ordinal(_scope_missed_items(bus)):
                         # D3: the user named only a position ("第五章"); a retry naming some parts maps that position onto them
-                        # (116 `s_549979486a1b`). The whole report, append, revise_files and the question stay open.
+                        # (116 `an observed conversation`). The whole report, append, revise_files and the question stay open.
                         _ordinal_refusal = await _scope_refusal(
                             _scope_missed_items(bus),
                             f"The user named only a position ({'、'.join(_scope_missed_items(bus))}); positions are not mapped onto report parts",

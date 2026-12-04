@@ -38,6 +38,8 @@ import { kbRecordError } from "@/lib/kb-record-error";
 import { type CiteHoverInfo, MatrixGrid } from "./matrix-grid";
 import { CitePopover } from "./cite-popover";
 import { IcBack } from "./matrix-icons";
+import { IconButton } from "@/components/ui/icon-button";
+import { EmptyState } from "@/components/ui/state-block";
 import { MatrixSection, TemplateRecordsSection } from "./matrix-sections";
 import { MatrixViewM2 } from "./matrix-view-m2";
 import { NewMatrixFlow } from "./new-matrix-flow";
@@ -56,17 +58,11 @@ function sectionUrl(section: MatrixSectionKey, extra = ""): string {
   return `/knowledge?tab=${section}${extra}`;
 }
 
-export function MatrixTab({
-  section,
-  knowledgeBasesLayout = false,
-}: {
-  section: MatrixSectionKey;
-  /**
-   * Knowledge bases switch on (Q1): Extraction tables (`records`) lists the extraction-table definitions with
-   * their results, and Templates (`templates`) only matrix templates. Off (default): today's three views.
-   */
-  knowledgeBasesLayout?: boolean;
-}) {
+/**
+ * Knowledge bases (Q1): Extraction tables (`records`) lists the extraction-table definitions with their results, and
+ * Templates (`templates`) only matrix templates.
+ */
+export function MatrixTab({ section }: { section: MatrixSectionKey }) {
   const t = useTranslations("kbMatrix");
   const tRecords = useTranslations("records");
   const router = useAppRouter();
@@ -298,16 +294,11 @@ export function MatrixTab({
 
   if (error) {
     return (
-      <div role="alert" style={{ padding: 24, color: "var(--c-err)" }}>
-        {error}
-        {viewId && (
-          <div style={{ marginTop: 10 }}>
-            <button type="button" className="kb-btn kb-btn-secondary" onClick={backToList}>
-              {t("back")}
-            </button>
-          </div>
-        )}
-      </div>
+      <EmptyState
+        kind="error"
+        title={error}
+        primaryAction={viewId ? { label: t("back"), onClick: backToList } : undefined}
+      />
     );
   }
 
@@ -337,7 +328,6 @@ export function MatrixTab({
           preselectedPersonal={!fromDt && handoff.hasPersonal}
           preset={preset}
           docTypes={docTypes}
-          privateOption={sessionMe?.capabilities?.kb_matrix_private === true}
           onCancel={() => {
             // review P2: cancel also clears selection residue (previously onCreated only; leftovers silently made later
             // ?new=1 entry skipFiles).
@@ -375,27 +365,25 @@ export function MatrixTab({
   if (isTplMgr) {
     return (
       <>
-        <TemplateManager {...templateManagerProps} groups={knowledgeBasesLayout ? "matrix" : "all"} />
+        <TemplateManager {...templateManagerProps} groups="matrix" />
       </>
     );
   }
 
   // ── list mode ──
   if (!viewId || !activeDocType) {
-    if (section === "records" && knowledgeBasesLayout) {
+    if (section === "records") {
       // Q1: Extraction tables = the extraction-table definitions (create, edit, delete) followed by their results.
       return (
         <TemplateManager
           {...templateManagerProps}
           groups="extraction"
           onChanged={onTemplatesChanged}
-          trailing={<TemplateRecordsSection views={views} loading={loadingList} onOpen={openView} variant="group" />}
+          trailing={<TemplateRecordsSection views={views} loading={loadingList} onOpen={openView} />}
         />
       );
     }
-    return section === "records" ? (
-      <TemplateRecordsSection views={views} loading={loadingList} onOpen={openView} />
-    ) : (
+    return (
       <MatrixSection
         matrices={matrices}
         loading={loadingList}
@@ -413,9 +401,7 @@ export function MatrixTab({
   return (
     <div className="mx-app" style={{ outline: "none" }} tabIndex={0} onKeyDown={onKeyDown} data-testid="kb-matrix-app">
       <div className="mx-topbar">
-        <button type="button" className="mx-back" aria-label={t("back")} onClick={backToList}>
-          <IcBack s={16} />
-        </button>
+        <IconButton label={t("back")} icon={<IcBack s={16} />} onClick={backToList} />
         <span className="mx-title">{snapshot?.title ?? activeDocType.name}</span>
         <span className="mx-meta">
           {snapshot ? t("meta", { rows: snapshot.rows.length, cols: snapshot.columns.length }) : ""}

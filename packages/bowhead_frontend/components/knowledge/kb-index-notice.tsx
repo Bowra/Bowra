@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { fetchLlmCatalog } from "@/lib/llm-config-api";
 import { useAppRouter } from "@/lib/use-app-router";
 
@@ -37,12 +39,22 @@ export function KbIndexNotice({ canManage }: { canManage: boolean }) {
   }, []);
 
   if (state === "idle") return null;
+  if (state === "running") {
+    // A rebuild of the team index: a run on this content, so the edge bar sweeps until it finishes.
+    return (
+      <Banner tone="info" progress="indeterminate" data-testid="kb-index-notice">
+        {t("running")}
+      </Banner>
+    );
+  }
   return (
-    <div className="kb-v2-banner" role={state === "failed" ? "alert" : "status"} data-testid="kb-index-notice">
-      <span>{t(state)}</span>
-      {state === "failed" ? canManage ? (
-        <button type="button" className="kb-v2-bannerlink" onClick={() => router.push("/knowledge/index/")}>{t("review_retry")}</button>
-      ) : <span className="muted">{t("needs_admin")}</span> : null}
-    </div>
+    <Banner
+      tone="error"
+      data-testid="kb-index-notice"
+      actions={canManage ? <Button size="sm" onClick={() => router.push("/knowledge/index/")}>{t("review_retry")}</Button> : undefined}
+    >
+      {t("failed")}
+      {canManage ? null : <> <span>{t("needs_admin")}</span></>}
+    </Banner>
   );
 }

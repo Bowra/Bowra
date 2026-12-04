@@ -13,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { markPresentationEditing } from "./presentation-edit/handoff";
+import { ArtifactDocumentPreview } from "./artifact-document-preview";
 import {
   DataTabFiles,
   type ArtifactItem,
@@ -33,6 +34,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.__BOWHEAD_PUBLIC_CONTEXT__ = undefined;
 });
+
+/** Details name the exact object they describe; the artifact ID is copied with the diagnostics, not shown. */
+async function findDetailsFor(id: string) {
+  await waitFor(() => expect(document.querySelector(`.artifact-details[data-artifact-details-id="${id}"]`)).not.toBeNull());
+}
 
 function detailsResponse(id: string) {
   return new Response(JSON.stringify({ family: "text", representation: "details", revision: "metadata-1", details: { id } }), { status: 200 });
@@ -155,10 +161,12 @@ describe("DataTabFiles runtime path prefix", () => {
     fireEvent.click(screen.getByRole("tab", { name: "mode_raw" }));
     expect(await screen.findByText("raw upload")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "mode_details" }));
-    expect(await screen.findByText("art_upload")).toBeInTheDocument();
-    expect(screen.getByText("chat_attachment")).toBeInTheDocument();
+    await findDetailsFor("art_upload");
+    // An origin outside the known set reads as 其他; the stored value is in the copied diagnostics.
+    expect(screen.getByText("origin_value.other")).toBeInTheDocument();
+    expect(screen.queryByText("chat_attachment")).not.toBeInTheDocument();
     expect(screen.getByText("source_upload")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "download" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /^download/ })).toHaveAttribute(
       "href",
       "/api/v1/files/art_upload",
     );
@@ -296,6 +304,54 @@ describe("DataTabFiles runtime path prefix", () => {
     expect(screen.getByText("focused_missing")).toBeInTheDocument();
   });
 
+  it("offers the latest version, without opening it, when only the focused version was removed", () => {
+    const openLatest = vi.fn();
+    const back = vi.fn();
+    render(
+      <DataTabFiles
+        sessionId="s_pruned"
+        focusArtifactId="art_v1"
+        viewerOnly
+        artifactItems={[]}
+        onArtifactItemsRetry={vi.fn()}
+        focusedMissing={{ latestVersion: { number: 4, onOpen: openLatest } }}
+        missingBackAction={{ label: "back_to_chat", onSelect: back }}
+      />,
+    );
+
+    expect(screen.getByText("version_unavailable_title")).toBeInTheDocument();
+    expect(screen.getByText("version_unavailable_body")).toBeInTheDocument();
+    expect(openLatest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "open_latest_version" }));
+    expect(openLatest).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "back_to_chat" }));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("focused_missing")).not.toBeInTheDocument();
+  });
+
+  it("says a file is gone or out of reach and leads back, when nothing of it remains", () => {
+    const back = vi.fn();
+    const retry = vi.fn();
+    render(
+      <DataTabFiles
+        sessionId="s_gone"
+        focusArtifactId="art_gone"
+        viewerOnly
+        artifactItems={[]}
+        onArtifactItemsRetry={retry}
+        focusedMissing={{ latestVersion: null }}
+        missingBackAction={{ label: "back_to_results", onSelect: back }}
+      />,
+    );
+
+    expect(screen.getByText("focused_gone_title")).toBeInTheDocument();
+    expect(screen.getByText("focused_gone_body")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "back_to_results" }));
+    expect(back).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it("offers exact-list retry when a deep focused artifact is not in the catalog", () => {
     const retry = vi.fn();
     render(
@@ -376,11 +432,11 @@ describe("DataTabFiles runtime path prefix", () => {
       />,
     );
 
-    expect(await screen.findByText("art_controlled")).toBeInTheDocument();
+    await findDetailsFor("art_controlled");
     expect(fetchMock).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("tab", { name: "mode_raw" }));
     expect(onViewerModeChange).toHaveBeenCalledWith("raw");
-    expect(screen.getByText("art_controlled")).toBeInTheDocument();
+    await findDetailsFor("art_controlled");
   });
 
   it("names a version saved in the deck editor as the person's edit, not its internal source", async () => {
@@ -405,7 +461,7 @@ describe("DataTabFiles runtime path prefix", () => {
 
     render(<DataTabFiles sessionId="s_hand" focusArtifactId="art_hand" viewerOnly viewerMode="details" />);
 
-    expect(await screen.findByText("art_hand")).toBeInTheDocument();
+    await findDetailsFor("art_hand");
     expect(screen.getByText("source_edited")).toBeInTheDocument();
     expect(screen.queryByText("presentation_edit")).not.toBeInTheDocument();
   });
@@ -618,7 +674,7 @@ describe("DataTabFiles runtime path prefix", () => {
       "aria-selected",
       "true",
     );
-    expect(await screen.findByText("art_zip")).toBeInTheDocument();
+    await findDetailsFor("art_zip");
     expect(fetchMock.mock.calls.every(([input]) => String(input).endsWith("/representations/details"))).toBe(true);
   });
 
@@ -674,6 +730,29 @@ describe("DataTabFiles runtime path prefix", () => {
     expect(await screen.findByText("presentation_preview_failed")).toBeInTheDocument();
     expect(screen.queryByText("presentation_preview_busy")).not.toBeInTheDocument();
     expect(onOpenFailed).toHaveBeenCalledWith("unknown");
+  });
+
+  it.each([
+    ["pptx", "presentation_preview_error_title"],
+    ["docx", "document_pages_error_title"],
+  ] as const)("shows the actionable runtime issue in the %s preview", async (profile, titleKey) => {
+    const pagesHref = `/api/v1/files/art_deck/representations/${profile}-pdf`;
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({
+      detail: { error: { code: "artifact_representation_sandbox_workdir_missing", message: "Private server message" } },
+    }), { status: 503, headers: { "X-Request-ID": "a".repeat(32) } }))));
+    render(<ArtifactDocumentPreview
+      profile={profile}
+      title="Office file"
+      href={profile === "pptx" ? pagesHref : "/api/v1/files/art_deck"}
+      pagesHref={profile === "docx" ? pagesHref : undefined}
+      cacheRef={{ current: { docxHtml: "<p>Fallback reading view</p>" } }}
+    />);
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent(titleKey);
+    expect(notice).toHaveTextContent("preview_workdir_missing");
+    expect(notice).toHaveTextContent("preview_request_id");
+    expect(notice).not.toHaveTextContent("Private server message");
+    if (profile === "docx") expect(screen.getByText("Fallback reading view")).toBeInTheDocument();
   });
 
   it("ignores a late busy response after selecting another PPT", async () => {
@@ -787,7 +866,7 @@ describe("DataTabFiles runtime path prefix", () => {
       "/api/v1/sessions/s_html/artifacts/art_html_on/content",
       expect.objectContaining({ cache: "no-store" }),
     );
-    expect(screen.getAllByRole("link", { name: "download" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: /^download/ })[0]).toHaveAttribute(
       "href",
       "/api/v1/files/art_html_on",
     );

@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { DialogShell } from "@/components/ui/dialog";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
+import { EmptyState } from "@/components/ui/state-block";
 import { kbFileError } from "@/lib/kb-file-error";
 import { bulkBindKbFilesDocType } from "@/lib/kb-api";
 import { type KbDocTypeDTO, listKnowledgeTables } from "@/lib/kb-knowledge-tables-api";
@@ -85,7 +86,7 @@ export function KbDocTypeModal({ fileIds, workspaceId, onClose, onApplied, toast
       <div className="kb-modal-body">
         {docTypes === null && <div className="kb-skel" style={{ width: "60%", height: 16 }} />}
         {docTypes && docTypes.length === 0 && (
-          <div className="kb-notice">{tm("bind_empty")}</div>
+          <EmptyState layout="inline" announce="off" title={tm("bind_empty")} />
         )}
         {docTypes && docTypes.length > 0 && (
           // Cards are radio options: arrows/Home/End move and select; Tab stops only at selection (component unification P1 step 6);

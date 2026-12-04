@@ -1,5 +1,5 @@
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES): small helpers shared by the directory, the New and Delete dialogs.
+ * Knowledge bases: small helpers shared by the directory, the New and Delete dialogs.
  */
 import { ApiError } from "@/lib/api-client";
 import { kbFileError, type KbFileErrorKey } from "@/lib/kb-file-error";

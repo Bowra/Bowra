@@ -4,10 +4,10 @@ Un service MCP distant permet à votre Agent privé d’utiliser des outils exte
 
 ## Ajouter une connexion et choisir les outils
 
-1. Ouvrez **Centre des capacités → Mes connexions** (`/connections/`) et choisissez **Ajouter une connexion MCP**. Le même assistant que **Nouvel outil** de l’équipe s’ouvre.
+1. Ouvrez **Centre des capacités → Mes connexions** (`/connections/`) et choisissez **Ajouter une connexion MCP**. Le même assistant que **Ajouter un outil MCP** dans **Gérer les connexions d’outils d’équipe** s’ouvre.
 2. Choisissez un connecteur prédéfini en haut (GitHub, DeepWiki, Context7 ; aussi Notion, Linear et Stripe lorsque l’adresse du déploiement est en HTTPS) ou saisissez une adresse MCP distante. Si le service demande un jeton, saisissez-le dans **Jeton d’accès** et choisissez **Bearer** ou **API Key** ; pour une clé API, indiquez le nom d’en-tête exigé par le service.
-3. Choisissez **Analyser**. Bowhead lit la liste des outils du service ; rien n’est enregistré à cette étape.
-4. Cochez les outils à utiliser (tous sont cochés s’il y en a 12 ou moins), saisissez un nom et choisissez **Ajouter la connexion**. La liste des outils est relue à l’enregistrement ; si un outil coché a disparu du service entre-temps, la dernière étape indique combien n’ont pas été choisis.
+3. Choisissez **Lire les outils**. Bowhead lit la liste des outils du service ; rien n’est enregistré à cette étape.
+4. Cochez les outils à utiliser (tous sont cochés s’il y en a 12 ou moins), saisissez un nom et choisissez **Ajouter la connexion**. La liste des outils est relue à l’enregistrement ; si un outil coché a disparu du service entre-temps, la dernière étape indique combien n’ont pas été choisis. Si vous fermez l’assistant après avoir saisi une adresse ou lu les outils, il demande d’abord **Abandonner ces modifications ?**
 5. Si la connexion est enregistrée mais pas le choix des outils, la dernière étape en donne la raison. Choisissez alors **Choisir les outils** sur la ligne de la connexion.
 
 Les identifiants enregistrés ne sont pas relisibles. Laissez les champs vides pour les conserver lors d’une modification ; le nom d’en-tête enregistré d’une clé API est affiché et peut être modifié seul ; fournissez de nouveaux identifiants si vous changez la méthode. Bowra prend en charge MCP distant en HTTP(S), pas les commandes locales. Le cloud exige HTTPS public ; les déploiements internes acceptent les adresses internes. Utilisez des services de confiance et des identifiants aux droits minimaux.
@@ -16,7 +16,7 @@ Les identifiants enregistrés ne sont pas relisibles. Laissez les champs vides p
 
 Certains services MCP ne fournissent pas de jeton et demandent de vous authentifier avec votre propre compte, par exemple Notion, Linear, Sentry ou n8n. Lorsque l’assistant constate en lisant les outils que le service demande une authentification, il l’indique et précise où vous vous authentifierez.
 
-1. Saisissez l’adresse MCP distante, choisissez **Analyser** puis **Continuer**. Vérifiez le nom et choisissez **Enregistrer et se connecter**.
+1. Saisissez l’adresse MCP distante, choisissez **Lire les outils** puis **Continuer**. Vérifiez le nom et choisissez **Enregistrer et se connecter**.
 2. Authentifiez-vous sur le service et approuvez l’accès demandé. Certains services permettent de restreindre ce que Bowhead peut faire (par exemple en lecture seule) ; les outils disponibles ensuite suivent ce choix.
 3. De retour dans **Mes connexions**, choisissez **Choisir les outils** sur la ligne de la connexion et enregistrez. La connexion indique où vous vous êtes authentifié.
 
@@ -26,12 +26,12 @@ Une authentification annulée ou inachevée affiche **Authentification non termi
 
 Certains services n’acceptent que les applications enregistrées par leur administrateur (par exemple GitHub, Google et Microsoft). Bowhead ne peut pas encore s’y authentifier ; utilisez un jeton personnel ou une clé d’API si le service en propose.
 
-| Situation                                                                       | Où se connecter                                           | Compte vu par le service                                      |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------- |
-| L’équipe partage un compte de service géré par un administrateur                | Centre de capacités → Outils → Gérer les sources d’outils | L’authentification de l’administrateur, partagée par l’équipe |
-| Chaque personne doit agir en son nom et le service propose une authentification | Mes connexions → Se connecter au service                  | Le vôtre                                                      |
-| Le service vous fournit un jeton personnel ou une clé d’API                     | Mes connexions → Bearer Token / API Key                   | Le vôtre                                                      |
-| Slack                                                                           | Mes connexions → Connecter votre Slack                    | Le vôtre, via l’application Slack de l’équipe                 |
+| Situation                                                                       | Où se connecter                                                       | Compte vu par le service                                      |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------- |
+| L’équipe partage un compte de service géré par un administrateur                | Centre de capacités → Outils → Gérer les connexions d’outils d’équipe | L’authentification de l’administrateur, partagée par l’équipe |
+| Chaque personne doit agir en son nom et le service propose une authentification | Mes connexions → Se connecter au service                              | Le vôtre                                                      |
+| Le service vous fournit un jeton personnel ou une clé d’API                     | Mes connexions → Bearer Token / API Key                               | Le vôtre                                                      |
+| Slack                                                                           | Mes connexions → Connecter votre Slack                                | Le vôtre, via l’application Slack de l’équipe                 |
 
 ## Connecter votre Slack
 

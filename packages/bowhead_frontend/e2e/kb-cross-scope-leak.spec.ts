@@ -108,7 +108,8 @@ test("alice ws 看到 alice 的 doc_types", async ({ page }) => {
     } else { await route.continue(); }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/knowledge/?tab=templates");
+  // Extraction tables (`?tab=records`) list the Space's extraction-table definitions (doc_types).
+  await page.goto("/knowledge/?tab=records");
 
   await expect(page.getByText("alice 销售合同")).toBeVisible();
   // Must not see bob's.
@@ -131,7 +132,8 @@ test("bob ws 切换后看不到 alice 的 doc_types", async ({ page }) => {
     } else { await route.continue(); }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/knowledge/?tab=templates");
+  // Extraction tables (`?tab=records`) list the Space's extraction-table definitions (doc_types).
+  await page.goto("/knowledge/?tab=records");
 
   await expect(page.getByText("bob 员工花名册")).toBeVisible();
   await expect(page.getByText("alice 销售合同")).not.toBeVisible();

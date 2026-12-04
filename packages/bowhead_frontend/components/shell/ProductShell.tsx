@@ -27,6 +27,7 @@ import {
 } from "@/lib/use-app-router";
 import { useSessionArchiveCapability } from "@/lib/use-session-archive-capability";
 import type { SettingsTabId } from "@/lib/settings-destinations";
+import type { ActiveSidebarDestination } from "@/lib/sidebar-nav";
 
 interface ProductShellPageBindings {
   onNewSession?: () => NewWorkResult | Promise<NewWorkResult>;
@@ -34,6 +35,8 @@ interface ProductShellPageBindings {
   preferCompactDesktop: boolean;
   /** Settings tab rendered by the page (SettingsShell); refines the route-derived settings highlight. */
   settingsActiveTab?: SettingsTabId;
+  /** Sidebar item the page shows when its route does not name one (Home while an Agent is being created). */
+  sidebarDestination?: ActiveSidebarDestination;
 }
 
 type ProductShellPageBindingsRef =
@@ -197,6 +200,7 @@ export function ProductShell({
   // registered page decides whether the desktop sidebar prefers the icon rail.
   const preferCompactDesktop = registeredPage?.current.preferCompactDesktop ?? false;
   const settingsActiveTab = registeredPage?.current.settingsActiveTab;
+  const sidebarDestination = registeredPage?.current.sidebarDestination;
 
   return (
     <ProductShellContext.Provider value={context}>
@@ -211,6 +215,7 @@ export function ProductShell({
           preferCompactDesktop={preferCompactDesktop}
           archiveEnabled={archiveEnabled}
           settingsActiveTab={settingsActiveTab}
+          sidebarDestination={sidebarDestination}
         />
         {children}
         <Suspense fallback={null}>
@@ -220,6 +225,7 @@ export function ProductShell({
             sessions={sessions}
             archiveEnabled={archiveEnabled}
             settingsActiveTab={settingsActiveTab}
+            sidebarDestination={sidebarDestination}
           />
         </Suspense>
       </div>
@@ -234,6 +240,7 @@ function ProductSidebar({
   preferCompactDesktop,
   archiveEnabled,
   settingsActiveTab,
+  sidebarDestination,
 }: {
   onNewSession: () => Promise<NewWorkResult>;
   navigationPending: boolean;
@@ -241,6 +248,7 @@ function ProductSidebar({
   preferCompactDesktop: boolean;
   archiveEnabled: boolean;
   settingsActiveTab?: SettingsTabId;
+  sidebarDestination?: ActiveSidebarDestination;
 }) {
   const [hydrated, setHydrated] = useState(false);
   useLayoutEffect(() => setHydrated(true), []);
@@ -263,6 +271,7 @@ function ProductSidebar({
         preferCompactDesktop={preferCompactDesktop}
         archiveEnabled={archiveEnabled}
         settingsActiveTab={settingsActiveTab}
+        sidebarDestination={sidebarDestination}
       />
     </Suspense>
   );
@@ -278,6 +287,7 @@ export function ProductShellPage({
   sessions,
   preferCompactDesktop,
   settingsActiveTab,
+  sidebarDestination,
 }: ProductShellPageBindings) {
   const shell = useContext(ProductShellContext);
   const bindingsRef = useRef<ProductShellPageBindings>({
@@ -285,12 +295,14 @@ export function ProductShellPage({
     sessions,
     preferCompactDesktop,
     settingsActiveTab,
+    sidebarDestination,
   });
   bindingsRef.current = {
     onNewSession,
     sessions,
     preferCompactDesktop,
     settingsActiveTab,
+    sidebarDestination,
   };
 
   useLayoutEffect(() => {
@@ -303,6 +315,8 @@ export function ProductShellPage({
   }, [
     preferCompactDesktop,
     settingsActiveTab,
+    sidebarDestination?.primaryId,
+    sidebarDestination?.leafId,
     sessions?.currentSessionId,
     sessions?.workspaceId,
     sessions?.archivedCount,

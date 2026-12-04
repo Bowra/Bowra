@@ -67,4 +67,40 @@ describe("styles/ui-refresh-page-frame.css", () => {
     expect(imports[kb + 1]).toBe("../../styles/ui-refresh-page-frame.css");
     expect(read("app/(public)/layout.tsx")).not.toContain("ui-refresh-page-frame.css");
   });
+
+  it("lays the settings page head out like the frame header outside a PageFrame, and keeps it on phones", () => {
+    const head = rule(".ui-page-header--settings");
+    expect(head.display).toBe("flex");
+    expect(head["flex-wrap"]).toBe("wrap");
+    expect(head["justify-content"]).toBe("space-between");
+    expect(rule(".ui-page-header__meta")["margin-top"]).toBe("8px");
+    // Only the frame header hides below 768; a header asked to stay (data-phone="keep") comes back.
+    expect(rule(".ui-page-frame .ui-page-header", PHONE).display).toBe("none");
+    expect(rule('.ui-page-frame .ui-page-header[data-phone="keep"]', PHONE).display).toBe("flex");
+  });
+
+  it("wraps head actions right-aligned, 8 apart, once they are wider than the head (three actions on a phone)", () => {
+    expect(rule(".ui-page-header__actions")).toMatchObject({
+      display: "flex",
+      flex: "none",
+      "flex-wrap": "wrap",
+      "justify-content": "flex-end",
+      gap: "8px",
+      "max-width": "100%",
+    });
+  });
+
+  it("draws the eyebrow as a 12px regular ink3 line, like the other page eyebrows", () => {
+    expect(rule(".ui-page-header__eyebrow")).toMatchObject({
+      color: "var(--c-ink-3)",
+      "font-family": "var(--font-control)",
+      "font-size": "var(--fs-sm)",
+      "font-weight": "400",
+    });
+  });
+
+  it("leaves the list-page header rule as it was", () => {
+    const frame = rule(".ui-page-frame .ui-page-header");
+    expect(frame).toMatchObject({ display: "flex", "align-items": "flex-start", "justify-content": "space-between", gap: "16px", margin: "0 0 16px" });
+  });
 });

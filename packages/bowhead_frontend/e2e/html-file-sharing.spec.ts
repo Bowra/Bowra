@@ -73,8 +73,9 @@ test("the recipient opens a shared HTML result from the notification center", as
   await expect(dialog.getByRole("radio")).toHaveCount(3);
   await specificPeople.click();
   await expect(dialog.getByText(messages.share.empty_roster_title)).toBeVisible();
-  await dialog.getByRole("textbox", { name: messages.share.search_placeholder }).fill("Preview");
-  await dialog.getByRole("button", { name: /Preview Readers/ }).click();
+  await dialog.getByRole("combobox", { name: messages.share.search_placeholder }).fill("Preview");
+  // The directory picker's list floats in a portal (like menus), outside the dialog element.
+  await page.getByRole("option", { name: /Preview Readers/ }).click();
   await expect(dialog.getByText(group.subject_name, { exact: true })).toBeVisible();
   await company.click();
   await expect(company).toBeChecked();
@@ -133,7 +134,7 @@ test("the recipient opens a shared HTML result from the notification center", as
   const frame = recipient.frameLocator('iframe[title="counter.html"]').frameLocator('iframe[title="HTML content"]');
   await frame.getByRole("button", { name: "0" }).click();
   await expect(frame.getByRole("button", { name: "1" })).toBeVisible();
-  await expect(recipient.getByRole("link", { name: messages.artifact_viewer.download, exact: true }))
+  await expect(recipient.getByRole("link", { name: /^下载\s*（在新标签页打开）$/ }))
     .toHaveAttribute("href", /version_id=art_current$/);
   await expect(recipient.getByRole("button", { name: messages.share.header_eyebrow, exact: true })).toHaveCount(0);
 
@@ -147,7 +148,11 @@ test("the recipient opens a shared HTML result from the notification center", as
   await expect(dialog).toHaveCount(0);
   await expect(more).toBeFocused();
   await recipient.reload();
-  await expect(recipient.getByRole("alert").filter({ hasText: messages.file_share.unavailable })).toBeVisible();
+  // A file no longer shared keeps the app frame and leads back to Files (critique D2).
+  const unavailable = recipient.getByTestId("shared-file-unavailable");
+  await expect(unavailable.getByText(messages.file_share.unavailable_title)).toBeVisible();
+  await expect(unavailable.getByText(messages.file_share.unavailable_body)).toBeVisible();
+  await expect(unavailable.getByRole("link", { name: messages.file_share.back_to_files })).toHaveAttribute("href", "/files/");
 });
 
 test("the recipient pins a shared file from its shared page", async ({ page }) => {
@@ -178,7 +183,7 @@ test("the recipient pins a shared file from its shared page", async ({ page }) =
   });
 
   await page.goto("/files/view/?file=art_shared_root");
-  await expect(page.getByRole("link", { name: messages.artifact_viewer.download, exact: true }))
+  await expect(page.getByRole("link", { name: /^下载\s*（在新标签页打开）$/ }))
     .toHaveAttribute("href", /version_id=art_shared_v5$/);
   // A file shared with the person is listed nowhere else, so its shared page pins it (result pins acceptance F4),
   // by the version shown: the link's lineage root may name a pruned first version.

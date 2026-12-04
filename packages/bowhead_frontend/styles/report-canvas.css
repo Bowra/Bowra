@@ -1104,6 +1104,34 @@
 /* ---------- typewriter caret (D2/D6, tokens.css verbatim) ---------- */
 @keyframes bh-caret { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 
+/* ---------- empty figure and figure_ref placeholders ----------
+   A table without rows or a chart without a spec keeps its place under the caption (components/canvas/sections/
+   figure-empty.tsx). The report, the chat and /internal/canvas-export all load this sheet but the export page loads no
+   control CSS, so these rules use tokens only. */
+.rc-figure-empty {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--c-line);
+  border-radius: var(--r-2);
+  color: var(--c-ink-3);
+  font-family: var(--f-sans);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: center;
+}
+/* A figure anchor still generating, not found, or of a kind not drawn inline yet. */
+.rc-figure-ref-placeholder {
+  margin: var(--space-5) 0;
+  padding: var(--space-4) 0;
+  color: var(--c-ink-2);
+  font-family: var(--f-mono);
+  font-size: 0.75rem;
+}
+.rc-figure-ref-placeholder[data-muted] {
+  color: var(--c-ink-3);
+  font-style: italic;
+}
+
 /* ---------- empty report state (design D6Empty verbatim) ---------- */
 .rc-empty {
   flex: 1;
@@ -1241,42 +1269,12 @@
 }
 .rc-export-history:hover { color: var(--c-accent); }
 
-.rc-export-toast {
-  position: fixed; right: 18px; bottom: 18px; z-index: 1100; width: 348px;
-  background: var(--c-surface); border: 1px solid var(--c-line);
-  border-radius: var(--radius-xl); box-shadow: var(--rc-shadow-float);
-  padding: 12px 14px; font-family: var(--f-sans);
-}
-.rc-export-toast-row { display: flex; align-items: flex-start; gap: 10px; }
-.rc-export-toast-ok {
-  width: 26px; height: 26px; border-radius: var(--radius-lg); flex: none;
-  background: var(--c-pos-soft); color: var(--c-pos);
-  display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
-}
-.rc-export-toast-body { flex: 1; min-width: 0; }
-.rc-export-toast-title { font-size: 0.8125rem; font-weight: 600; color: var(--c-ink); }
-.rc-export-toast-sub {
-  font-size: 0.71875rem; color: var(--c-ink-3); margin-top: 2px; line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.rc-export-toast-actions { display: flex; gap: 8px; margin-top: 10px; }
+/* Export history drawer close button (the export progress card it was named after moved to the global toast). */
 .rc-export-toast-x {
   flex: none; border: none; background: none; color: var(--c-ink-4);
   cursor: pointer; font-size: 0.75rem; padding: 2px 4px; border-radius: var(--radius-md);
 }
 .rc-export-toast-x:hover { color: var(--c-ink); background: var(--c-surface-2); }
-.rc-export-toast .rc-pill-btn.accept { text-decoration: none; }
-@keyframes rc-export-indeterminate {
-  0% { left: -30%; } 100% { left: 100%; }
-}
-.rc-export-bar {
-  margin-top: 10px; height: 3px; border-radius: 99px;
-  background: var(--c-surface-2); position: relative; overflow: hidden;
-}
-.rc-export-bar span {
-  position: absolute; top: 0; bottom: 0; width: 30%; border-radius: 99px;
-  background: var(--c-accent); animation: rc-export-indeterminate 1.4s ease-in-out infinite;
-}
 
 .rc-drawer-scrim {
   position: fixed; inset: 0; z-index: 1190; background: rgba(22, 19, 16, 0.18);
@@ -1319,7 +1317,6 @@
 .rc-exports-dl:hover { color: var(--c-accent); border-color: var(--c-accent-soft); }
 @media (max-width: 640px) {
   .rc-exports-drawer { width: min(332px, 88vw); }
-  .rc-export-toast { right: 10px; left: 10px; bottom: 10px; width: auto; }
 }
 
 /* ---------- WP2: chart fallback card (design D3 ChartFallback) + evidence missing-chart note ---------- */
@@ -1777,14 +1774,6 @@
 }
 .rc-ai-custom .legacy-rc-ai-custom-input {
   outline: none;
-}
-
-/* Whole-block AI rewrite close button (components/canvas/block-ai-bar.tsx) */
-.rc-ai-bar .legacy-rc-ai-close {
-  all: unset;
-  cursor: pointer;
-  font-size: 1rem;
-  line-height: 1;
 }
 
 /* Rewrite result bar and streaming banner (ai-rewrite-diff-bar.tsx / streaming-banner.tsx) */

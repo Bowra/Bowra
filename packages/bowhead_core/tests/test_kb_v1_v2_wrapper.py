@@ -1,6 +1,6 @@
 """kb-knowledge-tables v2 Phase A Step 2: V1 → v2 wrapper UT.
 
-Per docs/kb-knowledge-tables-v2-tech-design.md §A.2 + §A.7. Covers:
+Compatibility contract: docs/design/knowledge-document-tables.md#record-format-and-compatibility. Covers:
   - _v1_value_to_normalized: numeric / None / Chinese-currency string / unparseable
   - _wrap_v1_to_v2: single value → 1 variant, alternative_value → 2 variants, dedup
   - wrap_extractor_result_to_variants: fresh extract → 1-variant primary, tier1 (not _legacy)

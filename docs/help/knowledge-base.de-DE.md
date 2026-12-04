@@ -16,20 +16,16 @@ Im ursprünglichen Matrix-Spalteneditor kann der Zweck **Beschreibung** oder **T
 
 Die Seite der Wissensdatenbank hat vier Inhaltsbereiche. Wählen Sie einen aus, um zu wechseln. Sie stehen als Tabs über dem Inhalt; in schmalen Fenstern werden sie zu einer seitlich wischbaren Reihe von Schaltflächen.
 
-- **Dateien**: alle Dateien der Wissensdatenbank. Hier können Sie Dateien hochladen, suchen, öffnen und verwalten.
+- **Wissensdatenbanken**: die Wissensdatenbanken, die Sie nutzen können. Hier legen Sie Wissensdatenbanken an und teilen sie; öffnen Sie eine, um ihre Dateien hochzuladen, zu suchen, zu öffnen und zu verwalten.
 - **Dokumentenmatrix**: mehrere Dateien in einer Tabelle zusammenfassen. Jede Spalte enthält eine Frage und jede Zelle eine Antwort mit Quelle.
-- **Extraktionsergebnisse**: Inhalte, die mit den einzelnen Extraktionstabellen aus Ihren Dateien extrahiert wurden.
-- **Vorlagen**: Hier werden integrierte, gespeicherte und teamweite Vorlagen sowie Extraktionstabellen erstellt und verwaltet.
+- **Extraktionstabellen**: die Extraktionstabellen, die beim Upload Felder aus Ihren Dateien auslesen, gefolgt von **Extrahierte Ergebnisse** mit dem, was jede Tabelle extrahiert hat.
+- **Vorlagen**: integrierte, gespeicherte und teamweite Vorlagen, alle für Dokumentenmatrizen.
 
-Die Schaltfläche **Wissen hinzufügen** in der Kopfzeile funktioniert in jeder Ansicht. Sie wechselt zu „Dateien“ und öffnet das Upload-Fenster.
-
-Wenn Wissensdatenbanken aktiviert sind, heißen die vier Tabs **Wissensdatenbanken / Dokumentenmatrix / Extraktionstabellen / Vorlagen**; siehe den nächsten Abschnitt.
+Die Schaltfläche **Dateien hinzufügen** in der Kopfzeile funktioniert in jedem Tab und öffnet das Upload-Fenster. Im Tab **Wissensdatenbanken** enthält die Kopfzeile außerdem **Neue Wissensdatenbank**.
 
 ## Material in Wissensdatenbanken ordnen und teilen
 
-Der erste Tab der Wissensseite ist **Wissensdatenbanken**. Hat die Administration diese Funktion für Ihre Bereitstellung abgeschaltet, fehlt dieser Tab, und die Seite funktioniert wie in den übrigen Abschnitten dieses Artikels beschrieben.
-
-Nach der Aktivierung wird Material in benannten Wissensdatenbanken geordnet. Jede Wissensdatenbank hat einen Namen, eine Beschreibung, einen Ort, an dem sie liegt, eine Einstellung, wer sie nutzen kann, und eine Mitgliederliste; außer den Standard-Wissensdatenbanken von Bereichen und Team hat sie auch einen Inhaber. Eine Datei gehört zu genau einer Wissensdatenbank; um sie an einen anderen Ort zu bringen, verschieben Sie sie in eine andere Wissensdatenbank.
+Material wird in benannten Wissensdatenbanken geordnet, die der erste Tab der Wissensseite, **Wissensdatenbanken**, auflistet. Jede Wissensdatenbank hat einen Namen, eine Beschreibung, einen Ort, an dem sie liegt, eine Einstellung, wer sie nutzen kann, und eine Mitgliederliste; außer den Standard-Wissensdatenbanken von Bereichen und Team hat sie auch einen Inhaber. Eine Datei gehört zu genau einer Wissensdatenbank; um sie an einen anderen Ort zu bringen, verschieben Sie sie in eine andere Wissensdatenbank.
 
 ### Wo eine Wissensdatenbank liegt
 
@@ -39,7 +35,7 @@ Nach der Aktivierung wird Material in benannten Wissensdatenbanken geordnet. Jed
 
 Mein Wissen, die nach dem Bereich benannte Wissensdatenbank und die Team-Wissensdatenbank sind Standard-Wissensdatenbanken. Das System legt sie an und kennzeichnet sie mit **Standard**. Sie lassen sich nicht umbenennen, nicht anders beschreiben, nicht löschen und nicht übertragen, und wer sie nutzen kann, ist festgelegt: Mitglieder des Bereichs können die Standard-Wissensdatenbank ihres Bereichs bearbeiten (Betrachter können sie nur nutzen), und alle im Team können die Team-Wissensdatenbank nutzen. Wer sie verwalten kann, kann einzelnen Personen über die Mitgliederliste dennoch mehr Rechte geben, zum Beispiel damit ein Mitglied Dateien zur Team-Wissensdatenbank hinzufügen kann.
 
-Dokumentenmatrizen nehmen wie bisher nur Dateien aus Wissensdatenbanken von Bereichen und des Teams auf, nicht aus eigenen Wissensdatenbanken. Ihre eigenen Matrizen, die nur Sie sehen, nehmen auch Dateien aus Ihren eigenen Wissensdatenbanken auf; siehe „Matrizen, die nur Sie sehen“.
+Dokumentenmatrizen, die Mitglieder des Bereichs sehen, nehmen nur Dateien aus Wissensdatenbanken von Bereichen und des Teams auf, nicht aus eigenen Wissensdatenbanken. Ihre eigenen Matrizen, die nur Sie sehen, nehmen auch Dateien aus Ihren eigenen Wissensdatenbanken auf; siehe „Matrizen, die nur Sie sehen“.
 
 ### Wer sie nutzen kann und die drei Zugriffsstufen
 
@@ -59,13 +55,13 @@ Der Inhaber ist die eine verantwortliche Person unter den Verwaltern und kann ni
 
 ### Wissensdatenbanken und Dateien finden
 
-Der Tab **Wissensdatenbanken** listet die Wissensdatenbanken, die Sie nutzen können, gruppiert nach „Meine“, dem aktuellen Bereich und „Team“. Jede Zeile zeigt Name, Beschreibung, wer sie nutzen kann, Ihre Stufe, die Anzahl der Dateien (fehlgeschlagene sind markiert) und die letzte Aktualisierung. Der Hinweis zum Team-Index erscheint weiterhin über der Liste, mit denselben Regeln.
+Der Tab **Wissensdatenbanken** listet die Wissensdatenbanken, die Sie nutzen können, gruppiert nach „Meine“, dem aktuellen Bereich und „Team“. Jede Zeile zeigt Name, Beschreibung, wer sie nutzen kann, Ihre Stufe, die Anzahl der Dateien (fehlgeschlagene sind markiert) und die letzte Aktualisierung. Der Hinweis zum Team-Index erscheint über der Liste.
 
 - Suchen Sie im Suchfeld nach dem Namen einer Wissensdatenbank oder Datei. Verschiedene Wissensdatenbanken können gleich heißen; unterscheiden Sie sie anhand ihrer Gruppe und Beschreibung.
 - Aktivieren Sie **Tiefensuche** und drücken Sie die Eingabetaste, um die Inhalte aller Wissensdatenbanken zu durchsuchen, die Sie nutzen können. Die Ergebnisse erscheinen als Dateitabelle mit einer zusätzlichen Spalte **Wissensdatenbank**, die zeigt, wo jede Datei liegt.
 - Das Menü **⋯** am Zeilenende bietet je nach Stufe **Teilen** (ohne Verwaltungsrecht **Wer hat Zugriff**), **Einstellungen** und **Wissensdatenbank löschen**.
 
-Die Kopfzeile enthält **Neue Wissensdatenbank** und **Dateien hinzufügen** (ohne Wissensdatenbanken heißt die Schaltfläche **Wissen hinzufügen**). Extraktionstabellen und ihre Ergebnisse stehen beide unter **Extraktionstabellen**; **Vorlagen** enthält nur noch Vorlagen für Dokumentenmatrizen.
+Die Kopfzeile enthält **Neue Wissensdatenbank** und **Dateien hinzufügen**.
 
 ### Eine Wissensdatenbank anlegen
 
@@ -84,7 +80,7 @@ Die Seite hat eine eigene Adresse, die Sie als Lesezeichen speichern oder an Kol
 
 Die Seite hat drei Tabs:
 
-- **Dateien**: die Dateien dieser Wissensdatenbank. Sie funktionieren wie unter „Dateien finden“ und „Dateidetails“ beschrieben: Suche nach Dateinamen, Tiefensuche, Filter nach Status, Typ und Datum, Sortierung, Seiten und Sammelaktionen für mehrere ausgewählte Dateien. Es gibt keinen Filter und keine Spalte **Geltungsbereich**, dafür eine Spalte **Hinzugefügt von**.
+- **Dateien**: die Dateien dieser Wissensdatenbank. Sie funktionieren wie unter „Dateien finden“ und „Dateidetails“ beschrieben: Suche nach Dateinamen, Tiefensuche, Filter nach Status, Typ und Datum, Sortierung, Seiten und Sammelaktionen für mehrere ausgewählte Dateien. Die Liste hat außerdem eine Spalte **Hinzugefügt von**.
 - **Mitglieder**: Die Gruppe „Wer sie nutzen kann“ zeigt, wer sie nutzen kann, die Standardstufe der Mitglieder des Bereichs und wo sie verwendet werden kann. Die Liste darunter zeigt Stufe und Herkunft jedes Mitglieds (Inhaber, automatisch, direkt hinzugefügt, Gruppe oder Bereich). Unten werden die drei Stufen erklärt. Gelten Ressourcenfreigaben unter **Zugriff** des Teams für diese Wissensdatenbank oder ihre Dateien, nennt ein Hinweis über der Liste ihre Anzahl. Sie greifen nach der Liste und schränken den Zugriff nur weiter ein: Wen die Liste zulässt, kann trotzdem von ihnen gesperrt werden. Nur der Teaminhaber und Teamadministratoren können sie unter **Zugriff** ändern, und der Hinweis verlinkt für sie dorthin; Freigaben, die nur protokolliert und noch nicht durchgesetzt werden, werden nur ihnen angezeigt. Sperrt Sie eine Freigabe, nennt die Meldung den Teaminhaber oder einen Teamadministrator als Ansprechpartner.
 - **Einstellungen**: Name, Beschreibung, Inhaber (**Inhaberschaft übertragen…**) und **Wissensdatenbank löschen…**.
 
@@ -122,41 +118,33 @@ Um eine selbst hinzugefügte Datei zu verschieben, müssen Sie die Wissensdatenb
 
 ### Aus „Dateien“ oder einer Unterhaltung hinzufügen
 
-Unter **Bibliothek → Dateien** fragt **Zur Wissensdatenbank hinzufügen** nach einer Wissensdatenbank statt nach einem Geltungsbereich. Voreingestellt ist Ihre eigene Wissensdatenbank, sodass nach dem Hinzufügen nur Sie die Datei durchsuchen können; sollen Mitglieder des Bereichs oder des Teams sie durchsuchen können, wählen Sie deren Wissensdatenbank. Kommen Sie aus einer Wissensdatenbank zu „Dateien“, um Dateien hinzuzufügen, ist diese Wissensdatenbank voreingestellt, sofern Sie ihr Dateien hinzufügen können. Wissensdatenbanken, denen Sie keine Dateien hinzufügen können, werden mit dem Grund angezeigt, lassen sich aber nicht wählen. **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt die Datei aus.
+Unter **Bibliothek → Dateien** fragt **Zur Wissensdatenbank hinzufügen**, zu welcher Wissensdatenbank die Datei hinzugefügt werden soll. Voreingestellt ist Ihre eigene Wissensdatenbank, sodass nach dem Hinzufügen nur Sie die Datei durchsuchen können; sollen Mitglieder des Bereichs oder des Teams sie durchsuchen können, wählen Sie deren Wissensdatenbank. Kommen Sie aus einer Wissensdatenbank zu „Dateien“, um Dateien hinzuzufügen, ist diese Wissensdatenbank voreingestellt, sofern Sie ihr Dateien hinzufügen können. Wissensdatenbanken, denen Sie keine Dateien hinzufügen können, werden mit dem Grund angezeigt, lassen sich aber nicht wählen. **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt die Datei aus.
 
 Wenn Sie den Assistenten in einer Unterhaltung bitten, eine Datei zum Wissen hinzuzufügen, nennen Sie die Wissensdatenbank. Fehlt die Angabe oder können Sie diese Wissensdatenbank nicht bearbeiten, fragt der Assistent nach, bevor er etwas hinzufügt.
 
 ### Dateidetails und Zitate
 
-In den Dateidetails ersetzen **Wissensdatenbank** (ein Link dorthin) und **Wer hat Zugriff** (eine einzeilige Zusammenfassung mit **Mitglieder anzeigen**, das ihren Tab „Mitglieder“ öffnet) die Sichtbarkeit. **Sichtbarkeit ändern** wird zu **In eine andere Wissensdatenbank verschieben…**. Alles andere bleibt gleich.
+Die Dateidetails zeigen die **Wissensdatenbank** der Datei und **Wer hat Zugriff**, und ihr Menü **⋯** bietet **In eine andere Wissensdatenbank verschieben…**; siehe „Dateidetails“ unten.
 
-Unterhaltungen durchsuchen alle Wissensdatenbanken, die Sie im aktuellen Bereich nutzen können: Ihre eigenen, die des aktuellen Bereichs und die des Teams. In der Unterhaltung wählen Sie keine Wissensdatenbank aus. Für Quellenkarten und Berichtsquellen gelten dieselben Regeln wie bisher; Personen ohne Zugriff sehen nur eine eingeschränkte Quelle. **In Wissensdatenbank öffnen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt die Datei aus. Auch die Gruppe „Wissen“ der globalen Suche listet nur Dateien aus Wissensdatenbanken, die Sie nutzen können.
+Unterhaltungen durchsuchen alle Wissensdatenbanken, die Sie im aktuellen Bereich nutzen können: Ihre eigenen, die des aktuellen Bereichs und die des Teams. In der Unterhaltung wählen Sie keine Wissensdatenbank aus. Quellenkarten und Berichtsquellen funktionieren wie unter „Quellen in Antworten ansehen“ unten beschrieben; Personen ohne Zugriff sehen nur eine eingeschränkte Quelle. **In Wissensdatenbank öffnen** öffnet die Wissensdatenbank, in der die Datei liegt, und wählt die Datei aus. Auch die Gruppe „Wissen“ der globalen Suche listet nur Dateien aus Wissensdatenbanken, die Sie nutzen können.
 
 ### Hinweise und Smartphone
 
-- Wenn Sie die Wissensseite nach der Aktivierung zum ersten Mal öffnen, erscheint einmalig ein Hinweis: Ihr Material wurde nach den bisherigen Geltungsbereichen geordnet. Persönliche Dateien liegen in „Mein Wissen“, Dateien eines Bereichs in der nach ihm benannten Wissensdatenbank und Team-Dateien in der Team-Wissensdatenbank. Wer was sehen kann, hat sich nicht geändert.
+- Wenn Sie die Wissensseite nach dem Update zum ersten Mal öffnen, erscheint einmalig ein Hinweis: Ihr Material wurde nach den bisherigen Geltungsbereichen geordnet. Persönliche Dateien liegen in „Mein Wissen“, Dateien eines Bereichs in der nach ihm benannten Wissensdatenbank und Team-Dateien in der Team-Wissensdatenbank. Wer was sehen kann, hat sich nicht geändert.
 - Betrachter eines Bereichs sehen zusätzlich einen Hinweis, dass sie Wissensdatenbanken des Bereichs nur noch nutzen und keine Dateien darin hinzufügen oder löschen können; bei Bedarf wenden sie sich an einen Bereichsadministrator.
 - Auf dem Smartphone werden die Liste der Wissensdatenbanken und die Dateitabelle zu Zeilen, Schaltflächen in der Kopfzeile brechen um, und die Tabs lassen sich seitlich wischen. „Teilen“ und Dialoge mit mehreren Feldern öffnen sich vom unteren Bildschirmrand.
 
-Schaltet ein Administrator die Funktion später wieder aus, lassen sich Dateien in Wissensdatenbanken, die in einem Bereich oder im Team angelegt wurden, nicht mehr durchsuchen oder öffnen, bis sie wieder eingeschaltet wird. Dateien in Standard- und eigenen Wissensdatenbanken bleiben verfügbar.
-
 ## Sichtbarkeit einer Datei festlegen
 
-Wenn Wissensdatenbanken aktiviert sind, wählen Sie beim Hochladen stattdessen unter **Hinzufügen zu** eine Wissensdatenbank; sie bestimmt, wer die Datei sehen kann. Siehe den vorigen Abschnitt.
+Beim Hochladen wählen Sie unter **Hinzufügen zu** eine Wissensdatenbank; sie bestimmt, wer die Datei sehen und durchsuchen kann. Siehe den vorigen Abschnitt. Eine Datei in einer eigenen Wissensdatenbank ist nur für Sie; eine Datei in einer Wissensdatenbank eines Bereichs oder des Teams ist für die Personen, die diese Wissensdatenbank nutzen können. Nach einem Bereichswechsel sehen Sie die Wissensdatenbanken des neuen Bereichs.
 
-Wählen Sie beim Hochladen den Sichtbarkeitsbereich aus:
-
-- **Persönlich**: Nur Sie können die Datei sehen und durchsuchen.
-- **Bereich**: Mitglieder des aktuellen Bereichs können die Datei durchsuchen. Nach einem Bereichswechsel sehen Sie das Material des neuen Bereichs.
-- **Team**: Alle Personen im Team können die Datei durchsuchen. Nur Teamadministratoren dürfen Dateien im Team-Bereich hochladen.
-
-Betrachter eines Bereichs können dessen Wissen lesen und durchsuchen, aber keine Dateien hinzufügen und keine Dateien darin ändern oder löschen, auch keine, die sie früher hinzugefügt haben. Ihre persönlichen Dateien sind davon nicht betroffen. Wenn Sie Material hinzufügen möchten, bitten Sie einen Bereichsadministrator, Ihre Rolle zu ändern.
+Betrachter eines Bereichs können dessen Wissensdatenbanken nutzen, also suchen, ansehen und herunterladen, aber keine Dateien hinzufügen und keine Dateien darin ändern oder löschen, auch keine, die sie früher hinzugefügt haben. Ihre eigenen Wissensdatenbanken sind davon nicht betroffen. Wenn Sie Material hinzufügen möchten, bitten Sie einen Bereichsadministrator, Ihre Rolle zu ändern.
 
 ## Dateien hochladen
 
-1. Öffnen Sie **Bibliothek → Wissensdatenbank** und wählen Sie oben rechts **Wissen hinzufügen**.
-2. Wählen Sie einen Bereich und ziehen Sie jeweils eine Datei hinein oder wählen Sie eine Datei aus. Mehrere Dateien können Sie einzeln hochladen oder in einer ZIP-Datei zusammenfassen. Unterstützt werden PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, Bilder und ZIP-Dateien mit bis zu 200 MB pro Datei. Nicht unterstützte Dateien im ZIP werden übersprungen; der Grund erscheint im Importergebnis. Ordner werden nicht als Dateien importiert.
-3. Eine Meldung bestätigt den Upload. Die Datei erscheint in der Liste und wird verarbeitet. Sobald ihr Status **Verfügbar** lautet, können Chats sie durchsuchen.
+1. Öffnen Sie **Bibliothek → Wissensdatenbank** und wählen Sie oben rechts **Dateien hinzufügen**, oder wählen Sie **Dateien hinzufügen** auf der Seite einer Wissensdatenbank.
+2. Wählen Sie unter **Hinzufügen zu** eine Wissensdatenbank und ziehen Sie jeweils eine Datei hinein oder wählen Sie eine Datei aus. Mehrere Dateien können Sie einzeln hochladen oder in einer ZIP-Datei zusammenfassen. Unterstützt werden PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, Bilder und ZIP-Dateien mit bis zu 200 MB pro Datei. Nicht unterstützte Dateien im ZIP werden übersprungen; der Grund erscheint im Importergebnis. Ordner werden nicht als Dateien importiert.
+3. Eine Meldung bestätigt den Upload, und die Datei wird verarbeitet. Auf der Seite einer Wissensdatenbank erscheint die Datei in ihrer Liste; aus der Liste der Wissensdatenbanken nennt die Meldung die Wissensdatenbank, und **Wissensdatenbank öffnen** führt dorthin. Sobald ihr Status **Verfügbar** lautet, können Chats sie durchsuchen.
 
 Wenn Sie eine leere oder mehr als 200 MB große Datei auswählen, erklärt der Upload-Dialog, wie Sie fortfahren können. Wählen Sie anschließend eine andere Datei aus.
 
@@ -166,16 +154,14 @@ Bei Excel- und CSV-Dateien sind nur die ersten 5.000 Zeilen jeder Datei durchsuc
 
 In **Bibliothek → Dateien** zeigt die Spalte **Wissensdatenbank**, welchen Status eine Datei dort hat:
 
-- **Hinzugefügt · Status**: Die Datei ist in der Wissensdatenbank. Unter „Dateistatus“ finden Sie die Erklärung. Wählen Sie **In Wissensdatenbank ansehen**, **Fortschritt anzeigen** oder **In Wissensdatenbank erneut versuchen**, um die Datei dort zu öffnen.
-- **Für Wissensdatenbank vorgeschlagen** oder **Nicht hinzugefügt**: Wählen Sie **Zur Wissensdatenbank hinzufügen**, legen Sie fest, wer die Datei durchsuchen darf (persönlich, aktueller Bereich oder Team), und bestätigen Sie. Nach dem Hinzufügen führt **Fortschritt anzeigen** in der Meldung direkt zur Datei.
+- **Zu „Wissensdatenbank“ hinzugefügt · Status**: Die Datei ist in dieser Wissensdatenbank. Unter „Dateistatus“ finden Sie die Erklärung. Eine Wissensdatenbank eines anderen Bereichs wird nicht genannt; die Spalte zeigt dann **Hinzugefügt · Status**. Wählen Sie **In Wissensdatenbank ansehen**, **Fortschritt anzeigen** oder **In Wissensdatenbank erneut versuchen**, um die Wissensdatenbank zu öffnen, in der die Datei liegt, mit der Datei ausgewählt.
+- **Für Wissensdatenbank vorgeschlagen** oder **Nicht hinzugefügt**: Wählen Sie **Zur Wissensdatenbank hinzufügen**, wählen Sie die Wissensdatenbank, die bestimmt, wer die Datei durchsuchen darf (siehe oben „Aus „Dateien“ oder einer Unterhaltung hinzufügen“), und bestätigen Sie. Nach dem Hinzufügen führt **Fortschritt anzeigen** in der Meldung direkt zur Datei.
 
 Beim Hinzufügen zur Wissensdatenbank wird die Datei nicht verschoben oder kopiert. Sie bleibt unter „Dateien“.
 
-Wenn Wissensdatenbanken aktiviert sind, fragt **Zur Wissensdatenbank hinzufügen** nach einer Wissensdatenbank, und **In Wissensdatenbank ansehen** öffnet die Wissensdatenbank, in der die Datei liegt; siehe oben „Aus „Dateien“ oder einer Unterhaltung hinzufügen“.
+Das Hochladen unter Dateien oder Anhängen im Chat speichert nur die Datei. Eine Einstufung als langfristiges Material fügt sie nicht zur Wissensdatenbank hinzu. Wählen Sie **Zur Wissensdatenbank hinzufügen**, laden Sie sie auf der Wissensseite hoch oder bitten Sie den Agent ausdrücklich um das Hinzufügen einer bestimmten Datei und nennen Sie die Wissensdatenbank. Der Agent prüft Ihre ursprüngliche Anfrage und aktuellen Berechtigungen; unklare Ziele müssen geklärt werden. Erst nach der Verarbeitung ist die Datei durchsuchbar. ZIP-Anhänge im Chat bleiben eine einzelne Datei und werden nicht entpackt oder indexiert. Importieren Sie enthaltene Dokumente über die Wissensseite. Das Entfernen aus der Wissensdatenbank behält die Originaldatei. Eine alte Anfrage fügt sie nach dem Entfernen nicht erneut hinzu; eine neue ausdrückliche Anfrage kann dies tun.
 
-Das Hochladen unter Dateien oder Anhängen im Chat speichert nur die Datei. Eine Einstufung als langfristiges Material fügt sie nicht zur Wissensdatenbank hinzu. Wählen Sie **Zur Wissensdatenbank hinzufügen**, laden Sie sie auf der Wissensseite hoch oder bitten Sie den Agent ausdrücklich um das Hinzufügen einer bestimmten Datei mit gewünschter Sichtbarkeit. Der Agent prüft Ihre ursprüngliche Anfrage und aktuellen Berechtigungen; unklare Ziele müssen geklärt werden. Erst nach der Verarbeitung ist die Datei durchsuchbar. ZIP-Anhänge im Chat bleiben eine einzelne Datei und werden nicht entpackt oder indexiert. Importieren Sie enthaltene Dokumente über die Wissensseite. Das Entfernen aus der Wissensdatenbank behält die Originaldatei. Eine alte Anfrage fügt sie nach dem Entfernen nicht erneut hinzu; eine neue ausdrückliche Anfrage kann dies tun.
-
-Wird eine Datei unter **Dateien** überarbeitet, behält die Wissensdatenbank die hinzugefügte Version und weist auf eine neuere hin. Wählen Sie unter **Dateien** die Aktion **Version N hinzufügen** und den gewünschten Bereich. Sobald die neue Version bereit ist, können Sie den alten Eintrag entfernen, wenn er nicht mehr in der Suche erscheinen soll.
+Wird eine Datei unter **Dateien** überarbeitet, behält die Wissensdatenbank die hinzugefügte Version und weist auf eine neuere hin. Wählen Sie unter **Dateien** die Aktion **Version N hinzufügen** und die gewünschte Wissensdatenbank. Sobald die neue Version bereit ist, können Sie den alten Eintrag entfernen, wenn er nicht mehr in der Suche erscheinen soll.
 
 ## Dateistatus
 
@@ -199,30 +185,26 @@ Wenn eine Datei fehlschlägt, richten Sie sich nach der Meldung:
 
 ## Dateien finden
 
-Wenn Wissensdatenbanken aktiviert sind, finden die folgenden Schritte im Tab **Dateien** der jeweiligen Wissensdatenbank statt, der keinen Filter **Geltungsbereich** hat. Um über mehrere Wissensdatenbanken hinweg zu suchen, verwenden Sie die Suche und die Tiefensuche in der Liste der Wissensdatenbanken.
+Die folgenden Schritte finden im Tab **Dateien** auf der Seite einer Wissensdatenbank statt und betreffen die Dateien dieser Wissensdatenbank. Um über mehrere Wissensdatenbanken hinweg zu suchen, verwenden Sie die Suche und die Tiefensuche in der Liste der Wissensdatenbanken.
 
-- Wechseln Sie über der Liste zwischen „Persönlich“, „Bereich“ und „Team“. Dazu dient der Filter **Geltungsbereich** in der Werkzeugleiste (auf dem Smartphone unter **Filter**). „Bereich“ zeigt den Namen des aktuellen Bereichs; ein kurzer Hinweis erklärt, wer diesen Bereich durchsuchen darf.
-- Bietet der Filter **Geltungsbereich** die Option **Alle**, sehen Sie persönliche Dateien, Dateien des aktuellen Bereichs und Team-Dateien, die Sie durchsuchen können, auf einmal; die Spalte **Geltungsbereich** zeigt, wohin jede Datei gehört. Die Seite merkt sich Ihre letzte Auswahl; beim ersten Öffnen zeigt sie den aktuellen Bereich.
 - Suchen Sie im Suchfeld nach Dateinamen.
-- Aktivieren Sie **Tiefensuche**, um Dateiinhalte im aktuellen Bereich zu durchsuchen. Neben dem Suchfeld steht, wie viele Dateien und in welchem Bereich gefunden wurden. Jedes Ergebnis zeigt die passende Textstelle und ihre Position (Seite, Abschnitt oder Absatz). Auf dem Smartphone ist in der Liste kein Platz für die Textstelle; dort nennt jedes Ergebnis die Position des Treffers, zum Beispiel „Seite 3 · Suchtreffer“.
-- Wenn die Tiefensuche nichts findet, probieren Sie andere Begriffe, suchen Sie in einem anderen Bereich oder wählen Sie **Nach Dateiname suchen**, um die Tiefensuche zu deaktivieren.
+- Aktivieren Sie **Tiefensuche**, um Dateiinhalte in dieser Wissensdatenbank zu durchsuchen. Neben dem Suchfeld steht, wie viele Dateien gefunden wurden. Jedes Ergebnis zeigt die passende Textstelle und ihre Position (Seite, Abschnitt oder Absatz). Auf dem Smartphone ist in der Liste kein Platz für die Textstelle; dort nennt jedes Ergebnis die Position des Treffers, zum Beispiel „Seite 3 · Suchtreffer“.
+- Wenn die Tiefensuche nichts findet, probieren Sie andere Begriffe oder wählen Sie **Nach Dateiname suchen**, um die Tiefensuche zu deaktivieren.
 - Filtern Sie nach Status, Dateityp und Upload-Datum. Jede Filterschaltfläche zeigt die gewählten Werte; um eine ganze Gruppe aufzuheben, öffnen Sie ihr Menü und wählen **Status zurücksetzen** oder **Typ zurücksetzen**.
-- Sind zwei oder mehr Bedingungen gewählt (Suchbegriff, jeder Status, jeder Typ und das Datum zählen einzeln), erscheinen sie unter der Symbolleiste. Entfernen Sie sie einzeln mit × oder wählen Sie **Alle löschen**. Der Geltungsbereich wird dort nicht aufgeführt.
-- Auf dem Smartphone öffnet **Filter** ein Fenster vom unteren Rand mit den Gruppen Geltungsbereich, Status, Typ und Datum. Eine Auswahl gilt sofort; mit **N Dateien anzeigen** kehren Sie zur Liste zurück. Sortierung und **Tiefensuche** bleiben in der Symbolleiste.
-- Nach einem erfolgreichen Upload wechselt die Liste in den Geltungsbereich, in den Sie hochgeladen haben (bei **Alle** bleibt sie auf **Alle**), setzt Suche und Filter zurück und zeigt die erste Seite, sortiert nach dem neuesten Upload – Sie müssen die neue Datei nicht suchen. Wenn Dateien aus einer ZIP-Datei noch verarbeitet werden, wählen Sie **Zurück zur Dateiliste**, um ihren Status dort weiterzuverfolgen. Nach Abschluss der Verarbeitung wählen Sie **Abgeschlossen**; die Liste wird auf dieselbe Weise aktualisiert.
+- Sind zwei oder mehr Bedingungen gewählt (Suchbegriff, jeder Status, jeder Typ und das Datum zählen einzeln), erscheinen sie unter der Symbolleiste. Entfernen Sie sie einzeln mit × oder wählen Sie **Alle löschen**.
+- Auf dem Smartphone öffnet **Filter** ein Fenster vom unteren Rand mit den Gruppen Status, Typ und Datum. Eine Auswahl gilt sofort; mit **N Dateien anzeigen** kehren Sie zur Liste zurück. Sortierung und **Tiefensuche** bleiben in der Symbolleiste.
+- Nach einem erfolgreichen Upload setzt die Liste Suche und Filter zurück und zeigt die erste Seite, sortiert nach dem neuesten Upload – Sie müssen die neue Datei nicht suchen. Wenn Dateien aus einer ZIP-Datei noch verarbeitet werden, wählen Sie **Zurück zur Dateiliste**, um ihren Status dort weiterzuverfolgen. Nach Abschluss der Verarbeitung wählen Sie **Abgeschlossen**; die Liste wird auf dieselbe Weise aktualisiert.
 
 ## Dateidetails
 
-Wenn Wissensdatenbanken aktiviert sind, finden Sie unter „Dateidetails und Zitate“ oben, was sich in den Details ändert.
-
-Wählen Sie eine Datei in der Liste aus, um sie in einem Leser rechts auf der Seite zu öffnen. Die Liste daneben bleibt bedienbar: Eine andere Datei wechselt den Inhalt, die geöffnete Datei ist hervorgehoben. Der Leser hat drei Tabs: **Inhalt** zeigt die Datei originalgetreu (PDF, Word, Markdown und Text; andere Formate öffnen auf **Absätze**), **Absätze** zeigt den indexierten Text, **Details** zeigt Status, Sichtbarkeit, hochladende Person, Upload-Zeit, Größe, Beschreibung und Kategorien. Mit Esc oder × schließen Sie ihn.
+Wählen Sie eine Datei in der Liste aus, um sie in einem Leser rechts auf der Seite zu öffnen. Die Liste daneben bleibt bedienbar: Eine andere Datei wechselt den Inhalt, die geöffnete Datei ist hervorgehoben. Der Leser hat drei Tabs: **Inhalt** zeigt die Datei originalgetreu (PDF, Word, Markdown und Text; andere Formate öffnen auf **Absätze**), **Absätze** zeigt den indexierten Text, **Details** zeigt Status, **Wissensdatenbank** (ein Link zur Wissensdatenbank der Datei), **Wer hat Zugriff** (eine einzeilige Zusammenfassung; bei einer Wissensdatenbank eines Bereichs oder des Teams öffnet **Mitglieder anzeigen** ihren Tab „Mitglieder“), hochladende Person, Upload-Zeit, Größe, Beschreibung und Kategorien. Mit Esc oder × schließen Sie ihn.
 
 - Wenn eine Datei verfügbar ist, können Sie **Im Chat verwenden** wählen, um einen neuen Chat mit angehängter Datei zu starten. Diese Option wird für Dateien angeboten, die Sie im aktuellen Bereich hochgeladen haben. Andere Dateien werden in Chats weiterhin automatisch durchsucht.
 - Wurde eine Datei in Chats zitiert, erscheint die Anzahl der Zitate unter ihrem Namen.
 - Wenn Sie eine Datei aus den Ergebnissen der Tiefensuche öffnen, wird die passende Textstelle zuerst angezeigt und hervorgehoben.
 - In einer Dokumentenmatrix zeigt **Quelle ansehen** in einer Zelle die Datei im selben Seitenbereich, die zitierte Stelle zuerst und hervorgehoben; **Zurück zur Zelle** führt zur Antwort zurück. Ein Dateiname in einer Matrixzeile öffnet die Datei ebenfalls im Seitenbereich.
 - Bei einer noch verarbeiteten Datei wird der Fortschritt angezeigt. Sie können die Details schließen; die Verarbeitung wird fortgesetzt. Bei einem Fehler erklären die Details den Grund und bieten **Erneut versuchen** an.
-- Wenn Sie die nötige Berechtigung haben, können Sie im Menü **⋯** oben im Leser die Sichtbarkeit ändern, die Datei in eine Tabelle extrahieren oder sie löschen. Wenn Sie die Sichtbarkeit einer Datei ändern, die jemand anderes hinzugefügt hat, geben Sie einen Grund mit mindestens 10 Zeichen an.
+- Wenn Sie die nötige Berechtigung haben, können Sie im Menü **⋯** oben im Leser die Datei in eine andere Wissensdatenbank verschieben, in eine Tabelle extrahieren oder löschen. Können Sie die Datei nicht verschieben, nennt **In eine andere Wissensdatenbank verschieben…** den Grund.
 
 ## Dieselben Fragen mit einer Dokumentenmatrix an viele Dateien stellen
 
@@ -250,7 +232,7 @@ Mitglieder des Space können Dateien hinzufügen, die Matrix umbenennen und Date
 
 Der Schritt, in dem Sie eine neue Matrix mit **Erstellen** anlegen, fragt **Wer sie sehen kann**:
 
-- **Space-Mitglieder** (Standard): wie bisher sehen Mitglieder des aktuellen Space die Matrix in der Liste und auf der Startseite und können sie öffnen; jede Zeile richtet sich weiter nach ihrem eigenen Zugriff auf die Datei.
+- **Space-Mitglieder** (Standard): Mitglieder des aktuellen Space sehen die Matrix in der Liste und auf der Startseite und können sie öffnen; jede Zeile richtet sich weiter nach ihrem eigenen Zugriff auf die Datei.
 - **Nur ich**: nur Sie können die Matrix sehen und nutzen, auch keine Space- oder Team-Administration. Ihre persönlichen Dateien stehen zusätzlich zur Auswahl, und die Liste und der Kopf der Matrixseite zeigen **Nur ich**.
 
 Wählen Sie Dateien aus, unter denen persönliche Dateien sind (zum Beispiel in Ihrer eigenen Wissensdatenbank), und dann **Als Matrix öffnen**, ist **Wer sie sehen kann** auf **Nur ich** voreingestellt, mit dem Grund: Persönliche Dateien gehören nur in Matrizen, die nur Sie sehen. Wählen Sie **Space-Mitglieder**, erscheint ein Hinweis; so angelegt schlägt das Erstellen fehl, und die Meldung bittet Sie, wieder **Nur ich** zu wählen oder diese Dateien zuerst in den aktuellen Space zu verschieben.
@@ -261,7 +243,6 @@ Bei einer bestehenden Matrix wählt die Person, die sie erstellt hat, am Compute
 - Um die Matrix für Space-Mitglieder sichtbar zu machen, darf sie keine persönlichen Dateien enthalten. Die Meldung nennt diese Dateien; entfernen Sie sie aus der Matrix und versuchen Sie es erneut.
 - Matrizen, die nur Sie sehen, können keinen Zweck für die Quellennavigation haben, und beim Speichern als Vorlage dürfen keine persönlichen Dateien enthalten sein; die Meldung nennt die Dateien, die Sie zuerst entfernen. Ihre Ausführungen zählen zur Grenze gleichzeitiger Ausführungen im Space.
 - Wenn Sie Ihr Konto löschen, werden Ihre Matrizen, die nur Sie sehen, mit ihren Zellen, Ausführungen und ihrem Verlauf gelöscht; Matrizen für Space-Mitglieder bleiben erhalten.
-- Schaltet die Administration die Funktion später wieder ab, bleiben bestehende Matrizen, die nur Sie sehen, weiterhin nur für Sie sichtbar und behalten ihre persönlichen Dateien; neue lassen sich aber nicht mehr anlegen, und wer eine Matrix sehen kann, lässt sich nicht mehr ändern.
 
 ### Ausführen und erneut ausführen
 
@@ -312,23 +293,23 @@ Wählen Sie oben in der Matrix **Nach Excel exportieren**, um sie als Excel-Arbe
 
 ## Felder aus Dateien in Tabellen extrahieren
 
-Bei mehreren ähnlichen Dateien, etwa monatlichen Gewinn- und Verlustrechnungen oder Verträgen, können Sie eine **Extraktionstabelle** mit den auszulesenden Feldern erstellen, zum Beispiel Umsatz und Nettogewinn. Jede zur Tabelle hinzugefügte Datei wird mit diesen Feldern als Zeile extrahiert. Sie können die Ergebnisse in der Wissensdatenbank ansehen und direkt im Chat abfragen.
+Bei mehreren ähnlichen Dateien, etwa monatlichen Gewinn- und Verlustrechnungen oder Verträgen, können Sie eine **Extraktionstabelle** mit den auszulesenden Feldern erstellen, zum Beispiel Umsatz und Nettogewinn. Je nach Extraktionseinstellung erzeugt eine Datei eine oder mehrere Zeilen mit diesen Feldern. Sie können die Ergebnisse in der Wissensdatenbank ansehen und direkt im Chat abfragen.
 
-1. Wählen Sie in der Wissensdatenbank **Vorlagen**, dann **Neue Vorlage** und **Extraktionstabelle (bei Upload extrahieren)**. Beschreiben Sie die Felder in einem Satz, prüfen Sie sie und speichern Sie.
+1. Wählen Sie auf der Wissensseite **Extraktionstabellen** und dann **Neue Extraktionstabelle**. Beschreiben Sie die Felder in einem Satz, prüfen Sie sie und speichern Sie.
 2. Wählen Sie in den Dateidetails oder im Menü „Weitere Optionen“ der Liste **In Tabelle extrahieren** und beantworten Sie die Frage „In welche Tabelle soll diese Datei extrahiert werden?“. Sie können auch mehrere Dateien auswählen und gemeinsam extrahieren. Beim Upload einer Excel-Datei können Sie die Tabelle direkt unter **Extraktionstabelle** auswählen.
-3. Öffnen Sie nach Abschluss der Extraktion **Extraktionsergebnisse**. Jede Zelle verweist zurück auf den Quelltext; die Fundstelle wird wie in einer Dokumentmatrix angegeben.
+3. Öffnen Sie nach Abschluss der Extraktion die Tabelle unter **Extrahierte Ergebnisse** im Tab **Extraktionstabellen**. Jede Zelle verweist zurück auf den Quelltext; die Fundstelle wird wie in einer Dokumentmatrix angegeben.
 4. Um eine Datei nicht weiter zu extrahieren, wählen Sie unter **In Tabelle extrahieren** die Option **Nicht extrahieren**. Die Datei bleibt für die Volltextsuche verfügbar.
 
 Sie sehen nur Extraktionsergebnisse von Dateien, die Sie lesen dürfen; Ergebnisse aus persönlichen Dateien anderer Mitglieder erscheinen weder in der Wissensdatenbank noch im Chat.
 
-Die Extraktion wird innerhalb eines Tageskontingents in eine Warteschlange gestellt. Bei vielen Dateien kann die Verarbeitung dauern. Die Ansicht **Vorlagen** enthält zwei Arten von Einträgen: Vorlagen sind wiederverwendbare Gruppen von Fragespalten für eine Matrix (speichern Sie eine Matrix als Vorlage und wenden Sie sie auf eine neue Matrix an); Extraktionstabellen sind Gruppen von Feldern, die beim Upload automatisch extrahiert werden, mit Ergebnissen unter **Extraktionsergebnisse**. Wenn Wissensdatenbanken aktiviert sind, stehen Extraktionstabellen und ihre Ergebnisse beide unter **Extraktionstabellen**, wo **Neue Extraktionstabelle** eine neue anlegt, und **Vorlagen** enthält nur noch Matrixvorlagen.
+Die Extraktion wird innerhalb eines Tageskontingents in eine Warteschlange gestellt. Bei vielen Dateien kann die Verarbeitung dauern. Vorlagen und Extraktionstabellen sind verschieden: Vorlagen im Tab **Vorlagen** sind wiederverwendbare Gruppen von Fragespalten für eine Matrix (speichern Sie eine Matrix als Vorlage und wenden Sie sie auf eine neue Matrix an); Extraktionstabellen im Tab **Extraktionstabellen** sind Gruppen von Feldern, die beim Upload automatisch extrahiert werden, mit Ergebnissen unter **Extrahierte Ergebnisse** im selben Tab.
 
 ## Quellen in Antworten ansehen
 
 Wenn eine Chatantwort Inhalte aus der Wissensdatenbank verwendet, steht neben dem betreffenden Satz eine Quellenmarkierung mit einem kleinen Dokumentsymbol. Ihre Nummer setzt die gemeinsame Zählung der Datenquellen fort.
 
 - Wählen Sie die Markierung, um unter dem Satz eine Quellenkarte mit Dateiname, Position (Seite, Abschnitt oder Absatz) und Textstelle zu öffnen. Der für die Antwort relevante Teil ist hervorgehoben. Wählen Sie die Markierung oder erneut **×**, um die Karte zu schließen. Bei einer Markierung in einer Tabelle erscheint die Karte unter der Tabelle. Quellenkarten lassen sich öffnen, sobald die Antwort abgeschlossen ist.
-- Wählen Sie **In Wissensdatenbank öffnen**, um die Dateidetails mit der zitierten Textstelle zuerst zu öffnen. Wurde die Datei gelöscht oder fehlt Ihnen der Zugriff auf ihren Bereich, weist die Wissensdatenbank darauf hin, dass die Datei nicht geöffnet werden konnte.
+- Wählen Sie **In Wissensdatenbank öffnen**, um die Dateidetails in der Wissensdatenbank der Datei mit der zitierten Textstelle zuerst zu öffnen. Wurde die Datei gelöscht oder fehlt Ihnen der Zugriff, meldet die Seite, dass die Wissensdatenbank nicht gefunden wurde.
 - Wurde die Datei erneut verarbeitet und die zitierte Textstelle existiert nicht mehr, meldet die Karte, dass die Quelle aktualisiert wurde. Öffnen Sie die Wissensdatenbank, um den aktuellen Inhalt zu sehen.
 - Haben Sie keinen Zugriff auf die Datei, ist die Markierung abgeblendet und weist nur auf eine eingeschränkte Quelle hin, ohne Dateiname oder Inhalt anzuzeigen. Bei einer gelöschten Datei wird angegeben, dass die Quelle nicht mehr verfügbar ist.
 
@@ -338,7 +319,7 @@ Das Löschen über das Menü **⋯** des Dateilesers wird sofort wirksam und kan
 
 ## Probleme beim Hochladen
 
-Im Upload-Dialog steht, warum eine Datei nicht hochgeladen wurde. Der Dialog bleibt geöffnet und behält den ausgewählten Bereich bei.
+Im Upload-Dialog steht, warum eine Datei nicht hochgeladen wurde. Der Dialog bleibt geöffnet und behält die ausgewählte Wissensdatenbank bei.
 
 - **„Kann nicht zur Wissensdatenbank hinzugefügt werden“**: Das Dateiformat wird nicht unterstützt. Der Dialog listet die unterstützten Formate auf. Sie können die Datei als PDF exportieren und erneut hochladen.
 - **„Upload wurde während der Übertragung abgebrochen“**: Die Verbindung wurde während der Übertragung unterbrochen, meist weil das Netzwerkgateway Ihres Unternehmens die Upload-Größe begrenzt. Wenn kleine Dateien funktionieren, große aber wiederholt fehlschlagen, bitten Sie die für die Bereitstellung zuständige Administration, das Limit zu erhöhen. Trat der Fehler nur einmal auf, wählen Sie **Erneut versuchen**, um dieselbe Datei noch einmal hochzuladen.

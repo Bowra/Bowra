@@ -46,7 +46,6 @@ const MENU_LABELS = [
   "knowledge_base.filter.sort_order.sizeMB.asc",
   "knowledge_base.manager.row_menu.details",
   "knowledge_base.manager.row_menu.bind_doctype",
-  "knowledge_base.manager.row_menu.change_scope",
   "knowledge_base.manager.row_menu.reparse",
   "canvas.edit_this_report",
   "canvas.hdr_copy_perm_link",

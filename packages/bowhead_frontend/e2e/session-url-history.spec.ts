@@ -286,7 +286,7 @@ test("history entries written by the page keep Next's router state", async ({ pa
 
 // Previously asserted header `.turn-id` (gone since 2026-08-08 batch F merged into “复制排障信息”); mock
 // runner ignores “新工作” reset, header session id cannot distinguish reopening either; inspect actual page reopening instead.
-test("deleting the open session clears its URL and report while Undo remains available", async ({ page }) => {
+test("deleting the open session clears its URL and report after confirmation", async ({ page }) => {
   await installS2WithReport(page);
   await page.route("**/api/v1/sessions/s2", async (route) => {
     if (route.request().method() === "DELETE") await route.fulfill({ status: 204, body: "" });
@@ -297,11 +297,11 @@ test("deleting the open session clears its URL and report while Undo remains ava
   const row = page.locator(".unified-work-item", { hasText: S2 });
   await row.hover();
   await row.getByRole("button", { name: /^更多会话操作/ }).click();
-  await page.getByRole("menuitem", { name: "删除会话" }).click();
+  await page.getByRole("menuitem", { name: "删除会话…" }).click();
+  await page.getByRole("dialog", { name: /删除/ }).getByRole("button", { name: "删除会话" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(row).toHaveCount(0);
   await expect(s2Visible(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
 });
 
 test("current archive resets once and a later deep link can reopen it", async ({

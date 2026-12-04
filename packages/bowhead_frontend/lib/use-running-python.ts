@@ -15,6 +15,8 @@ export interface PythonExecutionOutput {
   artifactId: string;
   filename: string | null;
   mime: string | null;
+  /** The runner's role for the file; `stdout` is the run's printed output. */
+  dataRole?: "stdout" | "structured";
 }
 
 export interface PythonExecutionStep {
@@ -56,6 +58,7 @@ export function useSessionPythonSteps(turnIds: readonly string[]): PythonExecuti
         artifactId: output.artifactId,
         filename: output.filename ?? null,
         mime: output.mime ?? null,
+        ...(output.dataRole ? { dataRole: output.dataRole } : {}),
       })),
     }))), [turns]);
 }

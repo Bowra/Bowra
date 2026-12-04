@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from bowhead_core.agents._generated.legacy_trace_names import LEGACY_TRACE_NAMES
@@ -15,6 +16,7 @@ from bowhead_core.events import stream_restart_narrative_chars
 from bowhead_core.presentation_locale import resolve_presentation_locale
 
 from bowhead_gateway.feishu.client import _content_string
+from bowhead_gateway.im.answer_layout import answer_lines
 from bowhead_gateway.im.blocks import resolve_markers
 from bowhead_gateway.im.error_messages import im_error_message, im_interface_message, normalize_im_locale
 
@@ -32,11 +34,14 @@ _MD_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
 # Update all four when any criterion changes; `report_writer_loop` is authoritative.
 
 MAX_CARD_MARKDOWN_CHARS = 8000
-MAX_STEP_PREVIEW_CHARS = 600
+MAX_PROGRESS_TITLE_CHARS = 36
+MAX_PROGRESS_BODY_CHARS = 72
 MAX_TABLES_PER_CARD = 5
 MAX_TABLE_ROWS = 10
+MAX_RESULT_TABLE_COLUMNS = 4
 MAX_CHARTS_PER_CARD = 3
 MAX_CHART_ROWS = 120
+_NATIVE_CHART_KINDS = frozenset({"bar", "hbar", "line", "stacked_bar", "area_stacked", "pie", "scatter"})
 # Answer-card **request-body** byte cap. Feishu card-message requests cap at 30KB (error 230025); exceeding it
 # prevents delivery of the whole card, leaving users nothing. Measure the real request body (card first stringified
 # by `client._content_string`, then the entire request JSON-encoded; quote escaping adds about 12%), not raw component bytes.
@@ -65,18 +70,14 @@ class FeishuStepView:
 class FeishuTurnCardState:
     title: str = ""
     status: str = "running"
-    narrative: str = ""
-    # Unclipped streamed Lead narrative; `narrative` is its card-sized view. A model
-    # attempt restarted after output withdraws characters from the end of this text.
     narrative_stream: str = ""
-    # Like the browser: a superseded narrative (`done` / clarification `turn_started`)
-    # is replaced by the final answer, so the card no longer shows it.
     narrative_superseded: bool = False
-    # Offsets in `narrative_stream` where a new beat starts (a step started between
-    # deltas), kept separately so restart withdrawals still count raw code points.
-    narrative_breaks: list[int] = field(default_factory=list)
-    narrative_break_pending: bool = False
+    progress_narrative_start: int | None = None
+    progress_step_id: str | None = None
+    failure_reason: str = "lead_internal_error"
     final_answer: str = ""
+    answer_received: bool = False
+    report_changed: bool = False
     inline_artifacts: list[dict[str, Any]] = field(default_factory=list)
     steps: dict[str, FeishuStepView] = field(default_factory=dict)
     locale: object = None
@@ -85,14 +86,11 @@ class FeishuTurnCardState:
         return len(self.steps)
 
 
-def processing_card(*, text: str, locale: object = None) -> dict[str, Any]:
+def processing_card(*, locale: object = None) -> dict[str, Any]:
     return _card(
         title=im_interface_message("processing_title", locale),
         template="blue",
-        elements=[
-            _markdown(_clip(f"**{im_interface_message('question', locale)}**\n{text or im_interface_message('received', locale)}", 1200)),
-            _note(im_interface_message("processing_body", locale)),
-        ],
+        elements=[_markdown(im_interface_message("processing_body", locale))],
     )
 
 
@@ -104,14 +102,30 @@ def onboarding_card(*, title: str, body: str) -> dict[str, Any]:
     )
 
 
-def binding_required_card(*, bind_url: str, feishu_email: str | None, team_owned: bool = False, locale: object = None) -> dict[str, Any]:
+def space_selected_card(message: str) -> dict[str, Any]:
+    return _card(title=None, template="green", elements=[{"tag": "div", "text": {"tag": "plain_text", "content": message}}])
+
+
+def binding_required_card(
+    *, bind_url: str | None, feishu_email: str | None, directory_emails: tuple[str, ...] = (), team_owned: bool = False, locale: object = None
+) -> dict[str, Any]:
     email_line = (
         im_interface_message("binding_email", locale, email=_escape_md(feishu_email))
         if feishu_email
         else im_interface_message("binding_no_email", locale)
     )
     if team_owned:
-        email_line = im_interface_message("binding_team_email_ineligible" if feishu_email else "binding_team_email_unavailable", locale)
+        email_line = (
+            im_interface_message("binding_team_email_ineligible", locale, emails=", ".join(_escape_email(email) for email in directory_emails))
+            if directory_emails
+            else im_interface_message("binding_team_email_unavailable", locale)
+        )
+    if bind_url is None:
+        title = im_interface_message("binding_link_unavailable_title", locale)
+        body = im_interface_message("binding_link_unavailable", locale)
+        if team_owned and directory_emails:
+            body = f"{email_line}\n\n{body}"
+        return error_card(title=title, body=body)
     intro = im_interface_message("binding_manual_intro" if team_owned else "binding_intro", locale)
     body = "\n\n".join([intro, email_line, im_interface_message("binding_scope", locale)])
     return _card(
@@ -138,9 +152,24 @@ def error_card(*, title: str, body: str) -> dict[str, Any]:
     )
 
 
+def file_fallback_card(filename: str, *, locale: object, web_url: str | None, too_large: bool) -> dict[str, Any]:
+    reason = "feishu_file_too_large" if too_large else "feishu_file_unavailable"
+    label = im_interface_message("feishu_file_download", locale)
+    elements = [
+        {"tag": "div", "text": {"tag": "plain_text", "content": _clip(" ".join(filename.split()), 160)}},
+        _markdown(im_interface_message(reason, locale)),
+    ]
+    if web_url:
+        elements.append({"tag": "action", "actions": [_url_button(label, web_url)]})
+    else:
+        elements.append(_note(im_interface_message("feishu_file_open_results", locale)))
+    return _card(title=label, template="yellow", elements=elements)
+
+
 def answer_card(
     text: str,
     *,
+    title: str | None = None,
     artifacts: list[dict[str, Any]] | None = None,
     trust_line: str | None = None,
     lifecycle_line: str | None = None,
@@ -149,15 +178,18 @@ def answer_card(
     sources_lines: list[str] | None = None,
     locale: object = None,
     answer_locale: object = None,
+    result_url: str | None = None,
 ) -> dict[str, Any]:
-    """The Feishu answer card. The title and the empty-answer fallback follow ``answer_locale``
-    (the turn's answer language, default ``locale``); notes and source headings follow ``locale``.
+    """The Feishu answer card. The optional title comes from the answer itself.
+    The empty-answer fallback follows ``answer_locale``; notes and source headings follow ``locale``.
     ``trust_line`` / ``caveat`` / ``sources_lines`` are populated from the canvas section tree on a report turn and omitted (silent) on a
     casual chat turn. The answer text is run through ``resolve_markers`` so ``[cite:N]`` / ``[num:…]``
     never leak into the card (R-1, §4.4 — the prior #1 Feishu defect)."""
     resolved = resolve_markers(text or "", locale=normalize_im_locale(locale))
+    lines, code_lines = answer_lines(resolved)
+    heading = (title or "").strip() or None
 
-    def build(charts_as_notes: int) -> dict[str, Any]:
+    def build(charts_as_notes: int, table_limit: int = MAX_TABLES_PER_CARD) -> dict[str, Any]:
         elements: list[dict[str, Any]] = []
         if trust_line:
             elements.append(_note(trust_line))
@@ -167,32 +199,48 @@ def answer_card(
             elements.append(_note(caveat))
         elements.extend(
             _answer_elements(
-                resolved or im_interface_message("completed", answer_locale or locale),
+                lines or [im_interface_message("completed", answer_locale or locale)],
+                code_lines,
                 artifacts=artifacts,
                 charts_as_notes=charts_as_notes,
                 locale=locale,
+                table_limit=table_limit,
             )
         )
         if sources_lines:
             elements.append(_hr())
             elements.append(_markdown(f"**{sources_heading or im_interface_message('sources', locale)}**\n" + "\n".join(sources_lines)))
-        return _card(title=im_interface_message("answer_title", answer_locale or locale), template="green", elements=elements)
+        if result_url:
+            elements.append(_markdown_component(f"[{im_interface_message('view_full_results', locale)}]({result_url})"))
+        return _card(title=heading, template="green", elements=elements)
 
-    # Over the request-body cap, replace charts with notes from the last backward; otherwise the whole card fails delivery.
-    # If all charts are replaced and text alone still exceeds the cap, return unchanged: that preexisting issue is not masked here.
-    card = build(0)
-    for charts_as_notes in range(1, MAX_CHARTS_PER_CARD + 1):
-        if card_request_bytes(card) <= MAX_CARD_BODY_BYTES:
-            break
-        card = build(charts_as_notes)
+    # Keep the text and link while replacing trailing visual content that does not fit.
+    for table_limit in range(MAX_TABLES_PER_CARD, -1, -1):
+        for charts_as_notes in range(MAX_CHARTS_PER_CARD + 1):
+            card = build(charts_as_notes, table_limit)
+            if card_request_bytes(card) <= MAX_CARD_BODY_BYTES:
+                return card
     return card
 
 
 def answer_progress(state: FeishuTurnCardState) -> str:
-    lines = [_clip(_step_heading(step), 220) for step in list(state.steps.values())[-3:]]
-    if state.narrative and not state.narrative_superseded:
-        lines.append(_clip(resolve_markers(state.narrative, locale=normalize_im_locale(state.locale)), 520 if lines else 1200))
-    return "\n\n".join(lines) if lines else im_interface_message("waiting_step", state.locale)
+    if state.progress_narrative_start is not None and not state.narrative_superseded:
+        narrative = resolve_markers(state.narrative_stream[state.progress_narrative_start :], locale=normalize_im_locale(state.locale))
+        if text := _progress_line(narrative, MAX_PROGRESS_BODY_CHARS):
+            return text
+    if state.progress_narrative_start is None and (step := state.steps.get(state.progress_step_id or "")):
+        title = _progress_line(step.title, MAX_PROGRESS_TITLE_CHARS)
+        detail = _progress_line(re.sub(r" \+\d+ more$", "", step.detail), MAX_PROGRESS_BODY_CHARS)
+        heading = _step_heading(step.state, title)
+        return f"{heading}\n{detail}" if detail and detail != title else heading
+    return im_interface_message("waiting_step", state.locale)
+
+
+def _progress_line(text: str, limit: int) -> str:
+    line = " ".join(_strip_markdown(text).split())
+    if len(line) > limit:
+        line = line[: limit - 1].rstrip() + "…"
+    return re.sub(r"([\\\[\]*_~`])", r"\\\1", _escape_md(line))
 
 
 def card_entity(card: dict[str, Any], *, streaming: bool = False) -> dict[str, Any]:
@@ -205,12 +253,20 @@ def card_entity(card: dict[str, Any], *, streaming: bool = False) -> dict[str, A
             elements.append({"tag": "markdown", "content": " ".join(item["content"] for item in element["elements"])})
         elif tag in {"hr", "markdown", "table", "chart"}:
             elements.append(element)
+        elif tag == "action":
+            for action in element["actions"]:
+                component = {key: value for key, value in action.items() if key not in {"url", "value"}}
+                if action.get("url"):
+                    component["behaviors"] = [{"type": "open_url", "default_url": action["url"]}]
+                elif action.get("value"):
+                    component["behaviors"] = [{"type": "callback", "value": action["value"]}]
+                elements.append(component)
     if streaming:
         initial_text = next((element["content"] for element in elements if element["tag"] == "markdown"), "")
         elements = [{"tag": "markdown", "element_id": "answer", "content": initial_text}]
     return {
         "schema": "2.0",
-        "header": card["header"],
+        **({"header": card["header"]} if "header" in card else {}),
         "config": {"streaming_mode": streaming, "update_multi": True},
         "body": {"elements": elements},
     }
@@ -230,38 +286,36 @@ def turn_status_card(state: FeishuTurnCardState) -> dict[str, Any]:
         title = im_interface_message("status_completed_one" if state.step_count() == 1 else "status_completed", locale, count=state.step_count())
     elif state.status == "failed":
         title = im_interface_message("status_failed", locale)
-    elements: list[dict[str, Any]] = []
-    # R-1: strip/resolve inline markers from the process narrative too (not just the answer card).
-    narrative = "" if state.narrative_superseded else resolve_markers(state.narrative, locale=normalize_im_locale(locale)).strip()
-    has_final_answer = bool(state.final_answer.strip())
-    show_narrative = bool(narrative) and not (
-        state.status == "completed"
-        and has_final_answer
-        and _looks_like_duplicate_answer(narrative, resolve_markers(state.final_answer, locale=normalize_im_locale(locale)))
+    if state.status == "completed":
+        body = im_interface_message("answer_sent" if state.final_answer.strip() else "completed", locale)
+    elif state.status == "failed":
+        body = im_error_message(state.failure_reason, locale)
+    else:
+        body = answer_progress(state)
+    return _card(title=title, template=template, elements=[_markdown(body)])
+
+
+def clarification_receipt_card(*, label: str | None, locale: object = None) -> dict[str, Any]:
+    receipt = (
+        im_interface_message("clarification_choice_continuing", locale, choice=_clip(" ".join(label.split()), 40))
+        if label
+        else im_interface_message("choice_submitted", locale)
     )
-    if state.status == "completed" and has_final_answer:
-        elements.append(_note(im_interface_message("answer_sent", locale)))
-        if show_narrative:
-            elements.append(_markdown(_clip(f"**{im_interface_message('process', locale)}**\n{narrative}", 1200)))
-    elif show_narrative:
-        elements.append(_markdown(_clip(narrative, 1200)))
-    if not state.steps:
-        if state.status == "completed":
-            elements.append(_note(im_interface_message("no_tool_steps", locale)))
-        elif state.status == "failed":
-            elements.append(_note(im_interface_message("no_steps", locale)))
-        else:
-            elements.append(_note(im_interface_message("waiting_step", locale)))
-    for step in state.steps.values():
-        elements.extend(_step_elements(step))
-    return _card(title=title, template=template, elements=elements)
+    return _card(title=im_interface_message("processing_title", locale), template="blue", elements=[_markdown(_escape_md(receipt))])
 
 
-def clarification_card(payload: dict[str, Any], *, allowed_open_id: str, locale: object = None, native_selector: bool = False) -> dict[str, Any]:
+def clarification_card(
+    payload: dict[str, Any],
+    *,
+    allowed_open_id: str,
+    locale: object = None,
+    native_selector: bool = False,
+    web_url: str | None = None,
+) -> dict[str, Any]:
     candidates = payload.get("candidates")
     actions: list[dict[str, Any]] = []
     if isinstance(candidates, list):
-        for cand in candidates[:6]:
+        for cand in candidates:
             if not isinstance(cand, dict):
                 continue
             value = str(cand.get("value") or "")
@@ -270,24 +324,48 @@ def clarification_card(payload: dict[str, Any], *, allowed_open_id: str, locale:
                 continue
             actions.append(
                 _button(
-                    label=label[:24],
+                    label=label,
                     value={
                         "bowhead_action": "clarification_resolve",
                         "request_id": payload.get("request_id"),
                         "turn_id": payload.get("turn_id"),
                         "chosen_value": value,
+                        "single_choice": True,
                         "allowed_open_id": allowed_open_id,
                         "locale": resolve_presentation_locale(locale),
                     },
                 ),
             )
-    intro = str(payload.get("rationale") or payload.get("token") or im_interface_message("clarification_intro", locale))
-    elements: list[dict[str, Any]] = [_markdown(_clip(intro, 1200))]
-    if actions:
-        elements.append({"tag": "action", "actions": [_selector(actions, "chosen_value", locale)] if native_selector else actions})
-    else:
-        elements.append(_note(im_interface_message("clarification_no_options", locale)))
-    return _card(title=im_interface_message("clarification_title", locale), template="yellow", elements=elements)
+    title = im_interface_message("channel_clarify_in_web_title", locale)
+    web_action = "clarification_answer_web"
+    elements: list[dict[str, Any]] = []
+    question = payload.get("question")
+    if question:
+        elements.append(_markdown(_clip(_escape_md(question), 1200)))
+    if actions and (len(actions) <= 6 or native_selector):
+        select_option = im_interface_message("clarification_select_option", locale)
+        title = im_interface_message("clarification_title", locale) if question else select_option
+        short_choices = len(actions) <= 3 and all(len(action["text"]["content"]) <= 24 for action in actions)
+        if native_selector and not short_choices:
+            actions = [_selector(actions, "chosen_value", select_option)]
+        elements.append({"tag": "action", "actions": actions})
+        if payload.get("allow_custom_answer") is True:
+            web_action = "clarification_custom_answer_web"
+    elif not web_url:
+        elements.append(_note(im_interface_message("continue_web", locale)))
+    if web_url:
+        elements.append({"tag": "action", "actions": [_url_button(im_interface_message(web_action, locale), web_url)]})
+    card = _card(title=title, template="yellow", elements=elements)
+    if card_request_bytes(card) > 29_000:
+        return clarification_card({}, allowed_open_id=allowed_open_id, locale=locale, web_url=web_url)
+    return card
+
+
+def approval_web_card(*, locale: object, web_url: str | None) -> dict[str, Any]:
+    card = error_card(title=im_interface_message("approval_web_title", locale), body=im_interface_message("approval_web_body", locale))
+    if web_url:
+        card["elements"].append({"tag": "action", "actions": [_url_button(im_interface_message("continue_web", locale), web_url)]})
+    return card
 
 
 def workspace_picker_card(
@@ -324,18 +402,19 @@ def workspace_picker_card(
         _markdown(im_interface_message("space_picker_intro", locale)),
     ]
     if actions:
-        elements.append({"tag": "action", "actions": [_selector(actions, "workspace_id", locale)] if native_selector else actions})
-        elements.append(_note(im_interface_message("space_picker_selected", locale)))
+        selected = im_interface_message("space_picker_selected", locale)
+        elements.append({"tag": "action", "actions": [_selector(actions, "workspace_id", selected)] if native_selector else actions})
+        elements.append(_note(selected))
     else:
         elements.append(_note(im_interface_message("space_picker_none", locale)))
     return _card(title=im_interface_message("space_picker_title", locale), template="yellow", elements=elements)
 
 
-def _selector(actions: list[dict[str, Any]], option_key: str, locale: object) -> dict[str, Any]:
+def _selector(actions: list[dict[str, Any]], option_key: str, placeholder: str) -> dict[str, Any]:
     common = {key: value for key, value in actions[0]["value"].items() if key != option_key}
     return {
         "tag": "select_static",
-        "placeholder": {"tag": "plain_text", "content": im_interface_message("space_picker_selected", locale)[:40]},
+        "placeholder": {"tag": "plain_text", "content": placeholder[:40]},
         "value": common,
         "options": [{"text": action["text"], "value": action["value"][option_key]} for action in actions],
     }
@@ -357,30 +436,24 @@ def apply_event_to_state(  # noqa: PLR0911, PLR0912
 ) -> bool:
     if event_type == "step_list_card_created":
         state.status = "running"
-        return True
+        return False
     if event_type == "narrative.delta":
         delta = str(payload.get("delta") or "")
-        if delta:
-            if (
-                state.narrative_break_pending
-                and state.narrative_stream
-                and (not state.narrative_breaks or state.narrative_breaks[-1] != len(state.narrative_stream))
-            ):
-                state.narrative_breaks.append(len(state.narrative_stream))
-            state.narrative_break_pending = False
-            state.narrative_stream += delta
-            state.narrative = _clip(_narrative_beats(state), 2500)
-            return True
-        return False
+        if not delta:
+            return False
+        if state.progress_narrative_start is None or state.narrative_superseded:
+            state.progress_narrative_start = len(state.narrative_stream)
+            state.narrative_superseded = False
+        state.narrative_stream += delta
+        return True
     if event_type == "llm.stream_restarted":
-        # Same rule as the browser: a restart withdraws its streamed Lead narrative
-        # (code points from the end), including a helper-scoped reference primary.
         withdrawn = stream_restart_narrative_chars(payload)
         if withdrawn <= 0 or not state.narrative_stream:
             return False
         state.narrative_stream = state.narrative_stream[: max(0, len(state.narrative_stream) - withdrawn)]
-        state.narrative_breaks = [offset for offset in state.narrative_breaks if offset < len(state.narrative_stream)]
-        state.narrative = _clip(_narrative_beats(state), 2500)
+        if state.progress_narrative_start is None:
+            return False
+        state.progress_narrative_start = min(state.progress_narrative_start, len(state.narrative_stream))
         return True
     if event_type == "done" or (event_type == "turn_started" and payload.get("clarification_id") is not None):
         # The browser's rule (turn-store-dispatch): the backend supersedes a narrative that a
@@ -397,36 +470,24 @@ def apply_event_to_state(  # noqa: PLR0911, PLR0912
         # streamed arguments. The run step that follows keeps the card's "run code" row (turn visibility FR5).
         if payload.get("step_type") == "lead_thinking_writing" and payload.get("code_language"):
             return False
-        # A step between deltas starts a new narrative beat (the clarification hand-off is no step).
-        if payload.get("tool_name") != "clarification_ask":
-            state.narrative_break_pending = True
+        if payload.get("tool_name") == "clarification_ask":
+            return False
+        is_new_step = step_id not in state.steps
         title = _step_title(payload, state.locale)
         step = state.steps.get(step_id) or FeishuStepView(step_id=step_id, title=title)
         step.title = title
         step.state = "running"
-        # An empty `input_preview` means the step has no readable label (model-only arguments, a bare
-        # internal ID); the browser then shows the Tool name alone, so raw arguments never stand in for it.
-        preview = payload.get("input_preview")
-        step.detail = str(preview if preview is not None else payload.get("arguments_preview") or "")
+        # Only the user-facing preview is safe for the compact card.
+        step.detail = str(payload.get("input_preview") or "")
         step.step_type = str(payload.get("step_type") or "")
         step.tool_name = payload.get("tool_name")
         step.parent_step_id = payload.get("parent_step_id")
         step.concurrency_group_id = payload.get("concurrency_group_id")
         state.steps[step_id] = step
-        return True
-    if event_type == "step_progress":
-        step_id = str(payload.get("step_id") or "")
-        step = state.steps.get(step_id)
-        if not step:
-            return False
-        delta = str(payload.get("content_delta") or "")
-        if delta:
-            step.detail = _clip(step.detail + delta, MAX_STEP_PREVIEW_CHARS)
-        completed = payload.get("completed")
-        total = payload.get("total")
-        if completed is not None and total is not None:
-            step.output = im_interface_message("progress", state.locale, completed=completed, total=total)
-        return True
+        if is_new_step:
+            state.progress_step_id = step_id
+            state.progress_narrative_start = None
+        return state.progress_narrative_start is None and state.progress_step_id == step_id
     if event_type == "step_done":
         step_id = str(payload.get("step_id") or "")
         step = state.steps.get(step_id)
@@ -438,33 +499,33 @@ def apply_event_to_state(  # noqa: PLR0911, PLR0912
         error = payload.get("error")
         if isinstance(error, dict):
             step.output = im_error_message(str(error.get("code") or error.get("error_code") or "lead_internal_error"), state.locale)
-        return True
+        return state.progress_narrative_start is None and state.progress_step_id == step_id
     if event_type == "step_list_card_finalized":
         state.status = str(payload.get("state") or "completed")
         return True
-    if event_type == "final_answer":
-        state.final_answer = str(payload.get("text") or "")
+    if event_type == "turn.resumed":
+        state.final_answer = ""
+        state.answer_received = state.report_changed = False
+        state.inline_artifacts = []
+        return False
+    if event_type in {"final_answer", "lead.final.payload"}:
         artifacts = payload.get("inline_artifacts")
-        state.inline_artifacts = artifacts if isinstance(artifacts, list) else []
+        if isinstance(artifacts, list) or event_type == "lead.final.payload":
+            state.inline_artifacts = artifacts if isinstance(artifacts, list) else []
+        if event_type == "lead.final.payload":
+            changes = payload.get("report_changes")
+            state.report_changed = isinstance(changes, dict) and bool(changes.get("added") or changes.get("updated"))
+            return False
+        state.final_answer = str(payload.get("text") or "")
+        state.answer_received = True
         state.status = "completed"
         return True
     if event_type in {"turn_failed", "turn_aborted", "error"}:
         state.status = "failed"
+        default_code = "user_cancel" if event_type == "turn_aborted" else "lead_internal_error"
+        state.failure_reason = str(payload.get("reason") or payload.get("code") or default_code)
         return True
-    return event_type in {"turn.step_retry_requested", "turn.step_skip_requested"}
-
-
-def _narrative_beats(state: FeishuTurnCardState) -> str:
-    """The streamed narrative with one paragraph break per beat, as the browser shows it.
-
-    Beats split where a step started between deltas; the raw stream stays unchanged.
-    """
-    stream = state.narrative_stream
-    if not state.narrative_breaks:
-        return stream
-    bounds = [0, *state.narrative_breaks, len(stream)]
-    beats = [stream[start:end].strip() for start, end in zip(bounds, bounds[1:], strict=False)]
-    return "\n\n".join(beat for beat in beats if beat)
+    return False
 
 
 def _step_title(payload: dict[str, Any], locale: object) -> str:
@@ -490,61 +551,130 @@ def _step_title(payload: dict[str, Any], locale: object) -> str:
         operation = tool_name.rsplit(".", 1)[-1]
         if header in {"", tool_name, f"团队工具 · {operation}", f"调用 团队工具 · {operation}"}:
             return im_interface_message("team_tool", locale, operation=operation)
-    return header or tool_name or im_interface_message("step_title", locale)
+    return header if header and header != tool_name else im_interface_message("step_title", locale)
 
 
-def _step_heading(step: FeishuStepView) -> str:
-    icon = "•"
-    if step.state in {"success", "done"}:
-        icon = "✓"
-    elif step.state in {"failure", "failed"}:
-        icon = "✕"
-    elif step.state == "partial":
-        icon = "!"
-    return f"{icon} **{_escape_md(step.title)}**"
-
-
-def _step_elements(step: FeishuStepView) -> list[dict[str, Any]]:
-    lines = [_step_heading(step)]
-    if step.detail:
-        lines.append(_clip(_escape_md(step.detail), MAX_STEP_PREVIEW_CHARS))
-    if step.output:
-        lines.append(f"> {_clip(_escape_md(step.output), MAX_STEP_PREVIEW_CHARS)}")
-    return [_markdown("\n".join(lines))]
+def _step_heading(state: str, title: str) -> str:
+    if state in {"success", "done"}:
+        return f"✓ **{title}**"
+    if state in {"failure", "failed"}:
+        return f"✕ **{title}**"
+    return f"**{title}**"
 
 
 def _answer_elements(
-    text: str,
+    lines: list[str],
+    code_lines: set[int],
     *,
     artifacts: list[dict[str, Any]] | None = None,
     charts_as_notes: int = 0,
     locale: object = None,
+    table_limit: int = MAX_TABLES_PER_CARD,
 ) -> list[dict[str, Any]]:
     elements: list[dict[str, Any]] = []
     buffer: list[str] = []
-    lines = text.splitlines()
     idx = 0
     tables_used = 0
     while idx < len(lines):
-        table = _parse_markdown_table(lines, idx)
-        if table is None or tables_used >= MAX_TABLES_PER_CARD:
-            buffer.append(lines[idx])
+        table = _parse_markdown_table(lines, idx, code_lines)
+        if table is None:
+            if buffer or lines[idx] or idx in code_lines:
+                buffer.append(lines[idx])
             idx += 1
             continue
-        if buffer and "".join(buffer).strip():
-            elements.append(_markdown_component(_clip("\n".join(buffer).strip(), MAX_CARD_MARKDOWN_CHARS)))
+        if buffer:
+            if buffer[-1] == "" and idx - 1 not in code_lines:
+                buffer.pop()
+            elements.append(_markdown_component("\n".join(buffer)))
         buffer = []
-        elements.append(_table_component(table[0], table[1]))
+        headers, rows, idx = table
+        if tables_used < table_limit:
+            shown_headers = headers[:MAX_RESULT_TABLE_COLUMNS]
+            shown_rows = [[_clip(cell, 160) for cell in row[: len(shown_headers)]] for row in rows[:MAX_TABLE_ROWS]]
+            elements.append(_table_component(shown_headers, shown_rows))
+            if len(shown_rows) < len(rows) or len(shown_headers) < len(headers):
+                elements.append(_table_range_note(len(shown_rows), len(rows), len(shown_headers), len(headers), locale))
+        elif tables_used == table_limit:
+            elements.append(_note(im_interface_message("tables_in_full_result", locale)))
         tables_used += 1
-        idx = table[2]
-    if buffer and "".join(buffer).strip():
-        elements.append(_markdown_component(_clip("\n".join(buffer).strip(), MAX_CARD_MARKDOWN_CHARS)))
+    if buffer:
+        elements.append(_markdown_component("\n".join(buffer)))
+    structured_tables = _result_tables(artifacts or [])
+    remaining = max(table_limit - tables_used, 0)
+    for table in structured_tables[:remaining]:
+        elements.extend(_structured_table_components(table, locale))
+    if len(structured_tables) > remaining and tables_used <= table_limit:
+        elements.append(_note(im_interface_message("tables_in_full_result", locale)))
     chart_elements = _chart_components_from_artifacts(artifacts or [], charts_as_notes=charts_as_notes, locale=locale)
     if chart_elements:
         if elements:
             elements.append(_hr())
         elements.extend(chart_elements)
     return elements or [_markdown_component(im_interface_message("completed", locale))]
+
+
+def _result_tables(artifacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    tables = []
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            continue
+        if artifact.get("kind") == "table" and isinstance(data := artifact.get("data"), dict):
+            tables.append(data)
+        elif artifact.get("kind") == "chart" and isinstance(spec := artifact.get("spec"), dict):
+            views = spec.get("views")
+            specs = [view.get("spec") for view in views[:6] if isinstance(view, dict)] if isinstance(views, list) and views else [spec]
+            tables.extend(
+                child
+                for child in specs
+                if isinstance(child, dict) and isinstance(kind := child.get("kind"), str) and kind != "kpi" and kind not in _NATIVE_CHART_KINDS
+            )
+    return tables
+
+
+def _structured_table_components(table: dict[str, Any], locale: object) -> list[dict[str, Any]]:
+    columns, rows = table.get("columns"), table.get("rows")
+    if not isinstance(columns, list) or not columns or not isinstance(rows, list) or not rows:
+        return [_note(im_interface_message("tables_in_full_result", locale))]
+    headers, keys, column_defs = [], [], []
+    for column in columns[:MAX_RESULT_TABLE_COLUMNS]:
+        column = {"key": column} if isinstance(column, str) else column
+        if not isinstance(column, dict) or not isinstance(key := column.get("key"), str):
+            return [_note(im_interface_message("tables_in_full_result", locale))]
+        label = str(column.get("header") or key)
+        unit = column.get("unit") or ("%" if column.get("percent_scale") or column.get("format") == "percent" else "")
+        headers.append(f"{label} ({unit})" if unit and not label.endswith((f"({unit})", f"（{unit}）", f" {unit}", "%")) else label)
+        keys.append(key)
+        column_defs.append(column)
+    values = []
+    for row in rows[:MAX_TABLE_ROWS]:
+        if isinstance(row, list):
+            row = dict(zip(keys, row, strict=False))
+        if not isinstance(row, dict):
+            return [_note(im_interface_message("tables_in_full_result", locale))]
+        values.append([_table_cell(row.get(key), column) for key, column in zip(keys, column_defs, strict=True)])
+    total = table.get("row_count")
+    total = max(total, len(rows)) if type(total) is int else len(rows)
+    components = []
+    if title := table.get("caption") or table.get("title"):
+        components.append(_note(resolve_markers(str(title), locale=normalize_im_locale(locale))))
+    components.append(_table_component(headers, values))
+    if total > len(values) or len(columns) > len(headers):
+        components.append(_table_range_note(len(values), total, len(headers), len(columns), locale))
+    return components
+
+
+def _table_range_note(rows: int, total_rows: int, cols: int, total_cols: int, locale: object) -> dict[str, Any]:
+    return _note(im_interface_message("result_table_range", locale, rows=rows, total_rows=total_rows, cols=cols, total_cols=total_cols))
+
+
+def _table_cell(value: Any, column: dict[str, Any]) -> str:
+    if isinstance(value, dict):
+        value = value.get("delta", value.get("bar"))
+    if value is None:
+        return "—"
+    if column.get("percent_scale") == "fraction" and type(value) in {int, float}:
+        value = format(Decimal(str(value)) * 100, "f")
+    return _clip(str(value), 160)
 
 
 def _chart_components_from_artifacts(
@@ -628,6 +758,9 @@ def _chart_component_from_bowhead_spec(spec: dict[str, Any], *, locale: object =
     truncated. Charts whose source already contains a top-N selection retain the
     same partial-data notice shown in the web interface.
     """
+    kind = spec.get("kind")
+    if not isinstance(kind, str) or kind not in _NATIVE_CHART_KINDS:
+        return []
     rows = spec.get("rows")
     columns = spec.get("columns")
     if not isinstance(rows, list) or not rows:
@@ -792,8 +925,9 @@ def _is_chart_scalar(value: Any) -> bool:
 def _parse_markdown_table(
     lines: list[str],
     start: int,
+    code_lines: set[int] | frozenset[int] = frozenset(),
 ) -> tuple[list[str], list[list[str]], int] | None:
-    if start + 1 >= len(lines):
+    if start + 1 >= len(lines) or start in code_lines or start + 1 in code_lines:
         return None
     header = _split_table_row(lines[start])
     separator = _split_table_row(lines[start + 1])
@@ -803,7 +937,7 @@ def _parse_markdown_table(
         return None
     rows: list[list[str]] = []
     idx = start + 2
-    while idx < len(lines) and len(rows) < MAX_TABLE_ROWS:
+    while idx < len(lines) and idx not in code_lines:
         row = _split_table_row(lines[idx])
         if len(row) != len(header):
             break
@@ -874,16 +1008,13 @@ def _table_component(headers: list[str], rows: list[list[str]]) -> dict[str, Any
     }
 
 
-def _card(*, title: str, template: str, elements: list[dict[str, Any]]) -> dict[str, Any]:
+def _card(*, title: str | None, template: str, elements: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "config": {
             "wide_screen_mode": True,
             "update_multi": True,
         },
-        "header": {
-            "template": template,
-            "title": {"tag": "plain_text", "content": title[:80]},
-        },
+        **({"header": {"template": template, "title": {"tag": "plain_text", "content": title[:80]}}} if title is not None else {}),
         "elements": elements,
     }
 
@@ -937,6 +1068,10 @@ def _clip(text: str, max_chars: int) -> str:
     return text[: max_chars - 20].rstrip() + "\n…"
 
 
+def _escape_email(email: str) -> str:
+    return re.sub(r"([\\\[\]()*_~`!])", r"\\\1", _escape_md(email.replace("&", "&amp;")))
+
+
 def _escape_md(text: str) -> str:
     return text.replace("<", "&lt;").replace(">", "&gt;")
 
@@ -949,15 +1084,3 @@ def _strip_markdown(text: str) -> str:
     """
     stripped = text.replace("**", "").replace("__", "").replace("`", "").strip()
     return _MD_ESCAPE_RE.sub(r"\1", stripped)
-
-
-def _looks_like_duplicate_answer(narrative: str, final_answer: str) -> bool:
-    narrative_norm = _normalize_for_compare(narrative)
-    answer_norm = _normalize_for_compare(final_answer)
-    if not narrative_norm or not answer_norm:
-        return False
-    return answer_norm in narrative_norm or narrative_norm in answer_norm
-
-
-def _normalize_for_compare(text: str) -> str:
-    return "".join(_strip_markdown(text).split())

@@ -38,7 +38,7 @@ Les propriétaires et administrateurs peuvent configurer SMTP dans **Paramètres
 4. Dans **Identité de l’expéditeur**, saisissez l’adresse d’expédition et le nom affiché. Dès qu’une valeur change, une barre d’enregistrement apparaît en bas de la page : choisissez **Enregistrer**, ou **Enregistrer et tester** pour enregistrer et envoyer immédiatement un e-mail de test. Une valeur manquante ou incorrecte est signalée sous son champ, et quitter la page avec des modifications non enregistrées demande d’abord une confirmation.
 5. Dans **Configuration d’envoi effective**, choisissez **Envoyer un e-mail de test**. Il arrive dans votre propre boîte, et le résultat s’affiche en dessous avec l’heure du test. Sa réception confirme le fonctionnement ; vérifiez aussi les courriers indésirables.
 
-Si l’équipe n’a plus besoin de sa configuration, choisissez **Effacer la configuration** dans **Configuration d’envoi effective**, affiché uniquement lorsqu’une configuration existe. Les e-mails système utilisent alors le service par défaut de l’instance, s’il existe, et l’envoi depuis les conversations devient indisponible.
+Si l’équipe n’a plus besoin de sa configuration, choisissez **Effacer la configuration…** en bas de **Configuration d’envoi effective**, puis confirmez ; l’option n’apparaît que lorsqu’une configuration existe. Les e-mails système utilisent alors le service par défaut de l’instance, s’il existe, et l’envoi depuis les conversations devient indisponible.
 
 ### À savoir
 

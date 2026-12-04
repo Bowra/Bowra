@@ -186,7 +186,7 @@ async def test_archive_rejects_running_and_conceals_inaccessible_sessions(
 
 
 @pytest.mark.integration
-async def test_delete_hides_session_and_undelete_brings_it_back(app_ctx) -> None:
+async def test_delete_hides_session_but_preserves_history(app_ctx) -> None:
     store: SessionStore = app_ctx.state.session_store
     uid = app_ctx.state.settings.dev_default_user
     await store.ensure_session(session_id="s_del", workspace_id="w1", user_id=uid)
@@ -204,14 +204,9 @@ async def test_delete_hides_session_and_undelete_brings_it_back(app_ctx) -> None
         # Soft deletion is not hard deletion: detail remains available.
         assert (await client.get("/api/v1/sessions/s_del")).status_code == 200
 
-        assert (await client.post("/api/v1/sessions/s_del/undelete")).status_code == 204
-        listed = (await client.get("/api/v1/sessions")).json()
-        ids = [item["id"] for group in listed["groups"] for item in group["items"]]
-        assert "s_del" in ids
-
 
 @pytest.mark.integration
-async def test_migrated_database_delete_and_undo_use_lifecycle_coordinator(migrated_app_ctx) -> None:
+async def test_migrated_database_delete_uses_lifecycle_coordinator(migrated_app_ctx) -> None:
     store = migrated_app_ctx.state.session_store
     uid = migrated_app_ctx.state.settings.dev_default_user
     await store.ensure_session(session_id="s_migrated", workspace_id="w1", user_id=uid)
@@ -221,10 +216,6 @@ async def test_migrated_database_delete_and_undo_use_lifecycle_coordinator(migra
         assert deleted.status_code == 204
         assert (await store.get_session("s_migrated")).deleted_at is not None
         assert await store.list_sessions(user_id=uid) == []
-        restored = await client.post("/api/v1/sessions/s_migrated/undelete")
-        assert restored.status_code == 204
-        assert (await store.get_session("s_migrated")).deleted_at is None
-        assert [session.id for session in await store.list_sessions(user_id=uid)] == ["s_migrated"]
 
 
 @pytest.mark.integration

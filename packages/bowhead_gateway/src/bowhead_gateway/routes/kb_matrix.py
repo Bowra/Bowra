@@ -64,7 +64,6 @@ from bowhead_core.kb.matrix_store import (
     cell_is_stale,
     is_raw_string_sentinel,
     new_column_id,
-    private_matrices_enabled,
     validate_options,
 )
 from bowhead_core.kb.permission import KbPermission, ScopeContext
@@ -572,9 +571,8 @@ async def create_matrix(
     _require_member_rank(ctx)
     # Before the per-file checks, so an oversized request is refused cheaply.
     _check_matrix_caps(columns=(0, len(body.columns)), files=(0, len(dict.fromkeys(body.file_ids))))
-    # S8: only-me matrices exist while the switch is on; otherwise the request field is ignored and reported.
-    requested_visibility = body.visibility or "space"
-    visibility = requested_visibility if private_matrices_enabled() else "space"
+    # S8: who can see the new matrix; Space members unless the creator chose only-me.
+    visibility = body.visibility or "space"
     files = await _validate_file_refs(request, ctx, body.file_ids, personal_owner=visibility == "private")
     columns = [c.model_dump() for c in body.columns]
     for c in columns:
@@ -598,11 +596,7 @@ async def create_matrix(
         {"matrix_id": m.matrix_id, "files_count": len(entries), "columns_count": len(m.columns), "visibility": m.visibility},
     )
     await matrix_usage.track_matrix_created(getattr(request.app.state, "metrics_log", None), ctx, matrix_id=m.matrix_id)
-    out: dict[str, Any] = {"matrix_id": m.matrix_id, "columns": m.columns, "visibility": m.visibility}
-    if requested_visibility != visibility:
-        # The matrix was created visible to Space members: only-me matrices are not enabled here.
-        out["ignored_fields"] = ["visibility"]
-    return out
+    return {"matrix_id": m.matrix_id, "columns": m.columns, "visibility": m.visibility}
 
 
 @router.post("/matrices/from_template", dependencies=[Depends(require_not_readonly)])
@@ -1002,7 +996,7 @@ async def _personal_rows(request: Request, ctx: AccessContext, file_ids: list[st
 
 
 async def _change_visibility(request: Request, ctx: AccessContext, matrix: MatrixDTO, visibility: str) -> MatrixDTO:
-    """Change who can see the matrix (S8): the creator only, while the switch is on.
+    """Change who can see the matrix (S8): the creator only.
 
     - To ``space``: refused while the matrix holds personal files; the error names the caller's own (other
       people's are only counted) and says to remove them first.
@@ -1012,8 +1006,6 @@ async def _change_visibility(request: Request, ctx: AccessContext, matrix: Matri
     """
     if visibility == matrix.visibility:
         return matrix
-    if not private_matrices_enabled():
-        raise _matrix_error(422, "matrix_visibility_unavailable")
     if matrix.created_by != ctx.user_id:
         raise _matrix_error(403, "matrix_creator_required")
     store = _get_matrix_store(request)
@@ -1098,7 +1090,7 @@ async def get_matrix_visibility(
     return {
         "matrix_id": matrix.matrix_id,
         "visibility": matrix.visibility,
-        "can_change": private_matrices_enabled() and (ctx.is_team_admin or workspace_role_satisfies(ctx.workspace_role, "member")),
+        "can_change": (ctx.is_team_admin or workspace_role_satisfies(ctx.workspace_role, "member")),
         # People whose names cannot be resolved (for example after account deletion) are counted, not named.
         "contributors": [names[uid] for uid in contributor_ids if names.get(uid)],
         "contributors_count": len(contributor_ids),
@@ -2119,9 +2111,9 @@ def _snapshot_header(matrix: MatrixDTO, ctx: AccessContext) -> dict[str, Any]:
         "structure_seq": matrix.structure_seq,
         "poll_ms": _poll_ms(),
         "template_doc_type_id": matrix.template_doc_type_id,
-        # S8: who can see the matrix, and whether this caller (its creator, switch on) may change that.
+        # S8: who can see the matrix, and whether this caller (its creator) may change that.
         "visibility": matrix.visibility,
-        "can_change_visibility": can_edit and private_matrices_enabled() and matrix.created_by == ctx.user_id,
+        "can_change_visibility": can_edit and matrix.created_by == ctx.user_id,
     }
 
 

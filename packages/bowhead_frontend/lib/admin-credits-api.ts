@@ -2,7 +2,7 @@
  * V3 admin credits API wrapper.
  *
  * Backend: /api/v1/admin/credits/*  (credit capability gate)
- * Design document: docs/V3-admin-credits-tech-design.md §2.2
+ * Design document: docs/design/credits-administration.md#22-credit-administration-client
  */
 
 import { apiFetch, readApiError } from "./api-client";

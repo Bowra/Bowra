@@ -158,7 +158,7 @@ function Workbench() {
   );
 }
 /** The Agent name field (the identifier now lives under Advanced, decision D9). */
-const field = () => screen.getByRole("textbox", { name: "名称" });
+const field = () => screen.getByRole("textbox", { name: "名称 可选" });
 
 beforeEach(() => {
   api.get.mockImplementation(async (id: string) => draft(id));
@@ -353,7 +353,7 @@ it.each([403, 404])("clears private fields and Chat binding after canonical read
   await screen.findByRole("button", { name: "全部采用" });
   api.get.mockRejectedValueOnce(new SubagentDraftApiError(status, "subagent_draft_not_found", "Unavailable"));
   fireEvent.click(screen.getByRole("button", { name: "全部采用" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "名称" })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "名称 可选" })).not.toBeInTheDocument());
   expect(screen.getByTestId("selected-binding")).toHaveTextContent("none");
   expect(api.apply).not.toHaveBeenCalled();
   expect(api.save).not.toHaveBeenCalled();

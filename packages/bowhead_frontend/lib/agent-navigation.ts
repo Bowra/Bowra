@@ -11,24 +11,42 @@ export function isAgentNavigationRoute(pathname: string, _search = "", prefix = 
     && third === "subagents";
 }
 
-export const AGENT_MANAGEMENT_VIEWS: AgentManagementView[] = ["hired", "created", "shared", "archived", "team"];
+/**
+ * The tabs of My Agents, each on its own route. The Team group, for owners and team admins, has two tabs that both
+ * read the server's "team" view (which also decides whether they show): 待审批 ("pending", on the older
+ * `/agents/manage/governance/` route so review back links keep working) shows the approval queue, and 团队智能体
+ * ("team", `/agents/manage/team/`) shows the table of the Team's Agents.
+ */
+export type AgentManagementTab = AgentManagementView | "pending";
 
-export function agentManagementView(value: string | null): AgentManagementView | null {
-  return AGENT_MANAGEMENT_VIEWS.includes(value as AgentManagementView) ? value as AgentManagementView : null;
+export const AGENT_MANAGEMENT_TABS: readonly AgentManagementTab[] = ["hired", "created", "shared", "archived", "pending", "team"];
+
+export function agentManagementTab(value: string | null): AgentManagementTab | null {
+  return AGENT_MANAGEMENT_TABS.includes(value as AgentManagementTab) ? value as AgentManagementTab : null;
 }
 
-export function agentManagementHref(view: AgentManagementView = "hired"): string {
-  return `/agents/manage/${view === "team" ? "governance" : view}/`;
+/** The Team group: 待审批 and 团队智能体. */
+export function isAgentTeamTab(tab: AgentManagementTab): boolean {
+  return tab === "pending" || tab === "team";
 }
 
-export function agentManagementViewForPath(pathname: string): AgentManagementView {
+/** The server view a tab reads (`GET /api/v1/agents/manage?view=`). */
+export function agentManagementServerView(tab: AgentManagementTab): AgentManagementView {
+  return tab === "pending" ? "team" : tab;
+}
+
+export function agentManagementHref(tab: AgentManagementTab = "hired"): string {
+  return `/agents/manage/${tab === "pending" ? "governance" : tab}/`;
+}
+
+export function agentManagementTabForPath(pathname: string): AgentManagementTab {
   const segment = pathname.split("/").filter(Boolean).at(-1);
-  return segment === "governance" ? "team" : agentManagementView(segment ?? null) ?? "hired";
+  return segment === "governance" ? "pending" : agentManagementTab(segment ?? null) ?? "hired";
 }
 
-export function withAgentReturnView(href: string, view: AgentManagementView): string {
+export function withAgentReturnView(href: string, tab: AgentManagementTab): string {
   const url = new URL(href, "https://navigation.invalid");
-  url.searchParams.set("return_view", view);
+  url.searchParams.set("return_view", tab);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -37,12 +55,12 @@ export type AgentDetailOrigin = "manage" | "charts" | "dashboard" | "marketplace
 
 export function agentDetailOrigin(search: string): AgentDetailOrigin {
   const query = new URLSearchParams(search);
-  if (agentManagementView(query.get("return_view"))) return "manage";
+  if (agentManagementTab(query.get("return_view"))) return "manage";
   const returnPage = query.get("return_page");
   return returnPage === "charts" || returnPage === "dashboard" ? returnPage : "marketplace";
 }
 
-export function agentManagementReturnHref(search: string, fallback: AgentManagementView = "created"): string {
-  const view = agentManagementView(new URLSearchParams(search).get("return_view")) ?? fallback;
-  return agentManagementHref(view);
+export function agentManagementReturnHref(search: string, fallback: AgentManagementTab = "created"): string {
+  const tab = agentManagementTab(new URLSearchParams(search).get("return_view")) ?? fallback;
+  return agentManagementHref(tab);
 }

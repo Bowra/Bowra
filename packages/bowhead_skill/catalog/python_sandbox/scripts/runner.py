@@ -71,16 +71,18 @@ from uuid import uuid4
 _MAX_STDIO_CHARS = 8 * 1024
 _STDOUT_HEAD_CHARS = 3 * 1024
 _STDERR_HEAD_CHARS = 1024
-_MAX_OUTPUT_BYTES = 60 * 1024 * 1024
-# The standalone runner mirrors the Gateway's large export policy.
-_LARGE_OUTPUT_BYTES = 100 * 1024 * 1024
-_LARGE_OUTPUT_EXTENSIONS = frozenset({".csv", ".tsv", ".zip"})
+# The standalone runner mirrors the platform fallback and streaming threshold.
+_MIB = 1024 * 1024
+_MAX_OUTPUT_BYTES = 100 * _MIB
+_HARD_FILE_BYTES = 2048 * _MIB
+_INPUT_TOTAL_BYTES = _HARD_FILE_BYTES + 164 * _MIB
+_STREAM_THRESHOLD_BYTES = 60 * _MIB
 # Sanitize filenames: strip path separators and control characters.
 _UNSAFE_NAME_RE = re.compile(r"[/\\\x00-\x1f\x7f]+")
 
 
-def _output_limit(path: Path) -> int:
-    return _LARGE_OUTPUT_BYTES if path.suffix.lower() in _LARGE_OUTPUT_EXTENSIONS else _MAX_OUTPUT_BYTES
+def _output_size_label(limit: int) -> str:
+    return f"{limit // _MIB} MiB" if limit % _MIB == 0 else f"{limit} bytes"
 
 
 # ─────────────────────────────────────────────────────────
@@ -399,7 +401,9 @@ def _preview_structured_streaming(
     try:
         if suffix in (".csv", ".tsv"):
             delim = "\t" if suffix == ".tsv" else ","
-            with path.open(newline="", encoding="utf-8", errors="replace") as f:
+            large = path.stat().st_size > _MAX_OUTPUT_BYTES
+            prefix = _delimited_prefix(path) if large else None
+            with io.StringIO(prefix) if prefix is not None else path.open(newline="", encoding="utf-8", errors="replace") as f:
                 reader = _csv.reader(f, delimiter=delim)
                 header_row = next(reader, None)
                 if header_row is None:
@@ -411,7 +415,8 @@ def _preview_structured_streaming(
                     sample_rows_raw.append(list(row))
 
         elif suffix in (".json", ".jsonl"):
-            head_bytes = path.read_bytes()[:_K_JSON_HEAD_BYTES]
+            with path.open("rb") as source:
+                head_bytes = source.read(_K_JSON_HEAD_BYTES)
             items_raw: list = []
             try:
                 parsed = json.loads(head_bytes.decode("utf-8", errors="replace"))
@@ -462,6 +467,8 @@ def _preview_structured_streaming(
                 return None, "read_error", []
 
         elif suffix == ".xlsx":
+            if path.stat().st_size > _MAX_OUTPUT_BYTES:
+                return None, "size_cap", []
             try:
                 import openpyxl  # type: ignore[import-not-found]
             except ImportError:
@@ -601,9 +608,8 @@ class _NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def _fetch_artifact(artifact_id: str, gateway: str, token: str | None = None) -> bytes:
-    """从 gateway 下载 artifact bytes. Gateway `/api/v1/files/{id}` 要么 FileResponse
-    要么 302 到 S3 presigned URL —— 用自定义 opener 跟随 redirect，但在跳转时剥掉 Authorization.
+def _fetch_artifact(artifact_id: str, gateway: str, target: Path, *, max_bytes: int, token: str | None = None) -> tuple[int, str]:
+    """Stream an authorized input to its local path and return the size and SHA-256 digest.
 
     cca P3 F-B: when ``token`` is set (the gateway-minted artifact-fetch token), send it as
     ``Authorization: Bearer`` so the gateway download route runs the owner-check as the real
@@ -618,8 +624,21 @@ def _fetch_artifact(artifact_id: str, gateway: str, token: str | None = None) ->
         req.add_header("Authorization", f"Bearer {token}")
     opener = urllib.request.build_opener(_NoAuthOnRedirect())
     try:
-        with opener.open(req, timeout=30) as resp:
-            return resp.read()
+        with opener.open(req, timeout=30) as resp, target.open("xb") as destination:
+            declared_size = resp.headers.get("Content-Length")
+            if declared_size is not None and int(declared_size) > max_bytes:
+                raise ValueError(f"Input exceeds the remaining sandbox transfer limit of {max_bytes} bytes")
+            digest = hashlib.sha256()
+            size = 0
+            while chunk := resp.read(1024 * 1024):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise ValueError(f"Input exceeds the remaining sandbox transfer limit of {max_bytes} bytes")
+                destination.write(chunk)
+                digest.update(chunk)
+            if declared_size is not None and size != int(declared_size):
+                raise OSError("The file download ended before its declared size")
+            return size, digest.hexdigest()
     except urllib.error.HTTPError as e:
         # This route exists in every build, so a 404 almost certainly means BOWHEAD_GATEWAY_URL is misconfigured.
         # Usually the deployment has a subpath (e.g. https://host/bowhead/) but only the domain was configured here,
@@ -766,12 +785,28 @@ _REFUSAL_REASONS = {
     "file_office_type_mismatch": "its extension does not match the Office document type inside it",
     "file_office_active_content_unsupported": "it contains macros or a digital signature, which cannot be stored",
     "file_office_unsafe_xml": "it contains XML with a document type declaration, which is not accepted",
-    "file_office_package_limit": "it exceeds the Office package limits on file size, part size, part count or XML size",
+    "file_office_package_limit": "it exceeds the Office package limits on file size (32 MiB), part size, part count or XML size",
 }
 
 
-def _refused_output_error(name: str, code: str) -> str:
+def _refused_output_error(name: str, record: dict) -> str:
+    code = record["refused"]
     reason = _REFUSAL_REASONS.get(code, "the file store refused it")
+    if code == "file_storage_quota_exceeded" and {"used_bytes", "remaining_bytes", "limit_bytes"} <= record.keys():
+        used = record["used_bytes"]
+        remaining = record["remaining_bytes"]
+        limit = record["limit_bytes"]
+        reason = (
+            f"your Team storage quota has {used} bytes in use and {remaining} bytes available out of {limit} bytes. "
+            "Permanently delete files you no longer need in Files, or ask your Team administrator about your storage tier"
+        )
+    elif code == "file_too_large" and {"actual_bytes", "maximum_bytes"} <= record.keys():
+        reason = (
+            f"the file is {record['actual_bytes']} bytes and the current file limit is {record['maximum_bytes']} bytes. "
+            "Ask your Team administrator to review the generated file limit"
+        )
+    elif code == "file_storage_reservation_expired":
+        reason = "the storage reservation expired before the file could be saved. Retry the operation"
     return f"sandbox file {name} was not saved: {reason} ({code})"
 
 
@@ -786,6 +821,18 @@ def _unsupported_type_error(name: str, mime: str, entry: str | None = None) -> s
         f"sandbox file {name} ({mime}) was not saved: this file type cannot be stored as a file of its own. "
         f"To deliver it, {how} with purpose='deliverable' (the folder arrives as one .zip), or pack it into a .zip yourself"
     )
+
+
+def _file_sha256(path: Path) -> str | None:
+    """SHA-256 of a regular file read in chunks, or None when it cannot be read."""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
 
 
 def _upload_artifact(
@@ -859,7 +906,7 @@ def _upload_artifact(
         try:
             with path.open("rb") as stream:
                 size = os.fstat(stream.fileno()).st_size
-                if size > _MAX_OUTPUT_BYTES:
+                if size > _STREAM_THRESHOLD_BYTES:
                     body = itertools.chain((preamble,), iter(lambda: stream.read(1024 * 1024), b""), (closing,))
                     _headers["Content-Length"] = str(len(preamble) + size + len(closing))
                 else:
@@ -870,7 +917,7 @@ def _upload_artifact(
                     method="POST",
                     headers=_headers,
                 )
-                with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310
+                with urllib.request.urlopen(req, timeout=300 if size > _MAX_OUTPUT_BYTES else 60) as resp:  # noqa: S310
                     data = json.loads(resp.read().decode())
         except urllib.error.HTTPError as http_error:
             detail = _http_error_detail(http_error) if 400 <= http_error.code < 500 else {}
@@ -883,7 +930,8 @@ def _upload_artifact(
                 return {"name": path.name, "type_error": mime}
             # Any other coded refusal (a damaged Office package, a size limit) is named, so the caller can say why.
             if code:
-                return {"name": path.name, "refused": code}
+                fields = ("actual_bytes", "maximum_bytes", "used_bytes", "remaining_bytes", "limit_bytes")
+                return {"name": path.name, "refused": code, **{key: detail[key] for key in fields if type(detail.get(key)) is int}}
             raise
         record = {
             "name": path.name,
@@ -891,6 +939,9 @@ def _upload_artifact(
             "mime": data.get("mime") or mime,
             "size": int(data.get("size") or path.stat().st_size),
         }
+        # Content digest of the saved bytes: the repeat guard compares input files by content.
+        if digest := _file_sha256(path):
+            record["sha256"] = digest
         if stored_name != path.name:
             record["saved_as"] = stored_name
         if derived_from:
@@ -907,6 +958,12 @@ _MAX_PREVIEW_ROWS = 50
 _MAX_PREVIEW_CELL_CHARS = 200
 
 
+def _delimited_prefix(path: Path) -> str:
+    with path.open("rb") as source:
+        prefix = source.read(1024 * 1024)
+    return prefix.rpartition(b"\n")[0].decode("utf-8", errors="replace")
+
+
 def _preview_structured(path: Path) -> dict | None:
     """对 .csv / .tsv / .json / .jsonl 读头部转 {columns, rows}. 失败返 None.
     产物足够前端 `data_table` section 渲染；同时保留原 artifact 链接供下载.
@@ -918,12 +975,9 @@ def _preview_structured(path: Path) -> dict | None:
 
             delim = "\t" if suffix == ".tsv" else ","
             limit = _MAX_PREVIEW_ROWS + 2  # Header, displayed rows, and one row to detect truncation.
-            large = path.stat().st_size > _MAX_OUTPUT_BYTES
+            large = path.stat().st_size > _STREAM_THRESHOLD_BYTES
             if large:
-                with path.open("rb") as source:
-                    prefix = source.read(1024 * 1024)
-                complete_lines = prefix.rsplit(b"\n", 1)[0] if b"\n" in prefix else b""
-                rows_raw = list(itertools.islice(_csv.reader(io.StringIO(complete_lines.decode("utf-8")), delimiter=delim, strict=True), limit))
+                rows_raw = list(itertools.islice(_csv.reader(io.StringIO(_delimited_prefix(path)), delimiter=delim, strict=True), limit))
             else:
                 with path.open(newline="", encoding="utf-8") as source:
                     rows_raw = list(itertools.islice(_csv.reader(source, delimiter=delim), limit))
@@ -933,6 +987,8 @@ def _preview_structured(path: Path) -> dict | None:
             data_rows = rows_raw[1 : 1 + _MAX_PREVIEW_ROWS]
             truncated = large or len(rows_raw) - 1 > _MAX_PREVIEW_ROWS
         elif suffix in (".json", ".jsonl"):
+            if path.stat().st_size > _STREAM_THRESHOLD_BYTES:
+                return None
             if suffix == ".jsonl":
                 items = []
                 with path.open(encoding="utf-8") as f:
@@ -1035,6 +1091,7 @@ def _materialize_inputs(
     # mapped to multiple input names only previews once. Cross-invoke caching
     # lives in tools.py (ctx-level, scoped to turn_id).
     preview_cache: dict[str, tuple[dict | None, str, list[dict]]] = {}
+    remaining_bytes = _INPUT_TOTAL_BYTES
 
     for name, spec in (inputs or {}).items():
         if not isinstance(spec, dict):
@@ -1053,14 +1110,13 @@ def _materialize_inputs(
         # `INPUTS[key]['path']` remains the sole authoritative access method; the contract shape is unchanged.
         target = _input_target(workdir, name, fn, taken)
         try:
-            data = _fetch_artifact(str(aid), gateway, token=artifact_fetch_token)
-            target.write_bytes(data)
+            size, digest = _fetch_artifact(str(aid), gateway, target, max_bytes=min(_HARD_FILE_BYTES, remaining_bytes), token=artifact_fetch_token)
             entry: dict = {
                 "path": f"/workdir/{_INPUTS_DIRNAME}/{target.name}",
                 "artifact_id": aid,
                 "filename": spec.get("filename") or fn,
-                "size": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": size,
+                "sha256": digest,
             }
             if k_enabled:
                 mime = spec.get("mime") or _k_guess_mime(target)
@@ -1115,7 +1171,10 @@ def _materialize_inputs(
                         },
                     )
             resolved[name] = entry
+            remaining_bytes -= size
         except Exception as e:
+            if not isinstance(e, FileExistsError):
+                target.unlink(missing_ok=True)
             errors.append(f"input '{name}' fetch failed: {e}")
             if k_enabled:
                 _k_record_metric(
@@ -1637,6 +1696,7 @@ _SKILL_CONTROL_KEYS = frozenset(
         "_revises_implicit",
         "_derived_copies",
         "_artifact_fetch_token",
+        "_sandbox_output_max_bytes",
         "_sandbox_executor_url",
         "_sandbox_executor_token",
         # L1: entry-specific rendered call skeleton, used only for scaffold KeyError messages.
@@ -1878,6 +1938,7 @@ def _materialize_data_outputs(
     session_id: str | None,
     created_by_turn: str | None,
     token: str | None,
+    max_output_bytes: int = _MAX_OUTPUT_BYTES,
 ) -> None:
     """Persist stdout and structured results through Artifact truth.
 
@@ -1914,9 +1975,9 @@ def _materialize_data_outputs(
 
     for preferred_name, content, data_role in candidates:
         encoded = content.encode("utf-8", errors="replace")
-        if len(encoded) > _MAX_OUTPUT_BYTES:
+        if len(encoded) > max_output_bytes:
             materialization_errors.append(
-                f"sandbox {data_role} exceeds Data artifact limit",
+                f"sandbox file {preferred_name} is {len(encoded)} bytes, above the {_output_size_label(max_output_bytes)} output limit",
             )
             continue
         path = _unique_data_output_path(workdir, preferred_name)
@@ -1928,6 +1989,9 @@ def _materialize_data_outputs(
             created_by_turn=created_by_turn,
             token=token,
         )
+        if record and record.get("refused"):
+            materialization_errors.append(_refused_output_error(path.name, record))
+            continue
         if record is None or not record.get("artifact_id"):
             materialization_errors.append(
                 f"sandbox {data_role} Data artifact upload failed",
@@ -1975,6 +2039,21 @@ _NOT_SAVED_HINT = (
     "directory and discards it afterwards. To deliver one, write it at the top level, or list its path (or its folder as "
     "'folder/') in deliverable_outputs with purpose='deliverable'."
 )
+# With a work state, files below the top level stay in /workdir for the agent's later calls in this Turn.
+_NOT_SAVED_KEPT_HINT = (
+    "These files were written below the top level and were not saved as files: {files}. They stay in /workdir for your "
+    "later calls in this Turn. To deliver one, list its path (or its folder as 'folder/') in deliverable_outputs with "
+    "purpose='deliverable'."
+)
+# Work state (docs/sprints/sandbox-workdir-repeat-loops-2026-12-03/tech-design.md §3.1–§3.4): one host directory per
+# agent run in a Turn, never mounted into a container. Its files are copied into each code call's working directory
+# before the call, and the files the call added, changed or deleted are applied back after it.
+_WORK_STATE_MAX_FILES = _MAX_FOLDER_FILES
+_WORK_STATE_MAX_BYTES = 512 * _MIB
+_WORK_STATE_PART_PREFIX = ".bowhead-keep-"
+# Files the runner itself writes into the working directory; they never enter the work state.
+_RUNNER_FILES = frozenset({"user.py", "input.json", "result.json", "skill_manifest.json", "skill_result.json", ".k_metrics.json", *_SANDBOX_HELPERS})
+_WORK_STATE_LIST_MAX = 12
 
 
 class _DeclaredOutputError(Exception):
@@ -2016,20 +2095,19 @@ def _walk_declared(workdir: Path, parts: tuple[str, ...]) -> Path:
     return current
 
 
-def _declared_file(workdir: Path, parts: tuple[str, ...]) -> Path:
+def _declared_file(workdir: Path, parts: tuple[str, ...], *, max_output_bytes: int = _MAX_OUTPUT_BYTES) -> Path:
     path = _walk_declared(workdir, parts)
     info = os.lstat(path)
     if not stat.S_ISREG(info.st_mode):
         raise _DeclaredOutputError("is not a regular file")
     if info.st_size <= 0:
         raise _DeclaredOutputError("is empty")
-    limit = _output_limit(path)
-    if info.st_size > limit:
-        raise _DeclaredOutputError(f"is {info.st_size} bytes, above the {limit // (1024 * 1024)} MiB output limit")
+    if info.st_size > max_output_bytes:
+        raise _DeclaredOutputError(f"is {info.st_size} bytes, above the {_output_size_label(max_output_bytes)} output limit")
     return path
 
 
-def _pack_declared_folder(workdir: Path, parts: tuple[str, ...], out_dir: Path) -> tuple[Path, int]:
+def _pack_declared_folder(workdir: Path, parts: tuple[str, ...], out_dir: Path, *, max_output_bytes: int = _MAX_OUTPUT_BYTES) -> tuple[Path, int]:
     """Pack a declared folder into `<folder>.zip` in `out_dir`; archive paths start with the folder's name.
 
     Sorted members and fixed timestamps make the same content give the same bytes. A link or a
@@ -2058,8 +2136,8 @@ def _pack_declared_folder(workdir: Path, parts: tuple[str, ...], out_dir: Path) 
             members.append((path, "/".join(rel.parts[len(parts) - 1 :])))
             if len(members) > _MAX_FOLDER_FILES:
                 raise _DeclaredOutputError(f"has more than {_MAX_FOLDER_FILES} files")
-            if total > _MAX_OUTPUT_BYTES:
-                raise _DeclaredOutputError(f"holds more than {_MAX_OUTPUT_BYTES // (1024 * 1024)} MiB of uncompressed files")
+            if total > max_output_bytes:
+                raise _DeclaredOutputError(f"holds more than {_output_size_label(max_output_bytes)} of uncompressed files")
     if not members:
         raise _DeclaredOutputError("is empty")
     target = out_dir / f"{parts[-1]}.zip"
@@ -2068,9 +2146,10 @@ def _pack_declared_folder(workdir: Path, parts: tuple[str, ...], out_dir: Path) 
             info = zipfile.ZipInfo(arcname, date_time=_FIXED_ZIP_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            archive.writestr(info, path.read_bytes())
-    if target.stat().st_size > _MAX_OUTPUT_BYTES:
-        raise _DeclaredOutputError(f"packs to an archive larger than {_MAX_OUTPUT_BYTES // (1024 * 1024)} MiB")
+            with path.open("rb") as source, archive.open(info, "w") as member:
+                shutil.copyfileobj(source, member, length=_MIB)
+    if target.stat().st_size > max_output_bytes:
+        raise _DeclaredOutputError(f"packs to an archive larger than {_output_size_label(max_output_bytes)}")
     return target, len(members)
 
 
@@ -2094,12 +2173,14 @@ def _unsaved_nested_files(
     declared: list[tuple[tuple[str, ...], bool]],
     *,
     skill_files: frozenset[str] | None = None,
+    restored: dict[str, tuple[int, int]] | None = None,
 ) -> list[str]:
     """New files below the top level that no entry covers, grouped per top-level folder.
 
     With ``skill_files`` (what was staged into ``skill/``), files the run added
     inside ``skill/`` count too, grouped per folder below it: a command runs from
-    ``/workdir/skill``, so a relative output folder lands there.
+    ``/workdir/skill``, so a relative output folder lands there. Files restored from
+    the work state (``restored``) that the call did not write are skipped.
     """
     per_top: dict[str, list[str]] = {}
     seen = 0
@@ -2117,11 +2198,14 @@ def _unsaved_nested_files(
             for name in sorted(filenames):
                 path = Path(dirpath) / name
                 try:
-                    if not stat.S_ISREG(os.lstat(path).st_mode):
-                        continue
+                    file_stat = os.lstat(path)
                 except OSError:
                     continue
+                if not stat.S_ISREG(file_stat.st_mode):
+                    continue
                 rel_parts = path.relative_to(workdir).parts
+                if restored and restored.get("/".join(rel_parts)) == (file_stat.st_size, file_stat.st_mtime_ns):
+                    continue
                 if any(rel_parts[: len(parts)] == parts if is_folder else rel_parts == parts for parts, is_folder in declared):
                     continue
                 group = top
@@ -2139,6 +2223,93 @@ def _unsaved_nested_files(
             break
     lines = [f"{top}/ ({len(names)} files)" if len(names) > 3 else ", ".join(names) for top, names in per_top.items()]
     return lines[:_NOT_SAVED_MAX_LINES]
+
+
+def _work_files(root: Path, skip_top: frozenset[str]) -> dict[str, tuple[int, int]]:
+    """Regular files below ``root`` by relative path, with size and ``st_mtime_ns``; links are never followed."""
+    found: dict[str, tuple[int, int]] = {}
+    if not root.is_dir():
+        return found
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        here = Path(dirpath)
+        top_level = here == root
+        dirnames[:] = sorted(name for name in dirnames if name not in _SKIPPED_DIR_NAMES and not (top_level and name in skip_top))
+        for name in sorted(filenames):
+            if (top_level and name in skip_top) or name.startswith(_WORK_STATE_PART_PREFIX):
+                continue
+            path = here / name
+            try:
+                file_stat = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISREG(file_stat.st_mode):
+                found[path.relative_to(root).as_posix()] = (file_stat.st_size, file_stat.st_mtime_ns)
+            if len(found) >= _NOT_SAVED_SCAN_LIMIT:
+                return found
+    return found
+
+
+def _restore_work_state(state_dir: Path, workdir: Path, skip_top: frozenset[str]) -> dict[str, tuple[int, int]]:
+    """Copy the work state's files into the call's working directory at their paths; return what was restored."""
+    restored: dict[str, tuple[int, int]] = {}
+    for rel in _work_files(state_dir, skip_top):
+        target = workdir / rel
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(state_dir / rel, target, follow_symlinks=False)
+            copied = os.lstat(target)
+        except OSError as exc:
+            sys.stderr.write(f"[runner] work state: {rel} was not restored: {exc}\n")
+            continue
+        restored[rel] = (copied.st_size, copied.st_mtime_ns)
+    return restored
+
+
+def _keep_work_state(state_dir: Path, workdir: Path, skip_top: frozenset[str], restored: dict[str, tuple[int, int]]) -> list[str]:
+    """Apply the call's new, changed and deleted files to the work state; return the files over its bounds.
+
+    Each file is copied to a temporary name and renamed into place, so a parallel call never restores a
+    half-written file; when parallel calls write one file, the later one wins. Only files this call restored
+    are deleted from the state, so a parallel call's new files stay.
+    """
+    now = _work_files(workdir, skip_top)
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        sys.stderr.write(f"[runner] work state unavailable: {exc}\n")
+        return []
+    kept_files = kept_bytes = 0
+    not_kept: list[str] = []
+    for rel, (size, mtime_ns) in sorted(now.items()):
+        if kept_files >= _WORK_STATE_MAX_FILES or kept_bytes + size > _WORK_STATE_MAX_BYTES:
+            not_kept.append(rel)
+            continue
+        kept_files += 1
+        kept_bytes += size
+        if restored.get(rel) == (size, mtime_ns):
+            continue  # Restored and not written by this call.
+        target = state_dir / rel
+        part = target.with_name(f"{_WORK_STATE_PART_PREFIX}{uuid4().hex}")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(workdir / rel, part, follow_symlinks=False)
+            part.replace(target)
+        except OSError as exc:
+            part.unlink(missing_ok=True)
+            sys.stderr.write(f"[runner] work state: {rel} was not kept: {exc}\n")
+            not_kept.append(rel)
+    for rel in restored:
+        if rel not in now or rel in not_kept:
+            with contextlib.suppress(OSError):
+                (state_dir / rel).unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        os.utime(state_dir)
+    return not_kept
+
+
+def _listed(names: list[str]) -> str:
+    shown = ", ".join(names[:_WORK_STATE_LIST_MAX])
+    return shown + (f" and {len(names) - _WORK_STATE_LIST_MAX} more" if len(names) > _WORK_STATE_LIST_MAX else "")
 
 
 def _parse_runner_args(argv: list[str]) -> argparse.Namespace:
@@ -2305,6 +2476,10 @@ def main() -> int:
     # so the gateway download owner-check runs as the real caller. NEVER written into the
     # container-visible input.json (_container_input below), so it never enters the sandbox.
     _artifact_fetch_token = payload.get("_artifact_fetch_token") or None
+    configured_output_limit = payload.get("_sandbox_output_max_bytes")
+    output_limit = (
+        configured_output_limit if type(configured_output_limit) is int and _MIB <= configured_output_limit <= _HARD_FILE_BYTES else _MAX_OUTPUT_BYTES
+    )
 
     # sandbox-hardening 2026-06-17 (Phase 3 de-DooD): the sandbox-executor URL +
     # shared-secret token, threaded from tools.py (which reads the gateway's full
@@ -2367,6 +2542,15 @@ def main() -> int:
     # not the stripped input.json. The container shim only calls subprocess.run(argv).
     if _command_mode:
         _cmd_argv, _cmd_err = _resolve_command(_skill_command, resolved, _skill_argv0_allowlist)
+        if _cmd_err and input_errors:
+            # The token failed because a declared input was not materialized: report that cause first.
+            _cmd_err = (
+                "Declared inputs were not available: "
+                + "; ".join(input_errors)
+                + '. An inputs entry names a saved file by its artifact_id, for example {"spec": {"artifact_id": "art_..."}}, '
+                "and {inputs.<key>} is replaced with that file's path. Content that is not a saved file yet gets an "
+                "artifact_id once it is saved, for example as an output file of a python_sandbox run. " + _cmd_err
+            )
         if _cmd_err:
             _write_result(
                 workdir,
@@ -2377,6 +2561,25 @@ def main() -> int:
             json.dumps({"command": _cmd_argv, "cwd": "/workdir/skill"}),
             encoding="utf-8",
         )
+
+    # Work state: code calls of one agent in one Turn find the files earlier calls left in /workdir.
+    # tools.py sets the directory (server key only); Skill script and command runs start empty.
+    _raw_state_dir = payload.get("_work_state_dir")
+    _state_dir = Path(_raw_state_dir) if isinstance(_raw_state_dir, str) and _raw_state_dir and not _skill_mode else None
+    _state_skip = _RESERVED_TOP_DIRS | _RUNNER_FILES | {p.name for p in workdir.iterdir()}
+    _restored = _restore_work_state(_state_dir, workdir, _state_skip) if _state_dir is not None else {}
+    _restored_top = {rel.split("/", 1)[0] for rel in _restored}
+
+    def _written_this_call(path: Path) -> bool:
+        """Not a restored file left as it was; restored files the call did not write are not outputs."""
+        before = _restored.get(path.name)
+        if before is None:
+            return True
+        try:
+            now = os.lstat(path)
+        except OSError:
+            return False
+        return (now.st_size, now.st_mtime_ns) != before
 
     # 2. Write user.py + input.json (for container to read)
     (workdir / "user.py").write_text(_SCAFFOLD + "\n" + code, encoding="utf-8")
@@ -2418,8 +2621,9 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    # Record pre-existing files to exclude when scanning for new outputs.
-    pre_existing = {p.name for p in workdir.iterdir()}
+    # Record pre-existing files to exclude when scanning for new outputs. Restored work-state files are
+    # judged one by one: a restored file the call wrote is an output like a new file.
+    pre_existing = {p.name for p in workdir.iterdir()} - _restored_top
 
     # 3. Run
     if backend == "subprocess":
@@ -2464,10 +2668,13 @@ def main() -> int:
     # Files the code wrote that were not stored, with why; they fail the run without making it a code failure.
     not_saved: list[tuple[str, str]] = []
     # Saved work files the call neither declared as work (work_outputs, purpose='analysis') nor listed as results:
-    # the Tool tells the model the user does not receive them (116 t_c05606f8b1ee).
+    # the Tool tells the model the user does not receive them (the observed deployment an observed task).
     undeclared_work: list[str] = []
     for p in sorted(workdir.iterdir()):
         if p.name in pre_existing:
+            continue
+        # A restored file the call left as it was is not saved again, unless the call lists it as an output.
+        if p.name not in _deliverable_outputs and p.name not in _work_outputs and not _written_this_call(p):
             continue
         if _skill_mode and p.name == "skill_result.json":
             continue  # Child-script structured return goes into the envelope via _relay_skill_result, not as an artifact.
@@ -2478,11 +2685,10 @@ def main() -> int:
         except OSError:
             continue
         if size <= 0:
-            sys.stderr.write(f"[runner] skip {p.name} size={size} (limit {_MAX_OUTPUT_BYTES})\n")
+            sys.stderr.write(f"[runner] skip {p.name} size={size} (limit {output_limit})\n")
             continue
-        output_limit = _output_limit(p)
         if size > output_limit:
-            not_saved.append((p.name, f"sandbox file {p.name} is {size} bytes, above the {output_limit // (1024 * 1024)} MiB output limit"))
+            not_saved.append((p.name, f"sandbox file {p.name} is {size} bytes, above the {_output_size_label(output_limit)} output limit"))
             continue
         _out_kind = _kind_for_output(
             p.name,
@@ -2524,7 +2730,7 @@ def main() -> int:
         elif rec and rec.get("type_error"):
             not_saved.append((p.name, _unsupported_type_error(p.name, rec["type_error"])))
         elif rec and rec.get("refused"):
-            not_saved.append((p.name, _refused_output_error(p.name, rec["refused"])))
+            not_saved.append((p.name, _refused_output_error(p.name, rec)))
         elif rec:
             # Structured tabular files (csv/tsv/json/jsonl) get previews so the canvas
             # decomposer can convert them into data_table sections in the Data tab.
@@ -2540,7 +2746,7 @@ def main() -> int:
     # 4b. Declared nested files and folders: resolved without following links; a folder is packed
     # into one `<folder>.zip` in a host temporary directory, never inside the shared /workdir.
     if _nested_deliverables:
-        top_level_new = {p.name for p in workdir.iterdir() if p.name not in pre_existing and _is_collectable_output(p)}
+        top_level_new = {p.name for p in workdir.iterdir() if p.name not in pre_existing and _is_collectable_output(p) and _written_this_call(p)}
         with tempfile.TemporaryDirectory(prefix="bowhead-declared-") as packed_dir:
             for entry, parts, is_folder in _nested_deliverables:
                 saved_name = f"{parts[-1]}.zip" if is_folder else parts[-1]
@@ -2549,9 +2755,9 @@ def main() -> int:
                     if saved_name in top_level_new:
                         raise _DeclaredOutputError(f"would be saved as {saved_name}, which this run also wrote at the top level")
                     if is_folder:
-                        source, file_count = _pack_declared_folder(workdir, parts, Path(packed_dir))
+                        source, file_count = _pack_declared_folder(workdir, parts, Path(packed_dir), max_output_bytes=output_limit)
                     else:
-                        source = _declared_file(workdir, parts)
+                        source = _declared_file(workdir, parts, max_output_bytes=output_limit)
                 except _DeclaredOutputError as exc:
                     _nested_reported[entry] = f"declared deliverable {entry} {exc}"
                     continue
@@ -2589,7 +2795,7 @@ def main() -> int:
                     _nested_reported[entry] = _unsupported_type_error(saved_name, rec["type_error"], entry)
                     _nested_not_saved.add(entry)
                 elif rec and rec.get("refused"):
-                    _nested_reported[entry] = _refused_output_error(saved_name, rec["refused"])
+                    _nested_reported[entry] = _refused_output_error(saved_name, rec)
                     _nested_not_saved.add(entry)
                 elif rec:
                     rec["path"] = entry
@@ -2651,13 +2857,16 @@ def main() -> int:
                 result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + _SKILL_NOT_SAVED_HINT.format(files="; ".join(not_saved))
     else:
         # A direct code run says which nested files it wrote but did not keep (§4.3); ok is unchanged.
-        not_saved = _unsaved_nested_files(workdir, pre_existing, [(parts, is_folder) for _, parts, is_folder in _nested_deliverables])
+        not_saved = _unsaved_nested_files(
+            workdir, pre_existing, [(parts, is_folder) for _, parts, is_folder in _nested_deliverables], restored=_restored
+        )
         if not_saved:
             result["not_saved"] = not_saved
-            result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + _NOT_SAVED_HINT.format(files="; ".join(not_saved))
+            _hint_text = _NOT_SAVED_KEPT_HINT if _state_dir is not None else _NOT_SAVED_HINT
+            result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + _hint_text.format(files="; ".join(not_saved))
     # follow-up② command-mode deliverable-presence guard (design D3.5) addresses LLM-behavior P0 silent false
     # success: exit0 without top-level outputs fails with a model-legible hint (often after copying the relative
-    # `output/` directory from SKILL.md into the unscanned skill subtree). Never return ok:true/outputs:[] (s_3389df456f cases).
+    # `output/` directory from SKILL.md into the unscanned skill subtree). Never return ok:true/outputs:[] (an observed conversation cases).
     if _command_mode and result.get("ok") and not outputs:
         result["ok"] = False
         _hint = (
@@ -2667,7 +2876,16 @@ def main() -> int:
         result["error"] = ((result.get("error") + "; ") if result.get("error") else "") + _hint
         result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + _hint
     _mark_input_errors(result, input_errors)
-    _hint_missing_file(result, resolved, workdir)
+    _hint_missing_file(result, resolved, workdir, kept=sorted(_restored) if _state_dir is not None else None)
+    if _state_dir is not None:
+        # Before the runner writes its own data files into the working directory.
+        _not_kept = _keep_work_state(_state_dir, workdir, _state_skip, _restored)
+        if _not_kept:
+            result["work_state_not_kept"] = _not_kept
+            result["stderr"] = (result.get("stderr") or "") + (
+                f"\n[runner] Not kept in /workdir for later calls: {_listed(_not_kept)}. A run keeps at most "
+                f"{_WORK_STATE_MAX_FILES} files and {_WORK_STATE_MAX_BYTES // _MIB} MiB there."
+            )
     _materialize_data_outputs(
         workdir=workdir,
         result=result,
@@ -2676,6 +2894,7 @@ def main() -> int:
         session_id=_session_id,
         created_by_turn=_created_by_turn,
         token=_artifact_fetch_token,
+        max_output_bytes=output_limit,
     )
     _write_result(workdir, result)
     # Skill runtime also reads this stdout segment as a simple preview.
@@ -2685,8 +2904,11 @@ def main() -> int:
 _MISSING_PATH_RE = re.compile(r"No such file or directory: '([^'\n]+)'")
 
 
-def _missing_folder_hint(err: str, workdir: Path | None = None) -> str | None:
-    """Hint for a missing path whose folder (other than inputs/) is absent from this call's working directory."""
+def _missing_folder_hint(err: str, workdir: Path | None = None, kept: list[str] | None = None) -> str | None:
+    """Hint for a missing path whose folder (other than inputs/) is absent from this call's working directory.
+
+    ``kept`` lists the work-state files restored into this call; None means the call has no work state.
+    """
     match = _MISSING_PATH_RE.search(err)
     if match is None or "INPUTS[" in match.group(1):
         return None
@@ -2700,6 +2922,12 @@ def _missing_folder_hint(err: str, workdir: Path | None = None) -> str | None:
         return None  # An input path guess keeps the input hints below.
     if workdir is not None and ((workdir / parts[0]).is_symlink() or (workdir / parts[0]).exists()):
         return None  # The folder exists in this call; the existing hints apply.
+    if kept is not None:
+        return (
+            f"{path} is inside the folder {parts[0]}/, which does not exist in this call's working directory. "
+            + _work_state_fact(kept)
+            + " Create the folder in the same code before writing into it (os.makedirs(folder, exist_ok=True))."
+        )
     return (
         f"{path} is inside the folder {parts[0]}/, which does not exist in this call. Every call starts in an empty working "
         "directory: folders and files created by earlier calls are gone. Create the folder in the same code before writing "
@@ -2708,7 +2936,16 @@ def _missing_folder_hint(err: str, workdir: Path | None = None) -> str | None:
     )
 
 
-def _hint_missing_file(result: dict, resolved: dict, workdir: Path | None = None) -> None:
+def _work_state_fact(kept: list[str]) -> str:
+    """What /workdir holds in a call with a work state, as a fact for missing-file hints."""
+    held = f"the files your earlier calls in this Turn left there: {_listed(kept)}" if kept else "no files from earlier calls yet"
+    return (
+        f"/workdir holds {held}. Files from other agents, earlier Turns or uploads arrive only through inputs "
+        "(INPUTS['<key>']['path']); /tmp is emptied after every call."
+    )
+
+
+def _hint_missing_file(result: dict, resolved: dict, workdir: Path | None = None, kept: list[str] | None = None) -> None:
     """代码报 FileNotFoundError 时，把**真实可用的输入清单**贴回去让模型自纠.
 
     2026-08-18 某客户实测的失败形状：compute agent 拿到 bi_query 的 artifact 后**没有声明
@@ -2724,7 +2961,7 @@ def _hint_missing_file(result: dict, resolved: dict, workdir: Path | None = None
         return
     # 116 the regression case: writing work/game.html failed because an earlier call had created work/.
     # A missing folder other than inputs/ is about the fresh working directory, not undeclared inputs.
-    if (folder_hint := _missing_folder_hint(err, workdir)) is not None:
+    if (folder_hint := _missing_folder_hint(err, workdir, kept)) is not None:
         result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + folder_hint
         result["error"] = ((result.get("error") + "; ") if result.get("error") else "") + folder_hint
         return
@@ -2754,13 +2991,16 @@ def _hint_missing_file(result: dict, resolved: dict, workdir: Path | None = None
         )
     else:
         hint = (
-            f"本次调用**一个 input 都没声明**，所以 {_INPUTS_DIRNAME}/ 是空的（INPUTS 为空），"
-            "凭空猜文件名不会有结果。要读 bi_query 的数据，请在调用 python_sandbox 时传 "
+            f"本次调用**一个 input 都没声明**，所以 {_INPUTS_DIRNAME}/ 是空的（INPUTS 为空）"
+            + ("。" if kept is not None else "，凭空猜文件名不会有结果。")
+            + "要读 bi_query 的数据，请在调用 python_sandbox 时传 "
             "inputs={'<key>': {'artifact_id': '<bi_query 返回的 _ref_artifact_id>'}}，"
             f"文件就会出现在 {_INPUTS_DIRNAME}/<key>.csv，代码里用 INPUTS['<key>']['path'] 读。"
         )
         if _literal_hint:
             hint = _literal_hint + " 另外：" + hint
+    if kept is not None:
+        hint = _work_state_fact(kept) + " " + hint
     result["stderr"] = (result.get("stderr") or "") + "\n[runner] " + hint
     result["error"] = ((result.get("error") + "; ") if result.get("error") else "") + hint
 
@@ -2769,7 +3009,7 @@ def _mark_input_errors(result: dict, input_errors: list) -> None:
     """followup-context-deck #5: 声明的 input 拉取失败 = run 没拿到该拿的数据, 必须
     fail loudly. 旧逻辑只拼 stderr 不翻 ok → 当 user.py catch 缺失输入异常后 exit 0 时
     result.ok 仍 True → tools.py outer_ok=True (_inner_ok 看 result_json.ok) → 卡片假报
-    "运行成功" (prod s_3389df456f: ref 5/6/9/10 全 404, 脚本 catch 后 exit 0, 显示成功但
+    "运行成功" (prod an observed conversation: ref 5/6/9/10 全 404, 脚本 catch 后 exit 0, 显示成功但
     无数据). in-place 改 result; 空 input_errors → no-op (正常 run 不受影响)."""
     if not input_errors:
         return

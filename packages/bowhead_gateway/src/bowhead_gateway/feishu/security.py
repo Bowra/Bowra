@@ -76,7 +76,7 @@ def parse_callback_body(
         timestamp = headers.get("x-lark-request-timestamp")
         nonce = headers.get("x-lark-request-nonce")
         signature = headers.get("x-lark-signature")
-        unsigned_challenge = allow_unsigned_challenge and not any((timestamp, nonce, signature))
+        unsigned_challenge = allow_unsigned_challenge and not signature
         if not unsigned_challenge:
             verify_signature(timestamp=timestamp, nonce=nonce, signature=signature, raw_body=raw_body, encrypt_key=config.encrypt_key)
         if not config.encrypt_key:

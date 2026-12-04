@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 import {
@@ -14,6 +14,7 @@ import {
 import { BusyLabel } from "@/components/public-shell";
 import { getBootstrapStatus, postAuthJson } from "@/lib/auth-api";
 import { PRODUCT_NAME } from "@/lib/product-identity";
+import { emailFieldError } from "@/lib/public-form";
 import { useAppRouter } from "@/lib/use-app-router";
 
 export default function CommunitySetupPage() {
@@ -24,6 +25,19 @@ export default function CommunitySetupPage() {
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Missing or malformed fields are reported under each field (controls decision "Public pages"), not by browser bubbles.
+  const [fieldErrors, setFieldErrors] = useState<{
+    token?: string;
+    teamName?: string;
+    email?: string;
+    password?: string;
+  }>({});
+  const refs = {
+    token: useRef<HTMLInputElement>(null),
+    teamName: useRef<HTMLInputElement>(null),
+    email: useRef<HTMLInputElement>(null),
+    password: useRef<HTMLInputElement>(null),
+  };
   useEffect(() => {
     let active = true;
     void getBootstrapStatus()
@@ -43,21 +57,32 @@ export default function CommunitySetupPage() {
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !ready) return;
-    if (!passwordMeetsRules(password)) {
-      setError(auth("field_error.password_rules"));
+    const data = new FormData(event.currentTarget);
+    const setupToken = String(data.get("setup_token") ?? "").trim();
+    const teamName = String(data.get("team_name") ?? "").trim();
+    const email = String(data.get("email") ?? "");
+    const errors = {
+      token: setupToken ? undefined : t("token_required"),
+      teamName: teamName ? undefined : auth("field_error.team_name_required"),
+      email: emailFieldError(email, auth),
+      password: !password
+        ? auth("field_error.password_required")
+        : passwordMeetsRules(password) ? undefined : auth("field_error.password_rules"),
+    };
+    setFieldErrors(errors);
+    const first = (["token", "teamName", "email", "password"] as const).find((key) => errors[key]);
+    if (first) {
+      refs[first].current?.focus();
       return;
     }
-    const data = new FormData(event.currentTarget);
     setBusy(true);
     setError(null);
     try {
       await postAuthJson("/api/v1/bootstrap/community", {
-        setup_token: String(data.get("setup_token") ?? "").trim(),
-        team_name: String(data.get("team_name") ?? "").trim(),
+        setup_token: setupToken,
+        team_name: teamName,
         display_name: String(data.get("display_name") ?? "").trim() || undefined,
-        email: String(data.get("email") ?? "")
-          .trim()
-          .toLowerCase(),
+        email: email.trim().toLowerCase(),
         password,
       });
       router.replace("/login/");
@@ -79,16 +104,17 @@ export default function CommunitySetupPage() {
   }
   return (
     <AuthShell title={t("title", { product: PRODUCT_NAME })} subtitle={t("subtitle")}>
-      <form className="pub-form" onSubmit={submit}>
+      <form className="pub-form" onSubmit={submit} noValidate>
         <p>{t("token_hint")}</p>
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           <code>python -m bowhead_gateway.installation setup-token</code>
         </pre>
         <div className="pub-fields">
-          <AuthField label={t("token")}>
+          <AuthField label={t("token")} error={fieldErrors.token}>
             {(control) => (
               <input
                 {...control}
+                ref={refs.token}
                 name="setup_token"
                 type="password"
                 required
@@ -99,10 +125,11 @@ export default function CommunitySetupPage() {
               />
             )}
           </AuthField>
-          <AuthField label={t("team_name")}>
+          <AuthField label={t("team_name")} error={fieldErrors.teamName}>
             {(control) => (
               <input
                 {...control}
+                ref={refs.teamName}
                 name="team_name"
                 required
                 maxLength={80}
@@ -122,10 +149,11 @@ export default function CommunitySetupPage() {
               />
             )}
           </AuthField>
-          <AuthField label={t("email")}>
+          <AuthField label={t("email")} error={fieldErrors.email}>
             {(control) => (
               <input
                 {...control}
+                ref={refs.email}
                 name="email"
                 type="email"
                 required
@@ -135,10 +163,11 @@ export default function CommunitySetupPage() {
               />
             )}
           </AuthField>
-          <AuthField label={t("password")} rules={<PasswordRules value={password} />}>
+          <AuthField label={t("password")} rules={<PasswordRules value={password} />} error={fieldErrors.password}>
             {(control) => (
               <PasswordInput
                 control={control}
+                inputRef={refs.password}
                 required
                 autoComplete="new-password"
                 value={password}

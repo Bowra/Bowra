@@ -1,6 +1,6 @@
 """chat-v4 W2 — Lead.yaml callable_peers must include 3 specialists.
 
-Per docs/chat-v4-prd.md §6 invariant I-W2-2 + tech-design CHANGE-W2.2:
+The Lead manifest and specialist system prompts define the direct-peer contract:
 - lead.yaml callable_peers MUST include financial-analyst, business-analyst,
   compliance-analyst (3 specialist peers wire-up).
 - Each must have a corresponding .md system file in agents/manifests/system/.

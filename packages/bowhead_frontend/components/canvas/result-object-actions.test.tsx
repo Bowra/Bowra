@@ -76,7 +76,10 @@ describe("ResultObjectActions", () => {
     );
 
     expect(screen.queryByRole("button", { name: "Reference in chat" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    // The primary download opens in a new tab like before, and says so to screen readers (ButtonLink `external`).
+    const download = screen.getByRole("link", { name: /^Download/ });
+    expect(download).toHaveAttribute("target", "_blank");
+    expect(download).toHaveClass("settings-button--accent");
     fireEvent.click(screen.getByText("More actions"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Request This Format" }));
     expect(onFeedback).toHaveBeenCalledTimes(1);
@@ -97,6 +100,35 @@ describe("ResultObjectActions", () => {
     const recorded = screen.getByRole("menuitem", { name: "Request This Format" });
     expect(recorded).toHaveAttribute("aria-disabled", "true");
     expect(recorded).toHaveAccessibleDescription("Format request recorded");
+  });
+
+  it("emphasizes only the last of edit, reference and a primary download (accent), the others stay secondary", () => {
+    const { rerender } = render(
+      <ResultObjectActions
+        artifactId="art_deck"
+        capabilities={capabilities("download", "reference_in_chat", "edit_presentation")}
+        role="data"
+        mode="preview"
+        downloadHref="/api/v1/files/art_deck"
+        onReference={() => {}}
+        onEditPresentation={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "edit_presentation" })).toHaveClass("settings-button--secondary");
+    expect(screen.getByRole("button", { name: "Reference in chat" })).toHaveClass("settings-button--accent");
+
+    rerender(
+      <ResultObjectActions
+        artifactId="art_deck"
+        capabilities={capabilities("download", "reference_in_chat")}
+        role="deliverable"
+        mode="preview"
+        downloadHref="/api/v1/files/art_deck"
+        onReference={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Reference in chat" })).toHaveClass("settings-button--secondary");
+    expect(screen.getByRole("link", { name: /^Download/ })).toHaveClass("settings-button--accent");
   });
 
   describe("more-actions menu behaviour", () => {

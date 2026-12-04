@@ -1,4 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): the directory on the Knowledge page (PRD §4.1 ①, §4.12 ⑪).
+// Knowledge bases: the directory on the Knowledge page (PRD §4.1 ①, §4.12 ⑪).
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -22,7 +22,7 @@ vi.mock("@/lib/use-space", () => ({
   useSpaceSelection: () => ({ items: SPACES, activeId: "ws_1", loading: false, error: null, refresh: vi.fn() }),
 }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ status: "authenticated", me: { id: "u_1", team_id: "team_1", capabilities: { knowledge_bases: true } } }),
+  useOptionalAuthSession: () => ({ status: "authenticated", me: { id: "u_1", team_id: "team_1" } }),
 }));
 vi.mock("./use-knowledge-bases", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./use-knowledge-bases")>();
@@ -247,6 +247,7 @@ describe("KbDirectory · search", () => {
       total: 2,
     });
     renderIntl(<KbDirectory />);
+    expect(screen.getByTestId("kb-directory-deep").querySelector(".ui-filter-chip__icon svg.lucide-sliders-horizontal")).not.toBeNull();
     fireEvent.click(screen.getByTestId("kb-directory-deep"));
     expect(screen.getByTestId("kb-directory-deep")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("kb-deep-hint")).toBeInTheDocument();

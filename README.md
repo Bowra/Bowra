@@ -37,7 +37,7 @@ ChromaDB has unresolved upstream dependency advisories. See the [current assessm
 
 ## Current source snapshot
 
-**Bowra 1.8.5** brings the sectioned Results list, named knowledge bases enabled by default, clearer Agent and connection management, per-question Datarc workspace reads, Team Feishu connections and Spanish support. [Release notes](docs/help/release-notes/releases/v1.8.5.en-US.md) · [Upgrade instructions](deploy/README.md#upgrade-an-existing-installation)
+**Bowra 1.8.27** adds authorized lookup of earlier conversation results, Office result editing improvements, richer Feishu replies and attachments, member spreadsheet import and reusable working files within an Agent task. [Release notes](docs/help/release-notes/releases/v1.8.27.en-US.md) · [Upgrade instructions](deploy/README.md#upgrade-an-existing-installation)
 
 SQLite upgrades coordinate twelve database files. Stop every writer and preserve instance keys, databases and objects before upgrading. Automatic migration backups cover registered SQLite files and layout metadata; keep complete recovery snapshots separately. Restoring a snapshot from before account deletion can restore that account. Community retains its reviewed sandbox source and basic document Skills; native template-authoring helpers require separately qualified runtimes.
 

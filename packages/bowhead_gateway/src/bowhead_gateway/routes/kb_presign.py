@@ -93,7 +93,7 @@ class KbPresignRequest(BaseModel):
     doc_type_id: str | None = None
     use_llm: bool = False
     checksum_sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
-    # The target knowledge base (FEATURE_KNOWLEDGE_BASES); ignored while the switch is off.
+    # The target knowledge base; omitted means the scope's default.
     knowledge_base_id: str | None = Field(default=None, max_length=64)
 
 
@@ -564,7 +564,7 @@ class KbBundlePresignRequest(BaseModel):
     scope_id: str = Field(min_length=1)
     use_llm: bool = False
     checksum_sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
-    # The target knowledge base (FEATURE_KNOWLEDGE_BASES): every file of the bundle joins it.
+    # The target knowledge base: every file of the bundle joins it.
     knowledge_base_id: str | None = Field(default=None, max_length=64)
 
 

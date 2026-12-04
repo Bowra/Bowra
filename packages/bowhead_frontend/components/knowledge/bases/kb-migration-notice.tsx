@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.11 ⑩ "first visit after the upgrade"): two one-time notices at
+ * Knowledge bases (PRD §4.11 ⑩ "first visit after the upgrade"): two one-time notices at
  * the top of the directory.
  *
  * - Migration: files were organized by their old scopes (My knowledge, the Space's default, the Team knowledge

@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 from bowhead_core.builtin_subagent_override import MAX_PROMPT_APPEND_CHARS
@@ -170,6 +172,43 @@ def test_list_follows_the_manifest_listing_and_its_override_fields(tmp_path):
     by_name = {item["name"]: item for item in items}
     assert by_name["configuration-agent"]["team_overrides"] == ["enabled", "display_name", "description"]
     assert len(by_name["compute"]["team_overrides"]) == 7
+
+
+def test_list_and_writes_carry_the_manifest_tools(tmp_path):
+    from bowhead_core.agents.registry import AgentRegistry
+
+    client = _client(tmp_path, _user())
+    items = client.get(f"{_BASE}/builtins").json()["items"]
+    registry = AgentRegistry.bootstrap()
+    for item in items:
+        # Exact, sorted Tool names from the manifest allowlist, for every listed Agent.
+        assert item["tools"] == sorted(registry.get(item["name"]).tools.allow), item["name"]
+    compute = next(item for item in items if item["name"] == "compute")
+    assert "bi_query" in compute["tools"]
+
+    saved = client.put(
+        f"{_BASE}/builtins/compute/override",
+        json={"enabled": False},
+        headers={"If-Match": '"builtin:compute:0"'},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tools"] == compute["tools"]
+    cleared = client.delete(f"{_BASE}/builtins/compute/override")
+    assert cleared.json()["tools"] == compute["tools"]
+
+
+def test_every_listed_builtin_has_a_statically_exported_settings_page():
+    """The settings page `/team/settings/subagents/<name>/` is pre-rendered per name in the static export.
+
+    A listed Agent missing from the frontend list would open a 404 in packaged deployments.
+    """
+    from bowhead_core.system_agent_marketplace import listed_system_agents, system_manifest_names
+
+    source = (Path(__file__).resolve().parents[3] / "packages/bowhead_frontend/lib/team-settings-paths.ts").read_text()
+    declaration = source.split("export const BUILTIN_SUBAGENT_NAMES = [", 1)[1].split("] as const;", 1)[0]
+    exported = re.findall(r'"([a-z0-9-]+)"', declaration)
+    assert set(listed_system_agents()) <= set(exported)
+    assert set(exported) <= system_manifest_names()
 
 
 @pytest.mark.parametrize(

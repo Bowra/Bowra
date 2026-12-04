@@ -51,11 +51,25 @@
   font-family: var(--font-control);
   font-size: var(--fs-sm);
 }
+/* Eyebrow: the page's group or kind, 12 regular ink3, between the crumb and the title */
+:root:root .ui-page-header__eyebrow {
+  margin-bottom: 2px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  line-height: 1.4;
+}
+/* Actions keep their width beside the copy (the copy gives way first). Wider than the whole head (three actions on a
+ * phone), they wrap right-aligned, 8 apart both ways, instead of overflowing the page. */
 :root:root .ui-page-header__actions {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  max-width: 100%;
 }
 :root:root .ui-page-action {
   display: inline-flex;
@@ -68,6 +82,27 @@
   flex: none;
   width: 14px;
   height: 14px;
+}
+
+/* Meta under the description: badges and state, 8 below it, 6 apart */
+:root:root .ui-page-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+/* ── Settings page head (SettingsPageHeader): the frame header's layout outside a PageFrame; actions wrap under the
+ * copy when the column is narrow; the 24 below comes from .ui-page-head (styles/ui-refresh.css). ── */
+:root:root .ui-page-header--settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+:root:root .ui-page-header--settings .ui-page-header__copy {
+  flex: 1 1 320px;
 }
 
 /* ── Sibling-page tabs: underline links (13px, selected ink 600 + 2px accent; counts 11 ink4) ── */
@@ -138,6 +173,30 @@
   border-radius: 3px;
   background: var(--c-fill-2);
 }
+/* A labelled group of tabs (PageTabItem.groupLabel): a hairline divider, then a small label that sits closer to its tabs */
+:root:root .ui-page-tabs-divider {
+  flex: none;
+  align-self: center;
+  width: var(--hairline);
+  height: 16px;
+  background: var(--c-separator);
+}
+:root:root .ui-page-tabs-grouped {
+  display: inline-flex;
+  flex: none;
+  gap: 20px;
+}
+:root:root .ui-page-tabs-group {
+  flex: none;
+  align-self: center;
+  margin-right: -12px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+}
 
 /* Phone top-bar copies of the header actions exist only below 768 */
 :root:root .ui-page-mobile-actions {
@@ -164,6 +223,11 @@
   /* The top bar names the page and holds the actions; the page does not repeat the H1 and description. */
   :root:root .ui-page-frame .ui-page-header {
     display: none;
+  }
+  /* A header asked to stay on phones (phone="keep") inside a PageFrame */
+  :root:root .ui-page-frame .ui-page-header[data-phone="keep"] {
+    display: flex;
+    flex-wrap: wrap;
   }
   :root:root .ui-page-mobile-actions {
     display: inline-flex;
@@ -223,11 +287,6 @@
   min-height: calc(2 * 1.5em);
 }
 
-/* Knowledge base: header → notice → tabs → content */
-:root:root .ui-page-frame .kb-page-v2 .kb-v2-banner {
-  margin-bottom: 16px;
-}
-
 /* Library › Files: the column fills the main height so the list keeps scrolling inside .f-scroll; the tab strip,
    toolbar and hint align with the header's left edge instead of their own 22px inset. */
 :root:root .files-main .ui-page-frame-scroll {
@@ -260,47 +319,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-:root:root .reports-filter-toggle .cnt {
-  margin-left: 6px;
-  color: var(--c-ink-4);
-  font-variant-numeric: tabular-nums;
-}
-:root:root .reports-list-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px 0 8px;
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
-:root:root .reports-list-footer__count {
-  font-variant-numeric: tabular-nums;
-}
-:root:root .reports-list-footer__more {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  min-width: 112px;
-}
-:root:root .reports-list-footer__more[aria-busy="true"] {
-  cursor: progress;
-}
-:root:root .reports-list-footer__end {
-  margin: 0;
-  color: var(--c-ink-4);
-}
-:root:root .reports-list-footer__error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px 12px;
-  color: var(--c-ink-2);
-}
 /* The first row of a newly loaded batch: a soft accent background that fades after 1.2s */
 @keyframes reports-row-flash {
   from {
@@ -316,18 +334,9 @@
   }
 }
 @media (max-width: 767.98px) {
-  /* Phones: no toolbar count (the footer carries it); centered count over a full-width 44 Load more */
+  /* Phones: no toolbar count (the LoadMore footer carries it) */
   :root:root .reports-toolbar-count {
     display: none;
-  }
-  :root:root .reports-list-footer {
-    flex-direction: column;
-    align-items: stretch;
-    text-align: center;
-  }
-  :root:root .reports-list-footer__more {
-    width: 100%;
-    min-height: 44px;
   }
 }
 

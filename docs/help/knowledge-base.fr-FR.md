@@ -16,20 +16,16 @@ Dans l’éditeur de colonne Matrix existant, choisissez **Description** ou **Su
 
 La page propose quatre vues. Elles figurent en onglets au-dessus du contenu ; sur écran étroit, elles deviennent une rangée de boutons à faire défiler latéralement :
 
-- **Fichiers** : importer, rechercher, ouvrir et gérer tous les fichiers de la base.
+- **Bases de connaissances** : les bases que vous pouvez utiliser. Créez et partagez des bases ici ; ouvrez-en une pour importer, rechercher, ouvrir et gérer ses fichiers.
 - **Matrice documentaire** : réunir plusieurs fichiers dans un tableau, avec une question par colonne et une réponse sourcée par cellule.
-- **Résultats extraits** : consulter les champs extraits par les tableaux d’extraction.
-- **Modèles** : créer et gérer modèles intégrés, personnels, de bibliothèque d’équipe et tableaux d’extraction.
+- **Tables d’extraction** : créer et gérer les tableaux d’extraction qui récupèrent des champs à l’importation, puis consulter sous **Résultats extraits** ce que chacun a extrait.
+- **Modèles** : modèles intégrés, personnels et de bibliothèque d’équipe, tous destinés aux matrices documentaires.
 
-**Ajouter des connaissances** dans l’en-tête fonctionne depuis toutes les vues : il ouvre Fichiers et la fenêtre d’importation.
-
-Lorsque les bases de connaissances sont activées, les quatre onglets deviennent **Bases de connaissances / Matrice de documents / Tables d’extraction / Modèles** ; voir la section suivante.
+**Ajouter des fichiers** dans l’en-tête fonctionne depuis toutes les vues et ouvre la fenêtre d’importation. Dans l’onglet **Bases de connaissances**, l’en-tête propose aussi **Nouvelle base de connaissances**.
 
 ## Organiser et partager dans des bases de connaissances
 
-Le premier onglet de la page Connaissances est **Bases de connaissances**. Si un administrateur a désactivé cette fonction pour votre déploiement, cet onglet est absent et la page fonctionne comme le décrivent les autres sections de cet article.
-
-Une fois la fonction activée, les documents sont rangés dans des bases de connaissances nommées. Chacune a un nom, une description, un emplacement, un réglage de qui peut l’utiliser et une liste de membres ; sauf pour les bases par défaut des espaces et de l’équipe, elle a aussi un propriétaire. Un fichier appartient à une seule base de connaissances ; pour le placer ailleurs, déplacez-le vers une autre base.
+Les documents sont rangés dans des bases de connaissances nommées, listées dans le premier onglet de la page Connaissances, **Bases de connaissances**. Chacune a un nom, une description, un emplacement, un réglage de qui peut l’utiliser et une liste de membres ; sauf pour les bases par défaut des espaces et de l’équipe, elle a aussi un propriétaire. Un fichier appartient à une seule base de connaissances ; pour le placer ailleurs, déplacez-le vers une autre base.
 
 ### Où se trouve une base de connaissances
 
@@ -39,7 +35,7 @@ Une fois la fonction activée, les documents sont rangés dans des bases de conn
 
 Mes connaissances, la base qui porte le nom de l’espace et la base de connaissances de l’équipe sont des bases par défaut créées par le système et marquées **Par défaut**. On ne peut ni les renommer, ni changer leur description, ni les supprimer, ni les transférer, et qui peut les utiliser est fixe : les membres d’un espace peuvent modifier sa base par défaut (les lecteurs peuvent seulement l’utiliser), et toute l’équipe peut utiliser la base de connaissances de l’équipe. Les personnes qui les gèrent peuvent toutefois donner plus de droits à certaines personnes dans la liste des membres, par exemple pour qu’un membre ajoute des fichiers à la base de connaissances de l’équipe.
 
-Comme avant, les matrices documentaires n’acceptent que des fichiers des bases d’un espace ou de l’équipe, pas de vos bases personnelles. Vos matrices visibles pour vous uniquement acceptent aussi des fichiers de vos bases personnelles ; voir « Matrices visibles pour vous uniquement ».
+Les matrices documentaires visibles pour les membres de l’espace n’acceptent que des fichiers des bases d’un espace ou de l’équipe, pas de vos bases personnelles. Vos matrices visibles pour vous uniquement acceptent aussi des fichiers de vos bases personnelles ; voir « Matrices visibles pour vous uniquement ».
 
 ### Qui peut l’utiliser et les trois niveaux d’accès
 
@@ -59,13 +55,13 @@ Le propriétaire est le gestionnaire responsable de la base ; il ne peut pas êt
 
 ### Trouver des bases et des fichiers
 
-L’onglet **Bases de connaissances** liste les bases que vous pouvez utiliser, regroupées sous Les miennes, l’espace actuel et Équipe. Chaque ligne indique le nom, la description, qui peut l’utiliser, votre niveau, le nombre de fichiers (les échecs sont signalés) et la dernière mise à jour. L’avis sur l’index de l’équipe reste affiché au-dessus de la liste, avec les mêmes règles.
+L’onglet **Bases de connaissances** liste les bases que vous pouvez utiliser, regroupées sous Les miennes, l’espace actuel et Équipe. Chaque ligne indique le nom, la description, qui peut l’utiliser, votre niveau, le nombre de fichiers (les échecs sont signalés) et la dernière mise à jour. L’avis sur l’index de l’équipe s’affiche au-dessus de la liste.
 
 - Le champ de recherche trouve les bases et les fichiers par leur nom. Plusieurs bases peuvent porter le même nom ; distinguez-les par leur groupe et leur description.
 - **Recherche approfondie**, puis Entrée, recherche dans le contenu de toutes les bases que vous pouvez utiliser. Les résultats forment un tableau de fichiers avec une colonne **Base de connaissances** supplémentaire qui indique où se trouve chaque fichier.
 - Le menu **⋯** en fin de ligne propose **Partager** (**Qui a accès** si vous ne pouvez pas la gérer), **Paramètres** et **Supprimer la base de connaissances**, selon votre niveau.
 
-L’en-tête propose **Nouvelle base de connaissances** et **Ajouter des fichiers** (nommé **Ajouter des connaissances** lorsque les bases de connaissances ne sont pas activées). Les tables d’extraction et leurs résultats se trouvent toutes deux sous **Tables d’extraction** ; **Modèles** ne contient plus que les modèles de matrice documentaire.
+L’en-tête propose **Nouvelle base de connaissances** et **Ajouter des fichiers**.
 
 ### Créer une base de connaissances
 
@@ -84,7 +80,7 @@ La page a sa propre adresse, que vous pouvez enregistrer ou envoyer à des coll�
 
 La page comporte trois onglets :
 
-- **Fichiers** : les fichiers de cette base. Ils fonctionnent comme décrit dans « Rechercher des fichiers » et « Détails d’un fichier » : recherche par nom, recherche approfondie, filtres d’état, de type et de date, tri, pagination et actions groupées sur plusieurs fichiers sélectionnés. Il n’y a ni filtre ni colonne **Périmètre**, mais une colonne **Ajouté par**.
+- **Fichiers** : les fichiers de cette base. Ils fonctionnent comme décrit dans « Rechercher des fichiers » et « Détails d’un fichier » : recherche par nom, recherche approfondie, filtres d’état, de type et de date, tri, pagination et actions groupées sur plusieurs fichiers sélectionnés. La liste comporte aussi une colonne **Ajouté par**.
 - **Membres** : le groupe « Qui peut l’utiliser » indique qui peut l’utiliser, le niveau par défaut des membres de l’espace et où elle s’utilise. La liste en dessous donne le niveau et l’origine de chaque membre (propriétaire, automatique, ajouté directement, groupe ou espace). Les trois niveaux sont expliqués en bas. Quand des autorisations de ressources dans **Accès** de l’équipe s’appliquent à cette base ou à ses fichiers, une note au-dessus de la liste indique leur nombre. Elles s’appliquent après la liste et ne font que restreindre l’accès : une personne autorisée par la liste peut quand même être bloquée par elles. Seuls le propriétaire et les administrateurs de l’équipe peuvent les modifier, dans **Accès**, et la note leur en donne le lien ; les autorisations seulement journalisées, pas encore appliquées, ne sont signalées qu’à eux. Quand une autorisation vous bloque, le message vous invite à contacter le propriétaire ou un administrateur de l’équipe.
 - **Paramètres** : le nom, la description, le propriétaire (**Transférer la propriété…**) et **Supprimer la base de connaissances…**.
 
@@ -122,41 +118,33 @@ Pour déplacer un fichier que vous avez ajouté, vous devez pouvoir modifier la 
 
 ### Ajouter depuis Fichiers ou depuis une conversation
 
-Dans **Bibliothèque → Fichiers**, **Ajouter à la base de connaissances** demande une base de connaissances au lieu d’un périmètre. Votre base personnelle est sélectionnée par défaut : une fois le fichier ajouté, vous seul pouvez le rechercher ; pour que les membres de l’espace ou de l’équipe puissent le rechercher, choisissez plutôt leur base. Si vous arrivez dans Fichiers depuis une base de connaissances pour y ajouter des fichiers, cette base est sélectionnée si vous pouvez y ajouter des fichiers. Les bases où vous ne pouvez pas ajouter de fichiers sont listées avec la raison, mais ne peuvent pas être choisies. **Voir dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné.
+Dans **Bibliothèque → Fichiers**, **Ajouter à la base de connaissances** demande à quelle base ajouter le fichier. Votre base personnelle est sélectionnée par défaut : une fois le fichier ajouté, vous seul pouvez le rechercher ; pour que les membres de l’espace ou de l’équipe puissent le rechercher, choisissez plutôt leur base. Si vous arrivez dans Fichiers depuis une base de connaissances pour y ajouter des fichiers, cette base est sélectionnée si vous pouvez y ajouter des fichiers. Les bases où vous ne pouvez pas ajouter de fichiers sont listées avec la raison, mais ne peuvent pas être choisies. **Voir dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné.
 
 Si vous demandez à l’assistant d’ajouter un fichier aux connaissances dans une conversation, précisez la base. Sans précision, ou si vous ne pouvez pas modifier cette base, l’assistant vous pose la question avant d’ajouter quoi que ce soit.
 
 ### Détails d’un fichier et citations
 
-Dans les détails d’un fichier, la visibilité est remplacée par **Base de connaissances** (un lien vers elle) et **Qui a accès** (un résumé d’une ligne, avec **Voir les membres** pour ouvrir son onglet Membres). Le changement de visibilité est remplacé par **Déplacer vers une autre base de connaissances…**. Le reste ne change pas.
+Les détails d’un fichier indiquent sa **Base de connaissances** et **Qui a accès**, et leur menu **⋯** propose **Déplacer vers une autre base de connaissances…** ; voir « Détails d’un fichier » plus bas.
 
-Les conversations recherchent dans toutes les bases que vous pouvez utiliser dans l’espace actuel : vos bases personnelles, celles de l’espace actuel et celles de l’équipe. Vous ne choisissez pas de base dans la conversation. Les fiches de source et les sources des rapports suivent les mêmes règles qu’avant ; sans accès, on ne voit qu’une source restreinte. **Ouvrir dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné. Le groupe Connaissances de la recherche globale ne liste lui aussi que les fichiers des bases que vous pouvez utiliser.
+Les conversations recherchent dans toutes les bases que vous pouvez utiliser dans l’espace actuel : vos bases personnelles, celles de l’espace actuel et celles de l’équipe. Vous ne choisissez pas de base dans la conversation. Les fiches de source et les sources des rapports fonctionnent comme décrit dans « Sources dans les réponses et rapports » plus bas ; sans accès, on ne voit qu’une source restreinte. **Ouvrir dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné. Le groupe Connaissances de la recherche globale ne liste lui aussi que les fichiers des bases que vous pouvez utiliser.
 
 ### Avis et téléphone
 
-- À la première ouverture de la page Connaissances après l’activation, un avis unique indique que vos documents ont été rangés selon leurs anciens périmètres : les fichiers personnels dans Mes connaissances, ceux d’un espace dans la base qui porte son nom et ceux de l’équipe dans la base de connaissances de l’équipe. Qui voit quoi n’a pas changé.
+- À la première ouverture de la page Connaissances après la mise à jour, un avis unique indique que vos documents ont été rangés selon leurs anciens périmètres : les fichiers personnels dans Mes connaissances, ceux d’un espace dans la base qui porte son nom et ceux de l’équipe dans la base de connaissances de l’équipe. Qui voit quoi n’a pas changé.
 - Les lecteurs d’un espace voient aussi un avis : ils peuvent désormais seulement utiliser les bases de l’espace, sans y ajouter ni supprimer de fichiers ; au besoin, ils s’adressent à un administrateur de l’espace.
 - Sur téléphone, la liste des bases et le tableau des fichiers deviennent des lignes, les boutons de l’en-tête passent à la ligne et les onglets défilent latéralement. Partager et les fenêtres à plusieurs champs s’ouvrent depuis le bas de l’écran.
 
-Si un administrateur désactive ensuite la fonction, les fichiers des bases créées dans un espace ou dans l’équipe ne peuvent plus être recherchés ni ouverts jusqu’à sa réactivation. Les fichiers des bases par défaut et de vos bases personnelles restent disponibles.
-
 ## Choisir la visibilité
 
-Lorsque les bases de connaissances sont activées, vous choisissez plutôt une base sous **Ajouter à** lors de l’importation, et c’est elle qui détermine qui voit le fichier ; voir la section précédente.
+À l’importation, vous choisissez une base sous **Ajouter à**, et c’est elle qui détermine qui voit et recherche le fichier ; voir la section précédente. Un fichier d’une base personnelle n’est que pour vous ; un fichier d’une base d’espace ou d’équipe est pour les personnes qui peuvent utiliser cette base. Changer d’espace change les bases affichées.
 
-À l’importation :
-
-- **Personnel** : vous seul consultez et recherchez le fichier.
-- **Espace** : les membres de l’espace actuel le recherchent. Changer d’espace change les documents affichés.
-- **Équipe** : tous les membres de l’équipe le recherchent. Seuls les administrateurs d’équipe peuvent importer dans ce périmètre.
-
-Les lecteurs d’un espace consultent et recherchent ses connaissances, mais ne peuvent ni y ajouter de fichiers, ni modifier ou supprimer ceux qui s’y trouvent, y compris ceux qu’ils ont ajoutés auparavant. Leurs fichiers personnels ne sont pas concernés. Pour ajouter des documents, demandez à un administrateur de l’espace de modifier votre rôle.
+Les lecteurs d’un espace peuvent utiliser ses bases pour rechercher, consulter et télécharger, mais ne peuvent ni y ajouter de fichiers, ni modifier ou supprimer ceux qui s’y trouvent, y compris ceux qu’ils ont ajoutés auparavant. Leurs bases personnelles ne sont pas concernées. Pour ajouter des documents, demandez à un administrateur de l’espace de modifier votre rôle.
 
 ## Importer des fichiers
 
-1. Ouvrez **Bibliothèque → Base de connaissances**, puis **Ajouter des connaissances** en haut à droite.
-2. Choisissez le périmètre et déposez ou sélectionnez un fichier à la fois. Pour plusieurs fichiers, importez-les séparément ou réunissez-les en ZIP. PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, images et ZIP sont acceptés, jusqu’à 200 Mo par fichier. Les fichiers incompatibles d’une archive sont ignorés avec explication dans le résultat ; les dossiers ne sont pas importés comme fichiers.
-3. Un message confirme l’importation. Le fichier apparaît et commence son traitement. **Disponible** signifie qu’il peut être recherché dans les conversations.
+1. Ouvrez **Bibliothèque → Base de connaissances**, puis **Ajouter des fichiers** en haut à droite, ou **Ajouter des fichiers** sur la page d’une base.
+2. Choisissez une base sous **Ajouter à** et déposez ou sélectionnez un fichier à la fois. Pour plusieurs fichiers, importez-les séparément ou réunissez-les en ZIP. PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, images et ZIP sont acceptés, jusqu’à 200 Mo par fichier. Les fichiers incompatibles d’une archive sont ignorés avec explication dans le résultat ; les dossiers ne sont pas importés comme fichiers.
+3. Un message confirme l’importation, et le traitement du fichier commence. Sur la page d’une base, le fichier apparaît dans sa liste ; depuis la liste des bases, le message nomme la base et **Ouvrir la base** y mène. **Disponible** signifie qu’il peut être recherché dans les conversations.
 
 Un fichier vide ou supérieur à 200 Mo provoque une explication dans la fenêtre. Choisissez un autre fichier.
 
@@ -166,16 +154,14 @@ Pour Excel et CSV, seules les 5 000 premières lignes par fichier, toutes feuill
 
 Dans **Bibliothèque → Fichiers**, la colonne **Base de connaissances** indique :
 
-- **Ajouté · état** : le fichier est dans la base. **Voir dans la base de connaissances**, **Voir la progression** ou **Réessayer dans la base de connaissances** l’ouvre.
-- **Suggéré pour la base de connaissances** ou **Non ajouté** : choisissez **Ajouter à la base de connaissances**, sélectionnez Personnel, espace actuel ou Équipe, puis confirmez. **Voir la progression** dans le message ouvre directement le fichier.
+- **Ajouté à « base » · état** : le fichier est dans cette base. Une base d’un autre espace n’est pas nommée ; la colonne indique alors **Ajouté · état**. **Voir dans la base de connaissances**, **Voir la progression** ou **Réessayer dans la base de connaissances** ouvre la base où se trouve le fichier, avec ce fichier sélectionné.
+- **Suggéré pour la base de connaissances** ou **Non ajouté** : choisissez **Ajouter à la base de connaissances**, sélectionnez la base qui détermine qui peut le rechercher (voir « Ajouter depuis Fichiers ou depuis une conversation » plus haut), puis confirmez. **Voir la progression** dans le message ouvre directement le fichier.
 
 L’ajout ne déplace ni ne copie le fichier ; il reste dans Fichiers.
 
-Lorsque les bases de connaissances sont activées, **Ajouter à la base de connaissances** demande une base, et **Voir dans la base de connaissances** ouvre la base où se trouve le fichier ; voir « Ajouter depuis Fichiers ou depuis une conversation » plus haut.
+Téléverser dans Fichiers ou joindre un fichier au chat conserve uniquement le fichier. Sa classification comme référence durable ne l’ajoute pas à la base de connaissances. Choisissez **Ajouter à la base de connaissances**, téléversez depuis la page Connaissances ou demandez explicitement à l’Agent d’ajouter un fichier précis en indiquant la base de connaissances. L’Agent vérifie votre demande initiale et vos droits actuels ; une cible ambiguë nécessite une clarification. Le fichier devient consultable après traitement. Un ZIP joint au chat reste un seul fichier, sans décompression ni indexation ; importez ses documents depuis la page Connaissances. Le retrait de la base conserve l’original. Une ancienne demande ne l’ajoute pas à nouveau après retrait ; une nouvelle demande explicite le peut.
 
-Téléverser dans Fichiers ou joindre un fichier au chat conserve uniquement le fichier. Sa classification comme référence durable ne l’ajoute pas à la base de connaissances. Choisissez **Ajouter à la base de connaissances**, téléversez depuis la page Connaissances ou demandez explicitement à l’Agent d’ajouter un fichier précis avec la visibilité souhaitée. L’Agent vérifie votre demande initiale et vos droits actuels ; une cible ambiguë nécessite une clarification. Le fichier devient consultable après traitement. Un ZIP joint au chat reste un seul fichier, sans décompression ni indexation ; importez ses documents depuis la page Connaissances. Le retrait de la base conserve l’original. Une ancienne demande ne l’ajoute pas à nouveau après retrait ; une nouvelle demande explicite le peut.
-
-Après une révision dans **Fichiers**, la base de connaissances conserve la version ajoutée et signale qu’une version plus récente existe. Dans **Fichiers**, choisissez **Ajouter la version N** et sélectionnez le périmètre voulu. Une fois la nouvelle version prête, retirez l’ancienne entrée si vous ne voulez plus la retrouver dans les recherches.
+Après une révision dans **Fichiers**, la base de connaissances conserve la version ajoutée et signale qu’une version plus récente existe. Dans **Fichiers**, choisissez **Ajouter la version N** et sélectionnez la base voulue. Une fois la nouvelle version prête, retirez l’ancienne entrée si vous ne voulez plus la retrouver dans les recherches.
 
 ## État des fichiers
 
@@ -199,17 +185,15 @@ En cas d’échec :
 
 ## Rechercher des fichiers
 
-Lorsque les bases de connaissances sont activées, les actions ci-dessous se font dans l’onglet **Fichiers** de chaque base, sans filtre **Périmètre**. Pour chercher dans plusieurs bases, utilisez la recherche et la recherche approfondie de la liste des bases.
+Les actions ci-dessous se font dans l’onglet **Fichiers** de la page d’une base et portent sur les fichiers de cette base. Pour chercher dans plusieurs bases, utilisez la recherche et la recherche approfondie de la liste des bases.
 
-- Au-dessus de la liste, changez le périmètre Personnel, Espace ou Équipe. Utilisez pour cela le filtre **Périmètre** de la barre d’outils (sur téléphone, sous **Filtres**). Espace indique son nom actuel ; une note précise qui peut rechercher ce périmètre.
-- Si le filtre **Périmètre** propose **Tous**, il réunit les fichiers personnels, de l’espace actuel et de l’équipe que vous pouvez rechercher ; la colonne **Périmètre** indique l’origine de chaque fichier. La page retient votre dernier choix ; à la première ouverture, elle affiche l’espace actuel.
 - Le champ de recherche trouve les noms de fichiers.
-- **Recherche approfondie**, puis Entrée, recherche dans le contenu du périmètre actuel. La note indique nombre et périmètre ; chaque résultat présente le passage et son emplacement, page, section ou paragraphe. Sur téléphone, la liste n’a pas la place du passage : chaque résultat indique l’emplacement de la correspondance, par exemple « Page 3 · Résultat de recherche ».
-- Sans résultat, changez de mots, utilisez un autre périmètre ou **Rechercher par nom de fichier** pour désactiver la recherche approfondie.
+- **Recherche approfondie**, puis Entrée, recherche dans le contenu de cette base. La note indique le nombre de fichiers trouvés ; chaque résultat présente le passage et son emplacement, page, section ou paragraphe. Sur téléphone, la liste n’a pas la place du passage : chaque résultat indique l’emplacement de la correspondance, par exemple « Page 3 · Résultat de recherche ».
+- Sans résultat, changez de mots ou utilisez **Rechercher par nom de fichier** pour désactiver la recherche approfondie.
 - Filtrez état, type et date ; changez le tri si proposé. Chaque bouton de filtre affiche les valeurs choisies ; pour annuler tout un groupe, ouvrez son menu et choisissez **Effacer l’état** ou **Effacer le type**.
-- Avec au moins deux conditions (le mot-clé, chaque état, chaque type et la date comptent chacun pour une), elles sont listées sous la barre d’outils. Retirez-les une à une avec ×, ou choisissez **Tout effacer**. Le périmètre n’y figure pas.
-- Sur téléphone, **Filtres** ouvre un panneau en bas avec les groupes Périmètre, Statut, Type et Date. Les choix s’appliquent aussitôt ; **Afficher N fichiers** ramène à la liste. Le tri et la **Recherche approfondie** restent dans la barre d’outils.
-- Après importation, la liste adopte son périmètre (elle reste sur **Tous** si vous l’affichez), efface recherche et filtres et montre la première page triée par importation récente. Pour une archive encore en traitement, **Retour à la liste des fichiers** permet de suivre les états. **Terminé** actualise de même une fois le traitement fini.
+- Avec au moins deux conditions (le mot-clé, chaque état, chaque type et la date comptent chacun pour une), elles sont listées sous la barre d’outils. Retirez-les une à une avec ×, ou choisissez **Tout effacer**.
+- Sur téléphone, **Filtres** ouvre un panneau en bas avec les groupes Statut, Type et Date. Les choix s’appliquent aussitôt ; **Afficher N fichiers** ramène à la liste. Le tri et la **Recherche approfondie** restent dans la barre d’outils.
+- Après importation, la liste efface recherche et filtres et montre la première page triée par importation récente. Pour une archive encore en traitement, **Retour à la liste des fichiers** permet de suivre les états. **Terminé** actualise de même une fois le traitement fini.
 
 Si l’adresse évolue avec vos filtres, elle conserve recherche, filtres, tri, page et fichier ouvert. Précédent revient aux résultats antérieurs ; actualiser garde votre position. Le lien transmis à un collègue ne donne pas de droits : seuls les fichiers déjà autorisés sont visibles.
 
@@ -217,16 +201,14 @@ Dans ce mode, le clavier fonctionne aussi : Tab atteint un filtre, Entrée l’o
 
 ## Détails d’un fichier
 
-Lorsque les bases de connaissances sont activées, voir « Détails d’un fichier et citations » plus haut pour ce qui change dans les détails.
-
-Ouvrez une ligne pour afficher le fichier dans un lecteur à droite de la page. La liste reste utilisable à côté : une autre ligne change de fichier et le fichier ouvert est mis en évidence. Le lecteur a trois onglets : **Contenu** montre le fichier tel quel (PDF, Word, Markdown et texte ; les autres formats s’ouvrent sur **Paragraphes**), **Paragraphes** liste le texte indexé et **Détails** donne état, visibilité, importateur, date, taille, description et catégories. Échap ou × le ferme.
+Ouvrez une ligne pour afficher le fichier dans un lecteur à droite de la page. La liste reste utilisable à côté : une autre ligne change de fichier et le fichier ouvert est mis en évidence. Le lecteur a trois onglets : **Contenu** montre le fichier tel quel (PDF, Word, Markdown et texte ; les autres formats s’ouvrent sur **Paragraphes**), **Paragraphes** liste le texte indexé et **Détails** donne état, **Base de connaissances** (un lien vers la base du fichier), **Qui a accès** (un résumé d’une ligne ; pour une base d’espace ou d’équipe, **Voir les membres** ouvre son onglet Membres), importateur, date, taille, description et catégories. Échap ou × le ferme.
 
 - Lorsque le fichier est disponible, **Utiliser dans une conversation** démarre une nouvelle conversation avec le fichier joint. Cette action est proposée pour vos importations dans l’espace actuel ; les autres documents restent recherchés automatiquement.
 - Le nombre de citations apparaît sous le nom lorsqu’il a été cité.
 - Depuis une recherche approfondie, le passage correspondant apparaît en premier et surligné.
 - **Voir la source** d’une cellule de matrice affiche le fichier dans le même panneau latéral, passage cité en premier et surligné ; **Retour à la cellule** revient à la réponse. Le nom d’un fichier dans une ligne de la matrice l’ouvre aussi dans ce panneau.
 - La progression reste active même si vous fermez les détails. Un échec y explique sa raison et propose **Réessayer**.
-- Avec les autorisations nécessaires, changez la visibilité, extrayez vers un tableau ou supprimez depuis le menu **⋯** du lecteur. Changer la visibilité d’un fichier ajouté par quelqu’un d’autre demande un motif d’au moins 10 caractères.
+- Avec les autorisations nécessaires, déplacez le fichier vers une autre base, extrayez vers un tableau ou supprimez depuis le menu **⋯** du lecteur. Si vous ne pouvez pas déplacer le fichier, **Déplacer vers une autre base de connaissances…** en indique la raison.
 - Si **Contenu** ne peut pas s’afficher, l’onglet explique pourquoi. **Réessayer l’aperçu**, si proposé, ne nécessite pas de fermer le lecteur. Si le contenu est lisible mais non affichable, téléchargez l’original. En cas de perte d’accès ou de fichier inaccessible, vérifiez vos droits ou contactez son responsable.
 
 ## Vérifier la source et restaurer l’original
@@ -281,7 +263,7 @@ Les membres de l’espace peuvent ajouter des fichiers, renommer la matrice et r
 
 L’étape où vous cliquez sur **Créer** pour une nouvelle matrice demande **Qui peut la voir** :
 
-- **Membres de l’espace** (par défaut) : comme avant, les membres de l’espace actuel voient la matrice dans la liste et sur l’accueil et peuvent l’ouvrir ; chaque ligne suit toujours leur propre accès au fichier.
+- **Membres de l’espace** (par défaut) : les membres de l’espace actuel voient la matrice dans la liste et sur l’accueil et peuvent l’ouvrir ; chaque ligne suit toujours leur propre accès au fichier.
 - **Moi uniquement** : vous seul pouvez voir et utiliser la matrice, pas même les administrateurs d’espace ou d’équipe. Vos fichiers personnels s’ajoutent aux fichiers proposés, et la liste et le haut de la page de la matrice affichent **Moi uniquement**.
 
 Si vous sélectionnez des fichiers qui comprennent vos fichiers personnels (par exemple dans votre base personnelle) puis **Ouvrir comme matrice**, **Qui peut la voir** commence sur **Moi uniquement** et en donne la raison : les fichiers personnels ne vont que dans des matrices visibles par vous seul. Choisir **Membres de l’espace** affiche un avertissement ; la création échoue alors, et le message vous invite à revenir à **Moi uniquement** ou à déplacer d’abord ces fichiers dans l’espace actuel.
@@ -292,7 +274,6 @@ Pour une matrice existante, son créateur choisit sur ordinateur **⋯** → **R
 - Pour la rendre visible pour les membres de l’espace, la matrice ne doit contenir aucun fichier personnel. Le message liste ces fichiers ; retirez-les de la matrice et réessayez.
 - Les matrices visibles pour vous uniquement ne peuvent pas avoir d’usage pour la navigation des sources, et leur enregistrement comme modèle ne peut pas inclure de fichiers personnels ; le message liste les fichiers à retirer d’abord. Leurs exécutions comptent dans la limite d’exécutions simultanées de l’espace.
 - Quand vous supprimez votre compte, vos matrices visibles pour vous uniquement sont supprimées avec leurs cellules, exécutions et historique ; les matrices visibles pour les membres de l’espace sont conservées.
-- Si votre administrateur désactive ensuite la fonction, les matrices visibles pour vous uniquement restent visibles pour vous seul et gardent leurs fichiers personnels, mais vous ne pouvez plus en créer ni changer qui peut voir une matrice.
 
 ### Exécuter et relancer
 
@@ -352,16 +333,16 @@ Un ensemble de questions fréquent peut être enregistré avec **Enregistrer com
 
 ## Extraire les champs vers un tableau
 
-Pour des fichiers similaires, comme comptes de résultat mensuels ou contrats, un **tableau d’extraction** définit les champs à récupérer, par exemple chiffre d’affaires et bénéfice net. Chaque fichier donne une ligne ; les résultats sont consultables dans la base et interrogeables en conversation.
+Pour des fichiers similaires, comme comptes de résultat mensuels ou contrats, un **tableau d’extraction** définit les champs à récupérer, par exemple chiffre d’affaires et bénéfice net. Selon les paramètres d’extraction du tableau, un fichier produit une ou plusieurs lignes. Les résultats sont consultables dans la base et interrogeables en conversation.
 
-1. Ouvrez **Modèles → Nouveau modèle → Tableau d’extraction (extraire à l’importation)**. Décrivez les champs, vérifiez et enregistrez.
+1. Ouvrez **Tables d’extraction → Nouvelle table d’extraction**. Décrivez les champs, vérifiez et enregistrez.
 2. Dans les détails ou le menu du fichier, **Extraire vers un tableau** demande quel tableau utiliser. Plusieurs fichiers peuvent être sélectionnés ensemble. Pour Excel, choisissez directement le tableau à l’importation.
-3. Une fois terminé, ouvrez **Résultats extraits**. Chaque cellule renvoie au texte source, avec un emplacement indiqué comme dans une matrice de documents.
+3. Une fois terminé, ouvrez le tableau sous **Résultats extraits**, dans l’onglet **Tables d’extraction**. Chaque cellule renvoie au texte source, avec un emplacement indiqué comme dans une matrice de documents.
 4. **Ne pas extraire**, sous **Extraire vers un tableau**, arrête l’extraction sans retirer le fichier de la recherche textuelle.
 
 Seuls les résultats des fichiers que vous pouvez lire s’affichent : ceux des fichiers personnels d’autres membres n’apparaissent ni dans la base ni en conversation.
 
-L’extraction suit une file et un quota quotidien ; elle peut donc prendre du temps lorsque les fichiers sont nombreux. La vue **Modèles** contient deux sortes d’éléments : les modèles sont des ensembles réutilisables de questions de matrice (enregistrez une matrice comme modèle, puis appliquez-le à une nouvelle matrice) ; les tableaux d’extraction sont des ensembles de champs extraits automatiquement à l’importation, avec leurs résultats dans **Résultats extraits**. Lorsque les bases de connaissances sont activées, les tables d’extraction et leurs résultats se trouvent toutes deux sous **Tables d’extraction**, où **Nouvelle table d’extraction** en crée une, et **Modèles** ne contient plus que les modèles de matrice.
+L’extraction suit une file et un quota quotidien ; elle peut donc prendre du temps lorsque les fichiers sont nombreux. Modèles et tableaux d’extraction sont distincts : les modèles, dans l’onglet **Modèles**, sont des ensembles réutilisables de questions de matrice (enregistrez une matrice comme modèle, puis appliquez-le à une nouvelle matrice) ; les tableaux d’extraction, dans l’onglet **Tables d’extraction**, sont des ensembles de champs extraits automatiquement à l’importation, avec leurs résultats sous **Résultats extraits** dans le même onglet.
 
 ## Sources dans les réponses et rapports
 
@@ -372,7 +353,7 @@ Une phrase utilisant la base porte un numéro de citation permettant de vérifie
 Le repère comporte une petite icône de document et poursuit la numérotation des citations de données.
 
 - Cliquez pour ouvrir sous la phrase nom, emplacement et passage avec la partie pertinente surlignée. Recliquez ou **×** pour fermer. Dans un tableau, la fiche s’ouvre dessous. Elle est disponible à la fin de la réponse.
-- **Ouvrir dans la base de connaissances** affiche le fichier sur le passage cité. Un fichier supprimé ou un espace inaccessible provoque une explication.
+- **Ouvrir dans la base de connaissances** affiche le fichier dans sa base, sur le passage cité. Si le fichier a été supprimé ou si vous n’y avez pas accès, la page indique que la base de connaissances est introuvable.
 - Si une nouvelle analyse a fait disparaître le passage, la fiche indique une source actualisée. Ouvrez la base pour le dernier contenu.
 - Sans accès, le repère est atténué et indique uniquement une source restreinte, sans nom ni contenu. Une suppression indique une source indisponible.
 - Si l’ancien passage reste lisible après nouvelle analyse, il est présenté comme provenant d’un traitement antérieur, sans remplacement automatique.
@@ -393,7 +374,7 @@ Depuis le menu **⋯** du lecteur de fichier, la suppression après confirmation
 
 ## Problèmes d’importation
 
-La fenêtre explique les refus, reste ouverte et garde votre périmètre.
+La fenêtre explique les refus, reste ouverte et garde la base choisie.
 
 - **Impossible d’ajouter à la base** : format incompatible. Consultez les formats proposés ou exportez en PDF.
 - **Transfert interrompu** : réseau coupé pendant l’envoi, souvent par une limite de passerelle d’entreprise. Si seuls les gros fichiers échouent, demandez au responsable du déploiement d’augmenter la limite. Pour un incident isolé, **Réessayer** relance le même fichier.

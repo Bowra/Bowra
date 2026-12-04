@@ -5,13 +5,17 @@ import { ConfigurationFieldHelp } from "@/components/settings/configuration-fiel
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
-import { AlertCircle, ChevronDown, ChevronRight, CircleCheck, Copy, History, Info, Lock, RotateCcw } from "@/components/icons";
+import { AlertCircle, CircleCheck, Copy, History, Info, Lock, RotateCcw } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
+import { Banner, type BannerTone } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Disclosure, DisclosureChevron, useDisclosure } from "@/components/ui/disclosure";
 import { ListTime } from "@/components/ui/list-time";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { SaveBar } from "@/components/ui/save-bar";
+import { EmptyState } from "@/components/ui/state-block";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import {
   getSpaceInstructions,
   listSpaceInstructionVersions,
@@ -303,16 +307,41 @@ type Editor = ReturnType<typeof useSpaceInstructionsEditor>;
 
 // ── Shared pieces ───────────────────────────────────────────────────────────
 
-const ICONS = { info: Info, alert: AlertCircle, lock: Lock };
+const ICONS = { info: Info, alert: AlertCircle, lock: Lock, restore: RotateCcw, check: CircleCheck };
+type NoticeTone = "neutral" | "accent" | "danger" | "warning" | "positive";
+const BANNER_TONES: Record<NoticeTone, BannerTone> = {
+  neutral: "neutral",
+  accent: "info",
+  danger: "error",
+  warning: "warning",
+  positive: "success",
+};
 
-function InlineNotice({ tone, icon, children, action }: { tone?: "neutral" | "accent" | "danger" | "warning" | "positive"; icon: keyof typeof ICONS | "restore" | "check"; children: ReactNode; action?: ReactNode }) {
-  const Icon = icon === "restore" ? RotateCcw : icon === "check" ? CircleCheck : ICONS[icon];
+/**
+ * A condition of the editor (read-only, restoring an older version, a conflict, a save result) as the shared Banner,
+ * keeping its own glyph. `inline` above the field and in the dialog; `page` for the read-only page.
+ */
+function EditorBanner({
+  tone = "neutral",
+  icon,
+  children,
+  action,
+  layout = "inline",
+  announce,
+}: {
+  tone?: NoticeTone;
+  icon: keyof typeof ICONS;
+  children: ReactNode;
+  action?: ReactNode;
+  layout?: "page" | "inline";
+  /** `off` for a condition that is there when the editor opens (read-only, archived). */
+  announce?: "off";
+}) {
+  const Icon = ICONS[icon];
   return (
-    <div className={styles.notice} data-tone={tone ?? "neutral"} role={tone === "danger" ? "alert" : "status"}>
-      <Icon size={14} aria-hidden />
-      <span>{children}</span>
-      {action}
-    </div>
+    <Banner tone={BANNER_TONES[tone]} icon={<Icon />} layout={layout} announce={announce} actions={action}>
+      {children}
+    </Banner>
   );
 }
 
@@ -371,7 +400,8 @@ function VersionItem({
   const t = useTranslations("settings.space_instructions");
   const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
-  const bodyId = useId();
+  // The history opens one version at a time, so the list owns which one is open.
+  const disclosure = useDisclosure({ open, onOpenChange: onToggle });
   const current = editor.saved?.version === item.version;
   const isNew = editor.stale?.version === item.version;
   const isBase = editor.stale?.base === item.version;
@@ -389,64 +419,70 @@ function VersionItem({
   ].filter(Boolean);
   return (
     <li>
-      <button type="button" className={styles.versionRow} data-state={isNew ? "new" : picked ? "picked" : undefined} aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+      <button {...disclosure.triggerProps} className={styles.versionRow} data-state={isNew ? "new" : picked ? "picked" : undefined}>
         <span className={styles.versionName}>
           {t("version_label", { version: item.version })}
           {current && !isNew ? <Badge tone="accent" size="sm">{t("history_current")}</Badge> : null}
           {isNew ? <Badge tone="warning" size="sm">{t("stale_badge")}</Badge> : null}
           {picked ? <Badge tone="accent" size="sm">{t("restoring_badge")}</Badge> : null}
         </span>
-        {open ? <ChevronDown size={14} className={styles.versionChevron} aria-hidden /> : <ChevronRight size={14} className={styles.versionChevron} aria-hidden />}
+        <span className={styles.versionChevron}>
+          <DisclosureChevron open={open} />
+        </span>
         <span className={styles.versionMeta}>
           {item.created_by_name} · <ListTime value={item.created_at} />
           {notes.map((text) => ` · ${text}`)}
         </span>
         {!open ? <span className={styles.versionPreview}>{item.content ? item.content.split("\n")[0] : t("version_cleared")}</span> : null}
       </button>
-      {open ? (
-        <div id={bodyId} className={styles.versionBody}>
-          {full || !comparable ? (
-            <pre className={styles.fullText}>{item.content || t("version_cleared")}</pre>
-          ) : (
-            <DiffView
-              rows={rows}
-              limit={8}
-              caption={compareBase ? t("history_compare", { version: compareBase.version }) : t("history_first")}
-            />
-          )}
-          <div className={styles.versionActions}>
-            {isNew ? (
-              added.length ? (
+      {/* The panel stays in the page while closed (hidden), so the trigger's aria-controls always points at it. Its
+       * class (a grid) is set only while open: a display rule would override `hidden`. */}
+      <div {...disclosure.panelProps} className={styles.versionBody}>
+        {open ? (
+          <>
+            {full || !comparable ? (
+              <pre className={styles.fullText}>{item.content || t("version_cleared")}</pre>
+            ) : (
+              <DiffView
+                rows={rows}
+                limit={8}
+                caption={compareBase ? t("history_compare", { version: compareBase.version }) : t("history_first")}
+              />
+            )}
+            <div className={styles.versionActions}>
+              {isNew ? (
+                added.length ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void copyTextWithFallback(added.join("\n"), t("copy_prompt")).then((ok) => setCopied(ok))}
+                  >
+                    <Copy size={14} aria-hidden />
+                    {copied ? t("copied") : t("stale_copy")}
+                  </Button>
+                ) : null
+              ) : !current && editor.saved?.can_edit ? (
                 <Button
                   size="sm"
-                  variant="ghost"
-                  onClick={() => void copyTextWithFallback(added.join("\n"), t("copy_prompt")).then((ok) => setCopied(ok))}
+                  variant="secondary"
+                  onClick={() => {
+                    editor.restore(item);
+                    onRestored?.();
+                  }}
                 >
-                  <Copy size={14} aria-hidden />
-                  {copied ? t("copied") : t("stale_copy")}
+                  <RotateCcw size={14} aria-hidden />
+                  {t("restore")}
                 </Button>
-              ) : null
-            ) : !current && editor.saved?.can_edit ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  editor.restore(item);
-                  onRestored?.();
-                }}
-              >
-                <RotateCcw size={14} aria-hidden />
-                {t("restore")}
-              </Button>
-            ) : null}
-            {comparable ? (
-              <Button size="sm" variant="ghost" aria-pressed={full} onClick={() => setFull((value) => !value)}>
-                {full ? t("history_diff") : t("history_full")}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+              ) : null}
+              {comparable ? (
+                <Button size="sm" variant="ghost" aria-pressed={full} onClick={() => setFull((value) => !value)}>
+                  {full ? t("history_diff") : t("history_full")}
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -460,12 +496,8 @@ function VersionHistory({ editor, onRestored }: { editor: Editor; onRestored?: (
   }, [editor.stale]);
   const versions = editor.versions ?? [];
   if (!versions.length) {
-    return (
-      <div className={styles.empty}>
-        <b>{t("history_empty_title")}</b>
-        <span>{t("history_empty_body")}</span>
-      </div>
-    );
+    // No saved version yet; part of the editor on arrival, so it is not announced.
+    return <EmptyState layout="list" title={t("history_empty_title")} body={t("history_empty_body")} announce="off" />;
   }
   return (
     <ul className={styles.versions} aria-label={t("history_title")}>
@@ -500,17 +532,43 @@ function HistoryRail({ editor }: { editor: Editor }) {
   );
 }
 
-function HistoryDisclosure({ editor, expanded, onClick, className }: { editor: Editor; expanded?: boolean; onClick: () => void; className?: string }) {
+/** The history's name and size, shared by the dialog's disclosure and the narrow page's sheet button. */
+function useHistorySummary(editor: Editor) {
   const t = useTranslations("settings.space_instructions");
   const count = editor.versions?.length ?? 0;
-  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return {
+    label: editor.stale ? t("stale_disclosure", { version: editor.stale.version }) : t("history_title"),
+    meta: count ? t("history_count", { count }) : t("history_empty_title"),
+  };
+}
+
+/** In the dialog the history opens in place, below the field. */
+function HistoryDisclosure({ editor, open, onOpenChange }: { editor: Editor; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("settings.space_instructions");
+  const summary = useHistorySummary(editor);
   return (
-    <button type="button" className={`${styles.disclosure}${className ? ` ${className}` : ""}`} aria-expanded={expanded} onClick={onClick}>
-      <History size={14} aria-hidden />
-      <span>{editor.stale ? t("stale_disclosure", { version: editor.stale.version }) : t("history_title")}</span>
-      <span>{count ? t("history_count", { count }) : t("history_empty_title")}</span>
-      <Chevron size={14} aria-hidden />
-    </button>
+    <Disclosure
+      appearance="row"
+      icon={<History size={14} />}
+      summary={summary.label}
+      meta={summary.meta}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      <VersionHistory editor={editor} />
+      <p className={styles.railNote}>{t("restore_hint")}</p>
+    </Disclosure>
+  );
+}
+
+/** On a narrow page the rail is hidden; this button opens the history as a sheet. */
+function HistorySheetButton({ editor, onOpen }: { editor: Editor; onOpen: () => void }) {
+  const summary = useHistorySummary(editor);
+  return (
+    <Button className={styles.narrowOnly} icon={History} aria-haspopup="dialog" onClick={onOpen}>
+      {summary.label}
+      <span className={styles.historyMeta}>{summary.meta}</span>
+    </Button>
   );
 }
 
@@ -521,7 +579,7 @@ function EditorNotices({ editor }: { editor: Editor }) {
   return (
     <>
       {editor.restoring ? (
-        <InlineNotice
+        <EditorBanner
           tone="accent"
           icon="restore"
           action={
@@ -531,17 +589,17 @@ function EditorNotices({ editor }: { editor: Editor }) {
           }
         >
           {t("restoring_notice", { version: editor.restoring.version, next: saved.version + 1, current: saved.version })}
-        </InlineNotice>
+        </EditorBanner>
       ) : null}
       {editor.stale ? (
-        <InlineNotice tone="danger" icon="alert">
+        <EditorBanner tone="danger" icon="alert">
           {t("error_stale", { version: editor.stale.version })}
-        </InlineNotice>
+        </EditorBanner>
       ) : null}
       {editor.message ? (
-        <InlineNotice tone={editor.message.tone} icon={editor.message.icon}>
+        <EditorBanner tone={editor.message.tone} icon={editor.message.icon}>
           {editor.message.text}
-        </InlineNotice>
+        </EditorBanner>
       ) : null}
     </>
   );
@@ -600,18 +658,20 @@ function VersionLine({ editor, counterId, counter = true }: { editor: Editor; co
   );
 }
 
-function ReadOnlyBody({ editor }: { editor: Editor }) {
+function ReadOnlyBody({ editor, layout }: { editor: Editor; layout: "page" | "inline" }) {
   const t = useTranslations("settings.space_instructions");
   const saved = editor.saved!;
   const names = saved.administrators.join(t("name_separator"));
   return (
     <>
       {saved.archived ? (
-        <InlineNotice tone="warning" icon="lock">
+        <EditorBanner tone="warning" icon="lock" layout={layout} announce="off">
           {t("error_archived")}
-        </InlineNotice>
+        </EditorBanner>
       ) : (
-        <InlineNotice icon="lock">{names ? t("read_only_names", { names }) : t("read_only")}</InlineNotice>
+        <EditorBanner icon="lock" layout={layout} announce="off">
+          {names ? t("read_only_names", { names }) : t("read_only")}
+        </EditorBanner>
       )}
       {saved.content ? <p className={styles.readOnly}>{saved.content}</p> : <p className={styles.readOnly}>{t("read_only_empty")}</p>}
       {saved.version > 0 ? <VersionLine editor={editor} counter={false} /> : null}
@@ -619,21 +679,19 @@ function ReadOnlyBody({ editor }: { editor: Editor }) {
   );
 }
 
-function LoadState({ editor }: { editor: Editor }) {
+/** Loading, or why the instructions could not load, in place of the editor: `page` on the page, `plain` in the dialog. */
+function LoadState({ editor, layout }: { editor: Editor; layout: "page" | "plain" }) {
   const t = useTranslations("settings.space_instructions");
   if (editor.loading) return <LoadingSkeleton variant="form" rows={3} label={t("loading")} />;
+  // No access to this Space's instructions is a neutral state, not a failure; both offer to load again.
+  const denied = editor.loadError === t("load_denied");
   return (
-    <InlineNotice
-      tone="danger"
-      icon="alert"
-      action={
-        <Button size="sm" variant="secondary" onClick={() => void editor.load()}>
-          {t("retry")}
-        </Button>
-      }
-    >
-      {editor.loadError ?? t("load_failed")}
-    </InlineNotice>
+    <EmptyState
+      kind={denied ? "forbidden" : "error"}
+      layout={layout}
+      title={editor.loadError ?? t("load_failed")}
+      primaryAction={{ label: t("retry"), onClick: () => void editor.load() }}
+    />
   );
 }
 
@@ -662,7 +720,15 @@ export function SpaceInstructions() {
   const t = useTranslations("settings.space_instructions");
   const space = useSpace();
   const workspaceId = space.activeId;
-  if (!workspaceId) return <InlineNotice icon="info">{t("no_active_space")}</InlineNotice>;
+  if (!workspaceId) {
+    // Without a Space the page keeps its head and says what to do instead of the editor.
+    return (
+      <div className={styles.page}>
+        <SettingsPageHeader title={t("title")} description={t("subtitle")} />
+        <EmptyState title={t("no_active_space")} />
+      </div>
+    );
+  }
   return <SpaceInstructionsPage key={workspaceId} workspaceId={workspaceId} />;
 }
 
@@ -675,26 +741,23 @@ export function SpaceInstructionsPage({ workspaceId }: { workspaceId: string }) 
   const saved = editor.saved;
   return (
     <div className={styles.page}>
-      <header className="ui-page-head">
-        <h1 className="ui-page-title">{t("title")}</h1>
-        <p className="ui-page-desc">{t("subtitle")}</p>
-      </header>
+      <SettingsPageHeader title={t("title")} description={t("subtitle")} />
       {!saved ? (
-        <LoadState editor={editor} />
+        <LoadState editor={editor} layout="page" />
       ) : !saved.can_edit ? (
-        <ReadOnlyBody editor={editor} />
+        <ReadOnlyBody editor={editor} layout="page" />
       ) : (
         <>
           <div className={styles.split}>
             <div className={styles.editor}>
               <EditorNotices editor={editor} />
               {editor.savedAs !== null && !editor.dirty ? (
-                <InlineNotice tone="positive" icon="check">
+                <EditorBanner tone="positive" icon="check">
                   {t("saved_as", { version: editor.savedAs ?? 0 })}
-                </InlineNotice>
+                </EditorBanner>
               ) : null}
               <EditorField editor={editor} id={fieldId} />
-              <HistoryDisclosure editor={editor} className={styles.narrowOnly} onClick={() => setHistorySheet(true)} />
+              <HistorySheetButton editor={editor} onOpen={() => setHistorySheet(true)} />
             </div>
             <HistoryRail editor={editor} />
           </div>
@@ -742,10 +805,10 @@ function PrefillReview({ editor, prefill, reviewed, onReviewed }: { editor: Edit
   }, [diff, saved.content]);
   return (
     <>
-      <InlineNotice tone="warning" icon="alert">
+      <EditorBanner tone="warning" icon="alert">
         <b>{tPrefill("banner")}</b>
         <span className={styles.bannerMeta}>{tPrefill("banner_meta", { proposer: prefill.proposer, count: prefill.evidenceCount, candidate: prefill.candidateId })}</span>
-      </InlineNotice>
+      </EditorBanner>
       <section className={styles.review} aria-label={t("review_title")}>
         <div className={styles.reviewHead}>
           <b>{t("review_title")}</b>
@@ -754,7 +817,7 @@ function PrefillReview({ editor, prefill, reviewed, onReviewed }: { editor: Edit
         </div>
         <DiffView rows={rows} />
         {similar !== null ? (
-          <InlineNotice icon="info">{t("similar_line", { line: similar })}</InlineNotice>
+          <EditorBanner icon="info">{t("similar_line", { line: similar })}</EditorBanner>
         ) : null}
       </section>
       <label className={styles.check}>
@@ -908,9 +971,9 @@ export function SpaceInstructionsDialog({
     <Dialog title={t("dialog_title", { name })} width={720} presentation="sheet" busy={editor.saving} onClose={requestClose} footer={footer}>
       <div className={styles.dialog}>
         {!saved ? (
-          <LoadState editor={editor} />
+          <LoadState editor={editor} layout="plain" />
         ) : !saved.can_edit ? (
-          <ReadOnlyBody editor={editor} />
+          <ReadOnlyBody editor={editor} layout="inline" />
         ) : step === "review" && prefill ? (
           <PrefillReview editor={editor} prefill={prefill} reviewed={reviewed} onReviewed={setReviewed} />
         ) : (
@@ -918,13 +981,7 @@ export function SpaceInstructionsDialog({
             <p className={styles.subtitle}>{t("subtitle")}</p>
             <EditorNotices editor={editor} />
             <EditorField editor={editor} id={fieldId} />
-            <HistoryDisclosure editor={editor} expanded={historyOpen} onClick={() => setHistoryOpen((value) => !value)} />
-            {historyOpen ? (
-              <>
-                <VersionHistory editor={editor} />
-                <p className={styles.railNote}>{t("restore_hint")}</p>
-              </>
-            ) : null}
+            <HistoryDisclosure editor={editor} open={historyOpen} onOpenChange={setHistoryOpen} />
           </>
         )}
       </div>

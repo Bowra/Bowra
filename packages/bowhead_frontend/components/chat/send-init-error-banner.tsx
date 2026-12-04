@@ -3,8 +3,8 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
-import { AlertTriangle } from "@/components/icons";
-import { appPath } from "@/lib/base-path";
+import { Banner } from "@/components/ui/banner";
+import { ButtonLink } from "@/components/ui/button-link";
 import {
   getChatSendErrorMessage,
   resolveModelUnconfiguredPresentation,
@@ -41,34 +41,20 @@ export function SendInitErrorBanner({
   const message = presentation?.message ?? getChatSendErrorMessage(reasonCode);
   const showCta = reasonCode === "team_model_unconfigured" && presentation?.canAct;
 
+  // A full-width condition under the top bar: the shared strip Banner, announced as an error. Configure follows the
+  // message instead of sitting in the strip's actions at the far end: the send failure also raises an error toast that
+  // stays until closed, and the toast stack covers the strip's right end (checked on 116, 1.8.9).
   return (
-    <div
-      role="alert"
-      aria-live="assertive"
-      data-testid="send-init-error"
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "10px 16px",
-        color: "var(--c-danger)",
-        background: "color-mix(in srgb, var(--c-danger) 8%, var(--c-bg))",
-        borderBottom: "1px solid color-mix(in srgb, var(--c-danger) 24%, var(--c-line))",
-        fontSize: "0.8125rem",
-        lineHeight: 1.45,
-      }}
-    >
-      <AlertTriangle size={15} aria-hidden="true" />
-      <span>{message}</span>
+    <Banner layout="strip" tone="error" data-testid="send-init-error">
+      {message}
       {showCta ? (
-        <a
-          href={appPath("/team/settings/models/")}
-          data-testid="send-init-error-configure"
-          style={{ color: "inherit", fontWeight: 600, textDecoration: "underline", whiteSpace: "nowrap" }}
-        >
-          {t("configure")}
-        </a>
+        <>
+          {" "}
+          <ButtonLink href="/team/settings/models/" variant="plain" size="sm" data-testid="send-init-error-configure">
+            {t("configure")}
+          </ButtonLink>
+        </>
       ) : null}
-    </div>
+    </Banner>
   );
 }

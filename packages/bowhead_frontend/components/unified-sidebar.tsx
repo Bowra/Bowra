@@ -62,7 +62,6 @@ import {
   pinSession,
   renameSession,
   restoreSession,
-  undeleteSession,
   unpinSession,
 } from "@/lib/api";
 import { fetchMe, type MeUser } from "@/lib/auth-api";
@@ -76,6 +75,7 @@ import {
   activeSidebarDestination,
   resolveSidebarActiveContext,
   visibleSidebarNavigation,
+  type ActiveSidebarDestination,
   type SidebarGroupId,
   type SidebarGroupItem,
   type SidebarPrimaryId,
@@ -165,7 +165,6 @@ export interface UnifiedSidebarSessions {
   onDelete?: (
     sessionId: string,
   ) => SessionMutationResult | Promise<SessionMutationResult>;
-  onUndelete?: (sessionId: string) => void | Promise<void>;
   /** Persist a session rename; defaults to the sessions API. */
   onRename?: (sessionId: string, title: string) => Promise<unknown>;
 }
@@ -182,6 +181,8 @@ interface UnifiedSidebarProps {
   archiveEnabled?: boolean;
   /** Settings tab rendered by the current page (SettingsShell), refining the route-derived highlight. */
   settingsActiveTab?: SettingsTabId;
+  /** Destination the current page names when its route does not (Home while an Agent is being created). */
+  sidebarDestination?: ActiveSidebarDestination;
 }
 
 export type NewWorkResult = "created" | "cancelled" | "navigating";
@@ -210,6 +211,7 @@ export function UnifiedSidebar({
   preferCompactDesktop = false,
   archiveEnabled = false,
   settingsActiveTab,
+  sidebarDestination,
 }: UnifiedSidebarProps) {
   const { brand } = useBrand();
   const t = useTranslations("sidebar");
@@ -308,6 +310,7 @@ export function UnifiedSidebar({
     search: currentSearch ? `?${currentSearch}` : "",
     appBasePath: basePath(),
     currentSessionId,
+    pageDestination: sidebarDestination,
   });
   const active = activeContext.destination;
   const compactRecentCurrent =
@@ -711,8 +714,6 @@ export function UnifiedSidebar({
     [sessions],
   );
 
-  // feedback-triage-2026-08-24: customer “对话要可以删掉”. Soft deletion + 8-second undo,
-  // no confirmation modal; undo Toast is standard for reversible deletion, extra modal adds friction.
   // Deleting current session first confirms unsaved canvas changes (same as archive), then returns home.
   const handleDelete = useCallback(
     async (sessionId: string) => {
@@ -741,18 +742,6 @@ export function UnifiedSidebar({
       return "success" as const;
     },
     [currentSessionId, router, sessions],
-  );
-
-  const handleUndelete = useCallback(
-    async (sessionId: string) => {
-      if (sessions?.onUndelete) {
-        await sessions.onUndelete(sessionId);
-        return;
-      }
-      await undeleteSession(sessionId);
-      notifySessionListChanged();
-    },
-    [sessions],
   );
 
   const handleNav = useCallback(
@@ -852,7 +841,6 @@ export function UnifiedSidebar({
       onArchive={archiveEnabled ? handleArchive : undefined}
       onRestore={archiveEnabled ? handleRestore : undefined}
       onDelete={handleDelete}
-      onUndelete={handleUndelete}
       onRename={sessions?.onRename ?? renameSession}
       onNavigateSearchResult={(event, item) =>
         void handleSearchResult(event, item)
@@ -1547,16 +1535,6 @@ function CompactNavGroup({
           <div className="unified-sidebar-flyout-title" aria-hidden="true">
             {translate(item.labelKey)}
           </div>
-          {item.expandOnly || item.id === "agents" ? null : (
-            <CompactNavLink
-              route={item.route}
-              className="is-overview"
-              active={activeLeafId === item.id}
-              onNavigate={onNavigate}
-            >
-              {item.id === "capabilities" ? translate(item.labelKey) : translate("overview")}
-            </CompactNavLink>
-          )}
           {item.children.map((child) => (
             <CompactNavLink
               key={child.id}

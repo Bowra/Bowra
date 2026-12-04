@@ -529,19 +529,6 @@ def test_injection_in_prompt_append_is_dropped_at_resolve() -> None:
     assert ok.system_prompt.endswith("金额一律人民币。")
 
 
-def test_consultant_disable_warns_about_losing_deck_output() -> None:
-    """停用 consultant = 团队失去产 deck 的能力，admin 点之前必须被告知。
-
-    116 真机实测（2026-08-04）：停用后 Lead 改派 compute 做同一个「做成 PPT」的请求，
-    turn 照常 completed 但 **产不出 .pptx**（两轮停用态 artifact 11/14 个、`.pptx` 均为 0；
-    启用态那轮 26 个里有 1 个 consultant-deck.pptx）。
-    ⚠ 只看 task 文本（Lead 会写「输出为可下载的 PPTX」）或 turn 状态会误判成降级成功。
-    """
-    from bowhead_core.builtin_subagent_override import DISABLE_WARNINGS
-
-    assert DISABLE_WARNINGS.get("consultant") == "disables_deck_output"
-
-
 def test_every_disable_warning_code_has_bilingual_copy() -> None:
     """每个警告码都必须有 zh/en 文案，否则 UI 的 t(`disable_warning_${code}`) 会把 key 当文案显示。
 

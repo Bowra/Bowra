@@ -24,7 +24,7 @@ KB_AUDIT_EVENTS = frozenset(
         "kb.parse_failed",
         "kb.deleted",
         "kb.scope_changed",
-        # ─── knowledge bases (organization phase 1, behind FEATURE_KNOWLEDGE_BASES) ───
+        # ─── knowledge bases (organization phase 1) ───
         "kb.knowledge_base_created",
         "kb.knowledge_base_updated",
         "kb.knowledge_base_deleted",

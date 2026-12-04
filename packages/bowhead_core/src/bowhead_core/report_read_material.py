@@ -11,6 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from bowhead_core.ordinary_lead_continuation import OrdinaryContinuationUnavailable, content_hash
 
+#: The fixed step summaries of a report read (``subagent._prettify_output_preview``). They carry no report content,
+#: so the browser event projection keeps them while it blanks every other reader preview.
+READ_REPORT_STEP_SUMMARY = ("已读取报告", "Read report")
+READ_OTHER_REPORT_STEP_SUMMARY = ("已读取另一个会话的报告", "Read a report from another conversation")
+READ_REPORT_STEP_SUMMARIES = frozenset((*READ_REPORT_STEP_SUMMARY, *READ_OTHER_REPORT_STEP_SUMMARY))
+
 _VALIDATION_PASS: ContextVar[dict[Any, Any] | None] = ContextVar("report_read_validation_pass", default=None)
 
 
@@ -110,7 +116,11 @@ def forget_removed_report_sections(ctx: Any, section_ids: set[str]) -> None:
 async def validate_report_read(ctx: Any, record: dict[str, Any]) -> None:
     try:
         observation = ReportReadObservation.model_validate(record["observation"])
-        if any(getattr(observation, name) != getattr(ctx, name, None) for name in ("team_id", "user_id", "workspace_id", "session_id")):
+        # A read may be of another of the user's conversations in this Space (cross-conversation results tech
+        # design §5.3); the reader checks that conversation's boundary again in ``validate``.
+        if any(getattr(observation, name) != getattr(ctx, name, None) for name in ("team_id", "user_id", "workspace_id")):
+            raise ValueError("Report read scope changed")
+        if not observation.session_id or not getattr(ctx, "session_id", None):
             raise ValueError("Report read scope changed")
         if observation.result_hash != record["result_hash"]:
             raise ValueError("Report read observation changed")

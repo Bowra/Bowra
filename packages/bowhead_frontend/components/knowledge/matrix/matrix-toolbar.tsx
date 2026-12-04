@@ -14,7 +14,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
-import { MenuFloating, useMenu, useMenuItem } from "@/components/ui/menu";
+import { Meter } from "@/components/ui/progress";
 import {
   FILE_SORT,
   type MatrixSort,
@@ -28,11 +28,13 @@ import {
 } from "@/lib/kb-matrix/review";
 import type { MatrixColumnVM } from "@/lib/kb-matrix/types";
 
-import { IconCaret, IconMag, IconSort, IconX } from "../kb-icons";
+import { IconMag, IconSort, IconX } from "../kb-icons";
 
 type Translator = ReturnType<typeof useTranslations<"kbMatrix">>;
 
 const ALL = "all";
+/** The sort menu's "Original Order" choice (column ids and FILE_SORT never start with a NUL character). */
+const NO_SORT = "\u0000none";
 
 /** "大于" for numbers, "晚于" for dates. */
 function opLabel(t: Translator, op: ValueFilterOp, type: string): string {
@@ -60,75 +62,43 @@ function sortOrderLabel(t: Translator, dir: "asc" | "desc", column: MatrixColumn
   return t(`sort_${short ? "short_" : ""}${dir}_${family}` as never);
 }
 
-function MenuChoice({ label, checked, onSelect }: { label: string; checked: boolean; onSelect: () => void }) {
-  const item = useMenuItem({ label, checked, role: "menuitemradio", onSelect });
-  return (
-    <button type="button" {...item}>
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function MenuGroup({ label, children }: { label: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <div role="group" aria-labelledby={id}>
-      <div className="kb-pop-label" id={id} role="presentation">
-        {label}
-      </div>
-      {children}
-    </div>
-  );
-}
-
+/** Sort: a field group ("Original Order", the file, then each column) and, once sorted, an order group. */
 function SortMenu({ sort, columns, onSort }: { sort: MatrixSort | null; columns: MatrixColumnVM[]; onSort: (s: MatrixSort | null) => void }) {
   const t = useTranslations("kbMatrix");
-  const [open, setOpen] = useState(false);
-  const menu = useMenu({ open, onOpenChange: setOpen, placement: "bottom-start", sheetTitle: t("sort_by") });
   const column = sort && sort.key !== FILE_SORT ? columns.find((c) => c.columnId === sort.key) : undefined;
   const keyName = sort ? (sort.key === FILE_SORT ? t("col_file") : column?.name) : undefined;
-  const label = sort && keyName ? t("sort_chip", { column: keyName, order: sortOrderLabel(t, sort.dir, column, true) }) : t("sort_button");
   const dir = sort?.dir ?? "asc";
   return (
-    <>
-      <button
-        type="button"
-        className={"kb-filterchip" + (sort && keyName ? " active" : "")}
-        ref={menu.refs.setReference}
-        data-testid="kb-matrix-sort"
-        title={label}
-        {...menu.getReferenceProps({ "aria-label": t("sort_menu_label", { value: label }) })}
-      >
-        <span className="kb-chipicon" aria-hidden>
-          <IconSort />
-        </span>
-        <span className="lbl">{label}</span>
-        <span className="kb-chevron" aria-hidden>
-          <IconCaret />
-        </span>
-      </button>
-      <MenuFloating menu={menu}>
-        <div ref={menu.refs.setFloating} data-testid="kb-matrix-sort-menu" {...menu.getFloatingProps({ "aria-label": t("sort_by") })}>
-          <MenuGroup label={t("sort_by")}>
-            <MenuChoice label={t("sort_none")} checked={!sort} onSelect={() => onSort(null)} />
-            <MenuChoice label={t("col_file")} checked={sort?.key === FILE_SORT} onSelect={() => onSort({ key: FILE_SORT, dir })} />
-            {columns.map((c) => (
-              <MenuChoice key={c.columnId} label={c.name} checked={sort?.key === c.columnId} onSelect={() => onSort({ key: c.columnId, dir })} />
-            ))}
-          </MenuGroup>
-          {sort && (
-            <>
-              <div role="separator" />
-              <MenuGroup label={t("sort_order")}>
-                {(["asc", "desc"] as const).map((d) => (
-                  <MenuChoice key={d} label={sortOrderLabel(t, d, column)} checked={sort.dir === d} onSelect={() => onSort({ ...sort, dir: d })} />
-                ))}
-              </MenuGroup>
-            </>
-          )}
-        </div>
-      </MenuFloating>
-    </>
+    <FilterMenuButton
+      groups={[
+        {
+          label: t("sort_by"),
+          value: sort ? sort.key : NO_SORT,
+          options: [
+            { value: NO_SORT, label: t("sort_none") },
+            { value: FILE_SORT, label: t("col_file") },
+            ...columns.map((c) => ({ value: c.columnId, label: c.name })),
+          ],
+          onChange: (key) => onSort(key === NO_SORT ? null : { key, dir }),
+        },
+        ...(sort
+          ? [
+              {
+                label: t("sort_order"),
+                value: sort.dir,
+                options: (["asc", "desc"] as const).map((d) => ({ value: d, label: sortOrderLabel(t, d, column) })),
+                onChange: (d: string) => onSort({ ...sort, dir: d as MatrixSort["dir"] }),
+              },
+            ]
+          : []),
+      ]}
+      valueText={sort && keyName ? t("sort_chip", { column: keyName, order: sortOrderLabel(t, sort.dir, column, true) }) : undefined}
+      format={(value) => t("sort_menu_label", { value })}
+      menuLabel={t("sort_button")}
+      icon={<IconSort />}
+      active={Boolean(sort && keyName)}
+      testId="kb-matrix-sort"
+    />
   );
 }
 
@@ -274,21 +244,15 @@ export function MatrixToolbar({ view, columns, onView, shownRows, totalRows, pro
     return () => clearTimeout(timer);
   }, [query, view, onView]);
 
-  const pct = progress.total ? Math.round((100 * progress.verified) / progress.total) : 0;
   const progressNode = (
-    <div
-      className="mx-progress"
-      role="meter"
-      aria-valuemin={0}
-      aria-valuemax={progress.total}
-      aria-valuenow={progress.verified}
-      aria-label={t("progress_label", { verified: progress.verified, total: progress.total })}
-      data-testid="kb-matrix-progress"
-    >
+    <div className="mx-progress" data-testid="kb-matrix-progress">
       <span>{t("progress", { verified: progress.verified.toLocaleString(locale), total: progress.total.toLocaleString(locale) })}</span>
-      <span className="mx-bar" aria-hidden>
-        <span style={{ width: `${pct}%` }} />
-      </span>
+      <Meter
+        value={progress.verified}
+        max={progress.total}
+        size={6}
+        label={t("progress_label", { verified: progress.verified, total: progress.total })}
+      />
     </div>
   );
   if (progressOnly) return <div className="mx-toolbar mx-toolbar--progress">{progressNode}</div>;

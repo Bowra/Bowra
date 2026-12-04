@@ -33,6 +33,9 @@ import { CircleAlert, Clock, ShieldCheck } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChatCard, ChatCardButton } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
+import { Input, Textarea } from "@/components/ui/input";
 import { CheckRow } from "@/components/ui/check-row";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
@@ -40,12 +43,13 @@ import { Bot } from "lucide-react";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { releaseEvidence } from "@/lib/agent-release-evidence";
 import { CardStatus, CiCardHead, useCiFormat } from "./agent-ci-shared";
-import { casePoints, EvalCaseCard, EvalCasePoints, type EvalPointTool } from "./agent-eval-points";
+import { casePoints, EvalCaseCard, EvalCasePoints, EvalHeldOutIntro, type EvalPointTool } from "./agent-eval-points";
 import { quotedToolNames } from "./agent-eval-point-verdicts";
 import { gateReasonKey, listedToolNames } from "./agent-version-validation";
 import { TOOL_NOT_RUN_CODE, TOOL_NOT_RUN_FAILURE_CODES, attemptFailureReason, attemptReasonDetail, modelRoleLabel, storedAttemptFailure } from "@/lib/agent-eval-attempt-failure";
 import { AgentEvalConversationPicker } from "./agent-eval-conversation-picker";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { Disclosure } from "@/components/ui/disclosure";
 
 // The server accepts up to 200 cases per suite revision.
 const MAX_SUITE_CASES = 200;
@@ -556,7 +560,8 @@ function AgentEvalPanelContent({
     if (firstEmpty < 0 && cases.length < MAX_SUITE_CASES) setCases((current) => [...current, editableCase(current.length + 1)]);
     window.requestAnimationFrame(() => {
       document.getElementById("agent-eval-builder-title")?.scrollIntoView({ block: "start", behavior: "smooth" });
-      const fields = document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>(".am-ev-cases textarea, .am-ev-cases input[type=text]");
+      // The case questions only: point inputs (shared Input, type="text") sit in the same cards.
+      const fields = document.querySelectorAll<HTMLTextAreaElement>(".am-ev-cases textarea");
       const target = firstEmpty >= 0 ? fields[firstEmpty] : fields[fields.length - 1];
       target?.focus({ preventScroll: true });
     });
@@ -754,17 +759,15 @@ function AgentEvalPanelContent({
     );
   };
   const autoRegressionControls = manager ? <>
-    <label className="am-ci-ctl">
-      <input type="checkbox" checked={manager.trigger_policy?.enabled ?? false} disabled={archived || busy !== null} onChange={() => void changeRegression({ enabled: !(manager.trigger_policy?.enabled ?? false) })} />
-      <span>{t("eval_auto_regression")}</span>
-      <small>{t("eval_auto_regression_body")}</small>
-    </label>
+    <Checkbox checked={manager.trigger_policy?.enabled ?? false} disabled={archived || busy !== null} label={t("eval_auto_regression")} description={t("eval_auto_regression_body")}
+      onCheckedChange={() => void changeRegression({ enabled: !(manager.trigger_policy?.enabled ?? false) })} />
     {onAskCoach ? <Button size="sm" variant="ghost" disabled={archived || busy !== null} onClick={() => onAskCoach(t("eval_auto_baseline_prefill", { name: agentName || t("eval_review_this_agent") }))}>{t("eval_auto_baseline_action")}</Button> : null}
     <fieldset className="am-ci-scopes">
       <legend>{t("eval_auto_events")}</legend>
       {(["definition", "dependency", "model"] as const).map((kind) => {
         const key = `on_${kind}_change` as const;
-        return <label key={kind} className="am-ci-ctl" data-disabled={!manager.trigger_policy?.enabled || undefined}><input type="checkbox" checked={manager.trigger_policy?.[key] ?? false} disabled={archived || busy !== null || !manager.trigger_policy?.enabled} onChange={() => void changeRegression({ [key]: !(manager.trigger_policy?.[key] ?? false) })} /><span>{t(`eval_auto_${kind}` as never)}</span></label>;
+        return <Checkbox key={kind} checked={manager.trigger_policy?.[key] ?? false} disabled={archived || busy !== null || !manager.trigger_policy?.enabled} label={t(`eval_auto_${kind}` as never)}
+          onCheckedChange={() => void changeRegression({ [key]: !(manager.trigger_policy?.[key] ?? false) })} />;
       })}
     </fieldset>
   </> : null;
@@ -828,11 +831,15 @@ function AgentEvalPanelContent({
               </div>
               <p className="am-ci-note">{t("eval_builder_body")}</p>
               {renaming || !ownerSuite ? (
-                <div className="am-ci-fld"><label htmlFor="agent-eval-suite-name">{t("eval_suite_name")}</label><input id="agent-eval-suite-name" className="settings-input" value={suiteName} maxLength={120} disabled={archived || busy !== null} onChange={(event) => setSuiteName(event.target.value)} placeholder={t("eval_owner_suite_default_name")} /></div>
+                <Field id="agent-eval-suite-name" label={t("eval_suite_name")}>
+                  <Input value={suiteName} maxLength={120} disabled={archived || busy !== null} onValueChange={setSuiteName} placeholder={t("eval_owner_suite_default_name")} />
+                </Field>
               ) : null}
               {suggestOpen ? (
                 <div className="am-ev-suggest">
-                  <div className="am-ci-fld"><label htmlFor="agent-eval-goal">{t("eval_goal")}</label><textarea id="agent-eval-goal" className="settings-input" rows={2} value={goal} maxLength={4000} disabled={archived || busy !== null} onChange={(event) => setGoal(event.target.value)} placeholder={t("eval_goal_placeholder")} /></div>
+                  <Field id="agent-eval-goal" label={t("eval_goal")}>
+                    <Textarea rows={2} value={goal} maxLength={4000} disabled={archived || busy !== null} onValueChange={setGoal} placeholder={t("eval_goal_placeholder")} />
+                  </Field>
                   <div className="am-ci-acts"><Button size="sm" variant="secondary" disabled={archived || busy !== null} loading={busy === "suggest"} onClick={() => void suggest()}>{t("eval_suggest_run")}</Button></div>
                 </div>
               ) : null}
@@ -853,7 +860,7 @@ function AgentEvalPanelContent({
                 />
               ) : null}
               <p className="am-ci-note">{t(privateAgent ? "eval_points_rule_private" : "eval_points_rule")}</p>
-              {cases.length === 0 ? <p className="am-ci-note">{t("version_test_no_cases_body")}</p> : null}
+              {cases.length === 0 ? <p className="am-ci-note">{t("version_test_no_cases_body")}</p> : <EvalHeldOutIntro />}
               <div className="am-ev-cases">
                 {cases.map((item, index) => {
                   const points = casePoints(item.expected_contract);
@@ -979,10 +986,11 @@ function AgentEvalPanelContent({
               }
               return null;
             })()}
-            <details className="am-ci-card">
-              <summary>{t("eval_auto_regression")}</summary>
-              {autoRegressionControls}
-            </details>
+            <section className="am-ci-card">
+              <Disclosure appearance="row" summary={t("eval_auto_regression")}>
+                <div className="am-ci-card-body">{autoRegressionControls}</div>
+              </Disclosure>
+            </section>
           </div> : null}
         </div>
       )}
@@ -1026,16 +1034,15 @@ function AddCaseMenu({ label, items, disabled }: { label: string; items: AddCase
   const menu = useMenu({ open: open && !disabled, onOpenChange: (next) => setOpen(next && !disabled), placement: "bottom-end", offset: 4, sheetTitle: label });
   return (
     <>
-      <button
-        type="button"
+      <Button
+        size="sm"
         ref={menu.refs.setReference}
-        className="settings-button settings-button--secondary settings-button--sm am-ev-add-menu"
         disabled={disabled}
+        iconEnd={ChevronDown}
         {...menu.getReferenceProps()}
       >
         {label}
-        <ChevronDown size={14} aria-hidden />
-      </button>
+      </Button>
       <MenuFloating menu={menu}>
         <div ref={menu.refs.setFloating} {...menu.getFloatingProps({ className: "ui-row-menu", "aria-label": label })}>
           {items.map((item) => <AddCaseMenuItem key={item.id} item={item} />)}

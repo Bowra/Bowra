@@ -41,6 +41,20 @@ def test_answer_card_resolves_markers() -> None:
     assert "12.3%" in blob  # number rendered
 
 
+def test_answer_card_compacts_prose_but_preserves_code_and_native_tables() -> None:
+    code = "````text\n| Header | Value |\n| --- | --- |\n| Example | 1 |\n\n\n```\n  indented\n````"
+    prose = "结论  \n续行\n\n[figure:sec_example]\n\n\t\n口径说明"
+    table = "| 指标 | 值 |\n| --- | --- |\n| 客流 | 100 |"
+    indented_code = "    one\n\n\n    two"
+    card = renderer.answer_card(f"{prose}\n\n{code}\n\n{table}\n\n\n{indented_code}")
+    for elements in (card["elements"], renderer.card_entity(card)["body"]["elements"]):
+        body, native_table, code_block = elements
+        assert body["content"] == f"结论  \n续行\n\n口径说明\n\n{code}"
+        assert native_table["tag"] == "table"
+        assert list(native_table["rows"][0].values()) == ["客流", "100"]
+        assert code_block["content"] == indented_code
+
+
 def test_answer_card_defaults_have_no_trust_note() -> None:
     card = renderer.answer_card("普通回答，没有 marker")
     blob = json.dumps(card, ensure_ascii=False)

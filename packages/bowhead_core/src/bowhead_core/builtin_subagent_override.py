@@ -67,13 +67,9 @@ MAX_SKILLS = 24
 DISABLE_WARNINGS: dict[str, str] = {
     # Primary analysis peer, destination for compound data-analysis requests
     "compute": "disables_data_analysis",
-    # consultant is the sole deck-deliverable peer (its manifest treats decks as the contract itself).
-    # 116 live testing (2026-08-04): disabling it made Lead assign compute the same make-a-PPT request;
-    # turns still completed but **no .pptx was produced**: two disabled turns yielded 11/14 artifacts with zero .pptx each,
-    # while the enabled turn's 26 artifacts included consultant-deck.pptx.
-    # ⚠ This is not graceful degradation. Lead's task text requests a downloadable PPTX: that is an **instruction**, not
-    # **delivery**; task text or turn status alone falsely suggests successful degradation (I misjudged it twice).
-    "consultant": "disables_deck_output",
+    # The Consultant has no warning: with it disabled, new decks go to compute, which writes PPTX in the sandbox
+    # (capability_roles._ROLE_REUSE). The 2026-08-04 warning ("no downloadable deck") predates compute's
+    # sandbox PPTX path; on 116 compute alone produced PPTX in 34 Turns from 2026-10-31 to 2026-12-01.
 }
 
 

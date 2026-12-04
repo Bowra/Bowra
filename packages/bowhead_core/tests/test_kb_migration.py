@@ -1,6 +1,6 @@
 """kb-knowledge-tables v2 Phase A Step 1: schema v1→v2 migration UT.
 
-Per docs/kb-knowledge-tables-v2-tech-design.md §A.5. Covers:
+Compatibility contract: docs/design/knowledge-document-tables.md#record-format-and-compatibility. Covers:
   - PRAGMA sniff + idempotent ADD COLUMN
   - V1 marker backfill
   - user_corrected_fields_json → edited_by_user_json rename

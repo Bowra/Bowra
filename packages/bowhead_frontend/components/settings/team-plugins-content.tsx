@@ -6,7 +6,9 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { ConfirmDialog, useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { SettingsHeaderSlot } from "@/components/shell/settings-header-slot";
 import { SaveBar } from "@/components/ui/save-bar";
+import { focusFirstInvalid } from "@/components/ui/field-context";
 import { CanvasToolbarActions, canvasCloseGuardOptions } from "@/components/canvas/object";
 import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { ResourceGroup, ResourceToolPicker, pluginsFromCatalog, toolGroups, type PickerTool, type ToolGroupKey } from "@/components/ui/resource-picker";
@@ -85,7 +87,15 @@ function ReadOnlyResources({ tools, skills }: { tools: string[]; skills: AgentEx
 // Coded plugin failures carry localized catalog copy from the gateway.
 const PLUGIN_ERROR_CODES = ["capability_"] as const;
 
-export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) {
+/**
+ * On the settings page the route draws the title and description, and New plugin goes into the route head through the
+ * head slot (a light module, so the Canvas editor that hosts this content loads no settings shell).
+ */
+export function TeamPluginsContent({
+  hosted,
+}: {
+  hosted?: HostedPluginEditor;
+}) {
   const hostedMode = hosted !== undefined;
   const original = useRef(hosted?.plugin);
   const mounted = useRef(true);
@@ -98,6 +108,8 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
   const common = useTranslations("common");
   const tObject = useTranslations("canvas_object");
   const [saveFailed, setSaveFailed] = useState(false);
+  // Config-form D1: a missing name or an empty selection is named under it when Save is clicked; Save stays enabled.
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; resources?: string }>({});
   const catalogRequest = useRef(0);
   const listRequest = useRef(0);
   const [items, setItems] = useState<TeamPlugin[]>([]);
@@ -110,6 +122,10 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
   const [description, setDescription] = useState(original.current?.description ?? "");
   const [tools, setTools] = useState<string[]>(original.current?.tool_refs ?? []);
   const [skills, setSkills] = useState<AgentExactSkillGrant[]>(original.current?.skill_grants ?? []);
+  const selectionCount = tools.length + skills.length;
+  useEffect(() => {
+    if (selectionCount) setFieldErrors((current) => (current.resources ? { ...current, resources: undefined } : current));
+  }, [selectionCount]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TeamPlugin | null>(null);
@@ -270,6 +286,18 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
     setTemplateId(id);
   };
 
+  const requestSave = () => {
+    const found: { name?: string; resources?: string } = {};
+    if (!name.trim()) found.name = common("field_required", { field: t("name") });
+    if (tools.length + skills.length === 0) found.resources = t("resources_required");
+    setFieldErrors(found);
+    if (found.name || found.resources) {
+      focusFirstInvalid();
+      return;
+    }
+    void save();
+  };
+
   const save = async () => {
     if (!catalog || live.current.busy || live.current.hosted?.readOnly) return;
     live.current.busy = true;
@@ -426,10 +454,9 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
     {navigationDialog}
     <section className={styles.page}>
       {/* Hosted in Canvas the object header (C4) and toolbar (C2) replace the page header. */}
-      {!hosted ? <header className={styles.header}>
-        <div><h1>{t("title")}</h1><p>{t("intro")}</p></div>
-        {!editing ? <Button variant="primary" disabled={busy} onClick={() => void choose(null)}>{t("create")}</Button> : null}
-      </header> : selected && !hosted.readOnly ? <CanvasToolbarActions>
+      {!hosted ? <SettingsHeaderSlot
+        actions={!editing ? <Button variant="primary" disabled={busy} onClick={() => void choose(null)}>{t("create")}</Button> : null}
+      /> : selected && !hosted.readOnly ? <CanvasToolbarActions>
         <Button disabled={busy} onClick={() => void changeStatus(selected)}>{selected.status === "active" ? t("disable") : t("enable")}</Button>
       </CanvasToolbarActions> : null}
       {error && !formError ? <p className={styles.error} role="alert">{error}</p> : null}
@@ -454,7 +481,7 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
             </div>
           </article>)}
         </div> : null}
-        {editing ? <form className={`${styles.form} ${hosted ? styles.hostedForm : ""}`} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        {editing ? <form noValidate className={`${styles.form} ${hosted ? styles.hostedForm : ""}`} onSubmit={(event) => { event.preventDefault(); requestSave(); }}>
           {!hosted ? <h2>{selected ? t("edit") : t("create")}</h2> : null}
           <fieldset className={styles.formFields} disabled={busy || hosted?.readOnly}>
           {hosted?.readOnly ? <p>{t("read_only")}</p> : null}
@@ -471,8 +498,9 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
             </p>
           ) : null}
           {creatingOnPage && templateError ? <p className={styles.noMatch} role="status">{templateError} <Button size="sm" onClick={() => setTemplateError("")}>{common("retry")}</Button></p> : null}
-          <label className={styles.field}>{t("name")}<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className={styles.field}>{t("description")}<textarea maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+          <label className={styles.field}>{t("name")}<input maxLength={80} value={name} aria-invalid={fieldErrors.name ? true : undefined} aria-describedby={fieldErrors.name ? "plugin-name-error" : undefined} onChange={(event) => { setName(event.target.value); setFieldErrors((current) => ({ ...current, name: undefined })); }} /></label>
+          {fieldErrors.name ? <p id="plugin-name-error" className="settings-field__error" role="alert">{fieldErrors.name}</p> : null}
+          <label className={styles.field}><span>{t("description")} <span className="settings-field__marker">{common("optional")}</span></span><textarea maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
           {hosted?.readOnly ? <fieldset className={styles.fieldset}><legend>{t("selected_resources")}</legend>
             <ReadOnlyResources tools={tools} skills={skills} />
           </fieldset> : <section className={styles.resourceSection} aria-labelledby="plugin-resources-title">
@@ -480,6 +508,7 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
               <h3 id="plugin-resources-title">{t("resources_title")}</h3>
               <span>{t("selected_summary", { tools: tools.length, skills: skills.length })}</span>
             </div>
+            {fieldErrors.resources ? <p className="settings-field__error" role="alert">{fieldErrors.resources}</p> : null}
             {!catalog ? (catalogError
               ? <p className={styles.noMatch} role="alert">{catalogError} <Button size="sm" onClick={() => void loadCatalog()}>{common("retry")}</Button></p>
               : <p className={styles.noMatch} role="status">{t("resources_loading")}</p>) : null}
@@ -536,8 +565,8 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
               saving={busy}
               failed={saveFailed}
               guard={false}
-              saveDisabled={!catalog || hosted.readOnly || selected?.status === "disabled" || !name.trim() || tools.length + skills.length === 0}
-              onSave={() => void save()}
+              saveDisabled={!catalog || hosted.readOnly || selected?.status === "disabled"}
+              onSave={requestSave}
               onDiscard={() => void allowLeave(() => chooseNow(live.current.selected))}
             />
           ) : (
@@ -546,7 +575,7 @@ export function TeamPluginsContent({ hosted }: { hosted?: HostedPluginEditor }) 
             {formError ? <p className={styles.error} role="alert">{formError}</p> : null}
             <div className={styles.actions}>
               <Button disabled={busy} onClick={() => afterLeave(() => closeEditor())}>{t("cancel")}</Button>
-              <Button variant="primary" type="submit" disabled={!catalog || busy || selected?.status === "disabled" || !name.trim() || tools.length + skills.length === 0}>{t("save")}</Button>
+              <Button variant="primary" type="submit" disabled={!catalog || busy || selected?.status === "disabled"}>{t("save")}</Button>
             </div>
             </>
           )}

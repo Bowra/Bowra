@@ -90,14 +90,6 @@ export async function listTemplateViews(workspaceId: string): Promise<TemplateVi
   return templateViewsFrom(await listDocTypesWithStats(workspaceId));
 }
 
-/**
- * Knowledge-base sidebar Templates count = objects flat-listed by Templates view: all space templates (built-in / mine / extraction)
- * + team-template-library entries (caller passes empty array when team library is off). Synchronize here when view grouping changes.
- */
-export function templatesListedCount(docTypes: readonly unknown[], teamEntries: readonly unknown[]): number {
-  return docTypes.length + teamEntries.length;
-}
-
 /** Template Records = templates with records; derive from one doc_types+stats fetch (sidebar counts/list share source). */
 export function templateViewsFrom({
   items,

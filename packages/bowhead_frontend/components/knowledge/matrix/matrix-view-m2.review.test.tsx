@@ -283,8 +283,9 @@ describe("matrix review toolbar", () => {
     const progress = await screen.findByTestId("kb-matrix-progress");
     // 3 readable rows × 4 columns; a's amount and c's pay are verified.
     expect(progress).toHaveTextContent("Verified 2 / 12");
-    expect(progress).toHaveAttribute("aria-valuenow", "2");
-    expect(progress).toHaveAttribute("aria-valuemax", "12");
+    const meter = within(progress).getByRole("meter");
+    expect(meter).toHaveAttribute("aria-valuenow", "2");
+    expect(meter).toHaveAttribute("aria-valuemax", "12");
   });
 });
 

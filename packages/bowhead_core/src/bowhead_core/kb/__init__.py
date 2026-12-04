@@ -13,8 +13,7 @@ Components:
 - doc_type_store.py: KbDocType (extract_schema 文档表配置)
 - extracted_record_store.py: KbExtractedRecord (PDF→fields_json 抽取结果)
 
-See docs/V7-knowledge-base-tech-design.md v3.6 +
-docs/kb-knowledge-tables-tech-design.md v1.0 for full design.
+See the current knowledge source binding and ingestion contracts in docs/design/.
 """
 
 from bowhead_core.kb.document import (

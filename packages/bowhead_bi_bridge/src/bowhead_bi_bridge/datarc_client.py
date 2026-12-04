@@ -95,6 +95,27 @@ def _measure_format(item: dict[str, Any], model_formats: dict[int, str]) -> str:
     return candidates[0]
 
 
+def _effective_model_note(params: Any) -> str:
+    """Name the model Datarc chose for a failed download, from the task's echoed ``params``.
+
+    A failure message such as "下载数据失败" does not say which model failed, and Datarc chooses
+    the model per member. The name lets the caller rephrase toward another model. Display text
+    only: never parsed to decide anything. "" when Datarc returned no model.
+    """
+    if not isinstance(params, dict):
+        return ""
+    explained = params.get("queryMessageJson")
+    models = explained.get("models") if isinstance(explained, dict) else None
+    names = [str(item).strip() for item in models if str(item).strip()] if isinstance(models, list) else []
+    if names:
+        return f" Model Datarc used: {'、'.join(names)[:120]}."
+    summary = params.get("queryMessage")
+    if isinstance(summary, str) and summary.strip():
+        text = " ".join(summary.split())
+        return f" Query as Datarc read it: {text[:200]}{'…' if len(text) > 200 else ''}."
+    return ""
+
+
 class DatarcClient:
     """datarc API client.
 
@@ -286,7 +307,7 @@ class DatarcClient:
         code = dr.errcode
         # Fallback: errmsg can be a dict (nested datarc business error bodies); coerce it to str,
         # or the .lower() / `in` checks below raise AttributeError: 'dict' has no 'lower'.
-        # Observed in the attribute call for t_b556678b6d81.
+        # Observed in the attribute call for an observed task.
         raw_msg = dr.errmsg
         if isinstance(raw_msg, dict):
             raw_msg = str(raw_msg)
@@ -1043,7 +1064,7 @@ class DatarcClient:
                 )
             raise BIQueryFailedError(
                 f"download_data failed (errcode={err_code_inner} type={err_type or 'unknown'}): "
-                f"{msg[:200] or '(no datarc message)'}.{actionable_hint}",
+                f"{msg[:200] or '(no datarc message)'}.{_effective_model_note(final.params)}{actionable_hint}",
                 errcode=err_code_inner,
                 errmsg=msg,
                 request_path="",
@@ -1279,7 +1300,7 @@ class DatarcClient:
         未注册用户回 HTTP 200 + `errcode=400 errmsg='未找到相关用户'`，`_request`
         把它变成 `BIValidationError` 抛出来 —— 于是这个方法**从来没有返回过 None**。
 
-        后果链（真机取证，turn t_e49a3a7ae0a9）：调用方
+        Observed failure chain from an actual execution: the caller
         `connector_context_service._resolve_identity` 的注释写着「fetch_account 只在
         网络/HTTP/API 错时抛（未找到返 None），一律当瞬时」，于是把「这个人在 datarc
         没账号」标成 `transient` ⇒ `datarc_absence_reason="transient"` ⇒ 工具错误串变成

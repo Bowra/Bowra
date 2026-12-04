@@ -9,6 +9,7 @@ import {
 import { useTranslations } from "next-intl";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
+import { Notice } from "@/components/ui/notice";
 import { appFetch } from "@/lib/base-path";
 import type { SlideToggleOutcome } from "@/lib/presentation-selection";
 import {
@@ -26,6 +27,35 @@ class PresentationPreviewBusyError extends ResultsWorkspaceError {
   constructor() { super("unavailable"); }
 }
 
+const OFFICE_PREVIEW_ISSUES = {
+  artifact_representation_sandbox_workdir_missing: "preview_workdir_missing",
+  artifact_representation_sandbox_workdir_unusable: "preview_workdir_unusable",
+  artifact_representation_sandbox_url_missing: "preview_executor_url_missing",
+  artifact_representation_sandbox_token_missing: "preview_executor_token_missing",
+  artifact_representation_sandbox_unreachable: "preview_executor_unreachable",
+  artifact_representation_sandbox_auth_failed: "preview_executor_auth_failed",
+} as const;
+type OfficePreviewIssue = (typeof OFFICE_PREVIEW_ISSUES)[keyof typeof OFFICE_PREVIEW_ISSUES];
+
+class OfficePreviewError extends ResultsWorkspaceError {
+  constructor(
+    status: number,
+    readonly issue?: OfficePreviewIssue,
+    readonly requestId?: string,
+  ) { super(classifyResultsResponse(status)); }
+}
+
+function OfficePreviewNotice({ failure, presentation }: { failure: OfficePreviewError; presentation: boolean }) {
+  const t = useTranslations("artifact_viewer");
+  return (
+    <Notice tone="error" announce={presentation ? "off" : undefined}>
+      {t(presentation ? "presentation_preview_error_title" : "document_pages_error_title")}{" "}
+      {failure.issue ? t(failure.issue) : presentation ? t("presentation_preview_failed") : null}
+      {failure.requestId ? <> {t("preview_request_id", { requestId: failure.requestId })}</> : null}
+    </Notice>
+  );
+}
+
 async function fetchDocumentBytes(href: string, maxBytes: number, signal?: AbortSignal): Promise<ArrayBuffer> {
   let response: Response;
   try {
@@ -35,13 +65,20 @@ async function fetchDocumentBytes(href: string, maxBytes: number, signal?: Abort
     throw new ResultsWorkspaceError(errorClass);
   }
   if (!response.ok) {
-    if (response.status === 503) {
+    if (response.status >= 500) {
       let code: unknown;
-      try {
-        const refusal = await response.json() as { detail?: { error?: { code?: unknown } } };
-        code = refusal?.detail?.error?.code;
-      } catch { /* Non-JSON refusals retain their original status classification. */ }
+      if (response.status === 503) {
+        try {
+          const refusal = await response.json() as { detail?: { error?: { code?: unknown } } };
+          code = refusal?.detail?.error?.code;
+        } catch { /* Non-JSON refusals retain their original status classification. */ }
+      }
       if (code === "artifact_representation_busy") throw new PresentationPreviewBusyError();
+      const issue = typeof code === "string" && Object.hasOwn(OFFICE_PREVIEW_ISSUES, code)
+        ? OFFICE_PREVIEW_ISSUES[code as keyof typeof OFFICE_PREVIEW_ISSUES]
+        : undefined;
+      const requestId = response.headers.get("X-Request-ID");
+      throw new OfficePreviewError(response.status, issue, requestId && /^[a-f0-9]{32}$/.test(requestId) ? requestId : undefined);
     }
     throw new ResultsWorkspaceError(classifyResultsResponse(response.status));
   }
@@ -83,7 +120,7 @@ export type DocumentPreviewCache = {
   docxHtml?: string;
   docxWarningCount?: number;
   /** Word pages could not be rendered for this file: the reading view stays (docx inline edit design §5.1). */
-  docxPagesFailed?: boolean;
+  docxPagesFailure?: OfficePreviewError | "unavailable";
 };
 
 export function ArtifactDocumentPreview({
@@ -178,7 +215,7 @@ function DocxPagesPreview({
 }) {
   const t = useTranslations("artifact_viewer");
   const [pages, setPages] = useState<"pending" | "ready" | "failed">(
-    cacheRef.current.pdfData ? "ready" : cacheRef.current.docxPagesFailed ? "failed" : "pending",
+    cacheRef.current.pdfData ? "ready" : cacheRef.current.docxPagesFailure ? "failed" : "pending",
   );
 
   useEffect(() => {
@@ -191,9 +228,9 @@ function DocxPagesPreview({
         cacheRef.current.pdfData = data.slice(0);
         setPages("ready");
       },
-      () => {
+      (error: unknown) => {
         if (cancelled) return;
-        cacheRef.current.docxPagesFailed = true;
+        cacheRef.current.docxPagesFailure = error instanceof OfficePreviewError ? error : "unavailable";
         setPages("failed");
       },
     );
@@ -217,6 +254,7 @@ function DocxPagesPreview({
       />
     );
   }
+  const failure = cacheRef.current.docxPagesFailure;
   return (
     <>
       {pages === "pending" ? (
@@ -224,6 +262,9 @@ function DocxPagesPreview({
           {t("document_pages_rendering")}
         </div>
       ) : null}
+      {pages === "failed" && failure instanceof OfficePreviewError && (failure.issue || failure.requestId) ? (
+          <OfficePreviewNotice failure={failure} presentation={false} />
+        ) : null}
       <DocxArtifactPreview
         href={href}
         sizeBytes={sizeBytes}
@@ -284,6 +325,7 @@ function PdfArtifactPreview({
   const [pageCount, setPageCount] = useState(0);
   const [renderedThru, setRenderedThru] = useState(0);
   const [error, setError] = useState<"too_large" | "load_failed" | "busy" | null>(null);
+  const [officeFailure, setOfficeFailure] = useState<OfficePreviewError | null>(null);
   const [retry, setRetry] = useState(0);
   const loadingMessage = t(presentation ? "presentation_loading" : "document_loading_pdf");
 
@@ -348,6 +390,7 @@ function PdfArtifactPreview({
           }
         }
       } catch (cause) {
+        if (!cancelled && presentation && cause instanceof OfficePreviewError) setOfficeFailure(cause);
         if (presentation && cause instanceof PresentationPreviewBusyError) {
           fail("busy", "unavailable");
           return;
@@ -415,11 +458,14 @@ function PdfArtifactPreview({
   if (error) {
     return (
       <div className={`artifact-viewer-note${error === "busy" ? "" : " error"}`} role={error === "busy" ? "status" : "alert"}>
-        {t(error === "busy" ? "presentation_preview_busy" : error === "too_large" ? "document_too_large" : presentation ? "presentation_preview_failed" : "document_load_failed")}
+        {officeFailure?.issue || officeFailure?.requestId
+          ? <OfficePreviewNotice failure={officeFailure} presentation />
+          : t(error === "busy" ? "presentation_preview_busy" : error === "too_large" ? "document_too_large" : presentation ? "presentation_preview_failed" : "document_load_failed")}
         {presentation && error !== "too_large" ? <button type="button" onClick={() => {
           cacheRef.current.pdfData = undefined;
           cacheRef.current.pdfRenderedThru = undefined;
           setError(null);
+          setOfficeFailure(null);
           setLoading(true);
           setPageCount(0);
           setRenderedThru(0);

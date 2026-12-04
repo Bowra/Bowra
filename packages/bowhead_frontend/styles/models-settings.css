@@ -142,7 +142,8 @@
 .mset .overview-state.fact-failed,.mset .overview-state.attempt-errored{color:var(--c-err-ink)}
 .mset .overview-state.fact-not_testable{color:var(--c-ink-2)}
 .mset .overview-state.attempt-none{font-weight:400;color:var(--c-ink-4)}
-.mset button.overview-state.is-action{padding:0;border:0;background:none;font:inherit;font-size:0.75rem;font-weight:600;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.mset .overview-state-item{display:inline-flex;align-items:center;gap:4px}
+.mset .overview-state-item .overview-verify-item{min-height:20px;padding:0 6px;font-size:0.75rem}
 .mset button.overview-state.is-action:hover:not(:disabled){text-decoration-style:solid}
 .mset button.overview-state.is-action:focus-visible{outline:none;box-shadow:var(--mset-focus);border-radius:var(--radius-sm, 4px)}
 .mset .overview-external-name{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -245,6 +246,7 @@
 .mset .btn.ghost{background:transparent;color:var(--c-ink-3);padding:9px 12px}
 .mset .btn.ghost:hover{background:var(--c-surface-2);color:var(--c-ink)}
 .mset .btn.ghost:disabled{cursor:not-allowed;opacity:.55}
+.mset .connection-danger{display:flex;justify-content:flex-start;margin-top:16px;padding-top:12px;border-top:var(--hairline) solid var(--c-separator)}
 .mset .btn.danger{background:var(--c-err);color:var(--c-err-on);padding:9px 15px}
 .mset .btn.danger:hover{filter:brightness(.94)}
 .mset .btn.danger:disabled,.mset .btn.danger.dis{opacity:.5;cursor:not-allowed}
@@ -995,8 +997,9 @@
 .mset .assignment-summary-target, .mset .assignment-summary-evidence { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .mset .assignment-summary-target small { color: var(--c-ink-3); }
 .mset .assignment-options { border-top: var(--rule-w, 1px) solid var(--c-line); padding: 12px 0; }
-.mset .assignment-options > summary { cursor: pointer; font-size: 0.8125rem; font-weight: 600; }
-.mset .assignment-options > summary > span { display: block; color: var(--c-ink-3); font-size: 0.75rem; font-weight: 400; margin-top: 6px; overflow-wrap: anywhere; }
+/* The section name stays on one line; the list of current choices beside it takes the rest and wraps. */
+.mset .assignment-options .ui-disclosure__label { flex: none; white-space: nowrap; }
+.mset .assignment-options .ui-disclosure__meta { flex: 1 1 auto; min-width: 0; color: var(--c-ink-3); overflow-wrap: anywhere; }
 .mset .assignment-review-row { display: grid; grid-template-columns: 100px minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: var(--rule-w, 1px) solid var(--c-line); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .mset .tier-adv-body[hidden] { display: none; }
 @media (max-width: 640px) {

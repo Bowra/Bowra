@@ -1,6 +1,6 @@
 """kb-knowledge-tables v2 Phase A Step 5: per-field expression index UT.
 
-Per docs/kb-knowledge-tables-v2-tech-design.md §A.6. Covers:
+Compatibility contract: docs/design/knowledge-document-tables.md#record-format-and-compatibility. Covers:
   - _hash_id / _hash_field_name collision-resistance for Chinese / hyphen / space
   - _rebuild_field_indexes CREATE on currency/number fields + DROP on rebuild
   - soft_delete drops all indexes

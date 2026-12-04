@@ -110,4 +110,22 @@ describe("触屏轻扫关闭", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(second.onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it("a two-line task toast swipes away too, reporting the dismissal to its owner", async () => {
+    renderIntl(<ToastContainer />);
+    const onDismiss = vi.fn();
+    act(() => {
+      toast({
+        kind: "info",
+        text: "正在导出 PDF",
+        description: "完成后可下载",
+        progress: "indeterminate",
+        task: true,
+        onDismiss,
+      });
+    });
+    drag(screen.getByTestId("toast-info"), 0, -60);
+    await waitFor(() => expect(screen.queryByTestId("toast-info")).toBeNull());
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 });

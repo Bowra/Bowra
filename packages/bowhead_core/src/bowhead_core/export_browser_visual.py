@@ -57,6 +57,7 @@ class PlaywrightVisualRenderer:
     print_theme: dict[str, Any]
     timeout_seconds: float = 60.0
     extra_environment: dict[str, str] = field(default_factory=dict)
+    message_preview: bool = False
     name: str = "canvas-browser-visual-v1"
     version: str = EXPORT_VISUAL_RENDERER_VERSION
 
@@ -108,6 +109,8 @@ class PlaywrightVisualRenderer:
                 ),
             },
         }
+        if self.message_preview:
+            request["messagePreview"] = True
         encoded = json.dumps(
             request,
             ensure_ascii=False,
@@ -146,6 +149,7 @@ class PlaywrightVisualRenderer:
                 block=block,
                 renderer_version=self.version,
                 renderer_contract_version=int(self.theme["schemaVersion"]),
+                message_preview=self.message_preview,
             )
             if output_path.is_symlink() or not output_path.is_file() or not output_path.resolve().is_relative_to(working_dir.resolve()):
                 raise BrowserVisualBackendError("visual_browser_output_invalid")
@@ -254,13 +258,18 @@ def _validate_receipt(
     block: ExportIRBlock,
     renderer_version: str,
     renderer_contract_version: int,
+    message_preview: bool = False,
 ) -> None:
+    height = receipt.get("height")
+    spec = (block.content.get("payload") or {}).get("spec")
+    compact_table = message_preview and isinstance(spec, dict) and spec.get("kind") == "table" and not spec.get("views")
+    valid_height = type(height) is int and 0 < height <= 720 if compact_table else height == (720 if message_preview else 900)
     if (
         receipt.get("mime") != "image/png"
         or receipt.get("rendererVersion") != renderer_version
         or receipt.get("visualInputSha256") != block.visual_input_sha256
-        or receipt.get("width") != 1600
-        or receipt.get("height") != 900
+        or receipt.get("width") != (880 if message_preview else 1600)
+        or not valid_height
         or (
             renderer_contract_version == 2
             and (

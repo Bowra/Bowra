@@ -280,7 +280,7 @@ export function UserMenu({
       // Even if backend logout fails, frontend tries login navigation (refresh fallback if local cookie cannot be cleared server-side).
     }
     if (typeof window !== "undefined") {
-      window.location.href = appPath("/login/");
+      window.location.href = appPath("/login/?wecom_auto=off");
     }
   };
 

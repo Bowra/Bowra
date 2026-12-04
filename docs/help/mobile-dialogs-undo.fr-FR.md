@@ -22,7 +22,7 @@ Après les actions ci-dessous, un message avec **Annuler** à droite apparaît e
 
 | Action                                                                                                                      | Où                                             | Après annulation                                                                  |
 | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------- |
-| Supprimer ou archiver une conversation                                                                                      | « ⋯ » dans la barre latérale                   | La conversation revient dans la liste                                             |
+| Archiver une conversation                                                                                                   | « ⋯ » dans la barre latérale                   | La conversation revient dans la liste                                             |
 | Supprimer des fichiers de la base de connaissances, par sélection ou menu de ligne ; le message apparaît après confirmation | Liste des fichiers de la base de connaissances | Les fichiers restent dans la liste                                                |
 | Supprimer un fichier                                                                                                        | Page Fichiers                                  | Le fichier revient de la corbeille                                                |
 | Déplacer un souvenir vers la corbeille                                                                                      | Page Mémoire                                   | Le souvenir revient dans la liste enregistrée                                     |
@@ -32,6 +32,7 @@ Après les actions ci-dessous, un message avec **Annuler** à droite apparaît e
 
 À savoir :
 
+- Confirmez la suppression d’une conversation. La suppression est irréversible.
 - Si vous manquez le message, les fichiers et souvenirs supprimés peuvent être restaurés depuis la corbeille pendant 30 jours. Les souvenirs effacés peuvent être restaurés dans **Effacements récents**.
 - Déplacer un souvenir vers la corbeille ou supprimer un fichier sur la page Fichiers s’exécute directement, puis propose **Annuler**. Un fichier lié dans un rapport affiche d’abord un avertissement : les téléchargements depuis le rapport cesseront de fonctionner.
 - Archiver un espace s’exécute directement et propose **Annuler**. Ensuite, vous pouvez toujours choisir **Restaurer** dans la liste des espaces. L’archivage suspend les tâches planifiées de cet espace ; l’annulation ou la restauration les réactive et elles suivent leur calendrier à partir de ce moment. Les tâches mises en pause manuellement le restent. Les membres devront peut-être resélectionner l’espace à leur prochaine visite.

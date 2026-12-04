@@ -77,6 +77,7 @@ const CROSS_BROWSER_SPECS = [
   "**/settings-pages-canvas.spec.ts",
   "**/canvas-cc/configuration-settings.spec.ts",
   "**/canvas-cc/results-reading-layout.spec.ts",
+  "**/canvas-cc/results-presentation-edit.spec.ts",
   "**/canvas-cc/html-interactive.spec.ts",
 ];
 

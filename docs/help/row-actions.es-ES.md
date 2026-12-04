@@ -28,7 +28,7 @@ En un teléfono, las tablas de administración (miembros y concesiones de recurs
 - Registro de auditoría: seleccione una fila para mostrar u ocultar los datos originales del registro.
 - Lista de usuarios de créditos: seleccione una fila para abrir los detalles de créditos de ese usuario, igual que **Ver libro** en «⋯»; debajo aparecen avisos y acciones sugeridas. Un miembro que dejó el equipo y no tiene uso no tiene detalles, por lo que no se puede seleccionar su fila y debajo se muestra el motivo. Un saldo inferior al 20 % de la cuota aparece en rojo.
 - Reproducción de turnos: los datos de cada evento aparecen directamente debajo de su fila.
-- Acceso al espacio: cada fila muestra el nombre y correo del miembro; cambie el rol al final o retire al miembro desde «⋯». Si un nombre o correo es demasiado largo, pase el puntero por encima para verlo completo.
+- Acceso al espacio: cada fila muestra el nombre y correo del miembro; cambie el rol al final (un rol inferior pide confirmación primero) o retire al miembro desde «⋯». Si un nombre o correo es demasiado largo, pase el puntero por encima para verlo completo.
 
 En ordenadores y tabletas siguen siendo tablas.
 

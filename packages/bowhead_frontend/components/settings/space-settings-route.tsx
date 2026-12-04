@@ -14,10 +14,19 @@ function SpaceWhoCanHelpForRole() {
   return role && role !== "admin" ? <AccessWhoCanHelp scope="space" /> : null;
 }
 
-export function SpaceSettingsRoute({ active, children }: { active: SpaceSettingsPage; children: ReactNode }) {
+export function SpaceSettingsRoute({
+  active,
+  title,
+  children,
+}: {
+  active: SpaceSettingsPage;
+  /** The page H1 text, so the phone top bar shows the same words and its large title collapses on scroll. */
+  title: string;
+  children: ReactNode;
+}) {
   const accessRequestsEnabled = useAccessRequestsEnabled();
   return (
-    <SettingsShell active={active} scope="space">
+    <SettingsShell active={active} scope="space" title={title}>
       {accessRequestsEnabled ? <SpaceWhoCanHelpForRole /> : null}
       {children}
     </SettingsShell>

@@ -33,11 +33,37 @@ describe("Agent overview", () => {
     expect(within(blocked).getByText("1")).toBeTruthy();
     expect(within(blocked).getByText("通过 0 · 暂无证据 0")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "上架内容检查" })).toBeNull();
-    expect(screen.getByText("上架检查只看展示内容，不代表智能体质量或运行就绪状态。")).toBeTruthy();
+    // One footnote at the bottom says what the numbers leave out, instead of three separate lines.
+    const footnotes = document.querySelectorAll(".ad-footer");
+    expect(footnotes).toHaveLength(1);
+    expect(footnotes[0].textContent).toBe("只统计你能看到的团队智能体，不含别人的私有智能体和内置智能体；上架检查只看展示内容；不统计使用量。");
+    expect(screen.queryByText(/不代表智能体质量或运行就绪状态/)).toBeNull();
+    expect(screen.queryByText(/本概况未统计使用量/)).toBeNull();
+    expect(screen.getByText("团队", { selector: ".ui-page-header__eyebrow" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "打开待审批" }).getAttribute("href")).toBe("/agents/manage/governance/");
+    expect(screen.getByRole("link", { name: "管理默认配置" }).getAttribute("href")).toBe("/agents/manage/team/");
+    expect(within(screen.getByRole("region", { name: "需要关注" })).getByRole("link", { name: "团队智能体" }).getAttribute("href")).toBe("/agents/manage/team/");
     expect(screen.getByRole("region", { name: "领域覆盖" })).toBeTruthy();
     const link = screen.getByRole("link", { name: "查看详情" });
     fireEvent.click(link);
     expect(push).toHaveBeenCalledWith("/agents/detail/?id=one&return_page=dashboard");
+  });
+
+  it.each([
+    ["", "团队智能体", "/agents/manage/team/"],
+    ["?return_view=team", "团队智能体", "/agents/manage/team/"],
+    ["?return_view=pending", "待审批", "/agents/manage/governance/"],
+    ["?return_view=created", "我的智能体", "/agents/manage/created/"],
+    ["?return_page=marketplace", "市场", "/agents/marketplace/"],
+    ["?return_page=charts", "榜单", "/agents/charts/?chart=popular"],
+  ])("returns from the overview to the page it was opened from (%s), by default 团队智能体", async (search, label, href) => {
+    window.history.replaceState(null, "", `/agents/dashboard/${search}`);
+    renderIntl(<AgentDashboard />);
+    expect(await screen.findByText("Blocked Agent")).toBeTruthy();
+    const back = document.querySelector<HTMLAnchorElement>(".ui-page-header__crumb a")!;
+    expect(back.textContent).toBe(label);
+    expect(back.getAttribute("href")).toBe(href);
+    window.history.replaceState(null, "", "/");
   });
 
   it.each(["member", "audit_admin"])("does not mount admin data or navigation for %s", role => {
@@ -64,7 +90,7 @@ describe("Agent overview", () => {
     vi.mocked(getAgentReleaseInboxCount).mockRejectedValue(new Error("Private diagnostics"));
     renderIntl(<AgentDashboard />);
     expect(await screen.findByText("Blocked Agent")).toBeTruthy();
-    expect(screen.getByText("暂时无法读取待审批数量。可以打开审核队列或刷新。")).toBeTruthy();
+    expect(screen.getByText("暂时无法读取待审批数量。可以打开待审批或刷新。")).toBeTruthy();
     expect(document.body.textContent).not.toContain("Private diagnostics");
   });
 

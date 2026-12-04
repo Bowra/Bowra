@@ -25,12 +25,16 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 vi.mock("@/lib/kb-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/kb-api")>()),
-  bulkChangeKbFilesScope: vi.fn(),
 }));
 vi.mock("@/lib/canvas-pm-adapter/kb-chunk-cache", () => ({ useKbChunkContent: () => ({ status: "idle" }) }));
 vi.mock("@/lib/kb-knowledge-tables-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/kb-knowledge-tables-api")>()),
   draftKnowledgeTableFields: mocks.draftKnowledgeTableFields,
+}));
+// The entitlement banner's license actions are ButtonLinks, which navigate through the app router.
+vi.mock("@/lib/use-app-router", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock("@/lib/use-space", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/use-space")>()),
@@ -46,7 +50,6 @@ import { HighlightedBlock } from "@/components/canvas/source-panel";
 import { UnverifiedNumbersNote } from "@/components/canvas/unverified-numbers-note";
 import { EntitlementBanner } from "@/components/chat/entitlement-banner";
 import { DraftWizard } from "@/components/knowledge/extraction-template-wizard";
-import { KbScopeModal } from "@/components/knowledge/kb-scope-modal";
 import { SidePanel } from "@/components/knowledge/matrix/side-panel";
 
 beforeEach(() => _resetEntitlement());
@@ -105,39 +108,19 @@ describe.each(CASES.map((c) => [c.locale, c] as const))("%s", (_name, c) => {
   it("entitlement banner: ↗ after the renewal and suspension links", () => {
     act(() => applyEntitlementHeaders({ headers: new Headers({ "X-Entitlement-Health": "grace", "X-Entitlement-Grace-Until": "2026-06-30" }) }));
     const grace = renderIntl(<EntitlementBanner />, { locale: c.locale });
-    check(c, grace.container.querySelector(".ent-banner__link") as HTMLElement, "↗", "end", catalogText(c.locale, "entitlement.contact_sales_renew"));
+    check(c, grace.container.querySelector("a") as HTMLElement, "↗", "end", catalogText(c.locale, "entitlement.contact_sales_renew"));
     grace.unmount();
 
     act(() => applyEntitlementDenial("over_grace"));
     const over = renderIntl(<EntitlementBanner />, { locale: c.locale });
-    check(c, over.container.querySelector(".ent-banner__link") as HTMLElement, "↗", "end", catalogText(c.locale, "entitlement.contact_sales_renew"));
+    check(c, over.container.querySelector("a") as HTMLElement, "↗", "end", catalogText(c.locale, "entitlement.contact_sales_renew"));
     over.unmount();
 
     act(() => applyEntitlementDenial("suspended"));
     const suspended = renderIntl(<EntitlementBanner />, { locale: c.locale });
-    check(c, suspended.container.querySelector(".ent-banner__link") as HTMLElement, "↗", "end", catalogText(c.locale, "entitlement.view_suspend_reason"));
+    check(c, suspended.container.querySelector("a") as HTMLElement, "↗", "end", catalogText(c.locale, "entitlement.view_suspend_reason"));
   });
 
-  it("knowledge scope modal: 🔒 on the team card and ← on the back button", () => {
-    renderIntl(
-      <KbScopeModal
-        targets={[{ file_id: "kbf_1", filename: "a.pdf", scope: "personal" } as never]}
-        bulk={false}
-        me={{ user_id: "u_1", team_id: "t_1", is_team_admin: false, workspace_id: "ws_1" } as never}
-        onClose={vi.fn()}
-        onMigrated={vi.fn()}
-        toast={vi.fn()}
-      />,
-      { locale: c.locale },
-    );
-    const lock = screen.getByTestId("kb-scope-modal-team").querySelector(".lock") as HTMLElement;
-    check(c, lock, "🔒", "start", catalogText(c.locale, "knowledge_base.scope_modal.lock"));
-
-    fireEvent.click(screen.getByTestId("kb-scope-modal-space"));
-    fireEvent.click(screen.getByRole("button", { name: catalogText(c.locale, "knowledge_base.scope_modal.next") }));
-    const back = screen.getByRole("button", { name: new RegExp(catalogText(c.locale, "knowledge_base.scope_modal.back")) });
-    check(c, back, "←", "start", catalogText(c.locale, "knowledge_base.scope_modal.back"));
-  });
 
   it.each([
     [1, "✓", "kbMatrix.cv_agree_ok"],

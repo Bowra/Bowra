@@ -11,9 +11,12 @@ import {
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 import { DialogShell } from "@/components/ui/dialog";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
+import { IconButton } from "@/components/ui/icon-button";
 import { useListRowsLayout } from "@/components/ui/list-rows";
+import { SearchField } from "@/components/ui/search-field";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import {
   hireAgent,
@@ -35,6 +38,7 @@ import {
   MarketplaceListSkeleton,
   MarketplaceViewToggle,
   recommendedFirst,
+  RiskEffect,
   StatusPill,
   useMarketplaceView,
 } from "./agent-marketplace-list";
@@ -44,12 +48,14 @@ import { LimitedNote, ReasonLine, useAvailabilityReason, useLimitedAvailability 
 import { useCapabilityLabel } from "./capability-label";
 import {
   ListFilter as LucideListFilter,
-  Search as LucideSearch,
-  X as LucideX,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
+import { X } from "@/components/icons";
 import { CharIcon } from "@/components/char-icon";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { Banner } from "@/components/ui/banner";
+import { EmptyState } from "@/components/ui/state-block";
+import { LoadMore } from "@/components/ui/load-more";
 
 type SourceFilter = "all" | "team" | "system";
 type CatalogFilters = {
@@ -93,21 +99,9 @@ function mergeCapabilityFacets(
   return [...values.values()].sort((left, right) => left.id.localeCompare(right.id));
 }
 
-function SearchIcon() {
-  return (
-    <LucideGlyph icon={LucideSearch} size={21} aria-hidden="true" />
-  );
-}
-
 function FilterIcon() {
   return (
     <LucideGlyph icon={LucideListFilter} size={16} aria-hidden="true" />
-  );
-}
-
-function CloseIcon() {
-  return (
-    <LucideGlyph icon={LucideX} size={18} aria-hidden="true" />
   );
 }
 
@@ -117,38 +111,50 @@ type CapabilityFilterOption = {
   count: number;
 };
 
+/**
+ * A filter group is shown when it can narrow the list (at least two values) or while its own filter is set, so a
+ * filter restored from the address can still be cleared.
+ */
+function filterGroupShown(values: number, active: boolean): boolean {
+  return values >= 2 || active;
+}
+
+/** Which filter-sheet groups can narrow the current results. */
+type FilterSheetGroups = {
+  source: boolean;
+  capability: boolean;
+  job: boolean;
+  tag: boolean;
+};
+
 function AgentFilterSheet({
   capabilities,
-  domains,
   draftCapability,
-  draftDomain,
   draftJob,
   draftSource,
   draftTag,
+  groups,
   jobs,
   onApply,
   onClear,
   onClose,
   onDraftCapabilityChange,
-  onDraftDomainChange,
   onDraftJobChange,
   onDraftSourceChange,
   onDraftTagChange,
   teamTags,
 }: {
   capabilities: CapabilityFilterOption[];
-  domains: AgentTaxonomyFacet[];
   draftCapability: string;
-  draftDomain: string;
   draftJob: string;
   draftSource: SourceFilter;
   draftTag: string;
+  groups: FilterSheetGroups;
   jobs: AgentTaxonomyFacet[];
   onApply: () => void;
   onClear: () => void;
   onClose: () => void;
   onDraftCapabilityChange: (value: string) => void;
-  onDraftDomainChange: (value: string) => void;
   onDraftJobChange: (value: string) => void;
   onDraftSourceChange: (value: SourceFilter) => void;
   onDraftTagChange: (value: string) => void;
@@ -170,12 +176,11 @@ function AgentFilterSheet({
           <span>{t("browse")}</span>
           <h2 id="agent-filter-title">{t("filter_title")}</h2>
         </div>
-        <button data-dialog-initial-focus="" type="button" className="am-filter-close" onClick={onClose} aria-label={t("close_filters")}>
-          <CloseIcon />
-        </button>
+        <IconButton data-dialog-initial-focus="" label={t("close_filters")} icon={<X />} onClick={onClose} />
       </header>
       <div className="am-filter-sheet-body">
-        <fieldset>
+        {/* The business-area filter is only the toolbar's category menu; both used to drive the same state. */}
+        {groups.source ? <fieldset>
           <legend>{t("filter_source_title")}</legend>
           <SegmentedControl appearance="none" orientation="both" className="am-filter-options" aria-label={t("filter_source_title")} value={draftSource} onValueChange={onDraftSourceChange}>
             {(["all", "team", "system"] as SourceFilter[]).map((value) => (
@@ -184,8 +189,8 @@ function AgentFilterSheet({
               </Segment>
             ))}
           </SegmentedControl>
-        </fieldset>
-        <fieldset>
+        </fieldset> : null}
+        {groups.capability ? <fieldset>
           <legend>{t("filter_capability_title")}</legend>
           <SegmentedControl appearance="none" orientation="both" className="am-filter-options am-filter-options-capabilities" aria-label={t("filter_capability_title")} value={draftCapability} onValueChange={onDraftCapabilityChange}>
             <Segment value="all">
@@ -197,22 +202,15 @@ function AgentFilterSheet({
               </Segment>
             ))}
           </SegmentedControl>
-        </fieldset>
-        {domains.length ? <fieldset>
-          <legend>{t("filter_domain_title")}</legend>
-          <SegmentedControl appearance="none" orientation="both" className="am-filter-options" aria-label={t("filter_domain_title")} value={draftDomain} onValueChange={onDraftDomainChange}>
-            <Segment value="all">{t("filter_all_domains")}</Segment>
-            {domains.map((entry) => <Segment key={entry.id} value={entry.id}><span>{t(`taxonomy_domain_${entry.id}` as never)}</span><small>{entry.count}</small></Segment>)}
-          </SegmentedControl>
         </fieldset> : null}
-        {jobs.length ? <fieldset>
+        {groups.job ? <fieldset>
           <legend>{t("filter_job_title")}</legend>
           <SegmentedControl appearance="none" orientation="both" className="am-filter-options" aria-label={t("filter_job_title")} value={draftJob} onValueChange={onDraftJobChange}>
             <Segment value="all">{t("filter_all_jobs")}</Segment>
             {jobs.map((entry) => <Segment key={entry.id} value={entry.id}><span>{t(`taxonomy_job_${entry.id}` as never)}</span><small>{entry.count}</small></Segment>)}
           </SegmentedControl>
         </fieldset> : null}
-        {teamTags.length ? <fieldset>
+        {groups.tag ? <fieldset>
           <legend>{t("filter_team_tag_title")}</legend>
           <SegmentedControl appearance="none" orientation="both" className="am-filter-options" aria-label={t("filter_team_tag_title")} value={draftTag} onValueChange={onDraftTagChange}>
             <Segment value="all">{t("filter_all_team_tags")}</Segment>
@@ -221,8 +219,8 @@ function AgentFilterSheet({
         </fieldset> : null}
       </div>
       <footer>
-        <button type="button" className="am-filter-clear" onClick={onClear}>{t("clear_filters")}</button>
-        <button type="button" className="am-filter-apply" onClick={onApply}>{t("apply_filters")}</button>
+        <Button onClick={onClear}>{t("clear_filters")}</Button>
+        <Button variant="primary" onClick={onApply}>{t("apply_filters")}</Button>
       </footer>
     </DialogShell>
   );
@@ -274,10 +272,10 @@ function AgentCard({
             <h3>{name}</h3>
             <StatusPill item={item} />
           </div>
-          <p className="am-developer">
-            {item.source.kind === "system" ? t("by_bowhead") : t("by_creator", { name: item.source.owner_label ?? t("team_member") })}
-            {item.source.kind === "team" ? <span> · {t("creator_listing_original")}</span> : null}
-          </p>
+          {/* Built-in cards sit under the 「Bowhead 内置」 heading, which already says who provides them. */}
+          {item.source.kind === "team" ? (
+            <p className="am-developer">{t("by_creator", { name: item.source.owner_label ?? t("team_member") })}</p>
+          ) : null}
           <p className="am-summary">{summary(item)}</p>
         </div>
       </a>
@@ -291,18 +289,21 @@ function AgentCard({
       />
       {showReason ? <ReasonLine view={reason} /> : limited ? <LimitedNote view={limited} /> : null}
       {item.facets.team_tags?.length ? <div className="am-team-tag-row" aria-label={t("taxonomy_team_tags")}>{item.facets.team_tags.slice(0, 3).map((tagValue) => <span key={tagValue.id}>{tagValue.label}</span>)}</div> : null}
-      <footer className="am-card-footer">
-        <span className={`am-risk am-risk-${item.risk.level}`}>{t("risk_label", { level: t(`risk_${item.risk.level}` as never) })}</span>
+      {/* A built-in has nothing to hire and its whole card already opens the details, so it has no footer. */}
+      {item.source.kind === "system" ? null : <footer className="am-card-footer">
+        <RiskEffect item={item} />
         {item.actions.hire ? (
           <Button variant="primary" size="sm" className="am-hire-button" disabled={pending} onClick={() => onHire(item)}>
             {pending ? t("hiring") : t("hire")}
           </Button>
         ) : (
-          <a className="settings-button settings-button--secondary settings-button--sm am-detail-link" href={appPath(`/agents/detail/?id=${encodeURIComponent(item.agent_id)}`)} onClick={(event) => onNavigate(event, `/agents/detail/?id=${encodeURIComponent(item.agent_id)}`)}>
+          // The card's own link already opens the details and is named "查看 X"; this visible copy is for the pointer only,
+          // so the keyboard and screen readers meet one stop per card instead of nine bare "查看" (critique 2026-12-01).
+          <ButtonLink size="sm" className="am-detail-link" tabIndex={-1} aria-hidden="true" href={`/agents/detail/?id=${encodeURIComponent(item.agent_id)}`} onClick={(event) => onNavigate(event, `/agents/detail/?id=${encodeURIComponent(item.agent_id)}`)}>
             {t("view_short")}
-          </a>
+          </ButtonLink>
         )}
-      </footer>
+      </footer>}
     </article>
   );
 }
@@ -350,10 +351,10 @@ export function AgentMarketplace() {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [draftSource, setDraftSource] = useState<SourceFilter>("all");
   const [draftCapability, setDraftCapability] = useState("all");
-  const [draftDomain, setDraftDomain] = useState("all");
   const [draftJob, setDraftJob] = useState("all");
   const [draftTag, setDraftTag] = useState("all");
-  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  // Closing the filter sheet returns focus to its trigger.
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null);
   const loadSequence = useRef(0);
   const catalogController = useRef<AbortController | null>(null);
   const loadedRef = useRef(false);
@@ -529,7 +530,23 @@ export function AgentMarketplace() {
     label: capabilityLabel(entry),
     count: entry.count,
   })), [capabilityFacets, capabilityLabel]);
-  const activeFilterCount = Number(source !== "all") + Number(capability !== "all") + Number(domain !== "all") + Number(job !== "all") + Number(tag !== "all");
+  // The sheet's own filters; the business area belongs to the category menu, which shows it itself.
+  const activeFilterCount = Number(source !== "all") + Number(capability !== "all") + Number(job !== "all") + Number(tag !== "all");
+  // The catalog response has no source facet, so the source group reads the listed Agents: it narrows when both
+  // sources are listed, or when a further page may hold the other one.
+  const bothSourcesListed = useMemo(
+    () => items.some((item) => item.source.kind === "system") && items.some((item) => item.source.kind !== "system"),
+    [items],
+  );
+  const sheetGroups: FilterSheetGroups = {
+    source: bothSourcesListed || (nextCursor !== null && items.length > 0) || source !== "all",
+    capability: filterGroupShown(capabilities.length, capability !== "all"),
+    job: filterGroupShown(jobFacets.length, job !== "all"),
+    tag: filterGroupShown(teamTagFacets.length, tag !== "all"),
+  };
+  const showCategoryMenu = filterGroupShown(domainFacets.length, domain !== "all");
+  // While loading there is nothing to judge yet; afterwards the button goes when no group could narrow the list.
+  const showFilterTrigger = loading || Object.values(sheetGroups).some(Boolean);
 
   const closeFilterSheet = useCallback(() => {
     setFilterSheetOpen(false);
@@ -539,7 +556,6 @@ export function AgentMarketplace() {
   const openFilterSheet = () => {
     setDraftSource(source);
     setDraftCapability(capability);
-    setDraftDomain(domain);
     setDraftJob(job);
     setDraftTag(tag);
     setFilterSheetOpen(true);
@@ -548,7 +564,6 @@ export function AgentMarketplace() {
   const applyFilterSheet = () => {
     setSource(draftSource);
     setCapability(draftCapability);
-    setDomain(draftDomain);
     setJob(draftJob);
     setTag(draftTag);
     closeFilterSheet();
@@ -594,6 +609,10 @@ export function AgentMarketplace() {
   // The list has no 编辑推荐 strip: everything is in one table, recommended Agents first.
   const listItems = useMemo(() => (listMode ? recommendedFirst(items, recommendedIds) : items), [items, listMode, recommendedIds]);
   const showFeatured = !loading && featured.length > 0 && !listMode;
+  // Tiles group team-made Agents first, then the built-ins; each group only when it has Agents.
+  const teamItems = useMemo(() => items.filter((item) => item.source.kind !== "system"), [items]);
+  const systemItems = useMemo(() => items.filter((item) => item.source.kind === "system"), [items]);
+  const card = (item: AgentCatalogItem) => <AgentCard key={item.agent_id} item={item} onHire={onHire} onNavigate={navigate} pending={pendingId === item.agent_id} />;
 
   return (
     <AgentMarksContext.Provider value={marks}>
@@ -601,12 +620,8 @@ export function AgentMarketplace() {
       <AgentPageHeader page="marketplace" canCreate={canCreate} description={pageT("desc_market")} />
 
       <div className="am-toolbar" role="group" aria-label={t("filters")}>
-        <label className="am-search">
-          <SearchIcon />
-          <span className="sr-only">{t("search_label")}</span>
-          <input name="agent-search" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("search_placeholder")} />
-        </label>
-        {domainFacets.length || domain !== "all" ? (
+        <SearchField type="text" className="am-toolbar-search" name="agent-search" label={t("search_label")} placeholder={t("search_placeholder")} value={query} onChange={setQuery} />
+        {showCategoryMenu ? (
           <FilterMenuButton
             value={domain}
             options={[
@@ -620,19 +635,20 @@ export function AgentMarketplace() {
             testId="am-category-filter"
           />
         ) : null}
-        <button
-          ref={filterTriggerRef}
-          type="button"
-          className="am-filter-trigger"
-          data-active={activeFilterCount ? "true" : undefined}
-          aria-haspopup="dialog"
-          aria-expanded={filterSheetOpen}
-          onClick={openFilterSheet}
-        >
-          <FilterIcon />
-          <span>{pageT("filter_button")}</span>
-          {activeFilterCount ? <b aria-label={t("active_filter_count", { count: activeFilterCount })}>{activeFilterCount}</b> : null}
-        </button>
+        {showFilterTrigger ? (
+          <Button
+            ref={filterTriggerRef}
+            className="am-filter-trigger"
+            data-active={activeFilterCount ? "true" : undefined}
+            aria-haspopup="dialog"
+            aria-expanded={filterSheetOpen}
+            onClick={openFilterSheet}
+          >
+            <FilterIcon />
+            <span>{pageT("filter_button")}</span>
+            {activeFilterCount ? <b aria-label={t("active_filter_count", { count: activeFilterCount })}>{activeFilterCount}</b> : null}
+          </Button>
+        ) : null}
         <p className="am-toolbar-count" aria-live="polite">
           {loading
             ? t("catalog_loading")
@@ -644,7 +660,7 @@ export function AgentMarketplace() {
         {phone ? null : <MarketplaceViewToggle value={view} onChange={setView} />}
       </div>
 
-      {error ? <div className="am-notice" role="alert"><strong>{t("temporarily_unavailable")}</strong><span>{error}</span><button onClick={() => void refresh()}>{t("retry")}</button></div> : null}
+      {error ? <Banner tone="error" title={t("temporarily_unavailable")} actions={<Button size="sm" onClick={() => void refresh()}>{t("retry")}</Button>}>{error}</Banner> : null}
       {hireSuccess ? (
         <div className="am-hire-success" role="status" aria-live="polite">
           <span aria-hidden="true"><CharIcon ch="✓" aria-hidden /></span>
@@ -653,7 +669,7 @@ export function AgentMarketplace() {
             <p>{t("hire_success_body")}</p>
           </div>
           <a href={appPath("/agents/manage/")} onClick={(event) => navigate(event, "/agents/manage/")}>{t("manage_hired_agent")}</a>
-          <button type="button" onClick={() => setHireSuccess(null)} aria-label={t("dismiss_hire_success")}><CloseIcon /></button>
+          <IconButton label={t("dismiss_hire_success")} icon={<X />} onClick={() => setHireSuccess(null)} />
         </div>
       ) : null}
 
@@ -675,7 +691,6 @@ export function AgentMarketplace() {
                   <h3>{displayName(item)}</h3>
                   <small className="am-featured-developer">
                     {item.source.kind === "system" ? t("by_bowhead") : t("by_creator", { name: item.source.owner_label ?? t("team_member") })}
-                    {item.source.kind === "team" ? <span> · {t("creator_listing_original")}</span> : null}
                   </small>
                   <p>{summary(item)}</p>
                 </div>
@@ -686,41 +701,59 @@ export function AgentMarketplace() {
       ) : null}
 
       <section className="am-catalog" aria-label={t("all_agents")}>
-        {showFeatured ? (
-          <div className="am-section-heading am-catalog-heading">
-            <div><h2>{t("all_agents")}</h2></div>
-          </div>
-        ) : null}
         {loading ? (listMode ? <MarketplaceListSkeleton /> : <MarketplaceSkeleton />) : items.length ? (
           <>
             {listMode ? (
               <MarketplaceList items={listItems} phone={phone} busy={validating || loadingMore} pendingId={pendingId} onHire={onHire} onNavigate={navigate} />
             ) : (
-              <div className="am-grid" aria-busy={validating || loadingMore}>
-                {items.map((item) => <AgentCard key={item.agent_id} item={item} onHire={onHire} onNavigate={navigate} pending={pendingId === item.agent_id} />)}
+              // Under the featured strip, the group titles stand in for an "All agents" title.
+              <div className={`am-catalog-groups${showFeatured ? " am-catalog-heading" : ""}`} aria-busy={validating || loadingMore}>
+                {teamItems.length ? (
+                  <section className="am-catalog-group" aria-labelledby="am-catalog-group-team">
+                    <header className="am-catalog-group-head">
+                      <h2 id="am-catalog-group-team">{t("catalog_group_team")}</h2>
+                      <span className="am-catalog-group-count">{teamItems.length}</span>
+                    </header>
+                    <div className="am-grid">{teamItems.map(card)}</div>
+                  </section>
+                ) : null}
+                {systemItems.length ? (
+                  <section className="am-catalog-group" aria-labelledby="am-catalog-group-system">
+                    <header className="am-catalog-group-head">
+                      <h2 id="am-catalog-group-system">{t("catalog_group_system")}</h2>
+                      <span className="am-catalog-group-count">{systemItems.length}</span>
+                    </header>
+                    <p className="am-catalog-group-intro">{t("catalog_group_system_intro")}</p>
+                    <div className="am-grid">{systemItems.map(card)}</div>
+                  </section>
+                ) : null}
               </div>
             )}
-            {nextCursor ? <div className="am-load-more"><button type="button" disabled={loadingMore} onClick={() => void refresh({ append: true, cursor: nextCursor })}>{loadingMore ? t("loading_more") : t("load_more")}</button></div> : null}
+            {/* The toolbar already states the count, so the footer is only the button. */}
+            {nextCursor ? <LoadMore className="am-load-more" hasMore loading={loadingMore} labels={{ more: t("load_more"), loading: t("loading_more") }} onLoadMore={async () => { await refresh({ append: true, cursor: nextCursor }); }} /> : null}
           </>
         ) : loaded && !error ? (
-          <div className="am-empty"><h3>{t("empty_title")}</h3><p>{t("empty_body")}</p><Button variant="secondary" onClick={() => { setQuery(""); setSource("all"); setCapability("all"); setDomain("all"); setJob("all"); setTag("all"); }}>{t("clear_filters")}</Button></div>
+          <EmptyState
+            kind="no-match"
+            title={t("empty_title")}
+            body={t("empty_body")}
+            secondaryActions={[{ label: t("clear_filters"), onClick: () => { setQuery(""); setSource("all"); setCapability("all"); setDomain("all"); setJob("all"); setTag("all"); } }]}
+          />
         ) : null}
       </section>
       {filterSheetOpen ? (
         <AgentFilterSheet
           capabilities={capabilities}
-          domains={domainFacets}
           draftCapability={draftCapability}
-          draftDomain={draftDomain}
           draftJob={draftJob}
           draftSource={draftSource}
           draftTag={draftTag}
+          groups={sheetGroups}
           jobs={jobFacets}
           onApply={applyFilterSheet}
-          onClear={() => { setDraftSource("all"); setDraftCapability("all"); setDraftDomain("all"); setDraftJob("all"); setDraftTag("all"); }}
+          onClear={() => { setDraftSource("all"); setDraftCapability("all"); setDraftJob("all"); setDraftTag("all"); }}
           onClose={closeFilterSheet}
           onDraftCapabilityChange={setDraftCapability}
-          onDraftDomainChange={setDraftDomain}
           onDraftJobChange={setDraftJob}
           onDraftSourceChange={setDraftSource}
           onDraftTagChange={setDraftTag}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ from bowhead_core.user_store import (
     hash_password,
 )
 from bowhead_gateway.public_entry_context import (
+    PublicEntryContextMiddleware,
     public_access_context_for_entry,
     reset_public_access_context,
     set_public_access_context,
@@ -81,11 +83,11 @@ async def _seed_user(s, user_id, email, *, team_id="team_g5", is_creator=False):
         await db.commit()
 
 
-async def _seed_workspace(s, workspace_id="ws_people", *, team_id="team_g5"):
+async def _seed_workspace(s, workspace_id="ws_people", *, team_id="team_g5", name="People Space"):
     async with aiosqlite.connect(s.db_path) as db:
         await db.execute(
-            "INSERT INTO workspaces(id, team_id, name, status, created_at, updated_at) VALUES (?, ?, 'People Space', 'active', ?, ?)",
-            (workspace_id, team_id, _now(), _now()),
+            "INSERT INTO workspaces(id, team_id, name, status, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?)",
+            (workspace_id, team_id, name, _now(), _now()),
         )
         await db.commit()
 
@@ -1802,3 +1804,331 @@ async def test_community_invites_ignore_legacy_seat_column(client, app, store, m
         reset_public_access_context(context)
     assert response.status_code == 200, response.text
     assert response.json()["invite_url"].startswith(entry.base_url)
+
+
+@pytest.mark.asyncio
+async def test_team_member_import_previews_applies_and_preserves_roles(client, store) -> None:
+    client.app.state.deployment_mode = "saas"
+    await _seed_team(store)
+    await _seed_team(store, "team_other")
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store)
+    await _seed_workspace(store, "ws_support", name="Support")
+    await _seed_workspace(store, "ws_full_name", name="People Space; Support")
+    await _seed_workspace(store, "ws_other", team_id="team_other", name="Missing")
+    await store.add_member(workspace_id="ws_people", user_id="u_creator", role="admin")
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE users SET display_name=? WHERE id=?", ("Original name", "u_creator"))
+        await db.commit()
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    source = (
+        "空间,邮箱,昵称\n"
+        "People Space；Missing; Support,NEW@t.com,New Member\n"
+        "people space,new@t.com,New Member\n"
+        "People Space; Support,literal@t.com,\n"
+        "People Space,owner@t.com,Overwrite Attempt\n"
+        ",team-only@t.com,\n"
+        "People Space,invalid,\n"
+    ).encode("utf-8-sig")
+
+    def submit(phase: str):
+        return client.post(
+            f"/api/v1/admin/members/import/{phase}?team_id=team_g5&file_format=csv",
+            headers=headers,
+            content=source,
+        )
+
+    preview = submit("preview")
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["counts"] == {"created": 3, "existing": 1, "joined": 0, "invited": 0, "spaces": 3, "skipped_spaces": 1, "errors": 1}
+    assert preview.json()["rows"][0]["spaces"] == [
+        {"name": "People Space", "status": "space_added"},
+        {"name": "Missing", "status": "space_missing"},
+        {"name": "Support", "status": "space_added"},
+    ]
+    assert await store.get_user_by_email("new@t.com") is None
+
+    result = submit("apply")
+    assert result.status_code == 200, result.text
+    assert result.json()["rows"] == preview.json()["rows"]
+    assert result.json()["rows"][1]["space_status"] == "space_duplicate"
+    assert result.json()["rows"][2]["spaces"] == [{"name": "People Space; Support", "status": "space_added"}]
+    assert result.json()["rows"][3]["space_status"] == "space_existing"
+    user = await store.get_user_by_email("new@t.com")
+    assert user and user.display_name == "New Member" and not user.password_hash and not user.email_verified
+    assert await store.get_team_role(user.id, "team_g5") == "member"
+    assert await store.count_active_seats("team_g5") == 4
+    assert await store.get_member_role("ws_people", user.id) == "viewer"
+    assert await store.get_member_role("ws_support", user.id) == "viewer"
+    assert await store.get_member_role("ws_other", user.id) is None
+    literal_user = await store.get_user_by_email("literal@t.com")
+    assert literal_user is not None
+    assert await store.get_member_role("ws_full_name", literal_user.id) == "viewer"
+    assert await store.get_member_role("ws_support", literal_user.id) is None
+    assert await store.get_member_role("ws_people", "u_creator") == "admin"
+    owner = await store.get_user("u_creator")
+    assert owner and owner.display_name == "Original name"
+
+    retry = submit("apply")
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["counts"]["created"] == retry.json()["counts"]["spaces"] == 0
+    assert await store.count_active_seats("team_g5") == 4
+
+
+@pytest.mark.asyncio
+async def test_team_member_import_cannot_switch_space_targets_after_preview(client, store) -> None:
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store, "ws_marketing", name="Marketing")
+    await _seed_workspace(store, "ws_support", name="Support")
+    await _seed_workspace(store, "ws_literal", name="Marketing; Support")
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    source = b"Email,Space\nnew@t.com,Marketing; Support\n"
+
+    def submit(phase: str, checks: list[str] | None = None):
+        params: dict[str, str | list[str]] = {"team_id": "team_g5", "file_format": "csv"}
+        if checks is not None:
+            params["space_checks"] = checks
+        return client.post(f"/api/v1/admin/members/import/{phase}", params=params, headers=headers, content=source)
+
+    preview = submit("preview").json()
+    assert preview["rows"][0]["spaces"] == [{"name": "Marketing; Support", "status": "space_added"}]
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE workspaces SET name='Renamed', name_key='renamed' WHERE id='ws_literal'")
+        await db.commit()
+    stale = submit("apply", preview["space_checks"])
+    assert stale.status_code == 200, stale.text
+    assert stale.json()["rows"][0]["member_status"] == "import_spaces_changed"
+    assert await store.get_user_by_email("new@t.com") is None
+
+    updated = submit("preview").json()
+    assert [space["name"] for space in updated["rows"][0]["spaces"]] == ["Marketing", "Support"]
+    result = submit("apply", updated["space_checks"])
+    assert result.status_code == 200, result.text
+    assert result.json()["counts"]["spaces"] == 2
+
+
+@pytest.mark.asyncio
+async def test_team_member_import_respects_team_role_and_seat_ceiling(client, store, monkeypatch) -> None:
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_normal", "normal@t.com")
+    await _seed_workspace(store)
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE teams SET max_seats=3 WHERE id='team_g5'")
+        await db.commit()
+
+    def apply(user_id: str, team_id: str = "team_g5"):
+        return client.post(
+            f"/api/v1/admin/members/import/apply?team_id={team_id}&file_format=csv",
+            headers={"Authorization": f"Bearer {_jwt(user_id, SECRET)}"},
+            content=b"Email,Space\nfirst@t.com,\nsecond@t.com,\nnormal@t.com,People Space\n",
+        )
+
+    assert apply("u_normal").status_code == 403
+    assert apply("u_creator", "team_other").status_code == 409
+    path = "/api/v1/admin/members/import/template?file_format=csv&locale=fr-FR"
+    owner_headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    assert client.get(f"{path}&team_id=team_g5", headers={"Authorization": f"Bearer {_jwt('u_normal', SECRET)}"}).status_code == 403
+    assert client.get(f"{path}&team_id=team_other", headers=owner_headers).json()["detail"]["code"] == "team_changed"
+    template = client.get(f"{path}&team_id=team_g5", headers=owner_headers)
+    assert template.status_code == 200
+    assert template.headers["content-disposition"] == 'attachment; filename="team-members.csv"'
+    assert template.content.decode("utf-8-sig") == "Adresse e-mail,Nom affiché,Espace\r\n"
+
+    def unavailable(file_format: str, locale: str) -> bytes:
+        raise OSError("test workbook initialization failure")
+
+    monkeypatch.setattr("bowhead_gateway.routes.admin_members.build_import_template", unavailable)
+    failure = client.get(f"{path}&team_id=team_g5", headers=owner_headers)
+    assert failure.status_code == 503
+    assert failure.json()["detail"]["code"] == "template_unavailable"
+    result = apply("u_creator")
+    assert result.status_code == 200, result.text
+    assert [row["member_status"] for row in result.json()["rows"]] == ["created", "seat_full", "existing"]
+    assert await store.count_active_seats("team_g5") == 3
+    assert await store.get_member_role("ws_people", "u_normal") == "viewer"
+
+
+@pytest.mark.asyncio
+async def test_team_member_import_keeps_pending_saas_invitation_grants(client, store, monkeypatch) -> None:
+    monkeypatch.setenv("FEATURE_MULTI_TEAM_AUTHZ", "1")
+    client.app.state.deployment_mode = "saas"
+    await _seed_team(store)
+    await _seed_team(store, "team_other")
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_external", "external@t.com", team_id="team_other")
+    await _seed_public_entry(store)
+    await _seed_workspace(store)
+    await _seed_workspace(store, "ws_support", name="Support")
+    await _seed_workspace(store, "ws_extra", name="Extra")
+    pending_ids = [f"ws_pending_{index}" for index in range(18)]
+    async with aiosqlite.connect(store.db_path) as db:
+        now = _now()
+        await db.executemany(
+            "INSERT INTO workspaces(id,team_id,name,status,created_at,updated_at) VALUES (?,'team_g5',?,'active',?,?)",
+            [(workspace_id, f"Pending {index}", now, now) for index, workspace_id in enumerate(pending_ids)],
+        )
+        await db.commit()
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    initial = client.post(
+        "/api/v1/admin/members/invite",
+        headers=headers,
+        json={
+            "email": "external@t.com",
+            "assignment_mode": "spaces",
+            "initial_workspace_grants": [
+                {"workspace_id": "ws_people", "role": "member"},
+                *({"workspace_id": workspace_id, "role": "viewer"} for workspace_id in pending_ids),
+            ],
+        },
+    )
+    assert initial.status_code == 200, initial.text
+
+    def submit(phase: str, spaces: str):
+        return client.post(
+            f"/api/v1/admin/members/import/{phase}?team_id=team_g5&file_format=csv",
+            headers=headers,
+            content=f"Email,Space\nexternal@t.com,{spaces}\n".encode(),
+        )
+
+    preview = submit("preview", "People Space; Support")
+    assert preview.json()["rows"][0]["member_status"] == "invited"
+    invite_id = initial.json()["invite_id"]
+    assert len(await store.list_team_invite_workspace_grants(invite_id)) == 19
+
+    result = submit("apply", "People Space; Support")
+    assert result.status_code == 200, result.text
+    assert result.json()["rows"][0]["member_status"] == "invited"
+    assert await store.get_team_role("u_external", "team_g5") is None
+    grants = await store.list_team_invite_workspace_grants(invite_id)
+    assert {(grant["workspace_id"], grant["role"]) for grant in grants} == {
+        ("ws_people", "member"),
+        ("ws_support", "viewer"),
+        *((workspace_id, "viewer") for workspace_id in pending_ids),
+    }
+    for phase in ("preview", "apply"):
+        overflow = submit(phase, "People Space; Extra")
+        assert overflow.status_code == 200, overflow.text
+        assert overflow.json()["rows"][0]["member_status"] == "too_many_initial_workspace_grants"
+    assert await store.list_team_invite_workspace_grants(invite_id) == grants
+
+
+@pytest.mark.asyncio
+async def test_team_member_imported_account_can_set_its_first_password(client, store, monkeypatch) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    from bowhead_core import email_config
+    from bowhead_gateway import identity_email
+
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    result = client.post(
+        "/api/v1/admin/members/import/apply?team_id=team_g5&file_format=csv",
+        headers={"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"},
+        content=b"Email\nnew@t.com\n",
+    )
+    assert result.status_code == 200 and result.json()["counts"]["created"] == 1
+
+    async def smtp_config(*_args):
+        return object()
+
+    async def render(*_args, action_path, **_kwargs):
+        return SimpleNamespace(subject="Reset", text_body=action_path, html_body="")
+
+    tokens = []
+
+    async def deliver(to, _subject, text_body, **_kwargs):
+        assert to == "new@t.com"
+        tokens.extend(parse_qs(urlsplit(text_body).query)["token"])
+        return True, None
+
+    monkeypatch.setattr(email_config, "resolve_smtp_config", smtp_config)
+    monkeypatch.setattr(identity_email, "render_identity_email", render)
+    monkeypatch.setattr(email_config, "deliver_email", deliver)
+    forgot = client.post("/api/v1/auth/forgot-password", json={"email": "new@t.com"})
+    assert forgot.status_code == 200, forgot.text
+    reset = client.post("/api/v1/auth/reset-password", json={"token": tokens[0], "new_password": "StrongPassword#2026"})
+    assert reset.status_code == 200, reset.text
+    user = await store.get_user_by_email("new@t.com")
+    assert user and user.email_verified and user.password_hash
+    login = client.post("/api/v1/auth/login", json={"email": "new@t.com", "password": "StrongPassword#2026"})
+    assert login.status_code == 200, login.text
+
+
+@pytest.mark.asyncio
+async def test_concurrent_team_member_imports_consume_one_seat_and_grant_once(store) -> None:
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store)
+    start = asyncio.Event()
+
+    async def apply():
+        await start.wait()
+        return await store.import_team_member(
+            team_id="team_g5",
+            actor_id="u_creator",
+            email="new@t.com",
+            nickname=None,
+            space_keys={"people space"},
+            tier="ultra",
+            max_seats=2,
+            local=False,
+            preview=False,
+            nickname_error=None,
+        )
+
+    async with asyncio.TaskGroup() as group:
+        first = group.create_task(apply())
+        second = group.create_task(apply())
+        start.set()
+    results = [first.result(), second.result()]
+    assert {result[0] for result in results} == {"created", "existing"}
+    assert results[0][1] == results[1][1]
+    assert {result[2]["people space"][0] for result in results} == {"space_added", "space_existing"}
+    assert await store.count_active_seats("team_g5") == 2
+
+
+@pytest.mark.asyncio
+async def test_team_member_imported_account_can_sign_in_with_sso(client, store, monkeypatch) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    import httpx2
+    import respx
+    from bowhead_gateway.routes import oauth
+
+    monkeypatch.setenv("BOWHEAD_EMAIL_VERIFY_REQUIRED", "1")
+    monkeypatch.setenv("BOWHEAD_OAUTH_FEISHU_APP_ID", "test-client")
+    monkeypatch.setenv("BOWHEAD_OAUTH_FEISHU_APP_SECRET", "test-secret")
+    client.app.state.deployment_mode = "saas"
+    client.app.add_middleware(PublicEntryContextMiddleware)
+    client.app.include_router(oauth.router, prefix="/api/v1/auth/oauth")
+    await _seed_team(store)
+    entry = await _seed_public_entry(store)
+    client.app.state.public_entry_store = PublicEntryStore(store.db_path)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    result = client.post(
+        "/api/v1/admin/members/import/apply?team_id=team_g5&file_format=csv",
+        headers={"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"},
+        content=b"Email\nnew@t.com\n",
+    )
+    assert result.status_code == 200 and result.json()["counts"]["created"] == 1
+
+    start = client.get(f"{entry.base_url}/api/v1/auth/oauth/feishu/login")
+    assert start.status_code == 200, start.text
+    state = parse_qs(urlsplit(start.json()["redirect_url"]).query)["state"][0]
+    provider = oauth._PROVIDERS["feishu"]
+    with respx.mock:
+        respx.post(provider["token_url"]).mock(return_value=httpx2.Response(200, json={"access_token": "provider-token"}))
+        respx.get(provider["userinfo_url"]).mock(return_value=httpx2.Response(200, json={"email": "new@t.com", "open_id": "provider-user"}))
+        callback = client.get(
+            f"{entry.base_url}/api/v1/auth/oauth/feishu/callback", params={"code": "provider-code", "state": state}, follow_redirects=False
+        )
+    assert callback.status_code == 303
+    user = await store.get_user_by_email("new@t.com")
+    assert user and user.email_verified and user.password_hash is None
+    linked = await store.get_user_by_federated_identity("feishu", "provider-user")
+    assert linked and linked.id == user.id
+    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {callback.cookies['bowhead_jwt']}"})
+    assert me.status_code == 200, me.text
+    assert me.json()["id"] == user.id and me.json()["team_id"] == "team_g5"

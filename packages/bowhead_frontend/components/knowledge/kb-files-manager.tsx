@@ -3,14 +3,11 @@ import { readKbFileView, writeKbFileView, type KbFileViewState } from "@/lib/kb-
 import { appPath } from "@/lib/base-path";
 
 /**
- * kb-management M1–M5 · Files tab manager.
- *
- * Replaces the legacy toolbar+list for the Files tab. Server-backed:
- *  M1 — scope chips + dual-mode search + status/type/date filters + sort + page-number pagination
- *  M2 — checkbox multi-select + bulk action bar (doc_type / scope / delete) + deferred-delete undo
+ * kb-management M1–M4 · the Files tab of one knowledge base's page. Server-backed:
+ *  M1 — dual-mode search + status/type/date filters + sort + page-number pagination
+ *  M2 — checkbox multi-select + bulk action bar (doc_type / move / delete) + deferred-delete undo
  *  M4 — parse_failed pill → reparse; extract retry preserved
- *  M5 — scope-change modal (single + bulk), real team-admin gate
- * Wired to the Phase A endpoints (fetchKbFiles paginated/filtered, bulk*, reparse).
+ * Wired to the knowledge base file list (paginated/filtered), bulk*, reparse.
  */
 import { useLocale, useTranslations } from "next-intl";
 import { formatShortDateTime } from "@/lib/locale";
@@ -35,28 +32,21 @@ import { useSpaceSelection } from "@/lib/use-space";
 import {
   type KbExtractRowsJobStatus,
   type KbFileDTO,
-  type KbFileListParams,
   type KbFileListResponse,
-  type KbListScope,
-  type KbScope,
   type KbSearchResultChunk,
   bulkDeleteKbFiles,
   extractRowsKbFile,
   fetchExtractRowsStatusBatch,
-  fetchKbFiles,
   formatBytes,
   getKbFile,
   prepareKbChatAttachment,
-  loadKbFileScopePreference,
   reparseKbFile,
-  saveKbFileScopePreference,
   searchKb,
 } from "@/lib/kb-api";
 
 import { KbDocTypeModal } from "./kb-doctype-modal";
 import { KbFileDrawer, kbChunkLocation, kbHighlight } from "./kb-file-drawer";
 import { typeMeta } from "./kb-file-types";
-import { KbScopeFilter, type KbScopeFilterOption } from "./kb-scope-filter";
 import {
   KbFilesControls,
   type SortDir,
@@ -72,10 +62,8 @@ import {
   IconRetry,
   IconTag,
   IconTrash,
-  IconX,
 } from "./kb-icons";
 import { useKbMe } from "./use-kb-me";
-import { KbScopeModal, type ScopeTarget } from "./kb-scope-modal";
 import { dismissToast, notify, toast as pushToast } from "@/lib/use-toast";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { KbRebuildBatch } from "./kb-rebuild-batch";
@@ -93,24 +81,20 @@ import {
   listKnowledgeBaseFiles,
   notifyKnowledgeBasesChanged,
   type KnowledgeBaseDTO,
+  type KnowledgeBaseFileListParams,
 } from "@/lib/knowledge-bases-api";
 import {
   Sheet as LucideSheet,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
-import { CharIcon, CharIconText } from "@/components/char-icon";
+import { Banner } from "@/components/ui/banner";
+import { IconButton } from "@/components/ui/icon-button";
+import { Notice } from "@/components/ui/notice";
+import { Pagination } from "@/components/ui/pagination";
+import { EmptyState } from "@/components/ui/state-block";
 
 const PAGE_SIZE = 20;
 const POLL_MS = 3000;
-const SCOPE_IDS: KbScope[] = ["personal", "space", "team"];
-// Scope column (scope "All"): inserted after the filename column.
-const SCOPE_COL = "96px";
-
-/** True when a list response comes from a server that also lists all scopes at once (it always sends next_cursor). */
-function supportsAllScopes(res: KbFileListResponse): boolean {
-  return Object.prototype.hasOwnProperty.call(res, "next_cursor");
-}
-// label resolved per-render via t(`scope_${id}`) (reuses knowledge_base.scope_*)
 
 // status bucket → parse_status values (server `status` csv param)
 const STATUS_BUCKET: Record<StatusBucket, string[]> = {
@@ -142,21 +126,14 @@ function fmtAgo(iso: string, t: Translator): string {
   return t("manager.time.months_ago", { n: Math.round(d / 30) });
 }
 
-// Status column 224px (de-DE "Fehlgeschlagen" + retry + row menu), date 120px ("vor 11 Monaten" on one line); hide the "类型" column at ≤ 1280, since filename color blocks already convey type (design 01b·2c).
-const COLS = "34px 26px minmax(0,1fr) 96px 84px 120px 224px";
-const COLS_NO_TYPE = "34px 26px minmax(0,1fr) 84px 120px 224px";
-// Knowledge base mode: an "Added by" column after the size (no scope column).
-const KB_COLS = "34px 26px minmax(0,1fr) 96px 84px 112px 120px 224px";
-const KB_COLS_NO_TYPE = "34px 26px minmax(0,1fr) 84px 112px 120px 224px";
+// Status column 224px (de-DE "Fehlgeschlagen" + retry + row menu), date 120px ("vor 11 Monaten" on one line), "Added by"
+// after the size; hide the "类型" column at ≤ 1280, since filename color blocks already convey type (design 01b·2c).
+const COLS = "34px 26px minmax(0,1fr) 96px 84px 112px 120px 224px";
+const COLS_NO_TYPE = "34px 26px minmax(0,1fr) 84px 112px 120px 224px";
 const NARROW_QUERY = "(max-width: 640px)";
 const NO_TYPE_QUERY = "(max-width: 1280px)";
 
 type PerRowJobStatus = KbExtractRowsJobStatus;
-
-/** The file scope of a knowledge base's home (uploads into it use this scope). */
-function homeScope(kb: Pick<KnowledgeBaseDTO, "home">): KbScope {
-  return kb.home === "personal" ? "personal" : kb.home === "space" ? "space" : "team";
-}
 
 function IconGridSmall() {
   return (
@@ -165,44 +142,34 @@ function IconGridSmall() {
 }
 
 /**
- * uploadRequest: supplied when the page header owns Upload (KB left navigation 2b); omit toolbar Upload then.
- * Each +1 opens the upload dialog (>0 on mount also opens); absent = toolbar owns Upload (legacy layout).
+ * The Files tab of one knowledge base's page (PRD §4.2): the list, deep search and paging read that knowledge base
+ * only, the view state lives at `/knowledge/base/?id=…`, and rows have "Added by" and "Move to another knowledge base…".
  *
- * Deep links ("资料库 › 文件"'s "知识库" column / "查看处理进度" after joining): initialScope selects scope;
- * initialSpaceId switches active space only if in your space list, then opens initialFileId drawer
- * (space-file reads depend on current space). Ignore space IDs absent from the list. initialChunkId (chat KB
- * citation "在知识库中打开") pins and highlights that chunk in the drawer.
+ * uploadRequest: the page header owns Add files; each +1 opens the upload dialog (>0 on mount also opens).
  *
- * knowledgeBase (FEATURE_KNOWLEDGE_BASES, PRD §4.2): knowledge base mode, the Files tab of one knowledge base's page.
- * The list, deep search and paging read that knowledge base only; there is no scope filter, scope count, scope
- * preference or scope column, an "Added by" column is added, the view state lives at `/knowledge/base/?id=…`, and
- * "Move to another knowledge base…" replaces "Change visibility". Without it everything stays as before.
+ * Deep links (the Files page's "知识库" column, "查看处理进度" after adding, chat citations): the page switches to the
+ * link's Space first, then initialFileId opens that file's reader and initialChunkId (citation "在知识库中打开") pins
+ * and highlights that chunk.
  */
 export function KbFilesManager({
   viewQuery,
   initialFileId,
   initialChunkId,
-  initialScope,
-  initialSpaceId,
   uploadRequest,
-  knowledgeBase,
+  knowledgeBase: kb,
 }: {
   viewQuery?: string;
   initialFileId?: string | null;
   initialChunkId?: string | null;
-  initialScope?: KbListScope | null;
-  initialSpaceId?: string | null;
-  uploadRequest?: number;
-  knowledgeBase?: KnowledgeBaseDTO;
-} = {}) {
+  uploadRequest: number;
+  knowledgeBase: KnowledgeBaseDTO;
+}) {
   const t = useTranslations("knowledge_base");
   const tf = useTranslations("knowledge_bases.files");
   const namer = useKnowledgeBaseNamer();
-  const kb = knowledgeBase ?? null;
-  const kbId = kb?.id ?? null;
-  const kbMode = kb !== null;
-  // Knowledge base mode keeps the view state on the knowledge base page's own address.
-  const viewPath = kbMode ? "/knowledge/base/" : "/knowledge/";
+  const kbId = kb.id;
+  // The view state lives on the knowledge base page's own address.
+  const viewPath = "/knowledge/base/";
   const router = useAppRouter();
   const toast = notify;
   const retryErrorToastIds = useRef(new Map<string, string>());
@@ -210,34 +177,12 @@ export function KbFilesManager({
   const sourceGuard = useOptionalAuthSession()?.me?.capabilities?.kb_use_guard === true;
 
   // null before space hydration; space-scoped reads must wait, otherwise missing X-Space-Id makes Gateway return 400.
-  const {
-    activeId: activeSpaceId,
-    items: spaceItems,
-    loading: spacesLoading,
-    setActiveId: setActiveSpaceId,
-  } = useSpaceSelection();
-  const spaceName = spaceItems.find((w) => w.id === activeSpaceId)?.name ?? null;
+  const { activeId: activeSpaceId, items: spaceItems } = useSpaceSelection();
   const narrow = useMediaQuery(NARROW_QUERY);
   const hideTypeCol = useMediaQuery(NO_TYPE_QUERY);
-  // Knowledge base mode: the scope is fixed to the knowledge base's home (uploads default there).
-  const [scope, setScope] = useState<KbListScope>(kb ? homeScope(kb) : initialScope ?? "personal");
-  const scopeRef = useRef(scope);
-  scopeRef.current = scope;
-  const [scopeCounts, setScopeCounts] = useState<Record<KbListScope, number | null>>({ all: null, personal: null, space: null, team: null });
-  // Server support for scope=all (feature-detected from list responses); null = not known yet.
-  const [allScopes, setAllScopes] = useState<boolean | null>(null);
-  // Remembered scope (no scope in the URL): the list waits until the saved choice is known.
-  const [scopePrefDone, setScopePrefDone] = useState(false);
-  const scopePrefPending = !kbMode && initialScope == null && !scopePrefDone;
-  // "All" exists only with a server that supports it; otherwise fall back to personal.
-  const allUnavailable = allScopes === false;
-  const showScopeCol = scope === "all";
-  const baseCols = kbMode ? (hideTypeCol ? KB_COLS_NO_TYPE : KB_COLS) : hideTypeCol ? COLS_NO_TYPE : COLS;
-  const cols = showScopeCol ? baseCols.replace("minmax(0,1fr)", `minmax(0,1fr) ${SCOPE_COL}`) : baseCols;
-  // Upload needs a concrete scope; from "All" it defaults to the current space (the dialog lets the user change it).
-  const uploadDefault: KbScope = scope === "all" ? (activeSpaceId ? "space" : "personal") : scope;
-  // Off-page selections ("select all N"): their names and scopes for the scope dialog.
-  const selectedMetaRef = useRef(new Map<string, { filename: string; scope: KbScope; scope_id: string; uploaded_by: string }>());
+  const cols = hideTypeCol ? COLS_NO_TYPE : COLS;
+  // Off-page selections ("select all N"): their names for the move dialog.
+  const selectedMetaRef = useRef(new Map<string, { filename: string }>());
 
   // controls
   const [query, setQuery] = useState("");
@@ -259,7 +204,7 @@ export function KbFilesManager({
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // A failed foreground load (filters, page, scope or retry changed what the list should show) replaces the list
+  // A failed foreground load (filters, page or retry changed what the list should show) replaces the list
   // with the error card; a failed background refresh (poll, refresh after a mutation) keeps the rows on screen.
   const [errorReplacesList, setErrorReplacesList] = useState(false);
   const [searchTrigger, setSearchTrigger] = useState(0);
@@ -274,37 +219,17 @@ export function KbFilesManager({
   const [drawerHit, setDrawerHit] = useState<{ chunk: KbSearchResultChunk; query: string; source?: "citation" } | null>(null);
   // Drawer follows latest polled list data (PRD FR2.2); off-page files (deep links) fall back to their opening snapshot.
   const drawerLive = drawerFile ? (files.find((f) => f.file_id === drawerFile.file_id) ?? drawerFile) : null;
-  // Upload-dialog target scope; null = closed.
-  const [uploadScope, setUploadScope] = useState<KbScope | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [docTypeIds, setDocTypeIds] = useState<string[] | null>(null);
-  const [scopeModal, setScopeModal] = useState<{ targets: ScopeTarget[]; bulk: boolean } | null>(null);
   const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
-  // Knowledge base mode: "Move to another knowledge base…" (row, bulk bar, drawer).
+  // "Move to another knowledge base…" (row, bulk bar, drawer).
   const [moveFiles, setMoveFiles] = useState<Array<{ file_id: string; filename: string }> | null>(null);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (uploadRequest) setUploadScope(uploadDefault);
+    if (uploadRequest) setUploadOpen(true);
   }, [uploadRequest]);
-
-  // Deep-link ?space=: switch only to listed spaces; wait for the list before deciding.
-  const deepSpace = initialSpaceId && !spacesLoading && spaceItems.some((w) => w.id === initialSpaceId)
-    ? initialSpaceId
-    : null;
-  // Remember switched space ID, not a boolean: each link switches once; a new link with another space parameter can switch again.
-  const deepSpaceSwitched = useRef<string | null>(null);
-  useEffect(() => {
-    if (!deepSpace || deepSpaceSwitched.current === deepSpace) return;
-    deepSpaceSwitched.current = deepSpace;
-    if (activeSpaceId !== deepSpace) setActiveSpaceId(deepSpace);
-  }, [deepSpace, activeSpaceId, setActiveSpaceId]);
-  // Valid space parameter: wait for active-space switch before reading (space-file authorization uses current space); absent/invalid reads directly.
-  const deepLinkReady = !initialSpaceId
-    ? true
-    : spacesLoading
-      ? false
-      : deepSpace === null || activeSpaceId === deepSpace;
 
   // Inline notice when deep-link opening fails (deleted file / inaccessible space); no silent return to list.
   const [deepLinkFailed, setDeepLinkFailed] = useState(false);
@@ -330,14 +255,13 @@ export function KbFilesManager({
   const fileTrigger = useRef<HTMLElement | null>(null);
   const previousFileId = useRef(initialFileId);
   const openedFromList = useRef(false);
-  const viewState: KbFileViewState = { scope, query, deep, status: [...fStatus], types: [...fTypes], days: fDays, sort: sortKey, order: sortDir, page };
+  const viewState: KbFileViewState = { query, deep, status: [...fStatus], types: [...fTypes], days: fDays, sort: sortKey, order: sortDir, page };
   const commitView = (patch: Partial<KbFileViewState>, replace = false) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const next = { ...viewState, ...patch };
     const params = writeKbFileView(window.location.search, next);
-    if (kbMode) params.delete("scope");
-    if (!kbMode && next.scope === "space" && activeSpaceId) params.set("space", activeSpaceId);
-    else params.delete("space");
+    // The address names the knowledge base; the page has already switched to a linked Space.
+    params.delete("space");
     const key = params.toString();
     if (key === new URLSearchParams(window.location.search).toString()) return;
     ownNavigation.current = key;
@@ -347,15 +271,9 @@ export function KbFilesManager({
     if (viewQuery === undefined) return;
     if (ownNavigation.current === viewQuery) { ownNavigation.current = null; return; }
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    const read = readKbFileView(viewQuery);
-    // No scope in the URL (e.g. the sidebar "Knowledge" link): keep the current (restored or chosen) scope.
-    // Knowledge base mode never takes a scope from the URL.
-    const urlScope: KbListScope = read.scope === null || kbMode
-      ? scopeRef.current
-      : read.scope;
-    const next: KbFileViewState = { ...read, scope: urlScope };
+    const next = readKbFileView(viewQuery);
     if (JSON.stringify(next) === JSON.stringify({ ...viewState, status: [...viewState.status].sort(), types: [...viewState.types].sort() })) return;
-    setScope(next.scope); setQuery(next.query); setDeep(next.deep);
+    setQuery(next.query); setDeep(next.deep);
     setFStatus(new Set(next.status as StatusBucket[])); setFTypes(new Set(next.types)); setFDays(next.days);
     setSortKey(next.sort); setSortDir(next.order); setPage(next.page);
     setSelected(new Set()); setSearchTrigger((n) => n + 1);
@@ -370,35 +288,9 @@ export function KbFilesManager({
     else if (wasOpen) document.querySelector<HTMLInputElement>("[data-kb-refined] input[type=search]")?.focus({ preventScroll: true });
   }, [initialFileId]);
 
-  // Remembered scope (no scope in the URL): restore the last choice; the first visit opens the current space.
-  // A saved "space" without a selected space falls back to "All".
+  // deep-link: /knowledge/base/?id=…&file_id=X → open drawer (cite popover chain)
   useEffect(() => {
-    if (!scopePrefPending) return;
-    let cancelled = false;
-    loadKbFileScopePreference().catch(() => null).then((saved) => {
-      if (cancelled) return;
-      let next: KbListScope = saved ?? "space";
-      if (next === "space" && !activeSpaceId) next = "all";
-      if (next !== scopeRef.current) {
-        setScope(next);
-        commitView({ scope: next, page: 1 }, true);
-      }
-      setScopePrefDone(true);
-    });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopePrefPending]);
-  // "All" from a URL or a saved choice when the server has no cross-scope list: fall back to personal.
-  useEffect(() => {
-    if (scope !== "all" || !allUnavailable) return;
-    setScope("personal");
-    commitView({ scope: "personal", page: 1 }, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, allUnavailable]);
-
-  // deep-link: /knowledge?file_id=X → open drawer (cite popover chain)
-  useEffect(() => {
-    if (!initialFileId || !deepLinkReady) return;
+    if (!initialFileId) return;
     let cancelled = false;
     getKbFile(initialFileId).then((dto) => {
       if (cancelled) return;
@@ -425,35 +317,34 @@ export function KbFilesManager({
       }
     }).catch((e) => {
       if (cancelled) return;
-      // List loading handles 401 login navigation; explicitly explain other failures (404 deleted / 403 no space access / unlisted space).
+      // List loading handles 401 login navigation; explicitly explain other failures (404 deleted / 403 no access).
       if (e instanceof ApiError && e.status === 401) return;
       setDrawerFile(null); setDrawerHit(null);
       setDeepLinkFailed(true);
       clearDeepLinkParams();
     });
     return () => { cancelled = true; };
-  }, [initialFileId, initialChunkId, deepLinkReady, clearDeepLinkParams]);
+  }, [initialFileId, initialChunkId, clearDeepLinkParams]);
 
   const fStatusKey = useMemo(() => [...fStatus].sort().join(","), [fStatus]);
   const fTypesKey = useMemo(() => [...fTypes].sort().join(","), [fTypes]);
   const filtersActive = fStatus.size > 0 || fTypes.size > 0 || fDays !== null || query.trim().length > 0;
 
-  // Keyset cursors for "All" (page number → next_cursor of the page before it). Any change to scope, filters, search,
-  // sort or space starts a new list, so the cursors are dropped (a cursor only fits the sort it was issued for).
+  // Keyset cursors (page number → next_cursor of the page before it). Any change to filters, search, sort or space
+  // starts a new list, so the cursors are dropped (a cursor only fits the sort it was issued for).
   const cursorsRef = useRef(new Map<number, string>());
   const cursorKeyRef = useRef("");
-  const buildParams = useCallback(() => {
+  const buildParams = useCallback((): KnowledgeBaseFileListParams => {
     const statuses = [...fStatus].flatMap((b) => STATUS_BUCKET[b]);
     const prefixes = [...fTypes].flatMap((g) => MIME_PREFIX[g] ?? []);
-    const listKey = JSON.stringify([scope, statuses, prefixes, fDays, deep, query.trim(), sortKey, sortDir, activeSpaceId]);
+    const listKey = JSON.stringify([statuses, prefixes, fDays, deep, query.trim(), sortKey, sortDir, activeSpaceId]);
     if (listKey !== cursorKeyRef.current) {
       cursorKeyRef.current = listKey;
       cursorsRef.current.clear();
     }
-    // Knowledge base mode pages by offset, and by cursor once a response has issued one.
-    const cursor = (scope === "all" || kbMode) && page > 1 ? cursorsRef.current.get(page) : undefined;
+    // Pages by offset, and by cursor once a response has issued one.
+    const cursor = page > 1 ? cursorsRef.current.get(page) : undefined;
     return {
-      scope,
       ...(cursor ? { cursor } : null),
       offset: cursor ? undefined : (page - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
@@ -464,17 +355,15 @@ export function KbFilesManager({
       order_by: ORDER_BY[sortKey] as "uploaded_at" | "filename" | "size_bytes",
       order_dir: sortDir,
     };
-  }, [scope, page, fStatus, fTypes, fDays, deep, query, sortKey, sortDir, activeSpaceId, kbMode]);
+  }, [page, fStatus, fTypes, fDays, deep, query, sortKey, sortDir, activeSpaceId]);
 
-  // The file list: one knowledge base's table in knowledge base mode (no scope), else the scope list.
-  const listFiles = useCallback((params: KbFileListParams): Promise<KbFileListResponse> => {
-    if (!kbId) return fetchKbFiles(params);
-    const { scope: _scope, ...rest } = params;
-    return listKnowledgeBaseFiles(kbId, rest);
-  }, [kbId]);
+  const listFiles = useCallback(
+    (params: KnowledgeBaseFileListParams): Promise<KbFileListResponse> => listKnowledgeBaseFiles(kbId, params),
+    [kbId],
+  );
 
   // load-sequence guard: only the most-recently-dispatched reload commits, so a
-  // late poll/refresh response can't overwrite a newer scope/filter/page load.
+  // late poll/refresh response can't overwrite a newer filter/page load.
   // Skip polling while a request is in flight (inFlightRef); otherwise server latency above POLL_MS makes each poll mark the previous
   // request stale, discarding every result and freezing the list; even upload/delete refreshes get displaced by the next poll
   // (116 measurement: with processing files present, list stayed unchanged for 5 minutes after upload).
@@ -494,10 +383,9 @@ export function KbFilesManager({
     try {
       setError(null);
       if (deep && query.trim()) {
-        // Deep search stays within current scope (PRD FR6.2); API lacks status/type filters, so apply the same list rules locally.
-        // Knowledge base mode searches that knowledge base only.
-        const scopeFilter = scope === "all" ? SCOPE_IDS.filter((id) => id !== "space" || activeSpaceId) : [scope];
-        const res = await searchKb(query.trim(), kbId ? { knowledge_base_id: kbId } : { scope_filter: scopeFilter });
+        // Deep search stays within this knowledge base (PRD FR6.2); API lacks status/type filters, so apply the same list
+        // rules locally.
+        const res = await searchKb(query.trim(), { knowledge_base_id: kbId });
         const snip = new Map<string, KbSearchResultChunk>();
         for (const c of res.chunks) if (!snip.has(c.file_id)) snip.set(c.file_id, c);
         const dtos = await Promise.all([...snip.keys()].map((id) => getKbFile(id).catch(() => null)));
@@ -533,13 +421,7 @@ export function KbFilesManager({
           res = await listFiles({ ...params, cursor: undefined, offset: (page - 1) * PAGE_SIZE });
         }
         if (!current()) return;
-        if (kbMode) {
-          if (res.next_cursor) cursorsRef.current.set(page + 1, res.next_cursor);
-        } else if (scope === "all") {
-          // A successful scope=all list is itself proof of server support (the count probe may have failed).
-          setAllScopes(true);
-          if (res.next_cursor) cursorsRef.current.set(page + 1, res.next_cursor);
-        }
+        if (res.next_cursor) cursorsRef.current.set(page + 1, res.next_cursor);
         const rows = withoutPendingDeletes(res.files);
         setFiles(rows);
         setHits({});
@@ -553,7 +435,7 @@ export function KbFilesManager({
       if (e instanceof ApiError && e.status === 401) {
         // token expired mid-session → bounce to login (preserve return path)
         if (typeof window !== "undefined") {
-          window.location.replace(appPath(`/login/?next=${encodeURIComponent(kbId ? knowledgeBaseHref(kbId) : "/knowledge/")}`));
+          window.location.replace(appPath(`/login/?next=${encodeURIComponent(knowledgeBaseHref(kbId))}`));
         }
         return;
       }
@@ -562,56 +444,15 @@ export function KbFilesManager({
     } finally {
       inFlightRef.current -= 1;
     }
-  }, [deep, query, scope, fStatus, fTypes, buildParams, t, fDays, sortKey, sortDir, page, activeSpaceId, listFiles, kbId, kbMode]);
+  }, [deep, query, fStatus, fTypes, buildParams, t, fDays, sortKey, sortDir, page, listFiles, kbId]);
 
   // main load on param change (loadSeqRef inside reload guards stale commits)
   useEffect(() => {
-    // Wait for the remembered scope, and never request "All" where it is unavailable (the effect above resets it).
-    if (scopePrefPending || (scope === "all" && allUnavailable)) return;
     setLoading(true);
     reload({ foreground: true }).finally(() => setLoading(false));
-    // activeSpaceId is also a real list dependency: scope=space rows vary by space, and space is hydrated.
-    // Without it, switching leaves old-space rows (counts already refreshed, worsening inconsistency).
+    // activeSpaceId is also a real list dependency: Space reads use the current Space, which is hydrated after mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, fStatusKey, fTypesKey, fDays, sortKey, sortDir, page, deep, searchTrigger, activeSpaceId, scopePrefPending, allUnavailable]);
-
-  // scope counts (mount + active-space hydration/switch + after mutations via countsTick)
-  const [countsTick, setCountsTick] = useState(0);
-  useEffect(() => {
-    // Knowledge base mode has no scopes to count (the page header shows the knowledge base's file count).
-    if (kbMode) return;
-    let cancelled = false;
-    // On cold load, active space is not hydrated into space-storage, so `scope=space` lacks X-Space-Id;
-    // Gateway correctly returns 400 (kb.py `_require_workspace_context` guard against cross-scope leaks).
-    // Previously deps contained only countsTick; catch converted 400 to null and **never retried**, so throughout the visit
-    // Visible to space members showed — instead of actual counts (reproduced on 116 production on 2026-07-30),
-    // and Document Matrix count badges disappeared too. Depend on activeSpaceId: skip space queries without active space
-    // (personal/team still return counts), refetch automatically after hydration and on space switches.
-    const ids = activeSpaceId ? SCOPE_IDS : SCOPE_IDS.filter((id) => id !== "space");
-    // Also count "All"; its answer tells whether the server supports the cross-scope list
-    // (an older server refuses scope=all with 4xx, or answers without next_cursor).
-    const allCount: Promise<readonly [KbListScope, number | null]> = fetchKbFiles({ scope: "all", limit: 1 }).then(
-          (r) => {
-            const supported = supportsAllScopes(r);
-            if (!cancelled) setAllScopes(supported);
-            return ["all", supported ? r.total : null] as const;
-          },
-          (e) => {
-            if (!cancelled && e instanceof ApiError && e.status >= 400 && e.status < 500) setAllScopes(false);
-            return ["all", null] as const;
-          },
-        );
-    Promise.all([
-      ...ids.map((id) =>
-        fetchKbFiles({ scope: id, limit: 1 }).then((r) => [id, r.total] as const).catch(() => [id, null] as const),
-      ),
-      allCount,
-    ]).then((pairs) => {
-      // Merge instead of replacing all: skipped space retains its value (initial null renders — = unknown, not 0).
-      if (!cancelled) setScopeCounts((prev) => ({ ...prev, ...Object.fromEntries(pairs) }));
-    });
-    return () => { cancelled = true; };
-  }, [countsTick, activeSpaceId, kbMode]);
+  }, [fStatusKey, fTypesKey, fDays, sortKey, sortDir, page, deep, searchTrigger, activeSpaceId]);
 
   // auto-poll while any row is parsing (does NOT toggle the loading skeleton)
   useEffect(() => {
@@ -653,17 +494,11 @@ export function KbFilesManager({
 
   // ---- mutators ----
   const resetPage = () => setPage(1);
-  const changeScope = (s: KbListScope) => {
-    if (s === scope) return;
-    setScope(s); commitView({ scope: s, page: 1 }); resetPage(); setSelected(new Set());
-    // Remember the choice for the next visit (per account; a failed save only loses the memory).
-    void saveKbFileScopePreference(s).catch(() => {});
-  };
   const toggleStatus = (v: StatusBucket) => { const n = new Set(fStatus); n.has(v) ? n.delete(v) : n.add(v); setFStatus(n); commitView({ status: [...n], page: 1 }); resetPage(); };
   const toggleType = (v: string) => { const n = new Set(fTypes); n.has(v) ? n.delete(v) : n.add(v); setFTypes(n); commitView({ types: [...n], page: 1 }); resetPage(); };
   const clearStatus = () => { setFStatus(new Set()); commitView({ status: [], page: 1 }); resetPage(); };
   const clearType = () => { setFTypes(new Set()); commitView({ types: [], page: 1 }); resetPage(); };
-  // Phone filter sheet: clear only its own groups (status, type, date); keyword, deep search and scope stay.
+  // Phone filter sheet: clear only its own groups (status, type, date); keyword and deep search stay.
   const clearSheetFilters = () => { setFStatus(new Set()); setFTypes(new Set()); setFDays(null); commitView({ status: [], types: [], days: null, page: 1 }); resetPage(); };
   const setDays = (v: number | null) => { setFDays(v); commitView({ days: v, page: 1 }); resetPage(); };
   const setSort = (k: SortKey, d: SortDir) => { setSortKey(k); setSortDir(d); commitView({ sort: k, order: d, page: 1 }); resetPage(); };
@@ -677,10 +512,9 @@ export function KbFilesManager({
   const toggleDeep = () => { if (debounceRef.current) clearTimeout(debounceRef.current); commitView({ deep: !deep, page: 1 }); setDeep((d) => !d); setPage(1); setSearchTrigger((n) => n + 1); };
   const submitDeep = () => { if (debounceRef.current) clearTimeout(debounceRef.current); commitView({ query, page: 1 }); setPage(1); setSearchTrigger((n) => n + 1); };
   const clearFilters = () => { if (debounceRef.current) clearTimeout(debounceRef.current); commitView({ status: [], types: [], days: null, query: "", deep: false, page: 1 }); setFStatus(new Set()); setFTypes(new Set()); setFDays(null); setQuery(""); setDeep(false); setPage(1); setSearchTrigger((n) => n + 1); };
-  // Two paths after no deep-search hits: change scope (retain keyword / deep search) or turn off deep search and search filenames.
+  // After no deep-search hits: other words, or turn off deep search and search filenames.
   const clearQuery = () => { if (debounceRef.current) clearTimeout(debounceRef.current); commitView({ query: "", page: 1 }); setQuery(""); setPage(1); setSearchTrigger((n) => n + 1); };
   const searchByName = () => { commitView({ deep: false, page: 1 }); setDeep(false); setPage(1); setSearchTrigger((n) => n + 1); };
-  const openUpload = (s: KbScope) => { if (!kbMode && scope !== "all") changeScope(s); setUploadScope(s); };
   const closeDrawer = () => {
     setDrawerFile(null);
     setDrawerHit(null);
@@ -704,48 +538,17 @@ export function KbFilesManager({
     params.set("file_id", f.file_id);
     if (hit) params.set("chunk_id", hit.chunk_id); else params.delete("chunk_id");
     params.delete(CHUNK_LINK_ORIGIN_PARAM);
-    // Knowledge base mode: the page's address names the knowledge base, not a scope or Space.
-    if (kbMode) params.delete("scope");
-    else if (activeSpaceId) params.set("space", activeSpaceId);
     ownNavigation.current = params.toString();
     if (switching) routerRef.current.replace(`${viewPath}?${params}`, { scroll: false });
     else routerRef.current.push(`${viewPath}?${params}`, { scroll: false });
   };
 
-  /** User-facing scope name: space uses its name (design 02·A), falling back to "空间" if unavailable. */
-  const scopeName = (s: KbListScope) => (s === "all" ? t("scope_filter.all") : s === "space" && spaceName ? spaceName : t(`scope_${s}`));
-  // Where the list reads: the knowledge base's name in knowledge base mode, else the scope's name.
-  const listName = (s: KbListScope) => (kb ? namer(kb) : scopeName(s));
-  /** "Added by" cell (knowledge base mode); a neutral fallback when the name is unknown, never the ID. */
+  // Where the list reads: the knowledge base's name.
+  const listName = namer(kb);
+  /** "Added by" cell; a neutral fallback when the name is unknown, never the ID. */
   const addedByCell = (f: KbFileDTO) => f.uploaded_by_name || tf("added_by_unknown");
-  // Knowledge base mode: tell the page and other readers (directory, pickers) that counts changed.
-  const knowledgeBaseChanged = () => { if (kbMode) notifyKnowledgeBasesChanged(); };
-  const scopeHintFor = (s: KbListScope) => s === "all"
-    ? t("scope_filter.hint_all")
-    : s === "personal"
-      ? t("files_view.hint_personal")
-      : s === "space"
-        ? t("files_view.hint_space", { name: scopeName("space") })
-        : t("files_view.hint_team");
-  // Scope filter options: "All" only when the server supports it; space only with a selected space.
-  // "All" is also listed while it is the current scope, so a failed probe can never leave the button with another label.
-  const scopeOptions: KbScopeFilterOption[] = ([...(allScopes || scope === "all" ? ["all" as const] : []), ...SCOPE_IDS] as KbListScope[])
-    .filter((id) => id !== "space" || activeSpaceId || scope === "space")
-    .map((id) => ({
-      id,
-      label: id === "all"
-        ? t("scope_filter.all")
-        : id === "space"
-          ? (spaceName ? t("files_view.space_chip", { name: spaceName }) : t("tab_workspace"))
-          : t(id === "personal" ? "tab_personal" : "tab_team"),
-      hint: scopeHintFor(id),
-      count: scopeCounts[id],
-    }));
-  /** Short scope name for the scope column and the narrow row meta line (scope "All"). */
-  const scopeCell = (f: KbFileDTO) => {
-    const s = (f.scope as string) === "workspace" ? "space" : f.scope;
-    return s === "personal" ? t("tab_personal") : s === "team" ? t("tab_team") : t("tab_workspace");
-  };
+  // Tell the page and other readers (directory, pickers) that counts changed.
+  const knowledgeBaseChanged = () => notifyKnowledgeBasesChanged();
   // "在对话中使用" reuses "资料库 › 文件"'s action (new session with file); only files uploaded by the current user in the current space
   // qualify: composer attachment validation accepts only that user's uploads in that space, rejecting other users' files.
   const canUseInChat = (f: KbFileDTO) =>
@@ -769,15 +572,15 @@ export function KbFilesManager({
     return undefined;
   };
 
-  const refreshAll = useCallback(() => { setCountsTick((n) => n + 1); return reload(); }, [reload]);
+  const refreshAll = useCallback(() => reload(), [reload]);
   // Undo Toast callback is created at deletion and runs later; use latest refresh function, otherwise deletion-time
-  // scope / filters restore the old scope in the list.
+  // filters come back in the list.
   const refreshAllRef = useRef(refreshAll);
   refreshAllRef.current = refreshAll;
   const knowledgeBaseChangedRef = useRef(knowledgeBaseChanged);
   knowledgeBaseChangedRef.current = knowledgeBaseChanged;
 
-  // Single-file / ZIP completion selects actual upload scope; combine ZIP per-file callbacks.
+  // Single-file / ZIP completion; combine ZIP per-file callbacks into one refresh and one message.
   const uploadedRef = useRef<KbFileDTO[]>([]);
   const handleUploaded = (dto: KbFileDTO) => {
     uploadedRef.current.push(dto);
@@ -785,18 +588,14 @@ export function KbFilesManager({
     queueMicrotask(() => {
       const batch = uploadedRef.current;
       uploadedRef.current = [];
-      const targetScope = batch[0].scope;
-      // Scope "All" already lists the new files; stay there. Knowledge base mode keeps its fixed scope.
-      const nextScope: KbListScope = scopeRef.current === "all" || kbMode ? scopeRef.current : targetScope;
       knowledgeBaseChanged();
       if (debounceRef.current) clearTimeout(debounceRef.current);
       // Old filters / page may hide newly uploaded files; list effect below refreshes using new conditions.
-      setScope(nextScope); setQuery(""); setDeep(false);
+      setQuery(""); setDeep(false);
       setFStatus(new Set()); setFTypes(new Set()); setFDays(null);
       setSortKey("uploadedAt"); setSortDir("desc"); setPage(1);
       setSelected(new Set()); setSearchTrigger((n) => n + 1);
-      setCountsTick((n) => n + 1);
-      commitView({ scope: nextScope, query: "", deep: false, status: [], types: [], days: null, sort: "uploadedAt", order: "desc", page: 1 });
+      commitView({ query: "", deep: false, status: [], types: [], days: null, sort: "uploadedAt", order: "desc", page: 1 });
       toast("success", batch.length === 1
         ? t("toast.uploaded_one", { name: batch[0].filename })
         : t("toast.uploaded_n", { n: batch.length }));
@@ -820,11 +619,11 @@ export function KbFilesManager({
   };
   const selectAllMatching = async () => {
     // deep-search results are already fully loaded (no pagination) — select those,
-    // NOT a refetch (buildParams drops `q` in deep mode → would select the whole scope).
+    // NOT a refetch (buildParams drops `q` in deep mode → would select the whole knowledge base).
     if (deep) { setSelected(new Set(files.map((f) => f.file_id))); return; }
     try {
       const res = await listFiles({ ...buildParams(), cursor: undefined, offset: 0, limit: Math.max(total, 1) });
-      selectedMetaRef.current = new Map(res.files.map((f) => [f.file_id, { filename: f.filename, scope: f.scope, scope_id: f.scope_id, uploaded_by: f.uploaded_by }]));
+      selectedMetaRef.current = new Map(res.files.map((f) => [f.file_id, { filename: f.filename }]));
       setSelected(new Set(res.files.map((f) => f.file_id)));
     } catch { /* ignore */ }
   };
@@ -892,16 +691,7 @@ export function KbFilesManager({
     });
   };
 
-  // ---- scope targets from selection ----
-  const targetsFor = (ids: string[]): ScopeTarget[] =>
-    ids.map((id) => {
-      const f = files.find((x) => x.file_id === id) ?? selectedMetaRef.current.get(id);
-      // off-page ids (after "select all N") aren't loaded — fall back to current scope.
-      return f
-        ? { file_id: id, filename: f.filename, scope: f.scope, owner_id: f.scope === "personal" ? f.scope_id : f.uploaded_by }
-        : { file_id: id, filename: id, scope: uploadDefault };
-    });
-  // Knowledge base mode: the files a move names (off-page selections carry their names from "select all N").
+  // The files a move names (off-page selections carry their names from "select all N").
   const moveTargetsFor = (ids: string[]) =>
     ids.map((id) => ({ file_id: id, filename: (files.find((x) => x.file_id === id) ?? selectedMetaRef.current.get(id))?.filename ?? id }));
 
@@ -909,142 +699,51 @@ export function KbFilesManager({
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const end = Math.min(total, page * PAGE_SIZE);
-  // Narrow screens keep one neighbour fewer on each side so the 44px touch buttons stay on one row.
-  const pageNums = (() => {
-    const out: (number | "…")[] = [];
-    const siblings = narrow ? 0 : 1;
-    if (pages <= (narrow ? 5 : 7)) { for (let i = 1; i <= pages; i++) out.push(i); return out; }
-    out.push(1);
-    if (page > siblings + 2) out.push("…");
-    for (let i = Math.max(2, page - siblings); i <= Math.min(pages - 1, page + siblings); i++) out.push(i);
-    if (page < pages - siblings - 1) out.push("…");
-    out.push(pages);
-    return out;
-  })();
 
-  const scopeEmpty = !kbMode && (scopeCounts[scope] ?? 0) === 0 && !filtersActive;
   const deepActive = deep && query.trim().length > 0;
-  // Alternative scope after no deep-search hits: outside space → current space; already in space → personal.
-  // Knowledge base mode offers no other scope (the directory's deep search covers every knowledge base).
-  const altScope: KbScope | null = kbMode || scope === "all" ? null : scope !== "space" ? (activeSpaceId ? "space" : null) : "personal";
 
   const emptyState = (() => {
-    if (kb && !filtersActive) {
+    if (!filtersActive) {
       // ⑩b: people who can add files get the entry points; others are told whom to ask.
       const canAdd = kb.can.add_files;
       const fromFilesHref = `/files/?add_to_kb=${encodeURIComponent(kb.id)}`;
       return (
-        <div className="kb-empty" data-testid="kb-empty-knowledge-base">
-          <div className="big">{tf("empty_title")}</div>
-          <div className="sub">
-            {canAdd
+        <div data-testid="kb-empty-knowledge-base">
+          <EmptyState
+            layout="list"
+            announce="off"
+            title={tf("empty_title")}
+            body={canAdd
               ? tf(kb.home === "personal" ? "empty_editor_body_personal" : "empty_editor_body")
               : tf("empty_viewer_body", knowledgeBaseContact(kb))}
-          </div>
-          {canAdd && (
-            <div className="kb-empty-acts">
-              <button type="button" className="kb-btn kb-btn-primary" data-testid="kb-empty-add-files" onClick={() => openUpload(homeScope(kb))}>
-                {tf("add_files")}
-              </button>
-              <a
-                className="kb-btn kb-btn-secondary"
-                data-testid="kb-empty-from-files"
-                href={appPath(fromFilesHref)}
-                onClick={(e) => {
-                  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  router.push(fromFilesHref);
-                }}
-              >
-                {tf("pick_from_files")}
-              </a>
-            </div>
-          )}
+            primaryAction={canAdd ? { label: tf("add_files"), onClick: () => setUploadOpen(true) } : undefined}
+            secondaryActions={canAdd ? [{ label: tf("pick_from_files"), href: fromFilesHref }] : undefined}
+          />
         </div>
       );
     }
-    if (scopeEmpty) {
-      if (scope === "all") {
-        return (
-          <div className="kb-empty" data-testid="kb-empty-all">
-            <div className="big">{t("scope_filter.empty_all_title")}</div>
-            <div className="sub">{t("scope_filter.empty_all_sub")}</div>
-            <div className="kb-empty-acts">
-              <button type="button" className="kb-btn kb-btn-primary" onClick={() => openUpload(uploadDefault)}>{t("upload_button")}</button>
-            </div>
-          </div>
-        );
-      }
-      if (scope === "team") {
-        return (
-          <div className="kb-empty" data-testid="kb-empty-team">
-            <div className="big">{t("files_view.empty_team_title")}</div>
-            {me && (
-              <>
-                <div className="sub">{me.is_team_admin ? t("files_view.empty_team_admin") : t("files_view.empty_team_member")}</div>
-                <div className="kb-empty-acts">
-                  {me.is_team_admin ? (
-                    <button type="button" className="kb-btn kb-btn-primary" onClick={() => openUpload("team")}>{t("files_view.upload_to_team")}</button>
-                  ) : (
-                    <>
-                      <button type="button" className="kb-btn kb-btn-secondary" onClick={() => openUpload("personal")}>{t("files_view.upload_to_personal")}</button>
-                      <button type="button" className="kb-btn kb-btn-secondary" disabled={!activeSpaceId} onClick={() => openUpload("space")}>{t("files_view.upload_to_space")}</button>
-                    </>
-                  )}
-                </div>
-                {me.is_team_admin && (
-                  <div className="explain">
-                    <div className="e"><div className="t">{t("scope_personal")}</div><div className="d">{t("files_view.explain_personal")}</div></div>
-                    <div className="e"><div className="t">{spaceName ? t("files_view.space_chip", { name: spaceName }) : t("scope_space")}</div><div className="d">{t("files_view.explain_space")}</div></div>
-                    <div className="e"><div className="t">{t("scope_team")}</div><div className="d">{t("files_view.explain_team")}</div></div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        );
-      }
-      const personal = scope === "personal";
-      return (
-        <div className="kb-empty" data-testid={`kb-empty-${scope}`}>
-          <div className="big">{personal ? t("files_view.empty_personal_title") : t("files_view.empty_space_title", { name: scopeName("space") })}</div>
-          <div className="sub">{personal ? t("files_view.empty_personal_sub") : t("files_view.empty_space_sub")}</div>
-          <div className="kb-empty-acts">
-            <button type="button" className="kb-btn kb-btn-primary" disabled={!personal && !activeSpaceId} onClick={() => openUpload(scope)}>
-              {t("upload_button")}
-            </button>
-          </div>
-        </div>
-      );
-    }
+    // No match inside the list frame: the search or filters left nothing, so each offers the way back.
     if (deepActive) {
       return (
-        <div className="kb-empty" data-testid="kb-empty-deep">
-          <div className="big">{t("files_view.deep_empty_title", { scope: listName(scope) })}</div>
-          <div className="sub">{t("files_view.deep_empty_sub")}</div>
-          <div className="kb-empty-acts">
-            {altScope && (
-              <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" data-testid="kb-deep-try-scope" onClick={() => changeScope(altScope)}>
-                {t("files_view.deep_try_scope", { scope: scopeName(altScope) })}
-              </button>
-            )}
-            <button type="button" className="kb-btn kb-btn-ghost kb-btn-sm" data-testid="kb-deep-by-name" onClick={searchByName}>
-              {t("files_view.deep_by_name")}
-            </button>
-          </div>
+        <div data-testid="kb-empty-deep">
+          <EmptyState
+            kind="no-match"
+            layout="list"
+            title={t("files_view.deep_empty_title", { scope: listName })}
+            body={t("files_view.deep_empty_sub")}
+            secondaryActions={[{ label: t("files_view.deep_by_name"), onClick: searchByName }]}
+          />
         </div>
       );
     }
     return (
-      <div className="kb-empty">
-        <div className="big">{t("manager.empty.filter_title")}</div>
-        <div className="sub">{t("manager.empty.filter_sub")}</div>
-        {filtersActive && (
-          <div className="kb-empty-acts">
-            <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={clearFilters}>{t("manager.clear_filters")}</button>
-          </div>
-        )}
-      </div>
+      <EmptyState
+        kind="no-match"
+        layout="list"
+        title={t("manager.empty.filter_title")}
+        body={t("manager.empty.filter_sub")}
+        secondaryActions={[{ label: t("manager.clear_filters"), onClick: clearFilters }]}
+      />
     );
   })();
 
@@ -1052,15 +751,13 @@ export function KbFilesManager({
   // that re-runs the current view. Filters stay usable above it.
   const showErrorCard = Boolean(error) && !loading && (errorReplacesList || files.length === 0);
   const errorCard = (
-    <div className="kb-loaderr" role="alert" data-testid="kb-error">
-      <span className="ic" aria-hidden><IconX /></span>
-      <div className="big">{t(deep && query.trim() ? "files_view.search_failed_title" : "files_view.load_failed_title")}</div>
-      <div className="sub">{error}</div>
-      <div className="kb-empty-acts">
-        <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" data-testid="kb-error-retry" onClick={() => setSearchTrigger((n) => n + 1)}>
-          <IconRetry />{t("files_view.load_retry")}
-        </button>
-      </div>
+    <div data-testid="kb-error">
+      <EmptyState
+        kind="error"
+        title={t(deep && query.trim() ? "files_view.search_failed_title" : "files_view.load_failed_title")}
+        body={error}
+        primaryAction={{ label: t("files_view.load_retry"), onClick: () => setSearchTrigger((n) => n + 1) }}
+      />
     </div>
   );
 
@@ -1072,7 +769,6 @@ export function KbFilesManager({
 
   return (
     <>
-      {/* P2 batch 5: the scope is the toolbar scope filter (KbFilesControls scopeFilter). */}
       <KbFilesControls
         query={query}
         deep={deep}
@@ -1083,7 +779,7 @@ export function KbFilesManager({
         sortDir={sortDir}
         narrow={narrow}
         deepSummary={deepActive && !loading && !error && files.length > 0
-          ? t("files_view.deep_count", { scope: listName(scope), n: files.length })
+          ? t("files_view.deep_count", { scope: listName, n: files.length })
           : null}
         onQuery={onQuery}
         onClearQuery={clearQuery}
@@ -1094,9 +790,6 @@ export function KbFilesManager({
         onSetDays={setDays}
         onSetSort={setSort}
         onClear={clearFilters}
-        onUpload={uploadRequest === undefined ? () => setUploadScope(uploadDefault) : undefined}
-        scopeFilter={kbMode ? undefined : <KbScopeFilter scope={scope} options={scopeOptions} onSelect={changeScope} />}
-        scopeSheet={kbMode ? undefined : { scope, options: scopeOptions, onSelect: changeScope }}
         resultCount={loading || error ? null : total}
         onClearStatus={clearStatus}
         onClearType={clearType}
@@ -1118,48 +811,44 @@ export function KbFilesManager({
             className="kb-btn kb-btn-primary kb-btn-sm"
             data-testid="kb-open-as-matrix"
             onClick={() => {
-              // Personal files only go into only-me matrices: the flow defaults to "仅自己" for them.
-              const ids = [...selected];
-              const hasPersonal = kb?.home === "personal" || ids.some((id) => (files.find((x) => x.file_id === id) ?? selectedMetaRef.current.get(id))?.scope === "personal");
-              writeNewMatrixHandoff(ids, hasPersonal);
+              // Personal files (My knowledge) only go into only-me matrices: the flow defaults to "仅自己" for them.
+              writeNewMatrixHandoff([...selected], kb.home === "personal");
               router.push("/knowledge?tab=matrix&new=1");
             }}
           >
             <IconGridSmall /> {t("manager.bulk.open_as_matrix")}
           </button>
-          {kb ? (
-            // Knowledge base mode: people who can only use it keep "Open as matrix"; the writes need edit (PRD §3).
-            kb.can.add_files ? (
-              <>
-                <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={() => setDocTypeIds([...selected])}><IconTag /> {t("manager.bulk.bind_doctype")}</button>
-                <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" data-testid="kb-bulk-move" onClick={() => setMoveFiles(moveTargetsFor([...selected]))}><IconFolder /> {tf("move")}</button>
-                <button type="button" className="kb-btn kb-btn-danger kb-btn-sm" onClick={() => setDeleteIds([...selected])}><IconTrash /> {t("manager.bulk.delete")}</button>
-              </>
-            ) : null
-          ) : (
+          {/* People who can only use the knowledge base keep "Open as matrix"; the writes need edit (PRD §3). */}
+          {kb.can.add_files ? (
             <>
               <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={() => setDocTypeIds([...selected])}><IconTag /> {t("manager.bulk.bind_doctype")}</button>
-              <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" onClick={() => setScopeModal({ targets: targetsFor([...selected]), bulk: true })}><IconFolder /> {t("manager.bulk.change_scope")}</button>
+              <button type="button" className="kb-btn kb-btn-secondary kb-btn-sm" data-testid="kb-bulk-move" onClick={() => setMoveFiles(moveTargetsFor([...selected]))}><IconFolder /> {tf("move")}</button>
               <button type="button" className="kb-btn kb-btn-danger kb-btn-sm" onClick={() => setDeleteIds([...selected])}><IconTrash /> {t("manager.bulk.delete")}</button>
             </>
-          )}
+          ) : null}
           <span className="vsep" />
           <button type="button" className="kb-btn kb-btn-ghost kb-btn-sm" onClick={() => setSelected(new Set())}>{t("manager.bulk.clear")}</button>
         </div>
       )}
 
-      {deepActive && !loading && !error && (searchIncomplete || searchWarning) && <p className="kb-notice" role="status">{t(searchIncomplete ? "health.search_partial" : "health.use_warning")}</p>}
+      {deepActive && !loading && !error && (searchIncomplete || searchWarning) && (
+        <Banner tone="warning" layout="inline">
+          {t(searchIncomplete ? "health.search_partial" : "health.use_warning")}
+        </Banner>
+      )}
       {deepLinkFailed && (
-        <div role="alert" className="kb-notice err kb-deeplink-notice" data-testid="kb-deeplink-failed">
-          <span>{t("files_view.deep_link_failed")}</span>
-          <button type="button" className="kb-x" onClick={() => setDeepLinkFailed(false)} aria-label={t("files_view.deep_link_dismiss")}>
-            <IconX />
-          </button>
+        <div data-testid="kb-deeplink-failed">
+          <Banner tone="error" onDismiss={() => setDeepLinkFailed(false)} dismissLabel={t("files_view.deep_link_dismiss")}>
+            {t("files_view.deep_link_failed")}
+          </Banner>
         </div>
       )}
 
       {error && !loading && !showErrorCard && (
-        <p className="kb-notice err" role="status" data-testid="kb-refresh-error">{t("files_view.refresh_failed", { error })}</p>
+        // The list from the last load stays; a failed refresh is a condition of the list, read politely while polling.
+        <Banner tone="error" layout="inline" announce="polite" data-testid="kb-refresh-error">
+          {t("files_view.refresh_failed", { error })}
+        </Banner>
       )}
       {showErrorCard ? errorCard : narrow ? (
         // Narrow two-row list: filename + size · time, shortest status label at right (design 06).
@@ -1184,7 +873,7 @@ export function KbFilesManager({
                   <span className="nm">{f.filename}</span>
                   <span className="mt">
                     {hitText && <span className="loc" data-testid="kb-hit-loc">{hitText}</span>}
-                    {showScopeCol ? `${scopeCell(f)} · ` : null}{kbMode ? `${addedByCell(f)} · ` : null}{formatBytes(f.size_bytes)} · {fmtAgo(f.uploaded_at, t)}
+                    {addedByCell(f)} · {formatBytes(f.size_bytes)} · {fmtAgo(f.uploaded_at, t)}
                   </span>
                 </span>
                 <span className="st">
@@ -1209,10 +898,9 @@ export function KbFilesManager({
             </div>
             <div className="kb-th" />
             <SortableTh label={t("col_filename")} k="name" sortKey={sortKey} sortDir={sortDir} onSort={headerSort} />
-            {showScopeCol && <div className="kb-th" data-testid="kb-col-scope">{t("col_scope")}</div>}
             {!hideTypeCol && <div className="kb-th" data-testid="kb-col-type">{t("manager.col_type")}</div>}
             <SortableTh label={t("col_size")} k="sizeMB" sortKey={sortKey} sortDir={sortDir} onSort={headerSort} />
-            {kbMode && <div className="kb-th" data-testid="kb-col-added-by">{tf("col_added_by")}</div>}
+            <div className="kb-th" data-testid="kb-col-added-by">{tf("col_added_by")}</div>
             <SortableTh label={t("col_uploaded_at")} k="uploadedAt" sortKey={sortKey} sortDir={sortDir} onSort={headerSort} />
             <div className="kb-th kb-th-end">{t("col_status")}</div>
           </div>
@@ -1225,15 +913,13 @@ export function KbFilesManager({
                 f={f}
                 cols={cols}
                 showType={!hideTypeCol}
-                scopeLabel={showScopeCol ? scopeCell(f) : undefined}
-                scopeTitle={showScopeCol ? drawerScopeLabel(f) : undefined}
-                addedBy={kbMode ? addedByCell(f) : undefined}
-                kbMenu={kbMode ? {
+                addedBy={addedByCell(f)}
+                kbMenu={{
                   moveLabel: tf("move"),
                   moveReason: tf("move_reason"),
                   deleteReason: tf("delete_reason"),
                   onMove: () => { setMenuFor(null); setMoveFiles(moveTargetsFor([f.file_id])); },
-                } : undefined}
+                }}
                 selected={selected.has(f.file_id)}
                 opened={drawerLive?.file_id === f.file_id}
                 hit={deep ? hits[f.file_id] : undefined}
@@ -1246,7 +932,6 @@ export function KbFilesManager({
                 onReparse={() => doReparse(f)}
                 onExtractRetry={() => doExtractRetry(f)}
                 onBindDocType={() => { setMenuFor(null); setDocTypeIds([f.file_id]); }}
-                onChangeScope={() => { setMenuFor(null); setScopeModal({ targets: targetsFor([f.file_id]), bulk: false }); }}
                 onDelete={() => { setMenuFor(null); setDeleteIds([f.file_id]); }}
               />
             ))
@@ -1254,21 +939,17 @@ export function KbFilesManager({
         </div>
       )}
 
-      {/* pagination: only when there is more than one page; never on error or empty states */}
-      {!deep && !showErrorCard && pages > 1 && (loading || files.length > 0) && (
-        <div className="kb-pagination">
-          {/* Hide counts while loading: total starts at 0, so a skeleton with "共 0 个文件" would imply no files (FR4.2). */}
-          <div>{loading ? null : t.rich(narrow ? "manager.pagination.showing_short" : "manager.pagination.showing", { start, end, total, b: (c) => <b className="kb-pagination-num">{c}</b> })}</div>
-          <div style={{ flex: 1 }} />
-          {/* One group so the buttons wrap (if ever) as a whole, never one by one. Narrow screens show arrow-only prev/next. */}
-          <div className="kb-pagenav">
-            <button type="button" className="kb-pagebtn" disabled={loading || page === 1} aria-label={narrow ? t("manager.pagination.prev") : undefined} onClick={() => { commitView({ page: Math.max(1, page - 1) }); setPage((p) => Math.max(1, p - 1)); }}>{narrow ? <CharIcon ch="←" aria-hidden /> : <CharIconText ch="←">{t("manager.pagination.prev")}</CharIconText>}</button>
-            {!loading && pageNums.map((p, i) => p === "…"
-              ? <span key={`d${i}`} className="kb-pagedots">…</span>
-              : <button key={p} type="button" className={`kb-pagebtn ${p === page ? "active" : ""}`} onClick={() => { commitView({ page: p }); setPage(p); }}>{p}</button>)}
-            <button type="button" className="kb-pagebtn" disabled={loading || page >= pages} aria-label={narrow ? t("manager.pagination.next") : undefined} onClick={() => { commitView({ page: Math.min(pages, page + 1) }); setPage((p) => Math.min(pages, p + 1)); }}>{narrow ? <CharIcon ch="→" aria-hidden /> : <CharIconText ch="→" at="end">{t("manager.pagination.next")}</CharIconText>}</button>
-          </div>
-        </div>
+      {/* pagination: only when there is more than one page (Pagination hides itself for one); never on error or
+          empty states. The range is hidden while loading: total starts at 0, so a skeleton with "of 0" would imply
+          no files (FR4.2). */}
+      {!deep && !showErrorCard && (loading || files.length > 0) && (
+        <Pagination
+          page={page}
+          pageCount={pages}
+          range={{ start, end, total }}
+          loading={loading}
+          onPageChange={(next) => { commitView({ page: next }); setPage(next); }}
+        />
       )}
 
       {/* modals + drawer + toasts */}
@@ -1278,22 +959,6 @@ export function KbFilesManager({
           workspaceId={me.workspace_id}
           onClose={() => setDocTypeIds(null)}
           onApplied={() => { setDocTypeIds(null); void refreshAll(); }}
-          toast={toast}
-        />
-      )}
-      {scopeModal && me && (
-        <KbScopeModal
-          targets={scopeModal.targets}
-          bulk={scopeModal.bulk}
-          me={me}
-          onClose={() => setScopeModal(null)}
-          onMigrated={(failedIds) => {
-            // Chat source-card original-text cache is per file; refetch with new permissions after scope changes.
-            scopeModal.targets.forEach((x) => evictKbChunks(x.file_id));
-            setScopeModal(null);
-            setSelected(new Set(failedIds));
-            void refreshAll();
-          }}
           toast={toast}
         />
       )}
@@ -1309,7 +974,7 @@ export function KbFilesManager({
             <div className="sub">{t("manager.delete_modal.sub")}</div>
           </div>
           <div className="kb-modal-body">
-            <div className="kb-notice err">{t("manager.delete_modal.notice")}</div>
+            <Notice tone="warning" announce="off">{t("manager.delete_modal.notice")}</Notice>
           </div>
           <div className="kb-modal-foot">
             <button type="button" className="kb-btn kb-btn-ghost" onClick={() => setDeleteIds(null)}>{t("manager.cancel")}</button>
@@ -1317,7 +982,7 @@ export function KbFilesManager({
           </div>
         </DialogShell>
       )}
-      {moveFiles && kb && (
+      {moveFiles && (
         <KbMoveDialog
           files={moveFiles}
           currentKnowledgeBaseId={kb.id}
@@ -1332,12 +997,11 @@ export function KbFilesManager({
           }}
         />
       )}
-      {uploadScope && (
+      {uploadOpen && (
         <KbUploadModal
-          defaultScope={uploadScope}
-          defaultKnowledgeBaseId={kb?.id}
-          onClose={() => setUploadScope(null)}
-          onUploaded={(dto) => { setUploadScope(null); handleUploaded(dto); }}
+          defaultKnowledgeBaseId={kb.id}
+          onClose={() => setUploadOpen(false)}
+          onUploaded={(dto) => { setUploadOpen(false); handleUploaded(dto); }}
         />
       )}
       {drawerLive && (
@@ -1351,15 +1015,9 @@ export function KbFilesManager({
           onClose={closeDrawer}
           onRetry={drawerLive.can_delete && kbFailRetryable(kbFailReason(drawerLive)) ? () => void doReparse(drawerLive) : undefined}
           onUseInChat={canUseInChat(drawerLive) ? () => sendToChat(drawerLive) : undefined}
-          // Scope-change / template-binding dialogs share drawer layer; close drawer before opening to avoid dialogs beneath it.
-          onChangeScope={!kbMode && drawerLive.can_change_scope && me
-            ? () => { const f = drawerLive; closeDrawer(); setScopeModal({ targets: targetsFor([f.file_id]), bulk: false }); }
-            : undefined}
-          // Knowledge base mode: "Move to another knowledge base…" replaces the scope change (the drawer
-          // disables it with the reason while the file may not be moved).
-          onMove={kbMode
-            ? () => { const f = drawerLive; closeDrawer(); setMoveFiles([{ file_id: f.file_id, filename: f.filename }]); }
-            : undefined}
+          // Move / template-binding dialogs share drawer layer; close drawer before opening to avoid dialogs beneath it.
+          // "Move to another knowledge base…" (the drawer disables it with the reason while the file may not be moved).
+          onMove={() => { const f = drawerLive; closeDrawer(); setMoveFiles([{ file_id: f.file_id, filename: f.filename }]); }}
           onBindTemplate={me ? () => { const f = drawerLive; closeDrawer(); setDocTypeIds([f.file_id]); } : undefined}
           onDeleted={() => {
             const gone = drawerLive;
@@ -1405,13 +1063,10 @@ function Row(props: {
   f: KbFileDTO;
   cols: string;
   showType: boolean;
-  /** Scope column cell (scope "All"); absent = no column. */
-  scopeLabel?: string;
-  scopeTitle?: string;
-  /** "Added by" column cell (knowledge base mode); absent = no column. */
-  addedBy?: string;
-  /** Knowledge base mode row menu: "Move to another knowledge base…" and level-based reasons. */
-  kbMenu?: KbRowMenuKnowledgeBase;
+  /** "Added by" column cell. */
+  addedBy: string;
+  /** Row menu: "Move to another knowledge base…" and level-based reasons. */
+  kbMenu: KbRowMenuKnowledgeBase;
   selected: boolean;
   /** The file open in the reader beside the list. */
   opened?: boolean;
@@ -1425,7 +1080,6 @@ function Row(props: {
   onReparse: () => void;
   onExtractRetry: () => void;
   onBindDocType: () => void;
-  onChangeScope: () => void;
   onDelete: () => void;
 }) {
   const { t, f, selected, hit, query, job } = props;
@@ -1479,10 +1133,9 @@ function Row(props: {
           </div>
         )}
       </div>
-      {props.scopeLabel !== undefined && <div className="kb-cell kb-scope-cell" title={props.scopeTitle}>{props.scopeLabel}</div>}
       {props.showType && <div className="kb-cell kb-num">{tm.label}</div>}
       <div className="kb-cell kb-num">{formatBytes(f.size_bytes)}</div>
-      {props.addedBy !== undefined && <div className="kb-cell kb-added-by-cell" title={props.addedBy} data-testid="kb-added-by">{props.addedBy}</div>}
+      <div className="kb-cell kb-added-by-cell" title={props.addedBy} data-testid="kb-added-by">{props.addedBy}</div>
       <div className="kb-cell kb-num kb-date-cell" title={formatShortDateTime(f.uploaded_at, locale)}>{fmtAgo(f.uploaded_at, t)}</div>
       <div className="kb-cell kb-status-cell">
         <span className="kb-status-slot" onClick={(e) => e.stopPropagation()}>{pill}</span>
@@ -1493,7 +1146,6 @@ function Row(props: {
           onOpenChange={props.onMenuOpenChange}
           onOpen={() => props.onOpen()}
           onBindDocType={props.onBindDocType}
-          onChangeScope={props.onChangeScope}
           onReparse={props.onReparse}
           onDelete={props.onDelete}
           kbMenu={props.kbMenu}
@@ -1517,7 +1169,7 @@ interface KbRowMenuKnowledgeBase {
  * useMenu handles keyboard, Esc, outside clicks and focus restoration.
  */
 function KbRowMenu({
-  t, f, open, onOpenChange, onOpen, onBindDocType, onChangeScope, onReparse, onDelete, kbMenu,
+  t, f, open, onOpenChange, onOpen, onBindDocType, onReparse, onDelete, kbMenu,
 }: {
   t: Translator;
   f: KbFileDTO;
@@ -1525,26 +1177,22 @@ function KbRowMenu({
   onOpenChange: (open: boolean) => void;
   onOpen: () => void;
   onBindDocType: () => void;
-  onChangeScope: () => void;
   onReparse: () => void;
   onDelete: () => void;
-  /** Knowledge base mode: "Move to another knowledge base…" instead of "Change visibility". */
-  kbMenu?: KbRowMenuKnowledgeBase;
+  /** "Move to another knowledge base…" and the level-based reasons. */
+  kbMenu: KbRowMenuKnowledgeBase;
 }) {
   // Keep closeOnScroll off (see 6528df29f); close when the entire row scrolls outside list visibility, avoiding viewport-edge menu clamping.
   const menu = useMenu({ open, onOpenChange, placement: "bottom-end", offset: 4, closeWhenAnchorHidden: true });
   const canReparse = f.can_delete && kbFileState(f) === "failed" && kbFailRetryable(kbFailReason(f));
   return (
     <div className={`kb-rowactions${open ? " is-open" : ""}`}>
-      <button
-        type="button"
-        className="kb-iconbtn"
+      <IconButton
         ref={menu.refs.setReference}
-        aria-label={t("manager.row_menu.more")}
+        label={t("manager.row_menu.more")}
+        icon={<IconDots />}
         {...menu.getReferenceProps({ onClick: (e) => e.stopPropagation() })}
-      >
-        <IconDots />
-      </button>
+      />
       <MenuFloating menu={menu}>
         <div
           ref={menu.refs.setFloating}
@@ -1557,23 +1205,13 @@ function KbRowMenu({
         >
           <KbRowMenuItem onSelect={onOpen} icon={<IconFolder />} label={t("manager.row_menu.details")} />
           <KbRowMenuItem onSelect={onBindDocType} icon={<IconTag />} label={t("manager.row_menu.bind_doctype")} />
-          {kbMenu ? (
-            <KbRowMenuItem
-              onSelect={kbMenu.onMove}
-              disabled={!f.can_change_scope}
-              reason={kbMenu.moveReason}
-              icon={<IconFolder />}
-              label={kbMenu.moveLabel}
-            />
-          ) : (
-            <KbRowMenuItem
-              onSelect={onChangeScope}
-              disabled={!f.can_change_scope}
-              reason={t(`manager.row_menu.change_scope_reason${kbScopeReasonSuffix(f.scope)}`)}
-              icon={<IconFolder />}
-              label={t("manager.row_menu.change_scope")}
-            />
-          )}
+          <KbRowMenuItem
+            onSelect={kbMenu.onMove}
+            disabled={!f.can_change_scope}
+            reason={kbMenu.moveReason}
+            icon={<IconFolder />}
+            label={kbMenu.moveLabel}
+          />
           {canReparse && (
             // Behavior batch A: reparse executes directly without deleting data; no red warning (only data-deleting items are dangerous).
             <KbRowMenuItem
@@ -1583,12 +1221,12 @@ function KbRowMenu({
             />
           )}
           <div className="kb-pop-sep" role="separator" />
-          {/* I7/⑫: gate delete by can_delete — matches change_scope above + the
-              drawer (which hides delete when !can_delete). Deletion confirms first; copy includes …. */}
+          {/* I7/⑫: gate delete by can_delete — matches the drawer (which hides delete when !can_delete).
+              Deletion confirms first; copy includes …. */}
           <KbRowMenuItem
             onSelect={onDelete}
             disabled={!f.can_delete}
-            reason={kbMenu ? kbMenu.deleteReason : t(`manager.row_menu.delete_reason${kbScopeReasonSuffix(f.scope)}`)}
+            reason={kbMenu.deleteReason}
             danger={f.can_delete}
             icon={<IconTrash />}
             label={f.can_delete ? withConfirmEllipsis(t("manager.row_menu.delete")) : t("manager.row_menu.delete")}
@@ -1597,16 +1235,6 @@ function KbRowMenu({
       </MenuFloating>
     </div>
   );
-}
-
-/**
- * Accurate disabled reasons by file scope (matches bowhead_core/kb/permission.py can_delete: personal requires owner,
- * space requires uploader / admin, team requires team admin; scope changes and deletion share the same condition).
- */
-function kbScopeReasonSuffix(scope: string): "" | "_team" | "_personal" {
-  if (scope === "team") return "_team";
-  if (scope === "personal") return "_personal";
-  return "";
 }
 
 function KbRowMenuItem({

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, fieldDescribedBy } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { publicBaseUrl } from "@/lib/base-path";
@@ -58,10 +59,13 @@ function isValidPublicBaseUrl(value: string): boolean {
 
 export function SettingsPublicEntries() {
   const t = useTranslations("settings.public_entries");
+  const tCommon = useTranslations("common");
   const locale = useLocale();
   const baseUrlId = useId();
   const [entries, setEntries] = useState<PublicEntryDTO[]>([]);
   const [baseUrl, setBaseUrl] = useState("");
+  // 添加入口 is not disabled for an empty or invalid address (config-form D1): the click names the problem.
+  const [addAttempted, setAddAttempted] = useState(false);
   const [verification, setVerification] =
     useState<VerificationChallenge | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,8 +131,9 @@ export function SettingsPublicEntries() {
   };
 
   const baseUrlValid = isValidPublicBaseUrl(baseUrl);
-  const baseUrlError =
-    baseUrl.trim() && !baseUrlValid ? t("base_url_invalid") : undefined;
+  const baseUrlError = !baseUrl.trim()
+    ? addAttempted ? tCommon("field_required", { field: t("base_url") }) : undefined
+    : !baseUrlValid ? t("base_url_invalid") : undefined;
   const currentEntry = entries.find(
     (entry) => entry.is_current && entry.status === "active",
   );
@@ -147,6 +152,7 @@ export function SettingsPublicEntries() {
     run(async () => {
       const result = await createPublicEntry(baseUrl.trim());
       setBaseUrl("");
+      setAddAttempted(false);
       setVerification({
         entryId: result.entry.id,
         url: result.verification_url,
@@ -254,17 +260,16 @@ export function SettingsPublicEntries() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <h1 className="ui-page-title">{t("title")}</h1>
-        <p className="ui-page-desc">{t("description")}</p>
-      </header>
+      {/* The page head (title and description) is drawn by the route through SettingsShell `header`. */}
 
       {error ? <Notice tone="error">{error}</Notice> : null}
       <form
         className={styles.addForm}
         onSubmit={(event) => {
           event.preventDefault();
+          setAddAttempted(true);
           if (baseUrlValid) void addEntry();
+          else focusFirstInvalid();
         }}
       >
           <Field
@@ -293,7 +298,7 @@ export function SettingsPublicEntries() {
               <Button
                 type="submit"
                 variant="primary"
-                disabled={busy || !baseUrlValid}
+                disabled={busy}
               >
                 {t("add")}
               </Button>

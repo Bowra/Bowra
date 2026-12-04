@@ -65,3 +65,18 @@ it("says another member's run stopped because the matrix was made private (S8)",
   expect(stopped).toHaveTextContent("已停止：矩阵已改为仅创建者可见，其他成员发起的运行不再继续 · 已完成的 1 格保留");
   expect(cancelled).toHaveTextContent("已取消 · 已完成的 2 格保留");
 });
+
+it("announces a run that starts while the page is open, but not runs that were already running", () => {
+  const view = renderIntl(<RunBanners {...props} runs={[run("r1", "running")]} />);
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  view.rerender(<NextIntlClientProvider locale="zh-CN" messages={messages}><RunBanners {...props} runs={[run("r1", "running"), run("r2", "running")]} /></NextIntlClientProvider>);
+  expect(screen.getByRole("status")).toHaveTextContent("正在运行 2 个任务 · 已完成 0/8 格");
+});
+
+it("draws a running entry's progress as a decorative edge bar and keeps the numbers in its text", () => {
+  renderIntl(<RunBanners {...props} runs={[{ ...run("r1", "running"), cellsDone: 1, cellsFailed: 1 }]} />);
+  const entry = screen.getByTestId("kb-matrix-runbanner");
+  expect(entry).toHaveTextContent("已完成 2/4 格");
+  expect(entry.querySelector(".ui-progress")).toHaveAttribute("aria-hidden", "true");
+  expect(entry.querySelector(".ui-progress__fill")).toHaveStyle({ "--ui-progress": "50%" });
+});

@@ -3,11 +3,13 @@
  * danger items red, disabled items explain why, and selection only calls the original handler (caller opens confirmation as before);
  * clicks and key presses do not bubble to clickable rows.
  */
+import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 
 import { renderIntl } from "@/__tests__/intl-render";
 
+import { ConfirmDialog } from "./confirm-dialog";
 import { RowActionsMenu } from "./row-actions-menu";
 
 afterEach(() => cleanup());
@@ -63,6 +65,49 @@ describe("RowActionsMenu", () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onRowClick).not.toHaveBeenCalled();
     expect(onRowKey).not.toHaveBeenCalled();
+  });
+
+  it("exposes its live trigger through triggerRef, so a confirmation returns focus to ⋯ even after it was redrawn", async () => {
+    function Row({ withRef }: { withRef: boolean }) {
+      const more = useRef<HTMLButtonElement | null>(null);
+      const [confirming, setConfirming] = useState(false);
+      // A page that redraws its head while the confirmation is open replaces the ⋯ element the dialog opened from.
+      const [generation, setGeneration] = useState(0);
+      return (
+        <>
+          <RowActionsMenu
+            key={generation}
+            triggerRef={more}
+            actions={[{ id: "delete", label: "删除", danger: true, onSelect: () => { setConfirming(true); setGeneration(1); } }]}
+          />
+          {confirming ? (
+            <ConfirmDialog
+              title="删除这一行？"
+              confirmLabel="删除"
+              returnFocusRef={withRef ? more : undefined}
+              onCancel={() => setConfirming(false)}
+              onConfirm={() => setConfirming(false)}
+            />
+          ) : null}
+        </>
+      );
+    }
+    async function cancelFromMenu() {
+      fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+      // The menu still opens from the merged ref.
+      fireEvent.click(screen.getByRole("menuitem", { name: "删除…" }));
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "取消" }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    renderIntl(<Row withRef />);
+    await cancelFromMenu();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "更多操作" }));
+    cleanup();
+    // Without it, the dialog returns focus to the element it opened from, which is gone.
+    renderIntl(<Row withRef={false} />);
+    await cancelFromMenu();
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "更多操作" }));
   });
 
   it("没有动作时不渲染触发按钮", () => {

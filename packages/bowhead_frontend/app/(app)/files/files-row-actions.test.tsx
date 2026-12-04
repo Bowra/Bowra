@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
+import { directoryFixture } from "@/components/knowledge/bases/kb-target-picker.fixtures";
 import { menuItemNames, openRowMenu } from "@/__tests__/row-actions";
 import type { FileDTO } from "@/lib/api";
 
@@ -30,6 +31,10 @@ vi.mock("@/lib/auth-api", () => ({ fetchMe: vi.fn(async () => ({ team_role: "mem
 vi.mock("@/lib/use-space", () => ({ useSpaceSelection: () => ({ activeId: "ws_1", items: [] }) }));
 vi.mock("@/lib/kb-ingestion-readiness", () => ({
   useKbIngestionReadiness: () => ({ state: "ready", retry: vi.fn() }),
+}));
+vi.mock("@/components/knowledge/bases/use-knowledge-bases", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/knowledge/bases/use-knowledge-bases")>()),
+  useKnowledgeBaseDirectory: () => ({ directory: directoryFixture(), loading: false, error: null, refresh: vi.fn() }),
 }));
 vi.mock("@/components/shell/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/components/shell/Topbar", () => ({ Topbar: () => null }));
@@ -62,18 +67,20 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  _clearAllToasts();
   vi.clearAllMocks();
 });
 
 describe("文件页行尾「⋯」", () => {
   it("explains how to fix a missing knowledge-base embedding model", async () => {
     api.promoteFileToKb.mockRejectedValue(new Error("kb_embedding_not_configured"));
-    renderIntl(<FilesPage />);
+    renderIntl(<><FilesPage /><ToastContainer /></>);
     await screen.findByText("九月销售.pdf");
     fireEvent.click(screen.getByTestId("kb-add"));
     fireEvent.click(screen.getByTestId("kb-add-confirm"));
 
-    expect(await screen.findByText(/团队尚未配置并启用知识库嵌入模型/)).toBeTruthy();
+    // A failure stays until closed (global toast rule), in the assertive region.
+    expect((await screen.findByTestId("toast-error")).textContent).toMatch(/团队尚未配置并启用知识库嵌入模型/);
   });
 
   it("row menu lists download, use in new chat, pin | delete; knowledge-base files have no delete", async () => {
@@ -152,8 +159,6 @@ describe("文件页删除后撤销（行为批 B）", () => {
     const toastNode = await screen.findByTestId("toast-info");
     expect(toastNode.textContent).toContain("已删除 九月销售.pdf");
     expect(toastNode.className).toContain("ui-toast--undo");
-    // This page's old countdown notice no longer appears.
-    expect(document.querySelector(".toasts .tundo")).toBeNull();
     const lists = api.listFiles.mock.calls.length;
     fireEvent.click(within(toastNode).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(api.restoreFile).toHaveBeenCalledWith("f_plain"));
@@ -239,6 +244,6 @@ describe("文件版本（file versions A2）", () => {
     renderIntl(<><FilesPage /><ToastContainer /></>);
     const menu = await openRowMenu("九月销售.pdf 的更多操作");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "删除" }));
-    expect(await screen.findByText(/有文档草稿仍在使用这个文件/)).toBeTruthy();
+    expect((await screen.findByTestId("toast-error")).textContent).toMatch(/有文档草稿仍在使用这个文件/);
   });
 });

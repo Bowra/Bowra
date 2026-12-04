@@ -372,14 +372,42 @@ test("reviews policy before applying its exact inventory", async ({ page }) => {
     }),
   );
   await page.goto("/team/settings/file-retention/");
-  await page.getByRole("combobox").selectOption("90");
+  await expect(page.getByText("Set how long the team keeps run data.", { exact: false })).toBeVisible();
+  await page.getByRole("combobox", { name: "Run data retention" }).selectOption("90");
   await page.getByRole("button", { name: "Preview impact" }).click();
   await expect(page.getByText("Eligible for cleanup", { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Apply policy" }).click();
+  // Including the existing files moves them to Trash, so applying asks first with the reviewed counts.
+  await page.getByRole("checkbox", { name: "Include the eligible existing files in this preview" }).check();
+  await page.getByRole("button", { name: "Apply policy…" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Move the eligible existing files to Trash?" });
+  await expect(confirm).toContainText("the 2 eligible existing files in this preview (1.0 KB)");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await page.getByRole("button", { name: "Apply policy…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Apply and clean up existing files" }).click();
   await expect(page.getByText("Policy saved.", { exact: true })).toBeVisible();
   expect(writes).toEqual([{ review_id: "12345678901234567890123456789012", include_existing: true }]);
+});
+
+test("applies a reviewed policy without existing files at once", async ({ page }) => {
+  await mockAuthedApp(page, { fileLibrary: true, subagentManagement: true });
+  const writes: unknown[] = [];
+  await page.route("**/api/v1/team-settings/file-retention", (route) => {
+    if (route.request().method() === "PUT") writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { days: writes.length ? 30 : null, effective_days: 30, version: writes.length } });
+  });
+  await page.route("**/api/v1/team-settings/file-retention/review", (route) =>
+    route.fulfill({ json: { review_id: "12345678901234567890123456789012", impact: { eligible: { count: 2, bytes: 1024 } } } }),
+  );
+  await page.goto("/team/settings/file-retention/");
+  await page.getByRole("combobox", { name: "Run data retention" }).selectOption("30");
+  await page.getByRole("button", { name: "Preview impact" }).click();
+  await page.getByRole("button", { name: "Apply policy", exact: true }).click();
+  await expect(page.getByText("Policy saved.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(writes).toEqual([{ review_id: "12345678901234567890123456789012", include_existing: false }]);
 });
 
 test("keeps an unavailable exact link out of the viewer", async ({ page }) => {

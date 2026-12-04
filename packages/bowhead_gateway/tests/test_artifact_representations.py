@@ -8,10 +8,12 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import httpx2
 import pytest
 from bowhead_core.artifact_store import ArtifactStore, LocalBackend, S3Backend
 from bowhead_core.session_store import SessionStore
 from bowhead_gateway.artifact_representations import RAW_LIMIT, AuthoringExecutor, PresentationPreviewCoordinator, build_representation
+from bowhead_gateway.document_service import DocumentService
 from bowhead_gateway.routes import files
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -146,7 +148,7 @@ async def test_unauthenticated_representation_does_not_query_object(stored, monk
     assert TestClient(app).get(f"/api/v1/files/{art.id}/representations/raw").status_code == 401
 
 
-async def test_pptx_visual_representation_reads_exact_bytes_and_rechecks_visibility(stored, monkeypatch):
+async def test_pptx_visual_representation_reads_exact_bytes_and_rechecks_visibility(stored, monkeypatch, tmp_path):
     store, _ = stored
     source = b"exact source bytes"
     art = await store.put_bytes(
@@ -158,8 +160,15 @@ async def test_pptx_visual_representation_reads_exact_bytes_and_rechecks_visibil
     )
     inputs = []
     revoke = False
+    sandbox_root = tmp_path / "sandbox"
+    sandbox_root.mkdir()
+    monkeypatch.delenv("BOWHEAD_SKILL_WORKDIR_ROOT", raising=False)
+    monkeypatch.setenv("BOWHEAD_INSTALL_DIR", str(tmp_path))
+    monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_URL", "http://executor")
+    monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "test")
 
     async def render(self, content):
+        assert self.root == sandbox_root.resolve()
         inputs.append(content)
         if revoke:
             await store.soft_delete(art.id, user_id="owner")
@@ -170,7 +179,7 @@ async def test_pptx_visual_representation_reads_exact_bytes_and_rechecks_visibil
     app.include_router(files.router, prefix="/api/v1/files")
     app.state.artifact_store = store
     app.state.settings = SimpleNamespace(dev_default_user="owner", auth_mode="dev")
-    app.state.document_service = SimpleNamespace(executor=lambda: SimpleNamespace(root=store.backend.root_dir, url="http://executor", token="test"))
+    app.state.document_service = DocumentService(app.state)
     app.state.presentation_previews = PresentationPreviewCoordinator()
     client = TestClient(app)
     path = f"/api/v1/files/{art.id}/representations/pptx-pdf"
@@ -233,9 +242,6 @@ async def test_word_pages_render_once_per_version(stored, monkeypatch):
     app.state.presentation_previews = PresentationPreviewCoordinator()
     client = TestClient(app)
     path = f"/api/v1/files/{art.id}/representations/docx-pdf"
-    monkeypatch.delenv("FEATURE_DOCX_INLINE_EDIT", raising=False)
-    assert client.get(path).status_code == 503, "Word pages stay off with the switch"
-    monkeypatch.setenv("FEATURE_DOCX_INLINE_EDIT", "1")
     assert client.get(path, headers={"X-Bowhead-User-Id": "other"}).status_code == 404
     reply = client.get(path)
     assert reply.status_code == 200 and reply.content == b"%PDF-1.7\nword pages"
@@ -246,6 +252,57 @@ async def test_word_pages_render_once_per_version(stored, monkeypatch):
     assert client.get(f"/api/v1/files/{art.id}/representations/pptx-pdf").status_code == 415
 
 
+@pytest.mark.parametrize(
+    "failure,reason",
+    [
+        ("no_install_dir", "sandbox_workdir_missing"),
+        ("no_mount", "sandbox_workdir_unusable"),
+        ("no_url", "sandbox_url_missing"),
+        ("no_token", "sandbox_token_missing"),
+        ("read_only", "sandbox_workdir_unusable"),
+        ("disconnected", "sandbox_unreachable"),
+        ("unauthorized", "sandbox_auth_failed"),
+    ],
+)
+async def test_office_preview_reports_actionable_runtime_failure(stored, tmp_path, monkeypatch, failure, reason):
+    store, _ = stored
+    art = await store.put_bytes(
+        content=b"source",
+        filename="preview.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        source="upload",
+        created_by="owner",
+    )
+    monkeypatch.delenv("BOWHEAD_SKILL_WORKDIR_ROOT", raising=False)
+    monkeypatch.setenv("BOWHEAD_INSTALL_DIR", "" if failure == "no_install_dir" else str(tmp_path))
+    monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_URL", "" if failure == "no_url" else "http://executor")
+    monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "" if failure == "no_token" else "example-token")
+    if failure != "no_mount":
+        (tmp_path / "sandbox").mkdir()
+
+    async def render(self, content):
+        request = httpx2.Request("GET", "http://executor/document-runs/capabilities")
+        if failure == "read_only":
+            raise PermissionError(str(tmp_path))
+        if failure == "disconnected":
+            raise httpx2.ConnectError("internal address", request=request)
+        if failure == "unauthorized":
+            httpx2.Response(401, request=request).raise_for_status()
+        pytest.fail("Preview must fail before rendering")
+
+    monkeypatch.setattr(AuthoringExecutor, "view_document", render)
+    app = FastAPI()
+    app.include_router(files.router, prefix="/api/v1/files")
+    app.state.artifact_store = store
+    app.state.settings = SimpleNamespace(dev_default_user="owner", auth_mode="dev")
+    app.state.document_service = DocumentService(app.state)
+    app.state.presentation_previews = PresentationPreviewCoordinator()
+    reply = TestClient(app).get(f"/api/v1/files/{art.id}/representations/docx-pdf")
+    assert reply.status_code == 503
+    assert reply.json() == {"detail": {"error": {"code": f"artifact_representation_{reason}"}}}
+    assert reply.headers["cache-control"] == "no-store"
+
+
 async def test_renders_kept_before_the_cjk_font_aliases_render_again(stored, monkeypatch):
     """Generation 1 renders were made before the sandbox resolved Chinese Office font names (boxes, garbled text)."""
     from bowhead_core.artifact_views import write_view
@@ -253,7 +310,6 @@ async def test_renders_kept_before_the_cjk_font_aliases_render_again(stored, mon
     from bowhead_gateway import artifact_representations
 
     store, _ = stored
-    monkeypatch.setenv("FEATURE_DOCX_INLINE_EDIT", "1")
     rendered = []
 
     async def render(self, content):

@@ -22,7 +22,7 @@ from bowhead_core.kb.knowledge_base_store import (
     default_knowledge_base_id,
     is_retention_abort,
 )
-from bowhead_core.kb.management_tools import input_model, management_schema, register_management_tools
+from bowhead_core.kb.management_tools import AddFile, register_management_tools
 from bowhead_core.kb.permission import ScopeContext
 from bowhead_core.kb.store import KbStore
 from bowhead_core.tool_registry import ToolRegistry
@@ -179,9 +179,6 @@ async def test_switch_off_levels_hide_named_knowledge_bases_and_ignore_entries(p
     on = await files.resolve_knowledge_levels(caller)
     assert on[finance.id] == KNOWLEDGE_EDIT and on[team_default] == 3
     assert on.named_in("space", "ws_1") == (finance.id,) and on.is_default(team_default)
-    off = await files.resolve_knowledge_levels(caller, named=False)
-    assert finance.id not in off and off.excluded_in("space", "ws_1") == (finance.id,)
-    assert off[team_default] == KNOWLEDGE_USE  # entries raise nobody while the switch is off
 
 
 async def test_a_knowledge_base_deep_search_keeps_its_own_chunks(tmp_path):
@@ -323,18 +320,12 @@ async def test_call_sites_that_refused_named_files_now_resolve_the_callers_level
     assert seen == [levels]
 
 
-def test_management_tools_name_a_knowledge_base_only_while_the_switch_is_on(monkeypatch):
+def test_management_tools_name_a_knowledge_base():
     registry = ToolRegistry()
     register_management_tools(registry)
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    off = {schema.name: schema for schema in registry.to_schemas(["kb_add_file", "kb_remove_file"])}
-    assert "knowledge_base_id" not in off["kb_add_file"].input_schema["properties"]
-    assert input_model("kb_add_file").__name__ == "AddFile"
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
-    on = {schema.name: schema for schema in registry.to_schemas(["kb_add_file", "kb_remove_file", "kb_operation_status"])}
-    assert "knowledge_base_id" in on["kb_add_file"].input_schema["properties"]
-    assert "knowledge_base_id" in on["kb_remove_file"].input_schema["properties"]
-    assert "knowledge_base_id" not in on["kb_operation_status"].input_schema.get("properties", {})
-    assert management_schema("kb_search", on["kb_add_file"]) is on["kb_add_file"]
+    schemas = {schema.name: schema for schema in registry.to_schemas(["kb_add_file", "kb_remove_file", "kb_operation_status"])}
+    assert "knowledge_base_id" in schemas["kb_add_file"].input_schema["properties"]
+    assert "knowledge_base_id" in schemas["kb_remove_file"].input_schema["properties"]
+    assert "knowledge_base_id" not in schemas["kb_operation_status"].input_schema.get("properties", {})
     with pytest.raises(ValueError):
-        input_model("kb_add_file").model_validate({"artifact_id": "art_1", "scope": "space", "knowledge_base_id": "not-an-id"})
+        AddFile.model_validate({"artifact_id": "art_1", "scope": "space", "knowledge_base_id": "not-an-id"})

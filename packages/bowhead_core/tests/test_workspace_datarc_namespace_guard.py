@@ -2,7 +2,7 @@
 
 批1 把 B 面（datarc）符号统一成 `datarc_workspace_*` 前缀，并退役了三类跨义兜底
 （Bowhead space id 冒充 datarc workspace / team id 冒充 workspace / space id 冒充 team id）。
-本守卫是源码级 pin，锁住不复活；详见 docs/sprints/workspace-space-split/plan.md §1。
+See docs/design/concepts.en-US.md for the identifier boundaries guarded here.
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def test_i18n_zh_a_face_has_no_bare_workspace() -> None:
 
     for name, text in _message_catalogs("zh-CN").items():
         walk(json.loads(text), name)
-    assert not bad, f"zh-CN 裸「工作区」({len(bad)}): {bad[:8]} — A 面写「空间」，B 面写「北极九章工作区」（docs/terminology.md）"
+    assert not bad, f"zh-CN 裸「工作区」({len(bad)}): {bad[:8]} — A 面写「空间」，B 面写「北极九章工作区」（docs/design/概念术语.md）"
 
 
 def test_fe_localstorage_ws_key_single_chokepoint() -> None:

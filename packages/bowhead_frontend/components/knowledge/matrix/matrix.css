@@ -13,8 +13,6 @@
 .mx-app { background: var(--c-bg); display: flex; flex-direction: column; height: clamp(480px, calc(100dvh - 220px), 720px); border: 1px solid var(--c-line); border-radius: 8px; overflow: hidden; position: relative; }
 
 .mx-topbar { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--c-line); background: var(--c-bg); flex: 0 0 auto; }
-.mx-back { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--c-ink-3); cursor: pointer; }
-.mx-back:hover { background: var(--c-surface-2); color: var(--c-ink-2); }
 /* Title and meta stay on one line (at 768 de-DE the title wrapped glyph by glyph): the meta shrinks first, a very long title ellipsizes. */
 .mx-title { font-size: 0.9375rem; font-weight: 600; color: var(--c-ink); letter-spacing: -0.01em; padding: 2px 6px; flex: none; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-meta { font-size: 0.75rem; color: var(--c-ink-3); font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,7 +137,7 @@
 /* empty state */
 
 /* keyboard focus (design review P3-22) */
-.mx-cell:focus-visible, .mx-back:focus-visible, .mx-viewsrc:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.mx-cell:focus-visible, .mx-viewsrc:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 
 /* ===================================================================== */
 /* kb-matrix M2 — run states / banner / modal / add-column / new flow.    */
@@ -197,19 +195,6 @@
 /* ---------- run banner ---------- */
 .mx-runbanner { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 18px; font-size: 0.78125rem; color: var(--c-accent-hover); background: var(--c-accent-tint); border-bottom: 1px solid var(--c-line); flex: 0 0 auto; animation: kb-fade-up 0.18s ease; white-space: nowrap; }
 .mx-runbanner > span:not(.bar):not(.ic) { overflow: hidden; text-overflow: ellipsis; }
-.mx-runbanner .ic { display: inline-flex; color: var(--c-accent); }
-.mx-runbanner b { font-weight: 700; }
-.mx-runbanner .cancel { margin-left: auto; background: transparent; border: none; font-family: inherit; font-size: 0.75rem; font-weight: 600; color: var(--c-accent-hover); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.mx-runbanner .bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--c-accent); transition: width 0.5s ease; }
-.mx-runbanner.done { color: var(--c-pos-ink); background: var(--c-pos-soft); }
-.mx-runbanner.done .ic { color: var(--c-pos); }
-.mx-runbanner .link { background: transparent; border: none; font-family: inherit; font-size: 0.75rem; font-weight: 600; color: var(--c-accent-hover); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.mx-runbanner.done .link { color: var(--c-pos-ink); }
-.mx-runbanner.err { color: var(--c-err); background: var(--c-err-soft); }
-.mx-runbanner.err .ic { color: var(--c-err); }
-.mx-runbanner.err .link { color: var(--c-err); }
-.mx-runbanner .dismiss { background: transparent; border: none; font-size: 0.9375rem; line-height: 1; color: inherit; opacity: 0.6; cursor: pointer; padding: 0 2px; margin-left: 8px; }
-.mx-runbanner .dismiss:hover { opacity: 1; }
 
 /* ---------- run confirm modal ---------- */
 .mx-warnbar { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--c-warn); background: var(--c-accent-tint); border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; line-height: 1.5; }
@@ -308,7 +293,8 @@
 .mx-visibility-note { grid-column: 1 / -1; margin: 0; font-size: 0.75rem; line-height: 1.5; color: var(--c-ink-2); }
 .mx-visibility-note.warn { color: var(--c-warn); }
 .mx-filepick-group { padding: 8px 14px 4px; font-size: 0.6875rem; font-weight: 600; color: var(--c-ink-3); background: var(--c-surface-2); border-bottom: 1px solid var(--c-line-2); }
-.mx-filepick-empty { padding: 12px 14px; font-size: 0.75rem; color: var(--c-ink-3); border-bottom: 1px solid var(--c-line-2); }
+/* A group's inline EmptyState (with its Retry) as a row of the file list. */
+.mx-filepick-empty { padding: 12px 14px; border-bottom: 1px solid var(--c-line-2); }
 .mx-visbadge { display: inline-flex; align-items: center; gap: 4px; flex: none; vertical-align: middle; }
 
 /* ---------- entry cards (empty state) ---------- */
@@ -347,11 +333,8 @@
 .mx-fchip .close:hover, .mx-fchip .close:focus-visible { background: color-mix(in srgb, var(--c-err) 22%, transparent); outline: none; }
 .mx-filterbar .hint { font-size: 0.71875rem; color: var(--c-ink-3); }
 
-/* fail-filter empty */
-.mx-gridempty { flex: 1; display:flex; flex-direction: column; align-items:center; justify-content:center; gap: 14px; padding: 40px; background: var(--c-surface); text-align:center; }
-.mx-gridempty .illus { width: 96px; height: 72px; border-radius: 12px; border: 1px solid var(--c-line); display:grid; place-items:center; color: var(--c-pos); background: var(--c-pos-soft); }
-.mx-gridempty h3 { font-size: 1rem; font-weight: 600; color: var(--c-ink); margin: 0; }
-.mx-gridempty .p { font-size: 0.78125rem; color: var(--c-ink-3); margin: 0; }
+/* Filter or failed-only view with no rows: the shared EmptyState (plain) centred where the grid would be. */
+.mx-gridstate { flex: 1; display: grid; place-items: center; padding: 40px; background: var(--c-surface); }
 
 /* Do not dim non-failed cells in filtered views (wave-2 design review #7: users need row context; filter chips +
    fewer rows already identify filtering, so remove design opacity dim). Keep `.failfilter` inert. */
@@ -495,12 +478,6 @@
 .mx-mini { width: 26px; height: 26px; display: grid; place-items: center; background: transparent; border: none; border-radius: 6px; color: var(--c-ink-3); cursor: pointer; }
 .mx-mini:hover { background: var(--c-surface-3); color: var(--c-ink-2); }
 
-/* empty state (mine) */
-.kb-tpl-empty { padding: 30px 26px 40px; text-align: center; }
-.kb-tpl-empty .illus { width: 108px; height: 80px; margin: 0 auto 18px; border-radius: 12px; border: 1px solid var(--c-line); background: repeating-linear-gradient(135deg, var(--c-surface-2), var(--c-surface-2) 9px, var(--c-bg) 9px, var(--c-bg) 18px); display: grid; place-items: center; color: var(--c-ink-4); }
-.kb-tpl-empty h3 { font-size: 1rem; font-weight: 600; color: var(--c-ink); margin: 0 0 7px; }
-.kb-tpl-empty .p { font-size: 0.78125rem; color: var(--c-ink-3); max-width: 380px; margin: 0 auto 20px; line-height: 1.6; }
-
 /* drawer (detail/edit) — reuses mx-panel shell */
 .mx-panel.tpl { width: 460px; }
 .mx-fieldrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--c-line); border-radius: 9px; margin-bottom: 8px; background: var(--c-surface); }
@@ -592,23 +569,11 @@
 .otpl-scope { font-size: 0.71875rem; color: var(--c-ink-3); margin-top: 12px; }
 .otpl-body-lead { font-size: 0.8125rem; color: var(--c-ink-2); line-height: 1.6; margin: 0; }
 
-/* toast */
-.mx-toastwrap { position: absolute; left: 0; right: 0; bottom: 20px; display:flex; justify-content:center; pointer-events: none; z-index: 60; }
-.mx-toast { display:inline-flex; align-items:center; gap: 14px; padding: 11px 16px; background: var(--c-surface); color: var(--c-ink); border: 1px solid var(--c-line); border-radius: 10px; box-shadow: 0 10px 34px color-mix(in srgb, var(--c-ink) 20%, transparent); font-size: 0.78125rem; pointer-events: auto; animation: kb-fade-up .18s ease; }
-.mx-toast .ic { display:inline-flex; color: var(--c-pos); flex: 0 0 auto; }
-.mx-toast .msg { font-weight: 500; }
-.mx-toast .msg b { font-weight: 700; }
-.mx-toast .cta { background: transparent; border: none; color: var(--c-accent); font-family: inherit; font-size: 0.78125rem; font-weight: 700; cursor: pointer; padding: 0 2px; white-space: nowrap; }
-.mx-toast .cta:hover { text-decoration: underline; }
-
 /* loading skeleton + error */
 .kb-otpl-skel { border: 1px solid var(--c-line); border-radius: 12px; padding: 16px; background: var(--c-surface); }
 .kb-otpl-skel .bar { height: 12px; border-radius: 5px; background: linear-gradient(90deg, var(--c-surface-2) 25%, var(--c-surface-3) 50%, var(--c-surface-2) 75%); background-size: 200% 100%; animation: kb-shimmer 1.2s infinite; }
 .kb-otpl-skel .chips { display:flex; gap: 5px; margin: 13px 0; }
 .kb-otpl-skel .chips .bar { height: 20px; border-radius: 6px; }
-.kb-otpl-error { display:flex; flex-direction: column; align-items:center; gap: 12px; padding: 60px 24px; text-align:center; }
-.kb-otpl-error .eic { width: 46px; height: 46px; border-radius: 12px; display:grid; place-items:center; background: var(--c-err-soft); color: var(--c-err); }
-.kb-otpl-error .msg { font-size: 0.84375rem; font-weight: 600; color: var(--c-ink-2); }
 
 /* mobile team library */
 .mx-otpl-mcard { border: 1px solid var(--c-line); border-radius: 12px; margin: 10px 14px; background: var(--c-surface); padding: 14px; }
@@ -628,6 +593,8 @@
 .mx-task-summary .mx-task-issues { color: var(--c-err); }
 .mx-task-summary :is(summary,button):focus-visible, .mx-question-trigger:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 .mx-task-summary details[open] { max-height: 40vh; overflow: auto; }
+/* Run history entries are shared Banners (run-banner.tsx), 8 apart inside the open summary. */
+.mx-task-list { display: grid; gap: 8px; padding: 8px 18px 10px; }
 .mx-colh.q:has(.mx-question-trigger) { background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface-2)); }
 .mx-colh:has(.mx-question-trigger) { position: relative; }
 .mx-question-trigger { background: transparent; border: 0; color: inherit; font: inherit; text-align: start; padding: 2px; cursor: pointer; min-width: 0; }
@@ -659,7 +626,7 @@
 .mx-rename-error { margin-top: 4px; }
 .mx-topbar.mx-head .acts { align-self: center; }
 /* Back to the matrix list: an icon button before the breadcrumb and name, centred on the two lines. */
-.mx-head-back { align-self: center; margin: 0 -4px 0 -8px; }
+:root:root .mx-head .mx-head-back.ui-icon-btn { align-self: center; margin: 0 -4px 0 -8px; }
 
 /* Rows: checkbox and ⋯ in the frozen file cell; ⋯ shows on hover, focus and while its menu is open. */
 .mx-rowcheck { flex: none; margin: 0; width: 14px; height: 14px; cursor: pointer; accent-color: var(--c-accent); }
@@ -728,8 +695,8 @@
 .mx-vfilter-form .mx-inp { width: auto; min-width: 9em; max-width: 16em; padding: 5px 9px; font-size: 0.78125rem; }
 .mx-vfilter-form .acts { display: inline-flex; gap: 6px; }
 .mx-progress { display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: var(--c-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mx-bar { width: 160px; height: 6px; border-radius: 3px; background: var(--c-fill-2, var(--c-surface-2)); overflow: hidden; }
-.mx-bar > span { display: block; height: 100%; background: var(--c-pos); }
+/* The verified count's Meter keeps a fixed width beside the text (the shared bar is otherwise full width). */
+:root:root .mx-progress > .ui-progress { flex: none; width: 160px; }
 /* Side panel history list. */
 .mx-hist { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--c-ink-3); line-height: 1.5; }
 .mx-hist b { color: var(--c-ink-2); font-weight: 500; }
@@ -737,5 +704,5 @@
 .mx-hist-note .mx-viewsrc { margin-top: 0; }
 @media (max-width: 640px) {
   .mx-toolbar .mx-search input { width: 100%; }
-  .mx-bar { width: 96px; }
+  :root:root .mx-progress > .ui-progress { width: 96px; }
 }

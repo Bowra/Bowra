@@ -1,8 +1,10 @@
 /**
- * Export UI trio (WP1 complete export flow, design D5 verbatim):
- *   <ExportMenu>    — report export formats and export history
- *   <ExportToast>   — in progress (indeterminate bar) / done / failed (plain explanation+Retry+default-theme escape) / timeout (points to drawer)
- *   <ExportsDrawer> — export history (SQLite persistence, recover downloads after restart/timeout)
+ * Export UI (WP1 complete export flow, design D5 verbatim):
+ *   <ExportMenu>         — report export formats and export history
+ *   <ExportsDrawer>      — export history (SQLite persistence, recover downloads after restart/timeout)
+ *   <ExportHistoryParam> — opens that history from the export toast's link (`?exports=<canvasId>`)
+ * Progress, results and failures show in the global toast, driven by the export task in lib/use-canvas-export.ts
+ * (audit README §7 "Global toast"); this file supplies its start-failure copy, icon and ready description.
  *
  * Design deviations (p1-review mode): D5's three-stage "Preparing→Rendering→Ready" requires
  * backend stage field (job only has queued/running/done/failed) — downgraded to two states + indeterminate bar;
@@ -13,16 +15,18 @@
 
 import { formatDateTime } from "@/lib/locale";
 import { isNetworkFailure } from "@/lib/transport-error";
-import { useEffect, useId, useState, type RefObject } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
 import {
   exportJobDownloadUrl,
   listExportJobs,
   type ExportJobDTO,
 } from "@/lib/api";
-import type { ExportFmt, ExportState } from "@/lib/use-canvas-export";
+import type { ExportFmt } from "@/lib/use-canvas-export";
+import { EXPORT_HISTORY_PARAM, exportOriginRoute } from "@/lib/report-share";
+import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { DialogShell } from "@/components/ui/dialog";
-import { ErrorDiagnosticsInline } from "@/components/error-notice";
 import {
   MENU_DESCRIPTION_ATTR,
   MenuFloating,
@@ -177,7 +181,25 @@ function ExportHistoryItem({ onSelect, children }: { onSelect: () => void; child
   );
 }
 
-/* ───────────── Progress toast (D5 Toast, downgraded to two states) ───────────── */
+/* ───────────── Export toast content (the global toast, lib/use-canvas-export.ts) ───────────── */
+
+/** The running export's toast icon: the format's badge, as the export menu and history show it (the toast icon slot
+ *  takes 20 px). */
+export function ExportTaskIcon({ fmt }: { fmt: string }) {
+  return <FmtIcon fmt={fmt} size={20} />;
+}
+
+/** A finished export's description: "file · size", and the legacy-contract warning on its own line. */
+export function exportReadyDescription(job: ExportJobDTO, legacyNotice: string | null): ReactNode {
+  const file = `${job.filename ?? ""}${job.size ? ` · ${fmtSize(job.size)}` : ""}`;
+  if (!legacyNotice) return file;
+  return (
+    <>
+      {file ? <span>{file}</span> : null}
+      <span className="rc-export-legacy">{legacyNotice}</span>
+    </>
+  );
+}
 
 export type ExportStartErrorKey =
   | "start_failed_asset_missing"
@@ -186,6 +208,7 @@ export type ExportStartErrorKey =
   | "start_failed_quarantined"
   | "start_failed_unsupported"
   | "start_failed_changed"
+  | "start_failed_page_stale"
   | "start_failed_capacity"
   | "start_failed_forbidden"
   | "start_failed_too_frequent"
@@ -203,7 +226,10 @@ const EXPORT_START_CODE_KEYS: Readonly<Record<string, ExportStartErrorKey>> = {
   unsupported_required_capability: "start_failed_unsupported",
   // Pre-export checked version expired: retrying unchanged sends old version again; user must initiate export anew.
   projection_conflict: "start_failed_changed",
-  surface_projection_conflict: "start_failed_changed",
+  // What the page shows no longer matches the saved report: an edit still saving, or the report, theme or chart
+  // style changed elsewhere. The page keeps showing the old one, so exporting again from it fails the same way
+  // until it is refreshed.
+  surface_projection_conflict: "start_failed_page_stale",
   export_capacity_exceeded: "start_failed_capacity",
 };
 
@@ -232,7 +258,7 @@ export function exportStartErrorInfo(error: unknown): { key: ExportStartErrorKey
   else if (status === undefined && isNetworkFailure(error)) key = "start_failed_network";
   else key = "start_failed";
   // Expired-version conflicts cannot retry unchanged (old version sent); without other server conclusions, network loss, rate limits, and 5xx are retryable.
-  const retryable = key === "start_failed_changed"
+  const retryable = key === "start_failed_changed" || key === "start_failed_page_stale"
     ? false
     : typeof published === "boolean"
       ? published
@@ -240,130 +266,67 @@ export function exportStartErrorInfo(error: unknown): { key: ExportStartErrorKey
   return { key, retryable };
 }
 
-export function ExportToast({
-  state,
-  onDismiss,
-  onRetry,
-  onRetryDefaultTheme,
-  onOpenHistory,
-}: {
-  state: ExportState;
-  onDismiss: () => void;
-  onRetry: () => void;
-  onRetryDefaultTheme: () => void;
-  onOpenHistory: () => void;
-}) {
-  const t = useTranslations("export_ui");
-  const { job, timedOut, startError, lastArgs } = state;
-  if (!job && !startError) return null;
-  const fmt = lastArgs?.fmt ?? job?.fmt ?? "pdf";
-  const running =
-    !timedOut && (job?.status === "queued" || job?.status === "running");
-  const failed = Boolean(startError) || job?.status === "failed";
-  const done = job?.status === "done";
-  const usedTemplate = Boolean(lastArgs?.opts?.template_artifact_id);
-  const downloadUrl = job ? exportJobDownloadUrl(job) : null;
-  const legacy = done && job?.contractVersion !== 3;
-  const startInfo = startError ? exportStartErrorInfo(startError) : null;
-  // No Retry when export never started and server declares nonretryable (or version expired): unchanged resend must fail again.
-  const canRetry = !startInfo || startInfo.retryable;
+/* ───────────── Export history link (`?exports=<canvasId>`) ───────────── */
 
+/** The export history openers of the mounted pages, newest last (one page shows at a time). */
+const historyOpeners: Array<(canvasId: string) => void> = [];
+
+/**
+ * Opens the export history in place when the page that started the export (`originRoute`, unprefixed path and query)
+ * is the one on screen and shows the history. True when it did; the export toast's link then skips its navigation, so
+ * the page keeps its state and gets no extra history entry or leave-guard question.
+ */
+export function openExportHistoryHere(originRoute: string, canvasId: string): boolean {
+  const open = historyOpeners.at(-1);
+  if (!open || typeof window === "undefined") return false;
+  if (exportOriginRoute(new URL(window.location.href)) !== originRoute) return false;
+  open(canvasId);
+  return true;
+}
+
+/**
+ * Opens this page's export history when asked: the export toast's "Open export history" link goes back to the page
+ * that started the export with `?exports=<canvasId>`, and on that page itself it opens the history in place
+ * (`openExportHistoryHere`). The parameter is removed at once with a page-owned history write, so refresh and back do
+ * not reopen it (and leave guards are not asked again for the same page). `useSearchParams` needs its own Suspense
+ * boundary in a static export.
+ */
+export function ExportHistoryParam({ onOpen }: { onOpen: (canvasId: string) => void }) {
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  useEffect(() => {
+    const open = (canvasId: string) => onOpenRef.current(canvasId);
+    historyOpeners.push(open);
+    return () => {
+      const index = historyOpeners.indexOf(open);
+      if (index >= 0) historyOpeners.splice(index, 1);
+    };
+  }, []);
   return (
-    // Announce title and description only; "复制诊断" sits outside announcement region (in action row).
-    <div className="rc-export-toast" data-testid="export-toast">
-      <div className="rc-export-toast-row">
-        {done ? (
-          <span className="rc-export-toast-ok"><CharIcon ch="✓" /></span>
-        ) : (
-          <FmtIcon fmt={fmt} size={26} />
-        )}
-        <div className="rc-export-toast-body">
-          <div className="rc-export-toast-title" role="status">
-            {failed && t("failed_title", { fmt: fmt.toUpperCase() })}
-            {done && t("ready_title", { fmt: fmt.toUpperCase() })}
-            {running && t("running_title", { fmt: fmt.toUpperCase() })}
-            {timedOut && !done && !failed && t("timeout_title")}
-          </div>
-          <div className="rc-export-toast-sub" aria-live="polite">
-            {failed && (startInfo
-              ? (startInfo.retryable ? `${t(startInfo.key)} ${t("start_retry_hint")}` : t(startInfo.key))
-              : job?.error || t("failed_generic"))}
-            {done && (
-              <>
-                <span>{`${job?.filename ?? ""}${job?.size ? ` · ${fmtSize(job.size)}` : ""}`}</span>
-                {legacy ? (
-                  <span className="rc-export-legacy">{t("legacy_notice")}</span>
-                ) : null}
-              </>
-            )}
-            {running && t("running_sub")}
-            {timedOut && !done && !failed && t("timeout_sub")}
-          </div>
-          {(failed || (timedOut && !done)) && (
-            <div className="rc-export-toast-actions">
-              {failed && canRetry && (
-                <button
-                  type="button"
-                  className="rc-pill-btn accept"
-                  onClick={onRetry}
-                >
-                  {t("retry")}
-                </button>
-              )}
-              {failed && fmt === "pptx" && usedTemplate && (
-                <button
-                  type="button"
-                  className="rc-pill-btn ghost"
-                  onClick={onRetryDefaultTheme}
-                >
-                  {t("retry_default_theme")}
-                </button>
-              )}
-              {timedOut && !failed && (
-                <button
-                  type="button"
-                  className="rc-pill-btn accept"
-                  onClick={onOpenHistory}
-                >
-                  {t("open_history")}
-                </button>
-              )}
-              {failed && startError ? <ErrorDiagnosticsInline error={startError} surface="export" /> : null}
-            </div>
-          )}
-        </div>
-        {done && legacy ? (
-          <button type="button" className="rc-pill-btn accept" onClick={onRetry}>
-            {t("regenerate")}
-          </button>
-        ) : null}
-        {done && downloadUrl ? (
-          <a
-            className={`rc-pill-btn ${legacy ? "ghost" : "accept"}`}
-            href={downloadUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onDismiss}
-          >
-            {t("download")}
-          </a>
-        ) : null}
-        <button
-          type="button"
-          className="rc-export-toast-x"
-          onClick={onDismiss}
-          aria-label={t("dismiss")}
-        >
-          <CharIcon ch="✕" />
-        </button>
-      </div>
-      {running && (
-        <div className="rc-export-bar">
-          <span />
-        </div>
-      )}
-    </div>
+    <Suspense fallback={null}>
+      <ExportHistoryParamReader onOpen={onOpen} />
+    </Suspense>
   );
+}
+
+function ExportHistoryParamReader({ onOpen }: { onOpen: (canvasId: string) => void }) {
+  const searchParams = useSearchParams();
+  const requested = searchParams?.get(EXPORT_HISTORY_PARAM) || null;
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  useEffect(() => {
+    if (!requested) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(EXPORT_HISTORY_PARAM) !== requested) return;
+    url.searchParams.delete(EXPORT_HISTORY_PARAM);
+    window.history.replaceState(
+      withoutNextRouterHistoryMarkers(window.history.state),
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+    onOpenRef.current(requested);
+  }, [requested]);
+  return null;
 }
 
 /* ───────────── Export history drawer (D5Drawer) ───────────── */

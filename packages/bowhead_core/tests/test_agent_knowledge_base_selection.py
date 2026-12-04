@@ -33,7 +33,6 @@ from bowhead_core.kb.files_store import KbFilesStore
 from bowhead_core.kb.knowledge_base_access import KnowledgeCaller, knowledge_base_selection
 from bowhead_core.kb.knowledge_base_store import KnowledgeBaseStore, default_knowledge_base_id
 from bowhead_core.knowledge_source_runtime import (
-    KNOWLEDGE_BASES_OFF_HINT,
     NO_USABLE_KNOWLEDGE_BASE_HINT,
     finish_source_read,
     prepare_source_read,
@@ -270,11 +269,10 @@ async def _db_at(revision: str) -> aiosqlite.Connection:
     return db
 
 
-async def test_knowledge_bases_require_revision_0239_and_the_switch(monkeypatch):
+async def test_knowledge_bases_require_revision_0239():
     revision = importlib.import_module("bowhead_core.migrations.versions.0239_knowledge_bases")
     selected = _read(knowledge_base_ids=[KB_A])
     files = require_supported_knowledge_access({"knowledge_access": _FILES})
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     before = await _db_at(revision.down_revision)
     try:
         await require_knowledge_admission(before, files)  # schema 1 needs only 0199
@@ -285,12 +283,7 @@ async def test_knowledge_bases_require_revision_0239_and_the_switch(monkeypatch)
     current = await _db_at(revision.revision)
     try:
         await require_knowledge_admission(current, selected)
-        monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-        with pytest.raises(KnowledgeAccessError) as caught:
-            await require_knowledge_admission(current, selected)
-        assert caught.value.code == "agent_knowledge_bases_disabled"
-        assert caught.value.details["field"] == "knowledge_access.mode" and "administrator" in caught.value.details["next_step"]
-        await require_knowledge_admission(current, files)  # other modes are unaffected
+        await require_knowledge_admission(current, files)
     finally:
         await current.close()
 
@@ -324,7 +317,6 @@ def files_db(tmp_path, files_schema, monkeypatch) -> Path:
         self.create_function("bowhead_file_retention_unavailable_v1", 1, lambda _artifact_id: 0)
 
     monkeypatch.setattr(runtime.DiagnosticConnection, "__init__", init)
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     return target
 
 
@@ -440,20 +432,6 @@ async def test_a_space_knowledge_base_applies_only_in_its_space_and_my_knowledge
     other.kb_retriever = SimpleNamespace(invoke=AsyncMock(side_effect=AssertionError("nothing is searched")), default_top_k=5)
     result = await build_default_registry()._specs["kb_search"].handler({"query": "opening"}, other)
     assert result["chunks"] == [] and result["hint"] == NO_USABLE_KNOWLEDGE_BASE_HINT
-
-
-async def test_switch_off_reads_nothing_and_says_why(files_db, monkeypatch):
-    files, shared, _secret, _ids = await _library(files_db)
-    ctx = _agent_ctx(files, [shared.id])
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    for tool in ("kb_search", "kb_query_records", "kb_list_sources"):
-        prepared = await prepare_source_read(ctx, tool)
-        assert prepared.knowledge_readable_file_ids == () and prepared.knowledge_ceiling_hint == KNOWLEDGE_BASES_OFF_HINT
-    retriever = SimpleNamespace(invoke=AsyncMock(side_effect=AssertionError("nothing is searched")), default_top_k=5)
-    prepared = await prepare_source_read(ctx, "kb_search")
-    prepared.kb_retriever = retriever
-    result = await build_default_registry()._specs["kb_search"].handler({"query": "opening hours"}, prepared)
-    assert result["chunks"] == [] and result["hint"] == KNOWLEDGE_BASES_OFF_HINT
 
 
 async def test_kb_search_pre_filters_by_chunk_key_and_post_filters_by_the_current_row(files_db):

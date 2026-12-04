@@ -1,5 +1,5 @@
 /**
- * Whom to ask about a knowledge base you cannot change (FEATURE_KNOWLEDGE_BASES, PRD §4.11 "Use only" and empty
+ * Whom to ask about a knowledge base you cannot change (PRD §4.11 "Use only" and empty
  * states): the values of the ICU `who` select (+ `name`) in `knowledge_bases.page.use_only_notice` and
  * `knowledge_bases.files.empty_viewer_body`.
  */

@@ -48,7 +48,7 @@ Los propietarios y administradores pueden configurar un servicio SMTP en **Confi
 4. En **Identidad del remitente**, introduzca la dirección y el nombre visible. Al cambiar algo aparece una barra de guardado en la parte inferior: elija **Guardar**, o **Guardar y probar** para guardar y enviar un correo de prueba inmediatamente. Un valor que falta o no es válido se indica debajo de su campo, y si sale de la página con cambios sin guardar se le pregunta antes.
 5. En **Configuración de envío efectiva**, elija **Enviar correo de prueba**. Se envía a su propio buzón y el resultado aparece debajo con la hora de la prueba. Si llega, la configuración funciona; si no, revise también la carpeta de correo no deseado.
 
-Cuando el equipo ya no necesite configuración propia, elija **Borrar configuración** en **Configuración de envío efectiva**, visible solo cuando el equipo tenga una guardada. El correo del sistema pasa a usar la configuración predeterminada de la instalación, si existe, y el envío desde conversaciones deja de estar disponible.
+Cuando el equipo ya no necesite configuración propia, elija **Borrar configuración…** al final de **Configuración de envío efectiva** y confirme; la opción solo aparece cuando el equipo tiene una guardada. El correo del sistema pasa a usar la configuración predeterminada de la instalación, si existe, y el envío desde conversaciones deja de estar disponible.
 
 ### Notas
 

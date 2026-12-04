@@ -154,7 +154,7 @@ export const KB_FILE_ERROR_KEY: Readonly<Record<string, KbFileErrorKey>> = {
   kb_backfill_failed: "errors.service_unavailable",
   rate_limited: "errors.rate_limited",
   rate_limit: "errors.rate_limited",
-  // Knowledge bases (FEATURE_KNOWLEDGE_BASES): the API's finite codes; the pages come with slice 4.
+  // Knowledge bases: the API's finite codes.
   knowledge_base_not_found: "errors.knowledge_base_not_found",
   knowledge_base_level_required: "errors.knowledge_base_level_required",
   knowledge_base_access_unavailable: "errors.knowledge_base_access_unavailable",

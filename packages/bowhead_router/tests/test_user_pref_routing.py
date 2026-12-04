@@ -1,6 +1,6 @@
 """M2.3 · UserModelPref 优先级层单测.
 
-设计文档: docs/M157-routing-user-pref-design.md
+设计文档: docs/design/chat-pipeline.en-US.md#composer-model-preference
 覆盖: admin override > user_pref > yaml binding 优先级链.
 """
 

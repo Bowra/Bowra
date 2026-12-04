@@ -188,14 +188,18 @@ test.describe("390 触屏", () => {
     expect(await page.evaluate(() => window.deletedSessions)).toEqual([]);
   });
 
-  test("删除会话不确认、不带「…」：直接删除（能撤销的删除不再确认）", async ({ page }) => {
+  test("session deletion asks for confirmation", async ({ page }) => {
     await open(page, "sessions");
     await page.getByRole("button", { name: /^更多会话操作/ }).first().click();
-    const del = page.getByRole("menuitem", { name: "删除会话" });
+    const del = page.getByRole("menuitem", { name: "删除会话…" });
     await expect(del).toHaveAttribute("data-danger", "true");
     await del.click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => window.deletedSessions)).toEqual(["s_1"]);
+    const dialog = page.getByRole("dialog", { name: /删除/ });
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => window.deletedSessions)).toEqual([]);
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.deletedSessions)).toEqual([]);
   });
 
   test("底部面板是模态：Tab 与 Shift+Tab 留在面板里，背景 inert 点不动也拿不到焦点；关闭后回焦", async ({ page }) => {

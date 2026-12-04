@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileDTO, FileKbStatus } from "@/lib/api";
 import messagesZh from "@/messages/zh-CN.json";
 
-import { FilesDialogs, FilesToasts } from "./file-dialogs";
+import { FilesDialogs } from "./file-dialogs";
 import { KbColumn } from "./kb-column";
 
 const readiness = vi.hoisted(() => ({ state: "ready" as "ready" | "missing" | "unavailable" | "checking" }));
@@ -67,13 +67,13 @@ function renderZh(node: React.ReactNode) {
 }
 
 describe("KbColumn（文件页「知识库」列）", () => {
-  it("可用：绿色徽章 + 「在知识库中查看」深链到对应范围与抽屉", () => {
+  it("可用：绿色徽章 + 「在知识库中查看」深链到文件所在的知识库页", () => {
     renderZh(<KbColumn file={file({ in_kb: true, kb: kb() })} onAdd={vi.fn()} />);
     const badge = screen.getByText("已加入 · 可用");
     expect(badge).toHaveClass("kbbadge", "avail");
     expect(screen.getByRole("link", { name: "在知识库中查看" })).toHaveAttribute(
       "href",
-      "/knowledge/?scope=space&file_id=kbf_1",
+      "/knowledge/base/?file_id=kbf_1",
     );
   });
 
@@ -81,7 +81,7 @@ describe("KbColumn（文件页「知识库」列）", () => {
     renderZh(<KbColumn file={file({ in_kb: true, kb: kb({ workspace_id: "ws_retail" }) })} onAdd={vi.fn()} />);
     expect(screen.getByRole("link", { name: "在知识库中查看" })).toHaveAttribute(
       "href",
-      "/knowledge/?scope=space&space=ws_retail&file_id=kbf_1",
+      "/knowledge/base/?file_id=kbf_1&space=ws_retail",
     );
   });
 
@@ -95,7 +95,7 @@ describe("KbColumn（文件页「知识库」列）", () => {
     expect(screen.getByText("已加入 · 处理中 45%")).toHaveClass("kbbadge", "proc");
     expect(screen.getByRole("link", { name: "查看处理进度" })).toHaveAttribute(
       "href",
-      "/knowledge/?scope=personal&file_id=kbf_1",
+      "/knowledge/base/?file_id=kbf_1",
     );
   });
 
@@ -146,54 +146,6 @@ describe("KbColumn（文件页「知识库」列）", () => {
   });
 });
 
-describe("加入知识库弹窗", () => {
-  const dlg = { kind: "kb-add" as const, name: "供应商合同-华东区.pdf", onConfirm: vi.fn() };
-
-  it("explains a missing embedding model and blocks promotion before confirmation", () => {
-    readiness.state = "missing";
-    const onConfirm = vi.fn();
-    renderZh(<FilesDialogs dlg={{ ...dlg, onConfirm }} onClose={vi.fn()} canPromoteToTeam spaceName="商超零售场景" />);
-    expect(screen.getByTestId("kb-ingestion-readiness")).toHaveTextContent("团队尚未配置并启用嵌入模型");
-    expect(screen.getByRole("link", { name: "配置嵌入模型" })).toHaveAttribute("href", "/team/settings/models/");
-    expect(screen.getByTestId("kb-add-confirm")).toBeDisabled();
-    fireEvent.click(screen.getByTestId("kb-add-confirm"));
-    expect(onConfirm).not.toHaveBeenCalled();
-  });
-
-  it("副标题写出文件名，空间卡片写出空间名", () => {
-    renderZh(<FilesDialogs dlg={dlg} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" />);
-    expect(screen.getByText(/^供应商合同-华东区\.pdf · 加入后/)).toBeInTheDocument();
-    expect(screen.getByTestId("kb-scope-space")).toHaveTextContent("空间 · 商超零售场景");
-    // Non-admin: Team card is locked
-    expect(screen.getByTestId("kb-scope-team")).toBeDisabled();
-    expect(screen.getByText("仅团队管理员")).toBeInTheDocument();
-  });
-
-  it("身份加载中：团队卡片是占位，不显示锁定，提交禁用", () => {
-    renderZh(<FilesDialogs dlg={dlg} onClose={vi.fn()} canPromoteToTeam={null} spaceName="商超零售场景" />);
-    expect(screen.getByTestId("kb-scope-team-loading")).toBeInTheDocument();
-    expect(screen.queryByText("仅团队管理员")).toBeNull();
-    expect(screen.getByTestId("kb-add-confirm")).toBeDisabled();
-  });
-
-  it("团队管理员：团队可选，确认带回所选范围", () => {
-    const onConfirm = vi.fn();
-    renderZh(
-      <FilesDialogs dlg={{ ...dlg, onConfirm }} onClose={vi.fn()} canPromoteToTeam spaceName="商超零售场景" />,
-    );
-    expect(screen.queryByText("仅团队管理员")).toBeNull();
-    fireEvent.click(screen.getByTestId("kb-scope-team"));
-    fireEvent.click(screen.getByTestId("kb-add-confirm"));
-    expect(onConfirm).toHaveBeenCalledWith("team");
-  });
-
-  it("没有空间：空间卡片禁用并说明原因", () => {
-    renderZh(<FilesDialogs dlg={dlg} onClose={vi.fn()} canPromoteToTeam={false} spaceName={null} />);
-    expect(screen.getByTestId("kb-scope-space")).toBeDisabled();
-    expect(screen.getByText("你还没有加入任何空间。")).toBeInTheDocument();
-  });
-});
-
 describe("删除确认弹窗", () => {
   it("打开时焦点落在取消上，Esc 关闭", () => {
     const onClose = vi.fn();
@@ -203,7 +155,6 @@ describe("删除确认弹窗", () => {
         dlg={{ kind: "del", name: "供应商合同-华东区.pdf", onConfirm }}
         onClose={onClose}
         canPromoteToTeam={false}
-        spaceName={null}
       />,
     );
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
@@ -211,24 +162,5 @@ describe("删除确认弹窗", () => {
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();
     expect(onConfirm).not.toHaveBeenCalled();
-  });
-});
-
-describe("加入后的提示", () => {
-  it("「查看处理进度」是指向知识库抽屉的链接", () => {
-    renderZh(
-      <FilesToasts
-        list={[{
-          id: "t1",
-          text: "已加入知识库 · 供应商合同-华东区.pdf",
-          action: { label: "查看处理进度", href: "/knowledge/?scope=personal&file_id=kbf_9" },
-        }]}
-      />,
-    );
-    expect(screen.getByText("已加入知识库 · 供应商合同-华东区.pdf")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "查看处理进度" })).toHaveAttribute(
-      "href",
-      "/knowledge/?scope=personal&file_id=kbf_9",
-    );
   });
 });

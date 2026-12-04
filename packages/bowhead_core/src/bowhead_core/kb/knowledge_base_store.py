@@ -15,7 +15,6 @@ unknown or home-mismatched value as the default of the file's current scope.
 from __future__ import annotations
 
 import hashlib
-import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -188,7 +187,7 @@ def _knowledge_base_row(row: Any) -> KnowledgeBaseRow:
     )
 
 
-# ─── Knowledge base management (phase 1 slice 3, behind FEATURE_KNOWLEDGE_BASES) ──────────
+# ─── Knowledge base management (phase 1 slice 3) ──────────
 
 #: Upper bounds that keep one knowledge base's member list and one request bounded.
 MAX_MEMBER_ENTRIES = 1000
@@ -196,16 +195,6 @@ MAX_MEMBER_CHANGES = 100
 _HOME_SQL = "CASE scope WHEN 'workspace' THEN 'space' ELSE scope END"
 #: The message of the 0238 retention guard on ``kb_files`` (a trashed or claimed original).
 RETENTION_ABORT = "Restore the file before adding this reference"
-
-
-def knowledge_bases_enabled() -> bool:
-    """``FEATURE_KNOWLEDGE_BASES`` (default on): named knowledge bases, their API and every new target field.
-
-    An explicit ``0`` (or ``false``, ``no``, ``off``) is the kill switch: the knowledge base routes answer 404,
-    upload and chat tool targets are ignored or refused as before, and named knowledge bases are hidden: their
-    files are refused instead of falling back to their scope (C3), and member entries raise nobody's level.
-    """
-    return os.environ.get("FEATURE_KNOWLEDGE_BASES", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def new_knowledge_base_id() -> str:

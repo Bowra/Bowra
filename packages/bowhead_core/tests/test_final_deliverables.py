@@ -142,6 +142,20 @@ def test_files_without_a_reporting_step_or_with_another_identity_stay() -> None:
     assert rewritten_deliverable_ids(identities, events) == set()
 
 
+def test_presenting_versions_of_a_file_is_not_a_rewrite() -> None:
+    """Observed execution: the helper wrote v1 then v2; the Lead presented v2, then v1. Only the helper's v1 is a rewrite."""
+    identities = dict.fromkeys(("art_v1", "art_v2"), ("weather.html", "text/html"))
+    events = rewrite_events(("sub_compute", "art_v1"), ("sub_compute", "art_v2"), filename="weather.html")
+    for index, artifact_id in enumerate(("art_v2", "art_v1")):
+        step_id = f"present_{index}"
+        output = {"artifact_id": artifact_id, "filename": "weather.html", "mime": "text/html"}
+        events += [
+            ("step_started", {"step_id": step_id, "tool_name": "present_artifacts", "subagent_id": "sub_lead"}),
+            ("step_done", {"step_id": step_id, "state": "success", "result_meta": {"output_artifacts": [output]}}),
+        ]
+    assert rewritten_deliverable_ids(identities, events) == {"art_v1"}
+
+
 def test_a_reported_name_that_differs_from_the_stored_file_proves_nothing() -> None:
     identities = dict.fromkeys(("art_1", "art_2"), ("game.html", "text/html"))
     events = rewrite_events(("sub_compute", "art_1")) + rewrite_events(("sub_compute", "art_2"), filename="other.html")

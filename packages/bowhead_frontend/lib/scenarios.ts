@@ -96,7 +96,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   hitl_options: {
     id: "hitl_options",
     label: "HITL · 多选 options",
-    user: "Aspen 抗血栓 SFE 数据", sessionTitle: "Aspen SFE",
+    user: "Example pharmaceutical sales data", sessionTitle: "Example sales analysis",
     turnId: "t_hitl_options_1",
     timeline: [
       { at: 0, kind: "turn_started" },

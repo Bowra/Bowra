@@ -219,8 +219,6 @@ def _group(db, group_id, workspace_id, members, *, status="active", removed=()):
 
 @pytest.fixture
 async def env(tmp_path, migrated, monkeypatch):
-    # Named knowledge bases need the switch (slice 3); the parity test also runs with it off.
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     path = tmp_path / "kb_files.db"
     with closing(sqlite3.connect(migrated)) as source, closing(sqlite3.connect(path)) as destination:
         source.backup(destination)
@@ -311,11 +309,9 @@ def _add_named_knowledge_bases(path: Path, *, move_files: bool) -> None:
 # ─── Parity ─────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("switch", ["1", "0"], ids=["switch_on", "switch_off"])
 @pytest.mark.parametrize("named_knowledge_bases", [False, True], ids=["defaults_only", "named_but_unused"])
-async def test_parity_with_todays_rules_for_every_person_space_and_file(env, named_knowledge_bases, switch, monkeypatch):
+async def test_parity_with_todays_rules_for_every_person_space_and_file(env, named_knowledge_bases):
     """Acceptance 1: with only defaults in use, read and write decisions equal today's for everyone."""
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", switch)
     if named_knowledge_bases:
         _add_named_knowledge_bases(env.path, move_files=False)
     files = await _all_files(env)
@@ -492,7 +488,7 @@ async def test_files_page_shows_knowledge_status_only_for_usable_files(named, mo
 
 
 async def test_without_levels_named_files_are_refused_and_defaults_keep_todays_rule(named):
-    """C3: a call site that does not resolve levels (or the switch off) hides named files instead of widening them."""
+    """C3: a call site that does not resolve levels hides named files instead of widening them."""
     files = await _all_files(named)
     no_levels = kb_file_authorizer(named.app.state.user_store, named.access)
     reads = await no_levels.batch(files, "u_mem", TEAM, "ws_1")
@@ -521,27 +517,8 @@ async def test_without_levels_named_files_are_refused_and_defaults_keep_todays_r
     assert not decisions["kbf_s_ws_1_u_mem"] and decisions["kbf_s_ws_1_u_sadmin"]
 
 
-async def test_switching_off_hides_named_knowledge_bases_and_never_widens(named, monkeypatch):
-    """C3: off, named files are refused for everyone, their chunks are pre-filtered and defaults keep today's rule."""
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    files = await _all_files(named)
-    for person, team, space in _contexts():
-        reads = await named.authorize.batch(files, person, team, space)
-        writes = await named.authorize.batch(files, person, team, space, write=True)
-        assert not any(reads[file_id] or writes[file_id] for file_id in (*FINANCE, *LEGAL)), (person, space)
-        for file in files:
-            if file.file_id not in FINANCE + LEGAL:
-                assert reads[file.file_id] == _today_read(file, person, team, space)
-                assert writes[file.file_id] == _today_delete(file, person, team, space)
-    ctx = await _scope(named, "u_mem", "ws_1")
-    assert "kbase_finance" not in ctx.knowledge_levels and "kbase_legal" not in ctx.knowledge_levels
-    # Every named knowledge base of the context is pre-filtered from search, usable or not.
-    assert ctx.knowledge_levels.excluded_in("space", "ws_1") == ("kbase_finance",)
-    assert ctx.knowledge_levels.excluded_in("team", TEAM) == ("kbase_legal",)
-
-
-async def test_entries_on_a_default_raise_write_rights_only_while_the_switch_is_on(env, monkeypatch):
-    """C6: an edit entry on the Team default lets a member add and remove their own Team files; off, today's rule."""
+async def test_entries_on_a_default_raise_write_rights(env):
+    """C6: an edit entry on the Team default lets a member add and remove their own Team files."""
     team_default = default_knowledge_base_id(TEAM, "team", TEAM)
     with closing(sqlite3.connect(env.path)) as db:
         _member(db, team_default, "user", "u_mem", "edit")
@@ -553,11 +530,6 @@ async def test_entries_on_a_default_raise_write_rights_only_while_the_switch_is_
     assert not KbPermission.can_delete(files["kbf_t_0"], on, on.role)  # someone else's file needs manage
     writes = await env.authorize.batch(list(files.values()), "u_mem", TEAM, "ws_1", write=True)
     assert writes["kbf_t_mem"] and not writes["kbf_t_0"]
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    off = await _scope(env, "u_mem", "ws_1")
-    assert not KbPermission.can_write_to_scope("team", TEAM, off, off.role)
-    assert not KbPermission.can_delete(files["kbf_t_mem"], off, off.role)
-    assert not (await env.authorize.batch(list(files.values()), "u_mem", TEAM, "ws_1", write=True))["kbf_t_mem"]
 
 
 async def _access_context(env, person, space):

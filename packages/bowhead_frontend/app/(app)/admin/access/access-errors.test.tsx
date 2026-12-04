@@ -15,6 +15,11 @@ vi.mock("@/lib/admin-access-api", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   ...api,
 }));
+// The knowledge base grant report reads its own route; an empty report keeps these cases about groups.
+vi.mock("@/lib/knowledge-grant-report-api", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  fetchKnowledgeGrantReport: vi.fn(async () => ({ enforced: false, items: [], total: 0, next_cursor: null })),
+}));
 vi.mock("@/lib/auth/use-auth-redirect", () => ({ useAuthRedirect: () => ({ status: "authed" }) }));
 vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/lib/use-error-diagnostics-capability", () => ({ useErrorDiagnosticsCapability: () => false }));

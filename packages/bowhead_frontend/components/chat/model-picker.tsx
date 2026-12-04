@@ -70,7 +70,7 @@ function ManageModelsItem({ label }: { label: string }) {
   const router = useAppRouter();
   const itemProps = useMenuItem({ role: "menuitem", label, onSelect: () => router.push("/team/settings/models/") });
   return (
-    <button type="button" className="composer-v2__model-menu-item legacy-menu-model-item legacy-menu-model-item--manage" {...itemProps}>
+    <button type="button" className="composer-v2__model-menu-item legacy-menu-model-item" {...itemProps}>
       <span className="legacy-menu-model-mark" />
       <span>{label}</span>
     </button>

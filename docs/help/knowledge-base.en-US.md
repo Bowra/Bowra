@@ -22,20 +22,16 @@ The assistant receives a small directory limited to the current user, Space and 
 
 The knowledge base page has four kinds of content; click one to switch. They are shown as tabs above the content; in a narrow window, they become a row of buttons you can scroll sideways.
 
-- **Files**: every file in the knowledge base. Upload, find, open, and manage files here.
+- **Knowledge bases**: the knowledge bases you can use. Create and share knowledge bases here, and open one to upload, find, open, and manage its files.
 - **Document matrix**: put several files into one table where each column is a question, and get an answer with its source in every cell.
-- **Extracted results**: what was extracted from your files by each extraction table.
-- **Templates**: built-in templates, templates you saved, templates in the team library, and extraction tables are all created and managed here.
+- **Extraction tables**: the extraction tables that pull fields from your files on upload, followed by **Extracted results**, what each of them extracted.
+- **Templates**: built-in templates, templates you saved and templates in the team library, all for document matrices.
 
-**Add knowledge** in the page header works from any view; it switches to Files and opens the upload window.
-
-When knowledge bases are enabled, the four tabs become **Knowledge bases / Document matrix / Extraction tables / Templates**; see the next section.
+**Add files** in the page header works from any tab and opens the upload window. On the **Knowledge bases** tab, the header also has **New knowledge base**.
 
 ## Organize and share material in knowledge bases
 
-The first tab on the Knowledge page is **Knowledge bases**. If an administrator has turned this feature off for your deployment, that tab is missing and the page works as the other sections of this article describe.
-
-When it is enabled, material is organized in named knowledge bases. Each knowledge base has a name, a description, a place where it lives, who can use it and a member list; except for the Space and Team default knowledge bases, it also has an owner. A file belongs to exactly one knowledge base; to put it somewhere else, move it to another knowledge base.
+Material is organized in named knowledge bases, listed on the first tab of the Knowledge page, **Knowledge bases**. Each knowledge base has a name, a description, a place where it lives, who can use it and a member list; except for the Space and Team default knowledge bases, it also has an owner. A file belongs to exactly one knowledge base; to put it somewhere else, move it to another knowledge base.
 
 ### Where a knowledge base lives
 
@@ -45,7 +41,7 @@ When it is enabled, material is organized in named knowledge bases. Each knowled
 
 My knowledge, the knowledge base named after the Space and the Team knowledge base are default knowledge bases created by the system and marked **Default**. They can't be renamed, given another description, deleted or transferred, and who can use them is fixed: Space members can edit a Space's default knowledge base (viewers can only use it), and everyone in the Team can use the Team knowledge base. People who can manage them can still give individual people more rights on the member list, for example to let a member add files to the Team knowledge base.
 
-As before, document matrices accept files from Space and Team knowledge bases only, not from My knowledge bases. Your own matrices visible to only you also accept files from your My knowledge bases; see “Matrices visible to only you”.
+Document matrices visible to Space members accept files from Space and Team knowledge bases only, not from My knowledge bases. Your own matrices visible to only you also accept files from your My knowledge bases; see “Matrices visible to only you”.
 
 ### Who can use it, and the three access levels
 
@@ -65,13 +61,13 @@ The owner is the one manager accountable for the knowledge base and can't be rem
 
 ### Find knowledge bases and files
 
-The **Knowledge bases** tab lists the knowledge bases you can use, grouped under My, the current Space and Team. Each row shows the name, description, who can use it, your level, the number of files (with failed files flagged) and the last update. The Team index notice still appears above the list, with the same rules.
+The **Knowledge bases** tab lists the knowledge bases you can use, grouped under My, the current Space and Team. Each row shows the name, description, who can use it, your level, the number of files (with failed files flagged) and the last update. The Team index notice described under "File status" appears above the list.
 
 - Type in the search box to find knowledge bases or files by name. Different knowledge bases can have the same name; use their group and description to tell them apart.
 - Turn on **Deep search** and press Enter to search content across every knowledge base you can use. The results are a file table with an extra **Knowledge base** column showing where each file is.
 - The **⋯** menu at the end of a row offers **Share** (**Who has access** if you can't manage it), **Settings** and **Delete knowledge base**, depending on your level.
 
-The page header has **New knowledge base** and **Add files** (called **Add knowledge** when knowledge bases are not enabled). Extraction tables and their results are both under **Extraction tables**; **Templates** holds only document matrix templates.
+The page header has **New knowledge base** and **Add files**.
 
 ### Create a knowledge base
 
@@ -90,7 +86,7 @@ The page has its own address, which you can bookmark or send to colleagues. Open
 
 The page has three tabs:
 
-- **Files**: the files in this knowledge base. They work as described under "Find files" and "File details" below: search by name, deep search, filter by status, type and date, sort, page through, and select several files for bulk actions. There is no Scope filter or Scope column, and there is an **Added by** column.
+- **Files**: the files in this knowledge base. They work as described under "Find files" and "File details" below: search by name, deep search, filter by status, type and date, sort, page through, and select several files for bulk actions. The list also has an **Added by** column.
 - **Members**: the "Who can use it" group shows who can use it, the Space members' default level and where it can be used. The list below shows each member's level and source (owner, automatic, added directly, group or Space). The three levels are explained at the bottom. When resource grants in the Team's **Access** settings apply to this knowledge base or its files, a note above the list says how many. They apply after the list and only ever narrow access: someone the list allows can still be blocked by them. Only the Team owner and Team admins can change them, under **Access**, and the note links there for them; grants that are only logged, not yet enforced, are pointed out to them only. When a grant blocks you, the message says to contact the Team owner or a Team admin.
 - **Settings**: the name, the description, the owner (**Transfer ownership…**) and **Delete knowledge base…**.
 
@@ -128,44 +124,36 @@ To move a file you added, you need to be able to edit the knowledge base it is i
 
 ### Add from Files or from a conversation
 
-On **Library → Files**, **Add to knowledge base** now asks for a knowledge base instead of a scope. My knowledge is selected by default, so only you can search the file once it's added; to let Space or Team members search it, pick their knowledge base instead. When you come to Files from a knowledge base to add files, that knowledge base is selected if you can add files to it. Knowledge bases you can't add files to are listed but can't be picked, with the reason. **View in knowledge base** opens the knowledge base the file is in, with the file selected.
+On **Library → Files**, **Add to knowledge base** asks which knowledge base to add the file to. My knowledge is selected by default, so only you can search the file once it's added; to let Space or Team members search it, pick their knowledge base instead. When you come to Files from a knowledge base to add files, that knowledge base is selected if you can add files to it. Knowledge bases you can't add files to are listed but can't be picked, with the reason. **View in knowledge base** opens the knowledge base the file is in, with the file selected.
 
 When you ask the assistant in a conversation to add a file to knowledge, say which knowledge base. If you don't, or if you can't edit that knowledge base, the assistant asks you before adding anything.
 
 ### File details and citations
 
-In file details, the visibility is replaced by **Knowledge base** (a link to it) and **Who has access** (a one-line summary, with **View members** to open its Members tab). **Change visibility** is replaced by **Move to another knowledge base…**. Everything else stays the same.
+File details show the **Knowledge base** the file is in and **Who has access**, and their **⋯** menu offers **Move to another knowledge base…**; see "File details" below.
 
-Conversations search every knowledge base you can use in the current Space: your My knowledge bases, the current Space's knowledge bases and the Team knowledge bases. You don't choose a knowledge base in the conversation. Citation cards and report sources follow the same rules as before, and people without access see only a restricted source. **Open in knowledge base** opens the knowledge base the file is in, with the file selected. Global search's Knowledge group likewise lists only files from knowledge bases you can use.
+Conversations search every knowledge base you can use in the current Space: your My knowledge bases, the current Space's knowledge bases and the Team knowledge bases. You don't choose a knowledge base in the conversation. Citation cards and report sources work as described under "See sources in answers and reports" below, and people without access see only a restricted source. **Open in knowledge base** opens the knowledge base the file is in, with the file selected. Global search's Knowledge group likewise lists only files from knowledge bases you can use.
 
 ### Notices and phones
 
-- The first time you open the Knowledge page after knowledge bases are enabled, a one-time notice says your material was organized by its old scopes: personal files are in My knowledge, Space files in the knowledge base named after the Space and Team files in the Team knowledge base. Who can see what has not changed.
+- The first time you open the Knowledge page after the upgrade, a one-time notice says your material was organized by its old scopes: personal files are in My knowledge, Space files in the knowledge base named after the Space and Team files in the Team knowledge base. Who can see what has not changed.
 - Space viewers also see a notice that they can now only use Space knowledge bases and can no longer add or delete files in them; they can ask a Space admin when needed.
 - On a phone, the list of knowledge bases and the file table become rows, header buttons wrap, and tabs scroll sideways. Share and dialogs with several fields open from the bottom of the screen.
 
-If an administrator later turns this feature off again, files in knowledge bases created in a Space or the Team can't be searched or opened until it is turned back on. Files in default knowledge bases and in My knowledge bases stay available.
-
 ## Choose who can see a file
 
-When knowledge bases are enabled, you choose a knowledge base under **Add to** when you upload instead, and that knowledge base decides who can see the file; see the previous section.
+When you upload, you choose a knowledge base under **Add to**, and that knowledge base decides who can see and search the file; see the previous section. A file in a My knowledge base is only for you; a file in a Space or Team knowledge base is for the people who can use that knowledge base. After you switch spaces, you see that space's knowledge bases.
 
-Pick a visibility scope when you upload:
+Being an administrator of one Space does not let you add files to Team knowledge bases. Ask a Team administrator to add Team knowledge.
 
-- **Personal**: only you can see and search it.
-- **Space**: members of the current space can search it. After you switch spaces, you see that space's material.
-- **Team**: everyone in the team can search it. Only team administrators can upload to the team scope.
-
-Being an administrator of one Space does not grant Team-wide upload permission. Ask a Team administrator to add Team knowledge.
-
-Viewers of a Space can read and search its knowledge but cannot add files to it, or change or delete files in it, including files they added earlier. Their personal files are not affected. To add material, ask a Space administrator to change your role.
+Viewers of a Space can use its knowledge bases, to search, view and download, but cannot add files to them, or change or delete files in them, including files they added earlier. Their My knowledge bases are not affected. To add material, ask a Space administrator to change your role.
 
 ## Upload files
 
-1. Go to **Library → Knowledge Base** and click **Add knowledge** in the top right.
+1. Go to **Library → Knowledge Base** and click **Add files** in the top right, or click **Add files** on a knowledge base's page.
 2. The upload window checks whether the Team has an active embedding model. If it reports that none is configured, a Team administrator can use **Configure embedding model**; other members should ask a Team administrator. Return to the window and click **Check again** after configuration. Upload is available once the check succeeds.
-3. Choose a scope, then drop or select one file at a time. To add several files, upload them individually or put them in a ZIP archive. PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, images, and ZIP are supported, up to 200 MB per file. Unsupported files inside a ZIP are skipped, with the reason shown in the import results; folders are not imported as files.
-4. A message confirms the upload, and the file appears in the list and starts processing. Once its status is **Available**, chats can search it.
+3. Choose a knowledge base under **Add to**, then drop or select one file at a time. To add several files, upload them individually or put them in a ZIP archive. PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, images, and ZIP are supported, up to 200 MB per file. Unsupported files inside a ZIP are skipped, with the reason shown in the import results; folders are not imported as files.
+4. A message confirms the upload, and the file starts processing. On a knowledge base's page, the file appears in its list; from the list of knowledge bases, the message names the knowledge base, and **Open knowledge base** takes you there. Once its status is **Available**, chats can search it.
 
 If you choose an empty file or one over 200 MB, the upload dialog explains what to do. Choose another file to continue.
 
@@ -175,22 +163,20 @@ For Excel and CSV files, only the first 5,000 rows of each file are searchable (
 
 On **Library → Files**, the **Knowledge base** column shows where each file stands in the knowledge base:
 
-- **Added · status**: the file is in the knowledge base; see "File status" below for what each status means. Click **View in knowledge base**, **View progress**, or **Retry in knowledge base** to open the file in the knowledge base.
-- **Suggested for knowledge base** or **Not added**: click **Add to knowledge base**, choose who can search it (Personal, the current space, or Team), and confirm. After it's added, **View progress** in the message takes you straight to the file.
+- **Added to “knowledge base” · status**: the file is in that knowledge base; see "File status" below for what each status means. A knowledge base in another Space isn't named; the column then shows **Added · status**. Click **View in knowledge base**, **View progress**, or **Retry in knowledge base** to open the knowledge base the file is in, with the file selected.
+- **Suggested for knowledge base** or **Not added**: click **Add to knowledge base**, choose the knowledge base that decides who can search it (see "Add from Files or from a conversation" above), and confirm. After it's added, **View progress** in the message takes you straight to the file.
 
 Adding a file to the knowledge base doesn't move or copy it. It stays in Files.
 
-When knowledge bases are enabled, **Add to knowledge base** asks for a knowledge base and **View in knowledge base** opens the knowledge base the file is in; see "Add from Files or from a conversation" above.
-
 The **Add to knowledge base** window checks for an active Team embedding model before you confirm. If it is missing, follow the same configuration guidance as in the upload window above; the file remains in Files.
 
-Uploading to Files or attaching a file in chat only stores the file; classification as long-term material does not add it to knowledge. Choose **Add to knowledge base**, upload from the Knowledge page, or explicitly ask the Agent to add an exact file and specify its visibility. The Agent checks your original request and current permissions; ambiguous requests need clarification. Processing must finish before the file is searchable. Chat ZIP attachments stay as one archive and are not unpacked or indexed; use the Knowledge page to import documents inside a ZIP. **Remove from knowledge base** keeps the original file. An old addition request cannot add it again after removal; a new explicit addition can.
+Uploading to Files or attaching a file in chat only stores the file; classification as long-term material does not add it to knowledge. Choose **Add to knowledge base**, upload from the Knowledge page, or explicitly ask the Agent to add an exact file and say which knowledge base. The Agent checks your original request and current permissions; ambiguous requests need clarification. Processing must finish before the file is searchable. Chat ZIP attachments stay as one archive and are not unpacked or indexed; use the Knowledge page to import documents inside a ZIP. **Remove from knowledge base** keeps the original file. An old addition request cannot add it again after removal; a new explicit addition can.
 
-When a file is revised in **Files**, the knowledge base keeps the version you previously added and indicates when a newer one is available. In **Files**, choose **Add version N** to add the new version to the intended scope. Check that it is ready before removing the older entry if you no longer want it returned in search.
+When a file is revised in **Files**, the knowledge base keeps the version you previously added and indicates when a newer one is available. In **Files**, choose **Add version N** to add the new version to the intended knowledge base. Check that it is ready before removing the older entry if you no longer want it returned in search.
 
 ## File status
 
-After the team changes its embedding model, the Files view shows a team index notice while the index is updating or if the latest update failed. This is separate from each file's processing status. On failure, a team owner or administrator can choose **Review and retry** to inspect and confirm the target; other members should contact a team administrator. The notice is hidden when no index update is pending.
+After the team changes its embedding model, the **Knowledge bases** tab shows a team index notice while the index is updating or if the latest update failed. This is separate from each file's processing status. On failure, a team owner or administrator can choose **Review and retry** to inspect and confirm the target; other members should contact a team administrator. The notice is hidden when no index update is pending.
 
 | Status     | Meaning                                                                                                                                                                |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -212,17 +198,15 @@ When a file fails, follow the message:
 
 ## Find files
 
-When knowledge bases are enabled, the actions below happen on the **Files** tab of each knowledge base's page, which has no Scope filter. To search across knowledge bases, use the search and deep search on the list of knowledge bases.
+The actions below happen on the **Files** tab of a knowledge base's page and cover the files in that knowledge base. To search across knowledge bases, use the search and deep search on the list of knowledge bases.
 
-- Use the scope above the list to switch between Personal, Space, and Team. The scope is the **Scope** filter in the toolbar (on a phone, under **Filters**). Space shows the current space name, with a short note on who can search that scope.
-- With the **Scope** filter, if there is an **All** option, it lists the personal, current space, and team files you can search at once, and the **Scope** column in the table shows where each file belongs. The page remembers the scope you chose last time; the first time, it shows the current space.
 - Type in the search box to find files by name.
-- Turn on **Deep search** and press Enter to search file content within the current scope. The note next to the search box says how many files were found and in which scope; each result shows the matching passage, labeled with where it is (page, section, or paragraph). On a phone, the list has no room for the passage, so each result names where the match is, for example “Page 3 · Search hit”.
-- If deep search finds nothing, try other words, use the button to search another scope, or click **Search by file name** to turn deep search off.
+- Turn on **Deep search** and press Enter to search file content within this knowledge base. The note next to the search box says how many files were found; each result shows the matching passage, labeled with where it is (page, section, or paragraph). On a phone, the list has no room for the passage, so each result names where the match is, for example “Page 3 · Search hit”.
+- If deep search finds nothing, try other words, or click **Search by file name** to turn deep search off.
 - Filter by status, type, and upload date, and change the sort order when the page offers it. Each filter button shows what you selected; to undo a whole group at once, open its menu and choose **Clear status** or **Clear type**.
-- When two or more conditions are selected (the keyword, each status, each type, and the date each count as one), they are listed under the toolbar. Remove them one at a time with ×, or choose **Clear All**. Scope is not listed there.
-- On a phone, **Filters** opens a panel from the bottom with Scope, Status, Type, and Date groups. Choices apply right away; choose **Show N files** to return to the list. Sorting and **Deep search** stay in the toolbar.
-- After an upload succeeds, the list switches to the scope you uploaded to (it stays on **All** if you are viewing **All**), clears search and filters, and shows the first page sorted by newest upload, so you don't have to look for the new file. If files from a ZIP are still processing, click **Back to file list** to follow their status there. Once processing finishes, click **Done**; the list refreshes the same way.
+- When two or more conditions are selected (the keyword, each status, each type, and the date each count as one), they are listed under the toolbar. Remove them one at a time with ×, or choose **Clear All**.
+- On a phone, **Filters** opens a panel from the bottom with Status, Type, and Date groups. Choices apply right away; choose **Show N files** to return to the list. Sorting and **Deep search** stay in the toolbar.
+- After an upload succeeds, the list clears search and filters and shows the first page sorted by newest upload, so you don't have to look for the new file. If files from a ZIP are still processing, click **Back to file list** to follow their status there. Once processing finishes, click **Done**; the list refreshes the same way.
 
 If the page address changes as you search and filter, it remembers the search, filters, sort order, page, and the file you have open: the browser's Back button returns to the previous results, and refreshing keeps you in place. Sending the address to a colleague only shows these files to people who already have access; it does not grant access.
 
@@ -230,16 +214,14 @@ When the page remembers the address this way, the list also supports full keyboa
 
 ## File details
 
-When knowledge bases are enabled, see "File details and citations" above for what changes in the details.
-
-Click a file in the list to open it in a reader panel at the right of the page. The list beside it stays usable: click another file to switch, and the open file is highlighted. The reader has three tabs: **Content** shows the file as it looks (PDF, Word, Markdown and plain text; other formats open on **Paragraphs**), **Paragraphs** lists its indexed text, and **Details** shows status, visibility, uploader, upload time, size, description and categories. Press Esc or × to close it.
+Click a file in the list to open it in a reader panel at the right of the page. The list beside it stays usable: click another file to switch, and the open file is highlighted. The reader has three tabs: **Content** shows the file as it looks (PDF, Word, Markdown and plain text; other formats open on **Paragraphs**), **Paragraphs** lists its indexed text, and **Details** shows status, **Knowledge base** (a link to the knowledge base the file is in), **Who has access** (a one-line summary; for a Space or Team knowledge base, **View members** opens its Members tab), uploader, upload time, size, description and categories. Press Esc or × to close it.
 
 - To add a shared document to the conversation you are writing, choose **+ → Choose from Library → Team materials** or **Current Space**. The selected version is copied to your draft as an attachment. You can also ask the assistant to search the knowledge base. In a file's details, **Use in chat** starts a new chat for files you uploaded in the current Space.
 - If a file has been cited in chats, the number of citations appears under its name.
 - When you open a file from deep search results, the matching passage is shown first and highlighted.
 - In a document matrix, **View source** on a cell shows the file in the same side panel with the cited passage first and highlighted; **Back to cell** returns to the answer. Clicking a file name in a matrix row also opens the file in the side panel.
 - A file that is still processing shows its progress; you can close the details and processing continues. If processing failed, the details explain why and you can **Retry** right there.
-- If you have permission, you can also change visibility, extract the file to a table, or delete the file from the **⋯** menu at the top of the reader. Changing the visibility of a file someone else added asks for a reason of at least 10 characters.
+- If you have permission, you can also move the file to another knowledge base, extract the file to a table, or delete the file from the **⋯** menu at the top of the reader. When you can't move the file, **Move to another knowledge base…** says why.
 - If **Content** can't be shown, the tab explains why. When **Retry Preview** is shown, you can retry without closing the reader. If the file content can be read but can't be displayed right now, you can download the original instead. If you don't have access or the file is no longer reachable, check your access or contact the person who manages the file.
 
 ## Check a file's source and restore the original
@@ -294,7 +276,7 @@ Space members can add files, rename the matrix and remove files with no edited o
 
 The step where you click **Create** for a new matrix asks **Who can see it**:
 
-- **Space members** (the default): as before, members of the current Space see the matrix in the list and on Home and can open it; each row still follows their own access to the file.
+- **Space members** (the default): members of the current Space see the matrix in the list and on Home and can open it; each row still follows their own access to the file.
 - **Only me**: only you can see and use the matrix, not even Space or Team admins. Your personal files are added to the files you can choose, and the list and the top of the matrix page show **Only me**.
 
 When you select files that include your personal files (for example in My knowledge) and click **Open as matrix**, **Who can see it** starts at **Only me** and says why: personal files only go into matrices that only you can see. Switching to **Space members** shows a warning; creating it that way fails, and the message asks you to switch back to **Only me** or to move those files into the current Space first.
@@ -305,7 +287,6 @@ For an existing matrix, its creator chooses **⋯** → **Make Visible to Only M
 - To make it visible to Space members, the matrix can't hold personal files. The message lists them; remove them from the matrix and try again.
 - Matrices visible to only you can't have a source discovery purpose, and saving one as a template can't include personal files; the message lists the files to remove first. Their runs count toward the Space's limit of runs at the same time.
 - When you delete your account, your matrices visible to only you are deleted with their cells, runs and history; matrices visible to Space members stay.
-- If your administrator later turns the feature off, existing matrices visible to only you stay visible to you only and keep their personal files, but you can no longer create them or change who can see a matrix.
 
 ### Run and rerun
 
@@ -365,16 +346,16 @@ A set of question columns you use often can be saved with **Save as template** a
 
 ## Turn fields in your files into a table with extraction tables
 
-When you have a set of similar files (for example monthly income statements or contracts), create an **extraction table** that lists the fields to pull out of them (for example revenue and net profit). Each file added to the table is extracted into a row with those fields. You can view the results in the knowledge base and query them directly in chat.
+When you have a set of similar files (for example monthly income statements or contracts), create an **extraction table** that lists the fields to pull out of them (for example revenue and net profit). Depending on the table's extraction settings, a file can produce one row or multiple rows with those fields. You can view the results in the knowledge base and query them directly in chat.
 
-1. In the knowledge base, click **Templates**, then **New template**, and choose **Extraction table (extract on upload)**. Describe the fields in a sentence, review them, and save.
+1. On the Knowledge page, click **Extraction tables**, then **New extraction table**. Describe the fields in a sentence, review them, and save.
 2. Click **Extract to table** in the file details or in the list's more menu, and answer "Which table should this file be extracted to?". You can also select several files and extract them together. When uploading an Excel file, you can pick the table under "Extraction table" right away.
-3. When extraction finishes, open **Extracted results**. Every cell links back to the source text, and its location is shown the same way as in a document matrix.
+3. When extraction finishes, open the table under **Extracted results** on the **Extraction tables** tab. Every cell links back to the source text, and its location is shown the same way as in a document matrix.
 4. To stop extracting a file, choose **Don't extract** under **Extract to table**. The file stays available to full-text search.
 
 You only see extracted results for files you can read, so results from other members' personal files never appear in the knowledge base or in chat.
 
-Extraction is queued within a daily quota, so it can take a while when there are many files. The **Templates** view holds two kinds of items: templates are reusable sets of question columns for a matrix (save a matrix as a template, then apply it to a new matrix); extraction tables are sets of fields extracted automatically on upload, with their results under **Extracted results**. When knowledge bases are enabled, extraction tables and their results are both under **Extraction tables**, where **New extraction table** creates one, and **Templates** holds only matrix templates.
+Extraction is queued within a daily quota, so it can take a while when there are many files. Templates and extraction tables are different: templates, on the **Templates** tab, are reusable sets of question columns for a matrix (save a matrix as a template, then apply it to a new matrix); extraction tables, on the **Extraction tables** tab, are sets of fields extracted automatically on upload, with their results under **Extracted results** on the same tab.
 
 ## See sources in answers and reports
 
@@ -389,7 +370,7 @@ Where direct knowledge reading is available, the assistant handling your task ca
 When a chat answer uses knowledge base content, the related sentence gets a citation marker with a small document icon. Its number continues the same sequence as data citations.
 
 - Click the marker to expand a source card under the sentence: file name, location (page, section, or paragraph), and the passage, with the part related to the answer highlighted. Click the marker or **×** again to close it. A marker inside a table opens its card below the table. Source cards can be opened once the answer has finished.
-- Click **Open in knowledge base** to open the file details with the cited passage shown first. If the file was deleted or you don't have access to its space, the knowledge base page shows a notice that the file couldn't be opened.
+- Click **Open in knowledge base** to open the file details in the knowledge base the file is in, with the cited passage shown first. If the file was deleted or you don't have access to it, the page says the knowledge base can't be found.
 - If the file was processed again and the cited passage no longer exists, the card says the source has been updated; open the knowledge base to see the latest content.
 - If you don't have access to the file, the marker is dimmed and only says the source is restricted, without the file name or content. If the file was deleted, it says the source is no longer available.
 - If the file was processed again but the cited passage can still be read, the card marks it as coming from an earlier processing result. It is not replaced with a new passage automatically.
@@ -410,7 +391,7 @@ Deleting from the **⋯** menu of the file reader takes effect as soon as you co
 
 ## Problems when uploading
 
-The upload dialog tells you why a file was not uploaded. The dialog stays open and keeps the scope you chose.
+The upload dialog tells you why a file was not uploaded. The dialog stays open and keeps the knowledge base you chose.
 
 If either window cannot confirm that the knowledge base is ready, click **Check again**. If the check still fails, ask a Team administrator to review the Team model settings. No file is uploaded or added while the check is unresolved.
 

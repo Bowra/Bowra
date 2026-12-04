@@ -4520,16 +4520,13 @@ class AgentRevisionStore:
         before ``BEGIN IMMEDIATE`` and passes the result to :meth:`_validate_knowledge_write`. Only the
         knowledge bases its saved baseline (the working copy, else the live release) lacks are checked
         (:func:`knowledge_selection_checks`). Returns what was checked, or None when no check could run
-        here. Only runs when the mode can be admitted (bindings and the switch on), so a closed admission
+        here. Only runs when the mode can be admitted (bindings on), so a closed admission
         keeps its own error inside the transaction. Every execution re-resolves the selection at call
         time, so a check before the write is enough.
         """
         policy = require_supported_knowledge_access(definition)
         if policy is None or policy.knowledge_base_ids is None or not source_bindings_enabled():
             return None
-        from bowhead_core.agent_knowledge_policy import require_knowledge_base_mode
-
-        require_knowledge_base_mode(policy)
         async with open_pooled_read_ctx(self.db_path) as db:
             previous = await self._saved_definition_conn(db, team_id=team_id, agent_id=agent_id)
         checks = knowledge_selection_checks(previous, policy)

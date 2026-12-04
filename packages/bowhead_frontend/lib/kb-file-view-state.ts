@@ -1,8 +1,4 @@
-import type { KbListScope } from "./kb-api";
-
 export interface KbFileViewState {
-  /** "all" (every readable scope) is offered by the scope filter. */
-  scope: KbListScope;
   query: string;
   deep: boolean;
   status: string[];
@@ -13,17 +9,12 @@ export interface KbFileViewState {
   page: number;
 }
 
-/** URL view state; `scope` is null when the URL names no scope (the caller decides: keep the current one, or personal). */
-export type KbFileViewFromUrl = Omit<KbFileViewState, "scope"> & { scope: KbListScope | null };
-
-export function readKbFileView(search: string): KbFileViewFromUrl {
+export function readKbFileView(search: string): KbFileViewState {
   const p = new URLSearchParams(search);
-  const scope = p.get("scope");
   const sort = p.get("sort");
   const page = Number(p.get("page") || 1);
   const pick = (key: string, allowed: string[]) => [...new Set((p.get(key) || "").split(",").filter((v) => allowed.includes(v)))];
   return {
-    scope: scope === "space" || scope === "workspace" ? "space" : scope === "team" ? "team" : scope === "all" ? "all" : scope === "personal" ? "personal" : null,
     query: p.get("q") || "",
     deep: p.get("deep") === "1",
     status: pick("status", ["processing", "done", "failed"]),
@@ -35,11 +26,12 @@ export function readKbFileView(search: string): KbFileViewFromUrl {
   };
 }
 
-/** Preserve navigation and source parameters; only replace owned view keys. */
+/** Preserve navigation and source parameters; only replace owned view keys (a `scope` from older links is dropped). */
 export function writeKbFileView(search: string, view: KbFileViewState): URLSearchParams {
   const p = new URLSearchParams(search);
+  p.delete("scope");
   const values = {
-    scope: view.scope, q: view.query, deep: view.deep ? "1" : "",
+    q: view.query, deep: view.deep ? "1" : "",
     status: [...view.status].sort().join(","), type: [...view.types].sort().join(","),
     days: view.days?.toString() || "", sort: view.sort, order: view.order,
     page: view.page > 1 ? String(view.page) : "",

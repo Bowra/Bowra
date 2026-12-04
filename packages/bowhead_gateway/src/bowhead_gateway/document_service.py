@@ -39,6 +39,7 @@ from bowhead_core.team_llm_config import build_catalog, is_allowed_preferred_mod
 from bowhead_router.errors import RetryPolicy
 from bowhead_router.router import UserModelPref
 from bowhead_router.types import LLMChunk, LLMRequest, LLMResponse, Message
+from bowhead_skill.runtime import _resolve_workdir_root
 
 from bowhead_gateway.document_canvas_inputs import DocumentCanvasInputs
 from bowhead_gateway.turn_service import resolve_team_model_runtime
@@ -115,12 +116,26 @@ class DocumentService:
             await self.canvas_sources.authorize(scope=scope, manifest=material[1])
 
     def executor(self) -> DocumentExecutor:
-        root = os.environ.get("BOWHEAD_SKILL_WORKDIR_ROOT", "")
+        try:
+            root = _resolve_workdir_root()
+        except OSError as exc:
+            raise DocumentRequestError("document_runtime_unavailable", field="sandbox_workdir_unusable") from exc
         if not root:
-            raise DocumentRequestError("document_runtime_unavailable")
-        return DocumentExecutor(
-            root=Path(root), url=os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_URL", ""), token=os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "")
-        )
+            field = "sandbox_workdir_unusable" if os.environ.get("BOWHEAD_INSTALL_DIR", "").strip() else "sandbox_workdir_missing"
+            raise DocumentRequestError("document_runtime_unavailable", field=field)
+        url = os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_URL", "").strip()
+        token = os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "")
+        if not url:
+            raise DocumentRequestError("document_runtime_unavailable", field="sandbox_url_missing")
+        if not token.strip():
+            raise DocumentRequestError("document_runtime_unavailable", field="sandbox_token_missing")
+        try:
+            path = Path(root)
+            if not path.is_dir():
+                raise NotADirectoryError
+            return DocumentExecutor(root=path, url=url, token=token)
+        except OSError as exc:
+            raise DocumentRequestError("document_runtime_unavailable", field="sandbox_workdir_unusable") from exc
 
     async def authorize_publication(self, scope: DocumentScope):
         entitlements = getattr(self.state, "entitlements", None)

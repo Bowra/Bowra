@@ -1,10 +1,12 @@
 import "@testing-library/jest-dom/vitest";
+import type { ReactNode } from "react";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { catalogText, expectRefreshedGlyph } from "@/__tests__/catalog-glyph";
+import { catalogText } from "@/__tests__/catalog-glyph";
 import { renderIntl } from "@/__tests__/intl-render";
 import { ApiError } from "@/lib/api-client";
+import { fetchMe, type MeUser } from "@/lib/auth-api";
 
 const state = vi.hoisted(() => ({
   fetchConfig: vi.fn(),
@@ -24,7 +26,11 @@ vi.mock("@/lib/slack-integration-api", () => ({
 vi.mock("@/lib/settings-nav-counts", () => ({
   loadDeploymentFacts: () => state.deployment(),
 }));
+vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/lib/auth-api", () => ({ fetchMe: vi.fn() }));
 
+import SlackIntegrationPage from "@/app/(app)/team/settings/integrations/slack/page";
 import { SlackIntegrationDetail } from "./slack-integration-detail";
 
 const originalClipboard = navigator.clipboard;
@@ -69,7 +75,7 @@ describe("SlackIntegrationDetail", () => {
 
     renderIntl(<SlackIntegrationDetail />);
 
-    expect(await screen.findByRole("heading", { name: "Slack" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: catalogText("zh-CN", "settings.integrations.slack.step1_title") })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/local|Local Only/i);
   });
 
@@ -167,7 +173,7 @@ describe("SlackIntegrationDetail credentials form", () => {
     fireEvent.click(within(saveBar()).getByRole("button", { name: "保存" }));
 
     expect(state.saveConfig).not.toHaveBeenCalled();
-    expect(screen.getByText("请填写 客户端 ID。")).toBeTruthy();
+    expect(screen.getByText("请填写「客户端 ID」。")).toBeTruthy();
     expect(within(saveBar()).getByText("1 项需要修改：客户端 ID")).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /客户端 ID/ })));
   });
@@ -197,13 +203,21 @@ describe("SlackIntegrationDetail credentials form", () => {
   });
 });
 
-describe("SlackIntegrationDetail back button glyph", () => {
-  it("renders ← before the back label", async () => {
+describe("Slack integration route head", () => {
+  it("keeps the title and the back link in the route's head through the role check", async () => {
+    let resolveMe: (me: MeUser) => void = () => {};
+    vi.mocked(fetchMe).mockReturnValue(new Promise<MeUser>((resolve) => { resolveMe = resolve; }));
     state.fetchConfig.mockResolvedValue({ configured: false, status: "draft", channel_answers_enabled: false });
-    renderIntl(<SlackIntegrationDetail />);
-    await screen.findByRole("heading", { name: "Slack" });
-    const message = catalogText("zh-CN", "settings.integrations.detail_common.back");
-    const back = screen.getByRole("button", { name: (name) => name.endsWith(message) });
-    expectRefreshedGlyph(back, "←", "start", message);
+    renderIntl(<SlackIntegrationPage />);
+    const head = screen.getByRole("banner");
+    const title = within(head).getByRole("heading", { level: 1, name: "Slack" });
+    const back = within(head).getByRole("link", { name: catalogText("zh-CN", "settings.integrations.detail_common.back") });
+    expect(back.getAttribute("href")).toMatch(/\/team\/settings\/integrations\/$/);
+    expect(title.closest("header")?.contains(back)).toBe(true);
+
+    resolveMe({ id: "u1", team_role: "team_admin", is_team_admin: true } as MeUser);
+    expect(await screen.findByRole("heading", { name: catalogText("zh-CN", "settings.integrations.slack.step1_title") })).toBeTruthy();
+    // One head: the page no longer draws its own H1.
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES): "Move to another knowledge base" (PRD §4.6, mockup ⑦; technical design §3.1 Move).
+ * Knowledge bases: "Move to another knowledge base" (PRD §4.6, mockup ⑦; technical design §3.1 Move).
  *
  * Lists the knowledge bases you can edit, grouped My / Space / Team with their audience. Choosing one runs a dry run that
  * states the access change (how many people gain and lose access) and the files that cannot move, with the reason.

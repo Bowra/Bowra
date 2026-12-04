@@ -1,5 +1,5 @@
 // Google Drive import from the knowledge-base upload modal: entry gated by the Google capability,
-// import uses the dialog's scope, per-file results (no re-import), imported files reach the list.
+// import uses the dialog's target knowledge base, per-file results (no re-import), imported files reach the list.
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -7,6 +7,8 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import zhMessages from "@/messages/zh-CN.json";
+
+import { directoryFixture } from "./bases/kb-target-picker.fixtures";
 
 const mocks = vi.hoisted(() => ({
   googleWorkspace: true,
@@ -29,6 +31,10 @@ vi.mock("@/lib/kb-knowledge-tables-api", () => ({ listKnowledgeTables: () => Pro
 vi.mock("@/lib/auth/auth-session-context", () => ({
   useOptionalAuthSession: () => ({ me: { capabilities: { google_workspace: mocks.googleWorkspace } } }),
 }));
+vi.mock("./bases/use-knowledge-bases", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./bases/use-knowledge-bases")>()),
+  useKnowledgeBaseDirectory: () => ({ directory: directoryFixture(), loading: false, error: null, refresh: vi.fn() }),
+}));
 vi.mock("@/lib/google-picker", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/google-picker")>()),
   pickDriveFiles: mocks.pickDriveFiles,
@@ -46,7 +52,7 @@ function renderModal() {
   const onUploaded = vi.fn();
   render(
     <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
-      <KbUploadModal defaultScope="personal" onClose={onClose} onUploaded={onUploaded} />
+      <KbUploadModal onClose={onClose} onUploaded={onUploaded} />
     </NextIntlClientProvider>,
   );
   return { onClose, onUploaded };
@@ -67,7 +73,7 @@ describe("KbUploadModal Google Drive import", () => {
     expect(screen.queryByTestId("kb-google-drive-import")).not.toBeInTheDocument();
   });
 
-  it("imports picked files into the selected scope and lists per-file results", async () => {
+  it("imports picked files into the selected knowledge base and lists per-file results", async () => {
     mocks.pickDriveFiles.mockResolvedValue([
       { id: "doc1", name: "季度报告", mimeType: "application/vnd.google-apps.document", url: "u1" },
       { id: "big1", name: "大表", mimeType: "application/vnd.google-apps.spreadsheet", url: "u2" },
@@ -82,7 +88,7 @@ describe("KbUploadModal Google Drive import", () => {
     fireEvent.click(screen.getByRole("button", { name: zhMessages.google_drive.kb_import_entry }));
 
     await screen.findByTestId("kb-google-drive-results");
-    expect(mocks.importKbFromGoogleDrive).toHaveBeenCalledWith(["doc1", "big1"], { scope: "personal", scope_id: "u_1" });
+    expect(mocks.importKbFromGoogleDrive).toHaveBeenCalledWith(["doc1", "big1"], { scope: "space", scope_id: "ws_1", knowledge_base_id: "kb_space" });
     expect(screen.getByText("季度报告.docx")).toBeInTheDocument();
     expect(screen.getByText(zhMessages.google_drive.error.google_export_too_large)).toBeInTheDocument();
     expect(screen.queryByText(/重新导入/)).not.toBeInTheDocument();

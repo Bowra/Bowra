@@ -177,7 +177,11 @@ describe("SubagentDraftReview", () => {
     fireEvent.click(within(screen.getByText("查询业务数据").closest("label")!).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "从工具目录补选或替换" }));
     await screen.findByText("读取网页");
-    expect((within(screen.getByText("受限工具").closest("label")!).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    // Locked with a visible reason: focusable, not selectable.
+    const restricted = within(screen.getByText("受限工具").closest("label")!).getByRole("checkbox") as HTMLInputElement;
+    expect(restricted.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(restricted);
+    expect(restricted.checked).toBe(false);
     fireEvent.click(within(screen.getByText("读取网页").closest("label")!).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "保存并检查" }));
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith("sad_review", expect.objectContaining({ selected_tool_refs: ["web_fetch"] }), initial.etag));
@@ -294,7 +298,7 @@ describe("SubagentDraftReview", () => {
     locked.tools[1] = { ...locked.tools[1], locked_reason: "approval_executor_unavailable" };
     renderIntl(<SubagentDraftReview draftId={locked.draft_id} initialDraft={locked} onClose={vi.fn()} />, { locale });
     const row = screen.getByText("更新 CRM").closest("label")!;
-    expect((within(row).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    expect((within(row).getByRole("checkbox") as HTMLInputElement).getAttribute("aria-disabled")).toBe("true");
     expect(row.textContent).toContain(locale === "zh-CN"
       ? "当前部署无法执行此工具所需的审批流程"
       : "This deployment cannot execute this tool's approval workflow.");
@@ -333,10 +337,10 @@ describe("SubagentDraftReview", () => {
     const row = screen.getByText("更新 CRM").closest("label")!;
     const checkbox = within(row).getByRole("checkbox") as HTMLInputElement;
     expect(within(row).getByText(/当前部署无法执行此工具所需的审批流程/)).toBeTruthy();
-    expect(checkbox.disabled).toBe(false);
+    expect(checkbox.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
-    expect(checkbox.disabled).toBe(true);
+    expect(checkbox.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "保存并检查" }));
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith(locked.draft_id, expect.objectContaining({ selected_tool_refs: ["bi_query"] }), locked.etag));
     const saved = JSON.parse(JSON.stringify(updateMock.mock.calls[0][1]));

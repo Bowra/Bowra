@@ -2,6 +2,7 @@
 
 Les instantanés Community ont leur propre historique. Une version de l’application ne signifie pas que des images ou un service hébergé ont été publiés.
 
+- [v1.8.27](releases/v1.8.27.fr-FR.md) — Réutilisez des résultats antérieurs, modifiez des fichiers Office et recevez des réponses Feishu enrichies.
 - [v1.8.5](releases/v1.8.5.fr-FR.md) — Parcourez une liste de résultats, organisez des bases nommées et utilisez Bowra en espagnol.
 - [v1.7.95](releases/v1.7.95.fr-FR.md) — Joignez des fichiers de bibliothèque, suivez les résultats et connectez des outils Notion et n8n approuvés.
 - [v1.7.76](releases/v1.7.76.fr-FR.md) — Explorez le seuil de rentabilité, référencez plusieurs diapositives et clarifiez les réglages des modèles.

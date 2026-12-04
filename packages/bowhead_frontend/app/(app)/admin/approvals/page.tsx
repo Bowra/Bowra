@@ -8,14 +8,19 @@ import { useTranslations } from "next-intl";
 import { AdminShell } from "@/components/admin-shell";
 import { AccessWhoCanHelpWhenEnabled } from "@/components/access/access-request-panel";
 import { AdminRouteState } from "@/components/shell/AdminRouteState";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
 import { formatDate, getCurrentLocale } from "@/lib/locale";
 import { TEAM_SETTINGS_ROLES } from "@/lib/settings-navigation";
 import { notifySettingsNavCountsChanged } from "@/lib/settings-nav-signal";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { Pause } from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
+import { EmptyState } from "@/components/ui/state-block";
 import {
   approveApproval,
   fetchApprovals,
@@ -68,7 +73,7 @@ function ApprovalsAccessGate({ children }: { children: ReactNode }) {
 
 function ApprovalsFallback() {
   const t = useTranslations("admin_approvals");
-  return <div className="legacy-approvals-fallback">{t("suspense_loading")}</div>;
+  return <LoadingSkeleton rows={3} label={t("suspense_loading")} />;
 }
 
 function ApprovalsInner() {
@@ -148,17 +153,14 @@ function ApprovalsInner() {
     <AdminShell current="approvals" mobileTitle={t("page_title")}>
       <div className="admin-config-page">
         <div className="admin-config-page__content">
-          <h1 className="ui-page-title">
-            {t("page_title")}{" "}
-            {scope === "pending" && pendingCount > 0 ? (
-              <span className="legacy-approvals-count">
-                · {pendingCount}
-              </span>
+          <SettingsPageHeader
+            title={t("page_title")}
+            description={t("lead")}
+            // The pending count is a warning badge in the head, so the H1 and the top bar keep the plain page name.
+            meta={scope === "pending" && pendingCount > 0 ? (
+              <Badge tone="warning">{t("pending_count", { count: pendingCount })}</Badge>
             ) : null}
-          </h1>
-          <p className="admin-config-page__lead ui-page-desc">
-            {t("lead")}
-          </p>
+          />
 
           <div className="legacy-approvals-toolbar">
             <SegmentedControl<Scope> value={scope} onValueChange={setScope} aria-label={t("scope_aria")}>
@@ -168,16 +170,13 @@ function ApprovalsInner() {
                 </Segment>
               ))}
             </SegmentedControl>
-            <button type="button" className="btn-secondary" onClick={load}>
-              {t("refresh")}
-            </button>
+            <Button onClick={load}>{t("refresh")}</Button>
           </div>
 
           {err ? (
-            <div className="approval-card legacy-approvals-error">
-              <strong>{t("error_label")}</strong> {err.message}
-              <ErrorDiagnosticsInline error={err.error} surface="route" />
-            </div>
+            <Banner tone="error" actions={<ErrorDiagnosticsInline error={err.error} surface="route" />}>
+              {err.message}
+            </Banner>
           ) : null}
 
           {loadedScope !== scope && !err ? (
@@ -185,11 +184,7 @@ function ApprovalsInner() {
           ) : null}
 
           {loadedScope === scope && list?.scope === scope && items.length === 0 && !err ? (
-            <div className="ui-empty legacy-approvals-empty">
-              {scope === "pending"
-                ? t("empty_pending")
-                : t("empty_history")}
-            </div>
+            <EmptyState title={scope === "pending" ? t("empty_pending") : t("empty_history")} />
           ) : null}
 
           {items.map((a) => (
@@ -283,31 +278,17 @@ function ApprovalCard({
       ) : null}
 
       <div className="ap-actions">
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => setExpanded((x) => !x)}
-        >
+        <Button onClick={() => setExpanded((x) => !x)}>
           {expanded ? t("collapse") : t("expand")}
-        </button>
+        </Button>
         {pending ? (
           <>
-            <button
-              type="button"
-              className="btn-danger"
-              disabled={busy}
-              onClick={() => onDecide("reject")}
-            >
+            <Button variant="danger" disabled={busy} onClick={() => onDecide("reject")}>
               {t("reject")}
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busy}
-              onClick={() => onDecide("approve")}
-            >
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={() => onDecide("approve")}>
               {t("approve")}
-            </button>
+            </Button>
           </>
         ) : (
           <span className="legacy-approval-decided">

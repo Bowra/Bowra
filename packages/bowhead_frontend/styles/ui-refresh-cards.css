@@ -556,12 +556,14 @@
   color: var(--c-ink);
   font-weight: 600;
 }
+/* An inline text action in a card: a button or a link (AppLink) with the same look, underlined only on hover */
 :root:root .ui-card__inline-link {
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
   color: var(--c-accent-text);
+  text-decoration: none;
   cursor: pointer;
 }
 :root:root .ui-card__inline-link:hover {

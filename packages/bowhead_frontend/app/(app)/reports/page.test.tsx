@@ -31,9 +31,15 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/components/shell/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+// The export toast's history link (`?exports=<canvasId>`) asks the page to open that canvas's export history.
 vi.mock("@/components/canvas/export-ui", () => ({
-  ExportToast: () => null,
-  ExportsDrawer: () => null,
+  ExportHistoryParam: ({ onOpen }: { onOpen: (canvasId: string) => void }) => (
+    <button type="button" onClick={() => onOpen("cv_9")}>
+      exports-param
+    </button>
+  ),
+  ExportsDrawer: ({ canvasId, open }: { canvasId: string | null; open: boolean }) =>
+    open ? <div data-testid="exports-drawer" data-canvas={canvasId ?? ""} /> : null,
 }));
 vi.mock("@/components/canvas/report-status", () => ({
   ReportStatusControl: () => null,
@@ -257,6 +263,23 @@ describe("ReportsPage links", () => {
   });
 });
 
+describe("ReportsPage export history link", () => {
+  afterEach(() => {
+    cleanup();
+    api.fetchReports.mockReset();
+  });
+
+  it("opens the export history of the canvas the link names", async () => {
+    api.fetchReports.mockResolvedValue([]);
+    renderIntl(<ReportsPage />);
+    expect(screen.queryByTestId("exports-drawer")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "exports-param" }));
+
+    expect(screen.getByTestId("exports-drawer").getAttribute("data-canvas")).toBe("cv_9");
+  });
+});
+
 describe("ReportsPage list rows and controls", () => {
   afterEach(() => {
     cleanup();
@@ -387,12 +410,17 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     api.fetchReports.mockReset();
   });
 
+  // The footer is the shared LoadMore (components/ui/load-more.tsx).
+  const footer = () => document.querySelector<HTMLElement>(".ui-load-more");
+  const progressText = () => document.querySelector(".ui-load-more__progress")?.textContent;
+  const moreButton = () => document.querySelector<HTMLButtonElement>(".ui-load-more__button");
+
   it("a single batch shows only the toolbar count, and the empty-report count on its toggle", async () => {
     library(3);
     renderIntl(<ReportsPage />);
     await screen.findByText("报告 2", {}, { timeout: 5000 });
     expect(screen.getByTestId("reports-total").textContent).toBe("共 3 份");
-    expect(screen.queryByTestId("reports-list-footer")).toBeNull();
+    expect(footer()).toBeNull();
     await waitFor(() => expect(screen.getByRole("button", { name: /显示未生成内容/ }).textContent).toBe("显示未生成内容8"));
   });
 
@@ -406,10 +434,10 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     renderIntl(<ReportsPage />);
     await screen.findByText("报告 49", {}, { timeout: 5000 });
     expect(screen.getByTestId("reports-total").textContent).toBe("共 120 份");
-    expect(screen.getByTestId("reports-progress").textContent).toBe("显示 50 / 共 120 份");
+    expect(progressText()).toBe("显示 50 / 共 120 份");
 
-    fireEvent.click(screen.getByTestId("reports-load-more"));
-    const busy = screen.getByTestId("reports-load-more");
+    fireEvent.click(moreButton()!);
+    const busy = moreButton()!;
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.textContent).toBe("正在加载…");
     // A second click while loading does not request again.
@@ -418,14 +446,14 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
 
     await act(async () => releaseSecond());
     await screen.findByText("报告 99", {}, { timeout: 5000 });
-    expect(screen.getByTestId("reports-progress").textContent).toBe("显示 100 / 共 120 份");
+    expect(progressText()).toBe("显示 100 / 共 120 份");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("报告 50"));
     expect(await screen.findByText("已加载 50 份，显示 100 / 共 120 份")).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId("reports-load-more"));
+    fireEvent.click(moreButton()!);
     await screen.findByText("报告 119", {}, { timeout: 5000 });
-    expect(screen.getByTestId("reports-all-loaded").textContent).toBe("已显示全部 120 份");
-    expect(screen.queryByTestId("reports-load-more")).toBeNull();
+    expect(document.querySelector(".ui-load-more__end")?.textContent).toBe("已显示全部 120 份");
+    expect(moreButton()).toBeNull();
   });
 
   it("a failed batch keeps the loaded rows and retries with the same cursor", async () => {
@@ -435,8 +463,12 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     });
     renderIntl(<ReportsPage />);
     await screen.findByText("报告 49", {}, { timeout: 5000 });
-    fireEvent.click(screen.getByTestId("reports-load-more"));
-    const error = await screen.findByTestId("reports-load-more-error", {}, { timeout: 5000 });
+    fireEvent.click(moreButton()!);
+    const error = await waitFor(() => {
+      const line = document.querySelector<HTMLElement>(".ui-load-more__error");
+      expect(line).not.toBeNull();
+      return line!;
+    }, { timeout: 5000 });
     expect(error.textContent).toContain("没有加载出更多报告。已显示的 50 份不受影响。");
     expect(error.textContent).not.toMatch(/\b500\b/);
     expect(screen.getByText("报告 0")).toBeTruthy();
@@ -453,7 +485,7 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     await screen.findByText("报告 49", {}, { timeout: 5000 });
     fireEvent.change(screen.getByPlaceholderText("搜索标题或正文全文…"), { target: { value: "复盘" } });
     await waitFor(() => expect(screen.getByTestId("reports-total").textContent).toBe("找到 74 份"));
-    expect(screen.getByTestId("reports-progress").textContent).toBe("显示 50 / 找到 74 份");
+    expect(progressText()).toBe("显示 50 / 找到 74 份");
     const searchCalls = calls.filter((call) => call.q === "复盘" && call.limit === 50 && call.scope !== "shared");
     expect(searchCalls[0].cursor).toBeUndefined();
   });
@@ -462,7 +494,7 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     const calls = library(120);
     renderIntl(<ReportsPage />);
     await screen.findByText("报告 49", {}, { timeout: 5000 });
-    fireEvent.click(screen.getByTestId("reports-load-more"));
+    fireEvent.click(moreButton()!);
     await screen.findByText("报告 99", {}, { timeout: 5000 });
     await waitFor(() => expect(document.activeElement?.textContent).toBe("报告 50"));
     const firstBatchReads = () => calls.filter((call) => !call.cursor && call.limit === 50 && call.scope !== "shared").length;
@@ -473,6 +505,6 @@ describe("ReportsPage paging footer", { timeout: 20_000 }, () => {
     });
     await waitFor(() => expect(firstBatchReads()).toBe(readsBeforeChange + 1));
     expect(screen.getByText("报告 99")).toBeTruthy();
-    expect(screen.getByTestId("reports-progress").textContent).toBe("显示 100 / 共 120 份");
+    expect(progressText()).toBe("显示 100 / 共 120 份");
   });
 });

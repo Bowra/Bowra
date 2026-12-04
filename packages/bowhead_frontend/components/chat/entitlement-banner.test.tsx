@@ -3,8 +3,15 @@
  * entitlement state (driven by the entitlement-store), and is silent when active.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, screen } from "@testing-library/react";
+
+// The license actions are ButtonLinks, which navigate through the app router.
+vi.mock("@/lib/use-app-router", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { EntitlementBanner } from "./entitlement-banner";
@@ -30,31 +37,29 @@ describe("EntitlementBanner", () => {
     expect(container.querySelector("[data-testid='ent-banner']")).toBeNull();
   });
 
-  it("grace → amber status banner with mono deadline + dismissible ✕", () => {
+  it("grace → warning Banner with the deadline + a close button", () => {
     act(() => applyEntitlementHeaders(resp({ "X-Entitlement-Health": "grace", "X-Entitlement-Grace-Until": "2026-06-30" })));
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn).not.toBeNull();
     expect(bn.getAttribute("data-state")).toBe("grace");
-    expect(bn.className).toContain("ent-banner--status");
-    expect(bn.getAttribute("role")).toBe("status");
-    expect(container.querySelector(".date")?.textContent).toBe("2026-06-30");
-    const x = container.querySelector(".ent-banner__x") as HTMLButtonElement;
-    expect(x).not.toBeNull();
+    expect(bn).toHaveAttribute("data-tone", "warning");
+    expect(screen.getByRole("status")).toHaveTextContent("2026-06-30");
+    const x = screen.getByRole("button", { name: "关闭" });
     act(() => x.click());
     expect(container.querySelector("[data-testid='ent-banner']")).toBeNull(); // dismissed
   });
 
-  it("over_grace → red alert, read-only badge, renewal CTA, NOT dismissible", () => {
+  it("over_grace → error Banner titled read-only, renewal actions, not dismissible", () => {
     act(() => applyEntitlementDenial("over_grace"));
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn.getAttribute("data-state")).toBe("over_grace");
-    expect(bn.className).toContain("ent-banner--error");
-    expect(bn.getAttribute("role")).toBe("alert");
-    expect(container.querySelector(".ent-banner__ro")).not.toBeNull();
-    expect(container.querySelector(".ent-banner__cta")?.textContent).toContain("立即续期");
-    expect(container.querySelector(".ent-banner__x")).toBeNull(); // persistent
+    expect(bn).toHaveAttribute("data-tone", "error");
+    expect(screen.getByRole("alert")).toHaveTextContent("只读模式");
+    expect(screen.getByRole("region", { name: "只读模式" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "立即续期" })).toHaveAttribute("href", "/team/settings/license/");
+    expect(screen.queryByRole("button", { name: "关闭" })).toBeNull(); // persistent
   });
 
   it("suspended → red alert, admin-directed, no self-serve CTA", () => {
@@ -62,44 +67,44 @@ describe("EntitlementBanner", () => {
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn.getAttribute("data-state")).toBe("suspended");
-    expect(bn.className).toContain("ent-banner--error");
-    expect(container.querySelector(".ent-banner__link")?.textContent).toContain("查看暂停原因");
-    expect(container.querySelector(".ent-banner__cta")).toBeNull();
+    expect(bn).toHaveAttribute("data-tone", "error");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link").textContent).toContain("查看暂停原因");
   });
 
-  it("needs_license → neutral terracotta with upload CTA", () => {
+  it("needs_license → info Banner with the upload action", () => {
     act(() => applyEntitlementDenial("needs_license"));
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn.getAttribute("data-state")).toBe("needs_license");
-    expect(bn.className).toContain("ent-banner--neutral");
-    expect(container.querySelector(".ent-banner__cta")?.textContent).toContain("上传许可证");
+    expect(bn).toHaveAttribute("data-tone", "info");
+    expect(screen.getByRole("link", { name: "上传许可证" })).toBeInTheDocument();
   });
 
-  it("tamper → critical with error code", () => {
+  it("tamper → error Banner that keeps the error code", () => {
     act(() => applyEntitlementDenial("tamper"));
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn.getAttribute("data-state")).toBe("tamper");
-    expect(bn.className).toContain("ent-banner--crit");
-    expect(container.querySelector(".ent-banner__code")?.textContent).toContain("E-LIC-403");
+    expect(bn).toHaveAttribute("data-tone", "error");
+    expect(bn.querySelector("code")?.textContent).toContain("E-LIC-403");
   });
 
-  it("grace + degraded → amber banner carries the degraded ride-along tag", () => {
+  it("grace + degraded → the warning Banner carries the degraded tag", () => {
     act(() => applyEntitlementHeaders(resp({ "X-Entitlement-Health": "grace;degraded", "X-Entitlement-Grace-Until": "2026-07-01" })));
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn.getAttribute("data-state")).toBe("grace");
-    expect(bn.className).toContain("ent-banner--status");
-    expect(container.querySelector(".ent-banner__degraded")).not.toBeNull();
-    expect(container.querySelector(".ent-banner__x")).not.toBeNull(); // still dismissible
+    expect(bn).toHaveAttribute("data-tone", "warning");
+    expect(screen.getByText("降级模式：使用最近一次校验结果")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "关闭" })).toBeInTheDocument(); // still dismissible
   });
 
-  it("active + degraded → quiet muted standalone strip", () => {
+  it("active + degraded → quiet neutral Banner", () => {
     act(() => applyEntitlementHeaders(resp({ "X-Entitlement-Health": "active;degraded" })));
     const { container } = renderIntl(<EntitlementBanner />);
     const bn = container.querySelector("[data-testid='ent-banner']") as HTMLElement;
     expect(bn.getAttribute("data-state")).toBe("degraded");
-    expect(bn.className).toContain("ent-banner--muted");
+    expect(bn).toHaveAttribute("data-tone", "neutral");
   });
 });

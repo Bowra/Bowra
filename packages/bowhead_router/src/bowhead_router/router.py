@@ -190,7 +190,7 @@ class AgentBinding:
 class UserModelPref:
     """M2.3: 用户在 Composer model picker 选的偏好.
 
-    设计文档: docs/M157-routing-user-pref-design.md
+    设计文档: docs/design/chat-pipeline.en-US.md#composer-model-preference
     优先级: admin override > user_pref (仅 lead/composer) > workspace.default > yaml binding.
     """
 

@@ -20,6 +20,7 @@ import {
   type AgentEvalGradedPoint,
   type AgentVersionUnmetPoint,
 } from "@/lib/agents-api";
+import { Disclosure } from "@/components/ui/disclosure";
 
 type CaseResult = { run_id: string; case_revision_id: string; attempt: number };
 type Translate = ReturnType<typeof useTranslations>;
@@ -110,12 +111,11 @@ export function AttemptPointVerdicts({ agentId, definitions, points, caseResult 
         </ul>
       ) : null}
       {met.length ? (
-        <details className="am-ci-points-met">
-          <summary>{t("eval_points_met", { count: met.length })}</summary>
+        <Disclosure className="am-ci-points-met" summary={t("eval_points_met", { count: met.length })}>
           <ul className="am-ci-point-list">
             {met.map((point) => <PointRow key={point.id} agentId={agentId} definition={definition(point.id)} point={point} caseResult={caseResult} />)}
           </ul>
-        </details>
+        </Disclosure>
       ) : null}
     </div>
   );

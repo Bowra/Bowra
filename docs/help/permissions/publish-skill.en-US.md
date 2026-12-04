@@ -8,7 +8,7 @@ A Skill is a reusable method. Personal editing, team submission, approval, and e
 
 ## Use a personal Skill or configure it for an Agent
 
-Open **Skills and workflows → My Skills** to manage your personal version. Once enabled with no pending import issues, it can be read as needed by built-in execution Agents in your ordinary conversations; you can also ask for it by name. Saving or enabling it does not mean it will be selected on every task, and reading its instructions does not enable script execution.
+Open **Skills → My Skills** to manage your personal version. Once enabled with no pending import issues, it can be read as needed by built-in execution Agents in your ordinary conversations; you can also ask for it by name. Saving or enabling it does not mean it will be selected on every task, and reading its instructions does not enable script execution.
 
 To make a Skill a persistent Agent dependency, configure it directly or through a selected Plugin. A personal Skill requires the Agent to be set to **Only me**. To configure it for an Agent shared with colleagues, submit it to the team using the steps below. Once approved, enabled and available to the entire team, choose the team version in the Agent's configuration, then save and apply or publish the Agent version. Team approval does not add the Skill to Agents automatically.
 

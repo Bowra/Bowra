@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -170,9 +170,18 @@ function previewWithPalette(
 }
 
 const routerPush = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/use-app-router", () => ({
-  useAppRouter: () => ({ push: routerPush }),
-}));
+// Navigation runs through the real leave-guard event, so the editor's guard can hold it like in the app.
+vi.mock("@/lib/use-app-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/use-app-router")>();
+  return {
+    ...actual,
+    useAppRouter: () => ({
+      push: (href: string) => {
+        if (actual.appNavigationAllowed(href, () => routerPush(href))) routerPush(href);
+      },
+    }),
+  };
+});
 vi.mock("@/lib/use-theme-config", () => ({
   refreshEffectiveTheme: vi.fn(async () => true),
 }));
@@ -245,7 +254,9 @@ describe("ChartStyleEditor", () => {
     expect(getTeamChartStyle).not.toHaveBeenCalled();
     expect(listTeamChartStyleRevisions).not.toHaveBeenCalled();
     expect(screen.queryByText(messages.settings.appearance.chartStyleV2.errors.load)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "返回图表样式" }));
+    // The page head keeps a title while there is no style to name.
+    expect(screen.getByRole("heading", { level: 1, name: "团队样式编辑器" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "返回图表样式" }));
     expect(routerPush).toHaveBeenCalledWith("/team/settings/brand-appearance/");
   });
 
@@ -257,7 +268,7 @@ describe("ChartStyleEditor", () => {
 
     await screen.findByText(messages.settings.appearance.chartStyleV2.unavailable.notFound);
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
-    expect(screen.getByRole("button", { name: "返回图表样式" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "返回图表样式" })).toBeTruthy();
   });
 
   it("a transient failure still offers retry", async () => {
@@ -294,12 +305,22 @@ describe("ChartStyleEditor", () => {
     renderEditor();
 
     await waitFor(() => expect(previewTeamChartStyle).toHaveBeenCalledTimes(1));
-    const publish = screen.getByRole("button", { name: "保存并应用" }) as HTMLButtonElement;
-    expect(publish.disabled).toBe(true);
+    const publish = screen.getByRole("button", { name: "发布…" });
+    expect(publish.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("先确认可辨识度提醒")).toBeTruthy();
+    // Still focusable: it takes the reader to the acknowledgement in 发布检查 instead of publishing.
+    fireEvent.click(publish);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "发布检查" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(screen.getByRole("checkbox", { name: /我已查看这些可辨识度提醒/ }));
-    expect(publish.disabled).toBe(false);
+    expect(publish.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(publish);
+    // The confirmation names who is affected: a first version reaches nobody until it is offered.
+    const confirmation = await screen.findByRole("dialog", { name: "发布「经营复盘」？" });
+    expect(within(confirmation).getByText(messages.settings.appearance.chartStyleV2.publishImpactFirst)).toBeTruthy();
+    expect(publishTeamChartStyle).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmation).getByRole("button", { name: "确认发布" }));
 
     await waitFor(() => expect(publishTeamChartStyle).toHaveBeenCalledWith(
       "tcs_0123456789abcdef01234567",
@@ -336,7 +357,7 @@ describe("ChartStyleEditor", () => {
 
     await screen.findByText(messages.settings.appearance.chartStyleV2.validation.distinct);
     expect(screen.queryByRole("checkbox", { name: /我已查看这些可辨识度提醒/ })).toBeNull();
-    expect((screen.getByRole("button", { name: "保存并应用" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "发布…" }).getAttribute("aria-disabled")).toBeNull();
   });
 
   it.each(["history", "theme-rejection", "theme-unavailable"])(
@@ -351,7 +372,8 @@ describe("ChartStyleEditor", () => {
       } else {
         vi.mocked(refreshEffectiveTheme).mockResolvedValueOnce(false);
       }
-      fireEvent.click(screen.getByRole("button", { name: "保存并应用" }));
+      fireEvent.click(screen.getByRole("button", { name: "发布…" }));
+      fireEvent.click(await screen.findByRole("button", { name: "确认发布" }));
       await screen.findByText(messages.settings.appearance.chartStyleV2.errors.saved_refresh_failed);
       expect(screen.queryByText(messages.settings.appearance.chartStyleV2.errors.publish)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: messages.settings.appearance.chartStyleV2.retryRefresh }));
@@ -379,7 +401,7 @@ describe("ChartStyleEditor", () => {
     expect((screen.getByRole("checkbox", {
       name: /我已查看这些可辨识度提醒/,
     }) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByRole("button", { name: "保存并应用" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "发布…" }).getAttribute("aria-disabled")).toBeNull();
   });
 
   it("blocks draft saves and preview requests until an invalid HEX color is corrected", async () => {
@@ -394,7 +416,7 @@ describe("ChartStyleEditor", () => {
     expect(invalidColor.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toContain("请输入 6 位 HEX 颜色");
     expect((screen.getByRole("button", { name: "保存草稿" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "返回图表样式" }));
+    fireEvent.click(screen.getByRole("link", { name: "返回图表样式" }));
     expect((screen.getByRole("button", { name: "保存草稿并离开" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
     await new Promise((resolve) => window.setTimeout(resolve, 250));
@@ -406,6 +428,99 @@ describe("ChartStyleEditor", () => {
     expect(screen.getByRole("textbox", { name: "第 1 个颜色的 HEX 值" }).getAttribute("aria-invalid")).toBe("false");
     expect(screen.queryByText(/请输入 6 位 HEX 颜色/)).toBeNull();
     expect((screen.getByRole("button", { name: "保存草稿" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // Controls decision "Draft/publish editors": SaveBar for the manual save, 发布… with a confirmation in the head,
+  // the draft's destructive action in the head's ⋯ menu, and the shared leave guard.
+  describe("draft actions", () => {
+    async function renderDirty() {
+      renderEditor();
+      await screen.findByRole("heading", { name: "经营复盘" });
+      await waitFor(() => expect(previewTeamChartStyle).toHaveBeenCalledTimes(1));
+      fireEvent.change(screen.getByRole("textbox", { name: "名称" }), { target: { value: "经营复盘 v2" } });
+    }
+
+    it("shows the SaveBar for unsaved edits; 放弃 restores the saved draft and 发布… waits for the save", async () => {
+      renderEditor();
+      await screen.findByRole("heading", { name: "经营复盘" });
+      await waitFor(() => expect(previewTeamChartStyle).toHaveBeenCalledTimes(1));
+      const publish = screen.getByRole("button", { name: "发布…" });
+      expect(publish.className).toContain("settings-button--primary");
+      expect(screen.queryByRole("region", { name: "有未保存的更改" })).toBeNull();
+
+      fireEvent.change(screen.getByRole("textbox", { name: "名称" }), { target: { value: "经营复盘 v2" } });
+
+      const bar = screen.getByRole("region", { name: "有未保存的更改" });
+      expect(within(bar).getByRole("button", { name: "保存草稿" })).toBeTruthy();
+      expect(publish.className).toContain("settings-button--secondary");
+      expect(publish.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("先保存草稿再发布")).toBeTruthy();
+
+      fireEvent.click(within(bar).getByRole("button", { name: "放弃" }));
+      expect((screen.getByRole("textbox", { name: "名称" }) as HTMLInputElement).value).toBe("经营复盘");
+      expect(screen.queryByRole("region", { name: "有未保存的更改" })).toBeNull();
+      expect(saveTeamChartStyleDraft).not.toHaveBeenCalled();
+    });
+
+    it("holds an in-app navigation with unsaved edits until 放弃本地修改", async () => {
+      await renderDirty();
+
+      fireEvent.click(screen.getByRole("link", { name: "返回图表样式" }));
+      const dialog = screen.getByRole("dialog", { name: "保存未完成的修改？" });
+      expect(routerPush).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "放弃本地修改" }));
+
+      expect(routerPush).toHaveBeenCalledWith("/team/settings/brand-appearance/");
+      expect(saveTeamChartStyleDraft).not.toHaveBeenCalled();
+    });
+
+    it("保存草稿并离开 saves the draft, then resumes the held navigation", async () => {
+      await renderDirty();
+
+      fireEvent.click(screen.getByRole("link", { name: "返回图表样式" }));
+      fireEvent.click(screen.getByRole("button", { name: "保存草稿并离开" }));
+
+      await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/team/settings/brand-appearance/"));
+      expect(saveTeamChartStyleDraft).toHaveBeenCalledWith(
+        "tcs_0123456789abcdef01234567",
+        '"chart-style-draft:1"',
+        expect.objectContaining({ name: "经营复盘 v2" }),
+      );
+    });
+
+    it("names the members a republication reaches and keeps 放弃草稿 in the ⋯ menu", async () => {
+      const published = detail();
+      published.style.activeRevisionId = "tcsr_0123456789abcdef01234567";
+      published.state = "active_editing";
+      vi.mocked(getTeamChartStyle).mockResolvedValue(published);
+      renderEditor();
+      await screen.findByRole("heading", { name: "经营复盘" });
+      await waitFor(() => expect(previewTeamChartStyle).toHaveBeenCalledTimes(1));
+
+      fireEvent.click(screen.getByRole("button", { name: "发布…" }));
+      const confirmation = await screen.findByRole("dialog", { name: "发布「经营复盘」？" });
+      expect(within(confirmation).getByText(messages.settings.appearance.chartStyleV2.publishImpactActive)).toBeTruthy();
+      fireEvent.click(within(confirmation).getByRole("button", { name: "取消" }));
+      expect(publishTeamChartStyle).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+      expect(screen.queryByRole("menuitem", { name: /删除未发布样式/ })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "放弃草稿…" }));
+      expect(screen.getByRole("dialog", { name: "放弃未发布草稿？" })).toBeTruthy();
+    });
+
+    it("offers 删除未发布样式… in the ⋯ menu for a style that was never published, and returns focus to ⋯", async () => {
+      renderEditor();
+      await screen.findByRole("heading", { name: "经营复盘" });
+
+      const more = screen.getByRole("button", { name: "更多操作" });
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole("menuitem", { name: "删除未发布样式…" }));
+      const confirmation = screen.getByRole("dialog", { name: "删除这套未发布样式？" });
+      // The menu item that opened it is gone; cancelling goes back to ⋯, not to the page.
+      fireEvent.click(within(confirmation).getByRole("button", { name: "取消" }));
+      await waitFor(() => expect(document.activeElement).toBe(more));
+    });
   });
 
   // docs/sprints/brand-appearance-repair-2026-09-09/spike.md §3 — a rejected
@@ -456,14 +571,16 @@ describe("ChartStyleEditor", () => {
       await waitFor(() => expect(node.getAttribute("data-view")).toBe("blocked"));
     });
 
-    it("置灰的「保存并应用」旁边说明原因，并把阻断项的定位和度量渲染出来", async () => {
+    it("says beside the unavailable Publish… why, and renders the blocker's location and metric", async () => {
       vi.mocked(previewTeamChartStyle).mockImplementation(async (_id, candidate) =>
         previewWithPalette(candidate, { blocked: true }));
       renderEditor();
       await screen.findByTestId("chart-style-preview");
 
-      await waitFor(() => expect(screen.getByText("先修复 1 项阻断问题")).toBeTruthy());
-      expect((screen.getByRole("button", { name: /保存并应用/ }) as HTMLButtonElement).disabled).toBe(true);
+      const reason = await screen.findByText("先修复 1 项阻断问题");
+      const publish = screen.getByRole("button", { name: "发布…" });
+      expect(publish.getAttribute("aria-disabled")).toBe("true");
+      expect(publish.getAttribute("aria-describedby")).toBe(reason.id);
       // Before fixing, this row showed only code/path, without identifying the color or shortfall.
       expect(screen.getByText("浅色模式 · 第 2 个颜色")).toBeTruthy();
       expect(screen.getByText(/对比度 实际 2\.24:1 · 需要 ≥ 3\.00:1/)).toBeTruthy();

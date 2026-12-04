@@ -38,13 +38,11 @@ _ROUTES = [
     ("POST", "/api/v1/kb/files/{id}/rebuild", None),
     ("POST", "/api/v1/kb/files/{id}/reparse", None),
     ("DELETE", "/api/v1/kb/files/{id}", None),
-    ("PATCH", "/api/v1/kb/files/{id}/scope", {"new_scope": "team", "new_scope_id": TEAM}),
     ("PATCH", "/api/v1/kb/files/{id}/doc_type", {"doc_type_id": None}),
 ]
 _ROUTE_IDS = [f"{method} {path}" for method, path, _ in _ROUTES]
 _BULK_ROUTES = [
     ("/api/v1/kb/files/bulk_delete", {}),
-    ("/api/v1/kb/files/bulk_scope", {"new_scope": "team", "new_scope_id": TEAM}),
     ("/api/v1/kb/files/bulk_doc_type", {"doc_type_id": None}),
 ]
 

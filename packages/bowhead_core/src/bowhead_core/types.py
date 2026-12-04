@@ -174,12 +174,12 @@ class TurnRequest:
     viewer_time_zone: str = ""
     # M2.2: user-preferred (provider, model) from Composer model picker; affects only Lead/Composer.
     # routing_resolver (M2.3) priority: admin override > user_pref > workspace.default > yaml.
-    # See docs/M157-routing-user-pref-design.md.
+    # See docs/design/chat-pipeline.en-US.md#composer-model-preference.
     preferred_provider: str | None = None  # e.g. "aliyun_qwen" / "ollama_local" / "custom_<id>"
     preferred_model: str | None = None  # e.g. "qwen-plus" / "llama3:70b"
     # M158 paradigm v2: workspace flag selects Lead five-step method + tool-allowlist enforcement.
     # Default False = reactive Lead (current production behavior); True = paradigm v2 (Lead manager + spawn).
-    # Gateway chat.py injects workspace_settings.paradigm_v2_enabled; see docs/M158-architecture-clarity.md.
+    # Gateway chat.py injects workspace_settings.paradigm_v2_enabled; see docs/design/agent-runtime.en-US.md#lead-execution-compatibility.
     paradigm_v2: bool = False
     # M158-12: full workspace_settings key-value settings (paradigm_v2_enabled / default_time_window /
     # key_metrics / known_dimensions / internal_definitions / etc.), prefetched by chat.py,
@@ -486,7 +486,7 @@ class TurnDigest:
 
     # P0 (V2.7): complete final_answer (≤1500 characters), mainly for empty/content_only modes;
     # next-turn Lead sees its previous bullets/navigation, rather than only the 80-character conclusion.
-    # Trigger: aspen sfe (s_47fbdf8a57a7), turn 1 had 5 bullets; turn 2 "都看看" failed reference resolution.
+    # Trigger: an observed production task, turn 1 had 5 bullets; turn 2 "都看看" failed reference resolution.
     final_answer_full: str | None = None
 
     def to_json(self) -> dict[str, Any]:

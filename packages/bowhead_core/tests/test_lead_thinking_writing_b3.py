@@ -1,6 +1,6 @@
 """Sprint chat-redesign p0-followup B3 — lead_thinking_writing tool set extension.
 
-Audit doc: docs/chat-redesign-prd-gap-audit-2026-05-23.md §3 P1-2.
+Current writing-step contract: docs/design/chat-pipeline.en-US.md.
 PRD ref: §4.1.2 + §5.3 (Phase 2/3+ extends partial-tool detect to slow KB /
 web queries so user sees "Lead 正在写..." for ALL slow tools, not just
 python_sandbox + bi_query).

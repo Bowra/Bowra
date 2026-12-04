@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { appPath } from "@/lib/base-path";
 import { fetchActiveSessions, type SessionsListResp } from "@/lib/security-api";
 import { CharIconText } from "@/components/char-icon";
@@ -54,7 +55,7 @@ export function SettingsSecurity() {
     try {
       const result = await logoutEverywhere();
       flash(t("logout_done", { count: result.revoked_count }));
-      setTimeout(() => { window.location.assign(appPath("/login/")); }, 1200);
+      setTimeout(() => { window.location.assign(appPath("/login/?wecom_auto=off")); }, 1200);
     } catch (cause) {
       flash(withHttpFailureReason(t("logout_failed"), cause), true);
     } finally {
@@ -63,15 +64,16 @@ export function SettingsSecurity() {
     }
   };
 
-  const header = <header className="personal-security-page__header">
-    <h1 className="ui-page-title">{securityT("title")}</h1>
-    <p className="ui-page-desc">{securityT("subtitle")}</p>
-  </header>;
-  // Keep the header while loading and replace the content with a skeleton (Page Layout Spec §4).
-  if (!me && !error) {
-    return <div className="personal-security-page">{header}<LoadingSkeleton variant="form" rows={3} label={securityT("loading")} /></div>;
+  const header = <SettingsPageHeader title={securityT("title")} description={securityT("subtitle")} />;
+  // Keep the header while loading or after a load failure and replace only the content (Page Layout Spec §4).
+  if (!me) {
+    return (
+      <div className="personal-security-page">
+        {header}
+        {error ? <Notice tone="error">{error}</Notice> : <LoadingSkeleton variant="form" rows={3} label={securityT("loading")} />}
+      </div>
+    );
   }
-  if (!me) return <Notice tone="error">{error}</Notice>;
 
   const oauthOnly = me.has_password === false;
   return (

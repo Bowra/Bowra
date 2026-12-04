@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -11,12 +11,16 @@ import {
   type AgentTaxonomySuggestion,
 } from "@/lib/agents-api";
 import { ApiError } from "@/lib/api-client";
-import { CharIcon } from "@/components/char-icon";
+import { X } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { FilterChipGroup } from "@/components/ui/filter-chip";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
 
-function toggle(values: string[], value: string, limit: number): string[] {
-  if (values.includes(value)) return values.filter((item) => item !== value);
-  return values.length < limit ? [...values, value].sort() : values;
-}
+const DOMAIN_LIMIT = 3;
+const JOB_LIMIT = 5;
+/** Existing team tags and new ones together. */
+const TAG_LIMIT = 12;
 
 export function AgentTaxonomyPanel({
   agentId,
@@ -32,6 +36,7 @@ export function AgentTaxonomyPanel({
   onTaxonomyChanged: () => void;
 }) {
   const t = useTranslations("agents_marketplace");
+  const groupId = useId();
   const [manager, setManager] = useState<AgentTaxonomyManager | null>(null);
   const [available, setAvailable] = useState(true);
   const [domains, setDomains] = useState<string[]>([]);
@@ -129,7 +134,7 @@ export function AgentTaxonomyPanel({
   const addNewTag = () => {
     const value = newTag.trim();
     if (!value || newTags.some((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase())) return;
-    if (teamTagIds.length + newTags.length >= 12) return;
+    if (teamTagIds.length + newTags.length >= TAG_LIMIT) return;
     setNewTags((current) => [...current, value]);
     setNewTag("");
   };
@@ -178,9 +183,9 @@ export function AgentTaxonomyPanel({
           <h2 id="agent-taxonomy-title">{t("taxonomy_title")}</h2>
           <p>{t("taxonomy_body")}</p>
         </div>
-        <button type="button" disabled={formBlocked || !manager || dirty} onClick={() => void suggest()}>
+        <Button size="sm" disabled={formBlocked || !manager || dirty} loading={busy === "suggest"} onClick={() => void suggest()}>
           {busy === "suggest" ? t("taxonomy_suggesting") : t("taxonomy_suggest")}
-        </button>
+        </Button>
       </header>
 
       {!manager ? <div className="am-taxonomy-loading" aria-busy="true">{t("loading")}</div> : (
@@ -188,43 +193,58 @@ export function AgentTaxonomyPanel({
           {manager.suggestion?.state === "pending" && appliedSuggestionId !== manager.suggestion.id ? (
             <div className="am-taxonomy-suggestion">
               <div><strong>{t("taxonomy_suggestion_ready")}</strong><p>{manager.suggestion.suggestion.reasons.join(" · ") || t("taxonomy_suggestion_no_reason")}</p></div>
-              <button type="button" disabled={formBlocked || dirty} onClick={() => applySuggestion(manager.suggestion as AgentTaxonomySuggestion)}>{t("taxonomy_use_suggestion")}</button>
+              <Button size="sm" disabled={formBlocked || dirty} onClick={() => applySuggestion(manager.suggestion as AgentTaxonomySuggestion)}>{t("taxonomy_use_suggestion")}</Button>
             </div>
           ) : null}
 
           <div className="am-taxonomy-grid">
             <fieldset>
-              <legend>{t("taxonomy_domains")}</legend>
+              <legend id={`${groupId}-domains`}>{t("taxonomy_domains")}</legend>
               <p>{t("taxonomy_domains_body")}</p>
-              <div className="am-taxonomy-options">
-                {manager.platform.domains.map((term) => (
-                  <button key={term.id} type="button" aria-pressed={domains.includes(term.id)} disabled={formBlocked || (!domains.includes(term.id) && domains.length >= 3)} onClick={() => setDomains((current) => toggle(current, term.id, 3))}>{term.label}</button>
-                ))}
-              </div>
+              <FilterChipGroup
+                mode="multiple"
+                aria-labelledby={`${groupId}-domains`}
+                options={manager.platform.domains.map((term) => ({ value: term.id, label: term.label, disabled: formBlocked }))}
+                value={domains}
+                max={DOMAIN_LIMIT}
+                maxReason={t("taxonomy_limit_reached", { count: DOMAIN_LIMIT })}
+                onValueChange={(next) => setDomains([...next].sort())}
+              />
             </fieldset>
             <fieldset>
-              <legend>{t("taxonomy_jobs")}</legend>
+              <legend id={`${groupId}-jobs`}>{t("taxonomy_jobs")}</legend>
               <p>{t("taxonomy_jobs_body")}</p>
-              <div className="am-taxonomy-options">
-                {manager.platform.jobs.map((term) => (
-                  <button key={term.id} type="button" aria-pressed={jobs.includes(term.id)} disabled={formBlocked || (!jobs.includes(term.id) && jobs.length >= 5)} onClick={() => setJobs((current) => toggle(current, term.id, 5))}>{term.label}</button>
-                ))}
-              </div>
+              <FilterChipGroup
+                mode="multiple"
+                aria-labelledby={`${groupId}-jobs`}
+                options={manager.platform.jobs.map((term) => ({ value: term.id, label: term.label, disabled: formBlocked }))}
+                value={jobs}
+                max={JOB_LIMIT}
+                maxReason={t("taxonomy_limit_reached", { count: JOB_LIMIT })}
+                onValueChange={(next) => setJobs([...next].sort())}
+              />
             </fieldset>
           </div>
 
           <fieldset className="am-taxonomy-tags">
-            <legend>{t("taxonomy_team_tags")}</legend>
+            <legend id={`${groupId}-tags`}>{t("taxonomy_team_tags")}</legend>
             <p>{t("taxonomy_team_tags_body")}</p>
-            {manager.team_tags.length ? <div className="am-taxonomy-options">
-              {manager.team_tags.map((tagValue) => (
-                <button key={tagValue.id} type="button" aria-pressed={teamTagIds.includes(tagValue.id)} disabled={formBlocked || (!teamTagIds.includes(tagValue.id) && teamTagIds.length + newTags.length >= 12)} onClick={() => setTeamTagIds((current) => toggle(current, tagValue.id, 12 - newTags.length))}>{tagValue.display_name}</button>
-              ))}
-            </div> : <small>{t("taxonomy_no_team_tags")}</small>}
-            {newTags.length ? <div className="am-taxonomy-new-tags">{newTags.map((value) => <span key={value}>{value}<button type="button" disabled={formBlocked} onClick={() => setNewTags((current) => current.filter((item) => item !== value))} aria-label={t("taxonomy_remove_new_tag", { name: value })}><CharIcon ch="×" aria-hidden /></button></span>)}</div> : null}
+            {manager.team_tags.length ? (
+              // New tags count toward the same limit as the team's existing ones.
+              <FilterChipGroup
+                mode="multiple"
+                aria-labelledby={`${groupId}-tags`}
+                options={manager.team_tags.map((tagValue) => ({ value: tagValue.id, label: tagValue.display_name, disabled: formBlocked }))}
+                value={teamTagIds}
+                max={TAG_LIMIT - newTags.length}
+                maxReason={t("taxonomy_team_tags_limit_reached")}
+                onValueChange={(next) => setTeamTagIds([...next].sort())}
+              />
+            ) : <small>{t("taxonomy_no_team_tags")}</small>}
+            {newTags.length ? <div className="am-taxonomy-new-tags">{newTags.map((value) => <span key={value}>{value}<IconButton size="sm" label={t("taxonomy_remove_new_tag", { name: value })} icon={<X />} disabled={formBlocked} onClick={() => setNewTags((current) => current.filter((item) => item !== value))} /></span>)}</div> : null}
             <div className="am-taxonomy-add-tag">
-              <input aria-label={t("taxonomy_new_tag_placeholder")} name="agent-team-tag" autoComplete="off" value={newTag} maxLength={40} disabled={formBlocked || teamTagIds.length + newTags.length >= 12} onChange={(event) => setNewTag(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addNewTag(); } }} placeholder={t("taxonomy_new_tag_placeholder")} />
-              <button type="button" disabled={formBlocked || !newTag.trim() || teamTagIds.length + newTags.length >= 12} onClick={addNewTag}>{t("taxonomy_add_tag")}</button>
+              <Input aria-label={t("taxonomy_new_tag_placeholder")} name="agent-team-tag" value={newTag} maxLength={40} disabled={formBlocked || teamTagIds.length + newTags.length >= TAG_LIMIT} onValueChange={setNewTag} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addNewTag(); } }} placeholder={t("taxonomy_new_tag_placeholder")} />
+              <Button size="sm" disabled={formBlocked || !newTag.trim() || teamTagIds.length + newTags.length >= TAG_LIMIT} onClick={addNewTag}>{t("taxonomy_add_tag")}</Button>
             </div>
           </fieldset>
 
@@ -237,7 +257,7 @@ export function AgentTaxonomyPanel({
           {notice ? <p className="am-release-notice" role="status">{notice}</p> : null}
           <div className="am-taxonomy-actions">
             <small>{t("taxonomy_release_note")}</small>
-            <button type="button" className="am-action-primary" disabled={formBlocked || !dirty} onClick={() => void save()}>{busy === "save" ? t("taxonomy_saving") : t("taxonomy_save")}</button>
+            <Button variant="primary" disabled={formBlocked || !dirty} loading={busy === "save"} onClick={() => void save()}>{busy === "save" ? t("taxonomy_saving") : t("taxonomy_save")}</Button>
           </div>
         </>
       )}

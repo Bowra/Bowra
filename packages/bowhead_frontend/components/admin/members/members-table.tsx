@@ -9,11 +9,15 @@
  * - Last active column (cached_name fallback for display_name).
  */
 
+import { useId } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Folder, Shield, Trash } from "@/components/icons";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableRow } from "@/components/ui/table";
 import {
   type SessionMenuAction,
@@ -95,25 +99,29 @@ export function MembersTable({
 }: Props) {
   const t = useTranslations("admin.members_table");
   const locale = useLocale();
+  const idBase = useId();
   const selectableIds = items.filter((member) => !member.is_owner && member.user_id !== currentUserId)
     .map((member) => member.user_id);
   const allPageSelected = selectableIds.length > 0
     && selectableIds.every((id) => selectedIds.includes(id));
+  const somePageSelected = !allPageSelected && selectableIds.some((id) => selectedIds.includes(id));
+  const selectPage = (checked: boolean) => onSelectPage?.(checked ? selectableIds : []);
   if (items.length === 0) {
-    return <div className="team-members-empty">{t("empty")}</div>;
+    return <EmptyState layout="list" title={t("empty")} />;
   }
 
   return (
     <div className="team-members-table-wrap">
+      {/* Phones (≤720) have no table header, so the page's select-all box is a labelled row above the list. */}
       {canDeactivateMembers && onSelectPage && selectableIds.length ? (
-        <button
-          type="button"
-          className="team-members-mobile-select-page"
-          aria-pressed={allPageSelected}
-          onClick={() => onSelectPage(allPageSelected ? [] : selectableIds)}
-        >
-          {t(allPageSelected ? "clear_page" : "select_page")}
-        </button>
+        <div className="team-members-mobile-select-page">
+          <Checkbox
+            label={t("select_page")}
+            checked={allPageSelected}
+            indeterminate={somePageSelected}
+            onCheckedChange={selectPage}
+          />
+        </div>
       ) : null}
       <Table frame={false} className="team-members-table" label={t("aria_list")}>
         <colgroup>
@@ -125,10 +133,14 @@ export function MembersTable({
         <thead>
           <tr>
             <th scope="col"><div className="team-members-user-heading">
-              {canDeactivateMembers && onSelectPage && selectableIds.length ? <input type="checkbox"
-                aria-label={t("select_page")}
-                checked={allPageSelected}
-                onChange={(event) => onSelectPage(event.target.checked ? selectableIds : [])} /> : null}
+              {canDeactivateMembers && onSelectPage && selectableIds.length ? (
+                <Checkbox
+                  aria-label={t("select_page")}
+                  checked={allPageSelected}
+                  indeterminate={somePageSelected}
+                  onCheckedChange={selectPage}
+                />
+              ) : null}
               <span>{t("col_user")}</span>
             </div></th>
             <th scope="col">{t("col_role")}</th>
@@ -142,6 +154,11 @@ export function MembersTable({
             const isOwner = m.is_owner;
             const isSelf = Boolean(currentUserId) && m.user_id === currentUserId;
             const roleLabel = t(ROLE_LABEL_KEY[m.team_role]);
+            // The Owner and the viewer cannot be selected for bulk removal; the row says why, under the name.
+            const selectReason = canDeactivateMembers && onToggleSelected && (isOwner || isSelf)
+              ? t(isOwner ? "owner_deactivate_title" : "self_deactivate_title")
+              : null;
+            const selectReasonId = `${idBase}-${m.user_id}-select-reason`;
             const moreActions: SessionMenuAction[] = [];
             if (canTransferOwnership && !isOwner && onClickTransferOwnership) {
               moreActions.push({
@@ -191,19 +208,26 @@ export function MembersTable({
               <TableRow key={m.user_id} className={isOwner ? "row--creator" : undefined}>
                 <td data-label={t("col_user")}>
                   <div className="member-cell">
-                    {canDeactivateMembers && onToggleSelected ? <input type="checkbox"
-                      aria-label={t("select_member", { name: label })}
-                      checked={selectedIds.includes(m.user_id)}
-                      disabled={isOwner || isSelf}
-                      onChange={() => onToggleSelected(m.user_id)} /> : null}
-                    <div className="member-cell__avatar" aria-hidden="true" data-self={isSelf || undefined}>
-                      {label.slice(0, 1).toUpperCase()}
-                    </div>
+                    {canDeactivateMembers && onToggleSelected ? (
+                      <Checkbox
+                        aria-label={t("select_member", { name: label })}
+                        checked={selectedIds.includes(m.user_id)}
+                        disabled={isOwner || isSelf}
+                        disabledReasonId={selectReason ? selectReasonId : undefined}
+                        onCheckedChange={() => onToggleSelected(m.user_id)}
+                      />
+                    ) : null}
+                    <Avatar name={label} self={isSelf} />
                     <div className="member-cell__body">
                       <div className="member-cell__name">
                         {label}
                       </div>
                       {m.display_name ? <div className="member-cell__email">{m.email}</div> : null}
+                      {selectReason ? (
+                        <div id={selectReasonId} className="member-cell__reason">
+                          {selectReason}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </td>

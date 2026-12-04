@@ -6,7 +6,7 @@
  * Unified mobile top chrome (≡ + page title + theme toggle).
  * Not rendered on desktop (CSS @media gate via .v2-mobile-topbar / .v2-desktop-topbar).
  *
- * Matches docs/V5-mobile-fix-tech-design.md §2.1.
+ * Responsive shell contract: docs/design/menus.en-US.md#responsive-shell.
  */
 
 import { useRef } from "react";

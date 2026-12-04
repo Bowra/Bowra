@@ -3,7 +3,7 @@
 /**
  * use-preferred-model · user's currently selected LLM (provider_id:model).
  *
- * Design document: docs/M157-llm-provider-registry-design.md §3.4
+ * Design document: docs/design/chat-pipeline.en-US.md#composer-model-preference
  *
  * Dual-source strategy (same as use-providers):
  *  - localStorage `bowhead.preferred_model` (immediate effect)

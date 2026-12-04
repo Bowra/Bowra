@@ -1,5 +1,7 @@
 import { type Locator, type Page, type Route, expect, test } from "@playwright/test";
 
+import { knowledgeBase, mockKnowledgeBases } from "./_knowledge-bases";
+
 /**
  * file-management-v2 P1 — three file-page tabs' critical paths + accessibility.
  *
@@ -163,6 +165,15 @@ async function mockFilesPage(
       body: JSON.stringify({ file_id: "kbf_1" }),
     });
   });
+  // "Add to knowledge base" picks from this Space's directory: My knowledge, the Space's and the Team's defaults.
+  await mockKnowledgeBases(page, [
+    knowledgeBase({ id: "kb_my", home_id: "u_test" }),
+    knowledgeBase({ id: "kb_space", home: "space", home_id: "ws_test", audience: "space", audience_level: "edit", level: "edit", can: { add_files: true, manage: false, transfer: false, delete: false } }),
+    knowledgeBase({
+      id: "kb_team", home: "team", home_id: "team_test", audience: "team", level: isTeamAdmin ? "manage" : "use",
+      can: { add_files: isTeamAdmin, manage: isTeamAdmin, transfer: false, delete: false },
+    }),
+  ], "ws_test");
   await page.route("**/api/v1/files/**", async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -278,7 +289,7 @@ test("知识库文件在此页只能跳转，没有删除入口", async ({ page 
   await expect(kbRow.getByTestId("kb-col")).toContainText("已加入 · 可用");
   await expect(kbRow.getByRole("link", { name: "在知识库中查看" })).toHaveAttribute(
     "href",
-    "/knowledge/?scope=space&space=ws_test&file_id=kbf_kb",
+    "/knowledge/base/?file_id=kbf_kb&space=ws_test",
   );
   const kbMenu = await openRowMenu(page, kbRow);
   await expect(kbMenu.getByRole("menuitem", { name: /^删除/ })).toHaveCount(0);
@@ -457,7 +468,7 @@ test("「在新会话中使用」写入一次性 sessionStorage 并跳转对话�
   // `app/(app)/page.tsx`; `lib/composer-handoff-consumer.test.ts` guards location itself.
 });
 
-test("加入知识库：选范围 → 确认 → 提示里给出查看处理进度", async ({ page }) => {
+test("加入知识库：选知识库 → 确认 → 提示里给出查看处理进度", async ({ page }) => {
   await mockFilesPage(page);
   await page.goto("/files/");
 
@@ -467,39 +478,48 @@ test("加入知识库：选范围 → 确认 → 提示里给出查看处理进�
 
   const modal = page.getByRole("dialog");
   await expect(modal.getByText(/Q1-经营复盘\.pptx · 加入后，对话会检索并引用这份资料/)).toBeVisible();
-  // All three scopes present, personal default; space names itself, team locked for nonadmins.
-  await expect(modal.getByTestId("kb-scope-personal")).toHaveClass(/on/);
-  await expect(modal.getByTestId("kb-scope-space")).toContainText("空间 · Test Space");
-  await expect(modal.getByTestId("kb-scope-team")).toBeDisabled();
-  await expect(modal.getByTestId("kb-scope-team")).toContainText("仅团队管理员");
+  // My knowledge is the default target; knowledge bases you cannot add to stay listed but disabled.
+  await expect(modal.getByRole("radiogroup", { name: "加入到" })).toBeVisible();
+  await expect(modal.getByTestId("kb-target-kb_my")).toHaveAttribute("aria-checked", "true");
+  await expect(modal.getByTestId("kb-target-kb_team")).toBeDisabled();
 
   await modal.getByTestId("kb-add-confirm").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("已加入知识库 · Q1-经营复盘.pptx")).toBeVisible();
   await expect(page.getByRole("link", { name: "查看处理进度" })).toHaveAttribute(
     "href",
-    "/knowledge/?scope=personal&file_id=kbf_1",
+    "/knowledge/base/?file_id=kbf_1",
   );
 });
 
-test("知识库徽章带自动加入标记，且提供移出入口", async ({ page }) => {
+/** Opens the knowledge-base badge's popover (a click, not a hover, so keyboard and touch reach it) and returns it. */
+async function openKnowledgeBaseBadge(page: Page) {
+  const kbRow = page.locator('[data-file-id="art_kb"]');
+  const badge = kbRow.getByRole("button", { name: "知识库", exact: true });
+  await expect(badge).toHaveAttribute("aria-haspopup", "dialog");
+  await badge.click();
+  await expect(badge).toHaveAttribute("aria-expanded", "true");
+  return page.getByRole("dialog", { name: "知识库" });
+}
+
+test("the knowledge-base badge opens its explanation with the remove action, without opening the row", async ({ page }) => {
   await mockFilesPage(page);
   await page.goto("/files/");
 
-  const kbRow = page.locator('[data-file-id="art_kb"]');
-  // retention_hint=long_term → autojoin (dashed outline + ✨), distinguishable from manual join.
-  await expect(kbRow.locator(".cbadge.kb.auto")).toBeVisible();
-  await kbRow.locator(".cbadge.kb").hover();
-  await expect(kbRow.getByRole("button", { name: "移出知识库" })).toBeVisible();
+  const popover = await openKnowledgeBaseBadge(page);
+  await expect(popover).toContainText("此文件已加入知识库");
+  await expect(popover.getByRole("button", { name: "移出知识库" })).toBeVisible();
+  // The badge sits in a clickable row; opening it must not open the file drawer (whose close button is 关闭).
+  await expect(page.getByRole("button", { name: "关闭", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
 });
 
 test("从 Files 移出空间知识条目会发送当前空间上下文", async ({ page }) => {
   await mockFilesPage(page);
   await page.goto("/files/");
 
-  const kbRow = page.locator('[data-file-id="art_kb"]');
-  await kbRow.locator(".cbadge.kb").hover();
-  await kbRow.getByRole("button", { name: "移出知识库" }).click();
+  await (await openKnowledgeBaseBadge(page)).getByRole("button", { name: "移出知识库" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "移出知识库", exact: true })
@@ -515,9 +535,7 @@ test("移出知识库失败显示用户文案而非内部函数名", async ({ pa
   await mockFilesPage(page, { kbDeleteStatus: 403 });
   await page.goto("/files/");
 
-  const kbRow = page.locator('[data-file-id="art_kb"]');
-  await kbRow.locator(".cbadge.kb").hover();
-  await kbRow.getByRole("button", { name: "移出知识库" }).click();
+  await (await openKnowledgeBaseBadge(page)).getByRole("button", { name: "移出知识库" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "移出知识库", exact: true })
@@ -554,38 +572,6 @@ test("JSON 成品不显示任何加入知识库入口", async ({ page }) => {
   await expect(
     drawer.getByRole("button", { name: "加入知识库", exact: true }),
   ).toHaveCount(0);
-});
-
-test("知识库范围弹层关闭后重置为个人范围", async ({ page }) => {
-  await mockFilesPage(page);
-  await page.goto("/files/");
-
-  const first = page.locator('[data-file-id="art_upload"]');
-  await first.hover();
-  await first.getByTestId("kb-add").click();
-  let modal = page.getByRole("dialog");
-  await modal.getByTestId("kb-scope-space").click();
-  await expect(modal.getByTestId("kb-scope-space")).toHaveClass(/on/);
-  await modal.getByRole("button", { name: "取消", exact: true }).click();
-
-  const second = page.locator('[data-file-id="art_export"]');
-  await second.hover();
-  await second.getByTestId("kb-add").click();
-  modal = page.getByRole("dialog");
-  await expect(modal.getByTestId("kb-scope-personal")).toHaveClass(/on/);
-  await expect(modal.getByTestId("kb-scope-space")).not.toHaveClass(/on/);
-});
-
-test("团队管理员可选择团队知识库范围", async ({ page }) => {
-  await mockFilesPage(page, { isTeamAdmin: true });
-  await page.goto("/files/");
-
-  const row = page.locator('[data-file-id="art_upload"]');
-  await row.hover();
-  await row.getByTestId("kb-add").click();
-  await expect(
-    page.getByRole("dialog").getByTestId("kb-scope-team"),
-  ).toBeEnabled();
 });
 
 

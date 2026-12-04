@@ -1,9 +1,9 @@
 /**
  * KB file view P1 — KB UX cleanup interaction design §4 / designs 02, 03, 06, 01b·2c.
  *
- * Scope filter names space; deep search shows count within scope and hit location; no hits offers scope change / filename search
- * as two exits; opening hit row drawer puts hit fragment first; Use in chat shares library-file handoff;
- * ≤ 1280 hides type column; ≤ 640 uses two-line list retaining status.
+ * Deep search shows count within the knowledge base and hit location; no hits offers filename search; opening hit row
+ * drawer puts hit fragment first; Use in chat shares library-file handoff; ≤ 1280 hides type column; ≤ 640 uses two-line
+ * list retaining status.
  */
 
 import "@testing-library/jest-dom/vitest";
@@ -14,8 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeIntersectionObserver } from "@/__tests__/fake-intersection-observer";
 import { ToastContainer } from "@/components/chat/toast-container";
-import { catalogText, expectRefreshedGlyph } from "@/__tests__/catalog-glyph";
 import type { KbFileDTO, KbSearchResultChunk } from "@/lib/kb-api";
+import type { KnowledgeBaseDTO } from "@/lib/knowledge-bases-api";
 import { _clearAllToasts } from "@/lib/use-toast";
 import messagesZh from "@/messages/zh-CN.json";
 import { openRowMenu } from "@/__tests__/row-actions";
@@ -37,8 +37,6 @@ const mocks = vi.hoisted(() => ({
   deleteFile: vi.fn(),
   bulkDelete: vi.fn(),
   evictChunks: vi.fn(),
-  loadPref: vi.fn(),
-  savePref: vi.fn(),
 }));
 
 vi.mock("@/lib/canvas-pm-adapter/kb-chunk-cache", async (importOriginal) => {
@@ -80,7 +78,6 @@ vi.mock("@/lib/kb-api", async (importOriginal) => {
   return {
     ...actual,
     prepareKbChatAttachment: (...args: unknown[]) => mocks.prepareChat(...args),
-    fetchKbFiles: (...args: unknown[]) => mocks.fetchFiles(...args),
     uploadKbFile: (...args: unknown[]) => mocks.uploadFile(...args),
     searchKb: (...args: unknown[]) => mocks.searchKb(...args),
     getKbFile: (...args: unknown[]) => mocks.getKbFile(...args),
@@ -88,9 +85,13 @@ vi.mock("@/lib/kb-api", async (importOriginal) => {
     reparseKbFile: (...args: unknown[]) => mocks.reparse(...args),
     deleteKbFile: (...args: unknown[]) => mocks.deleteFile(...args),
     bulkDeleteKbFiles: (...args: unknown[]) => mocks.bulkDelete(...args),
-    loadKbFileScopePreference: (...args: unknown[]) => mocks.loadPref(...args),
-    saveKbFileScopePreference: (...args: unknown[]) => mocks.savePref(...args),
   };
+});
+
+// The knowledge base's file list; `mocks.fetchFiles` receives the list parameters.
+vi.mock("@/lib/knowledge-bases-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/knowledge-bases-api")>();
+  return { ...actual, listKnowledgeBaseFiles: (_id: string, params: unknown) => mocks.fetchFiles(params) };
 });
 
 vi.mock("./kb-me", async (importOriginal) => {
@@ -137,6 +138,24 @@ function file(overrides: Partial<KbFileDTO> = {}): KbFileDTO {
   } as KbFileDTO;
 }
 
+const KB: KnowledgeBaseDTO = {
+  id: "kbase_contracts",
+  is_default: false,
+  home: "personal",
+  home_id: "u_me",
+  name: "我的合同",
+  description: null,
+  audience: "owner",
+  audience_level: "use",
+  level: "manage",
+  owner: { user_id: "u_me", name: "我" },
+  can: { add_files: true, manage: true, transfer: true, delete: true },
+  file_count: 1,
+  failed_count: 0,
+  updated_at: "2026-09-24T05:10:00Z",
+  revision: 1,
+};
+
 function hit(overrides: Partial<KbSearchResultChunk> = {}): KbSearchResultChunk {
   return {
     chunk_id: "c_hit",
@@ -171,9 +190,6 @@ beforeEach(() => {
   installMatchMedia();
   mocks.fetchMe.mockResolvedValue({ user_id: "u_me", team_id: "team_main", is_team_admin: false });
   mocks.listDocTypes.mockResolvedValue([]);
-  // The remembered scope is personal, so the list starts there.
-  mocks.loadPref.mockResolvedValue("personal");
-  mocks.savePref.mockResolvedValue(undefined);
   mocks.fetchFiles.mockResolvedValue({ files: [file()], total: 1, has_more: false });
   mocks.searchKb.mockResolvedValue({ chunks: [], total_candidates: 0, rerank_used: true, latency_ms: 1 });
   mocks.getKbFile.mockResolvedValue(file());
@@ -196,16 +212,10 @@ afterEach(() => {
 function renderManager() {
   return render(
     <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-      <KbFilesManager />
+      <KbFilesManager knowledgeBase={KB} uploadRequest={0} />
       <ToastContainer />
     </NextIntlClientProvider>,
   );
-}
-
-/** Choose a scope through the toolbar scope filter. */
-async function selectScope(id: "personal" | "space" | "team") {
-  fireEvent.click(await screen.findByTestId("kb-scope-filter"), { detail: 0 });
-  fireEvent.click(await screen.findByTestId(`kb-scope-filter-${id}`));
 }
 
 async function deepSearch(q: string) {
@@ -213,23 +223,12 @@ async function deepSearch(q: string) {
   fireEvent.click(screen.getByRole("button", { name: new RegExp(zh.filter.deep_search) }));
 }
 
-describe("范围筛选", () => {
-  it("names the current space in the space option and explains who can search each scope", async () => {
-    renderManager();
-    fireEvent.click(await screen.findByTestId("kb-scope-filter"), { detail: 0 });
-    const space = await screen.findByTestId("kb-scope-filter-space");
-    expect(space).toHaveTextContent("空间 · 商超零售场景");
-    expect(space).toHaveAccessibleDescription(expect.stringContaining("商超零售场景的成员可检索"));
-    expect(screen.getByTestId("kb-scope-filter-personal")).toHaveAccessibleDescription(zh.files_view.hint_personal);
-  });
-});
-
 describe("内容深搜", () => {
-  it("写出范围内找到的文件数，命中片段前标出页码", async () => {
+  it("写出知识库内找到的文件数，命中片段前标出页码", async () => {
     mocks.searchKb.mockResolvedValue({ chunks: [hit()], total_candidates: 1, rerank_used: true, latency_ms: 1 });
     renderManager();
     await deepSearch("门店");
-    expect(await screen.findByTestId("kb-deep-count")).toHaveTextContent("在「个人」中找到 1 个文件");
+    expect(await screen.findByTestId("kb-deep-count")).toHaveTextContent("在「我的合同」中找到 1 个文件");
     expect(screen.getByTestId("kb-hit-loc")).toHaveTextContent("第 3 页");
   });
 
@@ -264,23 +263,15 @@ describe("内容深搜", () => {
     expect(screen.getAllByTestId("kb-hit-loc").map((el) => el.textContent)).toEqual(["章节「二、付款方式」", "第 7 段"]);
   });
 
-  it("无命中时可以换到空间里搜（保留关键词），或关闭深搜按文件名搜", async () => {
+  it("无命中时可以关闭深搜按文件名搜（保留关键词）", async () => {
     renderManager();
     await deepSearch("量子纠缠火锅配方");
-    expect(await screen.findByText("「个人」中没有找到相关内容")).toBeInTheDocument();
+    expect(await screen.findByText("「我的合同」中没有找到相关内容")).toBeInTheDocument();
     expect(screen.queryByTestId("kb-deep-count")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("kb-deep-try-scope"));
-    await waitFor(() =>
-      expect(mocks.searchKb).toHaveBeenLastCalledWith("量子纠缠火锅配方", expect.objectContaining({ scope_filter: ["space"] })),
-    );
-    expect(await screen.findByText("「商超零售场景」中没有找到相关内容")).toBeInTheDocument();
-
     const before = mocks.searchKb.mock.calls.length;
-    fireEvent.click(screen.getByTestId("kb-deep-by-name"));
-    await waitFor(() =>
-      expect(mocks.fetchFiles).toHaveBeenLastCalledWith(expect.objectContaining({ q: "量子纠缠火锅配方", scope: "space" })),
-    );
+    fireEvent.click(within(screen.getByTestId("kb-empty-deep")).getByRole("button", { name: zh.files_view.deep_by_name }));
+    await waitFor(() => expect(mocks.fetchFiles).toHaveBeenLastCalledWith(expect.objectContaining({ q: "量子纠缠火锅配方" })));
     expect(mocks.searchKb.mock.calls.length).toBe(before);
   });
 
@@ -358,44 +349,6 @@ describe("在对话中使用", () => {
   });
 });
 
-describe("Knowledge base empty states", () => {
-  it("uses the Add knowledge label for the empty Space action", async () => {
-    mocks.fetchFiles.mockResolvedValue({ files: [], total: 0, has_more: false });
-    renderManager();
-    await selectScope("space");
-    const empty = await screen.findByTestId("kb-empty-space");
-    const add = within(empty).getByRole("button", { name: "添加知识" });
-    fireEvent.click(add);
-    expect(await screen.findByTestId("kb-upload-modal")).toBeInTheDocument();
-    expect(screen.getByTestId("kb-scope-space")).toBeChecked();
-  });
-});
-
-describe("团队范围空状态", () => {
-  it("非管理员：说明由管理员上传，并可改传到个人或空间", async () => {
-    mocks.fetchFiles.mockResolvedValue({ files: [], total: 0, has_more: false });
-    renderManager();
-    await selectScope("team");
-    const empty = await screen.findByTestId("kb-empty-team");
-    await within(empty).findByText(zh.files_view.empty_team_member);
-    expect(within(empty).queryByText(zh.files_view.upload_to_team)).not.toBeInTheDocument();
-    fireEvent.click(within(empty).getByText(zh.files_view.upload_to_space));
-    // Switches the list scope to Space and opens the upload dialog.
-    await waitFor(() => expect(screen.getByTestId("kb-scope-filter")).toHaveTextContent("空间 · 商超零售场景"));
-  });
-
-  it("管理员：上传到团队，并给出三种范围说明", async () => {
-    mocks.fetchMe.mockResolvedValue({ user_id: "u_me", team_id: "team_main", is_team_admin: true });
-    mocks.fetchFiles.mockResolvedValue({ files: [], total: 0, has_more: false });
-    renderManager();
-    await selectScope("team");
-    const empty = await screen.findByTestId("kb-empty-team");
-    await within(empty).findByText(zh.files_view.upload_to_team);
-    expect(within(empty).getByText(zh.files_view.explain_team)).toBeInTheDocument();
-    expect(within(empty).queryByText(zh.files_view.upload_to_personal)).not.toBeInTheDocument();
-  });
-});
-
 describe("响应式", () => {
   it("≤ 1280 去掉类型列", async () => {
     mediaMatches = { "(max-width: 1280px)": true };
@@ -431,27 +384,21 @@ describe("响应式", () => {
 });
 
 describe("页头上传按钮（左栏导航 2b）", () => {
-  function managerWith(uploadRequest?: number) {
+  function managerWith(uploadRequest: number) {
     return (
       <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-        <KbFilesManager uploadRequest={uploadRequest} />
+        <KbFilesManager knowledgeBase={KB} uploadRequest={uploadRequest} />
       </NextIntlClientProvider>
     );
   }
 
-  it("页头持有按钮时控制栏不画上传按钮；每次请求以当前范围打开上传弹窗", async () => {
+  it("每次页头请求打开上传弹窗", async () => {
     const { rerender } = render(managerWith(0));
     await screen.findByPlaceholderText(zh.search_placeholder);
-    expect(screen.queryByRole("button", { name: new RegExp(zh.upload_button) })).not.toBeInTheDocument();
     expect(screen.queryByTestId("kb-upload-modal")).not.toBeInTheDocument();
 
     rerender(managerWith(1));
     expect(await screen.findByTestId("kb-upload-modal")).toBeInTheDocument();
-  });
-
-  it("未传 uploadRequest 时控制栏照常显示上传按钮（对照）", () => {
-    render(managerWith(undefined));
-    expect(screen.getByRole("button", { name: new RegExp(zh.upload_button) })).toBeInTheDocument();
   });
 });
 
@@ -624,22 +571,21 @@ describe("删除后撤销", () => {
   it.each([
     ["撤销", zh.toast.undo],
     ["关闭提示", "关闭"],
-  ])("删除后切换范围再%s：列表按当前范围刷新，不变回删除时的范围", async (_label, button) => {
+  ])("删除后改了排序再%s：列表按当前视图刷新，不变回删除时的视图", async (_label, button) => {
     const toastEl = await deleteFromRowMenu();
-    mocks.fetchFiles.mockImplementation(async (params: { scope?: string }) =>
-      params.scope === "team"
-        ? { files: [file({ file_id: "kbf_team", filename: "团队手册.pdf", scope: "team" } as Partial<KbFileDTO>)], total: 1, has_more: false }
+    mocks.fetchFiles.mockImplementation(async (params: { order_by?: string }) =>
+      params.order_by === "filename"
+        ? { files: [file({ file_id: "kbf_a", filename: "团队手册.pdf" })], total: 1, has_more: false }
         : { files: [file()], total: 1, has_more: false },
     );
-    await selectScope("team");
+    fireEvent.click(screen.getByText(zh.col_filename));
     expect(await screen.findByText("团队手册.pdf")).toBeInTheDocument();
 
     fireEvent.click(toastEl.getByRole("button", { name: button }));
     await waitFor(() => expect(screen.queryByTestId("toast-success")).not.toBeInTheDocument());
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    const lastListCall = mocks.fetchFiles.mock.calls.filter((call) => call[0]?.limit !== 1).at(-1);
-    expect(lastListCall?.[0]).toMatchObject({ scope: "team" });
+    expect(mocks.fetchFiles.mock.calls.at(-1)?.[0]).toMatchObject({ order_by: "filename" });
     expect(screen.getByText("团队手册.pdf")).toBeInTheDocument();
     expect(screen.queryByText("供应商合同-华东区.pdf")).toBeNull();
   });
@@ -667,36 +613,9 @@ describe("行「⋯」菜单", () => {
   });
 });
 
-// Behavior batch A: unavailable Change visibility/Delete explain reason; confirmation-first deletion carries “…”;
-// Retry parsing deletes no data and executes directly, no longer red.
+// Behavior batch A: confirmation-first deletion carries “…”; Retry parsing deletes no data and executes directly, no longer
+// red. (Disabled Move/Delete reasons: kb-files-manager.knowledge-base.test.tsx.)
 describe("行「⋯」菜单：禁用原因与危险项（行为批 A）", () => {
-  const reasonOf = (item: HTMLElement) => {
-    const id = item.getAttribute("aria-describedby");
-    return id ? document.getElementById(id)?.textContent : null;
-  };
-
-  it.each([
-    ["team", "change_scope_reason_team", "delete_reason_team"],
-    ["space", "change_scope_reason", "delete_reason"],
-    ["personal", "change_scope_reason_personal", "delete_reason_personal"],
-  ] as const)("没有权限（%s 范围）：按范围写明谁能操作，第二行常显，选中不执行", async (scope, scopeKey, deleteKey) => {
-    mocks.fetchFiles.mockResolvedValue({
-      files: [file({ scope, can_delete: false, can_change_scope: false } as never)],
-      total: 1,
-      has_more: false,
-    });
-    renderManager();
-    const row = await screen.findByTestId("kb-files-row");
-    fireEvent.click(within(row).getByRole("button", { name: zh.manager.row_menu.more }));
-    const menu = await screen.findByRole("menu");
-    const change = within(menu).getByRole("menuitem", { name: zh.manager.row_menu.change_scope });
-    const del = within(menu).getByRole("menuitem", { name: zh.manager.row_menu.delete });
-    expect(reasonOf(change)).toBe(zh.manager.row_menu[scopeKey]);
-    expect(reasonOf(del)).toBe(zh.manager.row_menu[deleteKey]);
-    fireEvent.click(del);
-    expect(screen.queryByRole("button", { name: /删除 1 个/ })).not.toBeInTheDocument();
-  });
-
   it("可删除：删除带「…」、是危险项，选中先确认；重试解析不标红", async () => {
     mocks.fetchFiles.mockResolvedValue({
       files: [file({ parse_status: "failed", parse_error_code: "timeout" } as never)],
@@ -720,72 +639,51 @@ describe("行「⋯」菜单：禁用原因与危险项（行为批 A）", () =>
 });
 
 
-describe("上传后定位", () => {
-  it("从空间列表上传个人文件后回到个人第一页并清除筛选", async () => {
-    const uploaded = file({ file_id: "kbf_new", filename: "新文件.txt", mime_type: "text/plain" });
-    let uploadedDone = false;
-    mocks.uploadFile.mockImplementation(async () => { uploadedDone = true; return uploaded; });
-    mocks.fetchFiles.mockImplementation(async (params: { scope: string; q?: string }) => ({
-      files: uploadedDone && params.scope === "personal" && !params.q ? [uploaded] : [],
-      total: uploadedDone && params.scope === "personal" ? 1 : 0, has_more: false,
-    }));
-    renderManager();
-    await selectScope("space");
-    fireEvent.change(screen.getByPlaceholderText(zh.search_placeholder), { target: { value: "旧名字" } });
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(zh.upload_button) }));
-    fireEvent.click(within(screen.getByTestId("kb-upload-modal")).getByTestId("kb-scope-personal"));
-    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(["sample"], "新文件.txt", { type: "text/plain" })] } });
-    await waitFor(() => expect(screen.getByTestId("kb-upload-submit")).not.toBeDisabled());
-    fireEvent.click(screen.getByTestId("kb-upload-submit"));
-    expect(await screen.findByText("新文件.txt", { selector: ".ftext" })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(zh.search_placeholder)).toHaveValue("");
-    expect(mocks.fetchFiles).toHaveBeenCalledWith(expect.objectContaining({ scope: "personal", offset: 0, order_by: "uploaded_at", order_dir: "desc", q: undefined }));
-    const target = new URL(mocks.push.mock.calls.at(-1)![0], "https://test.invalid");
-    expect(target.searchParams.get("scope")).toBe("personal");
-    expect(target.searchParams.has("q")).toBe(false);
-  });
-});
+describe("pagination", () => {
+  const pager = () => screen.queryByRole("navigation", { name: messagesZh.common.pagination.label });
 
-describe("pagination glyphs", () => {
-  it("renders ← before Prev and → after Next", async () => {
+  it("names the pager, its steps and its pages, marks the current page and keeps the page in the view state", async () => {
     mocks.fetchFiles.mockResolvedValue({ files: [file()], total: 45, has_more: true });
-    const { container } = renderManager();
+    renderManager();
     await screen.findByText("供应商合同-华东区.pdf");
-    const [prev, ...rest] = Array.from(container.querySelectorAll<HTMLButtonElement>(".kb-pagination .kb-pagebtn"));
-    const next = rest[rest.length - 1];
-    expectRefreshedGlyph(prev, "←", "start", catalogText("zh-CN", "knowledge_base.manager.pagination.prev"));
-    expectRefreshedGlyph(next, "→", "end", catalogText("zh-CN", "knowledge_base.manager.pagination.next"));
+    const nav = pager()!;
+    expect(nav).toHaveTextContent("1–20");
+    expect(nav).toHaveTextContent("45");
+    expect(within(nav).getByRole("button", { name: messagesZh.common.pagination.previous })).toHaveAttribute("aria-disabled", "true");
+    expect(within(nav).getByRole("button", { name: "第 1 页" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(within(nav).getByRole("button", { name: "第 3 页" }));
+    await waitFor(() => expect(mocks.fetchFiles).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 40 })));
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining("page=3"), { scroll: false });
   });
 
   it("hides the pager for a single page, an empty list and a failed load", async () => {
-    const { container, unmount } = renderManager();
+    const { unmount } = renderManager();
     await screen.findByText("供应商合同-华东区.pdf");
-    expect(container.querySelector(".kb-pagination")).toBeNull();
+    expect(pager()).toBeNull();
     unmount();
 
     mocks.fetchFiles.mockResolvedValue({ files: [], total: 0, has_more: false });
     const empty = renderManager();
     await waitFor(() => expect(mocks.fetchFiles).toHaveBeenCalled());
     await waitFor(() => expect(empty.container.querySelector(".kb-skel")).toBeNull());
-    expect(empty.container.querySelector(".kb-pagination")).toBeNull();
+    expect(pager()).toBeNull();
     empty.unmount();
 
     mocks.fetchFiles.mockRejectedValue(new Error("upstream unavailable"));
-    const failed = renderManager();
+    renderManager();
     await screen.findByTestId("kb-error");
-    expect(failed.container.querySelector(".kb-pagination")).toBeNull();
+    expect(pager()).toBeNull();
   });
 });
 
 describe("failed list load", () => {
   it("shows one error card with a retry instead of the empty state, and retry reloads the current view", async () => {
-    // Every list call fails (scope count probes use the same endpoint), then the service comes back.
+    // Every list call fails, then the service comes back.
     mocks.fetchFiles.mockRejectedValue(new Error("upstream unavailable"));
     renderManager();
     const card = await screen.findByTestId("kb-error");
-    expect(card).toHaveAttribute("role", "alert");
-    expect(card).toHaveTextContent(zh.files_view.load_failed_title);
-    expect(screen.queryByText(zh.files_view.empty_personal_title)).not.toBeInTheDocument();
+    expect(within(card).getByRole("alert")).toHaveTextContent(zh.files_view.load_failed_title);
+    expect(screen.queryByTestId("kb-empty-knowledge-base")).not.toBeInTheDocument();
     expect(screen.queryByTestId("kb-files-table")).not.toBeInTheDocument();
 
     mocks.fetchFiles.mockResolvedValue({ files: [file()], total: 1, has_more: false });

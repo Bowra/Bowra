@@ -10,9 +10,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { DisclosureChevron, useDisclosure } from "@/components/ui/disclosure";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
+import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { useNarrowViewport } from "@/components/ui/sheet";
+import { EmptyState } from "@/components/ui/state-block";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { formatDateYMD } from "@/lib/format";
 import { formatDate as formatLocaleDate } from "@/lib/locale";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -242,7 +246,7 @@ export function AccessRequestsContent() {
       () => t("withdraw_failed"),
     );
 
-  const empty = (text: string) => <div className="legacy-acr-empty acr-empty">{text}</div>;
+  const empty = (text: string) => <EmptyState title={text} />;
   const grantsText = (kind: string) => (kind === "report" ? t("grants_read") : t("grants_use"));
 
   const decisionFields = (row: AccessRequestItem, idPrefix: string) => {
@@ -275,42 +279,33 @@ export function AccessRequestsContent() {
     );
   };
 
-  const moreOptions = (row: AccessRequestItem, idPrefix: string) => {
+  /** More options of one decision (stop further requests), in the row and in the phone sheet; open state is per row. */
+  const moreOptions = (row: AccessRequestItem, actions?: ReactNode) => {
     const draft = draftFor(row.id);
-    const panelId = `${idPrefix}-more`;
-    return {
-      toggle: (
-        <button
-          type="button"
-          className="acr-x-more"
-          aria-expanded={draft.more}
-          aria-controls={panelId}
-          onClick={() => patchDraft(row.id, { more: !draft.more })}
-        >
-          {t("more_options")}
-        </button>
-      ),
-      panel: draft.more ? (
-        <div id={panelId} className="acr-x-decide-row">
-          <label className="acr-x-check">
-            <input
-              type="checkbox"
-              checked={draft.stop}
-              disabled={busy.has(row.id)}
-              onChange={(event) => patchDraft(row.id, { stop: event.target.checked })}
-            />
-            {t("stop_requests")}
-          </label>
-        </div>
-      ) : null,
-    };
+    return (
+      <MoreOptions
+        label={t("more_options")}
+        open={draft.more}
+        onOpenChange={(more) => patchDraft(row.id, { more })}
+        actions={actions}
+      >
+        <label className="acr-x-check">
+          <input
+            type="checkbox"
+            checked={draft.stop}
+            disabled={busy.has(row.id)}
+            onChange={(event) => patchDraft(row.id, { stop: event.target.checked })}
+          />
+          {t("stop_requests")}
+        </label>
+      </MoreOptions>
+    );
   };
 
   const renderApproverRow = (r: AccessRequestItem) => {
     const disabled = busy.has(r.id);
     // Nobody decides their own request; the server refuses it too.
     const canDecide = scope === "pending" && r.requester_id !== meId;
-    const more = moreOptions(r, `acr-${r.id}`);
     return (
       <div key={r.id} data-testid={`acr-row-${r.id}`} className="legacy-acr-item acr-item">
         <div className="legacy-acr-head">
@@ -355,17 +350,17 @@ export function AccessRequestsContent() {
         {canDecide && !narrow ? (
           <div className="acr-x-decide">
             <div className="acr-x-decide-row">{decisionFields(r, `acr-${r.id}`)}</div>
-            <div className="acr-x-decide-row">
-              {more.toggle}
-              <span className="acr-x-spacer" />
-              <Button size="sm" variant="secondary" disabled={disabled} onClick={() => void decide(r, "deny")}>
-                {t("action_deny")}
-              </Button>
-              <Button size="sm" variant="primary" disabled={disabled} onClick={() => void decide(r, "approve")}>
-                {disabled ? t("action_processing") : t("action_approve")}
-              </Button>
-            </div>
-            {more.panel}
+            {moreOptions(r, (
+              <>
+                <span className="acr-x-spacer" />
+                <Button size="sm" variant="secondary" disabled={disabled} onClick={() => void decide(r, "deny")}>
+                  {t("action_deny")}
+                </Button>
+                <Button size="sm" variant="primary" disabled={disabled} onClick={() => void decide(r, "approve")}>
+                  {disabled ? t("action_processing") : t("action_approve")}
+                </Button>
+              </>
+            ))}
           </div>
         ) : null}
       </div>
@@ -418,24 +413,15 @@ export function AccessRequestsContent() {
 
   return (
     <div className="legacy-acr-page" data-testid="access-requests-page">
-      <h1 className="ui-page-title legacy-access-requests-title" ref={titleRef} tabIndex={-1}>
-        {t("title")}
-      </h1>
-      <p className="ui-page-desc legacy-access-requests-desc">{t("subtitle")}</p>
+      <SettingsPageHeader titleRef={titleRef} title={t("title")} description={t("subtitle")} />
 
-      <div className="acr-x-seg" role="group" aria-label={t("scope_label")}>
+      <SegmentedControl value={scope} onValueChange={changeScope} aria-label={t("scope_label")} className="acr-x-scope">
         {tabs.map((tab) => (
-          <button
-            key={tab.scope}
-            type="button"
-            aria-pressed={scope === tab.scope}
-            onClick={() => changeScope(tab.scope)}
-            className={`acr-x-seg-btn${scope === tab.scope ? " is-active" : ""}`}
-          >
+          <Segment key={tab.scope} value={tab.scope}>
             {tab.label}
-          </button>
+          </Segment>
         ))}
-      </div>
+      </SegmentedControl>
 
       {loading ? (
         <LoadingSkeleton rows={3} label={t("loading")} />
@@ -457,7 +443,7 @@ export function AccessRequestsContent() {
           busy={busy.has(sheetFor.id)}
           grants={grantsText(sheetFor.kind)}
           fields={decisionFields(sheetFor, `acr-sheet-${sheetFor.id}`)}
-          more={moreOptions(sheetFor, `acr-sheet-${sheetFor.id}`)}
+          more={moreOptions(sheetFor)}
           returnFocusRef={sheetReturnRef}
           onApprove={() => void decide(sheetFor, "approve")}
           onDeny={() => void decide(sheetFor, "deny")}
@@ -483,7 +469,7 @@ function DecisionSheet({
   busy: boolean;
   grants: string;
   fields: ReactNode;
-  more: { toggle: ReactNode; panel: ReactNode };
+  more: ReactNode;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   onApprove: () => void;
   onDeny: () => void;
@@ -505,8 +491,7 @@ function DecisionSheet({
           {row.label} · {grants}
         </p>
         {fields}
-        {more.toggle}
-        {more.panel}
+        {more}
         <div className="acr-x-sheet-actions">
           <Button variant="primary" disabled={busy} onClick={onApprove}>
             {busy ? t("action_processing") : t("action_approve")}
@@ -517,5 +502,39 @@ function DecisionSheet({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The More options disclosure: its trigger opens the extra choices below it (`useDisclosure`, so the trigger can share a
+ * row with the decision buttons in `actions`). Open state belongs to the caller, so the row and its phone sheet agree.
+ */
+function MoreOptions({
+  label,
+  open,
+  onOpenChange,
+  actions,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const disclosure = useDisclosure({ open, onOpenChange });
+  return (
+    <>
+      <div className="acr-x-decide-row">
+        <button {...disclosure.triggerProps} className="acr-x-more">
+          <DisclosureChevron open={open} />
+          {label}
+        </button>
+        {actions}
+      </div>
+      <div {...disclosure.panelProps} className="acr-x-decide-row">
+        {children}
+      </div>
+    </>
   );
 }

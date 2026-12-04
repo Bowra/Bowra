@@ -1,15 +1,15 @@
 # Ajouter un outil MCP d’équipe
 
-Les propriétaires et administrateurs peuvent ajouter un outil MCP dans **Centre de capacités → Outils → Gérer les sources d’outils** pour que les Agents utilisent certaines capacités d’un service externe. Vous ajoutez le service et ses outils sélectionnés ; cela ne donne pas automatiquement aux membres un accès à un compte de ce service.
+Les propriétaires et administrateurs peuvent ajouter un outil MCP dans **Centre de capacités → Outils → Gérer les connexions d’outils d’équipe** pour que les Agents utilisent certaines capacités d’un service externe. Vous ajoutez le service et ses outils sélectionnés ; cela ne donne pas automatiquement aux membres un accès à un compte de ce service.
 
 Si chaque membre doit utiliser son propre compte sur le service plutôt qu’un compte partagé, les membres peuvent s’authentifier dans **Mes connexions** ; voir [Connecter un service MCP personnel](personal-mcp.fr-FR.md).
 
 ## Ajouter le service et sélectionner les outils
 
-1. Ouvrez **Centre de capacités → Outils → Gérer les sources d’outils**, onglet **Sources d’outils externes**, puis **Ajouter un outil MCP**.
+1. Ouvrez **Centre de capacités → Outils → Gérer les connexions d’outils d’équipe**, onglet **Sources d’outils externes**, puis **Ajouter un outil MCP**.
 2. Choisissez **Serveur MCP** et saisissez son adresse. Si nécessaire, fournissez les identifiants ou terminez l’autorisation demandée.
-3. Attendez le chargement des outils, puis sélectionnez ceux nécessaires aux Agents.
-4. Saisissez un nom de source et confirmez. La liste permet ensuite de la consulter, de tester sa connexion, de la désactiver ou de la modifier.
+3. Choisissez **Lire les outils**, attendez le chargement des outils, puis sélectionnez ceux nécessaires aux Agents.
+4. Saisissez un nom de source et confirmez. La liste permet ensuite de la consulter, de tester sa connexion, de la désactiver ou de la modifier. Si vous fermez l’assistant après avoir saisi une adresse ou lu les outils, il demande d’abord **Abandonner ces modifications ?**
 
 Les identifiants enregistrés ne peuvent pas être relus ou affichés. Utilisez uniquement des services de confiance et les droits minimaux. Le cloud exige des adresses HTTPS publiques ; les déploiements internes acceptent les adresses internes.
 Si le service utilise OAuth, connectez un compte dont les contenus accessibles peuvent être partagés avec l’équipe. Les agents des membres autorisés utilisent les droits de ce compte. Après l’autorisation, choisissez les outils de la source, enregistrez la sélection, puis activez la source. Pour parcourir une longue liste, filtrez par catégorie et sélectionnez ou désélectionnez les résultats affichés. Si le service refuse l’adresse de retour, ouvrez Bowhead via une adresse publique HTTPS vérifiée, puis relancez l’autorisation.
@@ -79,7 +79,7 @@ Lorsque votre déploiement active les outils de workflow n8n, une source MCP con
 3. Sélectionnez **Examiner** à côté d’un workflow. Choisissez sa catégorie selon ce qu’il fait aux données, rédigez la description que lit le modèle et vérifiez le schéma d’entrée : les champs du corps de la requête webhook. Le brouillon liste les champs que lit la version publiée ; ajoutez les types et marquez les champs obligatoires.
 4. Sélectionnez **Approuver**. Le workflow devient un outil à partir de la tâche suivante.
 
-L’assistant peut utiliser les workflows approuvés dans n’importe quelle tâche. Pour donner à un Agent personnalisé les workflows d’une source, créez un Plugin à partir du modèle **Workflows n8n** dans **Paramètres de l’équipe → Plugins**, puis sélectionnez ce Plugin dans l’Agent.
+L’assistant peut utiliser les workflows approuvés dans n’importe quelle tâche. Pour donner à un Agent personnalisé les workflows d’une source, créez un Plugin à partir du modèle **Workflows n8n** dans **Centre des capacités → Plugins → Gérer les plugins de l’équipe**, puis sélectionnez ce Plugin dans l’Agent.
 
 À savoir :
 

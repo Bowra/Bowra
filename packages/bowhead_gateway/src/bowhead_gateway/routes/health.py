@@ -154,7 +154,7 @@ def _health_runtime_info() -> dict[str, str | bool | None]:
 async def metrics() -> PlainTextResponse:
     """Prometheus text format 0.0.4 —— 默认关，env `BOWHEAD_METRICS_ENDPOINT_ENABLED=1` 打开.
 
-    设计见 docs/metrics-outlet-design.md. v1 不做鉴权，建议部署侧走内网 scraper.
+    Deployment settings: deploy/deploy.en-US.md#gateway-metrics.
     """
     if (os.environ.get("BOWHEAD_METRICS_ENDPOINT_ENABLED") or "0") != "1":
         raise HTTPException(status_code=404, detail="metrics endpoint disabled")

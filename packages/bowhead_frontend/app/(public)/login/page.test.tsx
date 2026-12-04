@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const pushMock = vi.fn();
+const translate = (key: string, values?: { emails?: string }) => values?.emails ? `${key} ${values.emails}` : key;
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock }) }));
 vi.mock("next-intl", () => ({
   useLocale: () => "en-US",
-  useTranslations: () => (k: string) => k,
+  useTranslations: () => translate,
 }));
 
 const diagnosticsCapability = { enabled: false };
@@ -21,6 +22,8 @@ vi.mock("@/lib/use-error-diagnostics-capability", () => ({
 
 const loginMock = vi.fn();
 const oauthMock = vi.fn();
+const wecomStartMock = vi.fn();
+const wecomResultMock = vi.fn();
 const bootstrapMock = vi.fn();
 const loginCapabilitiesMock = vi.fn();
 vi.mock("@/lib/auth-api", async () => {
@@ -31,6 +34,8 @@ vi.mock("@/lib/auth-api", async () => {
     getLoginCapabilities: (...a: unknown[]) => loginCapabilitiesMock(...a),
     loginUser: (...a: unknown[]) => loginMock(...a),
     oauthLoginRedirect: (...a: unknown[]) => oauthMock(...a),
+    wecomLoginRedirect: (...a: unknown[]) => wecomStartMock(...a),
+    wecomLoginResult: (...a: unknown[]) => wecomResultMock(...a),
     resendVerificationEmail: vi.fn(async () => ({ ok: true })),
   };
 });
@@ -486,4 +491,68 @@ describe("LoginPage email-verify wiring", () => {
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(resolveRedirect).toBeTypeOf("function");
   });
+});
+
+
+it("shows WeCom sign-in only when the server advertises it", async () => {
+  render(<LoginPage />);
+  await screen.findByRole("button", { name: "login.oauth_feishu" });
+  expect(screen.queryByRole("button", { name: "login.oauth_wecom" })).toBeNull();
+});
+
+it("starts WeCom sign-in with the requested destination", async () => {
+  loginCapabilitiesMock.mockResolvedValue({ oauth_providers: [], enterprise_oidc: false, enterprise_wecom: true });
+  wecomStartMock.mockRejectedValue(new Error("unavailable"));
+  window.history.replaceState({}, "", "/login/?next=/team/");
+  render(<LoginPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "login.oauth_wecom" }));
+  expect(wecomStartMock).toHaveBeenCalledWith("/team/");
+  expect((await screen.findByTestId("auth-error-message")).textContent).toBe("login.wecom_unavailable");
+});
+
+it("shows the returned WeCom email in the browser after an unmatched sign-in", async () => {
+  const attemptId = "a".repeat(64);
+  window.history.replaceState({}, "", `/login/?wecom_login=wait&wecom_attempt=${attemptId}&next=%2Fteam%2F`);
+  wecomResultMock.mockResolvedValue({ outcome: "unknown_email", emails: ["member@example.test"] });
+  render(<LoginPage />);
+  expect((await screen.findByTestId("auth-error-message")).textContent).toBe("login.wecom_unknown_email member@example.test");
+  expect(wecomResultMock).toHaveBeenCalledWith(attemptId, expect.any(AbortSignal));
+  expect(window.location.search).toBe("?next=%2Fteam%2F");
+});
+
+
+it("starts WeCom authorization automatically once in an embedded browser", async () => {
+  const agent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 WxWork/5.0");
+  try {
+    loginCapabilitiesMock.mockResolvedValue({ oauth_providers: [], enterprise_oidc: false, enterprise_wecom: true });
+    wecomStartMock.mockRejectedValue(new Error("unavailable"));
+    window.history.replaceState({}, "", "/login/?next=/team/");
+    render(<LoginPage />);
+    expect((await screen.findByTestId("auth-error-message")).textContent).toBe("login.wecom_unavailable");
+    expect(wecomStartMock).toHaveBeenCalledExactlyOnceWith("/team/", true);
+    expect(new URLSearchParams(window.location.search).get("wecom_auto")).toBe("off");
+    fireEvent.click(screen.getByRole("button", { name: "login.oauth_wecom" }));
+    expect(wecomStartMock).toHaveBeenLastCalledWith("/team/");
+  } finally {
+    agent.mockRestore();
+  }
+});
+
+it.each([
+  { userAgent: "Mozilla/5.0", enabled: true, query: "" },
+  { userAgent: "wxwork/5.0", enabled: false, query: "" },
+  { userAgent: "wxwork/5.0", enabled: true, query: "?wecom_auto=off" },
+  { userAgent: "wxwork/5.0", enabled: true, query: "?wecom_login=expired" },
+])("skips automatic WeCom sign-in when the entry, browser or navigation disallows it", async ({ userAgent, enabled, query }) => {
+  const agent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+  try {
+    loginCapabilitiesMock.mockResolvedValue({ oauth_providers: ["feishu"], enterprise_oidc: false, enterprise_wecom: enabled });
+    window.history.replaceState({}, "", `/login/${query}`);
+    render(<LoginPage />);
+    await screen.findByRole("button", { name: "login.oauth_feishu" });
+    if (query.includes("expired")) await screen.findByTestId("auth-error-message");
+    expect(wecomStartMock).not.toHaveBeenCalled();
+  } finally {
+    agent.mockRestore();
+  }
 });

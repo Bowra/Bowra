@@ -22,6 +22,8 @@ vi.mock("@/lib/admin-access-api", () => ({
   createResourceGrant: vi.fn(),
   explainPermission: vi.fn(),
 }));
+vi.mock("@/lib/admin-spaces-api", () => ({ fetchTeamSpaces: vi.fn(async () => []), fetchTeamSpacesPage: vi.fn() }));
+vi.mock("@/lib/admin-members-api", () => ({ fetchAdminMembers: vi.fn(async () => ({ items: [] })) }));
 vi.mock("@/lib/auth/use-auth-redirect", () => ({ useAuthRedirect: () => ({ status: "authed" }) }));
 vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
 
@@ -52,12 +54,12 @@ describe("访问控制：移除组成员与撤销授权前确认", () => {
       reopen: () => chooseRowAction("li.na@example.com 的更多操作", "移除…"),
     });
     await waitFor(() => expect(api.removeGroupMember).toHaveBeenCalledTimes(1));
-    await chooseRowAction(/^kb_scope .* 的更多操作$/, "撤销…", { danger: true });
+    await chooseRowAction("scope_abcdef123456 · 财务组 的更多操作", "撤销…", { danger: true });
     await expectConfirmGate({
       action: api.revokeResourceGrant,
       dialogName: "撤销这条授权？",
       confirmName: "撤销",
-      reopen: () => chooseRowAction(/^kb_scope .* 的更多操作$/, "撤销…"),
+      reopen: () => chooseRowAction("scope_abcdef123456 · 财务组 的更多操作", "撤销…"),
     });
     await waitFor(() => expect(api.revokeResourceGrant).toHaveBeenCalledWith("grt_1"));
   });

@@ -37,8 +37,12 @@ vi.mock("@/lib/kb-capabilities-api", async (importOriginal) => {
 vi.mock("@/components/shell/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("@/components/knowledge/kb-files-manager", () => ({
-  KbFilesManager: () => <div data-testid="stub-files" />,
+vi.mock("@/components/knowledge/bases/kb-directory", () => ({
+  KbDirectory: () => <div data-testid="stub-directory" />,
+}));
+vi.mock("@/components/knowledge/bases/use-knowledge-bases", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/knowledge/bases/use-knowledge-bases")>()),
+  useKnowledgeBaseDirectory: () => ({ directory: null, loading: true, error: null, refresh: vi.fn() }),
 }));
 vi.mock("@/components/knowledge/matrix/matrix-tab", () => ({
   MatrixTab: () => <div />,
@@ -138,7 +142,7 @@ describe("/knowledge · kb 能力提示条", () => {
     expect(screen.getByText("加入 Space 后即可使用知识库")).toBeInTheDocument();
     expect(screen.getByText(/你目前尚未加入任何 Space/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "刷新访问权限" })).toBeInTheDocument();
-    expect(screen.queryByTestId("stub-files")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("stub-directory")).not.toBeInTheDocument();
     expect(mocks.fetchKbCapabilities).not.toHaveBeenCalled();
   });
 });

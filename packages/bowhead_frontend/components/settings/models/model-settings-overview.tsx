@@ -377,12 +377,24 @@ export function ModelSettingsOverview({
     // A pass keeps its date: it stays valid until the connection changes (2026-11-25).
     const verifiedAt = (state === "verified" || state === "aged") ? listDate(observedAt) : null;
     const label = <>{t(`capability_${capability}`)} · {t(`fact_${FACT_STATES.has(state) ? state : "unknown"}`)}{verifiedAt ? ` · ${verifiedAt.label}` : null}</>;
-    // A state that asks for action says why and verifies just this item (walk W2).
+    // A state that asks for action says why, and a 验证 button beside it verifies just this item (walk W2). The state
+    // itself stays a status: reading it never starts a test.
     const reason = state === "stale" || state === "failed" || state === "unknown" ? t(`fact_reason_${state}`) : null;
+    const status = <span className={`overview-state fact-${state}`} title={reason ?? verifiedAt?.title}>{label}</span>;
     return reason && onVerifyCapability
-      ? <button type="button" className={`overview-state fact-${state} is-action`} key={capability} title={reason} aria-label={`${modelId} ${t(`capability_${capability}`)}: ${reason}`}
-        disabled={configurationActionsDisabled} onClick={() => onVerifyCapability(runtimeKey, modelId, capability)}>{label}</button>
-      : <span className={`overview-state fact-${state}`} key={capability} title={verifiedAt?.title}>{label}</span>;
+      ? <span className="overview-state-item" key={capability}>
+          {status}
+          <button
+            type="button"
+            className="btn ghost sm overview-verify-item"
+            aria-label={t("verify_item", { model: modelId, capability: t(`capability_${capability}`), reason })}
+            disabled={configurationActionsDisabled}
+            onClick={() => onVerifyCapability(runtimeKey, modelId, capability)}
+          >
+            {t("verify_one")}
+          </button>
+        </span>
+      : <span className="overview-state-item" key={capability}>{status}</span>;
   };
   const useLink = (link: ConnectionUseLink | undefined, labelKey: string) => link
     ? <a className="overview-uses-link" href={appPath(link.href)} onClick={(event) => { event.preventDefault(); link.open(); }}>{t(labelKey)}</a>

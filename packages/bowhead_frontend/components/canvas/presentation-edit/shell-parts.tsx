@@ -37,13 +37,14 @@ export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, 
     const next = event.key === "ArrowDown" || event.key === "ArrowRight" ? number + 1
       : event.key === "ArrowUp" || event.key === "ArrowLeft" ? number - 1
         : event.key === "Home" ? 1 : event.key === "End" ? count : null;
-    if (next === null || next < 1 || next > count) return;
+    if (next === null) return;
     event.preventDefault();
+    if (next < 1 || next > count) return;
     onSelect(next);
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-rail-page="${next}"]`)?.focus());
   };
   return (
-    <nav className={styles.strip} aria-label={t("pages")}>
+    <nav className="presentation-slide-strip" aria-label={t("pages")}>
       <ol className={styles.stripList} ref={listRef}>
         {Array.from({ length: count }, (_, index) => index + 1).map((number) => {
           const current = number === page;

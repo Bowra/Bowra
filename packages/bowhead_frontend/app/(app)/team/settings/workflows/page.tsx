@@ -19,7 +19,7 @@
  * off shows “功能未开启”, not empty list, avoiding implication nothing ever solidified.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -45,12 +45,17 @@ import {
 import { fetchMe } from "@/lib/auth-api";
 import { appPath } from "@/lib/base-path";
 import { SettingsShell } from "@/components/settings/settings-shell";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { ErrorNotice } from "@/components/error-notice";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { EmptyState } from "@/components/ui/state-block";
 import { formatDateYMD, formatByteSize } from "@/lib/format";
 import { FormBadge, VerdictBadge, VisBadge } from "@/components/workflow-solidify/wf-shared";
 import { ShareDialog } from "@/components/share/share-dialog";
@@ -188,6 +193,7 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
   const [err, setErr] = useState<ErrorPresentation | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const reasonId = useId();
 
   // CAS keys (PRD §3.2: admin approves that specific content); 409 = author overwrote, refresh and review again.
   const keys: ApprovalCasKeys = isUpdate
@@ -311,43 +317,15 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
       </div>
 
       {rejectOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t("approval_reject_title", { name: row.display_name || row.name })}
-          style={{
-            position: "fixed", inset: 0, zIndex: 80, display: "grid", placeItems: "center",
-            background: "rgba(22,19,16,0.35)",
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setRejectOpen(false);
-          }}
-        >
-          <div style={{
-            width: 420, maxWidth: "92vw", background: "var(--c-surface)", borderRadius: 14,
-            border: "1px solid var(--c-line)", padding: "18px 20px",
-            boxShadow: "0 18px 50px -12px rgba(22,19,16,0.25)",
-          }}>
-            <h3 style={{ margin: 0, fontSize: "0.9375rem", color: "var(--c-ink)" }}>
-              {t("approval_reject_title", { name: row.display_name || row.name })}
-            </h3>
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder={t("approval_reject_placeholder")}
-              rows={3}
-              style={{
-                width: "100%", marginTop: 12, resize: "vertical", fontSize: "0.8125rem", lineHeight: 1.5,
-                padding: "8px 10px", borderRadius: 8, border: "1px solid var(--c-line)",
-                background: "var(--c-bg)", color: "var(--c-ink)", fontFamily: "inherit",
-              }}
-            />
-            <div style={{ display: "flex", gap: 10, marginTop: 14, justifyContent: "flex-end" }}>
-              <Button size="sm" variant="ghost" onClick={() => setRejectOpen(false)}>
-                {t("approval_cancel")}
-              </Button>
+        <Dialog
+          title={t("approval_reject_title", { name: row.display_name || row.name })}
+          onClose={() => setRejectOpen(false)}
+          width={420}
+          footer={
+            <>
+              <Button onClick={() => setRejectOpen(false)}>{t("approval_cancel")}</Button>
               <Button
-                size="sm"
+                variant="primary"
                 disabled={busy || !reason.trim()}
                 onClick={() => {
                   setRejectOpen(false);
@@ -356,9 +334,13 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
               >
                 {t("approval_reject_confirm")}
               </Button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <Field id={reasonId} label={t("approval_reject_placeholder")} required>
+            <Textarea value={reason} onValueChange={setReason} rows={3} />
+          </Field>
+        </Dialog>
       ) : null}
     </div>
   );
@@ -432,20 +414,6 @@ function RecipeRow({
         />
         {/* Unapproved rows omit sharing entry (server set_audience gate also 422; consolidated entry prevents accidental action). */}
       </div>
-    </div>
-  );
-}
-
-function EmptyState() {
-  const t = useTranslations("settings.workflows");
-  return (
-    <div className="legacy-ai-wf-empty ai-wf-empty">
-      <h3 className="legacy-ai-sa-empty-title ai-wf-empty-title">
-        {t("empty_title_team")}
-      </h3>
-      <p className="legacy-ai-wf-empty-body ai-wf-empty-body">
-        {t("empty_body_team")}
-      </p>
     </div>
   );
 }
@@ -617,18 +585,26 @@ export default function WorkflowsSettingsPage() {
   };
 
   return (
-    <SettingsShell active="workflows" title={t("title")}>
+    // The route draws the head, so the title stays while the team role is checked; the return link to Skills sits in
+    // its crumb.
+    <SettingsShell
+      active="workflows"
+      title={t("title")}
+      header={
+        <SettingsPageHeader
+          title={t("title")}
+          description={
+            <>
+              {t("subtitle")}{" "}
+              <a href={appPath("/skills/?scope=mine")} className="legacy-ai-wf-accent ai-wf-link">
+                {t("personal_hint_link")}
+              </a>
+            </>
+          }
+        />
+      }
+    >
       <div className="legacy-ai-tools-root ai-tools">
-
-        <header className="ui-page-head legacy-workflows-head">
-          <h1 className="ui-page-title legacy-workflows-title">{t("title")}</h1>
-          <p className="ui-page-desc legacy-workflows-desc">
-            {t("subtitle")}{" "}
-            <a href={appPath("/skills/?scope=mine")} className="legacy-ai-wf-accent ai-wf-link">
-              {t("personal_hint_link")}
-            </a>
-          </p>
-        </header>
 
         {error ? (
           <ErrorNotice
@@ -670,7 +646,8 @@ export default function WorkflowsSettingsPage() {
             </div>
 
             {team.length === 0 ? (
-              <EmptyState />
+              // Loaded with nothing in it; shown on arrival, so it is not announced.
+              <EmptyState title={t("empty_title_team")} body={t("empty_body_team")} announce="off" />
             ) : (
               <div className="legacy-ai-ds-list ai-card-list">
                 {team.map((r) => (

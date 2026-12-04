@@ -2744,7 +2744,7 @@ export function getAgentKnowledgeSources(agentId: string, query: string, selecte
   return json<import("./agent-knowledge-sources").KnowledgeSourceCatalog>(`/api/v1/agents/${encodeURIComponent(agentId)}/knowledge-sources?${params}`, { signal });
 }
 
-/** The selected-knowledge-base picker (FEATURE_KNOWLEDGE_BASES): what the editor can use across their Spaces, grouped. */
+/** The selected-knowledge-base picker: what the editor can use across their Spaces, grouped. */
 export function getAgentKnowledgeBaseSources(agentId: string, signal?: AbortSignal) {
   return json<import("./agent-knowledge-sources").KnowledgeBaseSourceCatalog>(`/api/v1/agents/${encodeURIComponent(agentId)}/knowledge-base-sources`, { signal });
 }

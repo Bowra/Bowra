@@ -78,7 +78,6 @@ async def stores(tmp_path):
 
 @pytest.fixture
 def client(stores, monkeypatch):
-    monkeypatch.setenv("FEATURE_DOCX_INLINE_EDIT", "1")
     store, sessions = stores
     app = FastAPI()
     app.include_router(results_routes.owner_router, prefix="/api/v1")
@@ -121,19 +120,6 @@ async def _agent_document(store: ArtifactStore, turn: str = "t1", target: str | 
 def _edit(inventory: dict, before: str, after: str) -> dict:
     paragraph = next(item for item in inventory["paragraphs"] if item["text"].startswith(before[:4]))
     return {"key": paragraph["key"], "expect": before, "text": after}
-
-
-async def test_the_switch_closes_both_routes(stores, client, monkeypatch):
-    store, _ = stores
-    http, _, _ = client
-    document = await _agent_document(store)
-    monkeypatch.setenv("FEATURE_DOCX_INLINE_EDIT", "0")
-    for path, body in (
-        (INVENTORY, {"artifact_id": document.id}),
-        (EDITS, {"artifact_id": document.id, "edits": [{"key": "k", "expect": "", "text": ""}]}),
-    ):
-        response = http.post(path, json=body)
-        assert response.status_code == 404 and response.json()["detail"]["error"]["code"] == "document_edit_disabled"
 
 
 async def test_a_saved_edit_is_the_next_version_and_stays_listed_for_the_lead(stores, client):

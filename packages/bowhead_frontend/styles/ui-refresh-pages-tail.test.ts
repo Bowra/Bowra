@@ -84,7 +84,9 @@ describe("调用点：原内联样式已移走，只剩按数据变化的宽度"
     expect(read("components/settings/access-boundary.tsx")).not.toContain("style=");
     const shell = read("components/settings/settings-shell.tsx");
     expect(shell).not.toContain('style={{ color: "var(--c-ink-2)" }}');
-    expect(shell.match(/legacy-settings-gate ui-settings-gate/g)).toHaveLength(3);
+    // The gate states are the shared EmptyState (error, forbidden) and LoadingSkeleton (checking).
+    expect(shell.match(/<EmptyState\b/g)).toHaveLength(2);
+    expect(shell).toContain("<LoadingSkeleton");
   });
 
   it("Notice / Field 接收 className；导出、邮件服务、空间访问的提示条与字段不再写内联样式", () => {
@@ -143,18 +145,8 @@ describe("页面级状态（Page Layout Spec 第 4 节）", () => {
     expect(on(".ui-boundary-primary-action")).toMatchObject({ background: "var(--c-accent)", color: "var(--c-accent-ink)" });
   });
 
-  it("无权限不是错误：管理控制台无权限图标用中性底；设置页无权限说明是中性提示", () => {
-    expect(on(".admin-route-state.is-forbidden .admin-route-state__mark")).toEqual({ background: "var(--c-fill-2)", color: "var(--c-ink-3)" });
-    // Read failure retains error color: base rule (0,3,0) overrides globals.css error color; is-error must restore original values.
-    expect(on(".admin-route-state.is-error .admin-route-state__mark")).toEqual({ background: "var(--c-err-soft)", color: "var(--c-err)" });
-    expect(on(".admin-route-state h1")).toMatchObject({ "font-family": "var(--font-control)" });
-    expect(on(".ui-access-state .ui-access-state-body")).toMatchObject({ background: "var(--c-fill-1)", color: "var(--c-ink-2)", border: "0" });
-    expect(on(".ui-settings-gate:not(.ui-settings-gate--checking)")).toMatchObject({ "text-align": "center", "box-shadow": "0 0 0 var(--hairline) var(--c-separator)" });
-  });
-
-  it("文件页状态：标题 14/600、说明 12.5；技能页分组计数改系统字", () => {
-    expect(on(".f-state p b")).toMatchObject({ "font-size": "0.875rem" });
-    expect(on(".f-state p")).toMatchObject({ "font-size": "0.78125rem" });
+  it("skills page group count uses the system font (files states are the shared EmptyState)", () => {
+    expect(on(".f-body > .f-pagination")).toMatchObject({ "border-top": "var(--hairline) solid var(--c-separator)" });
     expect(on(".sset .sgroup-head .gcount")).toMatchObject({ "font-family": "var(--font-control)" });
   });
 });

@@ -357,8 +357,10 @@ def sandbox(monkeypatch, tmp_path):
     transform.parent.mkdir(parents=True)
     transform.write_bytes(TRANSFORM)
     monkeypatch.setenv("BOWHEAD_EXPORT_FRONTEND_DIR", str(tmp_path / "runtime"))
-    (tmp_path / "work").mkdir()
-    monkeypatch.setenv("BOWHEAD_SKILL_WORKDIR_ROOT", str(tmp_path / "work"))
+    workdir = tmp_path / "sandbox"
+    workdir.mkdir()
+    monkeypatch.delenv("BOWHEAD_SKILL_WORKDIR_ROOT", raising=False)
+    monkeypatch.setenv("BOWHEAD_INSTALL_DIR", str(tmp_path))
     monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_URL", "http://executor.invalid")
     monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "token")
     hs._transform_cache.clear()
@@ -366,6 +368,7 @@ def sandbox(monkeypatch, tmp_path):
     behaviour: dict[str, Any] = {"readiness": {"document_slots": 2}}
 
     async def capabilities(self) -> dict:
+        assert self.root == workdir.resolve()
         if "readiness_error" in behaviour:
             raise behaviour["readiness_error"]
         return behaviour["readiness"]

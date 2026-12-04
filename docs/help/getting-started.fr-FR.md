@@ -41,7 +41,7 @@ Un brouillon avec des références `@` ou `/` peut aussi afficher une copie en l
 
 ## Choisir un Agent, une méthode ou un outil
 
-Lorsque le champ de saisie propose des raccourcis, tapez `@` pour choisir un Agent et `/` pour une méthode, un outil ou une capacité disponible. Une entrée grisée est indisponible ; l’explication du menu vous indique pourquoi. Les ressources choisies deviennent des pastilles. Sélectionnez une pastille, ou placez-y le focus avec Tab et appuyez sur Entrée, pour renseigner les paramètres obligatoires. **Appliquer les paramètres** met le brouillon à jour ; vous devez encore envoyer la tâche.
+Lorsque le champ de saisie propose des raccourcis, tapez `@` pour choisir un Agent et `/` pour un Skill, un résultat ou un outil disponible. Une entrée grisée est indisponible ; l’explication du menu vous indique pourquoi. Les ressources choisies deviennent des pastilles. Sélectionnez une pastille, ou placez-y le focus avec Tab et appuyez sur Entrée, pour renseigner les paramètres obligatoires. **Appliquer les paramètres** met le brouillon à jour ; vous devez encore envoyer la tâche.
 
 Si la tâche nécessite un espace de travail Datarc, choisissez-le dans la liste proposée. La tâche d’origine et ses pièces jointes sont conservées pendant ce choix. Un fichier retiré, une autorisation modifiée ou des éléments de tâche expirés peuvent empêcher la reprise.
 

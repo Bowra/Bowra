@@ -122,7 +122,10 @@ describe("记忆页行尾「⋯」", () => {
     const menu = await openRowMenu("「周报只看前 10 名门店。」的更多操作");
     expect(menuItemNames(menu)).toEqual(["恢复", "永久删除…"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "永久删除…" }));
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    // The shared confirmation dialog, Cancel focused first.
+    // Permanent deletion is a danger confirmation, so an alertdialog.
+    const dialog = await screen.findByRole("alertdialog", { name: /永久删除/ });
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" })));
     await waitFor(() => expect(api.permanentDeleteMemoryItem).not.toHaveBeenCalled());
   });
 });

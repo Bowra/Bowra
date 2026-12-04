@@ -46,6 +46,26 @@ const ITEM = {
   manager_url: null,
 };
 
+const SYSTEM_ITEM = {
+  ...ITEM,
+  agent_id: "system:coach",
+  display_name: "Coach",
+  summary: "Builds and improves Agents.",
+  source: { kind: "system" as const, owner_label: null, owner_user_id: null },
+  risk: { level: "managed", reasons: [] },
+  assignment: { status: "system_required" as const, source: "system", row_version: null },
+  availability: { discoverable: true, hireable: false, runnable: true, reasons: [] },
+  actions: { ...ITEM.actions, hire: false },
+};
+
+const REPORT_CAPABILITY = {
+  id: "cap_report",
+  label_key: "cap_report",
+  label: "撰写报告",
+  category: "output",
+  verification_status: "derived_unverified" as const,
+};
+
 function result(
   items = [ITEM],
   nextCursor: string | null = null,
@@ -83,7 +103,10 @@ function result(
 describe("AgentMarketplace", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/agents/marketplace/");
-    vi.mocked(listAgentCatalog).mockResolvedValue(result());
+    // Two capability values, so the filter dialog has a group that can narrow the list.
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM], null, {
+      facets: [{ ...ITEM.capabilities[0], count: 1 }, { ...REPORT_CAPABILITY, count: 1 }],
+    }));
     vi.mocked(hireAgent).mockResolvedValue({
       kind: "agent_assignment_mutation",
       schema_version: 1,
@@ -104,7 +127,6 @@ describe("AgentMarketplace", () => {
     expect((await screen.findAllByRole("heading", { name: "Finance Partner" })).length).toBeGreaterThan(0);
     expect(screen.getAllByText("查询与分析数据").length).toBeGreaterThan(0);
     expect(screen.getAllByText("待验证").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/创建者原文/).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain("bi_query");
   });
 
@@ -214,12 +236,17 @@ describe("AgentMarketplace", () => {
   });
 
   it("opens a complete filter dialog and applies its draft state", async () => {
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM, SYSTEM_ITEM] as never, null, {
+      facets: [{ ...ITEM.capabilities[0], count: 2 }, { ...REPORT_CAPABILITY, count: 1 }],
+    }));
     renderIntl(<AgentMarketplace />);
     await screen.findAllByRole("heading", { name: "Finance Partner" });
     const trigger = await screen.findByRole("button", { name: /^筛选/ });
 
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "找到适合当前工作的智能体" });
+    expect(within(dialog).getByRole("group", { name: "职责" })).toBeTruthy();
+    expect(within(dialog).getByRole("radio", { name: "全部" })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("radio", { name: "团队创建" }));
     fireEvent.click(within(dialog).getByRole("radio", { name: /查询与分析数据/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "查看匹配智能体" }));
@@ -289,7 +316,7 @@ describe("AgentMarketplace", () => {
   });
 
   it("filters by category from the toolbar menu button (no native select, no inline chip strip)", async () => {
-    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM], null, { domains: [{ id: "finance", count: 1 }] }));
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM], null, { domains: [{ id: "finance", count: 1 }, { id: "general", count: 1 }] }));
     renderIntl(<AgentMarketplace />);
 
     await screen.findAllByRole("heading", { name: "Finance Partner" });
@@ -314,33 +341,163 @@ describe("AgentMarketplace", () => {
 
     const hire = await screen.findByRole("button", { name: "聘用" });
     expect(hire.className).toContain("settings-button--primary");
-    const details = screen.getAllByRole("link", { name: "查看" });
+    // The visible 查看 is for the pointer: hidden from screen readers and out of the tab order, since the card's own
+    // link already opens the details under the Agent's name.
+    const details = screen.getAllByText("查看", { selector: "a" });
     expect(details).toHaveLength(1);
     expect(details[0].className).toContain("settings-button--secondary");
+    expect(details[0].getAttribute("aria-hidden")).toBe("true");
+    expect(details[0].getAttribute("tabindex")).toBe("-1");
+    expect(screen.queryAllByRole("link", { name: "查看" })).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "查看 Hired Partner" })).toBeTruthy();
   });
 
-  it("filters the catalog by business area, work type, and governed team tag", async () => {
+  it("filters the catalog by work type and governed team tag in the dialog, and by business area only in the category menu", async () => {
     vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM], null, {
-      domains: [{ id: "finance", count: 1 }],
+      domains: [{ id: "finance", count: 1 }, { id: "general", count: 1 }],
+      jobs: [{ id: "analysis", count: 1 }, { id: "reporting", count: 1 }],
+      teamTags: [{ id: "att_1", label: "Monthly close", count: 1 }, { id: "att_2", label: "Retail", count: 1 }],
+    }));
+    renderIntl(<AgentMarketplace />);
+
+    await screen.findAllByRole("heading", { name: "Finance Partner" });
+    expect(screen.getByTestId("am-category-filter")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /^筛选/ }));
+    const dialog = screen.getByRole("dialog", { name: "找到适合当前工作的智能体" });
+    expect(within(dialog).queryByRole("group", { name: "业务场景" })).toBeNull();
+    expect(within(dialog).queryByText("业务场景")).toBeNull();
+    fireEvent.click(within(within(dialog).getByRole("group", { name: "工作类型" })).getByRole("radio", { name: /^分析/ }));
+    fireEvent.click(within(within(dialog).getByRole("group", { name: "团队标签" })).getByRole("radio", { name: /^Monthly close/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "查看匹配智能体" }));
+
+    await waitFor(() => expect(listAgentCatalog).toHaveBeenLastCalledWith(expect.objectContaining({
+      domain: "all",
+      job: "analysis",
+      tag: "att_1",
+    })));
+    expect(replace).toHaveBeenLastCalledWith("/agents/marketplace/?job=analysis&tag=att_1", { scroll: false });
+  });
+
+  it("hides filter groups and the category menu that have fewer than two values", async () => {
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM], null, {
+      facets: [{ ...ITEM.capabilities[0], count: 1 }, { ...REPORT_CAPABILITY, count: 1 }],
+      domains: [{ id: "general", count: 1 }],
       jobs: [{ id: "analysis", count: 1 }],
       teamTags: [{ id: "att_1", label: "Monthly close", count: 1 }],
     }));
     renderIntl(<AgentMarketplace />);
 
     await screen.findAllByRole("heading", { name: "Finance Partner" });
-    fireEvent.click(await screen.findByRole("button", { name: /^筛选/ }));
+    expect(screen.queryByTestId("am-category-filter")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^筛选/ }));
     const dialog = screen.getByRole("dialog", { name: "找到适合当前工作的智能体" });
-    fireEvent.click(within(within(dialog).getByRole("group", { name: "业务场景" })).getByRole("radio", { name: /^财务/ }));
-    fireEvent.click(within(within(dialog).getByRole("group", { name: "工作类型" })).getByRole("radio", { name: /^分析/ }));
-    fireEvent.click(within(within(dialog).getByRole("group", { name: "团队标签" })).getByRole("radio", { name: /^Monthly close/ }));
+    // Only team Agents are listed, so the source cannot narrow anything either.
+    expect(within(dialog).queryByRole("group", { name: "智能体来源" })).toBeNull();
+    expect(within(dialog).queryByRole("group", { name: "工作类型" })).toBeNull();
+    expect(within(dialog).queryByRole("group", { name: "团队标签" })).toBeNull();
+    expect(within(dialog).getByRole("group", { name: "职责" })).toBeTruthy();
+  });
+
+  it("keeps a one-value group and the category menu while their filter is set, so it can be cleared", async () => {
+    window.history.replaceState({}, "", "/agents/marketplace/?source=team&job=analysis&domain=general");
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM], null, {
+      domains: [{ id: "general", count: 1 }],
+      jobs: [{ id: "analysis", count: 1 }],
+    }));
+    renderIntl(<AgentMarketplace />);
+
+    await screen.findAllByRole("heading", { name: "Finance Partner" });
+    expect(screen.getByTestId("am-category-filter").getAttribute("data-active")).toBe("true");
+    const trigger = screen.getByRole("button", { name: /^筛选/ });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "找到适合当前工作的智能体" });
+    expect(within(dialog).getByRole("group", { name: "智能体来源" })).toBeTruthy();
+    expect(within(dialog).getByRole("group", { name: "工作类型" })).toBeTruthy();
+    // One capability value and no active capability filter: that group stays hidden.
+    expect(within(dialog).queryByRole("group", { name: "职责" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "清除筛选" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "查看匹配智能体" }));
 
+    // The dialog clears its own filters; the business area stays with the category menu.
     await waitFor(() => expect(listAgentCatalog).toHaveBeenLastCalledWith(expect.objectContaining({
-      domain: "finance",
-      job: "analysis",
-      tag: "att_1",
+      source: "all",
+      job: "all",
+      domain: "general",
     })));
-    expect(replace).toHaveBeenLastCalledWith("/agents/marketplace/?domain=finance&job=analysis&tag=att_1", { scroll: false });
+  });
+
+  it("hides the filter button when no dialog group could narrow the results", async () => {
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([ITEM]));
+    renderIntl(<AgentMarketplace />);
+
+    await screen.findAllByRole("heading", { name: "Finance Partner" });
+    expect(screen.queryByRole("button", { name: /^筛选/ })).toBeNull();
+  });
+
+  it("groups team-shared Agents before the built-ins, each with its count, and keeps built-in cards bare", async () => {
+    const mediumRisk = { ...ITEM, agent_id: "osa_medium", display_name: "Report Writer", risk: { level: "medium", reasons: [] } };
+    const highRisk = { ...ITEM, agent_id: "osa_high", display_name: "CRM Updater", risk: { level: "high", reasons: [] } };
+    const unknownRisk = { ...ITEM, agent_id: "osa_unknown", display_name: "New Partner", risk: { level: "unknown", reasons: [] } };
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([SYSTEM_ITEM, ITEM, mediumRisk, highRisk, unknownRisk] as never, null, { featured: [] }));
+    renderIntl(<AgentMarketplace />);
+
+    const team = (await screen.findByRole("heading", { level: 2, name: "团队共享的" })).closest("section")!;
+    const builtIn = screen.getByRole("heading", { level: 2, name: "Bowhead 内置" }).closest("section")!;
+    // Team-made Agents come first.
+    expect(team.compareDocumentPosition(builtIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(team.querySelector(".am-catalog-group-count")?.textContent).toBe("4");
+    expect(builtIn.querySelector(".am-catalog-group-count")?.textContent).toBe("1");
+    expect(within(builtIn).getByText("已包含在你的工作方式里，主助手会在合适的时候请它们帮忙，不用聘用。")).toBeTruthy();
+    expect(within(team).queryByText(/已包含在你的工作方式里/)).toBeNull();
+    expect(within(team).getAllByRole("article")).toHaveLength(4);
+
+    // A built-in card: still a link to its details, with no source line (the group heading says it), status pill,
+    // risk line or footer.
+    const coach = within(builtIn).getByRole("article");
+    expect(within(coach).getByRole("link", { name: "查看 Coach" })).toBeTruthy();
+    expect(coach.textContent).not.toContain("由 Bowhead 提供");
+    expect(coach.querySelector(".am-status")).toBeNull();
+    expect(coach.querySelector(".am-card-footer")).toBeNull();
+    expect(coach.textContent).not.toContain("已包含");
+    expect(coach.textContent).not.toContain("风险");
+    expect(coach.textContent).not.toContain("系统管理");
+
+    // Team cards: risk only for medium, high and unknown, as an effect sentence.
+    const cardOf = (name: string) => within(team).getByRole("heading", { name }).closest("article")!;
+    expect(cardOf("Finance Partner").querySelector(".am-risk")).toBeNull();
+    expect(cardOf("Finance Partner").textContent).not.toContain("风险");
+    expect(within(cardOf("Report Writer")).getByText("会生成或修改报告和文件")).toBeTruthy();
+    expect(within(cardOf("CRM Updater")).getByText("会修改外部系统")).toBeTruthy();
+    expect(within(cardOf("New Partner")).getByText("风险待确认")).toBeTruthy();
+    expect(cardOf("Report Writer").querySelector(".am-risk-effect svg")).toBeTruthy();
+    // The footer keeps Hire.
+    expect(within(cardOf("Report Writer")).getByRole("button", { name: "聘用" })).toBeTruthy();
+  });
+
+  it("shows only the built-in group when no team Agent is listed, and groups search results too", async () => {
+    vi.mocked(listAgentCatalog).mockImplementation(async (params) => (
+      params?.q === "coach" ? result([SYSTEM_ITEM] as never, null, { featured: [] }) : result([ITEM, SYSTEM_ITEM] as never, null, { featured: [] })
+    ));
+    renderIntl(<AgentMarketplace />);
+
+    expect(await screen.findByRole("heading", { level: 2, name: "团队共享的" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: /^搜索智能体/ }), { target: { value: "coach" } });
+
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 2, name: "团队共享的" })).toBeNull());
+    expect(screen.getByRole("heading", { level: 2, name: "Bowhead 内置" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Coach" })).toBeTruthy();
+  });
+
+  it("lets a built-in that cannot run keep its reason chip", async () => {
+    const blocked = {
+      ...SYSTEM_ITEM,
+      availability: { discoverable: true, hireable: false, runnable: false, reasons: [], public_reason: "temporarily_unavailable" },
+    };
+    vi.mocked(listAgentCatalog).mockResolvedValue(result([blocked] as never, null, { featured: [] }));
+    renderIntl(<AgentMarketplace />);
+
+    const coach = (await screen.findByRole("heading", { name: "Coach" })).closest("article")!;
+    expect(coach.querySelector(".am-status[data-reason='temporarily_unavailable']")).toBeTruthy();
   });
 
   it("loads the next server cursor without replacing earlier Agents", async () => {
@@ -383,7 +540,7 @@ describe("AgentMarketplace", () => {
     vi.mocked(listAgentCatalog).mockResolvedValueOnce({
       kind: "agent_catalog_collection",
       schema_version: 1,
-      items: [ITEM],
+      items: [{ ...ITEM, capabilities: [...ITEM.capabilities, REPORT_CAPABILITY] }],
       collections: [],
       actions: { create: true },
       next_cursor: null,

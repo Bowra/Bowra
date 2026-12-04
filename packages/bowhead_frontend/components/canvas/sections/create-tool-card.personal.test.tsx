@@ -62,11 +62,11 @@ function api(handlers: { post?: () => unknown; patch?: () => unknown } = {}) {
 
 function readTools(token?: string) {
   fireEvent.change(screen.getByPlaceholderText("https://mcp.example.com/mcp"), { target: { value: ENDPOINT } });
-  if (token) fireEvent.change(screen.getByLabelText("访问令牌"), { target: { value: token } });
+  if (token) fireEvent.change(screen.getByLabelText(/^访问令牌/), { target: { value: token } });
 }
 
 function parse() {
-  fireEvent.click(screen.getByRole("button", { name: /解析/ }));
+  fireEvent.click(screen.getByRole("button", { name: /读取工具/ }));
 }
 
 afterEach(() => {
@@ -82,7 +82,7 @@ describe("CreateToolCard on My Connections", () => {
     expect(screen.getByRole("heading", { name: "添加 MCP 连接" })).toBeTruthy();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("tabpanel")).toBeNull();
-    expect(screen.getByLabelText("访问令牌")).toBeTruthy();
+    expect(screen.getByLabelText(/^访问令牌/)).toBeTruthy();
     // The credential type appears once there is a token to send.
     expect(screen.queryByRole("radiogroup", { name: "认证方式" })).toBeNull();
   });
@@ -241,7 +241,7 @@ describe("CreateToolCard step 1 credential type on the team page", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
     fireEvent.change(screen.getByPlaceholderText("https://mcp.example.com/mcp"), { target: { value: ENDPOINT } });
-    fireEvent.change(screen.getByLabelText("访问令牌"), { target: { value: "team-key" } });
+    fireEvent.change(screen.getByLabelText(/^访问令牌/), { target: { value: "team-key" } });
     fireEvent.click(screen.getByRole("radio", { name: "API Key" }));
     expect(screen.queryByLabelText(/请求头名称/)).toBeNull();
     parse();

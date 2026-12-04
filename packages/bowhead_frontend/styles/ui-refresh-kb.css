@@ -38,50 +38,10 @@
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
 }
-/* Filter buttons say what they select: the label ellipsizes past 240 px (the full value is in the title, the
- * selected-filters row and the menu); every button carries a chevron. Sort stays neutral with a leading sort icon. */
+/* The status, type, date and sort menus are the shared FilterMenuButton; the phone "Filters · N" button keeps the
+ * same 240 px cap. */
 :root:root .kb-controls .kb-filterchip {
   max-width: 240px;
-}
-:root:root .kb-controls .kb-filterchip .lbl {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:root:root .kb-controls .kb-filterchip :is(.kb-chevron, .kb-chipicon) {
-  display: inline-flex;
-  flex: none;
-  color: var(--c-ink-3);
-}
-:root:root .kb-controls .kb-filterchip.active :is(.kb-chevron, .kb-chipicon) {
-  color: inherit;
-}
-/* Filter menus: two-line items (title 13/500 + description 12 ink-3) instead of parenthesized notes; the group
- * clear action ("Clear status") is an accent text item after a separator. */
-:root:root .ui-menu .kb-menu-opt {
-  min-height: 44px;
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
-:root:root .ui-menu .kb-menu-opt .txt {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-:root:root .ui-menu .kb-menu-opt .nm {
-  font-weight: 500;
-}
-:root:root .ui-menu .kb-menu-opt .desc {
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-  line-height: 1.35;
-}
-:root:root .ui-menu .kb-menu-clear {
-  --ui-menu-item-pl: 30px;
-  color: var(--c-accent-text);
 }
 /* Selected-filters row: 8 px under the toolbar; on phones one horizontally scrolling line. */
 :root:root .kb-controls-wrap .kb-selrow {
@@ -97,55 +57,11 @@
   :root:root .kb-controls-wrap .kb-selrow > li {
     flex: none;
   }
-}
-:root:root .kb-scope-card .lock {
-  /* Team-scope lock badge in the upload and change-scope cards: no mono 10px */
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-xs);
-}
-:root:root .ui-menu.kb-scope-menu {
-  min-width: min(280px, var(--menu-available-width, 280px));
-}
-:root:root .ui-menu .kb-scope-opt {
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
-:root:root .ui-menu .kb-scope-opt .txt {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-:root:root .ui-menu .kb-scope-opt .nm {
-  font-size: var(--fs-md);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-:root:root .ui-menu .kb-scope-opt .hint {
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-  line-height: 1.35;
-}
-:root:root .ui-menu .kb-scope-opt .count {
-  flex: none;
-  margin-left: 8px;
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-:root:root .kb-grid .kb-scope-cell {
-  display: block;
-  overflow: hidden;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Deep search is a FilterChip (28, 44 on coarse pointers). On phones it sits beside the 44-high filter buttons in the
+   * files toolbar and the knowledge base list toolbar, so it keeps their height. */
+  :root:root .kb-deep-toggle.ui-filter-chip {
+    min-height: var(--control-h-touch);
+  }
 }
 
 /* ═══ 3 · File preview (viewer) ═══
@@ -241,52 +157,8 @@
 :root:root .kb-modal-foot {
   padding: 10px 18px;
 }
-/* Notice blocks (kb-notice): filled, --r-3, no left bar; tone only through the fill */
-:root:root .kb-notice {
-  padding: 10px 12px;
-  border-left: 0;
-  border-radius: var(--r-3);
-  background: var(--c-fill-1);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  line-height: 1.55;
-}
-:root:root .kb-notice.err {
-  background: var(--c-err-soft);
-  color: var(--c-ink);
-}
-:root:root .kb-notice.ok {
-  background: var(--c-pos-soft);
-  color: var(--c-ink);
-}
-/* Change scope: the destination stays accent text, readable on the notice fill */
-:root:root .kb-notice .kb-scope-to {
-  color: var(--c-accent-text);
-}
-:root:root .kb-modal-body.kb-scope-progress {
-  padding: 32px 18px;
-}
-:root:root .kb-scope-progress-title {
-  color: var(--c-ink);
-  font-size: var(--fs-dialog-title);
-  font-weight: 650;
-}
-:root:root .kb-scope-progress-sub {
-  margin-top: 4px;
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-}
-:root:root .kb-pop-label.kb-scope-failed-label {
-  color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-}
-/* Rows inside dialog bodies (failed list, ZIP results): hairline rows on one filled group block */
-:root:root :is(.kb-scope-failed, .kb-bundle-list) .kb-up-row {
+/* Rows inside dialog bodies (ZIP results): hairline rows on one filled group block */
+:root:root .kb-bundle-list .kb-up-row {
   margin: 0;
   padding: 8px 12px;
   border: 0;
@@ -294,14 +166,14 @@
   background: var(--c-fill-1);
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--c-separator);
 }
-:root:root :is(.kb-scope-failed, .kb-bundle-list) .kb-up-row:first-of-type {
+:root:root .kb-bundle-list .kb-up-row:first-of-type {
   border-radius: var(--r-3) var(--r-3) 0 0;
 }
-:root:root :is(.kb-scope-failed, .kb-bundle-list) .kb-up-row:last-child {
+:root:root .kb-bundle-list .kb-up-row:last-child {
   border-radius: 0 0 var(--r-3) var(--r-3);
   box-shadow: none;
 }
-:root:root :is(.kb-scope-failed, .kb-bundle-list) .kb-up-row:first-of-type:last-child {
+:root:root .kb-bundle-list .kb-up-row:first-of-type:last-child {
   border-radius: var(--r-3);
 }
 :root:root .kb-bundle-head {
@@ -309,7 +181,7 @@
   font-family: var(--font-control);
   font-size: var(--fs-sm);
 }
-/* Upload: field labels and hints, visual-parsing hint as a warning note, file card and alerts as filled blocks */
+/* Upload: field labels and hints, visual-parsing hint as a warning note, file card as a filled block */
 :root:root .kb-upload .scopehd,
 :root:root .kb-up-template-label {
   color: var(--c-ink-2);
@@ -345,18 +217,6 @@
   font-family: var(--font-control);
   font-size: 0.71875rem;
   font-variant-numeric: tabular-nums;
-}
-:root:root .kb-upload .alert {
-  border: 0;
-  border-radius: var(--r-3);
-  font-family: var(--font-control);
-}
-:root:root .kb-upload .alert.info {
-  background: var(--c-fill-1);
-  color: var(--c-ink-2);
-}
-:root:root .kb-upload .alert.err {
-  color: var(--c-ink);
 }
 /* Run confirmation: estimate number tabular, note secondary */
 :root:root .mx-estimate .big {
@@ -482,15 +342,6 @@
  * chunk list and state blocks as filled groups at --r-3 */
 :root:root .kb-drawer-panel .dr-hd {
   padding: 14px 12px 12px 18px;
-}
-:root:root .kb-drawer-panel .dr-hd .kb-x {
-  width: var(--control-h-md);
-  height: var(--control-h-md);
-  border-radius: var(--r-2);
-}
-:root:root .kb-drawer-panel .dr-hd .kb-x:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
 }
 :root:root .kb-drawer-panel .dr-bd {
   gap: 16px;
@@ -631,16 +482,6 @@
 :root:root .mx-panel-head .file {
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
-}
-:root:root .mx-panel-head .mx-back {
-  width: var(--control-h-md);
-  height: var(--control-h-md);
-  border: 0;
-  border-radius: var(--r-2);
-}
-:root:root .mx-panel-head .mx-back:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
 }
 :root:root .mx-panel-foot {
   justify-content: flex-end;
@@ -935,11 +776,6 @@
   border-radius: var(--r-4);
   box-shadow: 0 0 0 var(--hairline) var(--c-separator);
 }
-:root:root .kb-page-v2 .emptyline {
-  border: 0;
-  border-radius: var(--r-3);
-  background: var(--c-fill-1);
-}
 :root:root .kt-wizard-del {
   display: inline-grid;
   place-items: center;
@@ -1021,18 +857,9 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-:root:root .kbr-titlerow .kb-x {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: var(--control-h-md);
-  height: var(--control-h-md);
+/* The back and close buttons are IconButtons; nudged up to sit on the title's first line. */
+:root:root .kbr-titlerow .ui-icon-btn {
   margin-top: -4px;
-  border-radius: var(--r-2);
-}
-:root:root .kbr-titlerow .kb-x:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
 }
 :root:root .kbr-state,
 :root:root .kbr-acts {

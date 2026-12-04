@@ -1277,6 +1277,15 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { items: [] });
   }
 
+  // Knowledge bases: an empty directory of the current Space (specs that need knowledge bases mock them per page).
+  if (path === "/api/v1/kb/knowledge-bases" && method === "GET") {
+    return json(res, 200, {
+      space_id: req.headers["x-space-id"] || null,
+      sections: { personal: [], space: [], team: [] },
+      can_create: { personal: true, space: false, team: false },
+    });
+  }
+
   if (path.startsWith("/api/v1/kb/")) {
     return json(res, 200, { ok: true, files: [], items: [], total: 0 });
   }

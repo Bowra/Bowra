@@ -9,6 +9,7 @@ import type {
 } from "@/components/unified-sidebar";
 
 import type { SettingsTabId } from "@/lib/settings-destinations";
+import type { ActiveSidebarDestination } from "@/lib/sidebar-nav";
 import { usePageDefaultDocumentTitle } from "@/lib/use-document-title";
 import { PageTitleCollapsedContext, usePageTitleCollapse } from "@/lib/use-page-title-collapse";
 
@@ -36,6 +37,8 @@ interface AppShellProps {
   preferCompactSidebar?: boolean;
   /** Settings tab shown by the page; the sidebar's settings content highlights it (P2 batch 4). */
   settingsActiveTab?: SettingsTabId;
+  /** Sidebar item to highlight when the route does not name one (Home while an Agent is being created). */
+  sidebarDestination?: ActiveSidebarDestination;
   /** the route's shared <Topbar/> element, built by the page (R1: runner reads stay in the page). */
   topbar?: ReactNode;
   /** Page actions for the mobile top bar, after the global controls (the chat page's session "⋯" menu, D12):
@@ -62,6 +65,7 @@ export function AppShell({
   unifiedSidebarSessions,
   preferCompactSidebar = false,
   settingsActiveTab,
+  sidebarDestination,
   topbar,
   mobileActions,
   mainClassName = "v2-main",
@@ -83,6 +87,7 @@ export function AppShell({
         sessions={unifiedSidebarSessions}
         preferCompactDesktop={preferCompactSidebar}
         settingsActiveTab={settingsActiveTab}
+        sidebarDestination={sidebarDestination}
       />
       {/* Below 1200, hide desktop Topbar and move its right-side space switcher and notifications into the mobile top bar;
           as on desktop, show them only on pages with a Topbar. */}

@@ -89,7 +89,8 @@ import { SourceKindBadge, SourceRow, SourceStatusToggle } from "./source-row";
 import { formatDateYMD } from "@/lib/format";
 import { DialogShell, Dialog } from "@/components/ui/dialog";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
-import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { AppLink } from "@/components/ui/button-link";
 import {
   AlertTriangle,
   Check,
@@ -827,6 +828,22 @@ type ManagerTab = "sources" | "services";
 const TOOLS_PAGE = "/capabilities/tools/";
 
 /**
+ * The tools page head, which the route passes to `SettingsShell` as `header`: the title stays while the team role is
+ * checked and when access is denied, and the return link to the Tools catalog sits in its crumb.
+ */
+export function ToolsSettingsHeader() {
+  const t = useTranslations("settings.tools");
+  return (
+    <SettingsPageHeader
+      title={t("title")}
+      description={t.rich("subtitle", {
+        tools: (chunks) => <AppLink className="legacy-tools-desc-link" href={TOOLS_PAGE}>{chunks}</AppLink>,
+      })}
+    />
+  );
+}
+
+/**
  * The tab a landing URL belongs to: the Google Workspace sign-in return (`?google=`) and a repair link for a Tool of
  * a built-in connection (`?dependency=teammcp.ibt_…` / `teammcp.pbi_…`) open the services tab; everything else,
  * including Team Tool Source sign-in returns (`?oauth=`), opens the sources tab.
@@ -887,7 +904,12 @@ export function ToolsManager() {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const [createDirty, setCreateDirty] = useState(false);
+  const closeCreate = useCallback(() => {
+    setCreateOpen(false);
+    setCreateDirty(false);
+  }, []);
+  const { requestClose: requestCloseCreate, guardDialog: createGuardDialog } = useDirtyCloseGuard(createDirty, closeCreate);
   // external-capability-onboarding §3.1 — curated preset catalog, fetched when the card opens.
   const connectorPresets = useConnectorPresets(createOpen);
   const [editTarget, setEditTarget] = useState<TeamToolSourcePublic | null>(null);
@@ -1272,21 +1294,6 @@ export function ToolsManager() {
 
   return (
     <div data-testid="tools-manager" className="legacy-ai-tools-root ai-tools">
-      <header className="ui-page-head legacy-tools-head ai-page-head">
-        <div className="legacy-ai-flex1 ai-page-head-text">
-          <h1 className="ui-page-title legacy-tools-title">{t("title")}</h1>
-          <p className="ui-page-desc legacy-tools-desc">
-            {t.rich("subtitle", {
-              tools: (chunks) => (
-                <a className="legacy-tools-desc-link" href={appPath(TOOLS_PAGE)} onClick={(event) => { if (!shouldHandleAppLinkClick(event)) return; event.preventDefault(); router.push(TOOLS_PAGE); }}>
-                  {chunks}
-                </a>
-              ),
-            })}
-          </p>
-        </div>
-      </header>
-
       <CapabilityRepairContext kind="tool" onDependency={setQuery} />
 
       {error ? <Notice tone="error">{error}</Notice> : null}
@@ -1301,7 +1308,7 @@ export function ToolsManager() {
           </Tab>
         </TabList>
         {/* Both panels stay mounted: the service sections load their own state and read their callback notices once. */}
-        <TabPanel value="services" keepMounted as="section" className="legacy-tools-panel">
+        <TabPanel value="services" keepMounted as="section">
           <div className="legacy-tools-panel-bar">
             <p className="ui-section-desc legacy-tools-panel-desc">{t("services_desc")}</p>
             <Button variant="secondary" onClick={() => setBuiltinPickerOpen(true)}>
@@ -1341,7 +1348,7 @@ export function ToolsManager() {
           {builtinLoaded && servicesCount === 0 ? <div className="legacy-ai-tools-nomatch ai-tools-nomatch">{t("services_empty")}</div> : null}
         </TabPanel>
 
-        <TabPanel value="sources" keepMounted as="section" className="legacy-tools-panel">
+        <TabPanel value="sources" keepMounted as="section">
           <div className="legacy-tools-panel-bar">
             <p className="ui-section-desc legacy-tools-panel-desc">
               {data ? t("sources_count", { sources: data.length, tools: importedOperations }) : t("sources_desc")}
@@ -1503,7 +1510,7 @@ export function ToolsManager() {
 
       {createOpen ? (
         <DialogShell
-          onClose={closeCreate}
+          onClose={requestCloseCreate}
           label={t("new_source_dialog_label")}
           mount="inline"
           backdropClassName="legacy-tools-create-backdrop"
@@ -1512,12 +1519,14 @@ export function ToolsManager() {
           <CreateToolCard
             presets={connectorPresets}
             manageStepFocus
-            onClose={closeCreate}
+            onClose={requestCloseCreate}
+            onDirtyChange={setCreateDirty}
             onCreated={() => {
               closeCreate();
               void refresh();
             }}
           />
+          {createGuardDialog}
         </DialogShell>
       ) : null}
 

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES): who can use a knowledge base (PRD §4.2 Members, §4.3 Share; technical
+ * Knowledge bases: who can use a knowledge base (PRD §4.2 Members, §4.3 Share; technical
  * design §0 C2/C6/C8/C9 and §3.1 Members; mockups ③ ④ ⑬).
  *
  * `KbAccessEditor` is shared by the Members tab (`KbMembersPanel`) and the Share dialog: the audience ("who can use

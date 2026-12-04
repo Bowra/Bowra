@@ -83,41 +83,6 @@
   font-size: 0.8125rem;
   color: var(--c-err);
 }
-.notice {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: 10px;
-  font-size: 0.8125rem;
-  line-height: 1.55;
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-}
-.notice > svg {
-  flex: none;
-  margin-top: 2px;
-}
-.notice > span {
-  flex: 1;
-  min-width: 0;
-}
-.notice[data-tone="accent"] {
-  background: var(--c-accent-soft);
-  color: var(--c-accent-text, var(--c-accent));
-}
-.notice[data-tone="danger"] {
-  background: var(--c-err-soft);
-  color: var(--c-err);
-}
-.notice[data-tone="warning"] {
-  background: var(--c-warn-soft);
-  color: var(--c-warn-ink, var(--c-ink));
-}
-.notice[data-tone="positive"] {
-  background: var(--c-pos-soft);
-  color: var(--c-pos-ink, var(--c-pos));
-}
 
 /* History rail and the shared version list. */
 .rail {
@@ -234,19 +199,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.empty {
-  display: grid;
-  gap: 4px;
-  padding: 16px 12px;
-  border-radius: 10px;
-  background: var(--c-surface);
-  font-size: 0.75rem;
-  color: var(--c-ink-3);
-}
-.empty b {
-  font-size: 0.8125rem;
-  color: var(--c-ink-2);
-}
 
 /* Line diff: a +/− marker and colour, never colour alone (brief §5). */
 .diff {
@@ -299,33 +251,10 @@
   cursor: pointer;
 }
 
-/* History inside dialogs and on narrow pages: one disclosure row. */
-.disclosure {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  font: 600 0.8125rem var(--font-v2-sans, inherit);
-  text-align: left;
-  cursor: pointer;
-}
-.disclosure > span:nth-of-type(1) {
-  flex: 1;
-}
-.disclosure > span:nth-of-type(2) {
-  font-weight: 400;
-  font-size: 0.75rem;
+/* On narrow pages the history rail is hidden; a button opens it as a sheet (the dialog uses the shared Disclosure). */
+.historyMeta {
   color: var(--c-ink-3);
-}
-.disclosure:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
+  font-weight: 400;
 }
 .narrowOnly {
   display: none;
@@ -338,7 +267,8 @@
     display: none;
   }
   .narrowOnly {
-    display: flex;
+    display: inline-flex;
+    justify-self: start;
   }
 }
 

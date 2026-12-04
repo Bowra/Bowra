@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
-import { ChevronRight, Copy } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useSearchParams } from "next/navigation";
-import { agentManagementView, agentManagementReturnHref, withAgentReturnView } from "@/lib/agent-navigation";
+import { agentManagementTab, agentManagementReturnHref, withAgentReturnView } from "@/lib/agent-navigation";
 import { agentChartsReturnHref } from "@/lib/agent-charts-navigation";
 import { formatDate } from "@/lib/locale";
 import { agentDashboardReturnHref } from "@/lib/agent-dashboard";
@@ -22,6 +21,8 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
+import { toolDisplay } from "@/lib/tool-display";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { useAppRouter } from "@/lib/use-app-router";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { useAccessRequestsEnabled } from "@/lib/use-access-requests-enabled";
@@ -29,17 +30,22 @@ import { handoffAgentToNewChat } from "@/lib/composer-handoff";
 import { agentArtworkStyle } from "./agent-artwork";
 import { AgentForkDialog } from "./agent-fork-dialog";
 import { useAgentListingText } from "./agent-listing-text";
-import { AgentBreadcrumb } from "./agent-breadcrumb";
+import { BackLink } from "@/components/ui/back-link";
 import { availabilityReason, limitedAvailability } from "@/lib/agent-availability";
 import { ReasonFull, reasonText } from "./availability-reason";
 import { useCapabilityLabel } from "./capability-label";
 import { CharIcon } from "@/components/char-icon";
+import { CircleCheck } from "@/components/icons";
 import { agentMark } from "./agent-mark";
 import { AccessRequestPanel } from "@/components/access/access-request-panel";
 import { AgentResourceList } from "./agent-resource-list";
-import { LucideGlyph } from "@/components/icon-refresh";
-import { toast } from "@/lib/use-toast";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Disclosure } from "@/components/ui/disclosure";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 
 const HIRED_STATUSES: ReadonlySet<string> = new Set(["active", "personal_disabled", "access_revoked"]);
 
@@ -68,24 +74,42 @@ function trustContextKey(status: AgentCatalogItem["assignment"]["status"]): stri
   return "before_you_hire";
 }
 
+/** States that need the viewer to act keep their panel; the others get one status line (`heroStatus`). */
 function activationCopyKeys(item: AgentCatalogItem): { title: string; body: string } | null {
   const status = item.assignment.status;
-  if (status === "active") {
-    return {
-      title: "activation_active_title",
-      body: item.availability.runnable ? "activation_active_ready" : "activation_active_not_ready",
-    };
+  if (status === "active" && !item.availability.runnable) {
+    return { title: "activation_active_title", body: "activation_active_not_ready" };
   }
   if (status === "personal_disabled") {
     return { title: "activation_paused_title", body: "activation_paused_body" };
-  }
-  if (status === "system_required") {
-    return { title: "activation_included_title", body: "activation_included_body" };
   }
   if (status === "access_revoked") {
     return { title: "activation_access_changed_title", body: "activation_access_changed_body" };
   }
   return null;
+}
+
+type HeroStatus = { key: "status_included" | "status_hired" | "status_hire_to_use"; tone: "positive" | "neutral" };
+
+/**
+ * The hero's one line answering "can I use it" when nothing needs fixing (critique follow-ups §2.2): included, hired
+ * and ready, or not hired yet with a Hire button. It replaces the old included note and the green activation panel,
+ * which said the same thing twice.
+ */
+function heroStatus(item: AgentCatalogItem): HeroStatus | null {
+  const status = item.assignment.status;
+  if (status === "system_required") return { key: "status_included", tone: "positive" };
+  if (status === "active" && item.availability.runnable) return { key: "status_hired", tone: "positive" };
+  if (!HIRED_STATUSES.has(status) && item.actions.hire) return { key: "status_hire_to_use", tone: "neutral" };
+  return null;
+}
+
+/** What the Agent can change, in one sentence: built-ins follow built-in rules; team Agents go by their risk level. */
+function trustChangesKey(item: AgentCatalogItem): string {
+  const level = item.risk.level;
+  if (level === "managed") return "trust_changes_managed";
+  if (level === "low" || level === "medium" || level === "high") return `trust_changes_${level}`;
+  return "trust_changes_unknown";
 }
 
 function semanticSafetyKey(status: string): string {
@@ -148,29 +172,23 @@ function riskEffectKey(item: AgentCatalogItem): string {
 }
 
 /**
- * Contract identifiers, definition version and implementation reference of one capability, folded behind a
- * "Technical details" disclosure (Agents & Reports Polish Spec: reader-facing text first; identifiers only in a
+ * Contract identifiers, definition version and implementation reference of one capability, shown only inside the
+ * page's collapsed "Technical details" (Agents & Reports Polish Spec: reader-facing text first; identifiers only in a
  * details place, monospace 11 with a copy button). 116 dogfood 1.5.25: `Input: dataset.request.v1` and
  * `capi_data_query_native@1` were printed on the built-in Agent's page for every reader.
  */
-function CapabilityTechnicalDetails({ evidence, locale }: { evidence: AgentCapabilityEvidence; locale: string }) {
+function CapabilityTechnicalFacts({ evidence, locale }: { evidence: AgentCapabilityEvidence; locale: string }) {
   const t = useTranslations("agents_marketplace");
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  const copy = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      toast({ kind: "success", text: t("capability_identifier_copied") });
-    } catch {
-      // Clipboard can be unavailable; the identifier stays selectable.
-    }
-  };
   const identifier = (value: string) => (
     <span className="am-capability-identifier" key={value}>
       <code>{value}</code>
-      <button type="button" aria-label={t("capability_copy_identifier", { identifier: value })} onClick={() => void copy(value)}>
-        <LucideGlyph icon={Copy} size={12} aria-hidden="true" />
-      </button>
+      <CopyButton
+        appearance="icon"
+        text={value}
+        label={t("capability_copy_identifier", { identifier: value })}
+        copiedLabel={t("capability_identifier_copied")}
+        fallbackPrompt={t("copy_identifier_prompt")}
+      />
     </span>
   );
   const implementation = evidence.implementation_evidence.status === "reviewed"
@@ -179,24 +197,18 @@ function CapabilityTechnicalDetails({ evidence, locale }: { evidence: AgentCapab
       : t("capability_implementation_reviewed")
     : t(`capability_implementation_${evidence.implementation_evidence.status}` as never);
   return (
-    <div className="am-capability-details">
-      <button type="button" className="am-capability-details-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((value) => !value)}>
-        <LucideGlyph icon={ChevronRight} size={14} aria-hidden="true" className="am-capability-details-chevron" />
-        <span>{t("capability_details")}</span>
-      </button>
-      <dl id={panelId} className="am-capability-details-panel" hidden={!open}>
-        <div><dt>{t("capability_definition_label")}</dt><dd>{t(CAPABILITY_DEFINITION_KEYS[evidence.definition.lifecycle], { version: evidence.definition.version ?? "—" })}</dd></div>
-        <div><dt>{t("capability_implementation_label")}</dt><dd>{implementation}</dd></div>
-        {evidence.inputs?.length ? <div><dt>{t("capability_input")}</dt><dd>{evidence.inputs.map((input) => identifier(input.contract))}</dd></div> : null}
-        {evidence.outputs?.length ? <div><dt>{t("capability_output")}</dt><dd>{evidence.outputs.map((output) => identifier(output.contract))}</dd></div> : null}
-        {evidence.management ? (
-          <div>
-            <dt>{t("capability_management_evidence")}</dt>
-            <dd>{evidence.management.implementation_ref ? identifier(evidence.management.implementation_ref) : t("capability_management_no_implementation")}</dd>
-          </div>
-        ) : null}
-      </dl>
-    </div>
+    <dl className="am-capability-details-panel">
+      <div><dt>{t("capability_definition_label")}</dt><dd>{t(CAPABILITY_DEFINITION_KEYS[evidence.definition.lifecycle], { version: evidence.definition.version ?? "—" })}</dd></div>
+      <div><dt>{t("capability_implementation_label")}</dt><dd>{implementation}</dd></div>
+      {evidence.inputs?.length ? <div><dt>{t("capability_input")}</dt><dd>{evidence.inputs.map((input) => identifier(input.contract))}</dd></div> : null}
+      {evidence.outputs?.length ? <div><dt>{t("capability_output")}</dt><dd>{evidence.outputs.map((output) => identifier(output.contract))}</dd></div> : null}
+      {evidence.management ? (
+        <div>
+          <dt>{t("capability_management_evidence")}</dt>
+          <dd>{evidence.management.implementation_ref ? identifier(evidence.management.implementation_ref) : t("capability_management_no_implementation")}</dd>
+        </div>
+      ) : null}
+    </dl>
   );
 }
 
@@ -241,13 +253,16 @@ export function AgentDetail() {
   const params = useSearchParams();
   const search = params?.toString() ?? (typeof window === "undefined" ? "" : window.location.search);
   const query = new URLSearchParams(search);
-  const returnView = agentManagementView(query.get("return_view"));
+  const returnView = agentManagementTab(query.get("return_view"));
   const chartsReturnHref = agentChartsReturnHref(search);
   const dashboardReturnHref = agentDashboardReturnHref(search);
   const backHref = returnView ? agentManagementReturnHref(search) : chartsReturnHref ?? dashboardReturnHref ?? "/agents/marketplace/";
   const agentId = query.get("id");
   const router = useAppRouter();
   const t = useTranslations("agents_marketplace");
+  // The workbench's Plugin / Tool / Skill explainer, shown beside "What it can do for you" in place of fixed concept cards.
+  const explainerT = useTranslations("agent_config_v2");
+  const pickerT = useTranslations("resource_picker");
   const canDirectUse = useOptionalAuthSession()?.me?.capabilities?.composer?.agent_start_use === true;
   const accessRequestsEnabled = useAccessRequestsEnabled();
   const locale = useLocale();
@@ -263,6 +278,8 @@ export function AgentDetail() {
   const [pending, setPending] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The browser tab names the Agent; the top bar keeps the page it was opened from (critique 2026-12-01).
+  useDocumentTitle(item ? displayName(item) : null);
 
   const load = useCallback(async (options: { preserve?: boolean; mutationSucceeded?: boolean } = {}) => {
     if (activeAgentId.current !== agentId) return;
@@ -375,17 +392,18 @@ export function AgentDetail() {
     if (accessRequestsEnabled && requestId && (state === "not_found" || state === "forbidden")) {
       // Missing, cross-team and forbidden Agents share one request panel, so the page never
       // tells them apart.
-      return <div className="am-page am-detail-page"><AgentBreadcrumb href={backHref} label={t(returnView ? "back_to_manage" : "back_to_market")} /><AccessRequestPanel kind="team_subagent" resourceId={requestId} onBack={() => router.push(backHref)} onOpen={() => void load()} /></div>;
+      return <div className="am-page am-detail-page"><BackLink href={backHref} label={t(returnView ? "back_to_manage" : "back_to_market")} /><AccessRequestPanel kind="team_subagent" resourceId={requestId} onBack={() => router.push(backHref)} onOpen={() => void load()} /></div>;
     }
     const title = state === "not_found"
       ? t("agent_not_found")
       : state === "forbidden"
         ? t("agent_access_denied")
         : t("detail_load_failed");
-    return <div className="am-page am-detail-page"><AgentBreadcrumb href={backHref} label={t(returnView ? "back_to_manage" : "back_to_market")} /><div className="am-empty"><h1>{title}</h1><p>{error}</p>{state === "error" ? <button className="settings-button settings-button--secondary settings-button--md" onClick={() => void load()}>{t("retry")}</button> : null}</div></div>;
+    return <div className="am-page am-detail-page"><BackLink href={backHref} label={t(returnView ? "back_to_manage" : "back_to_market")} /><div className="am-empty"><h1>{title}</h1><p>{error}</p>{state === "error" ? <Button onClick={() => void load()}>{t("retry")}</Button> : null}</div></div>;
   }
   const name = displayName(item);
   const activationCopy = activationCopyKeys(item);
+  const status = heroStatus(item);
   // Why a hire cannot run for the viewer; not hired / turned off keep their own panels and buttons.
   const blockedReason = (() => {
     const view = availabilityReason(item, t("team_member"));
@@ -406,28 +424,74 @@ export function AgentDetail() {
       : capabilityEvidenceState === "unavailable"
         ? "capability_evidence_unavailable"
         : "capability_evidence_error";
+  const capabilityRows = item.capabilities.map((capability) => {
+    const label = capabilityLabel(capability);
+    const descriptionKey = CAPABILITY_DESCRIPTION_KEYS[capability.id];
+    const evidence = capabilityEvidenceById.get(capability.id);
+    return {
+      id: capability.id,
+      name: evidence?.name ?? label,
+      description: evidence?.description ?? (descriptionKey ? t(descriptionKey as never) : t("capability_default", { capability: label })),
+      evidence,
+    };
+  });
+  // The first localized example task of each capability, at most three; text only (the hero already offers 开始使用).
+  // Only for built-ins: the examples belong to the capability, not the Agent, and a team Agent's own purpose (a store
+  // weekly report) is narrower than its capability's generic example ("explain the main drivers"), 116, 1.8.27.
+  const examples = item.source.kind !== "system" ? [] : capabilityRows
+    .flatMap((row) => {
+      const text = row.evidence?.task_examples?.[0]?.trim();
+      return text ? [{ id: row.id, text, capability: row.name }] : [];
+    })
+    .slice(0, 3);
+  // The report carries `management` only for people who may manage this Agent, so the notice is theirs alone.
+  const attention = capabilityRows.flatMap((row) => {
+    const missing = row.evidence?.management?.missing_dependencies ?? [];
+    return missing.length ? [{ id: row.id, name: row.name, missing }] : [];
+  });
+  const dependencyLabel = (dependency: { kind: "skill" | "tool"; ref: string }) => (
+    dependency.kind === "tool" ? toolDisplay(dependency.ref).label : dependency.ref
+  );
+  const technicalCapabilities = capabilityRows.flatMap((row) => (row.evidence ? [{ ...row, evidence: row.evidence }] : []));
+  const qualitySuites = item.quality_evidence?.suites ?? [];
+  // A suite in state "missing" has never run on its own; until one has, the trust panel's one line says so.
+  const qualityRun = qualitySuites.some((suite) => suite.state !== "missing");
+  const qualityCases = qualitySuites.reduce((total, suite) => total + suite.sample_size, 0);
+  const qualityPassed = qualitySuites.reduce((total, suite) => total + suite.passed_cases, 0);
+  const isTeamAgent = item.source.kind === "team";
+  const sourceLine = item.source.kind === "system" ? t("by_bowhead") : t("by_creator", { name: item.source.owner_label ?? t("team_member") });
 
   return (
     <div className="am-page am-detail-page">
-      <AgentBreadcrumb href={backHref} label={t(returnView ? "back_to_manage" : chartsReturnHref ? "charts_back" : dashboardReturnHref ? "dashboard_back" : "back_to_market")} />
-      {error ? <div className="am-notice" role="alert"><span>{error}</span></div> : null}
+      <BackLink href={backHref} label={t(returnView ? "back_to_manage" : chartsReturnHref ? "charts_back" : dashboardReturnHref ? "dashboard_back" : "back_to_market")} />
+      {error ? <Banner tone="error">{error}</Banner> : null}
       <header className="am-detail-hero">
         <div className="am-detail-mark" style={agentArtworkStyle(`${item.agent_id}:${name}`)} aria-hidden="true">{agentMark(name)}</div>
         <div className="am-detail-copy">
           <p className="am-detail-source">
-            {item.source.kind === "system" ? t("by_bowhead") : t("by_creator", { name: item.source.owner_label ?? t("team_member") })}
-            {item.source.kind === "team" ? <span> · {t("creator_listing_original")}</span> : null}
+            {sourceLine}
           </p>
           <h1>{name}</h1>
           <p>{summary(item)}</p>
+          {!blockedReason && !activationCopy && status ? (
+            <div className="am-detail-status" data-tone={status.tone}>
+              {status.tone === "positive" ? <CircleCheck aria-hidden /> : null}
+              <div>
+                <span>{t(status.key)}</span>
+                {/* Built-ins are never on the hired list, so only a hire points there. */}
+                {status.key === "status_hired" ? <a href={appPath("/agents/manage/")} onClick={(event) => navigate(event, "/agents/manage/")}>{t("manage_hired_agent")}</a> : null}
+                {/* It runs, but a dependency is not available: say so here, since the dispatch row now sits in Technical details. */}
+                {limited ? <small>{reasonText(t, limited.fullKey, limited.values)}</small> : null}
+              </div>
+            </div>
+          ) : null}
           <div className="am-detail-actions">
-            {canDirectUse && item.availability.runnable && item.assignment.status === "active" ? <button className="am-action-primary" onClick={() => handoffAgentToNewChat({ agentId: item.agent_id, label: name })}>{t("start_use")}</button> : null}
-            {item.actions.hire ? <button className="am-action-primary" disabled={pending} onClick={() => void mutate("hire")}>{pending ? t("hiring") : t("hire_agent")}</button> : null}
-            {item.actions.disable ? <button disabled={pending} onClick={() => void mutate("disabled")}>{t("pause_agent")}</button> : null}
-            {item.actions.enable ? <button className="am-action-primary" disabled={pending} onClick={() => void mutate("active")}>{t("enable_agent")}</button> : null}
-            {item.actions.fork ? <button disabled={pending} onClick={() => setForkOpen(true)}>{t("fork_agent")}</button> : null}
-            {item.actions.manage && item.manager_url ? <a href={appPath(withAgentReturnView(item.manager_url, returnView ?? "created"))} onClick={(event) => navigate(event, withAgentReturnView(item.manager_url ?? "/agents/manage/", returnView ?? "created"))}>{t("manage_configuration")}</a> : null}
-            {item.assignment.status === "system_required" ? <span className="am-included-note"><CharIcon ch="✓" /> {t("already_included")}</span> : null}
+            {canDirectUse && item.availability.runnable && item.assignment.status === "active" ? <Button variant="primary" onClick={() => handoffAgentToNewChat({ agentId: item.agent_id, label: name })}>{t("start_use")}</Button> : null}
+            {item.actions.hire ? <Button variant="primary" disabled={pending} loading={pending} onClick={() => void mutate("hire")}>{pending ? t("hiring") : t("hire_agent")}</Button> : null}
+            {item.actions.disable ? <Button disabled={pending} onClick={() => void mutate("disabled")}>{t("pause_agent")}</Button> : null}
+            {item.actions.enable ? <Button variant="primary" disabled={pending} onClick={() => void mutate("active")}>{t("enable_agent")}</Button> : null}
+            {item.actions.fork ? <Button disabled={pending} onClick={() => setForkOpen(true)}>{t("fork_agent")}</Button> : null}
+            {item.actions.manage && item.manager_url ? <ButtonLink href={withAgentReturnView(item.manager_url, returnView ?? "created")}>{t("manage_configuration")}</ButtonLink> : null}
           </div>
           {blockedReason ? (
             <section className="am-activation-panel" data-state="unavailable" aria-label={t("activation_title")}>
@@ -436,7 +500,7 @@ export function AgentDetail() {
                 <ReasonFull view={blockedReason} />
               </div>
               {blockedReason.action === "retry" ? (
-                <button type="button" disabled={pending} onClick={() => void load({ preserve: true })}>{t("reason_retry")}</button>
+                <Button disabled={pending} onClick={() => void load({ preserve: true })}>{t("reason_retry")}</Button>
               ) : HIRED_STATUSES.has(item.assignment.status) ? (
                 // Only a hire is on that list; with nothing to do the note line alone is the answer (brief §4.4).
                 <a href={appPath("/agents/manage/")} onClick={(event) => navigate(event, "/agents/manage/")}>{t("manage_hired_agent")}</a>
@@ -457,130 +521,176 @@ export function AgentDetail() {
 
       <div className="am-detail-layout">
         <section className="am-detail-main">
-          <div className="am-detail-section-heading"><span>{t("what_it_can_do")}</span><h2>{t("capabilities_explained")}</h2></div>
-          <section className="am-capability-model" aria-label={t("capability_model_label")}>
-            {(["agent", "skill", "tool"] as const).map((layer) => (
-              <article key={layer}>
-                <div>
-                  <h3>{t(`capability_model_${layer}_title`)}</h3>
-                  <p>{t(`capability_model_${layer}_body`)}</p>
-                </div>
-              </article>
-            ))}
-          </section>
-          <section
-            className="am-capability-evidence"
-            data-state={capabilityEvidenceState === "ready" ? capabilityReport?.drift.status : capabilityEvidenceState}
-            aria-live="polite"
-          >
-            <div>
-              <span>{t("capability_evidence_eyebrow")}</span>
-              <strong>{t(`${capabilityEvidenceStatusKey}_title` as never)}</strong>
-              <p>{t(`${capabilityEvidenceStatusKey}_body` as never)}</p>
+          {attention.length ? (
+            <Banner tone="info" announce="off" title={t("attention_title")} className="am-detail-attention">
+              <ul className="am-attention-list">
+                {attention.map((entry) => (
+                  <li key={entry.id}>
+                    <p>
+                      {entry.missing
+                        .map((dependency) => t(dependency.kind === "tool" ? "attention_missing_tool" : "attention_missing_skill", { capability: entry.name, name: dependencyLabel(dependency) }))
+                        .join(" ")}
+                    </p>
+                    <div className="am-attention-actions">
+                      {entry.missing.map((dependency) => dependency.repair_href ? (
+                        <ButtonLink key={`${dependency.kind}:${dependency.ref}`} size="sm" href={dependency.repair_href}>
+                          {t(dependency.kind === "tool" ? "capability_repair_tool" : "capability_repair_skill", { ref: dependencyLabel(dependency) })}
+                        </ButtonLink>
+                      ) : (
+                        // A non-admin owner may not open team Tool settings; the exact ref is what they pass on.
+                        <code key={`${dependency.kind}:${dependency.ref}`}>{dependency.ref}</code>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Banner>
+          ) : null}
+          {examples.length ? (
+            <section className="am-detail-examples" aria-labelledby="agent-examples-title">
+              <div className="am-detail-section-heading"><h2 id="agent-examples-title">{t("examples_title")}</h2></div>
+              <ul className="am-example-list">
+                {examples.map((example) => (
+                  <li key={example.id}>
+                    <span>{example.text}</span>
+                    <small>{example.capability}</small>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          <section aria-labelledby="agent-capabilities-title">
+            <div className="am-detail-section-heading am-detail-heading-row">
+              <h2 id="agent-capabilities-title">{t("capabilities_explained")}</h2>
+              <div className="am-detail-explainer">
+                {explainerT("uses_help")}
+                <HelpPopover label={explainerT("uses_help")}>
+                  <ul>
+                    <li>{pickerT("concept_tool")}</li>
+                    <li>{pickerT("concept_skill")}</li>
+                    <li>{pickerT("concept_plugin")}</li>
+                  </ul>
+                </HelpPopover>
+              </div>
             </div>
-            {capabilityReport ? (
-              <dl>
-                <div><dt>{t("capability_evidence_tools")}</dt><dd>{capabilityReport.legacy_direct_dependencies.tool_count}</dd></div>
-                <div><dt>{t("capability_evidence_skills")}</dt><dd>{capabilityReport.legacy_direct_dependencies.skill_count}</dd></div>
-              </dl>
-            ) : null}
-          </section>
-          <div className="am-capability-list">
-            {item.capabilities.map((capability) => {
-              const label = capabilityLabel(capability);
-              const descriptionKey = CAPABILITY_DESCRIPTION_KEYS[capability.id];
-              const evidence = capabilityEvidenceById.get(capability.id);
-              return (
-                <article key={capability.id}>
+            <div className="am-capability-list">
+              {capabilityRows.map((row) => (
+                <article key={row.id}>
                   <div>
-                    <h3>{evidence?.name ?? label}</h3>
-                    <p>{evidence?.description ?? (descriptionKey ? t(descriptionKey as never) : t("capability_default", { capability: label }))}</p>
-                    {evidence ? (
-                      <>
-                        <div className="am-capability-state" data-state={evidence.readiness.state}>
-                          <strong>{t(`${capabilityStateKey(evidence)}_title` as never)}</strong>
-                          <span>{t(`${capabilityStateKey(evidence)}_body` as never)}</span>
-                        </div>
-                        <CapabilityTechnicalDetails evidence={evidence} locale={locale} />
-                        {evidence.management?.missing_dependencies.length || evidence.management?.unresolved_dependencies.length ? (
-                          <div className="am-capability-management">
-                            {evidence.management.missing_dependencies.length ? (
-                              <div>
-                                <span>{t("capability_management_missing", { count: evidence.management.missing_dependencies.length })}</span>
-                                <div className="am-capability-repair-links">
-                                  {evidence.management.missing_dependencies.map((dependency) => dependency.repair_href ? (
-                                    <a
-                                      key={`${dependency.kind}:${dependency.ref}`}
-                                      href={appPath(dependency.repair_href)}
-                                      onClick={(event) => navigate(event, dependency.repair_href ?? "/agents/marketplace/")}
-                                    >
-                                      {t(dependency.kind === "tool" ? "capability_repair_tool" : "capability_repair_skill", { ref: dependency.ref })}
-                                    </a>
-                                  ) : (
-                                    <code key={`${dependency.kind}:${dependency.ref}`}>{dependency.ref}</code>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
-                            {evidence.management.unresolved_dependencies.length ? (
-                              <small>{t("capability_management_unresolved", { count: evidence.management.unresolved_dependencies.length })}</small>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </>
-                    ) : null}
+                    <h3>{row.name}</h3>
+                    <p>{row.description}</p>
                   </div>
                 </article>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          </section>
           {item.resources ? <AgentResourceList resources={item.resources} /> : null}
-          {item.quality_evidence ? (
+          {/* Built-ins never carry suite results, and a team Agent without a run has its one line in the trust panel. */}
+          {isTeamAgent && qualityRun ? (
             <section className="am-quality-evidence" aria-labelledby="agent-quality-title">
               <div className="am-detail-section-heading"><span>{t("quality_evidence_eyebrow")}</span><h2 id="agent-quality-title">{t("quality_evidence_title")}</h2></div>
               <p>{t("quality_evidence_body")}</p>
               <div className="am-quality-evidence-grid">
-                {item.quality_evidence.suites.length ? item.quality_evidence.suites.map((suite) => (
+                {qualitySuites.map((suite) => (
                   <article key={`${suite.suite_kind}:${suite.name}`} data-state={suite.state}>
                     <div><span>{suite.suite_kind === "platform_contract" ? t("eval_platform_suite") : t("eval_owner_suite")}</span><strong>{suite.suite_kind === "platform_contract" ? t("eval_platform_suite_name") : suite.name}</strong></div>
                     <em>{t(qualityStateKey(suite.state) as never)}</em>
                     <dl><div><dt>{t("eval_cases")}</dt><dd>{suite.sample_size}</dd></div><div><dt>{t("eval_passed")}</dt><dd>{suite.passed_cases}</dd></div><div><dt>{t("eval_flaky")}</dt><dd>{suite.flaky_cases}</dd></div></dl>
                     {suite.evaluated_at ? <small>{t("eval_last_run", { date: formatEvidenceDate(suite.evaluated_at, locale) })}</small> : null}
                   </article>
-                )) : <div className="am-quality-empty"><strong>{t("quality_evidence_missing")}</strong><p>{t("quality_evidence_missing_body")}</p></div>}
+                ))}
               </div>
               <small>{t("quality_evidence_boundary")}</small>
             </section>
           ) : null}
+          {/* The verification log, folded away: everything the page used to show inline is here, nothing is dropped. */}
+          <Disclosure appearance="row" className="am-detail-technical" summary={t("capability_details")} meta={t("technical_details_audience")}>
+            <div className="am-detail-technical-body">
+              <section
+                className="am-capability-evidence"
+                data-state={capabilityEvidenceState === "ready" ? capabilityReport?.drift.status : capabilityEvidenceState}
+                aria-live="polite"
+              >
+                <div>
+                  <span>{t("capability_evidence_eyebrow")}</span>
+                  <strong>{t(`${capabilityEvidenceStatusKey}_title` as never)}</strong>
+                  <p>{t(`${capabilityEvidenceStatusKey}_body` as never)}</p>
+                </div>
+                {capabilityReport ? (
+                  <dl>
+                    <div><dt>{t("capability_evidence_tools")}</dt><dd>{capabilityReport.legacy_direct_dependencies.tool_count}</dd></div>
+                    <div><dt>{t("capability_evidence_skills")}</dt><dd>{capabilityReport.legacy_direct_dependencies.skill_count}</dd></div>
+                  </dl>
+                ) : null}
+              </section>
+              {technicalCapabilities.length ? (
+                <section className="am-technical-group">
+                  <h3>{t("technical_capabilities_title")}</h3>
+                  <div className="am-technical-capabilities">
+                    {technicalCapabilities.map((row) => (
+                      <article key={row.id}>
+                        <h4>{row.name}</h4>
+                        <div className="am-capability-state" data-state={row.evidence.readiness.state}>
+                          <strong>{t(`${capabilityStateKey(row.evidence)}_title` as never)}</strong>
+                          <span>{t(`${capabilityStateKey(row.evidence)}_body` as never)}</span>
+                        </div>
+                        <CapabilityTechnicalFacts evidence={row.evidence} locale={locale} />
+                        {row.evidence.management?.unresolved_dependencies.length ? (
+                          <small>{t("capability_management_unresolved", { count: row.evidence.management.unresolved_dependencies.length })}</small>
+                        ) : null}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+              <section className="am-technical-group">
+                <h3>{t("technical_records_title")}</h3>
+                <dl className="am-technical-records">
+                  <div>
+                    <dt>{t("listing_check")}</dt>
+                    <dd data-state={listingSafety.state}><strong>{t(listingSafety.primary as never, listingSafety.values as never)}</strong>{listingSafety.secondary ? <small>{t(listingSafety.secondary as never)}</small> : null}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("runtime_safety")}</dt>
+                    <dd data-state={runtimeSafetyEvidence.state}><strong>{t(runtimeSafetyEvidence.key as never)}</strong></dd>
+                  </div>
+                  <div>
+                    <dt>{t("risk")}</dt>
+                    <dd><strong>{t(`risk_${item.risk.level}` as never)}</strong><small>{t(riskEffectKey(item) as never)}</small></dd>
+                  </div>
+                  {item.quality_evidence ? <div><dt>{t("quality")}</dt><dd data-state={item.quality_evidence.status}><strong>{t(qualityStateKey(item.quality_evidence.status) as never)}</strong>{item.quality_evidence.status === "missing" ? <small>{t("quality_missing_note")}</small> : null}</dd></div> : null}
+                  <div>
+                    <dt>{t("execution")}</dt>
+                    <dd>
+                      <strong>{limited ? `${t("limited_chip")} · ${reasonText(t, limited.shortKey, limited.values)}` : item.availability.runnable ? t("ready") : blockedReason ? reasonText(t, blockedReason.shortKey, blockedReason.values) : item.assignment.status === "not_hired" ? t("hire_to_use") : t("not_ready")}</strong>
+                      <small>{t("execution_evidence_note")}</small>
+                    </dd>
+                  </div>
+                  {item.assignment.source ? <div><dt>{t("assignment_source")}</dt><dd>{t((item.relationship === "owned" && item.assignment.source === "user_hired" ? "source_owner_added" : item.assignment.source === "system" ? "source_assignment_system" : `source_${item.assignment.source}`) as never)}</dd></div> : null}
+                </dl>
+              </section>
+            </div>
+          </Disclosure>
         </section>
         <aside className="am-trust-panel">
           <span>{t(trustContextKey(item.assignment.status) as never)}</span>
           <h2>{t("trust_and_access")}</h2>
           <dl>
-            <div>
-              <dt>{t("listing_check")}</dt>
-              <dd data-state={listingSafety.state}><strong>{t(listingSafety.primary as never, listingSafety.values as never)}</strong>{listingSafety.secondary ? <small>{t(listingSafety.secondary as never)}</small> : null}</dd>
-            </div>
-            <div>
-              <dt>{t("runtime_safety")}</dt>
-              <dd data-state={runtimeSafetyEvidence.state}><strong>{t(runtimeSafetyEvidence.key as never)}</strong></dd>
-            </div>
-            <div>
-              <dt>{t("risk")}</dt>
-              <dd><strong>{t(`risk_${item.risk.level}` as never)}</strong><small>{t(riskEffectKey(item) as never)}</small></dd>
-            </div>
-            {item.quality_evidence ? <div><dt>{t("quality")}</dt><dd data-state={item.quality_evidence.status}><strong>{t(qualityStateKey(item.quality_evidence.status) as never)}</strong>{item.quality_evidence.status === "missing" ? <small>{t("quality_missing_note")}</small> : null}</dd></div> : null}
-            <div><dt>{t("access")}</dt><dd>{item.source.kind === "system" ? t("system_managed") : t("follows_your_access")}</dd></div>
-            <div>
-              <dt>{t("execution")}</dt>
-              <dd>
-                <strong>{limited ? `${t("limited_chip")} · ${reasonText(t, limited.shortKey, limited.values)}` : item.availability.runnable ? t("ready") : blockedReason ? reasonText(t, blockedReason.shortKey, blockedReason.values) : item.assignment.status === "not_hired" ? t("hire_to_use") : t("not_ready")}</strong>
-                <small>{t("execution_evidence_note")}</small>
-              </dd>
-            </div>
-            {item.assignment.source ? <div><dt>{t("assignment_source")}</dt><dd>{t((item.relationship === "owned" && item.assignment.source === "user_hired" ? "source_owner_added" : item.assignment.source === "system" ? "source_assignment_system" : `source_${item.assignment.source}`) as never)}</dd></div> : null}
+            <div><dt>{t("trust_provider")}</dt><dd>{sourceLine}</dd></div>
+            <div><dt>{t("trust_data_access")}</dt><dd>{t("trust_data_access_body")}</dd></div>
+            <div><dt>{t("trust_changes")}</dt><dd>{t(trustChangesKey(item) as never)}</dd></div>
+            {isTeamAgent ? (
+              <div>
+                <dt>{t("trust_tests")}</dt>
+                {qualitySuites.length && item.quality_evidence ? (
+                  <dd data-state={item.quality_evidence.status}>
+                    <strong>{t(qualityStateKey(item.quality_evidence.status) as never)}</strong>
+                    {qualityCases ? <small>{t("trust_tests_passed", { passed: qualityPassed, total: qualityCases })}</small> : null}
+                  </dd>
+                ) : <dd data-state="none">{t("trust_tests_none")}</dd>}
+              </div>
+            ) : null}
           </dl>
-          <p>{t("permission_note")}</p>
         </aside>
       </div>
       {forkOpen ? (

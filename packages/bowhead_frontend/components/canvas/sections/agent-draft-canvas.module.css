@@ -4,10 +4,6 @@
   gap: 12px;
   min-width: 0;
 }
-.fields :global(.settings-input) {
-  width: 100%;
-  box-sizing: border-box;
-}
 .textarea {
   min-height: 64px;
   resize: vertical;
@@ -23,11 +19,11 @@
   gap: 4px;
 }
 .chip {
-  height: 22px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0 4px 0 8px;
+  padding: 0 0 0 8px;
   border-radius: var(--r-1);
   background: var(--c-fill-2);
   color: var(--c-ink);
@@ -37,33 +33,6 @@
 .chip[data-tone="warning"] {
   background: var(--c-warn-soft);
   color: var(--c-warn);
-}
-.chipRemove {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--c-ink-3);
-  cursor: pointer;
-}
-.chipRemove:hover {
-  background: var(--c-fill-2);
-  color: var(--c-ink);
-}
-.chipRemove:focus-visible {
-  outline: 2px solid var(--c-focus);
-  outline-offset: 0;
-}
-@media (pointer: coarse) {
-  .chipRemove {
-    width: 32px;
-    height: 32px;
-  }
 }
 .hint {
   margin: 0;
@@ -78,18 +47,6 @@
   line-height: 1.5;
   font-weight: 600;
   color: var(--c-warn-ink, var(--c-ink-2));
-}
-.checkRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 0.78125rem;
-  line-height: 1.5;
-  color: var(--c-ink-2);
-}
-.checkRow input {
-  margin: 2px 0 0;
-  flex: none;
 }
 .picker {
   display: grid;
@@ -122,18 +79,52 @@
 .option:hover {
   background: var(--c-fill-1);
 }
-.option:has(input:disabled) {
-  cursor: default;
-  opacity: 0.6;
-}
-.option input {
-  margin: 2px 0 0;
-  flex: none;
-}
-.optionText {
-  display: grid;
+/* One Team Tool connection: its checkbox (the whole connection is selected), then the Tools it includes. */
+.connectionRow {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
-  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-2);
+}
+.connectionTools {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--c-ink-2);
+}
+.connectionTools li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* A Checkbox row drawn as a tile, the whole tile being its label: step-flow Tool and Skill rows, draft review Tool
+ * rows and warnings. Tinted tiles show the selection. */
+.checkTile {
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+}
+.checkTileBordered {
+  padding: 9px 10px;
+  border-color: var(--c-line);
+  background: var(--c-surface-2);
+}
+.checkTileWarning {
+  padding: 10px;
+  border-color: var(--c-warn-line, var(--c-line));
+  background: var(--c-warn-soft, var(--c-surface-2));
+}
+.checkTileTinted {
+  transition: background 0.14s;
+}
+.checkTileTinted:has(> :global(.ui-check__box):checked) {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-tint);
 }
 .optionTitle {
   display: flex;
@@ -142,11 +133,6 @@
   flex-wrap: wrap;
   font-size: 0.8125rem;
   font-weight: 500;
-}
-.optionDescription {
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: var(--c-ink-3);
 }
 .suggestions {
   display: grid;
@@ -196,4 +182,10 @@
   background: var(--c-err-soft, var(--c-fill-2));
   color: var(--c-err);
   font-size: 0.75rem;
+}
+
+/* The Tool search in the card's tools step fills the row beside the selected count. */
+.searchGrow {
+  flex: 1;
+  min-width: 0;
 }

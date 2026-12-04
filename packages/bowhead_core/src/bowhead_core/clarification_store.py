@@ -54,10 +54,8 @@ logger = logging.getLogger(__name__)
 # Previously snapshots had no version marker: after a shape change, new code silently reconstructed old rows; missing fields
 # became defaults and fields with changed semantics were interpreted under the new meaning, with no detection point.
 #
-# This is the problem LangGraph RunState versioning addresses, and the sole SDK-evaluation finding
-# where they have something we actually lack (see docs/agent-sdk-evaluation-2026-08.md §8 A3).
-# Borrow the intent without the dependency: stamp a version at the storage boundary, and let readers decide
-# whether to accept that version. A migration framework would be overengineering.
+# The storage boundary stamps the version and the shared decoder determines compatibility.
+# See docs/design/chat-pipeline.en-US.md#saved-clarification-snapshots.
 #
 # Compatibility policy (deliberately asymmetric):
 #   · Old rows without the key → v0, accepted. Adding versioning must not make all existing rows unrestorable.
@@ -1074,7 +1072,7 @@ class ClarificationStore:
         `set_resume_context()` as 2 separate writes, and any silent-fail in
         the second left rows with `resume_context_json=NULL` → /resolve fell
         through to action="noop" → FE chat-send → visual duplicate turns.
-        Verified empty on all 7 prod ambiguous_turn rows (s_e5f180688e54).
+        Verified empty on all 7 prod ambiguous_turn rows (an observed conversation).
         """
         if kind not in VALID_CLARIFICATION_KINDS:
             raise ValueError(f"unknown clarification kind {kind!r}; valid: {sorted(VALID_CLARIFICATION_KINDS)}")

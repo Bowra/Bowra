@@ -8,6 +8,7 @@ import {
   type PersonalMcpAgent,
 } from "@/lib/personal-mcp-api";
 import { Dialog, DialogShell } from "@/components/ui/dialog";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -114,6 +115,12 @@ export function PersonalMcpSettings() {
   const [formOpen, setFormOpen] = useState(false);
   // Adding uses the same wizard as the team 「新建工具」; the form below only edits a saved connection.
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardDirty, setWizardDirty] = useState(false);
+  const closeWizard = useCallback(() => {
+    setWizardOpen(false);
+    setWizardDirty(false);
+  }, []);
+  const { requestClose: requestCloseWizard, guardDialog: wizardGuardDialog } = useDirtyCloseGuard(wizardDirty, closeWizard);
   const presets = useConnectorPresets(wizardOpen, personalCreateToolBackend.listPresets);
   const [editing, setEditing] = useState<PersonalMcpConnection | null>(null);
   const [name, setName] = useState("");
@@ -302,7 +309,7 @@ export function PersonalMcpSettings() {
         ))}
       </TabList>
       <TabPanel value="connections" className="personal-mcp-tab-panel">
-          {/* The same row, ⋯ menu and Choose Tools dialog as the team 「管理工具源」 page. */}
+          {/* The same row, ⋯ menu and Choose Tools dialog as the team 「管理团队工具连接」 page. */}
           <div className="personal-mcp-toolbar">
             <p className="personal-mcp-toolbar-summary">
               {connectionsLoaded ? t("connectionsSummary", { count: connections.length, selected: selectedCount }) : null}
@@ -399,7 +406,7 @@ export function PersonalMcpSettings() {
           ) : null}
           {wizardOpen ? (
             <DialogShell
-              onClose={() => setWizardOpen(false)}
+              onClose={requestCloseWizard}
               label={t("addConnection")}
               mount="inline"
               backdropClassName="legacy-tools-create-backdrop"
@@ -409,10 +416,12 @@ export function PersonalMcpSettings() {
                 backend={personalCreateToolBackend}
                 presets={presets}
                 manageStepFocus
-                onClose={() => setWizardOpen(false)}
+                onClose={requestCloseWizard}
+                onDirtyChange={setWizardDirty}
                 // The success step stays open: it says whether the chosen Tools were saved.
                 onCreated={() => void load().catch(() => setError(t("error")))}
               />
+              {wizardGuardDialog}
             </DialogShell>
           ) : null}
           {formOpen && editing ? (
@@ -737,10 +746,16 @@ function PersonalConnectionRow({
 export function PersonalMcpAgentBindings({
   connections: supplied,
   agentId,
+  connectionId,
   onManageConnections,
 }: {
   connections?: PersonalMcpConnection[];
   agentId?: string;
+  /**
+   * One connection only (the capability picker's 我的连接 detail): the editor lists that connection's Tools and saving
+   * replaces only them in the Agent's binding, keeping the Tools bound from the Owner's other connections.
+   */
+  connectionId?: string;
   onManageConnections?: () => void;
 }) {
   const t = useTranslations("personalMcp");
@@ -787,7 +802,9 @@ export function PersonalMcpAgentBindings({
       endpoint: connection.endpoint,
       tools: connection.tools.filter((tool) => tool.selected),
     }))
-    .filter((connection) => connection.tools.length > 0);
+    .filter((connection) => connection.tools.length > 0)
+    .filter((connection) => !connectionId || connection.id === connectionId);
+  const scopeToolIds = connectionId ? new Set(usable.flatMap((connection) => connection.tools.map((tool) => tool.id))) : undefined;
   const loadingAgents = agents === null;
   const visibleAgents = (agents ?? []).filter((agent) => !agentId || agent.id === agentId);
   const editableAgents = usable.length
@@ -798,7 +815,8 @@ export function PersonalMcpAgentBindings({
       className="personal-mcp-panel personal-mcp-agent-bindings"
       aria-busy={loadingAgents || undefined}
     >
-      {loadingAgents || usable.length > 0 ? (
+      {/* The capability picker already says what personal Tools are above a one-connection editor. */}
+      {!connectionId && (loadingAgents || usable.length > 0) ? (
         <header>
           <h3>{t("agentMcpTitle")}</h3>
           <p>{t("agentMcpDescription")}</p>
@@ -831,12 +849,13 @@ export function PersonalMcpAgentBindings({
               key={`${agent.id}:${agent.revision_id}:${agent.binding_version}`}
               agent={agent}
               connections={usable}
+              scopeToolIds={scopeToolIds}
               onSave={async (toolIds) => {
                 setError(false);
                 try {
                   await personalMcpApi(`/agents/${agent.id}/binding`, "PUT", {
                     revision_id: agent.revision_id,
-                    tool_ids: toolIds,
+                    tool_ids: scopeToolIds ? mergeScopedBinding(agent.tool_ids_json, scopeToolIds, toolIds) : toolIds,
                     version: agent.binding_version,
                   });
                   await load();
@@ -861,6 +880,7 @@ export function PersonalMcpAgentBindings({
 function AgentBindingEditor({
   agent,
   connections,
+  scopeToolIds,
   onSave,
 }: {
   agent: PersonalMcpAgent;
@@ -870,20 +890,28 @@ function AgentBindingEditor({
     endpoint: string;
     tools: PersonalMcpConnection["tools"];
   }[];
+  /** Set when the editor shows one connection: only these Tool ids are edited (and the rest stay bound). */
+  scopeToolIds?: ReadonlySet<string>;
   onSave: (toolIds: string[]) => Promise<void>;
 }) {
   const t = useTranslations("personalMcp");
   const editorId = useId();
   const selectedToolIds = agent.tool_ids_json;
-  const [selected, setSelected] = useState<Set<string>>(() => selectedIds(selectedToolIds));
+  const scoped = (value: string) => {
+    const ids = selectedIds(value);
+    return scopeToolIds ? new Set([...ids].filter((id) => scopeToolIds.has(id))) : ids;
+  };
+  const [selected, setSelected] = useState<Set<string>>(() => scoped(selectedToolIds));
   const [busy, setBusy] = useState(false);
-  useEffect(() => setSelected(selectedIds(selectedToolIds)), [selectedToolIds]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `scoped` only reads the scope, which keys the editor.
+  useEffect(() => setSelected(scoped(selectedToolIds)), [selectedToolIds]);
   const availableToolIds = new Set(
     connections.flatMap((connection) =>
       connection.tools.map((tool) => tool.id),
     ),
   );
-  const missing = [...selected].filter((id) => !availableToolIds.has(id));
+  // A one-connection editor cannot tell which connection an unavailable id came from, so it lists none.
+  const missing = scopeToolIds ? [] : [...selected].filter((id) => !availableToolIds.has(id));
   return (
     <fieldset
       disabled={busy}
@@ -975,7 +1003,8 @@ function AgentBindingEditor({
             void onSave([]).finally(() => setBusy(false));
           }}
         >
-          {t("removeBindings")}
+          {/* One connection's editor removes only that connection's Tools (the save merges the rest back). */}
+          {t(scopeToolIds ? "removeConnectionBindings" : "removeBindings")}
         </button>
       </div>
     </fieldset>
@@ -985,6 +1014,49 @@ function AgentBindingEditor({
 /** Display name is optional (creation wizard uses slug if blank); an empty name must not render a blank heading. */
 function personalMcpAgentName(agent: PersonalMcpAgent): string {
   return agent.display_name.trim() || agent.slug || agent.id;
+}
+
+/** The Agent's whole binding after editing one connection: other connections' Tools kept, this connection's replaced. */
+export function mergeScopedBinding(current: string, scopeToolIds: ReadonlySet<string>, chosen: readonly string[]): string[] {
+  const kept = [...selectedIds(current)].filter((id) => !scopeToolIds.has(id));
+  return [...new Set([...kept, ...chosen.filter((id) => scopeToolIds.has(id))])];
+}
+
+/**
+ * The Owner's ready My Connections with how many of their enabled Tools this Agent binds, for the capability picker's
+ * list. `null` while loading or when personal connections are off for this deployment.
+ */
+export function usePersonalConnectionsForAgent(agentId: string | undefined, enabled: boolean) {
+  const [state, setState] = useState<{ connections: PersonalMcpConnection[]; agent: PersonalMcpAgent | null } | null>(null);
+  useEffect(() => {
+    if (!agentId || !enabled) { setState(null); return; }
+    let active = true;
+    void personalMcpApi<{ enabled: boolean }>("/capabilities")
+      .then(async (capability) => {
+        if (!capability.enabled) return null;
+        const [catalog, bindings] = await Promise.all([
+          personalMcpApi<{ connections: PersonalMcpConnection[] }>(""),
+          personalMcpApi<{ agents: PersonalMcpAgent[] }>("/agents/bindings"),
+        ]);
+        return { connections: catalog.connections, agent: bindings.agents.find((agent) => agent.id === agentId) ?? null };
+      })
+      .then((next) => { if (active) setState(next); })
+      .catch(() => { if (active) setState(null); });
+    return () => { active = false; };
+  }, [agentId, enabled]);
+  if (!state) return null;
+  const bound = state.agent ? selectedIds(state.agent.tool_ids_json) : new Set<string>();
+  return {
+    /** False when the Agent has no published version the Owner can bind (the binding list leaves it out). */
+    bindable: state.agent !== null,
+    items: state.connections
+      .filter((connection) => connection.status === "ready")
+      .map((connection) => {
+        const tools = connection.tools.filter((tool) => tool.selected);
+        return { id: connection.id, name: connection.name, toolCount: tools.length, boundCount: tools.filter((tool) => bound.has(tool.id)).length };
+      })
+      .filter((connection) => connection.toolCount > 0),
+  };
 }
 
 function selectedIds(value: string): Set<string> {

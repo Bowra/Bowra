@@ -1057,14 +1057,14 @@ tools:
   - canonical: find_results
     display_zh: 查找会话结果
     display_en: Find conversation results
-    blurb_zh: "按名称和类别查找本会话的文件，返回编号，不返回内容。"
-    blurb_en: "Finds this conversation's files by name and kind. Returns identifiers, not content."
+    blurb_zh: "按名称和类别查找本会话的文件，也可以查你在当前 Space 其他会话里的文件；返回编号，不返回内容。"
+    blurb_en: "Finds files by name and kind in this conversation or in your other conversations in this Space. Returns identifiers, not content."
     display_de: "Gesprächsergebnisse finden"
-    blurb_de: "Findet Dateien dieses Gesprächs nach Name und Art. Liefert Kennungen, keine Inhalte."
+    blurb_de: "Findet Dateien nach Name und Art in diesem Gespräch oder in Ihren anderen Gesprächen in diesem Space. Liefert Kennungen, keine Inhalte."
     display_fr: "Rechercher les résultats de la conversation"
     display_es: "Buscar resultados de la conversación"
-    blurb_fr: "Recherche les fichiers de cette conversation par nom et type. Renvoie des identifiants, pas le contenu."
-    blurb_es: "Buscar los archivos de esta conversación por nombre y tipo. Devuelve identificadores, no contenido."
+    blurb_fr: "Recherche des fichiers par nom et type dans cette conversation ou dans vos autres conversations de ce Space. Renvoie des identifiants, pas le contenu."
+    blurb_es: "Buscar archivos por nombre y tipo en esta conversación o en sus otras conversaciones de este Space. Devuelve identificadores, no contenido."
     sigil: "🔎"
     category: orchestrate
     kind: part
@@ -1858,14 +1858,14 @@ tools:
   - canonical: read_report
     display_zh: 读取报告
     display_en: Read Report
-    blurb_zh: "读取当前画布报告：段落顺序、每段归属，以及已有图表的真实 id。"
-    blurb_en: "Read the current canvas report: section order, ownership, and the real ids of existing figures."
+    blurb_zh: "读取当前画布报告：段落顺序、每段归属，以及已有图表的真实 id；也可以只读你在当前 Space 其他会话里的报告。"
+    blurb_en: "Read the current canvas report: section order, ownership, and the real ids of existing figures. Can also read, without changing, the report of your other conversation in this Space."
     display_de: "Bericht lesen"
-    blurb_de: "Den aktuellen Bericht auf der Arbeitsfläche lesen, einschließlich Abschnittsreihenfolge, Zuständigkeiten und Kennungen vorhandener Abbildungen."
+    blurb_de: "Den aktuellen Bericht auf der Arbeitsfläche lesen, einschließlich Abschnittsreihenfolge, Zuständigkeiten und Kennungen vorhandener Abbildungen. Liest auch, ohne ihn zu ändern, den Bericht eines Ihrer anderen Gespräche in diesem Space."
     display_fr: "Lire le rapport"
     display_es: "Leer informe"
-    blurb_fr: "Lire le rapport actuel du canevas, avec l’ordre des sections, leurs responsables et les identifiants des figures existantes."
-    blurb_es: "Leer el informe actual del lienzo: orden y propiedad de las secciones e identificadores reales de los gráficos existentes."
+    blurb_fr: "Lire le rapport actuel du canevas, avec l’ordre des sections, leurs responsables et les identifiants des figures existantes. Peut aussi lire, sans le modifier, le rapport d’une autre de vos conversations de ce Space."
+    blurb_es: "Leer el informe actual del lienzo: orden y propiedad de las secciones e identificadores reales de los gráficos existentes. También lee, sin cambiarlo, el informe de otra de sus conversaciones de este Space."
     sigil: "📄"
     category: canvas
     kind: tool

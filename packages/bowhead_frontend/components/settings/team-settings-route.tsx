@@ -11,11 +11,14 @@ export function TeamSettingsRoute({
   active,
   children,
   title,
+  header,
 }: {
   active: TeamSettingsPathTab;
   children: ReactNode;
   /** Top-bar title; pass the page H1 text so the bar title is hidden while the H1 is visible. */
   title?: string;
+  /** The page head (`SettingsPageHeader`), drawn above the access checks so the title never disappears. */
+  header?: ReactNode;
 }) {
   const searchParams = useSearchParams();
 
@@ -25,8 +28,9 @@ export function TeamSettingsRoute({
       scope="team"
       returnToSetup={searchParams.get("from") === "setup"}
       title={title}
+      header={header}
     >
-      <SettingsAccessBoundary tab={active}>
+      <SettingsAccessBoundary tab={active} headed={Boolean(header)} title={title}>
         {children}
       </SettingsAccessBoundary>
     </SettingsShell>

@@ -1,14 +1,4 @@
-"""会话软删的持久化契约（feedback-triage-2026-08-24：客户要「对话要可以删掉」）。
-
-软删本身在 store 里早就有了（`deleted_at` 列 + 迁移 + `soft_delete_session` +
-`revive_session`），当初是为「删报告联动软删来源会话」做的；缺的一直是用户入口。
-这里钉的是新加的**用户面**入口 `delete_session` / `undelete_session` 的三条不变量：
-
-1. owner 收敛 —— `soft_delete_session` 是不带 owner 校验的裸原语，
-   `revive_session` 的注释专门警告过：接到用户可控 session_id 上就是越权。
-2. 有活跃 turn 时拒绝 —— 删掉一个正在跑的会话，那轮 turn 会继续烧额度却无处可见。
-3. 软删只收敛列表面，详情/turn/trace 保留可审计。
-"""
+"""Persistence contract for deleting an owned, idle Session."""
 
 from __future__ import annotations
 
@@ -100,31 +90,3 @@ async def test_delete_is_idempotent(store: SessionStore) -> None:
     await _session(store, session_id="s_twice")
     assert await store.delete_session(user_id="u1", session_id="s_twice") == "ok"
     assert await store.delete_session(user_id="u1", session_id="s_twice") == "not_found"
-
-
-@pytest.mark.asyncio
-async def test_undelete_restores_the_session(store: SessionStore) -> None:
-    await _session(store, session_id="s_back")
-    await store.delete_session(user_id="u1", session_id="s_back")
-
-    assert await store.undelete_session(user_id="u1", session_id="s_back") is True
-    assert "s_back" in await _listed_ids(store)
-
-
-@pytest.mark.asyncio
-async def test_undelete_is_owner_scoped(store: SessionStore) -> None:
-    """★ 反向对照：裸 undelete 原语接到用户可控 id 上就是越权复活（store 注释原话）。"""
-    await _session(store, session_id="s_theirs", user_id="u1")
-    await store.delete_session(user_id="u1", session_id="s_theirs")
-
-    assert await store.undelete_session(user_id="u2", session_id="s_theirs") is False
-
-    session = await store.get_session("s_theirs")
-    assert session is not None
-    assert session.deleted_at is not None
-
-
-@pytest.mark.asyncio
-async def test_undelete_on_a_live_session_is_a_noop(store: SessionStore) -> None:
-    await _session(store, session_id="s_live")
-    assert await store.undelete_session(user_id="u1", session_id="s_live") is False

@@ -1,12 +1,6 @@
 /**
- * SPIKE: why the report-view.tsx content gate is always true (root cause of ~13 setContent calls per full-page load on 116).
- *
- * Background and measurements: docs/canvas-report-optimization/metrics-transport-2026-08-08.md §2.
- * The effect has two gates: ① `prevInitialDocRef.current === initialDoc` (object identity)
- * ② `JSON.stringify(editor.getJSON()) !== JSON.stringify(initialDoc)` (content).
- * The document is already full on the first setContent, implicating ② being always true.
- *
- * This is a **diagnostic experiment**, not a behavior assertion: it fixes the conclusion and fails if it changes.
+ * Exercises schema normalization for report documents. ProseMirror can drop Markdown list
+ * attributes on load, which made comparisons against the raw document report spurious changes.
  */
 
 import { Editor } from "@tiptap/core";

@@ -319,8 +319,9 @@ test("settings → tools reveals operation matches and keeps the create dialog a
 
   await page.goto("/team/settings/tools/", { waitUntil: "domcontentloaded" });
   const manager = page.getByTestId("tools-manager");
+  // The route draws the page head above the manager.
   await expect(
-    manager.getByRole("heading", { name: /管理工具源|Manage tool sources/i, level: 1 }),
+    page.getByRole("heading", { name: /管理团队工具连接|Manage team Tool connections/i, level: 1 }),
   ).toBeVisible();
   await manager.getByRole("searchbox").fill("upload");
   await expect(

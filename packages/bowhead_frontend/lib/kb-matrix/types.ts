@@ -159,7 +159,7 @@ export interface MatrixSnapshot {
   canManage?: boolean;
   /** Step 1 S8: who can see the matrix ("private": its creator only; may hold the creator's personal files). */
   visibility?: MatrixVisibility;
-  /** Server-authoritative: the caller created the matrix and only-me matrices are enabled. */
+  /** Server-authoritative: the caller created the matrix. */
   canChangeVisibility?: boolean;
   /** Structure version: server returns full snapshot when since_seq < structureSeq. */
   structureSeq?: number;

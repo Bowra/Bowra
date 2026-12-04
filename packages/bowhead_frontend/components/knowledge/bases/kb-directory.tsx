@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES, PRD §4.1 ① and §4.12 ⑪): the directory on the Knowledge page.
+ * Knowledge bases (PRD §4.1 ① and §4.12 ⑪): the directory on the Knowledge page.
  *
  * Three sections — My, the current Space (titled with its name) and the Team — list every knowledge base the
  * viewer can use with its audience, the viewer's level, the file count (failures flagged) and the last update.
@@ -21,11 +21,13 @@ import { useTranslations } from "next-intl";
 import { BookOpen } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FilterChip } from "@/components/ui/filter-chip";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { ListTime } from "@/components/ui/list-time";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
+import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableActionsCell, TableRow, type TableColumnWidth } from "@/components/ui/table";
 import { kbChunkLocation, kbHighlight } from "@/components/knowledge/kb-file-drawer";
 import { IconMag, IconSliders } from "@/components/knowledge/kb-icons";
@@ -234,7 +236,7 @@ export function KbDirectory() {
     body = (
       <>
         {needle && !anyMatch ? (
-          <p className="kbd-empty-line" data-testid="kb-directory-no-match">{t("search_kbs_empty", { q: query.trim() })}</p>
+          <EmptyState className="kbd-state" kind="no-match" layout="inline" title={t("search_kbs_empty", { q: query.trim() })} data-testid="kb-directory-no-match" />
         ) : null}
         {visible
           .filter((section) => !needle || section.rows.length > 0)
@@ -288,16 +290,9 @@ export function KbDirectory() {
             data-testid="kb-directory-search"
           />
         </div>
-        <button
-          type="button"
-          className={`kb-filterchip kb-deep-toggle${deep ? " active" : ""}`}
-          aria-pressed={deep}
-          onClick={toggleDeep}
-          data-testid="kb-directory-deep"
-        >
-          <span className="kb-chipicon" aria-hidden><IconSliders /></span>
+        <FilterChip className="kb-deep-toggle" icon={<IconSliders />} pressed={deep} onPressedChange={toggleDeep} data-testid="kb-directory-deep">
           {tKb("filter.deep_search")}
-        </button>
+        </FilterChip>
         <span className="kbd-grow" />
         {directory ? (
           <span className="kbd-total" data-testid="kb-directory-total">{t("total", { kbs: all.length, files: totalFiles })}</span>
@@ -356,7 +351,7 @@ function DirectorySection({
         <span className="kbd-sec-desc">{desc}</span>
       </div>
       {rows.length === 0 ? (
-        <p className="kbd-empty-line">{empty}</p>
+        <EmptyState className="kbd-state" layout="inline" announce="off" title={empty} />
       ) : phone ? (
         <ListRows label={title} className="kbd-list">
           {rows.map((kb) => {
@@ -571,15 +566,20 @@ function NameFileResults({
   }, [query]);
   const title = t("files_heading");
   let content: ReactNode;
-  if (state.status === "loading") content = <p className="kbd-empty-line">{t("files_loading")}</p>;
-  else if (state.status === "error") {
+  if (state.status === "loading") {
+    content = (
+      <EmptyState className="kbd-state" kind="loading" layout="inline" announce="off" title={t("files_loading")} />
+    );
+  } else if (state.status === "error") {
     content = (
       <Notice tone="error">
         {t("files_failed", { error: tKb(kbFileError(state.error, "search")) })}
       </Notice>
     );
   } else if (state.value.files.length === 0) {
-    content = <p className="kbd-empty-line" data-testid="kb-directory-files-empty">{t("files_empty", { q: query })}</p>;
+    content = (
+      <EmptyState className="kbd-state" kind="no-match" layout="inline" title={t("files_empty", { q: query })} data-testid="kb-directory-files-empty" />
+    );
   } else {
     const results: FileResult[] = state.value.files.map((file) => ({
       fileId: file.file_id,
@@ -590,7 +590,7 @@ function NameFileResults({
     content = (
       <>
         <FileResultsTable label={title} results={results} query={query} phone={phone} namer={namer} />
-        {state.value.more ? <p className="kbd-empty-line">{t("files_more", { n: DIRECTORY_FILE_LIMIT })}</p> : null}
+        {state.value.more ? <p className="kbd-count">{t("files_more", { n: DIRECTORY_FILE_LIMIT })}</p> : null}
       </>
     );
   }
@@ -657,8 +657,11 @@ function DeepResults({
 
   const title = t("deep_heading");
   let content: ReactNode;
-  if (state.status === "loading") content = <p className="kbd-empty-line">{t("deep_searching")}</p>;
-  else if (state.status === "error") {
+  if (state.status === "loading") {
+    content = (
+      <EmptyState className="kbd-state" kind="loading" layout="inline" announce="off" title={t("deep_searching")} />
+    );
+  } else if (state.status === "error") {
     content = <Notice tone="error">{t("deep_failed", { error: tKb(kbFileError(state.error, "search")) })}</Notice>;
   } else {
     // Re-resolve names from the latest directory (a rename or new default name shows without searching again).
@@ -670,7 +673,7 @@ function DeepResults({
       <>
         {state.value.partial ? <Notice tone="info">{t("deep_partial")}</Notice> : null}
         {results.length === 0 ? (
-          <p className="kbd-empty-line" data-testid="kb-directory-deep-empty">{t("deep_empty", { q: query })}</p>
+          <EmptyState className="kbd-state" kind="no-match" layout="inline" title={t("deep_empty", { q: query })} data-testid="kb-directory-deep-empty" />
         ) : (
           <>
             <p className="kbd-count" data-testid="kb-directory-deep-count">{t("deep_count", { n: results.length })}</p>

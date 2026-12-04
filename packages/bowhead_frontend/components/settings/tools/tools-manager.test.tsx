@@ -20,7 +20,8 @@ import {
 import { configureTavily, createDatarcTool, listBuiltinTools, refreshDatarcScope, updateDatarcTool, type TeamBuiltinTool } from "@/lib/team-builtin-tools-api";
 import { applyToolSourceRefresh, previewToolSourceRefresh } from "@/lib/team-tool-source-refresh-api";
 
-import { ToolsManager, landingTab } from "./tools-manager";
+import { SettingsHeaderHost } from "@/components/settings/settings-shell";
+import { ToolsManager, ToolsSettingsHeader, landingTab } from "./tools-manager";
 
 vi.mock("@/lib/team-tool-sources-api", () => ({
   authorizeSource: vi.fn(),
@@ -962,9 +963,9 @@ describe("ToolsManager task tabs", () => {
   });
 
   it("opens on the external sources and keeps the built-in services one tab away", async () => {
-    renderIntl(<ToolsManager />);
+    renderIntl(<SettingsHeaderHost header={<ToolsSettingsHeader />}><ToolsManager /></SettingsHeaderHost>);
     expect(await screen.findByText("CRM")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("管理工具源");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("管理团队工具连接");
     expect(screen.getByRole("tab", { name: /外部工具源/ }).getAttribute("aria-selected")).toBe("true");
     // Both panels stay mounted (the service sections read their own state); only the selected one is visible.
     expect(screen.getByText("Tavily")).not.toBeVisible();
@@ -976,7 +977,7 @@ describe("ToolsManager task tabs", () => {
   });
 
   it("points administrators to the Tools page for the built-in Tool switches", async () => {
-    renderIntl(<ToolsManager />);
+    renderIntl(<SettingsHeaderHost header={<ToolsSettingsHeader />}><ToolsManager /></SettingsHeaderHost>);
     await screen.findByText("CRM");
     expect(screen.getByRole("link", { name: "「工具」页" }).getAttribute("href")).toBe("/capabilities/tools/");
   });

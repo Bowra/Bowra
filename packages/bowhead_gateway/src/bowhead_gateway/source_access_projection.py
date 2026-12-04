@@ -21,6 +21,7 @@ from urllib.parse import quote
 from bowhead_core.citation_marks import CITATION_PROSE_KEYS
 from bowhead_core.events import stream_restart_narrative_chars
 from bowhead_core.kb_citations import KB_CHUNK_KIND, parse_kb_citation_identity
+from bowhead_core.report_read_material import READ_REPORT_STEP_SUMMARIES
 from bowhead_core.results_report_relations import project_report_relations
 from bowhead_core.source_access_projection import (
     KB_SOURCE_SAFE_FIELDS,
@@ -768,6 +769,8 @@ async def _event_projector(
     event_sections: list[dict[str, Any]],
     *,
     want_attribution: bool = False,
+    viewer_id: str | None = None,
+    kb_file_access: KbFileAccessCheck | None = None,
 ) -> tuple[ViewerSafeCanvasProjector, EventAttributionContext | None]:
     session_store = getattr(request.app.state, "session_store", None)
     canvas_store = getattr(request.app.state, "canvas_store", None)
@@ -792,7 +795,7 @@ async def _event_projector(
     closure: list[str] = []
     _collect_artifact_ids(canonical_sections, closure, set())
     _collect_artifact_ids(source_refs, closure, set(closure))
-    closure = list(await authorized_report_artifact_ids(request, canvas or session, closure))
+    closure = list(await authorized_report_artifact_ids(request, canvas or session, closure, viewer_id=viewer_id))
     # Chat citations may exist only in turn events. Include their artifacts only
     # after checking ownership: the closure is a tenant-isolation boundary, and
     # model-injected references to artifacts from another turn must stay stripped.
@@ -807,6 +810,7 @@ async def _event_projector(
         )
         seen = set(closure)
         closure.extend(artifact_id for artifact_id in event_artifact_ids if artifact_id in owned_event_ids and artifact_id not in seen)
+    kb_file_access = kb_file_access or kb_file_access_for_request(request)
     projector = await ViewerSafeCanvasProjector.build(
         root_secret=getattr(request.app.state, "artifact_fetch_secret", None),
         workspace_id=session.workspace_id or "",
@@ -815,7 +819,7 @@ async def _event_projector(
         source_refs=source_refs,
         report_artifact_closure=closure,
         artifact_store=getattr(request.app.state, "artifact_store", None),
-        kb_file_access=kb_file_access_for_request(request),
+        kb_file_access=kb_file_access,
     )
     attribution_ctx: EventAttributionContext | None = None
     if want_attribution:
@@ -826,7 +830,7 @@ async def _event_projector(
         ref_ids = source_ref_artifact_ids(source_refs)
         seen_rendered = set(rendered_ids)
         rendered_ids.extend(aid for aid in sorted(ref_ids) if aid not in seen_rendered)
-        rendered_ids = list(await authorized_report_artifact_ids(request, canvas or session, rendered_ids))
+        rendered_ids = list(await authorized_report_artifact_ids(request, canvas or session, rendered_ids, viewer_id=viewer_id))
         # Preserve byte access for event artifacts owned by this turn. Ownership
         # is server-written; omitting this set would incorrectly downgrade
         # accessible sandbox outputs to labels without accessible content.
@@ -848,7 +852,7 @@ async def _event_projector(
             artifact_store=getattr(request.app.state, "artifact_store", None),
             canvas_store=canvas_store,
             kb_rows_store=getattr(request.app.state, "kb_extracted_rows_store", None),
-            kb_file_access=kb_file_access_for_request(request),
+            kb_file_access=kb_file_access,
         )
         attribution_ctx = EventAttributionContext(
             scope=scope,
@@ -1053,10 +1057,16 @@ async def project_event_payloads_for_viewer(
     events: Sequence[tuple[str, Mapping[str, Any]]],
     *,
     event_ordinals: Sequence[int] | None = None,
+    viewer_id: str | None = None,
+    kb_file_access: KbFileAccessCheck | None = None,
     _live_cache: LiveEventProjectionCache | None = None,
     _extra_in_flight: frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Project a persisted event page without changing event ordering or shape."""
+    """Project a persisted event page for an already-authorized viewer.
+
+    Internal channels can supply the verified viewer ID and Team-scoped KB
+    reader when they do not have a browser request with credentials.
+    """
     # Native recovery metadata is an internal model-context carrier. Its own
     # current-authority reader controls disclosure, not the browser event DTO.
     events = [
@@ -1075,9 +1085,10 @@ async def project_event_payloads_for_viewer(
             for key in ("result_inline", "result_meta", "inline_artifacts", "preview"):
                 payload.pop(key, None)
             # Older persisted reader events may contain outlines or prose.
-            # The current report reader remains the authorized content exit.
+            # The current report reader remains the authorized content exit;
+            # only its fixed step summaries, which carry no content, stay.
             for key in ("result_preview", "output_preview"):
-                if key in payload:
+                if key in payload and not (key == "output_preview" and payload[key] in READ_REPORT_STEP_SUMMARIES):
                     payload[key] = ""
     if any(event_type == "document.draft_open" for event_type, _ in events):
         from bowhead_gateway.document_canvas_projection import project_document_draft_open
@@ -1132,6 +1143,8 @@ async def project_event_payloads_for_viewer(
         turn_id,
         event_sections,
         want_attribution=want_attribution,
+        viewer_id=viewer_id,
+        kb_file_access=kb_file_access,
     )
     if _live_cache is not None:
         # Align turn ownership first: this page function (reconnect replay batch) is often the cache's **first writer**,

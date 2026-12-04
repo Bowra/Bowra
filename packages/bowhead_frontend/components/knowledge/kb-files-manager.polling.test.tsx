@@ -19,10 +19,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api-client";
 import type { KbFileDTO } from "@/lib/kb-api";
+import type { KnowledgeBaseDTO } from "@/lib/knowledge-bases-api";
 import messagesEn from "@/messages/en-US.json";
 
 const mocks = vi.hoisted(() => ({
-  fetchFiles: vi.fn(),
+  listKbFiles: vi.fn(),
   extractStatus: vi.fn(),
   fetchMe: vi.fn(),
   listDocTypes: vi.fn(),
@@ -52,9 +53,13 @@ vi.mock("@/lib/kb-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/kb-api")>();
   return {
     ...actual,
-    fetchKbFiles: (...args: unknown[]) => mocks.fetchFiles(...args),
     fetchExtractRowsStatusBatch: (...args: unknown[]) => mocks.extractStatus(...args),
   };
+});
+
+vi.mock("@/lib/knowledge-bases-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/knowledge-bases-api")>();
+  return { ...actual, listKnowledgeBaseFiles: (...args: unknown[]) => mocks.listKbFiles(...args) };
 });
 
 vi.mock("./kb-me", async (importOriginal) => {
@@ -102,9 +107,27 @@ function file(id: string, filename: string, parse_status: KbFileDTO["parse_statu
 
 type ListResult = { files: KbFileDTO[]; total: number; has_more: boolean };
 
-/** Suspend list requests individually (not limit=1 counts); test decides when each returns. */
+const KB: KnowledgeBaseDTO = {
+  id: "kbase_mine",
+  is_default: true,
+  home: "personal",
+  home_id: "u_me",
+  name: null,
+  description: null,
+  audience: "owner",
+  audience_level: "use",
+  level: "manage",
+  owner: { user_id: "u_me", name: "Me" },
+  can: { add_files: true, manage: true, transfer: false, delete: false },
+  file_count: 2,
+  failed_count: 0,
+  updated_at: "2026-09-24T00:00:00Z",
+  revision: 1,
+};
+
+/** Suspend list requests individually; test decides when each returns. */
 const pendingLists: Array<(r: ListResult) => void> = [];
-const listCalls = () => mocks.fetchFiles.mock.calls.filter((c) => (c[0] as { limit?: number }).limit !== 1).length;
+const listCalls = () => mocks.listKbFiles.mock.calls.length;
 
 beforeEach(() => {
   // space-storage freezes the tab's Space context in sessionStorage on first read; reset it so an
@@ -115,10 +138,7 @@ beforeEach(() => {
   pendingLists.length = 0;
   mocks.fetchMe.mockResolvedValue({ user_id: "u_me", workspace_id: "ws_main", team_id: "team_main", is_team_admin: false });
   mocks.listDocTypes.mockResolvedValue([]);
-  mocks.fetchFiles.mockImplementation((params: { limit?: number }) => {
-    if (params.limit === 1) return Promise.resolve({ files: [], total: 0, has_more: false });
-    return new Promise<ListResult>((resolve) => pendingLists.push(resolve));
-  });
+  mocks.listKbFiles.mockImplementation(() => new Promise<ListResult>((resolve) => pendingLists.push(resolve)));
 });
 
 afterEach(() => {
@@ -135,7 +155,7 @@ async function flush() {
 function renderManager() {
   return render(
     <NextIntlClientProvider locale="en-US" messages={messagesEn}>
-      <KbFilesManager />
+      <KbFilesManager knowledgeBase={KB} uploadRequest={0} />
     </NextIntlClientProvider>,
   );
 }
@@ -242,10 +262,7 @@ describe("fetchExtractRowsStatusBatch", () => {
     await act(async () => pendingLists[0]({ files: [file("f1", "stuck.pptx", "pending")], total: 1, has_more: false }));
     expect(screen.getByText("stuck.pptx")).toBeInTheDocument();
 
-    mocks.fetchFiles.mockImplementation((params: { limit?: number }) => {
-      if (params.limit === 1) return Promise.resolve({ files: [], total: 0, has_more: false });
-      return Promise.reject(new ApiError(503, "upstream unavailable", {}));
-    });
+    mocks.listKbFiles.mockImplementation(() => Promise.reject(new ApiError(503, "upstream unavailable", {})));
     await act(async () => vi.advanceTimersByTime(POLL_MS));
     await flush();
 

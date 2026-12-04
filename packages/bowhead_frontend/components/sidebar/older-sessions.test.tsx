@@ -95,23 +95,31 @@ describe("OlderSessionsRow", () => {
     expect(row.tagName).toBe("BUTTON");
   });
 
-  it("shows three skeleton rows while loading, after the shared delay", () => {
+  it("keeps the same row focusable and busy while loading, with three skeleton rows below after the shared delay", () => {
     vi.useFakeTimers();
+    const onLoadMore = vi.fn();
     const { container } = renderIntl(
-      <OlderSessionsRow paging={paging({ loadingMore: true })} />,
+      <OlderSessionsRow paging={paging({ loadingMore: true, onLoadMore })} />,
       {
         locale: "zh-CN",
       },
     );
 
+    // LoadMore keeps the pressed button (focus stays) and says it is loading; a second press is ignored.
+    const row = screen.getByRole("button", { name: "正在加载会话" });
+    expect(row.getAttribute("aria-busy")).toBe("true");
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(row);
+    expect(onLoadMore).not.toHaveBeenCalled();
     const skeleton = screen.getByRole("status", { name: "正在加载会话" });
     expect(skeleton.className).toContain("is-pending");
     expect(container.querySelectorAll(".ui-skeleton-row")).toHaveLength(3);
+    expect(row.compareDocumentPosition(skeleton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(SKELETON_DELAY_MS);
     });
     expect(skeleton.className).not.toContain("is-pending");
-    expect(screen.queryByRole("button", { name: "更早的会话" })).toBeNull();
   });
 
   it("replaces the row with an error and retries the same batch", () => {
@@ -123,7 +131,7 @@ describe("OlderSessionsRow", () => {
       },
     );
 
-    expect(screen.getByRole("status").textContent).toContain(
+    expect(screen.getByRole("alert").textContent).toContain(
       "没有加载出更早的会话",
     );
     expect(screen.queryByRole("button", { name: "更早的会话" })).toBeNull();
@@ -159,12 +167,16 @@ describe("OlderSessionsRow", () => {
   });
 
   it("is 44 high in the phone drawer", () => {
+    const desktop = renderIntl(<OlderSessionsRow paging={paging()} surface="expanded" />, { locale: "zh-CN" });
+    expect(desktop.container.querySelector(".ui-load-more--touch")).toBeNull();
+    desktop.unmount();
     renderIntl(<OlderSessionsRow paging={paging()} surface="drawer" />, {
       locale: "zh-CN",
     });
+    // The shared row's touch size: always 44 with base text, as the drawer's session rows.
     expect(
-      screen.getByRole("button", { name: "更早的会话" }).className,
-    ).toContain("is-touch");
+      screen.getByRole("button", { name: "更早的会话" }).closest(".ui-load-more")?.className,
+    ).toContain("ui-load-more--touch");
   });
 });
 
@@ -579,7 +591,8 @@ describe("WorkRecovery sidebar search", () => {
       button.click();
     });
     renderRecovery({ query: "复购" });
-    const button = await screen.findByRole("button", { name: "显示更多会话（还有 2 个）" });
+    // The pressed button stays (LoadMore) and says it is loading.
+    const button = await screen.findByRole("button", { name: "正在加载会话" });
     await waitFor(() =>
       expect(button.getAttribute("aria-disabled")).toBe("true"),
     );

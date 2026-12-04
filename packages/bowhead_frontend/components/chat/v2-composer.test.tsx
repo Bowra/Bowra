@@ -467,6 +467,32 @@ describe("Chat upload context", () => {
     if (referenceInputEnabled) expect(onSend.mock.calls[0][3]).toMatchObject({ referenceInputDocument: document });
   });
 
+  it("appends a quote to the same editable draft and retains its structured reference on send", async () => {
+    const scope = { ...DRAFT_SCOPE, requestedSessionId: "s_existing" };
+    const ref = { type: "reference" as const, node_id: "12345678-1234-4234-8234-123456789abc", label: "review", parameters: {},
+      resource: { kind: "skill" as const, source_kind: "team" as const, id: "sk_review", version: `sha256:${"a".repeat(64)}` } };
+    recoveryMocks.read.mockResolvedValue({
+      message: "/review Calculate profit.", schemaVersion: 2,
+      input_document: { schema_version: 1, nodes: [ref, { type: "text", text: " Calculate profit." }] },
+      attachments: [], revision: "rev_quote", updatedAt: "2026-12-03T00:00:00Z",
+    });
+    const control = { current: null as ComposerDraftControl | null };
+    const onSend = vi.fn();
+    const props = { onSend, draftPersistenceScope: scope, referenceInputEnabled: true, draftControlRef: control };
+    const view = render(<V2Composer {...props} />);
+    await waitFor(() => expect(control.current?.readInput().text).toBe("/review Calculate profit."));
+    const key = composerDraftScopeSignature(scope);
+    expect(control.current!.appendQuote("Wrong session", composerDraftScopeSignature(OTHER_DRAFT_SCOPE))).toBe("quote_wrong_session");
+    view.rerender(<V2Composer {...props} readOnly />);
+    expect(control.current!.appendQuote("Locked draft", key)).toBe("quote_locked");
+    view.rerender(<V2Composer {...props} />);
+    act(() => { expect(control.current!.appendQuote("Break-even at 400 units.", key)).toBe("inserted"); });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("发送"));
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onSend.mock.calls[0][3].referenceInputDocument.nodes).toEqual([ref, { type: "text", text: " Calculate profit.\n\nBreak-even at 400 units.\n\n" }]);
+  });
+
   it.each([false, true])("preserves text paste when a clipboard item has no file, reference input enabled: %s", async (referenceInputEnabled) => {
     const view = render(<V2Composer onSend={vi.fn()} draftPersistenceScope={DRAFT_SCOPE} referenceInputEnabled={referenceInputEnabled} />);
     const input = await waitFor(() => {
@@ -3730,6 +3756,49 @@ describe("Create Agent through @Coach prefill", () => {
     });
     view.unmount();
     expect(onShape).toHaveBeenLastCalledWith({ referenceInput: null, documentRevision: false });
+  });
+});
+
+describe("An untouched prefill is not saved as the Owner's draft (critique 2026-12-01)", () => {
+  const coachDocument = {
+    schema_version: 1 as const,
+    nodes: [
+      { type: "reference" as const, node_id: "12345678-1234-4234-8234-123456789abc", resource: { kind: "agent" as const, source_kind: "system" as const, id: "system:agent-coach", version: "sha256:" + "a".repeat(64) }, label: "Coach", parameters: {} },
+      { type: "text" as const, text: " 我想创建一个新的智能体，以下是我的要求：" },
+    ],
+  };
+  // A reference draft is written as its input document (the message may be empty), so look at the whole draft.
+  const savedPrefill = () => recoveryMocks.write.mock.calls.some(([, draft]) => JSON.stringify(draft).includes("我想创建一个新的智能体"));
+
+  // Mutation: drop the untouched-prefill check from the autosave or the unmount flush → the prefill is written.
+  it("leaves no draft when the Owner leaves without changing the prefill", async () => {
+    const consumed = vi.fn();
+    const props = { onSend: () => {}, referenceInputEnabled: true, draftPersistenceScope: DRAFT_SCOPE, onPrefillInputDocumentConsumed: consumed };
+    const view = render(<V2Composer {...props} />);
+    await waitFor(() => expect(view.container.querySelector('[role="combobox"][contenteditable="true"]')).not.toBeNull());
+    view.rerender(<V2Composer {...props} prefillInputDocument={coachDocument} />);
+    await waitFor(() => expect(consumed).toHaveBeenCalledWith("applied"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(savedPrefill()).toBe(false);
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(savedPrefill()).toBe(false);
+  });
+
+  it("saves it once the Owner adds to it", async () => {
+    const consumed = vi.fn();
+    const props = { onSend: () => {}, referenceInputEnabled: true, draftPersistenceScope: DRAFT_SCOPE, onPrefillInputDocumentConsumed: consumed };
+    const view = render(<V2Composer {...props} />);
+    await waitFor(() => expect(view.container.querySelector('[role="combobox"][contenteditable="true"]')).not.toBeNull());
+    view.rerender(<V2Composer {...props} prefillInputDocument={coachDocument} />);
+    await waitFor(() => expect(consumed).toHaveBeenCalledWith("applied"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(savedPrefill()).toBe(false);
+    // Any change (here a file the Owner attaches) makes it theirs, and it is saved from then on.
+    const attachment = { fileId: "art_ready", filename: "source.pdf", mime: "application/pdf", size: 12 };
+    view.rerender(<V2Composer {...props} prefillAttachments={[attachment]} />);
+    await waitFor(() => expect(recoveryMocks.write.mock.calls.some(([, draft]) =>
+      JSON.stringify(draft).includes("我想创建一个新的智能体") && draft.attachments.some((ref: AttachmentRef) => ref.fileId === "art_ready"))).toBe(true));
   });
 });
 

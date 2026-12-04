@@ -442,8 +442,7 @@ export function FeedbackInboxContent() {
 
   return (
     <div className="legacy-fbi-page">
-      <h1 className="ui-page-title legacy-feedback-inbox-title">{t("title")}</h1>
-      <p className="ui-page-desc legacy-feedback-inbox-desc">{t("subtitle")}</p>
+      {/* The page head (title and description) is drawn by the route through SettingsShell `header`. */}
       {coach ? (
         <div data-testid="fbi-coach-bar" className="legacy-fbi-coach">
           <span>{t("coach_usage", { count: coach.month_drafts })}</span>

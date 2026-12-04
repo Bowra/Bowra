@@ -67,11 +67,22 @@ async function prepare(page: Page, role = "member", marketplaceEnabled = true) {
   } }));
 }
 
+// Group names only expand (2026-12-03); Overview and My Agents are the children that navigate.
 async function openCapabilityOverview(page: Page) {
   const entry = page.getByTestId("unified-nav-capabilities");
-  const isCompact = await entry.getAttribute("aria-haspopup") === "menu";
-  await entry.click();
-  if (isCompact) await page.getByRole("menuitem", { name: "能力中心", exact: true }).click();
+  if (await entry.getAttribute("aria-haspopup") === "menu") {
+    await entry.click();
+    await page.getByRole("menuitem", { name: "概览", exact: true }).click();
+    return;
+  }
+  if (await entry.getAttribute("aria-expanded") !== "true") await entry.click();
+  await page.getByTestId("unified-nav-overview").click();
+}
+
+async function openMyAgents(page: Page) {
+  const entry = page.getByTestId("unified-nav-agents");
+  if (await entry.getAttribute("aria-expanded") !== "true") await entry.click();
+  await page.getByTestId("unified-nav-my_agents").click();
 }
 
 test("personal tool bindings show a single setup entry on desktop and phone", async ({ page }, testInfo) => {
@@ -157,7 +168,7 @@ test("My Connections adds a connection through the team's add wizard", async ({ 
     await page.screenshot({ path: testInfo.outputPath(`add-wizard-source-${width}.png`) });
   }
   await page.setViewportSize({ width: 1380, height: 900 });
-  await wizard.getByRole("button", { name: /解析/ }).click();
+  await wizard.getByRole("button", { name: /读取工具/ }).click();
 
   await expect(wizard.getByLabel("连接名称")).toBeVisible();
   await expect(wizard.getByRole("checkbox", { name: /search/ })).toHaveAttribute("aria-checked", "true");
@@ -186,12 +197,12 @@ test("member discovery and personal resources retain capability context on deskt
   await expect(page.getByTestId("unified-sidebar").getByRole("navigation", { name: "主导航" })).toBeVisible();
   await expect(page.getByRole("link", { name: "管理团队插件", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("unified-nav-capabilities_catalog")).toHaveAttribute("aria-current", "page");
-  await page.getByTestId("unified-nav-capabilities").click();
+  await openCapabilityOverview(page);
   const center = page.getByTestId("capability-center");
   await center.getByRole("link", { name: /打开工具/ }).click();
   await expect(page).toHaveURL(/capabilities\/tools\/?$/);
   await expect(page.getByTestId("tools-table").getByText("网络搜索", { exact: true })).toBeVisible();
-  await page.getByTestId("unified-nav-capabilities").click();
+  await openCapabilityOverview(page);
   await expect(page.locator('a[href^="/team/settings/tools/"]')).toHaveCount(0);
   await center.getByRole("link", { name: "我的智能体", exact: true }).click();
   await expect(page).toHaveURL(/agents\/manage\/created\/?$/);
@@ -248,6 +259,7 @@ test("phone drawer presents personal capabilities with the same ownership bounda
   await expect(primary.locator(':scope > a, :scope > button, :scope > div > .unified-drawer-nav-group-row > :is(button,a):first-child')).toHaveText(["新工作", "我的报告", "资料库", "智能体", "能力中心"]);
   await expect(drawer.getByTestId("unified-drawer-nav-my_agents")).toHaveAttribute("aria-current", "page");
   await drawer.getByTestId("unified-drawer-nav-capabilities").click();
+  await drawer.getByTestId("unified-drawer-nav-overview").click();
   await expect(page).toHaveURL(/\/capabilities\/?$/);
   await expect(page.getByTestId("sessions-drawer")).toHaveCount(0);
 });
@@ -320,10 +332,15 @@ test("Agent tabs and detail returns stay under the same sidebar resource", async
     await expect(activeResource).toHaveAttribute("aria-current", "page");
   }
   await page.getByRole("navigation", { name: "智能体管理视图" }).getByRole("link", { name: "我创建的", exact: true }).click();
-  await page.locator(".am-management-identity").click();
-  await expect(page).toHaveURL(/return_view=created/);
+  await expect(page).toHaveURL(/manage\/created\/?$/);
+  // The previous view's rows stay until the created view's rows arrive; open the row once it belongs to 我创建的.
+  const createdRow = page.locator(".am-management-identity").first();
+  await expect(createdRow).toHaveAttribute("href", /return_view=created/);
+  await createdRow.click();
+  // The first visit to the detail route can wait for the dev server to compile it.
+  await expect(page).toHaveURL(/return_view=created/, { timeout: 15_000 });
   // Drill-down breadcrumb "‹ 我的智能体" (polish spec D1).
-  await page.locator(".am-back").getByText("我的智能体", { exact: true }).click();
+  await page.locator(".ui-back-link").getByText("我的智能体", { exact: true }).click();
   await expect(page).toHaveURL(/manage\/created\/?$/);
   await expect(page.getByRole("navigation", { name: "智能体管理视图" }).getByRole("link", { name: "我创建的", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(activeResource).toHaveAttribute("aria-current", "page");
@@ -338,7 +355,7 @@ test("Tool source management returns to its catalog under Tools", async ({ page 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/capabilities/tools/");
   // The header action; administrators may also get it beside the note about sources that are not on.
-  await page.getByRole("link", { name: "管理工具源", exact: true }).first().click();
+  await page.getByRole("link", { name: "管理团队工具连接", exact: true }).first().click();
   // `next dev` compiles the Tool sources page on its first visit.
   await expect(page).toHaveURL(/team\/settings\/tools/, { timeout: 30_000 });
   await expect(page.getByTestId("unified-nav-tools_catalog")).toHaveAttribute("aria-current", "page");
@@ -347,13 +364,13 @@ test("Tool source management returns to its catalog under Tools", async ({ page 
   await expect(page.getByTestId("unified-nav-tools_catalog")).toHaveAttribute("aria-current", "page");
 });
 
-test("Agent primary entry opens hired agents and keeps built-in configuration in the same area", async ({ page }) => {
+test("My Agents opens hired agents and keeps built-in configuration in the same area", async ({ page }) => {
   await prepare(page, "owner");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/reports/");
   const primary = page.getByTestId("unified-sidebar").getByRole("navigation", { name: "主导航", exact: true });
   await expect(primary.locator(':scope > a, :scope > button, :scope > div > .unified-sidebar-nav-group-row > :is(button,a):first-child')).toHaveText(["新工作", "我的报告", "资料库", "智能体", "能力中心"]);
-  await page.getByTestId("unified-nav-agents").click();
+  await openMyAgents(page);
   await page.waitForURL(/agents\/manage\/hired\/?$/);
   await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
   const sidebar = page.getByTestId("unified-sidebar");
@@ -365,7 +382,7 @@ test("Agent primary entry opens hired agents and keeps built-in configuration in
   await expect(page.getByTestId("unified-nav-agents").locator("..")).toHaveClass(/is-active/);
   // Built-in Agents are a team setting (D1): the breadcrumb leads to team settings; return to Agents from the sidebar.
   await expect(page.getByRole("link", { name: "团队设置", exact: true })).toHaveAttribute("href", "/team/settings/");
-  await page.getByTestId("unified-nav-agents").click();
+  await openMyAgents(page);
   await page.waitForURL(/agents\/manage\/hired\/?$/);
   await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
   await expect(sidebar).toHaveAttribute("data-presentation", "expanded");
@@ -383,7 +400,7 @@ test("existing Owner deep links keep their primary entry when the market is unav
   const entry = page.getByTestId("unified-nav-agents");
   await expect(entry).toHaveAttribute("aria-current", "page");
   await expect(entry).toHaveAttribute("href", "/agents/manage/?agent_id=osa_owned");
-  await expect(page.locator(".am-notice")).toContainText("尚未开放版本管理");
+  await expect(page.locator(".ui-banner")).toContainText("尚未开放版本管理");
   await openCapabilityOverview(page);
   await expect(page).toHaveURL(/\/capabilities\/?$/);
 });
@@ -391,10 +408,10 @@ test("existing Owner deep links keep their primary entry when the market is unav
 // The overview has been one sectioned page since 2026-10-08: its team management cards carry
 // `capability_return=team`, and the management page returns to the overview ("返回概览").
 for (const [resource, label, selected] of [
-  ["tools", "管理工具源", "tools_catalog"],
+  ["tools", "管理团队工具连接", "tools_catalog"],
   ["plugins", "管理团队插件", "capabilities_catalog"],
-  ["workflows", "管理团队技能与流程", "skills"],
-  ["subagents", "管理内置智能体", "agents"],
+  ["workflows", "管理团队技能", "skills"],
+  ["subagents", "管理内置智能体", "my_agents"],
 ]) {
   test(`team overview returns from ${resource} management to the overview`, async ({ page }) => {
     await prepare(page, "owner");
@@ -421,22 +438,24 @@ test("Skills management returns to the personal filter selected on the page", as
   await prepare(page, "owner");
   await page.route("**/api/v1/team-skills", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/skills/");
-  await page.locator(".sset").getByRole("button", { name: "我的", exact: true }).click();
+  // The category row is a single-choice FilterChipGroup (00fefac22a): its chips are radios.
+  await page.locator(".sset").getByRole("radio", { name: "我的", exact: true }).click();
   // The team-management link lives in the header ⋯ (Header, Language & Paging Spec D6).
   await page.locator(".ui-page-header").getByRole("button", { name: "更多操作", exact: true }).click();
-  const entry = page.getByRole("menuitem", { name: "管理团队技能与流程", exact: true });
+  const entry = page.getByRole("menuitem", { name: "管理团队技能", exact: true });
   await expect(entry).toHaveAttribute("href", "/team/settings/workflows/?capability_return=my_skills");
   await entry.click();
-  await page.getByRole("link", { name: "← 返回我的技能", exact: true }).click();
+  // The return link is the head crumb's BackLink: its arrow is an icon, not part of the name.
+  await page.getByRole("link", { name: "返回我的技能", exact: true }).click();
   await expect(page).toHaveURL(/skills\/?\?scope=mine$/);
-  await expect(page.locator(".sset").getByRole("button", { name: "我的", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".sset").getByRole("radio", { name: "我的", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("unified-nav-skills")).toHaveAttribute("aria-current", "page");
 });
 
 test("native management links preserve the overview in a new browser tab", async ({ page }) => {
   await prepare(page, "owner");
   await page.goto("/capabilities/");
-  const link = page.getByTestId("capability-center").getByRole("link", { name: "管理工具源", exact: true });
+  const link = page.getByTestId("capability-center").getByRole("link", { name: "管理团队工具连接", exact: true });
   const opened = page.context().waitForEvent("page");
   await link.click({ modifiers: ["ControlOrMeta"] });
   const popup = await opened;
@@ -480,7 +499,8 @@ for (const width of [1440, 900, 390]) {
       if (width < 1024) await page.getByTestId("mobile-topbar-hamburger").click();
     };
     await open();
-    await expect(page.getByTestId(`${prefix}-agents`)).toHaveAttribute("href", "/agents/manage/hired/");
+    // The group name only expands; My Agents is the child that opens Hired by me.
+    await expect(page.getByTestId(`${prefix}-agents`)).not.toHaveAttribute("href", /./);
     for (const [id, path] of [["agent_marketplace", "marketplace"], ["agent_charts", "charts"], ["my_agents", "manage/hired"]]) {
       await expect(page.getByTestId(`${prefix}-${id}`)).toHaveAttribute("href", `/agents/${path}/`);
     }
@@ -492,7 +512,7 @@ for (const width of [1440, 900, 390]) {
     await expect(page).toHaveURL(/agents\/charts\/?$/);
     await open();
     await expect(page.getByTestId(`${prefix}-agent_charts`)).toHaveAttribute("aria-current", "page");
-    await page.getByTestId(`${prefix}-agents`).click();
+    await page.getByTestId(`${prefix}-my_agents`).click();
     await expect(page).toHaveURL(/agents\/manage\/hired\/?$/);
     await expect(tabs.getByRole("link", { name: "我聘用的", exact: true })).toHaveAttribute("aria-current", "page");
     if (width === 1440) await page.screenshot({ path: "/tmp/agent-navigation-desktop.png" });

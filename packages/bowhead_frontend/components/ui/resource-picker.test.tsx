@@ -167,7 +167,7 @@ describe("ResourcePluginPicker", () => {
     const pack = screen.getByRole("checkbox", { name: /Store pack/ }) as HTMLInputElement;
     expect(pack.checked).toBe(true);
     expect(pack.disabled).toBe(false);
-    expect(screen.getByText(/Disabled by your team · Clear to remove/)).toBeTruthy();
+    expect(screen.getByText(/Off for the team · Clear to remove/)).toBeTruthy();
     fireEvent.click(pack);
     expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "tcap_pack", kind: "team" }));
   });

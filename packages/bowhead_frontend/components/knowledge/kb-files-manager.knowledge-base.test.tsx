@@ -1,11 +1,9 @@
 /**
- * KbFilesManager knowledge base mode (FEATURE_KNOWLEDGE_BASES, PRD §4.2 Files tab, mockups ② and ⑩b).
+ * KbFilesManager, the Files tab of one knowledge base's page (PRD §4.2, mockups ② and ⑩b).
  *
- * Contract: with `knowledgeBase` the table reads that knowledge base only (`GET /kb/knowledge-bases/{id}/files`, no
- * scope, no scope counts or remembered scope), deep search names the knowledge base, there is no scope filter, an
- * "Added by" column is added, "Move to another knowledge base…" replaces "Change visibility" (row, bulk bar), the
- * view state stays on `/knowledge/base/?id=…`, and the empty state depends on whether you can add files. Without
- * `knowledgeBase` the manager behaves as before.
+ * Contract: the table reads that knowledge base only (`GET /kb/knowledge-bases/{id}/files`), deep search names the
+ * knowledge base, rows have an "Added by" column and "Move to another knowledge base…" (row, bulk bar), the view
+ * state stays on `/knowledge/base/?id=…`, and the empty state depends on whether you can add files.
  */
 
 import "@testing-library/jest-dom/vitest";
@@ -22,15 +20,12 @@ const zh = messagesZh.knowledge_base;
 const zhFiles = messagesZh.knowledge_bases.files;
 
 const mocks = vi.hoisted(() => ({
-  fetchFiles: vi.fn(),
   listKbFiles: vi.fn(),
   notifyChanged: vi.fn(),
   searchKb: vi.fn(),
   getKbFile: vi.fn(),
   fetchMe: vi.fn(),
   listDocTypes: vi.fn(),
-  loadPref: vi.fn(),
-  savePref: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
 }));
@@ -58,11 +53,8 @@ vi.mock("@/lib/kb-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/kb-api")>();
   return {
     ...actual,
-    fetchKbFiles: (...args: unknown[]) => mocks.fetchFiles(...args),
     searchKb: (...args: unknown[]) => mocks.searchKb(...args),
     getKbFile: (...args: unknown[]) => mocks.getKbFile(...args),
-    loadKbFileScopePreference: (...args: unknown[]) => mocks.loadPref(...args),
-    saveKbFileScopePreference: (...args: unknown[]) => mocks.savePref(...args),
   };
 });
 
@@ -87,8 +79,8 @@ vi.mock("@/lib/kb-knowledge-tables-api", async (importOriginal) => {
 
 // Other workers' dialogs: only their contract props matter here.
 vi.mock("./kb-upload-modal", () => ({
-  KbUploadModal: (props: { defaultScope: string; defaultKnowledgeBaseId?: string | null }) => (
-    <div data-testid="upload-modal" data-scope={props.defaultScope} data-kb={props.defaultKnowledgeBaseId ?? ""} />
+  KbUploadModal: (props: { defaultKnowledgeBaseId?: string | null }) => (
+    <div data-testid="upload-modal" data-kb={props.defaultKnowledgeBaseId ?? ""} />
   ),
 }));
 vi.mock("./bases/kb-move-dialog", () => ({
@@ -160,10 +152,10 @@ function knowledgeBase(overrides: Partial<KnowledgeBaseDTO> = {}): KnowledgeBase
   };
 }
 
-function renderManager(kb?: KnowledgeBaseDTO) {
+function renderManager(kb: KnowledgeBaseDTO) {
   return render(
     <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-      {kb ? <KbFilesManager knowledgeBase={kb} viewQuery={`id=${kb.id}`} uploadRequest={0} /> : <KbFilesManager />}
+      <KbFilesManager knowledgeBase={kb} viewQuery={`id=${kb.id}`} uploadRequest={0} />
     </NextIntlClientProvider>,
   );
 }
@@ -178,9 +170,6 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/knowledge/base/?id=kbase_ops");
   mocks.fetchMe.mockResolvedValue({ user_id: "u_me", team_id: "team_main", is_team_admin: false });
   mocks.listDocTypes.mockResolvedValue([]);
-  mocks.loadPref.mockResolvedValue("space");
-  mocks.savePref.mockResolvedValue(undefined);
-  mocks.fetchFiles.mockResolvedValue({ files: [file()], total: 1, has_more: false, next_cursor: null });
   mocks.listKbFiles.mockResolvedValue({
     files: [file(), file({ file_id: "kbf_2", filename: "生鲜陈列标准.docx", uploaded_by_name: null })],
     total: 2,
@@ -195,8 +184,8 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-describe("KbFilesManager knowledge base mode", () => {
-  it("lists the knowledge base's own files without a scope, scope counts or a remembered scope", async () => {
+describe("KbFilesManager", () => {
+  it("lists the knowledge base's own files", async () => {
     renderManager(knowledgeBase());
     expect(await screen.findAllByTestId("kb-files-row")).toHaveLength(2);
     expect(mocks.listKbFiles).toHaveBeenCalled();
@@ -204,9 +193,27 @@ describe("KbFilesManager knowledge base mode", () => {
     expect(id).toBe("kbase_ops");
     expect(params).not.toHaveProperty("scope");
     expect(params).toMatchObject({ offset: 0, limit: 20, order_by: "uploaded_at", order_dir: "desc" });
-    expect(mocks.fetchFiles).not.toHaveBeenCalled();
-    expect(mocks.loadPref).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("kb-scope-filter")).not.toBeInTheDocument();
+  });
+
+  it("pages by cursor once the list issues one, and drops the cursor when the sort changes", async () => {
+    mocks.listKbFiles.mockImplementation(async (_id: string, params: { order_by: string; order_dir: string; offset?: number }) => ({
+      files: [file(), file({ file_id: "kbf_2", filename: "生鲜陈列标准.docx" })],
+      total: 45,
+      has_more: true,
+      next_cursor: `cur:${params.order_by}:${params.order_dir}`,
+    }));
+    const lastList = () => mocks.listKbFiles.mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined;
+    renderManager(knowledgeBase());
+    await screen.findAllByTestId("kb-files-row");
+    fireEvent.click(screen.getByRole("button", { name: messagesZh.common.pagination.next }));
+    await waitFor(() => expect(lastList()).toMatchObject({ cursor: "cur:uploaded_at:desc" }));
+    expect(lastList()?.offset).toBeUndefined();
+
+    fireEvent.click(screen.getByText(zh.col_filename));
+    await waitFor(() => expect(lastList()).toMatchObject({ order_by: "filename", order_dir: "asc", offset: 0 }));
+    expect(lastList()?.cursor).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: messagesZh.common.pagination.next }));
+    await waitFor(() => expect(lastList()).toMatchObject({ order_by: "filename", cursor: "cur:filename:asc" }));
   });
 
   it("adds an Added by column with a neutral fallback for unknown names", async () => {
@@ -215,10 +222,9 @@ describe("KbFilesManager knowledge base mode", () => {
     expect(screen.getByTestId("kb-col-added-by")).toHaveTextContent(zhFiles.col_added_by);
     expect(within(rows[0]).getByTestId("kb-added-by")).toHaveTextContent("陈思远");
     expect(within(rows[1]).getByTestId("kb-added-by")).toHaveTextContent(zhFiles.added_by_unknown);
-    expect(screen.queryByTestId("kb-col-scope")).not.toBeInTheDocument();
   });
 
-  it("deep search names the knowledge base instead of scopes", async () => {
+  it("deep search reads this knowledge base only", async () => {
     renderManager(knowledgeBase());
     await screen.findAllByTestId("kb-files-row");
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "陈列" } });
@@ -233,7 +239,6 @@ describe("KbFilesManager knowledge base mode", () => {
     const row = await screen.findByTestId("kb-files-row");
     fireEvent.click(within(row).getByRole("button", { name: zh.manager.row_menu.more }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: zh.manager.row_menu.change_scope })).not.toBeInTheDocument();
     const move = within(menu).getByRole("menuitem", { name: zhFiles.move });
     expect(reasonOf(move)).toBe(zhFiles.move_reason);
     expect(reasonOf(within(menu).getByRole("menuitem", { name: zh.manager.row_menu.delete }))).toBe(zhFiles.delete_reason);
@@ -257,7 +262,6 @@ describe("KbFilesManager knowledge base mode", () => {
     fireEvent.click(within(rows[0]).getByRole("checkbox"));
     fireEvent.click(within(rows[1]).getByRole("checkbox"));
     const bar = await screen.findByTestId("kb-bulk-bar");
-    expect(within(bar).queryByText(zh.manager.bulk.change_scope)).not.toBeInTheDocument();
     expect(within(bar).getByText(zh.manager.bulk.bind_doctype)).toBeInTheDocument();
     expect(within(bar).getByTestId("kb-open-as-matrix")).toBeInTheDocument();
     fireEvent.click(within(bar).getByTestId("kb-bulk-move"));
@@ -318,12 +322,13 @@ describe("KbFilesManager knowledge base mode", () => {
     const empty = await screen.findByTestId("kb-empty-knowledge-base");
     expect(empty).toHaveTextContent(zhFiles.empty_title);
     expect(empty).toHaveTextContent(zhFiles.empty_editor_body);
-    expect(within(empty).getByTestId("kb-empty-from-files")).toHaveAttribute("href", expect.stringContaining("/files/?add_to_kb=kbase_ops"));
-    fireEvent.click(within(empty).getByTestId("kb-empty-add-files"));
+    const fromFiles = within(empty).getByRole("link", { name: zhFiles.pick_from_files });
+    expect(fromFiles).toHaveAttribute("href", expect.stringContaining("/files/?add_to_kb=kbase_ops"));
+    fireEvent.click(fromFiles);
+    expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining("/files/?add_to_kb=kbase_ops"));
+    fireEvent.click(within(empty).getByRole("button", { name: zhFiles.add_files }));
     const upload = await screen.findByTestId("upload-modal");
     expect(upload).toHaveAttribute("data-kb", "kbase_ops");
-    expect(upload).toHaveAttribute("data-scope", "space");
-    expect(mocks.savePref).not.toHaveBeenCalled();
   });
 
   it("tells people who cannot add files whom to ask, without add entry points", async () => {
@@ -331,8 +336,8 @@ describe("KbFilesManager knowledge base mode", () => {
     renderManager(knowledgeBase({ level: "use", file_count: 0, can: { add_files: false, manage: false, transfer: false, delete: false } }));
     const empty = await screen.findByTestId("kb-empty-knowledge-base");
     expect(empty).toHaveTextContent("请联系所有者王蕾");
-    expect(within(empty).queryByTestId("kb-empty-add-files")).not.toBeInTheDocument();
-    expect(within(empty).queryByTestId("kb-empty-from-files")).not.toBeInTheDocument();
+    expect(within(empty).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(empty).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("names the Team admins for an empty Team default knowledge base", async () => {
@@ -349,18 +354,5 @@ describe("KbFilesManager knowledge base mode", () => {
       can: { add_files: false, manage: false, transfer: false, delete: false },
     }));
     expect(await screen.findByTestId("kb-empty-knowledge-base")).toHaveTextContent("请联系团队管理员");
-  });
-
-  it("keeps the scope list, scope filter and Change visibility without a knowledge base", async () => {
-    renderManager();
-    const row = await screen.findByTestId("kb-files-row");
-    await waitFor(() => expect(mocks.fetchFiles.mock.calls.some((c) => (c[0] as { limit?: number }).limit === 20)).toBe(true));
-    expect(mocks.listKbFiles).not.toHaveBeenCalled();
-    expect(screen.getByTestId("kb-scope-filter")).toBeInTheDocument();
-    expect(screen.queryByTestId("kb-col-added-by")).not.toBeInTheDocument();
-    fireEvent.click(within(row).getByRole("button", { name: zh.manager.row_menu.more }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByRole("menuitem", { name: zh.manager.row_menu.change_scope })).toBeInTheDocument();
-    expect(within(menu).queryByRole("menuitem", { name: zhFiles.move })).not.toBeInTheDocument();
   });
 });

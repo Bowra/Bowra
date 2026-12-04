@@ -3,13 +3,13 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ExportHistoryParam,
+  openExportHistoryHere,
   ExportMenu,
   ExportsDrawer,
-  ExportToast,
 } from "@/components/canvas/export-ui";
 import { renderIntl } from "@/__tests__/intl-render";
 import type { ExportJobDTO } from "@/lib/api";
-import type { ExportState } from "@/lib/use-canvas-export";
 import { useMenu } from "@/components/ui/menu";
 
 /** The caller (the report workbench) owns the export menu trigger; this is a minimal host with the same structure. */
@@ -45,6 +45,12 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
   exportJobDownloadUrl: (job: ExportJobDTO) => job.url,
   listExportJobs: apiMocks.listExportJobs,
+}));
+
+// The address bar is the search-param source, as the app router keeps it in step.
+vi.mock("next/navigation", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 function exportJob(overrides: Partial<ExportJobDTO> = {}): ExportJobDTO {
@@ -146,48 +152,6 @@ describe("legacy Canvas export honesty", () => {
     expect(view.getByText("按报告内容导出；复杂图表可能转为数据表")).toBeTruthy();
   });
 
-  it("shows the legacy validation warning on a completed job", () => {
-    const state: ExportState = {
-      job: exportJob(),
-      timedOut: false,
-      startError: null,
-      lastArgs: { canvasId: "cv_1", fmt: "pptx" },
-    };
-    const view = renderIntl(
-      <ExportToast
-        state={state}
-        onDismiss={() => {}}
-        onRetry={() => {}}
-        onRetryDefaultTheme={() => {}}
-        onOpenHistory={() => {}}
-      />,
-    );
-
-    expect(view.getByText("旧版导出，可能包含过时的可信性表述")).toBeTruthy();
-    expect(view.getByText("重新生成")).toBeTruthy();
-  });
-
-  it("describes a polling deadline as background processing rather than failure", () => {
-    const state: ExportState = {
-      job: exportJob({ status: "running", url: null, artifactId: null }),
-      timedOut: true,
-      startError: null,
-      lastArgs: { canvasId: "cv_1", fmt: "pptx" },
-    };
-    const view = renderIntl(
-      <ExportToast
-        state={state}
-        onDismiss={() => {}}
-        onRetry={() => {}}
-        onRetryDefaultTheme={() => {}}
-        onOpenHistory={() => {}}
-      />,
-    );
-
-    expect(view.getByText("仍在后台处理")).toBeTruthy();
-    expect(view.queryByText(/超时/)).toBeNull();
-  });
-
   it("keeps long-running jobs honest and exposes historical failure details", async () => {
     apiMocks.listExportJobs.mockResolvedValue([
       exportJob({ status: "failed", url: null, artifactId: null, error: "renderer exploded" }),
@@ -227,5 +191,44 @@ describe("legacy Canvas export honesty", () => {
     await waitFor(() => {
       expect(view.getAllByText("旧版导出，可能包含过时的可信性表述")).toHaveLength(1);
     });
+  });
+});
+
+describe("export history link (`?exports=<canvasId>`)", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("opens the named canvas's history once and removes the parameter, keeping the rest of the address", () => {
+    window.history.replaceState({}, "", "/?session=s_1&report=1&exports=cv_9#top");
+    const onOpen = vi.fn();
+
+    renderIntl(<ExportHistoryParam onOpen={onOpen} />);
+
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("cv_9");
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe("/?session=s_1&report=1#top");
+  });
+
+  it("opens the history in place only on the page that started the export, while that page shows it", () => {
+    window.history.replaceState({}, "", "/reports/?q=x");
+    const onOpen = vi.fn();
+    expect(openExportHistoryHere("/reports/?q=x", "cv_1")).toBe(false);
+
+    const view = renderIntl(<ExportHistoryParam onOpen={onOpen} />);
+    expect(openExportHistoryHere("/?session=s_1&report=1", "cv_1")).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(openExportHistoryHere("/reports/?q=x", "cv_1")).toBe(true);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("cv_1");
+
+    view.unmount();
+    expect(openExportHistoryHere("/reports/?q=x", "cv_1")).toBe(false);
+  });
+
+  it("does nothing without the parameter", () => {
+    window.history.replaceState({}, "", "/reports/?q=x");
+    const onOpen = vi.fn();
+
+    renderIntl(<ExportHistoryParam onOpen={onOpen} />);
+
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?q=x");
   });
 });

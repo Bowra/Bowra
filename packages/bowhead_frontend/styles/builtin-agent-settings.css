@@ -1,32 +1,5 @@
 .builtin-agents-settings {
   font-family: var(--font-control);
-  padding-top: 24px;
-}
-/* Settings breadcrumb "‹ Team settings" (polish spec D1): 12px ink-4, sized to its text. */
-.settings-breadcrumb {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 28px;
-  color: var(--c-ink-4);
-  font-size: 0.75rem;
-  text-decoration: none;
-}
-.settings-breadcrumb:hover {
-  color: var(--c-ink-2);
-}
-.settings-breadcrumb:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 2px;
-  border-radius: var(--r-1);
-}
-@media (pointer: coarse) {
-  .settings-breadcrumb {
-    min-height: 44px;
-  }
-}
-.builtin-agents-head {
-  margin-bottom: 32px;
 }
 .builtin-agents-subtitle,
 .builtin-agents-save-note {
@@ -44,8 +17,7 @@
   gap: 8px 24px;
   margin-bottom: 12px;
 }
-.builtin-agents-section-head h2,
-.builtin-agents-empty h2 {
+.builtin-agents-section-head h2 {
   margin: 0;
   color: var(--c-ink);
   font-size: 1rem;
@@ -128,6 +100,42 @@
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
   border-radius: var(--r-1);
+}
+/* Row that opens the Agent's own page (capability picker S5): the name is a real link stretched over the row, so a
+   plain click anywhere opens the page while ⋯ stays above it; keyboard focus draws an inset ring on the row. */
+.builtin-agent-row.is-link {
+  position: relative;
+}
+.builtin-agent-row.is-link:hover {
+  background: var(--c-surface-2);
+}
+.builtin-agent-row.is-link:first-child {
+  border-top-left-radius: var(--r-4);
+  border-top-right-radius: var(--r-4);
+}
+.builtin-agent-row.is-link:last-child {
+  border-bottom-left-radius: var(--r-4);
+  border-bottom-right-radius: var(--r-4);
+}
+.builtin-agent-row-link {
+  color: inherit;
+  text-decoration: none;
+}
+.builtin-agent-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.builtin-agent-row-link:focus-visible {
+  outline: none;
+}
+.builtin-agent-row.is-link:has(.builtin-agent-row-link:focus-visible) {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: -2px;
+}
+.builtin-agent-row.is-link > .ui-row-more {
+  position: relative;
+  z-index: 1;
 }
 .builtin-agent-badge {
   flex: none;
@@ -234,17 +242,6 @@
 .builtin-agents-save-note {
   margin-top: 16px;
   max-width: none;
-}
-.builtin-agents-empty {
-  padding: 48px 24px;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--r-4);
-  text-align: center;
-}
-.builtin-agents-empty p {
-  color: var(--c-ink-3);
-  font-size: 0.8125rem;
-  line-height: 1.6;
 }
 
 .builtin-agent-config {
@@ -361,9 +358,6 @@
   .builtin-agent-config-pair {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-  }
-  .builtin-agents-head {
-    margin-bottom: 24px;
   }
 }
 

@@ -240,7 +240,6 @@ def test_new_routes_registered() -> None:
     paths = {getattr(r, "path", None) for r in kb.router.routes}
     for expected in (
         "/api/v1/kb/files/bulk_delete",
-        "/api/v1/kb/files/bulk_scope",
         "/api/v1/kb/files/bulk_doc_type",
         "/api/v1/kb/files/{file_id}/doc_type",
         "/api/v1/kb/files/{file_id}/reparse",

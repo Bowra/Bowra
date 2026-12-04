@@ -122,7 +122,7 @@ describe("Capability Center overview", () => {
     renderIntl(<CapabilityCenter />, { locale: "en-US" });
     const tiles = await screen.findAllByRole("article");
     expect(tiles.map((tile) => within(tile).getByRole("heading").textContent)).toEqual([
-      "Skills and Workflows",
+      "Skills",
       "Tools",
       "Plugins",
       "My Connections",
@@ -132,7 +132,7 @@ describe("Capability Center overview", () => {
     expect(screen.getByRole("link", { name: "My Agents" }).getAttribute("href")).toBe("/bowhead/agents/manage/created/");
     expect(screen.getByRole("link", { name: /Open Tools/ }).getAttribute("href")).toBe("/bowhead/capabilities/tools/");
     expect(screen.getByRole("link", { name: /Open Plugins/ }).getAttribute("href")).toBe("/bowhead/capabilities/plugins/");
-    expect(screen.queryByRole("link", { name: "Manage tool sources" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Manage team Tool connections" })).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
     // Personal counts live in the tile instead of an "Only mine" switch.
     await waitFor(() => expect(within(screen.getByTestId("capability-tile-skills")).getByText(/mine/).textContent).toBe("1 mine"));
@@ -143,7 +143,7 @@ describe("Capability Center overview", () => {
     authenticate(owner);
     renderIntl(<CapabilityCenter />, { locale: "en-US" });
     await screen.findAllByRole("article");
-    expect(screen.getByRole("link", { name: "Manage tool sources" }).getAttribute("href")).toBe("/team/settings/tools/?capability_return=team");
+    expect(screen.getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/?capability_return=team");
     expect(screen.getByRole("link", { name: "Manage team Plugins" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Agent Governance" }).getAttribute("href")).toBe("/agents/manage/governance/");
     expect(screen.getByRole("link", { name: "Manage built-in Agents" })).toBeTruthy();
@@ -185,7 +185,11 @@ describe("Capability Center overview", () => {
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
       tools: [tool("web_search", "native", "Bowhead"), tool("addPet", "teammcp", "pet"), tool("getPet", "teammcp", "pet"), tool("search", "mcp", "Cloudflare")],
       builtin_plugins: [],
-      capabilities: [{ id: "tcap_1", name: "Store pack", description: "", tool_count: 2, skill_count: 1 }],
+      capabilities: [
+        { id: "tcap_1", name: "Store pack", description: "", tool_count: 2, skill_count: 1, status: "active" },
+        // Administrators also receive disabled team Plugins; they count as team Plugins and as off.
+        { id: "tcap_2", name: "Paused pack", description: "", tool_count: 1, skill_count: 0, status: "disabled" },
+      ],
     });
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
       plugins: [
@@ -204,7 +208,7 @@ describe("Capability Center overview", () => {
     const tools = await screen.findByTestId("capability-tile-tools");
     await waitFor(() => expect(within(tools).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 built-in", "3 external · 2 sources", "1 turned off by the team"]));
     const plugins = screen.getByTestId("capability-tile-plugins");
-    expect(within(plugins).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1 built-in", "1 team", "1 off"]);
+    expect(within(plugins).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1 built-in", "2 team", "2 off"]);
   });
 
   it("hides Needs attention when nothing needs the viewer, and says when counts cannot be read", async () => {
@@ -351,13 +355,26 @@ describe("Tools and Plugins pages", () => {
     expect(screen.getByTestId("bar-title").textContent).toBe(title);
   });
 
+  it("lists a disabled team Plugin with the team's state instead of hiding it", async () => {
+    authenticate(owner);
+    vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
+      tools: [],
+      builtin_plugins: [],
+      capabilities: [{ id: "tcap_off", name: "Paused pack", description: "", tool_count: 1, skill_count: 0, status: "disabled" }],
+    });
+    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+    const row = (await screen.findByText("Paused pack")).closest("tr");
+    expect(row).toBeTruthy();
+    expect(within(row as HTMLElement).getByText("Off for the team")).toBeTruthy();
+  });
+
   it("puts team management in the page header for administrators only", async () => {
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({ tools: [], capabilities: [], builtin_plugins: [] });
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-    expect(screen.queryByRole("link", { name: "Manage tool sources" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Manage team Tool connections" })).toBeNull();
     cleanup();
     authenticate(owner);
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-    expect(screen.getByRole("link", { name: "Manage tool sources" }).getAttribute("href")).toBe("/team/settings/tools/");
+    expect(screen.getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/");
   });
 });

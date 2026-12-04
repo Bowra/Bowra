@@ -3,41 +3,47 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
-import os
 import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 from uuid import uuid4
 
+import anyio
 from bowhead_core.presentation_locale import resolve_presentation_locale
 from bowhead_core.source_linkage_copy import (
     format_figure_review_caveat,
     format_report_lifecycle,
     format_source_linkage,
 )
-from bowhead_core.space_governance import SpaceOperation
+from bowhead_core.space_governance import SpaceOperation, resolve_default_space
 
 from bowhead_bi_bridge import BIPermissionError
 from bowhead_core import Orchestrator, TurnRequest, get_event_registry
 from bowhead_gateway.access_context import AccessContextError, access_context_to_dict, build_access_context
 from bowhead_gateway.datarc_context import DatarcTurnContext, recovered_datarc_source, resolve_datarc_turn_context
-from bowhead_gateway.feishu import renderer
+from bowhead_gateway.feishu import attachments, renderer
 from bowhead_gateway.feishu.client import FeishuAPIError, FeishuClient
-from bowhead_gateway.im.blocks import Caveat, ReportLifecycleLine, SourceLinkageLine, SourcesBlock, format_source_lines
+from bowhead_gateway.feishu.config import requires_verified_account_email
+from bowhead_gateway.im.blocks import Caveat, ReportLifecycleLine, SourceLinkageLine, SourcesBlock, format_source_lines, resolve_markers
+from bowhead_gateway.im.clear_session import ClearCheckpoint, ClearTarget, clear_im_session
 from bowhead_gateway.im.copy_locale import resolve_channel_copy_locale
 from bowhead_gateway.im.error_messages import im_error_message, im_interface_message
+from bowhead_gateway.im.result_title import generate_result_title
 from bowhead_gateway.im.turn_render import NeutralTurnState, apply_event, refresh_kb_citation_labels, refresh_report_lifecycle, render_blocks
 from bowhead_gateway.member_resolver import MemberNotFoundError
-from bowhead_gateway.product_identity import product_name
 from bowhead_gateway.public_url import public_app_url, public_app_url_for_base
 
 if TYPE_CHECKING:
+    from bowhead_core.access_control import AccessContext
+
     from bowhead_gateway.feishu.config import FeishuAppConfigResolver
     from bowhead_gateway.feishu.security import FeishuSecurityConfig
-    from bowhead_gateway.feishu.store import FeishuEventStore
+    from bowhead_gateway.feishu.store import FeishuEventStore, FeishuTurnLink
+    from bowhead_router import Router
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +51,46 @@ logger = logging.getLogger(__name__)
 # A continuation Turn that never starts leaves no producer on its bus; check its persisted state.
 _UNSTARTED_TURN_CHECK_S = 5.0
 _SETTLED_TURN_STATUSES = frozenset({"completed", "failed", "cancelled", "aborted"})
+_PAUSED_TURN_STATUSES = frozenset({"clarification_pending", "awaiting_user", "approval_pending", "awaiting_approval"})
+_SESSION_ID_PREFIX = "s_feishu_"
 _AT_TAG_RE = re.compile(r"<at\b[^>]*>.*?</at>", re.IGNORECASE | re.DOTALL)
+
+
+def _feishu_single_choices(card: Any) -> tuple[list[dict[str, str]], str | None]:
+    from bowhead_core.clarification_store import resume_context_is_readable
+
+    from bowhead_gateway.routes.clarifications import _to_dto
+    from bowhead_gateway.turn_service import clarification_requires_legacy_resume_fence
+
+    if card.kind not in {"token", "ambiguous_turn", "options", "tool_context_select"} or card.multi_select:
+        return [], None
+    if card.resume_context is not None and (
+        not resume_context_is_readable(card.resume_context) or not clarification_requires_legacy_resume_fence(card)
+    ):
+        return [], None
+    try:
+        dto = _to_dto(card)
+    except ValueError:
+        return [], None
+    if dto.questions:
+        if len(dto.questions) != 1 or dto.questions[0].get("type") != "single_select":
+            return [], None
+        question = dto.questions[0]
+        options = question.get("options")
+        labels = question.get("option_labels", options)
+        if not isinstance(options, list) or not isinstance(labels, list) or len(options) != len(labels):
+            return [], None
+        if not all(isinstance(item, str) and item.strip() for item in [*options, *labels]) or len(set(options)) != len(options):
+            return [], None
+        prompt = question.get("question")
+        if not isinstance(prompt, str) or not prompt.strip():
+            return [], None
+        return [{"value": value, "label": label} for value, label in zip(options, labels, strict=True)], prompt
+    if any(not item.value.strip() or not item.label.strip() for item in dto.candidates):
+        return [], None
+    if len({item.value for item in dto.candidates}) != len(dto.candidates):
+        return [], None
+    return [{"value": item.value, "label": item.label} for item in dto.candidates], None
 
 
 @dataclass(frozen=True)
@@ -76,6 +121,16 @@ class FeishuBoundUser:
     workspace_role: str
     member_uid: str = ""
     datarc: DatarcTurnContext = field(default_factory=DatarcTurnContext)
+    space_name: str = ""
+
+
+def card_operator_open_id(event: object) -> str:
+    operator = event.get("operator") if isinstance(event, dict) else None
+    if not isinstance(operator, dict):
+        return ""
+    operator_id = operator.get("operator_id")
+    nested_open_id = operator_id.get("open_id") if isinstance(operator_id, dict) else None
+    return str(nested_open_id or operator.get("open_id") or "")
 
 
 def parse_message_event(body: dict[str, Any], *, bot_open_id: str = "") -> FeishuInboundMessage | None:
@@ -188,7 +243,13 @@ class FeishuTurnBridge:
         self.team_id = team_id
         self._mirror_tasks: set[asyncio.Task[None]] = set()
 
-    async def handle_message_event(self, body: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0911
+    async def handle_message_event(  # noqa: PLR0911
+        self,
+        body: dict[str, Any],
+        *,
+        clear_target: ClearTarget | None = None,
+        checkpoint_clear: ClearCheckpoint | None = None,
+    ) -> dict[str, Any]:
         inbound = parse_message_event(body, bot_open_id=self.config.bot_open_id)
         if inbound is None:
             return {"status": "ignored", "reason": "not_message_event"}
@@ -198,7 +259,6 @@ class FeishuTurnBridge:
             tenant_key=inbound.tenant_key,
             open_id=inbound.sender_open_id,
             message_text=inbound.text,
-            session_id=self._session_id(inbound),
         )
         if inbound.chat_type in {"group", "chat"} and not self.config.group_public_answers_enabled:
             await self._send_onboarding(
@@ -243,16 +303,20 @@ class FeishuTurnBridge:
             status = await self._handle_workspace_switch_request(inbound)
             return {"status": status}
 
+        if text == "/clear":
+            bound, resolution_status = await self._resolve_identity_and_workspace(inbound, clear_only=True)
+            if bound is None:
+                return {"status": resolution_status}
+            return await self._clear_session(inbound, bound, locale, clear_target, checkpoint_clear)
         bound, resolution_status = await self._resolve_identity_and_workspace(inbound)
         if bound is None:
             return {"status": resolution_status}
 
         orchestrator: Orchestrator | None = getattr(self.app.state, "orchestrator", None)
-        session_id = self._session_id(inbound)
-        if self.team_id and orchestrator is not None:
-            previous = await orchestrator.session_store.get_session(session_id)
-            if previous is None or (previous.user_id, previous.workspace_id) != (bound.user_id, bound.bowhead_workspace_id):
-                session_id = f"{session_id}:{bound.user_id}:{bound.bowhead_workspace_id}"
+        from bowhead_gateway.turn_service import current_im_session_id, is_session_deleted
+
+        original_session_id = self._session_id(inbound, user_id=bound.user_id, workspace_id=bound.bowhead_workspace_id)
+        session_id = await current_im_session_id(orchestrator, original_session_id, _SESSION_ID_PREFIX)
         # Resolve the turn language once, before any turn-scoped card: the same snapshot
         # reaches the TurnRequest (persisted at admission) and every card of this turn.
         language_context = await self._resolve_im_language_context(bound, text, session_id)
@@ -299,30 +363,6 @@ class FeishuTurnBridge:
             user_id=bound.user_id,
             initial_title=im_interface_message("feishu_session_title", locale),
         )
-        # feedback-0713 F2: deterministic IM thread↔session binding (_session_id). After soft deletion (R1 report
-        # deletion linkage), cannot return 410 as Web does (IM thread cannot switch binding). Another message
-        # explicitly requests continued use -> revive (clear deleted_at, restore listing, remove invisible billing).
-        from bowhead_gateway.session_lifecycle import revive_session_for_im
-
-        lifecycle_result = await revive_session_for_im(
-            self.app,
-            orchestrator,
-            session_id=session_id,
-            user_id=bound.user_id,
-            request_id=f"feishu-message:{inbound.message_id}",
-        )
-        if lifecycle_result.error_code is not None:
-            await self._send_im_error_card(
-                inbound,
-                code=lifecycle_result.error_code,
-                locale=locale,
-            )
-            return {
-                "status": "rejected",
-                "code": lifecycle_result.error_code,
-            }
-        if lifecycle_result.changed:
-            logger.info("feishu.session_revived_on_message session=%s", session_id)
         # Steer-mode intercept via the channel-neutral TurnService.
         # user_msg_id=inbound.message_id targets the shared 🤝 emoji acknowledgement.
         from bowhead_gateway.turn_service import steer_or_proceed
@@ -411,12 +451,18 @@ class FeishuTurnBridge:
             spawn_turn,
         )
 
+        if await is_session_deleted(orchestrator, session_id):
+            await self._send_im_error_card(inbound, code="session_deleted", locale=locale)
+            return {"status": "rejected", "code": "session_deleted"}
+
         legacy_bus = await admit_legacy_chat_execution(
             orchestrator,
             turn_req,
         )
         try:
-            initial_card = renderer.processing_card(text=text, locale=locale)
+            if self.team_id and body.get("_space_intro_pending") and (binding_version := body.get("_binding_version")):
+                await self._send_space_intro(inbound, bound, locale, binding_version)
+            initial_card = renderer.processing_card(locale=locale)
             card_entity_id = None
             if self.team_id:
                 try:
@@ -472,6 +518,7 @@ class FeishuTurnBridge:
                 sender_open_id=inbound.sender_open_id,
                 locale=locale,
                 answer_locale=language_context.output_language,
+                router=turn_req.team_router,
             )
             await asyncio.sleep(0)
 
@@ -498,9 +545,7 @@ class FeishuTurnBridge:
         event = body.get("event") if isinstance(body.get("event"), dict) else body
         action = event.get("action") if isinstance(event.get("action"), dict) else {}
         value = action.get("value") if isinstance(action.get("value"), dict) else {}
-        operator = event.get("operator") if isinstance(event.get("operator"), dict) else {}
-        operator_id = operator.get("operator_id") if isinstance(operator.get("operator_id"), dict) else {}
-        open_id = str(operator_id.get("open_id") or operator.get("open_id") or "")
+        open_id = card_operator_open_id(event)
         tenant_key = str(
             body.get("tenant_key")
             or (body.get("header") if isinstance(body.get("header"), dict) else {}).get("tenant_key")
@@ -534,7 +579,7 @@ class FeishuTurnBridge:
                 locale=locale,
             )
         if action_name == "clarification_resolve":
-            if self.team_id and isinstance(action.get("option"), str):
+            if isinstance(action.get("option"), str):
                 value = {**value, "chosen_value": action["option"]}
             return await self._handle_clarification_resolve(
                 tenant_key=tenant_key,
@@ -553,9 +598,64 @@ class FeishuTurnBridge:
             return await user_store.list_workspaces_for_user(user_id, team_id=self.team_id)
         return await user_store.list_workspaces_for_user(user_id)
 
+    async def _clear_session(
+        self,
+        inbound: FeishuInboundMessage,
+        bound: FeishuBoundUser,
+        locale: str,
+        target: ClearTarget | None,
+        checkpoint: ClearCheckpoint | None,
+    ) -> dict[str, Any]:
+        from bowhead_gateway.turn_service import current_im_session_id
+
+        original = self._session_id(inbound, user_id=bound.user_id, workspace_id=bound.bowhead_workspace_id)
+        reply = await clear_im_session(
+            self.app,
+            user_id=bound.user_id,
+            team_id=bound.team_id,
+            workspace_id=bound.bowhead_workspace_id,
+            space_name=bound.space_name,
+            message_id=inbound.message_id,
+            locale=locale,
+            resolve_session=lambda: current_im_session_id(self.app.state.orchestrator, original, _SESSION_ID_PREFIX, strict_read=True),
+            target=target,
+            checkpoint=checkpoint,
+        )
+        try:
+            await self._send_user_text(inbound, reply, kind="clear")
+        except Exception as exc:
+            if checkpoint is not None:
+                raise
+            # The legacy adapter cannot safely replay a command after a delete.
+            logger.warning("feishu.clear_reply_failed error_type=%s", type(exc).__name__)
+        return {"status": "clear_handled"}
+
+    async def _send_user_text(self, inbound: FeishuInboundMessage, text: str, *, kind: str) -> None:
+        delivery = {
+            "msg_type": "text",
+            "content": {"text": text},
+            "tenant_key": inbound.tenant_key,
+            "uuid": f"{kind}_{hashlib.sha256(inbound.message_id.encode()).hexdigest()[:32]}",
+        }
+        if inbound.chat_type in {"group", "chat"}:
+            await self.client.send_message(receive_id_type="open_id", receive_id=inbound.sender_open_id, **delivery)
+        else:
+            await self.client.reply_message(message_id=inbound.message_id, **delivery)
+
+    async def _send_space_intro(self, inbound: FeishuInboundMessage, bound: FeishuBoundUser, locale: str, binding_version: str) -> None:
+        try:
+            if await self.store.take_space_intro(
+                tenant_key=inbound.tenant_key, open_id=inbound.sender_open_id, user_id=bound.user_id, binding_version=binding_version
+            ):
+                await self._send_user_text(inbound, im_interface_message("first_space_intro", locale, space=bound.space_name), kind="space_intro")
+        except Exception as exc:
+            logger.warning("feishu.space_intro_unavailable error_type=%s", type(exc).__name__)
+
     async def _resolve_identity_and_workspace(
         self,
         inbound: FeishuInboundMessage,
+        *,
+        clear_only: bool = False,
     ) -> tuple[FeishuBoundUser | None, str]:
         user_store, user, email, status = await self._resolve_user_context(inbound)
         if user_store is None or user is None:
@@ -573,6 +673,7 @@ class FeishuTurnBridge:
             inbound=inbound,
             bowhead_user_id=user.id,
             workspaces=workspaces,
+            preferred_space=(user.preferences or {}).get("last_workspace_id"),
         )
         if selected is None:
             await self._send_user_scoped_card(
@@ -590,14 +691,15 @@ class FeishuTurnBridge:
         bowhead_workspace_id = str(selected["workspace_id"])
         team_id = str(selected.get("team_id") or "")
         role = str(selected.get("role") or "member")
-        if self.team_id:
+        if self.team_id or clear_only:
             return FeishuBoundUser(
                 user_id=user.id,
-                team_id=self.team_id,
+                team_id=self.team_id or team_id,
                 email=user.email if user.email_verified else None,
                 display_name=getattr(user, "display_name", None),
                 bowhead_workspace_id=bowhead_workspace_id,
                 workspace_role=role,
+                space_name=str(selected.get("name") or ""),
             ), "ok"
         datarc_workspace_id = str(selected.get("datarc_workspace_id") or "")
         if not team_id or not datarc_workspace_id or datarc_workspace_id.startswith("ws_"):
@@ -661,7 +763,7 @@ class FeishuTurnBridge:
         inbound: FeishuInboundMessage,
     ) -> tuple[Any | None, Any | None, str | None, str]:
         # No Bowhead account is known yet: follow the message language, then English.
-        locale = await resolve_channel_copy_locale(self.app, user_id=None, message_text=inbound.text, session_id=self._session_id(inbound))
+        locale = await resolve_channel_copy_locale(self.app, user_id=None, message_text=inbound.text)
         user_store = getattr(self.app.state, "user_store", None)
         if user_store is None:
             await self._send_onboarding(
@@ -681,12 +783,29 @@ class FeishuTurnBridge:
             if not self.team_id:
                 email = binding.email or email
         if user is None and self.team_id is None:
-            email = email or await self.lookup_directory_email(
-                inbound.sender_open_id,
-                tenant_key=inbound.tenant_key,
+            candidates = (
+                (email,)
+                if email
+                else await self.lookup_directory_emails(
+                    inbound.sender_open_id,
+                    tenant_key=inbound.tenant_key,
+                )
             )
-            if email:
-                user = await user_store.get_user_by_email(email)
+            unavailable = None
+            for candidate in candidates:
+                account = await user_store.get_user_by_email(candidate)
+                if account is None:
+                    continue
+                if _feishu_user_unavailable_reason(account, locale) is None:
+                    user, email = account, candidate
+                    break
+                if unavailable is None:
+                    unavailable = account, candidate
+            else:
+                if unavailable is not None:
+                    user, email = unavailable
+                else:
+                    email = candidates[0] if candidates else None
         if user is None:
             await self.prompt_account_binding(inbound, email=email, locale=locale)
             return user_store, None, email, "needs_binding"
@@ -723,7 +842,9 @@ class FeishuTurnBridge:
             )
         return user_store, user, email, "ok"
 
-    async def prompt_account_binding(self, inbound: FeishuInboundMessage, *, email: str | None, locale: str | None = None) -> None:
+    async def prompt_account_binding(
+        self, inbound: FeishuInboundMessage, *, email: str | None = None, directory_emails: tuple[str, ...] = (), locale: str | None = None
+    ) -> None:
         locale = locale or await resolve_channel_copy_locale(self.app, user_id=None, message_text=inbound.text)
         binding_session = await self.store.create_binding_session(
             tenant_key=inbound.tenant_key,
@@ -745,19 +866,13 @@ class FeishuTurnBridge:
                 binding_session.id,
                 exc,
             )
-            await self._send_user_scoped_card(
-                inbound,
-                renderer.error_card(
-                    title=im_interface_message("binding_link_unavailable_title", locale),
-                    body=im_interface_message("binding_link_unavailable", locale),
-                ),
-            )
-            return
+            bind_url = None
         await self._send_user_scoped_card(
             inbound,
             renderer.binding_required_card(
                 bind_url=bind_url,
                 feishu_email=email,
+                directory_emails=directory_emails,
                 team_owned=self.team_id is not None,
                 locale=locale,
             ),
@@ -798,8 +913,9 @@ class FeishuTurnBridge:
         inbound: FeishuInboundMessage,
         bowhead_user_id: str,
         workspaces: list[dict[str, Any]],
+        preferred_space: object,
     ) -> dict[str, Any] | None:
-        if len(workspaces) == 1:
+        if not self.team_id and len(workspaces) == 1:
             selected = workspaces[0]
             await self.store.upsert_workspace_binding(
                 tenant_key=inbound.tenant_key,
@@ -814,12 +930,11 @@ class FeishuTurnBridge:
             chat_id=inbound.chat_id,
             open_id=inbound.sender_open_id,
         )
-        if binding is None or binding.bowhead_user_id != bowhead_user_id:
-            return None
-        return next(
-            (workspace for workspace in workspaces if str(workspace.get("workspace_id") or "") == binding.workspace_id),
-            None,
-        )
+        by_id = {str(workspace["workspace_id"]): workspace for workspace in workspaces}
+        selected_id = binding.workspace_id if binding and binding.bowhead_user_id == bowhead_user_id else None
+        if self.team_id:
+            selected_id = resolve_default_space(by_id, preferred_space, selected=selected_id)
+        return by_id.get(selected_id) if selected_id is not None else None
 
     async def _handle_workspace_select(
         self,
@@ -861,7 +976,7 @@ class FeishuTurnBridge:
             await user_store.touch_workspace_member_active(workspace_id, binding.bowhead_user_id)
         except Exception as exc:
             logger.debug("feishu.workspace_touch_failed ws=%s err=%s", workspace_id, exc)
-        return _toast(im_interface_message("space_selected", locale), level="success")
+        return _toast(im_interface_message("space_selected", locale, space=selected["name"]), level="success")
 
     async def _resolve_team_message_datarc(self, bound: FeishuBoundUser, session_id: str) -> tuple[DatarcTurnContext, str]:
         """Use the caller's current Datarc selection without making BI a Turn prerequisite."""
@@ -1007,6 +1122,7 @@ class FeishuTurnBridge:
         sender_open_id: str,
         locale: str | None = None,
         answer_locale: str | None = None,
+        router: Router | None = None,
     ) -> None:
         task = asyncio.create_task(
             self._mirror_turn_events(
@@ -1017,6 +1133,7 @@ class FeishuTurnBridge:
                 sender_open_id=sender_open_id,
                 locale=locale,
                 answer_locale=answer_locale,
+                router=router,
             ),
             name=f"feishu_mirror:{turn_id}",
         )
@@ -1032,6 +1149,7 @@ class FeishuTurnBridge:
         sender_open_id: str,
         locale: str,
         answer_locale: str,
+        router: Router | None,
     ) -> None:
         task = asyncio.create_task(
             self._mirror_follow_up(
@@ -1041,6 +1159,7 @@ class FeishuTurnBridge:
                 sender_open_id=sender_open_id,
                 locale=locale,
                 answer_locale=answer_locale,
+                router=router,
             ),
             name=f"feishu_mirror:{follow_up_turn_id}",
         )
@@ -1056,6 +1175,7 @@ class FeishuTurnBridge:
         sender_open_id: str,
         locale: str,
         answer_locale: str,
+        router: Router | None = None,
     ) -> None:
         """Mirror the continuation Turn that runs messages buffered during ``parent_turn_id``."""
         # Hold the bus before any Feishu call: its ring replays from the start even if the
@@ -1067,6 +1187,8 @@ class FeishuTurnBridge:
             return
         meta = dict(parent.meta)
         meta.pop("card_entity_id", None)
+        meta.pop("result_title", None)
+        meta.pop("result_files", None)
         source_message_id = str(meta.pop("steer_source_message_id", None) or parent.source_message_id)
         await self.store.upsert_turn_link(
             turn_id=follow_up_turn_id,
@@ -1079,7 +1201,7 @@ class FeishuTurnBridge:
         )
         card_resp = await self._reply_card(
             source_message_id,
-            renderer.processing_card(text=await self._turn_user_text(follow_up_turn_id), locale=locale),
+            renderer.processing_card(locale=locale),
             uuid=f"feishu_card_{follow_up_turn_id}",
             tenant_key=tenant_key,
         )
@@ -1094,18 +1216,10 @@ class FeishuTurnBridge:
             sender_open_id=sender_open_id,
             locale=locale,
             answer_locale=answer_locale,
+            router=router,
             bus=bus,
             release_unstarted=True,
         )
-
-    async def _turn_user_text(self, turn_id: str) -> str:
-        session_store = getattr(getattr(self.app.state, "orchestrator", None), "session_store", None)
-        try:
-            turn = await session_store.get_turn(turn_id) if session_store is not None else None
-        except Exception as exc:  # noqa: BLE001 - The processing card falls back to "received".
-            logger.warning("feishu.turn_text_unavailable turn=%s err=%s", turn_id, type(exc).__name__)
-            return ""
-        return str(getattr(turn, "user_text", "") or "")
 
     async def _release_unstarted_turn(self, turn_id: str, bus: Any, progress: dict[str, Any]) -> None:
         """End the mirror of a continuation that settled without emitting, such as one stopped for credits."""
@@ -1132,20 +1246,49 @@ class FeishuTurnBridge:
         card_message_id: str | None,
         source_message_id: str,
         tenant_key: str,
+        sender_open_id: str,
         locale: str | None,
         answer_locale: str | None,
+        router: Router | None,
     ) -> None:
         """Answer from the persisted Turn when its live events never reached this mirror."""
+        link = await self.store.get_turn_link(str(turn.id))
+        if self.team_id:
+            if link is None or not await self._mirror_binding_current(tenant_key, sender_open_id, link.meta.get("binding_version")):
+                return
         answer = str(getattr(turn, "final_answer", "") or "")
-        if str(turn.status) == "completed" and answer.strip():
-            if await self._turn_changed_report(str(turn.id)):
+        if str(turn.status) == "completed":
+            title = await self._result_title(link, answer, answer_locale or locale or "en-US", router)
+            if (
+                self.team_id
+                and link is not None
+                and not await self._mirror_binding_current(tenant_key, sender_open_id, link.meta.get("binding_version"))
+            ):
+                return
+            state = renderer.FeishuTurnCardState()
+            final = await self._stored_final_payload(str(turn.id), getattr(turn, "execution_generation", 1))
+            renderer.apply_event_to_state(state, "lead.final.payload", final)
+            if state.report_changed:
                 answer = with_report_pointer(answer, answer_locale)
-            await self._reply_card(
+            result_url = self._full_result_url(str(turn.session_id), answer, state, has_report=state.report_changed)
+            answer_message_id = await self._deliver_completed_answer(
                 source_message_id,
-                renderer.answer_card(answer, locale=locale, answer_locale=answer_locale),
-                uuid=f"feishu_answer_{turn.id}",
+                renderer.answer_card(
+                    answer, title=title, artifacts=state.inline_artifacts, locale=locale, answer_locale=answer_locale, result_url=result_url
+                ),
+                turn_id=str(turn.id),
                 tenant_key=tenant_key,
+                card_message_id=card_message_id,
+                entity_id=link.meta.get("card_entity_id") if link is not None else None,
+                entity_sequence=1,
+                plain_answer=answer if not (state.report_changed or state.inline_artifacts) else "",
+                locale=locale,
+                result_url=result_url,
             )
+            if answer_message_id and link is not None:
+                await self.store.set_answer_message_id(turn_id=link.turn_id, answer_message_id=answer_message_id)
+            if link is not None:
+                await attachments.deliver_result_files(self, link, state.inline_artifacts, locale=locale or "en-US")
             await self.store.mark_message_status(message_id=source_message_id, status="done")
             return
         card = renderer.error_card(
@@ -1158,22 +1301,162 @@ class FeishuTurnBridge:
             await self._reply_card(source_message_id, card, tenant_key=tenant_key)
         await self.store.mark_message_status(message_id=source_message_id, status="failed")
 
-    async def _turn_changed_report(self, turn_id: str) -> bool:
-        """Whether the Turn's stored final payload names report sections it added or revised; False when unknown."""
+    async def _deliver_completed_answer(
+        self,
+        source_message_id: str,
+        card: dict[str, Any],
+        *,
+        turn_id: str,
+        tenant_key: str,
+        card_message_id: str | None,
+        entity_id: str | None,
+        entity_sequence: int,
+        plain_answer: str,
+        locale: str | None,
+        result_url: str | None,
+    ) -> str | None:
+        text = resolve_markers(plain_answer, locale=resolve_presentation_locale(locale))
+        first_message_id = None
+        if text and (len(text) > renderer.MAX_CARD_MARKDOWN_CHARS or renderer.card_request_bytes(card) > renderer.MAX_CARD_BODY_BYTES):
+            if result_url:
+                text += f"\n\n{im_interface_message('view_full_results', locale)}\n{result_url}"
+            # The card's Markdown limit also keeps escaped text replies well within the message limit.
+            limit = renderer.MAX_CARD_MARKDOWN_CHARS
+            for start in range(0, len(text), limit):
+                resp = await self.client.reply_message(
+                    message_id=source_message_id,
+                    msg_type="text",
+                    content={"text": text[start : start + limit]},
+                    tenant_key=tenant_key,
+                    uuid=f"feishu_text_{turn_id}_{start}",
+                )
+                first_message_id = first_message_id or _response_message_id(resp)
+            if not first_message_id:
+                return None
+            card = renderer.answer_card("", locale=locale, result_url=result_url)
+        if card_message_id:
+            if entity_id:
+                try:
+                    await self.client.replace_card_entity(entity_id, renderer.card_entity(card), entity_sequence, tenant_key=tenant_key)
+                    return first_message_id or card_message_id
+                except Exception:
+                    logger.info("feishu.card_entity_final_update_failed")
+            elif await self._patch_card(card_message_id, card, tenant_key=tenant_key):
+                return first_message_id or card_message_id
+        if first_message_id:
+            return first_message_id
+        resp = await self._reply_card(source_message_id, card, uuid=f"feishu_answer_{turn_id}", tenant_key=tenant_key)
+        return _response_message_id(resp)
+
+    async def _result_title(self, link: FeishuTurnLink | None, answer: str, answer_locale: str, router: Router | None) -> str:
+        if link is None:
+            return ""
+        saved = link.meta.get("result_title")
+        if isinstance(saved, str):
+            return saved
+        if router is None or not (answer := resolve_markers(answer, locale=answer_locale).strip()):
+            return ""
+        title = ""
+        try:
+            with anyio.fail_after(4):
+                title = await generate_result_title(router, answer=answer, answer_locale=answer_locale, turn_id=link.turn_id, channel="feishu")
+        except Exception as exc:
+            logger.info("feishu.result_title_unavailable turn=%s error_type=%s", link.turn_id, type(exc).__name__)
+        try:
+            return await self.store.remember_result_title(turn_id=link.turn_id, title=title)
+        except Exception as exc:
+            logger.info("feishu.result_title_store_failed turn=%s error_type=%s", link.turn_id, type(exc).__name__)
+            return ""
+
+    async def _stored_final_payload(self, turn_id: str, generation: int) -> dict[str, Any]:
+        """Read the final payload for the execution that settled."""
         store = getattr(self.app.state, "turn_log_store", None)
         if store is None:
-            return False
+            return {}
         try:
-            rows = await store.list_events(turn_id, event_types=("lead.final.payload",))
+            rows = await store.list_events(turn_id, event_types=("lead.final.payload", "turn.resumed"))
         except Exception:
-            logger.warning("feishu.report_pointer_lookup_failed turn=%s", turn_id, exc_info=True)
-            return False
-        for row in reversed(rows):
+            logger.warning("feishu.final_payload_lookup_failed turn=%s", turn_id, exc_info=True)
+            return {}
+        active, final = 1, {}
+        for row in rows:
             payload = getattr(row, "payload", None)
-            if isinstance(payload, dict):
-                changes = payload.get("report_changes")
-                return isinstance(changes, dict) and bool(changes.get("added") or changes.get("updated"))
-        return False
+            if not isinstance(payload, dict):
+                continue
+            tagged = payload.get("generation", payload.get("execution_generation"))
+            if row.event_type == "turn.resumed":
+                active, final = tagged, {}
+            elif (active if tagged is None else tagged) == generation:
+                final = payload
+        return final
+
+    def _full_result_url(self, session_id: str, answer: str, state: renderer.FeishuTurnCardState, *, has_report: bool) -> str | None:
+        result_base = getattr(self.app_config_resolver, "public_base", None) if self.team_id else None
+        if not result_base or not (len(answer) > 1200 or has_report or state.inline_artifacts or "\n|" in answer):
+            return None
+        suffix = "&report=1" if has_report else ""
+        return public_app_url_for_base(result_base, f"/?session={quote(session_id, safe='')}{suffix}")
+
+    async def _conversation_web_url(self, session_id: str, *, result_id: str | None = None, team_id: str | None = None) -> str | None:
+        base = getattr(self.app_config_resolver, "public_base", None)
+        entries = getattr(self.app.state, "public_entry_store", None)
+        team_id = team_id or self.team_id
+        if not base and team_id and entries is not None:
+            try:
+                entry = await entries.default_for_team(team_id)
+                base = entry.base_url if entry else None
+            except Exception:
+                logger.info("feishu.prompt_public_entry_unavailable")
+        path = f"/?session={quote(session_id, safe='')}"
+        if result_id:
+            path += f"&result={quote(result_id, safe='')}&mode=preview"
+        return public_app_url_for_base(base, path) if base else None
+
+    async def _mirror_binding_current(self, tenant_key: str, sender_open_id: str, binding_version: str | None) -> bool:
+        binding = await self.store.get_binding(tenant_key=tenant_key, open_id=sender_open_id)
+        return bool(
+            binding
+            and binding.created_at == binding_version
+            and await self.app.state.user_store.user_has_active_team_membership(binding.bowhead_user_id, self.team_id)
+        )
+
+    async def _clarification_prompt(self, payload, *, turn_id, link, tenant_key, sender_open_id, locale, web_url):
+        from bowhead_gateway.turn_service import TerminalProtocolSurfaceUnavailable, require_terminal_surface_capability
+
+        request_id = payload.get("clarification_id") or payload.get("request_id")
+        store = getattr(self.app.state, "clarification_store", None)
+        card = await store.get(request_id) if store is not None and isinstance(request_id, str) else None
+        prompt: dict[str, Any] = {"request_id": request_id, "turn_id": turn_id}
+        binding = await self.store.get_binding(tenant_key=tenant_key, open_id=sender_open_id) if card is not None else None
+        if (
+            binding
+            and card.user_id == binding.bowhead_user_id
+            and card.turn_id == turn_id
+            and (not link or not card.session_id or card.session_id == link.session_id)
+        ):
+            if card.status != "pending":
+                return None
+            candidates, question = _feishu_single_choices(card)
+            questions = payload.get("questions")
+            if isinstance(questions, list) and (
+                len(questions) > 1 or (questions and isinstance(questions[0], dict) and questions[0].get("type") != "single_select")
+            ):
+                candidates = []
+            if candidates:
+                try:
+                    await require_terminal_surface_capability(self.app, card, user_id=card.user_id, surface="feishu")
+                except TerminalProtocolSurfaceUnavailable:
+                    pass
+                else:
+                    prompt["candidates"] = candidates
+                    prompt["allow_custom_answer"] = card.kind != "tool_context_select"
+            if not question and isinstance(questions, list) and len(questions) == 1 and isinstance(questions[0], dict):
+                question = questions[0].get("question")
+            if not isinstance(question, str) or not question.strip():
+                question = payload.get("fallback_text")
+            if isinstance(question, str):
+                prompt["question"] = question.strip()
+        return renderer.clarification_card(prompt, allowed_open_id=sender_open_id, locale=locale, native_selector=bool(self.team_id), web_url=web_url)
 
     async def _mirror_turn_events(
         self,
@@ -1185,6 +1468,7 @@ class FeishuTurnBridge:
         sender_open_id: str,
         locale: str | None = None,
         answer_locale: str | None = None,
+        router: Router | None = None,
         bus: Any = None,
         release_unstarted: bool = False,
     ) -> None:
@@ -1217,6 +1501,7 @@ class FeishuTurnBridge:
                 sender_open_id=sender_open_id,
                 locale=locale,
                 answer_locale=answer_locale,
+                router=router,
                 state=state,
                 neutral=neutral,
             )
@@ -1230,8 +1515,10 @@ class FeishuTurnBridge:
                 card_message_id=card_message_id,
                 source_message_id=source_message_id,
                 tenant_key=tenant_key,
+                sender_open_id=sender_open_id,
                 locale=locale,
                 answer_locale=answer_locale,
+                router=router,
             )
 
     async def _mirror_bus_events(
@@ -1246,6 +1533,7 @@ class FeishuTurnBridge:
         sender_open_id: str,
         locale: str,
         answer_locale: str,
+        router: Router | None,
         state: renderer.FeishuTurnCardState,
         neutral: NeutralTurnState,
     ) -> None:
@@ -1256,19 +1544,17 @@ class FeishuTurnBridge:
         stream_failed = False
         entity_id = None
         binding_version = None
-        link = await self.store.get_turn_link(turn_id) if self.team_id else None
+        shown_prompts: set[str] = set()
+        paused = False
+        resumed = False
+        follow_up_turn_ids: dict[str, None] = {}
+        link = await self.store.get_turn_link(turn_id)
         if link is not None:
             entity_id = link.meta.get("card_entity_id")
             binding_version = link.meta.get("binding_version")
         async for event in bus.subscribe():
-            if self.team_id:
-                binding = await self.store.get_binding(tenant_key=tenant_key, open_id=sender_open_id)
-                if (
-                    not binding
-                    or binding.created_at != binding_version
-                    or not await self.app.state.user_store.user_has_active_team_membership(binding.bowhead_user_id, self.team_id)
-                ):
-                    return
+            if self.team_id and not await self._mirror_binding_current(tenant_key, sender_open_id, binding_version):
+                return
             progress["events"] += 1
             payload = event.payload if isinstance(event.payload, dict) else {}
             apply_event(neutral, event)  # fold canvas.section_*/citation/etc. into the neutral state
@@ -1276,14 +1562,7 @@ class FeishuTurnBridge:
                 # Messages buffered during this Turn run as a continuation Turn; answer them in Feishu too.
                 follow_up_turn_id = str(payload.get("follow_up_turn_id") or "")
                 if follow_up_turn_id and follow_up_turn_id != turn_id:
-                    self._start_follow_up_mirror(
-                        parent_turn_id=turn_id,
-                        follow_up_turn_id=follow_up_turn_id,
-                        tenant_key=tenant_key,
-                        sender_open_id=sender_open_id,
-                        locale=locale,
-                        answer_locale=answer_locale,
-                    )
+                    follow_up_turn_ids[follow_up_turn_id] = None
                 continue
             if event.event_type == "canvas.opened" or event.event_type in {
                 "done",
@@ -1292,50 +1571,98 @@ class FeishuTurnBridge:
                 "turn_aborted",
             }:
                 await refresh_report_lifecycle(neutral, getattr(self.app.state, "canvas_store", None))
-            if event.event_type == "clarification_required":
-                card = renderer.clarification_card(payload, allowed_open_id=sender_open_id, locale=locale, native_selector=bool(self.team_id))
-                link = await self.store.get_turn_link(turn_id) if self.team_id else None
+            approval = event.event_type in {"approval.required", "approval_required"}
+            # Resume mirrors start with a fresh local counter. Persisted event sequence numbers
+            # keep CardKit updates increasing across mirrors, with room for updates within an event.
+            entity_sequence = max(entity_sequence, 8 * getattr(event, "seq", -1))
+            if event.event_type == "clarification_required" or approval:
+                prompt_id = str(payload.get("approval_id") or payload.get("clarification_id") or payload.get("request_id") or turn_id)
+                prompt_key = f"feishu_{'approval' if approval else 'clarify'}_{prompt_id}"
+                if prompt_key in shown_prompts:
+                    continue
+                web_url = await self._conversation_web_url(link.session_id) if link else None
+                card = (
+                    renderer.approval_web_card(locale=locale, web_url=web_url)
+                    if approval
+                    else await self._clarification_prompt(
+                        payload, turn_id=turn_id, link=link, tenant_key=tenant_key, sender_open_id=sender_open_id, locale=locale, web_url=web_url
+                    )
+                )
+                if card is None:
+                    continue
                 if link and link.meta.get("chat_type") in {"group", "chat"}:
                     await self._scope_card_actions(card, tenant_key)
-                    await self.client.send_ephemeral_card(chat_id=link.chat_id, open_id=sender_open_id, card=card, tenant_key=tenant_key)
-                    continue
-                await self._reply_card(
-                    source_message_id,
-                    card,
-                    uuid=f"feishu_clarify_{payload.get('request_id') or turn_id}",
-                    tenant_key=tenant_key,
-                )
-                continue
-            if event.event_type in {"approval.required", "approval_required"}:
-                await self._reply_card(
-                    source_message_id,
-                    renderer.error_card(
-                        title=im_interface_message("approval_web_title", locale),
-                        body=im_interface_message("approval_web_body", locale),
-                    ),
-                    tenant_key=tenant_key,
-                )
+                    try:
+                        await self.client.send_ephemeral_card(chat_id=link.chat_id, open_id=sender_open_id, card=card, tenant_key=tenant_key)
+                    except Exception:
+                        await self.client.send_message(
+                            receive_id_type="open_id", receive_id=sender_open_id, msg_type="interactive", content=card, tenant_key=tenant_key
+                        )
+                else:
+                    updated = False
+                    if entity_id:
+                        await self._scope_card_actions(card, tenant_key)
+                        entity_sequence += 2
+                        try:
+                            await self.client.replace_card_entity(entity_id, renderer.card_entity(card), entity_sequence - 1, tenant_key=tenant_key)
+                            updated = True
+                        except Exception:
+                            logger.info("feishu.prompt_entity_update_failed")
+                    elif card_message_id:
+                        updated = await self._patch_card(card_message_id, card, tenant_key=tenant_key)
+                    if not updated:
+                        await self._reply_card(source_message_id, card, uuid=prompt_key, tenant_key=tenant_key)
+                shown_prompts.add(prompt_key)
+                paused = True
+                pending_patch = False
                 continue
             changed = renderer.apply_event_to_state(state, event.event_type, payload)
+            if event.event_type == "turn.resumed":
+                paused = False
+                resumed = True
+                if card_message_id and not payload.get("skipped"):
+                    label = None
+                    request_id = payload.get("request_id")
+                    store = getattr(self.app.state, "clarification_store", None)
+                    if link is not None and link.meta.get("chat_type") == "p2p" and store is not None and isinstance(request_id, str):
+                        try:
+                            card = await store.get(request_id)
+                            if card is not None and card.status == "resolved" and card.turn_id == turn_id:
+                                candidates, _ = _feishu_single_choices(card)
+                                label = next((choice["label"] for choice in candidates if choice["value"] == card.chosen_value), None)
+                        except Exception:
+                            logger.info("feishu.clarification_receipt_label_unavailable")
+                    receipt = renderer.clarification_receipt_card(label=label, locale=locale)
+                    if entity_id:
+                        entity_sequence += 2
+                        try:
+                            await self.client.replace_card_entity(
+                                entity_id, renderer.card_entity(receipt), entity_sequence - 1, tenant_key=tenant_key
+                            )
+                        except Exception:
+                            logger.info("feishu.clarification_receipt_update_failed")
+                    else:
+                        await self._patch_card(card_message_id, receipt, tenant_key=tenant_key)
             if changed:
                 pending_patch = True
-            if event.event_type == "final_answer":
-                answer = state.final_answer or str(payload.get("text") or "")
+            # Lead can commit the visual payload after the text. Render once at settlement.
+            if event.event_type == "done" and (state.answer_received or state.inline_artifacts) and payload.get("status", "completed") == "completed":
+                answer = state.final_answer
                 answer = answer_text_for_card(neutral, answer, answer_locale=answer_locale)
                 _link = await self.store.get_turn_link(turn_id)
+                title = await self._result_title(_link, state.final_answer, answer_locale, router)
+                if self.team_id and not await self._mirror_binding_current(tenant_key, sender_open_id, binding_version):
+                    return
                 _chat_type = str((getattr(_link, "meta", None) or {}).get("chat_type") or "")
                 await refresh_kb_citation_labels(neutral, self.app, private_chat=_chat_type == "p2p")
                 source_linkage_line, lifecycle_line, caveat, sources_heading, sources_lines = _neutral_trust_parts(
                     neutral,
                     locale=locale,
                 )
-                result_base = getattr(self.app_config_resolver, "public_base", None) if self.team_id else None
-                if result_base and _link is not None and (len(answer) > 1200 or neutral.section_list()):
-                    suffix = "&report=1" if neutral.section_list() else ""
-                    result_url = public_app_url_for_base(result_base, f"/?session={quote(_link.session_id, safe='')}{suffix}")
-                    answer += "\n\n" + f"[{product_name()}]({result_url})"
+                result_url = self._full_result_url(_link.session_id, answer, state, has_report=state.report_changed) if _link is not None else None
                 answer_card = renderer.answer_card(
                     answer,
+                    title=title,
                     artifacts=state.inline_artifacts,
                     locale=locale,
                     answer_locale=answer_locale,
@@ -1344,39 +1671,36 @@ class FeishuTurnBridge:
                     caveat=caveat,
                     sources_heading=sources_heading,
                     sources_lines=sources_lines,
+                    result_url=result_url,
                 )
-                if entity_id:
-                    entity_sequence += 2
-                    try:
-                        await self.client.replace_card_entity(
-                            entity_id,
-                            renderer.card_entity(answer_card),
-                            entity_sequence - 1,
-                            tenant_key=tenant_key,
-                        )
-                        answer_message_id = card_message_id
-                    except Exception:
-                        logger.info("feishu.card_entity_final_update_failed")
-                if not answer_message_id:
-                    if self.team_id and card_message_id and not entity_id:
-                        try:
-                            await self.client.patch_card(message_id=card_message_id, card=answer_card, tenant_key=tenant_key)
-                            answer_message_id = card_message_id
-                        except Exception:
-                            logger.info("feishu.answer_card_update_failed")
-                    if not answer_message_id:
-                        resp = await self._reply_card(
-                            source_message_id,
-                            answer_card,
-                            uuid=f"feishu_answer_{turn_id}",
-                            tenant_key=tenant_key,
-                        )
-                        answer_message_id = _response_message_id(resp)
+                entity_sequence += 2
+                plain_answer = ""
+                if not (state.report_changed or state.inline_artifacts or neutral.canvas_id):
+                    plain_answer = answer
+                    if sources_lines:
+                        plain_answer = "\n\n".join((answer, "\n".join([sources_heading or im_interface_message("sources", locale), *sources_lines])))
+                answer_message_id = await self._deliver_completed_answer(
+                    source_message_id,
+                    answer_card,
+                    turn_id=turn_id,
+                    tenant_key=tenant_key,
+                    card_message_id=card_message_id,
+                    entity_id=entity_id,
+                    entity_sequence=entity_sequence - 1,
+                    plain_answer=plain_answer,
+                    locale=locale,
+                    result_url=result_url,
+                )
                 if answer_message_id:
                     await self.store.set_answer_message_id(turn_id=turn_id, answer_message_id=answer_message_id)
-                if self.team_id:
+                if _link is not None:
+                    await attachments.deliver_result_files(self, _link, state.inline_artifacts, locale=locale)
+                if answer_message_id:
                     pending_patch = False
-            if pending_patch and card_message_id:
+            # Keep the selection receipt visible while folding resumed progress.
+            # Awaiting a CardKit replacement here for each progress interval can
+            # queue the already-committed answer behind dozens of stale updates.
+            if pending_patch and card_message_id and not paused and not resumed and not state.answer_received:
                 terminal = event.event_type in {
                     "final_answer",
                     "step_list_card_finalized",
@@ -1407,18 +1731,19 @@ class FeishuTurnBridge:
                             )
                         except Exception:
                             logger.info("feishu.card_progress_update_failed")
-                    elif not entity_id and (not self.team_id or not answer_message_id):
+                    elif not entity_id and not answer_message_id:
                         await self._patch_card(card_message_id, renderer.turn_status_card(state), tenant_key=tenant_key)
                     last_patch_at = now
                     pending_patch = False
             if event.event_type in {"done", "error", "turn_failed", "turn_aborted"}:
-                if card_message_id and pending_patch and not entity_id and (not self.team_id or not answer_message_id):
+                pause_done = paused and event.event_type == "done" and payload.get("status") in _PAUSED_TURN_STATUSES
+                if card_message_id and pending_patch and not pause_done and not entity_id and not answer_message_id:
                     await self._patch_card(
                         card_message_id,
                         renderer.turn_status_card(state),
                         tenant_key=tenant_key,
                     )
-                if entity_id and not answer_message_id:
+                if entity_id and not answer_message_id and not pause_done:
                     entity_sequence += 2
                     terminal_card = renderer.turn_status_card(state)
                     try:
@@ -1435,35 +1760,22 @@ class FeishuTurnBridge:
                             uuid=f"feishu_terminal_{turn_id}",
                             tenant_key=tenant_key,
                         )
-                # Late canvas sections (arriving after final_answer) → refresh the answer card's
-                # trust line + sources so a report turn's card isn't stale (best-effort patch).
-                if answer_message_id and neutral.section_list() and not self.team_id:
-                    source_linkage_line, lifecycle_line, caveat, sources_heading, sources_lines = _neutral_trust_parts(
-                        neutral,
-                        locale=locale,
-                    )
-                    await self._patch_card(
-                        answer_message_id,
-                        renderer.answer_card(
-                            # The same answer text as the first card: report Turns drop citation marks and keep
-                            # the pointer sentence.
-                            answer_text_for_card(neutral, state.final_answer or "", answer_locale=answer_locale),
-                            locale=locale,
-                            answer_locale=answer_locale,
-                            artifacts=state.inline_artifacts,
-                            trust_line=source_linkage_line,
-                            lifecycle_line=lifecycle_line,
-                            caveat=caveat,
-                            sources_heading=sources_heading,
-                            sources_lines=sources_lines,
-                        ),
-                        tenant_key=tenant_key,
-                    )
                 await self.store.mark_message_status(
                     message_id=source_message_id,
                     status="done" if event.event_type == "done" else "failed",
                 )
                 break
+        # A continuation can settle quickly. Send the parent card before its follow-up.
+        for follow_up_turn_id in follow_up_turn_ids:
+            self._start_follow_up_mirror(
+                parent_turn_id=turn_id,
+                follow_up_turn_id=follow_up_turn_id,
+                tenant_key=tenant_key,
+                sender_open_id=sender_open_id,
+                locale=locale,
+                answer_locale=answer_locale,
+                router=router,
+            )
 
     async def _bound_user_scope(self, *, tenant_key: str, open_id: str) -> tuple[str | None, str | None]:
         """(user_id, team_id) of the Bowhead account bound to this Feishu identity, if any."""
@@ -1486,7 +1798,6 @@ class FeishuTurnBridge:
         open_id: str,
         message_text: str = "",
         rendered_locale: object = None,
-        session_id: str | None = None,
     ) -> str:
         """Locale for out-of-turn copy via the shared channel resolver; a card's snapshot wins."""
         user_id, team_id = await self._bound_user_scope(tenant_key=tenant_key, open_id=open_id)
@@ -1496,7 +1807,6 @@ class FeishuTurnBridge:
             team_id=team_id,
             message_text=message_text,
             rendered_locale=rendered_locale,
-            session_id=session_id,
         )
 
     async def _user_copy_locale(self, user: Any, inbound: FeishuInboundMessage) -> str:
@@ -1506,7 +1816,6 @@ class FeishuTurnBridge:
             user_id=getattr(user, "id", None),
             message_text=inbound.text,
             team_id=getattr(user, "team_id", None),
-            session_id=self._session_id(inbound),
         )
 
     async def _presentation_locale(self, *, tenant_key: str, open_id: str) -> str:
@@ -1533,11 +1842,40 @@ class FeishuTurnBridge:
             return _toast(im_interface_message("binding_required", locale), level="warning")
         clarify = getattr(self.app.state, "clarification_store", None)
         pre = await clarify.get(request_id) if clarify is not None else None
+        single_choice = value.get("single_choice") is True
+        if (self.team_id or single_choice) and (
+            pre is None or pre.user_id != binding.bowhead_user_id or (single_choice and pre.turn_id != value.get("turn_id"))
+        ):
+            return _toast(im_interface_message("clarification_missing", locale), level="warning")
+        access_context = None
         if pre is not None:
+            if self.team_id:
+                try:
+                    access_context = await build_access_context(
+                        user_store=self.app.state.user_store,
+                        access_store=getattr(self.app.state, "access_control_store", None),
+                        user_id=binding.bowhead_user_id,
+                        workspace_id=pre.workspace_id,
+                        expected_team_id=self.team_id,
+                        operation=SpaceOperation.EXECUTE,
+                    )
+                except AccessContextError as exc:
+                    message = "service_unavailable" if exc.status_code >= 500 else "space_access_lost"
+                    return _toast(im_interface_message(message, locale), level="warning")
             from bowhead_gateway.turn_service import (
                 TerminalProtocolSurfaceUnavailable,
+                is_session_deleted,
                 require_terminal_surface_capability,
             )
+
+            resume_context = pre.resume_context if isinstance(pre.resume_context, dict) else {}
+            session_id = pre.session_id or resume_context.get("session_id")
+            if (
+                pre.user_id == binding.bowhead_user_id
+                and isinstance(session_id, str)
+                and await is_session_deleted(getattr(self.app.state, "orchestrator", None), session_id)
+            ):
+                return _toast(im_error_message("session_deleted", locale), level="warning")
 
             try:
                 await require_terminal_surface_capability(
@@ -1559,8 +1897,8 @@ class FeishuTurnBridge:
                 from bowhead_gateway.credit_admission import check_credit_admission
 
                 credit_store = getattr(self.app.state, "user_store", None)
-                credit_team_id = None
-                if credit_store is not None:
+                credit_team_id = access_context.team_id if access_context is not None else resume_context.get("team_id")
+                if not credit_team_id and credit_store is not None:
                     credit_user = await credit_store.get_user(binding.bowhead_user_id)
                     credit_team_id = getattr(credit_user, "team_id", None)
                 credit_denial = await check_credit_admission(
@@ -1578,16 +1916,24 @@ class FeishuTurnBridge:
             user_id=binding.bowhead_user_id,
             chosen_value=value.get("chosen_value"),
             chosen_values=value.get("chosen_values"),
+            single_choice=single_choice,
         )
+        progress_message_id = None
         if result.get("action") == "turn_resume":
             error_code = await self._resume_clarification_turn(
                 request_id,
                 team_router=result.get("_team_router"),
+                access_context=access_context,
             )
             if error_code is not None:
                 message = im_error_message(error_code, locale)
                 return _toast(im_interface_message("choice_resume_failed", locale, message=message), level="warning")
-        return _toast(im_interface_message("choice_submitted", locale), level="success")
+            if self.team_id and (link := await self.store.get_turn_link(result["turn_id"])):
+                progress_message_id = link.card_message_id
+        reply = _toast(im_interface_message("choice_submitted", locale), level="success")
+        if progress_message_id:
+            reply["progress_message_id"] = progress_message_id
+        return reply
 
     async def _resolve_clarification(
         self,
@@ -1596,6 +1942,7 @@ class FeishuTurnBridge:
         user_id: str,
         chosen_value: Any = None,
         chosen_values: Any = None,
+        single_choice: bool = False,
     ) -> dict[str, Any]:
         clarify = getattr(self.app.state, "clarification_store", None)
         if clarify is None:
@@ -1620,7 +1967,7 @@ class FeishuTurnBridge:
             # The exact router is then passed through to the worker so a config
             # failure cannot surface only after the callback says success.
             resume_team_router = await self._resolve_team_router(
-                resume_context.get("team_id"),
+                resume_context.get("team_id") or self.team_id,
                 entrypoint="clarification",
             )
             if pre.status == "pending":
@@ -1640,6 +1987,16 @@ class FeishuTurnBridge:
         if not values:
             raise ValueError("empty clarification choice")
         primary = values[0]
+        answers = None
+        if single_choice:
+            from bowhead_gateway.routes.clarifications import ClarificationAnswerDTO
+
+            candidates, question = _feishu_single_choices(pre)
+            matches = [i for i, item in enumerate(candidates) if item["value"] == primary]
+            if len(values) != 1 or len(matches) != 1:
+                raise ValueError("Invalid clarification choice")
+            if question:
+                answers = [ClarificationAnswerDTO(question=question, source="candidate", option_index=matches[0], answer=primary).model_dump()]
         if pre.kind == "tool_context_select" and primary != "__bowhead_clarification_skip__":
             if len(values) != 1:
                 raise ValueError("clarification_context_selection_invalid")
@@ -1659,6 +2016,7 @@ class FeishuTurnBridge:
             request_id,
             primary,
             chosen_values=values,
+            answers=answers,
             resolution_channel="feishu",
             resolution_work={"chosen_values": values},
             resolution_owner=resolution_owner,
@@ -1685,6 +2043,8 @@ class FeishuTurnBridge:
             "kind": req.kind,
             "workspace_id": req.workspace_id,
         }
+        if saved_answers := getattr(req, "answers", None):
+            event_payload["answers"] = saved_answers
         if transitioned:
             event_payload = await clarify.record_resolution_outcome(
                 request_id=request_id,
@@ -1737,6 +2097,7 @@ class FeishuTurnBridge:
         request_id: str,
         *,
         team_router: Any = None,
+        access_context: AccessContext | None = None,
     ) -> str | None:
         clarify = getattr(self.app.state, "clarification_store", None)
         orchestrator: Orchestrator | None = getattr(self.app.state, "orchestrator", None)
@@ -1751,6 +2112,10 @@ class FeishuTurnBridge:
         if not rc:
             return None
         team_id = rc.get("team_id") or ""
+        if access_context is not None:
+            if team_id and team_id != access_context.team_id:
+                return "terminal_protocol_surface_unavailable"
+            team_id = access_context.team_id
         source_evidence = rc.get("datarc_selection")
         pinned_project = rc.get("active_datarc_project") or rc.get("datarc_workspace_id")
         recovered_context = None
@@ -1815,6 +2180,32 @@ class FeishuTurnBridge:
         )
         if turn_req is None:
             return None
+        original_request = rc.get("user_text")
+        if (
+            not turn_req.resume_clarification_id
+            and not turn_req.reference_clarification_id
+            and req.kind in {"ambiguous_turn", "options"}
+            and not req.token
+            and isinstance(original_request, str)
+            and original_request.strip()
+        ):
+            from bowhead_core.ordinary_lead_continuation import restart_answer_context
+
+            from bowhead_gateway.routes.clarifications import _is_skip_value, _render_legacy_values_for_resume
+
+            values = list(req.chosen_values or ([req.chosen_value] if req.chosen_value else []))
+            if values and not _is_skip_value(req.chosen_value):
+                turn_req.text = original_request
+                turn_req.resume_answer_context = restart_answer_context(
+                    req.request_id,
+                    req.answers or [],
+                    legacy_selected_values=[] if req.answers else _render_legacy_values_for_resume(values),
+                )
+        if access_context is not None:
+            if (turn_req.user_id, turn_req.workspace_id) != (access_context.user_id, access_context.workspace_id):
+                return "terminal_protocol_surface_unavailable"
+            turn_req.team_id = team_id
+            turn_req.access_context = access_context_to_dict(access_context)
         turn_req.member_uid = recovered_member
         if recovered_context is not None:
             from bowhead_core.datarc_switch_continuation import DatarcSwitchResolution
@@ -1839,36 +2230,18 @@ class FeishuTurnBridge:
                 turn_req.datarc_helper_switch_resolution = DatarcHelperSwitchResolution.from_card(
                     req, source=turn_req.datarc_source_evidence, persistence=persistence
                 )
-        # feedback-0713 F2: IM resume (clarification-card click) follows new-message policy: revive soft-deleted sessions,
-        # rather than reject (deterministic IM thread binding; see handle_message comment).
-        if turn_req.session_id:
-            from bowhead_gateway.session_lifecycle import revive_session_for_im
-
-            lifecycle_result = await revive_session_for_im(
-                self.app,
-                orchestrator,
-                session_id=turn_req.session_id,
-                user_id=turn_req.user_id,
-                request_id=f"feishu-resume:{request_id}",
-            )
-            if lifecycle_result.error_code is not None:
-                logger.warning(
-                    "feishu.session_revive_rejected session=%s code=%s",
-                    turn_req.session_id,
-                    lifecycle_result.error_code,
-                )
-                return lifecycle_result.error_code
-            if lifecycle_result.changed:
-                logger.info("feishu.session_revived_on_resume session=%s", turn_req.session_id)
         # Resume via the channel-neutral TurnService shared with the web clarifications route.
         # The bus generation guard (close → get_or_create) lives inside
         # spawn_resume_turn; idempotency is checked first so a duplicate resume doesn't re-close
         # the live resume's bus.
         from bowhead_gateway.turn_service import (
+            is_session_deleted,
             resume_already_in_flight,
             spawn_resume_turn,
         )
 
+        if await is_session_deleted(orchestrator, turn_req.session_id):
+            return "session_deleted"
         if resume_already_in_flight(turn_req.turn_id):
             return None
 
@@ -1877,7 +2250,7 @@ class FeishuTurnBridge:
 
         credit_denial = await check_credit_admission(
             getattr(self.app.state, "user_store", None),
-            team_id=rc.get("team_id"),
+            team_id=team_id or None,
             user_id=turn_req.user_id,
             workspace_id=turn_req.workspace_id,
             metrics_log=getattr(self.app.state, "metrics_log", None),
@@ -1910,15 +2283,15 @@ class FeishuTurnBridge:
                     sender_open_id=link.sender_open_id,
                     locale=getattr(turn_req.language_context, "ui_language", None),
                     answer_locale=getattr(turn_req.language_context, "output_language", None),
+                    router=turn_req.team_router,
                 )
 
-        team_id = rc.get("team_id")
         user_store = getattr(self.app.state, "user_store", None)
         spawned = await spawn_resume_turn(
             orchestrator,
             turn_req,
             user_store=user_store if team_id else None,
-            team_id=team_id,
+            team_id=team_id or None,
             entitlements=getattr(self.app.state, "entitlements", None),
             on_bus_ready=_restart_mirror,
             initial_seq=_resume_initial_seq,
@@ -1926,6 +2299,7 @@ class FeishuTurnBridge:
             resume_notice={
                 "request_id": request_id,
                 "chosen_values": list(req.chosen_values or ([req.chosen_value] if req.chosen_value else [])),
+                **({"answers": req.answers} if getattr(req, "answers", None) else {}),
                 "skipped": False,
             },
         )
@@ -2076,24 +2450,26 @@ class FeishuTurnBridge:
         card: dict[str, Any],
         *,
         tenant_key: str | None = None,
-    ) -> None:
+    ) -> bool:
         await self._scope_card_actions(card, tenant_key)
         try:
             await self.client.patch_card(message_id=message_id, card=card, tenant_key=tenant_key)
         except Exception as exc:
             logger.warning("feishu.patch_card_failed msg=%s err=%s", message_id, exc)
+            return False
+        return True
 
-    async def lookup_directory_email(
+    async def lookup_directory_emails(
         self,
         open_id: str,
         *,
         tenant_key: str | None = None,
-    ) -> str | None:
+    ) -> tuple[str, ...]:
         try:
-            return await self.client.get_user_email(open_id=open_id, tenant_key=tenant_key)
+            return await self.client.get_user_emails(open_id=open_id, tenant_key=tenant_key)
         except Exception as exc:
             logger.info("feishu.email_lookup_failed error_type=%s", type(exc).__name__)
-            return None
+            return ()
 
     async def _binding_session_url(self, session_id: str, *, tenant_key: str) -> str:
         path = f"/me/integrations/feishu/bind/?session={quote(session_id, safe='')}"
@@ -2141,8 +2517,11 @@ class FeishuTurnBridge:
             logger.debug("feishu.reaction_failed msg=%s err=%s", message_id, exc)
 
     @staticmethod
-    def _session_id(inbound: FeishuInboundMessage) -> str:
-        return f"feishu:{inbound.tenant_key}:{inbound.chat_id}:{inbound.sender_open_id}"
+    def _session_id(inbound: FeishuInboundMessage, *, user_id: str, workspace_id: str) -> str:
+        # Team channel events include the connection and App ID in the tenant key.
+        scope = (inbound.tenant_key, inbound.chat_id, inbound.sender_open_id, user_id, workspace_id)
+        digest = hashlib.sha256(json.dumps(scope, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        return _SESSION_ID_PREFIX + digest
 
 
 def answer_text_for_card(neutral: NeutralTurnState, answer: str, *, answer_locale: str | None = None) -> str:
@@ -2214,9 +2593,7 @@ def _toast(content: str, *, level: str = "info") -> dict[str, Any]:
 def _is_workspace_switch_command(text: str) -> bool:
     normalized = " ".join(text.strip().lower().split())
     return normalized in {
-        "/workspace",
-        "/switch workspace",
-        "/switch_workspace",
+        "/space",
         "switch workspace",
         "切换 workspace",
         "切换workspace",
@@ -2230,7 +2607,7 @@ def _is_workspace_switch_command(text: str) -> bool:
 def _feishu_user_unavailable_reason(user: Any, locale: str) -> str | None:
     if getattr(user, "status", "active") != "active":
         return im_interface_message("account_unavailable", locale)
-    if os.environ.get("BOWHEAD_EMAIL_VERIFY_REQUIRED", "0") == "1" and not bool(getattr(user, "email_verified", False)):
+    if requires_verified_account_email() and not bool(getattr(user, "email_verified", False)):
         return im_interface_message("email_unverified", locale)
     return None
 

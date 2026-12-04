@@ -28,7 +28,7 @@ Este flujo funciona con cuentas locales cuando están disponibles los perfiles o
 
 ## Revisar concesiones de bases de conocimiento
 
-Cuando las bases de conocimiento están activadas, **Control de acceso** muestra al propietario y a los administradores del equipo la sección de solo lectura **Concesiones de bases de conocimiento**. Enumera las concesiones de recursos sobre ámbitos y archivos de conocimiento:
+**Control de acceso** muestra al propietario y a los administradores del equipo la sección de solo lectura **Concesiones de bases de conocimiento**. Enumera las concesiones de recursos sobre ámbitos y archivos de conocimiento:
 
 - **Se aplica a** identifica la persona, grupo, miembros de espacio o equipo; se señalan las personas que salieron y los grupos o espacios eliminados.
 - **Destino** muestra archivos de conocimiento de un espacio o equipo, o un archivo y su base. No se nombran archivos que usted no puede abrir, archivos del conocimiento personal de otra persona ni bases del espacio solo para miembros. Los archivos y espacios eliminados se señalan.

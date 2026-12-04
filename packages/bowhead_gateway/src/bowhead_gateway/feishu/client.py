@@ -131,6 +131,19 @@ class FeishuClient:
             retryable=bool(uuid),
         )
 
+    async def upload_file(self, *, filename: str, content: bytes, mime: str, tenant_key: str) -> str:
+        token = await self.tenant_access_token(tenant_key=tenant_key)
+        response = await self._client().post(
+            f"{self.base_url}/open-apis/im/v1/files",
+            headers={"Authorization": f"Bearer {token}"},
+            data={"file_type": "stream", "file_name": filename},
+            files={"file": (filename, content, mime)},
+        )
+        file_key = _response_data(response).get("file_key")
+        if not isinstance(file_key, str) or not file_key:
+            raise FeishuAPIError("Feishu upload did not return a file key")
+        return file_key
+
     async def create_card_entity(self, card: dict[str, Any], *, tenant_key: str) -> str:
         result = await self._request(
             "POST", "/open-apis/cardkit/v1/cards", tenant_key=tenant_key, json={"type": "card_json", "data": _content_string(card)}
@@ -219,12 +232,12 @@ class FeishuClient:
             tenant_key=tenant_key,
         )
 
-    async def get_user_email(
+    async def get_user_emails(
         self,
         *,
         open_id: str,
         tenant_key: str | None = None,
-    ) -> str | None:
+    ) -> tuple[str, ...]:
         data = await self._request(
             "GET",
             f"/open-apis/contact/v3/users/{quote(open_id, safe='')}?user_id_type=open_id",
@@ -232,14 +245,16 @@ class FeishuClient:
             retryable=True,
         )
         user = data.get("user") if isinstance(data, dict) else None
-        if isinstance(user, dict):
-            if user.get("open_id") not in (None, open_id):
-                return None
-            for field in ("enterprise_email", "email"):
-                email = user.get(field)
-                if isinstance(email, str) and email.strip():
-                    return email.strip().lower()
-        return None
+        if not isinstance(user, dict) or user.get("open_id") not in (None, open_id):
+            return ()
+        emails: dict[str, None] = {}
+        for field in ("enterprise_email", "email"):
+            raw = user.get(field)
+            email = raw.strip().lower() if isinstance(raw, str) else ""
+            local, _, domain = email.partition("@")
+            if local and domain and "@" not in domain and len(email) <= 254 and email.isprintable() and not any(ch.isspace() for ch in email):
+                emails[email] = None
+        return tuple(emails)
 
     async def download_message_resource(
         self,
@@ -296,13 +311,7 @@ class FeishuClient:
             json=json,
             retryable=retryable,
         )
-        resp.raise_for_status()
-        data = resp.json()
-        code = int(data.get("code", 0) or 0)
-        if code != 0:
-            raise FeishuAPIError(f"Feishu API error {code}: {data.get('msg') or data}")
-        inner = data.get("data")
-        return inner if isinstance(inner, dict) else data
+        return _response_data(resp)
 
     def _client(self) -> httpx2.AsyncClient:
         if self._http is None:
@@ -350,6 +359,16 @@ class FeishuClient:
         if last_exc is not None:
             raise last_exc
         raise RuntimeError("Feishu request retry loop exited without a response")
+
+
+def _response_data(response: httpx2.Response) -> dict[str, Any]:
+    response.raise_for_status()
+    data = response.json()
+    code = int(data.get("code", 0) or 0)
+    if code != 0:
+        raise FeishuAPIError(f"Feishu API error {code}: {data.get('msg') or data}")
+    inner = data.get("data")
+    return inner if isinstance(inner, dict) else data
 
 
 def _content_string(content: dict[str, Any]) -> str:

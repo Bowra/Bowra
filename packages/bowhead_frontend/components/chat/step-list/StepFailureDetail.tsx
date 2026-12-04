@@ -14,10 +14,10 @@
  */
 import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
 
 import { copyDiagnostics } from "@/components/error-notice";
 import { LucideGlyph } from "@/components/icon-refresh";
+import { useCopyFeedback } from "@/components/ui/copy-button";
 import { normalizeErrorDiagnostics } from "@/lib/error-presentation";
 
 import { useStepIssuesRecovered } from "./step-recovery";
@@ -87,7 +87,8 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
   const tDiagnostics = useTranslations("errors.diagnostics");
   const running = useTurnRunning();
   const recovered = useStepIssuesRecovered();
-  const [copyState, setCopyState] = useState<"idle" | "success" | "failed">("idle");
+  // Shared copy outcome: 「已复制」 returns to the copy icon after a moment; a failure stays until the next attempt.
+  const { state: copyState, busy: copyBusy, run: runCopy } = useCopyFeedback();
   const code = error.code ?? "";
   const facts = readableFailureFacts(error.diagnostics?.safeDetail);
   // Only diagnostics that pass the shared disclosure checks can be copied, as in the shared diagnostics panel.
@@ -101,9 +102,9 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
       : (ACTION_KEYS[code] ?? null);
   // Sentences after a full-width stop (Chinese) follow without a space; the other interface languages separate them.
   const gap = /[\u3002\uff01\uff1f]$/.test(reason) ? "" : " ";
-  const copy = async () => {
-    if (!diagnostics) return;
-    setCopyState((await copyDiagnostics(diagnostics, "chat", tDiagnostics("copyFallbackPrompt"))) ? "success" : "failed");
+  const copy = () => {
+    if (!diagnostics || copyBusy) return;
+    void runCopy(() => copyDiagnostics(diagnostics, "chat", tDiagnostics("copyFallbackPrompt")));
   };
   return (
     <div className="stp-fail" data-testid="step-failure-detail">
@@ -128,15 +129,16 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
           <button
             type="button"
             className={reference ? "stp-fail__copy" : "stp-fail__copy stp-fail__copy--text"}
-            onClick={() => void copy()}
+            aria-busy={copyBusy || undefined}
+            onClick={copy}
             aria-label={reference ? tDiagnostics("copy") : undefined}
             title={tDiagnostics("copy")}
           >
-            <LucideGlyph icon={copyState === "success" ? Check : Copy} size={13} aria-hidden="true" />
+            <LucideGlyph icon={copyState === "copied" ? Check : Copy} size={13} aria-hidden="true" />
             {reference ? null : tDiagnostics("copyShort")}
           </button>
           <span className="sr-only" role="status">
-            {copyState === "success" ? tDiagnostics("copySuccess") : copyState === "failed" ? tDiagnostics("copyFailed") : ""}
+            {copyState === "copied" ? tDiagnostics("copySuccess") : copyState === "failed" ? tDiagnostics("copyFailed") : ""}
           </span>
         </p>
       ) : null}

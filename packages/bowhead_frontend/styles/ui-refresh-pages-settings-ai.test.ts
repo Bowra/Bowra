@@ -54,11 +54,17 @@ describe("styles/ui-refresh-pages-settings.css: every rule starts with the :root
   });
 });
 
-describe("共用：页头（唯一主操作在右）、分区标题、卡片列表", () => {
-  it("页头 flex 换行、底对齐，主操作靠右；说明不再自带下边距", () => {
-    expect(on(".ai-page-head")).toMatchObject({ display: "flex", "flex-wrap": "wrap", "align-items": "flex-end", margin: "0 0 24px" });
-    expect(on(".ai-page-head-actions")).toMatchObject({ "margin-left": "auto" });
-    expect(on(".ai-page-head .ui-page-desc")).toMatchObject({ "margin-bottom": "0" });
+describe("共用：分区标题、卡片列表", () => {
+  it("页头是共享的 SettingsPageHeader，这一组不再自写页头", () => {
+    // The routes draw the head; the pages add their actions and meta through the settings head slot.
+    for (const route of ["datasource", "scheduled", "tools"]) {
+      const src = read(`app/(app)/team/settings/${route}/page.tsx`);
+      expect(src, route).toMatch(/header=\{<(SettingsPageHeader|ToolsSettingsHeader) /);
+    }
+    expect(read("components/settings/tools/tools-manager.tsx")).toContain("<SettingsPageHeader");
+    for (const file of ["components/settings/datarc-connections.tsx", "components/settings/scheduled.tsx", "components/settings/tools/tools-manager.tsx"]) {
+      expect(read(file), file).not.toContain("ai-page-head");
+    }
   });
 
   it("卡片列表间距 8；分区标题到内容 8", () => {
@@ -81,7 +87,7 @@ describe("数据源", () => {
 
   it("call site: the add button sits in the page header; card actions live in the ⋯ menu", () => {
     const src = read("components/settings/datarc-connections.tsx");
-    expect(src).toContain('<div className="ai-page-head-actions">{addButton}</div>');
+    expect(src).toContain("<SettingsHeaderSlot actions={addButton} />");
     expect(src).toMatch(/<RowActionsMenu\s+label=\{t\("more_actions_for", \{ name: conn\.name \}\)\}/);
     expect(src).not.toMatch(/style=\{\{ (maxWidth: 720|fontSize: 15, margin|padding: 14, border)/);
   });
@@ -130,17 +136,16 @@ describe("系统内置智能体与团队流程", () => {
 });
 
 describe("定时任务", () => {
-  it("面包屑改普通字；标题旁计数为中性徽标；行卡片发丝线外框；运行记录小标题不再大写", () => {
-    expect(on(".ai-sched-eyebrow")).toMatchObject({ "font-family": "var(--font-control)", "text-transform": "none", "letter-spacing": "normal" });
+  it("页头 meta 里的计数为中性徽标；行卡片发丝线外框；运行记录小标题不再大写", () => {
     expect(on(".ai-sched-count")).toMatchObject({ height: "20px", background: "var(--c-fill-2)", "font-variant-numeric": "tabular-nums" });
     expect(on(".ai-sched-routine")).toMatchObject({ border: "0", "border-radius": "var(--r-4)" });
     expect(on(".ai-sched-history-head")).toMatchObject({ "text-transform": "none" });
     expect(on(".ai-sched")).toMatchObject({ gap: "12px" });
   });
 
-  it("call site: New scheduled task uses the shared primary button; the moved S entries are gone", () => {
+  it("call site: New scheduled task is the shared head's primary button; the moved S entries are gone", () => {
     const src = read("components/settings/scheduled.tsx");
-    expect(src).toMatch(/<div className="ai-page-head-actions">\s*<Button\s+variant="primary"/);
+    expect(src).toMatch(/<SettingsHeaderSlot[\s\S]*?actions=\{\s*<Button\s+variant="primary"/);
     expect(src).not.toMatch(/\n {2}(head|eyebrow|routine|rRow|expandBtn|historyHead|emptyIco): \{/);
   });
 });

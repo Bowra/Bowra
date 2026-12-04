@@ -34,6 +34,8 @@ Select text within one prose block, excluding charts, tables, and code. Interrup
 
 Expansion explains the selected text; it does not fetch new facts or recalculate chart data. If numbers, dates or source references change, a notice asks you to compare the candidate with the original before accepting. Formatting changes can also trigger this notice; its absence does not prove the content is correct. Accepted line breaks remain visible after saving and reopening. To change a chart's data or analysis, ask in Chat or use the chart's **Ask about this chart** action when available.
 
+If the report changed while you were editing, saving may show a conflict. **Reload** discards the conflicting local edit and loads the latest saved report. Choose **Keep mine** only if you intend to replace the saved content in the conflicting section with your edit.
+
 ## Where replaced or removed charts go
 
 When a new chart replaces an old one, or you ask to remove a chart, the old chart is not deleted permanently. It moves to the “charts tucked away” section at the end of the report; expand it to see those charts again.

@@ -9,15 +9,15 @@ Confirm the correct team and space, the colleague's account, and the work they n
 ## Add a member
 
 1. Open the target space and choose **Space settings → Members**.
-2. Select **Add member**, find the colleague, and choose a role.
-3. Save the change.
+2. Under **Add an existing team member**, search for the colleague by name or email and select them. Only team members who are not in this space yet are listed.
+3. Choose a role, then select **Add to space**.
 4. Ask the colleague to refresh, select the space, and confirm that the intended entry points are visible.
 
 Use **Collaborator** for ordinary work, **Viewer** for read-only review, and **Space administrator** only for someone who must manage membership or supported space settings.
 
 ## Change or remove access
 
-Open the member list, select the existing member, change the role or remove access, then save and reopen the list to confirm. Removal ends future access through this space. It does not delete the person's own work or automatically revoke unrelated team, resource, or data permissions.
+In the member list, choose a new role at the end of the person's row. A higher role applies at once. A lower role, such as Administrator to Member or Viewer, or Member to Viewer, asks first: the dialog names the person, the current and new role, and what they will lose. Choose **Change role** to apply it or **Cancel** to keep the current role. If you lower your own role, you can no longer change roles or remove members on this page afterwards. To remove access, choose **⋯ → Remove…** on the row and confirm. Reopen the list to check the result. Removal ends future access through this space. It does not delete the person's own work or automatically revoke unrelated team, resource, or data permissions.
 
 ## Manage spaces in team settings
 

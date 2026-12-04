@@ -50,10 +50,12 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     await page.goto("/agents/manage/?agent_id=osa_optional");
     await page.getByRole("button", { name: /^谁能用、怎么上架/ }).click();
     const panel = page.locator(".am-knowledge-sources");
-    await panel.getByRole("combobox", { name: "来源范围" }).selectOption("selected_files");
+    // 来源范围 is a radio group (since d56e46df2b); each option is named by its title and hint.
+    const modes = panel.getByRole("radiogroup", { name: "来源范围" });
+    await modes.getByRole("radio", { name: /^指定文件/ }).click();
     await expect(panel.getByText("当前不允许读取任何知识文件。添加文件后，此智能体才能读取对应知识。")).toBeVisible();
     await panel.getByRole("checkbox", { name: "Source One" }).check();
-    await panel.getByRole("spinbutton").fill("5");
+    await panel.getByRole("textbox", { name: "每次搜索的结果数量" }).fill("5");
     await panel.scrollIntoViewIfNeeded();
     const box = await panel.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= width + 1).toBeTruthy();
@@ -63,13 +65,13 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     expect(writes[0].definition.knowledge_access).toEqual({ schema_version: 1, mode: "selected_files", file_ids: ["kbf_source"], defaults: { top_k: 5 } });
     await page.reload();
     await page.getByRole("button", { name: /^谁能用、怎么上架/ }).click();
-    await expect(panel.getByRole("combobox", { name: "来源范围" })).toHaveValue("selected_files");
+    await expect(modes.getByRole("radio", { name: /^指定文件/ })).toHaveAttribute("aria-checked", "true");
     await expect(panel.getByRole("checkbox", { name: "Source One" })).toBeChecked();
     await panel.getByRole("button", { name: "移除 Source One" }).click();
     await page.getByRole("button", { name: "保存草稿" }).click();
     await expect.poll(() => writes.length).toBe(2);
     expect(writes[1].definition.knowledge_access).toEqual({ schema_version: 1, mode: "selected_files", file_ids: [], defaults: { top_k: 5 } });
-    await panel.getByRole("combobox", { name: "来源范围" }).selectOption("context_readable");
+    await modes.getByRole("radio", { name: /^当前上下文中可读的知识/ }).click();
     await page.getByRole("button", { name: "保存草稿" }).click();
     await expect.poll(() => writes.length).toBe(3);
     expect(writes[2].definition.knowledge_access).toEqual({ schema_version: 1, mode: "context_readable", defaults: { top_k: 5 } });

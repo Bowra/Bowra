@@ -1,5 +1,6 @@
-/* In-place editing of a deck in the full view (pptx-inline-edit design §7). Tokens only; the page
-   rail, the stage and the inspector rail follow the design canvas "PPT 就地修改 · 交互设计". */
+/* In-place editing of a deck in the full view (pptx-inline-edit design §7). Tokens only. Desktops
+   place the stage, page strip and panels below in the shared editor shell (edit-shell.module.css);
+   phones keep their own list of slides and sheets (design canvas "PPT 就地修改 · 交互设计"). */
 
 .editor {
   display: flex;
@@ -37,50 +38,12 @@
 @media (pointer: coarse) {
   .closeButton { width: var(--control-h-touch, 44px); height: var(--control-h-touch, 44px); }
 }
-/* The file name is the dialog's heading, so the inspector's headings follow it in order. */
+/* The file name is the dialog's heading, so the sheets' headings follow it in order. */
 .title { margin: 0; font: inherit; }
 
-.body {
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  grid-template-columns: 132px minmax(0, 1fr) 340px;
-}
-
-/* Page rail */
-.rail {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 10px;
-  overflow-y: auto;
-  border-right: var(--hairline, 1px) solid var(--c-separator);
-  background: var(--c-surface-2);
-}
-.railCount { color: var(--c-ink-2); font-size: 0.75rem; }
-.railList { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.railPage {
-  position: relative;
-  display: block;
-  width: 100%;
-  padding: 3px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-2, 6px);
-  background: var(--c-surface);
-  cursor: pointer;
-}
-.railPage[aria-current="page"] { border-color: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); }
-.railPage:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
-.railCanvas { display: block; width: 100%; height: auto; border-radius: 3px; background: var(--c-fill-1); }
-.railNumber { position: absolute; left: 6px; bottom: 5px; padding: 0 4px; border-radius: 3px; background: var(--c-surface); color: var(--c-ink-2); font-size: 0.6875rem; }
-.railDot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--c-warn); }
-
 /* Stage */
-.stageColumn { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
-.pageSwitcher { display: none; align-items: center; justify-content: center; gap: 8px; padding: 8px; color: var(--c-ink-2); font-size: 0.8125rem; }
 .stage { position: relative; display: flex; flex: 1; min-height: 0; align-items: center; justify-content: center; overflow: hidden; background: var(--c-bg); }
-/* Focus rests on the page after PageUp/PageDown without a rail, while saving, and after discarding. */
+/* Focus rests on the page on entry, after PageUp/PageDown while the page strip is hidden, and after discarding. */
 .stage:focus { outline: none; }
 .stage:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
 .stageState { width: min(420px, 90%); }
@@ -91,9 +54,10 @@
 /*
  * Marks drawn on the slide. A slide keeps its own colours in every theme, so these do not follow
  * the app's tokens: each mark pairs a colour that holds 3:1 on white (blue 6.3:1, amber 5.0:1) with
- * a white ring that holds on dark slides. Set on the editor, so phone pages get them too.
+ * a white ring that holds on dark slides. Set on the page, so the desktop stage and the phone's
+ * pages both get them.
  */
-.editor {
+.page {
   --mark-select: #1754db;
   --mark-pending: #b45309;
   --mark-pending-ink: #7c2d12;
@@ -241,20 +205,9 @@
   white-space: nowrap;
 }
 
-/* Inspector */
-.inspector {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  overflow-y: auto;
-  border-left: var(--hairline, 1px) solid var(--c-separator);
-}
+/* Element panels: in phone sheets, the 本页内容 and 修改记录 panels and the popover beside an element. */
 .panel { display: flex; flex-direction: column; gap: 12px; }
 .panelHead { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.listHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.listHead > button { flex: none; }
 .panelTitle { margin: 0; color: var(--c-ink); font-size: 0.875rem; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
 .panelHint { margin: 0; color: var(--c-ink-3); font-size: 0.75rem; line-height: 1.5; }
 .panelNote { margin: 0; padding: 8px 10px; border-radius: var(--r-2, 6px); background: var(--c-fill-1); color: var(--c-ink-2); font-size: 0.75rem; line-height: 1.5; }
@@ -262,7 +215,6 @@
 .panelHeadActions { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; margin-left: -8px; }
 .backButton { align-self: flex-start; }
 .panel > .backButton { margin-left: -8px; }
-.keyboardHint { margin: 4px 0 0; color: var(--c-ink-3); font-size: 0.75rem; }
 
 .elementList { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-top: var(--hairline, 1px) solid var(--c-separator); }
 .elementRow {
@@ -340,18 +292,7 @@
 /* Out-ranks the shared `:root:root .ui-savebar.is-inline` margin (0,4,0), whose negative gutter assumes a padded page;
    the production stylesheet loads after this module, so an equal weight loses. */
 .editor.editor .footer :global(.ui-savebar.is-inline) { margin: 0; }
-.inspector :global(.settings-notice) { margin-bottom: 0; }
 
-/* Below 1200 px the page rail becomes a page switcher; below 1024 px the inspector moves under the stage. */
-@media (max-width: 1199px) {
-  .body { grid-template-columns: minmax(0, 1fr) 320px; }
-  .rail { display: none; }
-  .pageSwitcher { display: flex; }
-}
-@media (max-width: 1023px) {
-  .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 45%) minmax(0, 1fr); }
-  .inspector { border-left: 0; border-top: var(--hairline, 1px) solid var(--c-separator); }
-}
 @media (prefers-reduced-motion: no-preference) {
   .hit { transition: border-color 120ms ease, background-color 120ms ease; }
 }
@@ -394,7 +335,18 @@
 }
 
 /* A referenced page looks the same in the preview, the editor and on phones: accent text on the accent tint. */
-.editor.editor .pageReference[aria-pressed="true"] { background: var(--c-accent-soft); color: var(--c-accent-text, var(--c-accent)); box-shadow: none; }
+/* A referenced page's 引用这一页 (under a phone slide, in 本页内容 and on the page strip) takes the accent tint. The
+   Button family rule sets its colours at (0,4,0) in a stylesheet that loads later, so the pressed state sets them
+   one step higher. */
+:global(:root:root) .pageReference.pageReference[aria-pressed="true"],
+:global(:root:root) .stripReference.stripReference[aria-pressed="true"] {
+  --ui-btn-bg: var(--c-accent-soft);
+  --ui-btn-bg-hover: var(--c-accent-soft);
+  --ui-btn-bg-press: var(--c-accent-soft);
+  --ui-btn-fg: var(--c-accent-text, var(--c-accent));
+  --ui-btn-fg-hover: var(--c-accent-text, var(--c-accent));
+  box-shadow: none;
+}
 
 /* A conflict row and its 「用我的 / 保留第 N 版」 choice. */
 .conflictRow { display: flex; flex-direction: column; gap: 8px; }
@@ -431,7 +383,6 @@
 .stage[data-zoomed] > .page { margin: auto; }
 
 /* Page strip: number outside on the left, the unsaved dot under it, the current page outlined. */
-.strip { height: 100%; box-sizing: border-box; padding: 12px 12px 12px 8px; }
 .stripList { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .stripItem { display: flex; align-items: flex-start; gap: 6px; }
 .stripNumber {
@@ -449,21 +400,24 @@
 .stripItem[data-current] .stripNumber { color: var(--c-accent-text); font-weight: 600; }
 .stripDot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-warn); }
 .stripThumb { position: relative; flex: 1; min-width: 0; }
+/* The page image fills the button edge to edge, so the button clips it: its own 3px corners would otherwise stick out
+   past the rounder ring of the current page. */
 .stripPage {
   display: block;
   width: 100%;
   padding: 0;
   border: 0;
   border-radius: var(--r-2, 6px);
+  overflow: hidden;
   background: var(--c-surface);
   box-shadow: 0 0 0 var(--hairline, 1px) var(--c-separator-strong);
   cursor: pointer;
 }
 .stripPage[aria-current="page"] { box-shadow: 0 0 0 2px var(--c-accent); }
 .stripPage:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 3px; }
+.railCanvas { display: block; width: 100%; height: auto; border-radius: 3px; background: var(--c-fill-1); }
 .stripReference { position: absolute; right: 4px; bottom: 4px; visibility: hidden; }
 .stripReference[data-shown], .stripThumb:hover .stripReference, .stripThumb:focus-within .stripReference { visibility: visible; }
-.stripReference[aria-pressed="true"] { background: var(--c-accent-soft); color: var(--c-accent-text); }
 @media (hover: none) { .stripReference { visibility: visible; } }
 
 /* Panels: changes by page, shortcuts. */
@@ -493,4 +447,3 @@
 .keyRow kbd { font: inherit; color: var(--c-ink); font-variant-numeric: tabular-nums; }
 .sideEdit { display: flex; flex-direction: column; gap: 10px; }
 .noticeSlot { flex: none; padding: 8px 16px; box-shadow: inset 0 calc(-1 * var(--hairline, 1px)) 0 var(--c-separator); }
-.noticeSlot :global(.settings-notice) { margin: 0; }

@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { ApiError, apiJson } from "@/lib/api-client";
-import { fetchTeamDirectory, fetchTeamGroups } from "@/lib/content-share-api";
+import { fetchTeamGroups, searchTeamDirectory } from "@/lib/content-share-api";
 
 import { KbMemberPicker, memberInvalidReason } from "./kb-member-picker";
 
 vi.mock("@/lib/content-share-api", () => ({
-  fetchTeamDirectory: vi.fn(),
+  searchTeamDirectory: vi.fn(),
   fetchTeamGroups: vi.fn(),
 }));
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -38,7 +38,7 @@ const SPACE_KB = { id: "kb_space", home: "space" as const, home_id: "ws_store" }
 const TEAM_KB = { id: "kb_team", home: "team" as const, home_id: "team_1" };
 
 beforeEach(() => {
-  vi.mocked(fetchTeamDirectory).mockResolvedValue({ items: PEOPLE, next_cursor: null });
+  vi.mocked(searchTeamDirectory).mockResolvedValue({ items: PEOPLE, next_cursor: null });
   vi.mocked(fetchTeamGroups).mockResolvedValue({ items: GROUPS });
   vi.mocked(apiJson).mockResolvedValue({ members: [{ user_id: "usr_a" }, { user_id: "usr_c" }] });
 });
@@ -90,7 +90,7 @@ describe("KbMemberPicker", () => {
     renderIntl(<KbMemberPicker kb={TEAM_KB} excluded={new Set()} onAdd={onAdd} />);
     const input = await openResults();
     fireEvent.change(input, { target: { value: "医学" } });
-    await waitFor(() => expect(fetchTeamDirectory).toHaveBeenLastCalledWith("医学", 0));
+    await waitFor(() => expect(searchTeamDirectory).toHaveBeenLastCalledWith("医学", 0, expect.any(AbortSignal)));
     fireEvent.click(await screen.findByRole("option", { name: /医学部/ }));
     expect((input as HTMLInputElement).value).toBe("医学部");
     fireEvent.click(screen.getByRole("button", { name: "添加后的权限 可使用" }));
@@ -110,8 +110,22 @@ describe("KbMemberPicker", () => {
     // Groups come before people; the first option is active.
     fireEvent.keyDown(input, { key: "Enter" });
     expect((input as HTMLInputElement).value).toBe("销售组");
-    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    // A second Enter adds the held pick, and the search box is ready for the next one.
+    fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(onAdd).toHaveBeenCalledWith({ principal_type: "group", principal_id: "grp_sales", name: "销售组" }, "use"));
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect((input as HTMLInputElement).value).toBe("");
+  });
+
+  it("picks the typed Space with Enter before the search answers", async () => {
+    renderIntl(<KbMemberPicker kb={TEAM_KB} excluded={new Set()} onAdd={vi.fn()} />);
+    const input = await openResults();
+    await screen.findByRole("option", { name: /门店/ });
+    // 医学部 is listed first; typing narrows the list at once, so Enter takes the match, not the old first row.
+    fireEvent.change(input, { target: { value: "门" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect((input as HTMLInputElement).value).toBe("门店");
   });
 
   it("offers a Space viewer only Can use, says why, and adds them at use", async () => {
@@ -178,12 +192,23 @@ describe("KbMemberPicker", () => {
   });
 
   it("says the directory is unavailable when it answers nothing, and still offers Spaces", async () => {
-    vi.mocked(fetchTeamDirectory).mockResolvedValue({ items: [], next_cursor: null });
+    vi.mocked(searchTeamDirectory).mockResolvedValue({ items: [], next_cursor: null });
     vi.mocked(fetchTeamGroups).mockResolvedValue({ items: [] });
     renderIntl(<KbMemberPicker kb={TEAM_KB} excluded={new Set()} onAdd={vi.fn()} />);
-    expect(await screen.findByText(/暂时读不到团队通讯录，搜不到人和群组/)).toBeTruthy();
+    // The directory is read when the search box is first used, not when the editor opens.
+    expect(searchTeamDirectory).not.toHaveBeenCalled();
     await openResults();
+    expect(await screen.findByText(/暂时读不到团队通讯录，搜不到人和群组/)).toBeTruthy();
     expect(await screen.findByRole("option", { name: /医学部/ })).toBeTruthy();
+  });
+
+  it("says when a search fails and searches again on Retry", async () => {
+    vi.mocked(searchTeamDirectory).mockRejectedValueOnce(new ApiError(503, "down", { code: "directory_unavailable" }));
+    renderIntl(<KbMemberPicker kb={TEAM_KB} excluded={new Set()} onAdd={vi.fn()} />);
+    await openResults();
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("option", { name: /安然/ })).toBeTruthy();
+    expect(screen.queryByText(/暂时读不到团队通讯录/)).toBeNull();
   });
 
   it("explains when the Space member list cannot be read, and still offers groups", async () => {
@@ -200,19 +225,19 @@ describe("KbMemberPicker", () => {
     renderIntl(<KbMemberPicker kb={TEAM_KB} excluded={new Set()} onAdd={vi.fn()} />);
     const input = await openResults();
     await screen.findByRole("option", { name: /安然/ });
-    vi.mocked(fetchTeamDirectory).mockResolvedValue({ items: [], next_cursor: null });
+    vi.mocked(searchTeamDirectory).mockResolvedValue({ items: [], next_cursor: null });
     fireEvent.change(input, { target: { value: "不存在" } });
-    expect(await screen.findByText("没有找到匹配的人、群组或空间，请换个名字试试。")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("没有找到匹配的人、群组或空间，请换个名字试试。"));
   });
 
   it("reads further directory pages to fill a Space knowledge base's results", async () => {
-    vi.mocked(fetchTeamDirectory)
+    vi.mocked(searchTeamDirectory)
       .mockResolvedValueOnce({ items: [PEOPLE[1]], next_cursor: 50 })
       .mockResolvedValueOnce({ items: [PEOPLE[0]], next_cursor: null });
     renderIntl(<KbMemberPicker kb={SPACE_KB} excluded={new Set()} onAdd={vi.fn()} />);
     await openResults();
     expect(await screen.findByRole("option", { name: /安然/ })).toBeTruthy();
-    expect(fetchTeamDirectory).toHaveBeenCalledWith(undefined, 50);
+    expect(searchTeamDirectory).toHaveBeenCalledWith(undefined, 50, expect.any(AbortSignal));
   });
 
   it("reads the refusal reason only from member-invalid errors", () => {

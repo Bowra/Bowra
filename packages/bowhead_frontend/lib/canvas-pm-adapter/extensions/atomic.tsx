@@ -22,6 +22,7 @@ import { useCanvasContext } from "../canvas-context";
 import { InlineEditableText } from "./inline-text";
 import { SectionChrome } from "./section-chrome";
 import { ChartSourceLine, type DataSourceRef } from "@/components/canvas/sections/chart-source-line";
+import { FigureEmpty } from "@/components/canvas/sections/figure-empty";
 import { DialogShell } from "@/components/ui/dialog";
 import { flattenCanvasDesign } from "@/lib/api";
 import { appPath } from "@/lib/base-path";
@@ -617,7 +618,13 @@ function ChartEditNodeView({ node, updateAttributes }: NodeViewProps) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const payload = (node.attrs.payload ?? {}) as { spec?: any; data_source?: any; rev?: number };
   const sectionId = node.attrs.sectionId as string;
-  if (!payload.spec) return null;
+  if (!payload.spec) {
+    return (
+      <NodeViewWrapper contentEditable={false} data-section-id={sectionId} data-drag-handle>
+        <FigureEmpty />
+      </NodeViewWrapper>
+    );
+  }
   return (
     <NodeViewWrapper contentEditable={false} data-section-id={sectionId} data-drag-handle>
       <EditableChartFrame

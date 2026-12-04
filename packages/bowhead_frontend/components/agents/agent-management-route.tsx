@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/lib/use-app-router";
 import { agentManagementReturnHref } from "@/lib/agent-navigation";
-import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { useTranslations } from "next-intl";
 
 import { CreateSubagentCard } from "@/components/canvas/sections/create-subagent-card";
@@ -16,7 +15,10 @@ import { getSubagentManager, type TeamSubagentOwnerManagerDetail } from "@/lib/t
 import { AgentManagement } from "./agent-management";
 import { AgentReleaseManager } from "./agent-release-manager";
 import { AgentReleaseReview } from "./agent-release-review";
-import { AgentBreadcrumb } from "./agent-breadcrumb";
+import { BackLink } from "@/components/ui/back-link";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 
 type OwnerEditorState =
   | { kind: "loading" }
@@ -82,7 +84,7 @@ function AgentOwnerManager({ agentId, returnHref }: { agentId: string; returnHre
   if (state.kind === "loading") return <div className="am-page am-detail-page" aria-busy="true"><div className="am-detail-loading" /></div>;
   if (state.kind === "legacy" && state.detail.actions.edit) {
     return <div className="am-page am-release-page">
-      <AgentBreadcrumb href={returnHref} label={t("back_to_manage")} />
+      <BackLink href={returnHref} label={t("back_to_manage")} />
       <p className="legacy-am-legacy-editor-intro">{t("legacy_editor_intro")}</p>
       <CreateSubagentCard key={agentId} editing={state.detail} onClose={() => router.push(returnHref)} />
     </div>;
@@ -90,21 +92,19 @@ function AgentOwnerManager({ agentId, returnHref }: { agentId: string; returnHre
   if (state.kind === "no_access") {
     // One neutral sentence for both cases, so the page never confirms that a private Agent exists.
     return <div className="am-page am-release-page">
-      <AgentBreadcrumb href={returnHref} label={t("back_to_manage")} />
-      <div className="am-notice am-notice--links" role="alert">
-        <span>{t("release_workbench_no_access")}</span>
-        <CapabilityLink href={`/agents/detail/?${new URLSearchParams({ id: agentId })}`}>{t("release_workbench_open_detail")}</CapabilityLink>
-        <CapabilityLink href={returnHref}>{t("release_workbench_back")}</CapabilityLink>
-      </div>
+      <BackLink href={returnHref} label={t("back_to_manage")} />
+      <Banner tone="error" actions={<>
+        <ButtonLink size="sm" href={`/agents/detail/?${new URLSearchParams({ id: agentId })}`}>{t("release_workbench_open_detail")}</ButtonLink>
+        <ButtonLink size="sm" variant="ghost" href={returnHref}>{t("release_workbench_back")}</ButtonLink>
+      </>}>{t("release_workbench_no_access")}</Banner>
     </div>;
   }
   return <div className="am-page am-release-page">
-    <AgentBreadcrumb href={returnHref} label={t("back_to_manage")} />
-    <div className="am-notice" role="alert">
-      <span>{state.kind === "legacy" ? t("legacy_editor_unavailable") : state.kind === "unavailable" ? t("release_management_unavailable") : withHttpFailureReason(t("release_load_failed"), state.cause, { read: true })}</span>
-      {/* Only a failed read can succeed on retry; license, read-only and rollout states need an administrator. */}
-      {state.kind === "error" ? <button onClick={() => setRetryKey((value) => value + 1)}>{t("retry")}</button> : null}
-    </div>
+    <BackLink href={returnHref} label={t("back_to_manage")} />
+    {/* Only a failed read can succeed on retry; license, read-only and rollout states need an administrator. */}
+    <Banner tone="error" actions={state.kind === "error" ? <Button size="sm" onClick={() => setRetryKey((value) => value + 1)}>{t("retry")}</Button> : undefined}>
+      {state.kind === "legacy" ? t("legacy_editor_unavailable") : state.kind === "unavailable" ? t("release_management_unavailable") : withHttpFailureReason(t("release_load_failed"), state.cause, { read: true })}
+    </Banner>
   </div>;
 }
 

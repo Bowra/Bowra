@@ -32,16 +32,17 @@ import {
   type ReactNode,
 } from "react";
 
-import { ResultsStateIcon } from "@/components/canvas/results-state-icon";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { ActiveFilterChips, type ActiveFilter } from "@/components/ui/active-filter-chips";
 import { Badge } from "@/components/ui/badge";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { FilterMenuButton, type FilterMenuOption } from "@/components/ui/filter-menu-button";
 import { useListDate } from "@/components/ui/list-time";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { SearchField } from "@/components/ui/search-field";
-import { copyTextWithFallback } from "@/lib/clipboard";
+import { EmptyState } from "@/components/ui/state-block";
 import { fileExtensionLabel, fileTypeIcon } from "@/lib/file-type-icon";
 import { formatByteSize } from "@/lib/format";
 import {
@@ -461,12 +462,6 @@ export function ResultsList(props: Props) {
   const errorText = error === "results_artifact_contract_unsupported"
     ? t("artifact_contract_unsupported")
     : t("quick_error");
-  const copyDiagnostics = () => {
-    void copyTextWithFallback(
-      `results ${error ?? "unknown"} · ${new Date().toISOString()}`,
-      t("list_copy_diagnostics"),
-    );
-  };
 
   const measured = virtual ? virtualizer.getVirtualItems() : [];
   let body: ReactNode;
@@ -474,35 +469,43 @@ export function ResultsList(props: Props) {
     body = <LoadingSkeleton rows={4} label={t("list_loading")} />;
   } else if (initialError) {
     body = (
-      <div className={styles.state} role="alert">
-        <ResultsStateIcon tone="error" />
-        <strong>{errorText}</strong>
-        <div className={styles.stateActions}>
-          <Button size="sm" onClick={onRetry}>{t("list_retry")}</Button>
-          <Button size="sm" variant="ghost" onClick={copyDiagnostics}>{t("list_copy_diagnostics")}</Button>
-        </div>
-      </div>
+      <EmptyState
+        kind="error"
+        layout="list"
+        title={errorText}
+        primaryAction={{ label: t("list_retry"), onClick: onRetry }}
+        // Outside the alert, so the announcement is only the error.
+        aside={
+          <CopyButton
+            appearance="text"
+            label={t("list_copy_diagnostics")}
+            fallbackPrompt={t("list_copy_diagnostics")}
+            text={() => `results ${error ?? "unknown"} · ${new Date().toISOString()}`}
+          />
+        }
+      />
     );
   } else if (empty) {
+    const query = displayedQuery.trim();
+    const conditions =
+      resultsListType(displayedFilters) !== "all" || displayedFilters.lens !== "all" || Boolean(displayedFilters.turn_id);
     body = (
-      <div className={styles.state}>
-        <ResultsStateIcon tone={flat ? "no-match" : "empty"} />
-        <strong>
-          {displayedQuery.trim()
-            ? t("quick_no_match_hint", { query: displayedQuery.trim() })
-            : flat ? t("search_empty") : t("results_empty")}
-        </strong>
-        {flat ? (
-          <div className={styles.stateActions}>
-            {displayedQuery.trim() ? <Button size="sm" onClick={clearSearch}>{t("quick_clear_search")}</Button> : null}
-            {resultsListType(displayedFilters) !== "all" || displayedFilters.lens !== "all" || displayedFilters.turn_id ? (
-              <Button size="sm" variant="ghost" onClick={clearAll}>{t("explorer_clear_conditions")}</Button>
-            ) : null}
-          </div>
-        ) : (
-          <p>{t("list_empty_hint")}</p>
-        )}
-      </div>
+      <EmptyState
+        kind={flat ? "no-match" : "empty"}
+        layout="list"
+        // A search or filter that found nothing is announced; an empty conversation is not.
+        announce={flat ? "polite" : "off"}
+        title={query ? t("quick_no_match_hint", { query }) : flat ? t("search_empty") : t("results_empty")}
+        body={flat ? undefined : t("list_empty_hint")}
+        secondaryActions={
+          flat
+            ? [
+                ...(query ? [{ label: t("quick_clear_search"), onClick: clearSearch }] : []),
+                ...(conditions ? [{ label: t("explorer_clear_conditions"), onClick: clearAll }] : []),
+              ]
+            : undefined
+        }
+      />
     );
   } else if (virtual) {
     const rendered = measured.length > 0 ? measured : fallbackVirtualRows(rows, forcedIndexes);
@@ -531,10 +534,17 @@ export function ResultsList(props: Props) {
     body = rows.map((row) => <div key={row.key}>{renderRow(row)}</div>);
   }
 
+  // Part of the list did not load while the rest stays: a condition of the list, polite like the status it replaced.
   const pageError = error && !initialError ? (
-    <div className={styles.pageError} role="status">
-      <span>{error === "results_artifact_contract_unsupported" ? t("artifact_contract_unsupported") : t("explorer_page_error")}</span>
-      <Button size="sm" variant="ghost" onClick={onRetry}>{t("list_retry")}</Button>
+    <div className={styles.pageError}>
+      <Banner
+        tone="error"
+        layout="inline"
+        announce="polite"
+        actions={<Button size="sm" variant="ghost" onClick={onRetry}>{t("list_retry")}</Button>}
+      >
+        {error === "results_artifact_contract_unsupported" ? t("artifact_contract_unsupported") : t("explorer_page_error")}
+      </Banner>
     </div>
   ) : null;
 

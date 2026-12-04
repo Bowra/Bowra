@@ -72,15 +72,10 @@
   accent-color: var(--c-accent);
 }
 
-.note,
-.receipts {
+.note {
   margin: 0;
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
-}
-
-.receipts {
-  padding-inline-start: 20px;
 }
 
 .actions,
@@ -126,27 +121,66 @@
   color: var(--c-pos);
 }
 
+.bindingCard {
+  container-type: inline-size;
+}
+
 .bindingList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.bindingList li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+.bindingRow {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
-  min-height: var(--control-h-lg);
-  padding-block: 6px;
+  min-block-size: 52px;
+  padding-block: 8px;
   border-top: 1px solid var(--c-separator);
+}
+
+.bindingIdentity {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+.bindingName {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+
+.bindingEmail {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.bindingStatus,
+.bindingAction {
+  justify-self: end;
 }
 
 @container (max-width: 460px) {
   .settingsSection,
   .pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bindingList {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bindingIdentity {
+    grid-row: span 2;
+  }
+
+  .bindingAction {
+    grid-column: 2;
   }
 }

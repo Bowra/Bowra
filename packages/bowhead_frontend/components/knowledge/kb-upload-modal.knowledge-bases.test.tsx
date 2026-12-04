@@ -1,6 +1,5 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): the upload dialog's "Add to" target (PRD §4.7, mockup ⑧).
-// Switch on: the target picker replaces the scope cards, its home sets scope/scope_id and `knowledge_base_id` is sent on
-// single files, ZIPs and Google Drive imports. Switch off: today's scope cards and requests, unchanged.
+// Knowledge bases: the upload dialog's "Add to" target (PRD §4.7, mockup ⑧). The target's home sets scope/scope_id and
+// `knowledge_base_id` is sent on single files, ZIPs and Google Drive imports.
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -12,7 +11,6 @@ import zhMessages from "@/messages/zh-CN.json";
 import { SPACES_FIXTURE, directoryFixture } from "./bases/kb-target-picker.fixtures";
 
 const mocks = vi.hoisted(() => ({
-  knowledgeBases: true,
   googleWorkspace: false,
   directory: null as ReturnType<typeof directoryFixture> | null,
   directoryError: null as Error | null,
@@ -33,14 +31,14 @@ vi.mock("@/lib/kb-capabilities-api", () => ({ fetchKbCapabilities: () => Promise
 vi.mock("@/lib/kb-ingestion-readiness", () => ({ useKbIngestionReadiness: () => ({ state: "ready", retry: vi.fn() }) }));
 vi.mock("@/lib/kb-knowledge-tables-api", () => ({ listKnowledgeTables: () => Promise.resolve(mocks.docTypes) }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { capabilities: { knowledge_bases: mocks.knowledgeBases, google_workspace: mocks.googleWorkspace } } }),
+  useOptionalAuthSession: () => ({ me: { capabilities: { google_workspace: mocks.googleWorkspace } } }),
 }));
 vi.mock("./bases/use-knowledge-bases", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./bases/use-knowledge-bases")>()),
-  useKnowledgeBaseDirectory: ({ enabled = true }: { enabled?: boolean } = {}) => ({
-    directory: enabled ? mocks.directory : null,
+  useKnowledgeBaseDirectory: () => ({
+    directory: mocks.directory,
     loading: false,
-    error: enabled ? mocks.directoryError : null,
+    error: mocks.directoryError,
     refresh: mocks.refresh,
   }),
 }));
@@ -77,19 +75,24 @@ class MockXhr {
   abort() { this.onabort?.(); }
 }
 
-function renderModal(props: { defaultKnowledgeBaseId?: string | null; defaultScope?: "personal" | "space" | "team" } = {}) {
+function renderModal(props: { defaultKnowledgeBaseId?: string | null } = {}) {
   const onClose = vi.fn();
   const onUploaded = vi.fn();
   render(
     <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
-      <KbUploadModal defaultScope={props.defaultScope ?? "personal"} defaultKnowledgeBaseId={props.defaultKnowledgeBaseId} onClose={onClose} onUploaded={onUploaded} />
+      <KbUploadModal defaultKnowledgeBaseId={props.defaultKnowledgeBaseId} onClose={onClose} onUploaded={onUploaded} />
     </NextIntlClientProvider>,
   );
   return { onClose, onUploaded };
 }
 
+/** The dropzone's hidden file input (FileDropzone owns it). */
+function fileInput(): HTMLInputElement {
+  return screen.getByTestId<HTMLInputElement>("kb-upload-file-input");
+}
+
 function pick(name: string) {
-  fireEvent.change(screen.getByTestId("kb-file-input"), { target: { files: [new File([new Uint8Array(100)], name)] } });
+  fireEvent.change(fileInput(), { target: { files: [new File([new Uint8Array(100)], name)] } });
 }
 
 async function submit() {
@@ -100,7 +103,6 @@ async function submit() {
 const checked = (id: string) => screen.getByTestId(`kb-target-${id}`).getAttribute("aria-checked") === "true";
 
 beforeEach(() => {
-  mocks.knowledgeBases = true;
   mocks.googleWorkspace = false;
   mocks.directory = directoryFixture();
   mocks.directoryError = null;
@@ -116,12 +118,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("KbUploadModal · knowledge bases on", () => {
-  it("replaces the scope cards with 添加到 and the grouped target picker", () => {
+describe("KbUploadModal · Add to", () => {
+  it("offers 添加到 with the grouped target picker", () => {
     renderModal();
     expect(screen.getByRole("radiogroup", { name: "添加到" })).toBeInTheDocument();
-    expect(screen.queryByTestId("kb-scope-personal")).toBeNull();
-    expect(screen.queryByText(zhMessages.knowledge_base.upload_modal.scope_title)).toBeNull();
     expect(screen.getByTestId("kb-target-kb_policy")).toBeDisabled();
     expect(screen.getByTestId("kb-target-kb_policy")).toHaveTextContent("请联系所有者王蕾");
   });
@@ -136,7 +136,7 @@ describe("KbUploadModal · knowledge bases on", () => {
     expect(checked("kb_space")).toBe(true);
     cleanup();
     mocks.directory = directoryFixture({ spaceDefaultEditable: false });
-    renderModal({ defaultScope: "space" });
+    renderModal();
     expect(checked("kb_my")).toBe(true);
   });
 
@@ -221,35 +221,7 @@ describe("KbUploadModal · extraction table link", () => {
     return (await screen.findByText(zhMessages.knowledge_base.upload_modal.manage_link)).getAttribute("href");
   };
 
-  it("points to the Extraction tables tab while knowledge bases are on (Q1)", async () => {
+  it("points to the Extraction tables tab (Q1)", async () => {
     expect(await spreadsheetLink()).toBe("/knowledge/?tab=records");
-  });
-
-  it("keeps today's Templates link with the switch off", async () => {
-    mocks.knowledgeBases = false;
-    expect(await spreadsheetLink()).toBe("/knowledge/?tab=templates");
-  });
-});
-
-describe("KbUploadModal · knowledge bases off", () => {
-  it("keeps today's scope cards and requests, ignoring defaultKnowledgeBaseId", async () => {
-    mocks.knowledgeBases = false;
-    renderModal({ defaultKnowledgeBaseId: "kb_ops", defaultScope: "space" });
-    expect(screen.getByText(zhMessages.knowledge_base.upload_modal.scope_title)).toBeInTheDocument();
-    expect(screen.getByTestId("kb-scope-space")).toBeChecked();
-    expect(screen.queryByTestId("kb-target-picker")).toBeNull();
-    expect(screen.queryByTestId("kb-upload-from-files")).toBeNull();
-    pick("a.pdf");
-    const xhr = await submit();
-    expect(xhr.body?.get("scope")).toBe("space");
-    expect(xhr.body?.get("scope_id")).toBe("ws_1");
-    expect(xhr.body?.has("knowledge_base_id")).toBe(false);
-    expect(screen.getByTestId("kb-upload-subtitle")).toHaveTextContent("上传到：空间 · 商超零售场景");
-    await act(async () => {
-      xhr.status = 200;
-      xhr.responseText = JSON.stringify({ file_id: "kbf_9", filename: "a.pdf" });
-      xhr.onload?.();
-    });
-    expect(mocks.notify).not.toHaveBeenCalled();
   });
 });

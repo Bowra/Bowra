@@ -260,7 +260,7 @@ export function preprocessSections(
     // The criterion now asks only whether evidence references this chart, matching images.
     // Reason: calling `add_chart` explicitly requests placing this chart; no other
     // expression of hiding is read (hidden_for_chat_mode all 0, surface_rationale all None).
-    // Production t_a06cfbe66ec8: 8 add_chart calls persisted all 8 charts; only 4 were referenced,
+    // Production an observed task: 8 add_chart calls persisted all 8 charts; only 4 were referenced,
     // and the other 4 (退款侵蚀敞口 / 三年营业额与利润预测 / 三年月坪效 / 近30天同比环比)
     // **were silently hidden from users**, while 20 raw Python sections rendered normally — the priorities were reversed.
     // The old rule assumed payload-path orphan charts were mostly duplicates: true for single-leg turns; in multi-leg turns,
@@ -1250,14 +1250,7 @@ export const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function
     if (gate === "skip-mark-seen") return;
     const current = editor.getJSON();
     const currentJson = JSON.stringify(current);
-    // ★ Compare with **normalized** initialDoc rather than raw output.
-    // Left `editor.getJSON()` is serialized by editor schema; raw output on the right would use
-    // a different representation — any output attr absent from schema (observed list `tight`)
-    // makes this comparison **always true**, needlessly rebuilding the whole document on every `initialDoc` object-identity change
-    // (116 measurement: ~13 times per full-page load, affecting 64% of reports).
-    // `normalizeDocForEditor` shares implementation with `setContent`; compare the actual representation
-    // the editor holds after application — corrects the gate rather than bypassing it. See file header and
-    // docs/canvas-report-optimization/setcontent-gate-spike-2026-08-08.md。
+    // The editor schema can drop producer attributes such as list compactness. Compare the loaded representation.
     const nextJson = JSON.stringify(normalizeDocForEditor(editor.schema, initialDoc));
     if (currentJson !== nextJson) {
       // feedback-0713 #7 draft-preservation invariant: re-hydrate returns empty doc while editor is nonempty

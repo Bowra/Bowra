@@ -1,10 +1,4 @@
-"""ScheduledJobStore — scheduled jobs CRUD + run history (#84 Step 1).
-
-按 docs/scheduled-task-design.md §数据模型 建表. v1 只做 CRUD + run-now；独立 scheduler
-worker + SMTP 通知 defer 到 Step 2（建新 task 追踪）.
-
-schema 见 SCHEMA 常量.
-"""
+"""Scheduled job and run persistence. See docs/scheduled-task-design.md for the execution contract."""
 
 from __future__ import annotations
 

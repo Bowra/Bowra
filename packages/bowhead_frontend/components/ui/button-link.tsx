@@ -1,11 +1,9 @@
 "use client";
 
 import type { ComponentPropsWithRef, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { LucideGlyph } from "@/components/icon-refresh";
-import { buttonClassName, type ButtonVariant } from "@/components/ui/button";
+import { ButtonGlyph, buttonClassName, type ButtonIcon, type ButtonVariant } from "@/components/ui/button";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { appDocumentHref } from "@/lib/app-href";
@@ -60,10 +58,12 @@ export type ButtonLinkProps = Omit<AppLinkProps, "children"> & {
   /** Same variants as `Button`; `danger` is not for links. */
   variant?: Exclude<ButtonVariant, "danger">;
   size?: ButtonLinkSize;
-  /** 14px icon before the text. */
-  icon?: LucideIcon;
+  /** 14px icon before the text: a lucide icon or an export of `@/components/icons`. */
+  icon?: ButtonIcon;
   /** 14px icon after the text (an external-link arrow, a chevron). */
-  iconEnd?: LucideIcon;
+  iconEnd?: ButtonIcon;
+  /** A sentence-long label that wraps and reads from the start, as on `Button`. */
+  wrap?: boolean;
   /** Opens in a new tab without the app router. Defaults to true for anything that is not an internal route. */
   external?: boolean;
   /** Plain download link (`<a download>`), no router. A string names the file. */
@@ -86,6 +86,7 @@ export function ButtonLink({
   size = "md",
   icon,
   iconEnd,
+  wrap = false,
   external,
   download,
   disabled = false,
@@ -101,12 +102,12 @@ export function ButtonLink({
   const internal = isInternalHref(href);
   const opensOutside = external ?? !internal;
   const isDownload = download !== undefined && download !== false;
-  const classes = buttonClassName({ variant, size }, className);
+  const classes = buttonClassName({ variant, size, wrap }, className);
   const content = (
     <>
-      {icon ? <LucideGlyph icon={icon} size={14} aria-hidden="true" /> : null}
+      {icon ? <ButtonGlyph icon={icon} /> : null}
       {children}
-      {iconEnd ? <LucideGlyph icon={iconEnd} size={14} aria-hidden="true" /> : null}
+      {iconEnd ? <ButtonGlyph icon={iconEnd} /> : null}
       {opensOutside && !disabled && !isDownload ? <OpensInNewTab /> : null}
     </>
   );

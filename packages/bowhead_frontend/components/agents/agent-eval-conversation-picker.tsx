@@ -12,6 +12,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { CardStatus, useCiFormat } from "./agent-ci-shared";
@@ -104,14 +105,17 @@ export function AgentEvalConversationPicker({
               const checked = selected.includes(item.turn_id);
               const disabled = busy || (!checked && selected.length >= cap);
               return (
-                <label key={item.turn_id} className="am-ci-ctl" data-disabled={disabled || undefined}>
-                  <input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggle(item.turn_id)} />
-                  <span>{item.question}</span>
-                  <small>
+                <Checkbox
+                  key={item.turn_id}
+                  checked={checked}
+                  disabled={disabled}
+                  onCheckedChange={() => toggle(item.turn_id)}
+                  label={item.question}
+                  description={<>
                     {item.shared_by ? `${t("eval_conversations_shared_by", { name: item.shared_by })} · ` : null}
                     {format.dateTime(item.answered_at)}
-                  </small>
-                </label>
+                  </>}
+                />
               );
             })}
           </fieldset>

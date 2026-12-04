@@ -9,6 +9,7 @@ version and keeps that name.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -149,6 +150,7 @@ def test_upload_stores_the_copy_name_and_its_source(runner: ModuleType, tmp_path
         "artifact_id": "art_copy",
         "mime": rec["mime"],
         "size": 7,
+        "sha256": hashlib.sha256(b"PK deck").hexdigest(),
         "saved_as": "deck（已修改）.pptx",
         "derived_from": "art_upload",
     }

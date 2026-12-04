@@ -7,7 +7,6 @@ import enMessages from "@/messages/en-US.json";
 import zhMessages from "@/messages/zh-CN.json";
 import { ArtifactPreview } from "./artifact-preview";
 import { readPresentationHandoff } from "./presentation-edit/handoff";
-import { setDocxInlineEditCapabilityForTest } from "@/lib/use-docx-inline-edit-capability";
 
 const { pdfGetDocument } = vi.hoisted(() => ({
   pdfGetDocument: vi.fn(),
@@ -100,7 +99,6 @@ vi.mock("next-intl", () => ({
 
 afterEach(() => {
   cleanup();
-  setDocxInlineEditCapabilityForTest(null);
   pdfGetDocument.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -728,7 +726,6 @@ describe("ArtifactPreview", () => {
     }
 
     it("shows the reading view while the pages render, then the pages", async () => {
-      setDocxInlineEditCapabilityForTest(true);
       pdfGetDocument.mockReturnValue({
         promise: Promise.resolve({ numPages: 1, getPage: vi.fn().mockResolvedValue({ getViewport: () => ({ width: 10, height: 10 }), render: () => ({ promise: Promise.resolve() }) }) }),
         destroy: vi.fn().mockResolvedValue(undefined),
@@ -748,7 +745,6 @@ describe("ArtifactPreview", () => {
     });
 
     it("keeps the reading view when the pages cannot be rendered", async () => {
-      setDocxInlineEditCapabilityForTest(true);
       const onOpenFailed = vi.fn();
       stubFetch(() => Promise.resolve(new Response(null, { status: 503 })));
       render(docx(onOpenFailed));
@@ -761,28 +757,14 @@ describe("ArtifactPreview", () => {
     });
 
     it("names the header's reference the whole file once pages can be referenced one by one (116 dogfood on 1.7.100)", async () => {
-      setDocxInlineEditCapabilityForTest(true);
       stubFetch(() => Promise.resolve(new Response(null, { status: 503 })));
       const props = {
         fileId: "art_docx", filename: "review.docx", profile: "docx" as const, preview: null, onReference: vi.fn(),
         mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", resultRole: "deliverable" as const,
         capabilities: new Set(["download", "reference_in_chat"]) as never,
       };
-      const view = render(<ArtifactPreview {...props} />);
+      render(<ArtifactPreview {...props} />);
       expect(await screen.findByRole("button", { name: "reference_whole_file" })).toBeInTheDocument();
-
-      setDocxInlineEditCapabilityForTest(false);
-      view.rerender(<ArtifactPreview {...props} fileId="art_docx_2" />);
-      expect(await screen.findByRole("button", { name: "Reference in chat" })).toBeInTheDocument();
-    });
-
-    it("asks for no pages while the switch is off", async () => {
-      const fetchMock = stubFetch(() => Promise.resolve(new Response(null, { status: 503 })));
-      render(docx());
-
-      expect(await screen.findByText("Reading view text")).toBeInTheDocument();
-      expect(screen.queryByTestId("artifact-docx-pages-pending")).toBeNull();
-      expect(fetchMock.mock.calls.some(([url]) => url === pagesUrl)).toBe(false);
     });
   });
 

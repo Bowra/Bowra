@@ -358,7 +358,9 @@ def test_layout_facts_are_capped_and_an_unreadable_render_keeps_the_file_facts(m
     assert any("not rendered" in line for line in broken["not_checked"])
 
 
-async def test_the_view_renders_through_the_executor_and_stays_whole_when_it_cannot(monkeypatch):
+async def test_the_view_renders_through_the_executor_and_stays_whole_when_it_cannot(monkeypatch, tmp_path):
+    from bowhead_core.documents.authoring_executor import AuthoringExecutor
+
     deck = _layout("filled.pptx")
     store = _Store({"art_deck": (_artifact("art_deck", "deck.pptx", PPTX_MIME, deck), deck)})
     ctx = SimpleNamespace(artifact_store=store, user_id="u1", workspace_id="ws", turn_id="t_view", session_store=None)
@@ -370,13 +372,19 @@ async def test_the_view_renders_through_the_executor_and_stays_whole_when_it_can
     view = await pptx_result_view.pptx_result_view(ctx, artifact)
     assert view["status"] == "checked" and view["layout"] == {"status": "not_available", "reason": "renderer_unavailable"}
 
+    workdir = tmp_path / "sandbox"
+    workdir.mkdir()
+    monkeypatch.setenv("BOWHEAD_INSTALL_DIR", str(tmp_path))
+    monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_URL", "http://executor.invalid")
+    monkeypatch.setenv("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "token")
     rendered: list[bytes] = []
 
-    async def render(data):
+    async def render(self, data):
+        assert self.root == workdir.resolve()
         rendered.append(data)
-        return _layout("filled.pdf"), "ok"
+        return _layout("filled.pdf")
 
-    monkeypatch.setattr(pptx_result_view, "_render_pdf", render)
+    monkeypatch.setattr(AuthoringExecutor, "view_presentation", render)
     view = await pptx_result_view.pptx_result_view(ctx, artifact)
     assert rendered == [deck] and view["layout"]["status"] == "rendered" and "table_larger_than_frame" in _layout_kinds(view)
 

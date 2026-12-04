@@ -101,8 +101,13 @@ describe("SettingsPublicEntries", () => {
     const submit = screen.getByRole("button", { name: "添加入口" });
     expect(screen.getByTestId("public-entry-add-controls")).toContainElement(input);
     expect(screen.getByTestId("public-entry-add-controls")).toContainElement(submit);
+    // 添加入口 stays enabled (config-form D1): an empty address is named on click, a malformed one as you type.
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(screen.getByText("请填写「公开入口地址」。")).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
     fireEvent.change(input, { target: { value: "not-a-url" } });
-    expect(submit).toBeDisabled();
+    expect(submit).toBeEnabled();
     expect(
       screen.getByText(/请输入完整的 HTTP 或 HTTPS 地址/),
     ).toBeInTheDocument();
@@ -110,6 +115,7 @@ describe("SettingsPublicEntries", () => {
     fireEvent.change(input, {
       target: { value: "https://public.example.com/bowhead" },
     });
+    expect(screen.queryByText(/请输入完整的 HTTP 或 HTTPS 地址/)).toBeNull();
     expect(submit).toBeEnabled();
   });
 

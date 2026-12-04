@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { type ReactNode, useState } from "react";
@@ -60,6 +61,9 @@ vi.mock("@/lib/kb-matrix/team-template-api", async (importOriginal) => {
     copyTeamTemplate: (...args: unknown[]) => mocks.copy(...args),
   };
 });
+
+import { ToastContainer } from "@/components/chat/toast-container";
+import { _clearAllToasts } from "@/lib/use-toast";
 
 import { TemplateManager } from "./template-manager";
 
@@ -134,6 +138,7 @@ function Harness({ entry }: { entry: (typeof locales)[number] }) {
     <NextIntlClientProvider locale={entry.locale} messages={entry.messages}>
       <div data-testid="team-template-error-toast">{toast}</div>
       <TemplateManager
+        groups="matrix"
         workspaceId="ws_target"
         canEdit
         uid="u_me"
@@ -164,6 +169,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  _clearAllToasts();
 });
 
 describe.each(locales)("TemplateManager errors — $locale", (entry) => {
@@ -240,5 +246,38 @@ describe.each(locales)("TemplateManager errors — $locale", (entry) => {
       "invalid_template_schema",
     );
     expect(document.body.textContent).not.toContain("RAW_CORRUPT_SCHEMA");
+  });
+});
+
+describe("TemplateManager copy success", () => {
+  it("confirms a copy with a global success toast whose Use it now opens the apply flow", async () => {
+    const copied: KbDocTypeDTO = { ...docType, doc_type_id: "dt_copied" };
+    mocks.copy.mockResolvedValue(copied);
+    const onApplyTemplate = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en-US" messages={messagesEn}>
+        <TemplateManager
+          groups="matrix"
+          workspaceId="ws_target"
+          canEdit
+          uid="u_me"
+          isAdmin={false}
+          onApplyTemplate={onApplyTemplate}
+          onOpenMatrix={() => undefined}
+          toast={() => undefined}
+          onNewMatrix={() => undefined}
+          onViewRecords={() => undefined}
+        />
+        <ToastContainer />
+      </NextIntlClientProvider>,
+    );
+    fireEvent.click(await screen.findByTestId("kb-otpl-copy-ot_contract"));
+
+    const toastNode = await screen.findByTestId("toast-success");
+    expect(toastNode).toHaveTextContent("Copied “合同审阅” to your space");
+    expect(within(toastNode).getByText("合同审阅").tagName).toBe("B");
+    fireEvent.click(within(toastNode).getByRole("button", { name: "Use it now" }));
+    expect(onApplyTemplate).toHaveBeenCalledWith(copied);
+    await waitFor(() => expect(screen.queryByTestId("toast-success")).toBeNull());
   });
 });

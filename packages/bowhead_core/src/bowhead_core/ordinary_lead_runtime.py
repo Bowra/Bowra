@@ -387,6 +387,7 @@ async def capture_ordinary_lead_loop(
         source = await _source(ctx, db)
     parsed = list(getattr(ctx, "_psi_parsed_results", []) or [])
     pinned = list(getattr(ctx, "_psi_pinned_snapshot", []) or [])
+    from bowhead_core.artifact_store import datarc_workspace_label
     from bowhead_core.ordinary_lead_input_context import _PIN_FIELDS, prepared_input_artifact
 
     native_inputs = retained_sandbox_inputs(
@@ -414,7 +415,13 @@ async def capture_ordinary_lead_loop(
                 artifact = await prepared_input_artifact(ctx, db, identity, pinned, prepared_ids=getattr(ctx, "_psi_pinned_input_ids", None))
                 if _artifact_metadata_hash(artifact, contract="ordinary-lead-loop.v10") != expected["metadata_hash"]:
                     raise OrdinaryContinuationUnavailable()
-                pinned.append({"artifact_id": identity, **{field: getattr(artifact, field) for field in _PIN_FIELDS}})
+                pinned.append(
+                    {
+                        "artifact_id": identity,
+                        **{field: getattr(artifact, field) for field in _PIN_FIELDS},
+                        "datarc_workspace": datarc_workspace_label(artifact) or None,
+                    }
+                )
                 known_inputs.add(identity)
         if len(pinned) > projected_count and len(known_inputs) > 32:
             raise OrdinaryQuestionUnavailable(

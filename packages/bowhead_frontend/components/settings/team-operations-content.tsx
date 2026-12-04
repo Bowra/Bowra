@@ -66,8 +66,7 @@ export function TeamOperationsContent() {
 
   return (
     <main className={styles.page}>
-      <h1 className="ui-page-title">{t("title")}</h1>
-      <p>{t("subtitle")}</p>
+      {/* The page head (title and description) is drawn by the route through SettingsShell `header`. */}
       <div className={styles.controls}>
         <div className={styles.ranges} role="group" aria-label={t("title")}>
           {([1, 7, 30] as const).map((days) => (

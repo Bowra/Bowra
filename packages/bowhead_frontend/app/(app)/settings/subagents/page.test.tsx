@@ -20,7 +20,7 @@ describe("legacy subagent settings redirect", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("opens unified governance while the marketplace rollout is active", async () => {
+  it("opens My Agents › Team Agents, the old team Agent list, while the marketplace rollout is active", async () => {
     useAuthSession.mockReturnValue({
       status: "authenticated",
       me: {
@@ -33,7 +33,7 @@ describe("legacy subagent settings redirect", () => {
     render(<LegacyRedirect />);
 
     await waitFor(() => {
-      expect(replace).toHaveBeenCalledWith("/agents/manage/governance/");
+      expect(replace).toHaveBeenCalledWith("/agents/manage/team/");
     });
   });
 

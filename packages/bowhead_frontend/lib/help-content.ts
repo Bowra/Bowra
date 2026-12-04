@@ -21,7 +21,6 @@ export type HelpArticleCapability =
   | "account_deletion"
   | "agent_eval_alignment"
   | "agent_draft_trial"
-  | "docx_inline_edit"
   | "notification_reach"
   | "routine_notify"
   | "notification_delivery";
@@ -80,8 +79,8 @@ export const HELP_ARTICLE_DEFINITIONS: readonly HelpArticleDefinition[] = [
   },
   {
     id: "shopify-plugin",
-    title: { "en-US": "Connect Shopify for analysis", "zh-CN": "连接 Shopify 进行分析" },
-    description: { "en-US": "Read shop data and content with a selected Agent Plugin", "zh-CN": "通过指定的 Agent Plugin 读取店铺数据与内容" },
+    title: { "en-US": "Connect Shopify for analysis and content", "zh-CN": "连接 Shopify，分析经营数据和优化内容" },
+    description: { "en-US": "Read shop data and content with selected Agents", "zh-CN": "让选定的智能体读取店铺数据与内容" },
     group: "agents_skills",
     source: "shopify-plugin.zh-CN.md",
     requiresCapability: "shopify_plugin",
@@ -276,15 +275,16 @@ export const HELP_ARTICLE_DEFINITIONS: readonly HelpArticleDefinition[] = [
       "zh-CN": "在成果里修改 Word 文件",
       "en-US": "Edit Word files in Results",
       "fr-FR": "Modifier un fichier Word dans les résultats",
+      "de-DE": "Word-Dateien in den Ergebnissen bearbeiten",
     },
     description: {
       "zh-CN": "在页面上直接改段落和表格、编辑器的布局、哪些不能在这里改、保存版本与冲突",
       "en-US": "Change paragraphs and table cells on the page, the editor layout, what can't be edited here, saved versions and conflicts",
       "fr-FR": "Modifier paragraphes et cellules sur la page, la disposition de l’éditeur, ce qui ne se modifie pas ici, les versions et les conflits",
+      "de-DE": "Absätze und Tabellenzellen auf der Seite ändern, der Aufbau des Editors, was sich hier nicht ändern lässt, gespeicherte Versionen und Konflikte",
     },
     group: "interface",
     source: "edit-word-files.zh-CN.md",
-    requiresCapability: "docx_inline_edit",
   },
   {
     id: "settings-save",
@@ -600,13 +600,13 @@ export const HELP_ARTICLE_DEFINITIONS: readonly HelpArticleDefinition[] = [
     id: "datarc-data-sources",
     title: {
       "en-US": "Connect and use a Datarc data source",
-      "zh-CN": "连接并使用 Datarc 数据源",
+      "zh-CN": "连接并使用北极九章数据源",
       "de-DE": "Datarc-Datenquelle verbinden und verwenden",
       "fr-FR": "Connecter et utiliser une source Datarc",
     },
     description: {
       "en-US": "Verify the team connection and choose the correct Datarc workspace in Chat",
-      "zh-CN": "验证团队连接，并在对话中选择正确的 Datarc 工作区",
+      "zh-CN": "验证团队连接，并在对话中选择正确的北极九章工作区",
       "de-DE": "Teamverbindung prüfen und den richtigen Datarc-Arbeitsbereich auswählen",
       "fr-FR": "Vérifier la connexion d’équipe et choisir le bon espace de travail Datarc",
     },

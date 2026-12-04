@@ -11,6 +11,7 @@
   --r-2: 0px;
   --r-3: 0px;
   --r-4: 0px;
+  --r-item: 0px;
   --radius-sm: 0px;
   --radius-md: 0px;
   --radius-lg: 0px;
@@ -20,7 +21,8 @@
   --theme-ws-pane-radius: 0px;
 }
 /* Shell chrome whose corner radii are literal in the refresh sheets (their tests pin the default
-   values), so the radius scale above does not reach them. */
+   values), so the radius scale above does not reach them. Rows that use --r-item (menu items, sidebar
+   rows, the LoadMore row) follow the scale. */
 :root:root:root[data-frame-corners="square"]
   :is(
     .ui-menu,
@@ -28,18 +30,11 @@
     .app-floating-menu-item,
     .composer-reference-menu,
     .composer-v2__tooltip,
-    .unified-work-item,
-    .unified-sidebar-nav-item,
-    .unified-sidebar-nav-group-row,
     .unified-sidebar-group-toggle,
-    .older-sessions-more,
     .v2-ws-left,
     .v2-send-btn,
     .notification-bell__badge
-  ),
-:root:root:root[data-frame-corners="square"]
-  .ui-menu
-  :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]) {
+  ) {
   border-radius: 0;
 }
 

@@ -807,9 +807,6 @@ class _StubResumeSessionStore:
         self._leases[turn_id] = ("terminal", None, lease[2])
         return True
 
-    async def revive_session(self, *_args, **_kwargs) -> bool:
-        return False
-
     async def materialize_steer_follow_up(self, **_kwargs) -> list[str]:
         return []
 
@@ -1921,7 +1918,7 @@ async def test_resolve_returns_turn_resume_for_atomic_put(
     write AND kind is in the turn-resume-eligible set, /resolve must
     return action="turn_resume" (not silent fall-back to noop).
 
-    Prod evidence: all 7 ambiguous_turn rows in s_e5f180688e54 had
+    Prod evidence: all 7 ambiguous_turn rows in an observed conversation had
     resume_context_json=NULL → /resolve fell to noop → FE chat-send →
     visual duplicate turn. The atomic put path closes that gap.
 

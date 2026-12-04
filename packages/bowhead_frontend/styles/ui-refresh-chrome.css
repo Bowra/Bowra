@@ -94,7 +94,7 @@
   min-height: 32px;
   padding: 0 8px;
   gap: 8px;
-  border-radius: 7px;
+  border-radius: var(--r-item);
   color: var(--c-ink);
   font: 400 var(--fs-md) / 1.35 var(--font-control);
   letter-spacing: normal;
@@ -158,7 +158,7 @@
  * a group that only contains the current page keeps a plain row and turns its icon accent. */
 :root:root :is(.unified-sidebar-nav-group-row, .unified-drawer-nav-group-row) {
   align-items: center;
-  border-radius: 7px;
+  border-radius: var(--r-item);
   color: var(--c-ink);
   background: transparent;
 }
@@ -389,102 +389,16 @@
 }
 
 /* ═══ Older sessions and sidebar search counts (Header, Language & Paging spec 4, D11/D12) ═══
- * The list ends with a quiet text row, not a button: 32 high (44 on touch and in the phone drawer), 12.5 ink3 with
- * a 14px chevron in ink4, hover fill. Loading swaps it for three session-height skeleton rows (shared 300ms delay);
- * a failure swaps it for an error row with Retry; the end state is one 12px ink4 line. Search group headings carry
- * the match count on the right (11/500 ink4, tabular); the matched term is marked accent-soft; a hit inside the
- * user's message shows a small "In message" tag and about 12 characters on each side. */
+ * The list and the search's session group end with the shared LoadMore row (components/ui/load-more.tsx): 32 high,
+ * 44 on touch, and always 44 in the phone drawer (size="touch"); its end line keeps the row's inset. While older
+ * sessions load, the row stays busy and three session-height skeleton rows sit below it (shared 300ms delay).
+ * Search group headings carry the match count on the right (11/500 ink4, tabular); the matched term is marked
+ * accent-soft; a hit inside the user's message shows a small "In message" tag and about 12 characters on each side. */
 :root:root .older-sessions {
   padding: 2px 0 4px;
 }
 :root:root .older-sessions .ui-skeleton--sessions {
   padding: 0;
-}
-:root:root .older-sessions-more {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--c-ink-3);
-  font: 400 0.78125rem / 1.2 var(--font-control);
-  text-align: left;
-  cursor: pointer;
-}
-:root:root .older-sessions-more svg {
-  flex: none;
-  color: var(--c-ink-4);
-}
-:root:root .older-sessions-more:hover:not([aria-disabled="true"]) {
-  background: var(--c-fill-1);
-}
-:root:root .older-sessions-more:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: -2px;
-}
-:root:root .older-sessions-more[aria-disabled="true"] {
-  cursor: progress;
-}
-:root:root .older-sessions-end {
-  margin: 0;
-  min-height: 28px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  color: var(--c-ink-4);
-  font: 400 0.75rem / 1.3 var(--font-control);
-}
-:root:root .older-sessions-error {
-  margin: 4px 0;
-  padding: 8px 10px;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  border-radius: var(--r-2);
-  background: var(--c-err-soft);
-  color: var(--c-ink);
-  font: 400 0.78125rem / 1.5 var(--font-control);
-}
-:root:root .older-sessions-error > svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--c-err);
-}
-:root:root .older-sessions-error > button {
-  margin-left: auto;
-  flex: none;
-  min-height: 22px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--r-1);
-  background: transparent;
-  color: var(--c-accent-text);
-  font: 500 0.78125rem / 1.2 var(--font-control);
-  cursor: pointer;
-}
-:root:root .older-sessions-error > button:hover {
-  background: var(--c-fill-1);
-}
-:root:root .older-sessions-error > button:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 2px;
-}
-:root:root :is(.older-sessions-more, .older-sessions-end).is-touch {
-  min-height: 44px;
-  font-size: 0.9375rem;
-}
-@media (pointer: coarse) {
-  :root:root .older-sessions-more {
-    min-height: 44px;
-  }
-  :root:root .older-sessions-error > button {
-    min-height: 44px;
-  }
 }
 :root:root .unified-search-group-head {
   display: flex;
@@ -560,7 +474,7 @@
  * Pin / Archive), which shows on hover / focus and stays visible on touch. ═══ */
 :root:root .unified-work-item {
   min-height: 44px;
-  border-radius: 7px;
+  border-radius: var(--r-item);
   color: var(--c-ink);
 }
 :root:root .unified-work-item:hover {
@@ -697,7 +611,7 @@
   padding: 0 8px;
   gap: 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-item);
   color: var(--c-ink);
   font: 400 var(--fs-md) var(--font-control);
 }
@@ -1246,11 +1160,6 @@
  * Exempt on purpose: the 9px mark inside the skills scope switch knob and the 8px plan-graph node stamp (they
  * sit inside 12-14px shapes), char glyphs (1em, they follow the text). Mapping table: the tech design doc. */
 /* 11-13 -> 14: inline with small text, small buttons, badges, banners */
-:root:root .ent-banner__icon svg.bh-icon,
-:root:root .ent-banner__ro svg.bh-icon,
-:root:root .ent-banner__cta svg.bh-icon,
-:root:root .ent-banner__x svg.bh-icon,
-:root:root .ent-banner__degraded svg.bh-icon,
 :root:root .ent-ro-chip svg.bh-icon,
 :root:root .unified-search-result > svg.bh-icon,
 :root:root .am-detail-link svg.bh-icon,
@@ -1272,8 +1181,6 @@
 }
 /* 17-21 in controls, menu items and toasts -> 16 */
 :root:root .app-floating-menu-item > svg.bh-icon,
-:root:root .am-search svg.bh-icon,
-:root:root .am-hire-success button svg.bh-icon,
 :root:root svg.composer-v2__refresh-glyph.bh-icon,
 :root:root .composer-v2 .v2-send-btn--cancel svg.composer-v2__refresh-glyph.bh-icon {
   width: 16px;
@@ -1281,7 +1188,6 @@
 }
 /* Empty states and large status marks -> 20 */
 :root:root .home-work-state-icon svg.bh-icon,
-:root:root .ai-sched-empty-ico svg.bh-icon,
 :root:root [class*="statusBadge"] svg.bh-icon {
   width: 20px;
   height: 20px;

@@ -9,9 +9,12 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { SpaceInstructionsDialog } from "@/components/settings/space-instructions";
 import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
 import { ActiveFilterChips, type ActiveFilter } from "@/components/ui/active-filter-chips";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
+import { Pagination } from "@/components/ui/pagination";
+import { EmptyState } from "@/components/ui/state-block";
 import {
   AdminSpacesError,
   archiveTeamSpace,
@@ -34,8 +37,13 @@ import { toast } from "@/lib/use-toast";
 import { useCopyDiagnosticsToastAction } from "@/components/error-notice";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
+const PAGE_SIZE_OPTIONS = [20, 50, 100];
+
 export function TeamSpacesAdmin() {
   const t = useTranslations("settings.workspaces");
+  const tCommon = useTranslations("common");
+  // 新建 is not disabled for an empty name (config-form D1): the click names it under the field.
+  const [newNameError, setNewNameError] = useState<string | null>(null);
   const copyDiagnosticsAction = useCopyDiagnosticsToastAction();
   const currentSpace = useSpace();
   const [items, setItems] = useState<TeamSpaceRow[]>([]);
@@ -116,7 +124,12 @@ export function TeamSpacesAdmin() {
 
   const create = async () => {
     const name = newName.trim();
-    if (!name || !beginBusy()) return;
+    if (!name) {
+      setNewNameError(tCommon("field_required", { field: t("new_placeholder") }));
+      focusFirstInvalid();
+      return;
+    }
+    if (!beginBusy()) return;
     setError(null);
     try {
       const created = await createTeamSpace({
@@ -277,7 +290,9 @@ export function TeamSpacesAdmin() {
       id="settings-team-spaces-new-name"
       className="settings-input"
       value={newName}
-      onChange={(event) => setNewName(event.target.value)}
+      aria-invalid={newNameError ? true : undefined}
+      aria-describedby={newNameError ? "settings-team-spaces-new-name-error" : undefined}
+      onChange={(event) => { setNewName(event.target.value); setNewNameError(null); }}
       onKeyDown={(event) => {
         if (event.key === "Enter") void create();
       }}
@@ -292,17 +307,7 @@ export function TeamSpacesAdmin() {
 
   return (
     <div>
-      <header className="ui-page-head legacy-team-spaces-head">
-        <h1
-          className="ui-page-title legacy-team-spaces-title"
-        >
-          {t("title")}
-        </h1>
-        <p className="ui-page-desc legacy-team-spaces-desc">
-          {t("admin_subtitle")}
-        </p>
-      </header>
-
+      {/* The page head (title and description) is drawn by the route through SettingsShell `header`. */}
       <section className="ui-group ui-tsa-create" aria-labelledby="settings-team-spaces-create-title">
         <div className="ui-group-head">
           <h2 id="settings-team-spaces-create-title" className="ui-group-title">{t("create_section_title")}</h2>
@@ -313,10 +318,11 @@ export function TeamSpacesAdmin() {
             <label className="ui-group-label" htmlFor="settings-team-spaces-new-name">{t("new_placeholder")}</label>
             <div className="ui-group-control is-wide ui-tsa-create-control">
               {newNameInput}
-              <Button variant="primary" disabled={busy || !newName.trim()} onClick={() => void create()}>
+              <Button variant="primary" disabled={busy} onClick={() => void create()}>
                 {t("new_btn")}
               </Button>
             </div>
+            {newNameError ? <p id="settings-team-spaces-new-name-error" className="settings-field__error" role="alert">{newNameError}</p> : null}
           </div>
         </div>
       </section>
@@ -370,10 +376,7 @@ export function TeamSpacesAdmin() {
         }} />
 
         {error ? (
-          <div>
-            <Notice tone="error">{error}</Notice>
-            <Button onClick={reload} className="legacy-tsa-retry">{t("retry")}</Button>
-          </div>
+          <EmptyState kind="error" title={error} primaryAction={{ label: t("retry"), onClick: reload }} />
         ) : loading ? (
           <LoadingSkeleton label={t("loading")} />
         ) : (
@@ -417,36 +420,39 @@ export function TeamSpacesAdmin() {
               />
             </div>
           ))}
-          {items.length === 0 ? (
-            <div className="legacy-tsa-empty ui-empty">{t("empty_filter")}</div>
-          ) : null}
+          {items.length === 0 ? <EmptyState kind="no-match" layout="list" title={t("empty_filter")} /> : null}
           </div>
         )}
-        {!error ? <div className="team-spaces-pagination" aria-label={t("pagination_label")}>
-          <label htmlFor="settings-team-spaces-page-size">{t("page_size_label")}</label>
-          <select
-            id="settings-team-spaces-page-size"
-            className="settings-input"
-            value={pageSize}
-            disabled={loading}
-            onChange={(event) => {
-              setPageSize(Number(event.target.value));
-              resetPage();
+        {!error ? (
+          <Pagination
+            mode="cursor"
+            label={t("pagination_label")}
+            page={previousCursors.length + 1}
+            hasPrevious={previousCursors.length > 0}
+            hasNext={Boolean(nextCursor)}
+            loading={loading}
+            onPrevious={() => {
+              setCursor(previousCursors.at(-1) ?? null);
+              setPreviousCursors((current) => current.slice(0, -1));
             }}
-          >
-            {[20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-          </select>
-          <span aria-live="polite">{t("page_number", { page: previousCursors.length + 1 })}</span>
-          <Button size="sm" disabled={loading || previousCursors.length === 0} onClick={() => {
-            setCursor(previousCursors.at(-1) ?? null);
-            setPreviousCursors((current) => current.slice(0, -1));
-          }}>{t("previous_page")}</Button>
-          <Button size="sm" disabled={loading || !nextCursor} onClick={() => {
-            if (!nextCursor) return;
-            setPreviousCursors((current) => [...current, cursor]);
-            setCursor(nextCursor);
-          }}>{t("next_page")}</Button>
-        </div> : null}
+            onNext={() => {
+              if (!nextCursor) return;
+              setPreviousCursors((current) => [...current, cursor]);
+              setCursor(nextCursor);
+            }}
+            pageSize={{
+              value: pageSize,
+              options: PAGE_SIZE_OPTIONS,
+              onChange: (size) => {
+                setPageSize(size);
+                resetPage();
+              },
+            }}
+            // The server gives only a cursor, so a single page cannot be told from a reload; the bar (and its page
+            // size) always stays, and focus stays on it while the next page loads.
+            hideWhenSingle={false}
+          />
+        ) : null}
       </section>
 
       {adminsTarget ? (

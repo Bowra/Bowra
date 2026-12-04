@@ -1,4 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): the one-time notices after the upgrade (PRD §4.11 ⑩).
+// Knowledge bases: the one-time notices after the upgrade (PRD §4.11 ⑩).
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, screen } from "@testing-library/react";

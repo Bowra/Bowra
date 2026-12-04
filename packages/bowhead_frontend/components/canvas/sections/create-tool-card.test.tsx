@@ -65,7 +65,7 @@ describe("CreateToolCard source step", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
     typeAddress("https://mcp.example.com/mcp");
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
 
     await waitFor(() => expect(previewSource).toHaveBeenCalled());
     expect(previewSource).toHaveBeenCalledTimes(1); // no OpenAPI-first round trip
@@ -119,7 +119,7 @@ describe("CreateToolCard source step", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
     typeAddress("https://mcp.example.com/mcp");
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
     fireEvent.change(await screen.findByLabelText("来源名称"), {
       target: { value: "Prompt server" },
     });
@@ -143,7 +143,7 @@ describe("CreateToolCard source step", () => {
 
     renderIntl(<CreateToolCard onClose={() => {}} />);
     typeAddress("https://api.example.com/openapi.json");
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
 
     await waitFor(() => expect(previewSource).toHaveBeenCalled());
     expect(previewSource).toHaveBeenCalledWith({ spec_url: "https://api.example.com/openapi.json" });
@@ -164,8 +164,8 @@ describe("CreateToolCard source step", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
     typeAddress("https://api.githubcopilot.com/mcp/");
-    fireEvent.change(screen.getByLabelText("访问令牌"), { target: { value: "ghp_secret" } });
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.change(screen.getByLabelText(/^访问令牌/), { target: { value: "ghp_secret" } });
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
 
     await waitFor(() => expect(previewSource).toHaveBeenCalled());
     expect(previewSource).toHaveBeenCalledWith({
@@ -182,7 +182,7 @@ describe("CreateToolCard source step", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
     typeAddress("https://mcp.deepwiki.com/mcp");
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
 
     await waitFor(() => expect(previewSource).toHaveBeenCalled());
     expect(previewSource).toHaveBeenCalledWith({ kind: "mcp", mcp_url: "https://mcp.deepwiki.com/mcp" });
@@ -226,7 +226,7 @@ describe("CreateToolCard source step", () => {
 
     renderIntl(<CreateToolCard onClose={() => {}} />);
     typeAddress("https://api.example.com/openapi.json");
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
     fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
 
     expect(screen.getByText("写 · 当前不可执行")).toBeTruthy();
@@ -263,15 +263,97 @@ describe("CreateToolCard source step", () => {
 
     renderIntl(<CreateToolCard onClose={() => {}} />);
     typeAddress("https://api.example.com/openapi.json");
-    fireEvent.click(screen.getByRole("button", { name: /解析|Parse/ }));
+    fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
     fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "选择要导入的操作: updateWidget" }));
 
     expect(screen.getByText("写 · 需审批")).toBeTruthy();
     expect(screen.getByText(/每次执行都必须经过管理员审批/)).toBeTruthy();
+    // 创建 is not disabled for a missing acknowledgement (config-form D1): clicking it names what is missing.
     const create = screen.getByRole("button", { name: "创建工具" });
-    expect((create as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "我已知晓，仍要导入当前可执行的写操作" }));
     expect((create as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(create);
+    expect(screen.getByRole("alert").textContent).toBe("要导入可执行的写操作，请先勾选上面的确认。");
+    expect(createSource).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "我已知晓，仍要导入当前可执行的写操作" }));
+    expect(screen.queryByText("要导入可执行的写操作，请先勾选上面的确认。")).toBeNull();
+  });
+
+  it("names a missing address under the field when 读取工具 is clicked, instead of a disabled button", async () => {
+    renderIntl(<CreateToolCard onClose={() => {}} />);
+    const read = screen.getByRole("button", { name: "读取工具" });
+    expect((read as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(read);
+    expect(previewSource).not.toHaveBeenCalled();
+    expect(screen.getByText("请填写「文档地址」。")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "文档地址" })));
+  });
+
+  it("drops the address error when the source type changes, and names the new field on the next click", () => {
+    renderIntl(<CreateToolCard onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
+    expect(screen.getByText("请填写「文档地址」。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
+    expect(screen.queryByText("请填写「文档地址」。")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "服务地址" }).getAttribute("aria-invalid")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
+    expect(screen.getByText("请填写「服务地址」。")).toBeTruthy();
+    expect(previewSource).not.toHaveBeenCalled();
+  });
+
+  it("shows a no-key MCP preset under the MCP tab and clears an earlier address error", async () => {
+    previewSource.mockResolvedValue({ route_away: false, kind: "mcp", operations: [], count: 0, tags: [], tools_schema: [] });
+    renderIntl(
+      <CreateToolCard
+        onClose={() => {}}
+        presets={[{ id: "wiki", name: "Wiki", icon: "book", kind: "mcp", auth: "none", mcp_url: "https://mcp.example.com/mcp" }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
+    expect(screen.getByText("请填写「文档地址」。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Wiki/ }));
+    expect(screen.getByRole("tab", { name: "MCP 服务器" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText("请填写「文档地址」。")).toBeNull();
+    await waitFor(() => expect(previewSource).toHaveBeenCalledWith(expect.objectContaining({ kind: "mcp", mcp_url: "https://mcp.example.com/mcp" })));
+  });
+
+  it("reports unsaved input to its mount until the source is created", async () => {
+    previewSource.mockResolvedValue({
+      route_away: false,
+      kind: "openapi",
+      draft_source_id: "ots_abcdef123456",
+      draft_source_token: "signed-preview-token",
+      operations: [{ operation_id: "listWidgets", method: "GET", path: "/widgets", summary: "List", is_write: false, approval_executable: null, tags: [] }],
+      count: 1,
+      tags: [],
+      query_auth_warnings: [],
+      openapi_spec_json: JSON.stringify({ openapi: "3.0.0", servers: [{ url: "https://api.example.com" }], paths: {} }),
+    });
+    createSource.mockResolvedValue({ id: "ots_abcdef123456", name: "Widgets", op_count: 1, available_op_count: 1, approval_unavailable_count: 0 });
+    const onDirtyChange = vi.fn();
+    renderIntl(<CreateToolCard onClose={() => {}} onDirtyChange={onDirtyChange} />);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    typeAddress("https://api.example.com/openapi.json");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
+    fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "创建工具" }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it("does not count an address its mount suggested as unsaved input", () => {
+    const onDirtyChange = vi.fn();
+    renderIntl(<CreateToolCard onClose={() => {}} onDirtyChange={onDirtyChange} specUrlHint="https://api.example.com/openapi.json" />);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("marks the MCP token optional after its label instead of in the placeholder", () => {
+    renderIntl(<CreateToolCard onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
+    const token = screen.getByLabelText("访问令牌 可选");
+    expect(token.getAttribute("placeholder")).toBeNull();
+    expect(screen.getByText("服务需要鉴权时填写；只发给这个服务。")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "服务地址" })).toBeTruthy();
   });
 });

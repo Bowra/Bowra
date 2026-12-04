@@ -500,6 +500,22 @@ describe("MemorySettingsContent", () => {
     expect(await screen.findByText("回收站是空的")).toBeTruthy();
   });
 
+  it("asks before closing an About you edit that was not saved", async () => {
+    renderIntl(<MemorySettingsContent />);
+    await screen.findByTestId("memory-v2");
+
+    fireEvent.click(screen.getByLabelText("编辑关于你"));
+    const dialog = await screen.findByRole("dialog", { name: "编辑关于你" });
+    fireEvent.change(within(dialog).getByLabelText("记忆内容"), { target: { value: "负责全球零售分析" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+
+    const guard = await screen.findByRole("dialog", { name: "放弃这些修改？" });
+    fireEvent.click(within(guard).getByRole("button", { name: "继续编辑" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "放弃这些修改？" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "编辑关于你" })).toBeTruthy();
+    expect(api.patchAboutYou).not.toHaveBeenCalled();
+  });
+
   it("restores focus to the About you edit trigger on Escape", async () => {
     renderIntl(<MemorySettingsContent />);
     await screen.findByTestId("memory-v2");
@@ -604,7 +620,7 @@ describe("MemorySettingsContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "永久删除全部" }));
 
     expect(api.permanentDeleteAllMemory).not.toHaveBeenCalled();
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(await screen.findByRole("alertdialog", { name: "永久删除全部个人记忆？" })).toBeTruthy();
     expect(
       screen.getByText(
         "原始对话和画布有独立的保留周期，不会被删除。自动学习将暂停。",

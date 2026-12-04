@@ -9,7 +9,7 @@
 
 import { useTranslations } from "next-intl";
 
-import { ErrorDiagnosticsInline } from "@/components/error-notice";
+import { LoadMore } from "@/components/ui/load-more";
 
 /** Rows per batch: the server page size the library requests. */
 export const REPORTS_PAGE_SIZE = 50;
@@ -38,52 +38,18 @@ export function ReportListFooter({
   announcement: string;
 }) {
   const t = useTranslations("reports_page");
-  // Only one batch and nothing more: no footer (Misc Spec pagination — a single page hides the whole bar).
-  if (!hasMore && shown <= REPORTS_PAGE_SIZE) {
-    return <span role="status" aria-live="polite" className="unified-work-sr-only" />;
-  }
-  const progress = searching
-    ? t("count_progress_found", { shown, total })
-    : t("count_progress", { shown, total });
+  // Only one batch and nothing more: no footer (a single page hides the whole bar); the toolbar count says how many.
+  const single = !hasMore && shown <= REPORTS_PAGE_SIZE;
   return (
-    <div className="reports-list-footer" data-testid="reports-list-footer">
-      {!hasMore ? (
-        <p className="reports-list-footer__end" data-testid="reports-all-loaded">
-          {t("all_loaded", { total: Math.max(total, shown) })}
-        </p>
-      ) : loadMoreError ? (
-        <div className="reports-list-footer__error" role="alert" data-testid="reports-load-more-error">
-          <span>{t("load_more_failed", { shown })}</span>
-          <button
-            type="button"
-            className="settings-button settings-button--secondary settings-button--md reports-list-footer__retry"
-            onClick={onLoadMore}
-          >
-            {t("retry")}
-          </button>
-          <ErrorDiagnosticsInline error={loadMoreError} surface="route" />
-        </div>
-      ) : (
-        <>
-          <span className="reports-list-footer__count" data-testid="reports-progress">{progress}</span>
-          <button
-            type="button"
-            className="settings-button settings-button--secondary settings-button--md reports-list-footer__more"
-            data-testid="reports-load-more"
-            aria-busy={loadingMore || undefined}
-            aria-disabled={loadingMore || undefined}
-            onClick={() => {
-              if (!loadingMore) onLoadMore();
-            }}
-          >
-            {/* aria-busy draws the shared button spinner (styles/ui-refresh.css); no second ring here. */}
-            <span>{loadingMore ? t("loading_more") : t("load_more")}</span>
-          </button>
-        </>
-      )}
-      <span role="status" aria-live="polite" className="unified-work-sr-only">
-        {announcement}
-      </span>
-    </div>
+    <LoadMore
+      progress={searching ? t("count_progress_found", { shown, total }) : t("count_progress", { shown, total })}
+      hasMore={hasMore}
+      loading={loadingMore}
+      error={loadMoreError}
+      onLoadMore={onLoadMore}
+      announcement={announcement}
+      endLabel={single ? undefined : t("all_loaded", { total: Math.max(total, shown) })}
+      labels={{ more: t("load_more"), loading: t("loading_more"), retry: t("retry"), failed: t("load_more_failed", { shown }) }}
+    />
   );
 }

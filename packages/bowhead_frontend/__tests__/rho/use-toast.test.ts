@@ -7,6 +7,7 @@
  *   3. Custom `durationMs` honored.
  *   4. `dismissToast` removes by id; `onDismiss` runs only if the action was not performed.
  *   5. Subscriber list cleans up on unmount.
+ *   6. A task toast driven by updateToast: running stays, a finish with a link keeps 8 s, a failure stays.
  */
 import { renderHook, act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ import {
   dismissToast,
   pauseToast,
   resumeToast,
+  updateToast,
   useToasts,
   _clearAllToasts,
 } from "@/lib/use-toast";
@@ -217,5 +219,93 @@ describe("use-toast", () => {
     });
     // result.current is the last rendered snapshot ([]).
     expect(result.current).toEqual([]);
+  });
+});
+
+describe("use-toast task durations", () => {
+  const link = { label: "下载", href: "/api/v1/exports/x/download", external: true };
+
+  it("keeps a running task, then counts 8 s once it finishes with a link", () => {
+    const { result } = renderHook(() => useToasts());
+    let id = "";
+    act(() => {
+      id = toast({ kind: "info", text: "正在导出 PDF", progress: "indeterminate", task: true });
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(result.current).toHaveLength(1);
+    expect(result.current[0].durationMs).toBe(0);
+
+    act(() => {
+      updateToast(id, { progress: 40 });
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(result.current).toHaveLength(1);
+
+    act(() => {
+      updateToast(id, { kind: "success", text: "PDF 已就绪", progress: undefined, link });
+    });
+    expect(result.current[0].durationMs).toBe(8000);
+    act(() => {
+      vi.advanceTimersByTime(7999);
+    });
+    expect(result.current).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current).toHaveLength(0);
+  });
+
+  it("keeps a failed task until it is closed", () => {
+    const { result } = renderHook(() => useToasts());
+    let id = "";
+    act(() => {
+      id = toast({ kind: "info", text: "正在导出 PDF", progress: "indeterminate", task: true });
+      updateToast(id, {
+        kind: "error",
+        text: "PDF 导出失败",
+        progress: undefined,
+        actions: [{ label: "重试", onAction: () => undefined }],
+      });
+      vi.advanceTimersByTime(10 * 60_000);
+    });
+    expect(result.current).toHaveLength(1);
+    expect(result.current[0]).toMatchObject({ kind: "error", durationMs: 0 });
+  });
+
+  it("remembers the requested duration and keeps the countdown when only the text changes", () => {
+    const { result } = renderHook(() => useToasts());
+    let id = "";
+    act(() => {
+      id = toast({ kind: "info", text: "正在同步", durationMs: 12_000, progress: "indeterminate" });
+      updateToast(id, { progress: undefined });
+    });
+    expect(result.current[0].durationMs).toBe(12_000);
+    act(() => {
+      vi.advanceTimersByTime(11_000);
+      updateToast(id, { text: "同步完成" });
+      vi.advanceTimersByTime(999);
+    });
+    expect(result.current).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current).toHaveLength(0);
+  });
+
+  it("does not start the finished countdown while the toast is hovered", () => {
+    const { result } = renderHook(() => useToasts());
+    let id = "";
+    act(() => {
+      id = toast({ kind: "info", text: "正在导出", progress: "indeterminate", task: true });
+      pauseToast(id);
+      updateToast(id, { kind: "success", text: "已就绪", progress: undefined });
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(result.current).toHaveLength(1);
+    act(() => {
+      resumeToast(id);
+      vi.advanceTimersByTime(4000);
+    });
+    expect(result.current).toHaveLength(0);
   });
 });

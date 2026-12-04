@@ -43,7 +43,8 @@ describe("approvals route guard (same as the other administration pages)", () =>
   it("tells other roles they cannot view approvals and does not load the list", () => {
     access.status = "not_admin";
     renderIntl(<ApprovalsPage />);
-    expect(screen.getByRole("alert").textContent).toContain("只有团队负责人或团队管理员可以查看审批。");
+    // No access is not an error: the state is announced politely.
+    expect(screen.getByRole("status").textContent).toContain("只有团队负责人或团队管理员可以查看审批。");
     // Same "who can help" aside as the other administration no-access pages.
     expect(screen.getByTestId("who-can-help").textContent).toBe("team");
     expect(api.fetchApprovals).not.toHaveBeenCalled();
@@ -104,6 +105,23 @@ describe("审批页首次加载", () => {
     await act(async () => pending.resolve([]));
     expect(await screen.findByText("暂无待审批操作")).toBeTruthy();
     expect(screen.queryByRole("status", { name: "加载中..." })).toBeNull();
+  });
+
+  it("shows the pending count as a warning badge in the head and keeps the H1 the plain page name", async () => {
+    api.fetchApprovals.mockImplementation((scope: string) =>
+      Promise.resolve(scope === "pending" ? [item("P1"), item("P2")] : [item("A1", "approved")]),
+    );
+    renderIntl(<ApprovalsPage />);
+    expect(await screen.findByText("tool_P2")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("审批");
+    const badge = screen.getByText("2 项待处理");
+    expect(badge.className).toContain("ui-badge--warning");
+    expect(badge.closest(".ui-page-header__meta")).not.toBeNull();
+
+    // "All" is not a count of what waits, so the badge leaves.
+    await clickScope("全部");
+    expect(await screen.findByText("tool_A1")).toBeTruthy();
+    expect(screen.queryByText(/项待处理/)).toBeNull();
   });
 
   it("加载失败时显示错误，不显示空状态", async () => {

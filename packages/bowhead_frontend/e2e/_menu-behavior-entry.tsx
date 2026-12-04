@@ -118,7 +118,6 @@ function Sessions() {
           window.deletedSessions.push(id);
           return "success" as const;
         }}
-        onUndelete={() => undefined}
         showSearch={false}
       />
     </div>

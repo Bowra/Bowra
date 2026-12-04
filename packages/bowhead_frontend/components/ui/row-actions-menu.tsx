@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useId, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useId, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useMergeRefs } from "@floating-ui/react";
 import { useTranslations } from "next-intl";
 
 import { MoreH } from "@/components/icons";
@@ -43,6 +44,9 @@ export interface RowAction {
  * Selection invokes original button handler (danger action opens confirmation), preserving confirmation flow. Portal to body,
  * bottom/right-aligned; close when entire row leaves view (`closeWhenAnchorHidden`, same as KB/credits row menus).
  * Retain caller order; move dangers to end with separator before them.
+ *
+ * A confirmation opened from an item outlives the menu: pass `triggerRef` and give the same ref to the dialog's
+ * `returnFocusRef`, so closing it returns focus to "⋯" rather than to the page.
  */
 export function RowActionsMenu({
   label,
@@ -51,6 +55,7 @@ export function RowActionsMenu({
   busy = false,
   busyLabel,
   pending = false,
+  triggerRef,
 }: {
   /** Trigger/menu accessible name; defaults to “更多操作”. For multiple rows include object name. */
   label?: string;
@@ -64,6 +69,8 @@ export function RowActionsMenu({
    * “正在处理上一个操作” reason on second line (behavior batch A, persistent disabled reasons).
    */
   pending?: boolean;
+  /** The "⋯" button, merged with the menu's own anchor ref (for a ConfirmDialog's `returnFocusRef`). */
+  triggerRef?: Ref<HTMLButtonElement>;
 }) {
   const t = useTranslations("common");
   const [open, setOpen] = useState(false);
@@ -74,6 +81,7 @@ export function RowActionsMenu({
     offset: 4,
     closeWhenAnchorHidden: true,
   });
+  const reference = useMergeRefs<HTMLButtonElement>([menu.refs.setReference, triggerRef]);
   if (!actions.length) return null;
   const name = label ?? t("more_actions");
   const regular = actions.filter((action) => !action.danger);
@@ -81,7 +89,7 @@ export function RowActionsMenu({
   return (
     <>
       <IconButton
-        ref={menu.refs.setReference}
+        ref={reference}
         className={`ui-row-more${busy ? " is-busy" : ""}${className ? ` ${className}` : ""}`}
         label={busy && busyLabel ? busyLabel : name}
         icon={<MoreH />}

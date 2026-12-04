@@ -53,7 +53,7 @@ async function upload(props: Partial<React.ComponentProps<typeof SkillUploadModa
   const onUploaded = vi.fn();
   const onEdit = vi.fn();
   renderIntl(<SkillUploadModal open onClose={onClose} onUploaded={onUploaded} onEdit={onEdit} {...props} />);
-  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  const input = screen.getByTestId<HTMLInputElement>("skill-upload-file-input");
   fireEvent.change(input, { target: { files: [new File(["x"], "s.zip", { type: "application/zip" })] } });
   fireEvent.click(screen.getByRole("button", { name: "上传" }));
   return { onClose, onUploaded, onEdit };
@@ -96,7 +96,7 @@ describe("回执态的复位（review：此前没有测试覆盖）", () => {
     const onClose = vi.fn();
     // Parent controls open; keep this mounted: if close()'s reset() failed to clear pending, the receipt would stay on screen
     renderIntl(<SkillUploadModal open onClose={onClose} onUploaded={vi.fn()} onEdit={vi.fn()} />);
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const input = screen.getByTestId<HTMLInputElement>("skill-upload-file-input");
     fireEvent.change(input, { target: { files: [new File(["x"], "s.zip", { type: "application/zip" })] } });
     fireEvent.click(screen.getByRole("button", { name: "上传" }));
     await waitFor(() => expect(screen.getByText("已上传，但暂不生效")).toBeTruthy());
@@ -123,5 +123,25 @@ describe("关闭", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     fireEvent.click(dialog.parentElement as HTMLElement);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("SkillUploadModal drop zone", () => {
+  it("refuses two dropped files with what to do, instead of quietly taking the first", () => {
+    renderIntl(<SkillUploadModal open onClose={vi.fn()} onUploaded={vi.fn()} onEdit={vi.fn()} />);
+    const zone = screen.getByRole("button", { name: "拖到这里，或点击选择文件" });
+    const dropped = [new File(["x"], "a.zip", { type: "application/zip" }), new File(["x"], "b.zip", { type: "application/zip" })];
+    fireEvent.drop(zone, { dataTransfer: { types: ["Files"], items: [], files: dropped, dropEffect: "" } });
+    expect(screen.getByText("一次只能上传 1 个文件。请只拖入一个 .zip 或 .md 文件。")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新选择文件" })).toBeNull();
+  });
+
+  it("turns into a compact choose-another-file target after a pick", () => {
+    renderIntl(<SkillUploadModal open onClose={vi.fn()} onUploaded={vi.fn()} onEdit={vi.fn()} />);
+    fireEvent.change(screen.getByTestId<HTMLInputElement>("skill-upload-file-input"), {
+      target: { files: [new File(["x"], "s.zip", { type: "application/zip" })] },
+    });
+    expect(screen.getByText("s.zip")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重新选择文件" })).toBeTruthy();
   });
 });

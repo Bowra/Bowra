@@ -249,13 +249,16 @@ class BindingRemoval(BaseModel):
 
 
 @router.get("/admin/connection/bindings")
-async def list_bindings(request: Request, admin: Any = ADMIN) -> list[dict[str, str | None]]:
+async def list_bindings(request: Request, admin: Any = ADMIN) -> list[dict[str, str | bool | None]]:
     runtime = channel(request)
     connection = await runtime.connections.get(team_id=str(admin.team_id))
     if connection is None:
         return []
     rows = await request.app.state.feishu_event_store.list_team_bindings(connection.team_id, scope(connection))
-    return [{"user_id": user_id, "name": name or user_id, "version": version} for user_id, name, version in rows]
+    return [
+        {"user_id": user_id, "name": name or user_id, "email": email, "version": version, "invalid": invalid}
+        for user_id, name, email, version, invalid in rows
+    ]
 
 
 @router.post("/admin/connection/bindings/{user_id}/unbind")

@@ -1,7 +1,7 @@
 """The original Agent writer's source-selection authorization adapter.
 
 Selected files are checked one by one in each file's own Space. Selected knowledge bases
-(``FEATURE_KNOWLEDGE_BASES``, phase 1 slice 5) are the ones the editor can use across their
+(phase 1 slice 5) are the ones the editor can use across their
 Spaces: My knowledge bases, each Space's knowledge bases they can use as a member of it, and the
 Team's. The mode waits for the Team's chunk key backfill (C7), and unknown and unusable IDs give
 one generic error, so a save never tells whether a knowledge base exists.
@@ -19,7 +19,6 @@ from bowhead_core.agent_knowledge_policy import (
     MAX_SELECTED_KNOWLEDGE_BASES,
     KnowledgeAccess,
     KnowledgeAccessError,
-    knowledge_base_mode_enabled,
     source_bindings_enabled,
 )
 from bowhead_core.kb.knowledge_base_access import KNOWLEDGE_USE
@@ -31,23 +30,25 @@ from bowhead_gateway.kb_authorization import kb_file_authorizer
 logger = logging.getLogger(__name__)
 
 
-def source_validator(request, user_store):
+def _file_authorizer(request, user_store):
     files = getattr(request.app.state, "kb_files_store", None)
-    authorize = kb_file_authorizer(
-        user_store, getattr(request.app.state, "access_control_store", None) or AccessControlStore(user_store.db_path), files_store=files
-    )
+    access = getattr(request.app.state, "access_control_store", None) or AccessControlStore(user_store.db_path)
+    return files, kb_file_authorizer(user_store, access, files_store=files)
+
+
+def _authorization_space(file) -> str:
+    return file.scope_id if file.scope in {"space", "workspace"} else ""
+
+
+def source_validator(request, user_store):
+    files, authorize = _file_authorizer(request, user_store)
 
     async def validate(file_ids, team_id, actor_user_id):
         if files is None:
             return False
         for identity in file_ids:
             file = await files.get(identity)
-            if file is None or not await authorize(
-                file,
-                actor_user_id,
-                team_id,
-                file.scope_id if file.scope in {"space", "workspace"} else "",
-            ):
+            if file is None or not await authorize(file, actor_user_id, team_id, _authorization_space(file)):
                 return False
         return True
 
@@ -55,15 +56,26 @@ def source_validator(request, user_store):
 
 
 async def source_catalog(request, user_store, *, team_id, user_id, query, selected, offset, limit):
-    files = getattr(request.app.state, "kb_files_store", None)
-    validate = source_validator(request, user_store)
+    files, authorize = _file_authorizer(request, user_store)
     items = []
     selected_items = []
     if files is not None:
-        for file in await files.list_active_for_team_all_scopes(team_id):
-            if file.file_id not in selected and query.casefold() not in file.filename.casefold():
-                continue
-            if not await validate((file.file_id,), team_id, user_id):
+        wanted = [
+            file
+            for file in await files.list_active_for_team_all_scopes(team_id)
+            if file.file_id in selected or query.casefold() in file.filename.casefold()
+        ]
+        # The save-time decision, made once per Space instead of once per file: each check builds the
+        # caller's access context, about 4.6 ms a file on 116.
+        by_space: dict[str, list[Any]] = {}
+        for file in wanted:
+            by_space.setdefault(_authorization_space(file), []).append(file)
+        allowed: set[str] = set()
+        for space, group in by_space.items():
+            decisions = await authorize.batch(group, user_id, team_id, space) or {}
+            allowed.update(identity for identity, ok in decisions.items() if ok)
+        for file in wanted:
+            if file.file_id not in allowed:
                 continue
             item = {"id": file.file_id, "name": file.filename, "scope": "space" if file.scope == "workspace" else file.scope}
             if file.file_id in selected:
@@ -179,7 +191,7 @@ async def knowledge_base_catalog(request, user_store, *, team_id: str, user_id: 
     from bowhead_gateway.kb_maintenance import chunk_key_backfill_state
 
     base: dict[str, Any] = {"max_selected": MAX_SELECTED_KNOWLEDGE_BASES, "groups": [], "selected_items": []}
-    if not knowledge_base_mode_enabled():
+    if not source_bindings_enabled():
         return {**base, "enabled": False, "state": "disabled"}
     state = await chunk_key_backfill_state(request.app, team_id)
     resolved = await usable_knowledge_bases(request, user_store, team_id=team_id, user_id=user_id)
@@ -224,8 +236,6 @@ def knowledge_base_validator(request, user_store):
     async def validate(knowledge_base_ids, team_id, actor_user_id):
         from bowhead_gateway.kb_maintenance import chunk_key_backfill_state
 
-        if not knowledge_base_mode_enabled():
-            raise KnowledgeAccessError("agent_knowledge_bases_disabled")
         state = await chunk_key_backfill_state(request.app, team_id)
         if state == "unavailable":
             raise KnowledgeAccessError("agent_knowledge_bases_unavailable")

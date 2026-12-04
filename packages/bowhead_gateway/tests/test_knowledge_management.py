@@ -18,16 +18,8 @@ from bowhead_gateway.knowledge_management import KnowledgeManagementAccess, inge
 from fastapi import FastAPI
 
 
-@pytest.fixture(autouse=True)
-def _knowledge_bases_off(monkeypatch):
-    """These cases cover consent and admission on the frozen pre-split files schema, which has no knowledge base
-    tables, so they run with knowledge bases off. The same Tools' knowledge base targets, on by default, are covered
-    on the fully migrated layout in test_kb_knowledge_base_routes.py."""
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-
-
 @pytest.fixture
-async def env(completed_community_user_store, initialize_migrated_kb_files_database, tmp_path):
+async def env(completed_community_user_store, initialize_kb_files_database_at_head, tmp_path):
     users = completed_community_user_store
     user = await users.get_user_by_email("http-owner@example.test")
     workspace = await users.create_local_workspace(team_id=user.team_id, name="Knowledge test", creator_user_id=user.id)
@@ -45,7 +37,7 @@ async def env(completed_community_user_store, initialize_migrated_kb_files_datab
         created_by=user.id,
         workspace_id=workspace,
     )
-    initialize_migrated_kb_files_database(tmp_path / "kb_files.db")
+    initialize_kb_files_database_at_head(tmp_path / "kb_files.db")
     files = KbFilesStore(tmp_path / "kb_files.db")
     await files.initialize()
     access = AccessControlStore(tmp_path / "access.db")

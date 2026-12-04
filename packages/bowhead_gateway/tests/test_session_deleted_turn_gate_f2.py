@@ -4,8 +4,7 @@ R1 软删只收敛列表面（store get/ensure 穿透, 锁在 test_canvas_delete
 但穿透面让软删会话仍可发 turn 烧 credit。边界拍板（2026-07-14）:
 
 - web send / clarification resume → **410 拒绝**（不复活: 删除是用户明确决定）
-- IM（feishu/teams, 线程↔session 绑定确定性无法换绑）→ 用户再发消息=明确要
-  继续用 → **复活**（回列表可见=消除隐形性）
+- Feishu and WeCom start a fresh Session after deletion and keep the previous one deleted.
 - scheduler（headless 无用户信号）→ run 失败 + job 暂停（照 owner_lost_access 先例）
 - steer-drain follow-up → 不 spawn（复用 _drain_ok 清 active 机制）
 """
@@ -49,19 +48,6 @@ async def test_session_dto_carries_deleted_at(store) -> None:
     assert (await store.get_session(ses.id)).deleted_at is None
     await store.soft_delete_session(ses.id)
     assert (await store.get_session(ses.id)).deleted_at is not None
-
-
-# ── revive (IM channel only) ────────────────────────────────────────────────
-
-
-async def test_revive_session_restores_list_visibility(store) -> None:
-    ses = await store.ensure_session(session_id="s_rev", workspace_id="w", user_id="u1")
-    await store.soft_delete_session(ses.id)
-    assert await store.list_sessions(user_id="u1") == []
-    assert await store.revive_session(ses.id) is True
-    assert [s.id for s in await store.list_sessions(user_id="u1")] == [ses.id]
-    assert (await store.get_session(ses.id)).deleted_at is None
-    assert await store.revive_session(ses.id) is False  # Idempotent: undeleted returns False.
 
 
 # ── HTTP surface: web send 410 ──────────────────────────────────────────────

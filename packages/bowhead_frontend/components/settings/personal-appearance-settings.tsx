@@ -13,18 +13,21 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslations } from "next-intl";
+import { RefreshCw as RetryGlyph } from "lucide-react";
 
 import {
-  AlertTriangle,
   Building,
   Check,
   ChevronDown,
   Moon,
   RefreshCw,
   Sun,
-  UserIcon,
 } from "@/components/icons";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { DialogShell } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/state-block";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { Segment, SegmentedControl as UiSegmentedControl } from "@/components/ui/segmented-control";
 import { PersonalChartStyleSettings } from "@/components/settings/chart-style-settings";
 import { PersonalColorPicker } from "@/components/settings/personal-color-picker";
@@ -117,17 +120,13 @@ export function PersonalAppearanceSettings() {
       );
     }
     return (
-      <div className={styles.page}>
+      <div className={`${styles.page} pa-page`}>
         <PageHeading titleRef={titleRef} />
-        <div className={styles.loading} role={errorCode ? "alert" : "status"}>
-          <span className={styles.loadingMark} aria-hidden />
-          <strong>{errorCode ? t("loadFailed") : t("loadingPersonal")}</strong>
-          {errorCode ? (
-            <button type="button" onClick={() => void load(true)}>
-              {t("saveState.retry")}
-            </button>
-          ) : null}
-        </div>
+        <EmptyState
+          kind="error"
+          title={t("loadFailed")}
+          primaryAction={{ label: t("saveState.retry"), onClick: () => void load(true) }}
+        />
       </div>
     );
   }
@@ -143,21 +142,23 @@ export function PersonalAppearanceSettings() {
       <PageHeading titleRef={titleRef} />
 
       {status === "conflict" || status === "error" ? (
-        <div className={styles.issue} role="alert">
-          <AlertTriangle size={16} aria-hidden />
-          <span>{status === "conflict" ? t("conflict") : t("saveFailed")}</span>
-          <button type="button" onClick={() => void load(true)}>
-            <RefreshCw size={13} aria-hidden />
-            {t("saveState.retry")}
-          </button>
-        </div>
+        <Banner
+          tone="warning"
+          announce="assertive"
+          actions={
+            <Button size="sm" icon={RetryGlyph} onClick={() => void load(true)}>
+              {t("saveState.retry")}
+            </Button>
+          }
+        >
+          {status === "conflict" ? t("conflict") : t("saveFailed")}
+        </Banner>
       ) : null}
 
       {resource.degradations.length ? (
-        <div className={styles.issue} role="status">
-          <AlertTriangle size={16} aria-hidden />
-          <span>{t(baseIncompatible ? "baseIncompatible" : "degraded")}</span>
-        </div>
+        <Banner tone="warning">
+          {t(baseIncompatible ? "baseIncompatible" : "degraded")}
+        </Banner>
       ) : null}
 
       <AppearanceSection
@@ -434,16 +435,12 @@ function PageHeading({
   }, []);
 
   return (
-    <header className={`${styles.pageHeading} pa-heading`}>
-      <span className={`${styles.scopeIcon} pa-scope-icon`} aria-hidden>
-        <UserIcon size={16} />
-      </span>
-      <div>
-        <h1 ref={titleRef} tabIndex={-1} className="ui-page-title">
-          {t("titleV3")}
-        </h1>
-        <p className="ui-page-desc">{t("subtitleV3")}</p>
-        {canViewTeamAppearance ? (
+    <SettingsPageHeader
+      titleRef={titleRef}
+      title={t("titleV3")}
+      description={t("subtitleV3")}
+      meta={
+        canViewTeamAppearance ? (
           <a
             className={`${styles.teamAppearanceLink} pa-team-link`}
             href={appPath("/team/settings/brand-appearance/")}
@@ -457,9 +454,9 @@ function PageHeading({
             <Building size={13} aria-hidden />
             {t("viewTeamAppearance")}
           </a>
-        ) : null}
-      </div>
-    </header>
+        ) : null
+      }
+    />
   );
 }
 

@@ -2,7 +2,7 @@
 
 Schema 1 has two modes: ``context_readable`` (what the invoker can use in the current context)
 and ``selected_files`` (at most 64 files). Schema 2 has one mode, ``selected_knowledge_bases``
-(at most 32 knowledge bases, behind ``FEATURE_KNOWLEDGE_BASES``): when the Agent reads, it may use
+(at most 32 knowledge bases): when the Agent reads, it may use
 the files that are in those knowledge bases at that moment and that the invoker can use, so files
 added later count. Schema 1 policies keep their canonical value and fingerprint. Images that
 predate schema 2 reject a schema 2 policy, so such an Agent fails closed after an image rollback.
@@ -56,11 +56,6 @@ _GUIDANCE: dict[str, tuple[str, str]] = {
         "Knowledge base search is not available for this Team right now. Ask a Team administrator to check the knowledge model settings, "
         "then try again, or use selected files or all knowledge the user can use for now.",
     ),
-    "agent_knowledge_bases_disabled": (
-        "knowledge_access.mode",
-        "Selected knowledge bases are turned off on this deployment. Choose selected files or all knowledge the user can use, "
-        "or ask an administrator to turn knowledge bases on.",
-    ),
 }
 _SELECTION_NEXT_STEP = (
     f"Choose at most {MAX_SELECTED_KNOWLEDGE_BASES} knowledge bases from the list of knowledge bases you can use, "
@@ -78,13 +73,6 @@ class KnowledgeAccessError(ValueError):
 
 def source_bindings_enabled() -> bool:
     return os.environ.get("FEATURE_KNOWLEDGE_SOURCE_BINDINGS", "1") == "1"
-
-
-def knowledge_base_mode_enabled() -> bool:
-    """Whether Agents may select knowledge bases: source bindings and ``FEATURE_KNOWLEDGE_BASES`` are both on."""
-    from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
-
-    return source_bindings_enabled() and knowledge_bases_enabled()
 
 
 class _Record(BaseModel):
@@ -368,15 +356,8 @@ async def require_knowledge_migration(db, policy: KnowledgeAccess | None = None)
         raise KnowledgeAccessError("agent_knowledge_access_migration_required") from None
 
 
-def require_knowledge_base_mode(policy: KnowledgeAccess | None) -> None:
-    """A knowledge base selection needs ``FEATURE_KNOWLEDGE_BASES``; off, it is refused and never widened."""
-    if policy is not None and policy.knowledge_base_ids is not None and not knowledge_base_mode_enabled():
-        raise KnowledgeAccessError("agent_knowledge_bases_disabled")
-
-
 async def require_knowledge_admission(db, policy: KnowledgeAccess | None) -> None:
-    """Admission of a policy for a save or a new execution: the migration it needs, and its switch."""
-    require_knowledge_base_mode(policy)
+    """Admission of a policy for a save or a new execution: the migration it needs."""
     await require_knowledge_migration(db, policy)
 
 

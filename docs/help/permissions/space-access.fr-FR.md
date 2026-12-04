@@ -9,15 +9,15 @@ Vérifiez équipe, espace, compte du collègue et travail nécessaire. Choisisse
 ## Ajouter un membre
 
 1. Ouvrez l’espace cible, puis **Paramètres de l’espace → Membres**.
-2. Choisissez **Ajouter un membre**, trouvez le collègue et sélectionnez un rôle.
-3. Enregistrez.
+2. Sous **Ajouter un membre existant de l’équipe**, recherchez le collègue par nom ou adresse e-mail et sélectionnez-le. Seuls les membres de l’équipe qui ne sont pas encore dans cet espace sont proposés.
+3. Choisissez un rôle, puis **Ajouter à l’espace**.
 4. Demandez au collègue d’actualiser, de sélectionner l’espace et de vérifier les entrées attendues.
 
 Choisissez **Collaborateur** pour le travail courant, **Lecteur** pour la consultation et **Administrateur de l’espace** uniquement pour gérer membres et paramètres.
 
 ## Modifier ou retirer l’accès
 
-Dans la liste, sélectionnez le membre, changez son rôle ou retirez son accès, enregistrez puis rouvrez pour vérifier. Le retrait termine les accès futurs via cet espace. Il ne supprime pas ses travaux et ne révoque pas automatiquement les autorisations indépendantes d’équipe, de ressources ou de données.
+Dans la liste, choisissez un nouveau rôle en fin de ligne. Un rôle supérieur s’applique immédiatement. Un rôle inférieur, par exemple d’Administrateur à Membre ou Lecteur, ou de Membre à Lecteur, demande d’abord une confirmation : la boîte de dialogue indique la personne, l’ancien et le nouveau rôle, et ce qu’elle perd. Choisissez **Modifier le rôle** pour l’appliquer ou **Annuler** pour conserver le rôle actuel. Si vous abaissez votre propre rôle, vous ne pourrez plus modifier les rôles ni retirer des membres sur cette page. Pour retirer l’accès, choisissez **⋯ → Retirer…** sur la ligne et confirmez, puis rouvrez la liste pour vérifier. Le retrait termine les accès futurs via cet espace. Il ne supprime pas ses travaux et ne révoque pas automatiquement les autorisations indépendantes d’équipe, de ressources ou de données.
 
 ## Gérer les espaces depuis les paramètres de l’équipe
 

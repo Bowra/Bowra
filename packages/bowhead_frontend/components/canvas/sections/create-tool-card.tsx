@@ -53,7 +53,8 @@ import { teamCreateToolBackend, type CreateToolBackend } from "@/lib/create-tool
 
 import { Tab as UiTab, TabList, Tabs } from "@/components/ui/tabs";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
-import { Field } from "@/components/ui/field";
+import { ConsoleKeyLabel, Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
@@ -85,6 +86,11 @@ export interface CreateToolCardProps {
   onClose: () => void;
   /** called after a successful create — the mount may drop a local non-turn confirmation line. */
   onCreated?: (sourceName: string, opCount: number) => void;
+  /**
+   * Whether closing now would lose what the user entered or read (config-form leave guard). The mount asks before
+   * closing while it is true; it is false once the source is created or while the page leaves for authorization.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
   /** Which API the card writes to. Default: the team Tool Source API (unchanged behaviour). */
   backend?: CreateToolBackend;
 }
@@ -289,7 +295,7 @@ function OpRow({
           <input
             name={`tool_description_${op.operation_id}`}
             autoComplete="off"
-            aria-label={`${t("op_desc_placeholder")}: ${op.operation_id}`}
+            aria-label={`${t("op_head_desc")}: ${op.operation_id}`}
             value={desc}
             maxLength={MAX_DESC}
             onChange={(e) => onDesc(e.target.value)}
@@ -374,7 +380,7 @@ function TrustDiagram({ t }: { t: TFn }) {
 }
 
 function VaultPanel({
-  value, show, onToggleShow, onChange, method, inputId, t,
+  value, show, onToggleShow, onChange, method, inputId, t, error,
 }: {
   value: string;
   show: boolean;
@@ -383,6 +389,8 @@ function VaultPanel({
   method: AuthType;
   inputId: string;
   t: TFn;
+  /** Named under the field when 创建 finds it missing (config-form D1). */
+  error?: string;
 }) {
   const label = method === "api_key" ? "API Key" : method === "bearer" ? "Bearer Token" : t("credential");
   return (
@@ -434,6 +442,8 @@ function VaultPanel({
         <input
           id={inputId}
           name="tool_credential"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${inputId}-error` : undefined}
           autoComplete="new-password"
           type={show ? "text" : "password"}
           value={value}
@@ -458,6 +468,7 @@ function VaultPanel({
           <Icon name={show ? "eyeOff" : "eye"} s={16} />
         </button>
       </div>
+      {error ? <div id={`${inputId}-error`} role="alert" className="create-tool-field-error">{error}</div> : null}
       <div style={{ marginTop: 14 }}>
         <TrustDiagram t={t} />
       </div>
@@ -564,12 +575,17 @@ export function CreateToolCard({
   manageStepFocus = false,
   onClose,
   onCreated,
+  onDirtyChange,
   backend = teamCreateToolBackend,
 }: CreateToolCardProps) {
   const tBase = useTranslations("create_tool");
   const tOverride = useTranslations(backend.copyNamespace ?? "create_tool");
   const t: TFn = (key, values) =>
     backend.copyNamespace && tOverride.has(key) ? tOverride(key, values) : tBase(key, values);
+  const tCommon = useTranslations("common");
+  // Field problems are named under the field when 读取工具 / 创建 is clicked (config-form D1); buttons are not disabled for them.
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"source" | "name" | "base_url" | "credential" | "ops" | "write_ack", string>>>({});
+  const clearFieldError = (field: keyof typeof fieldErrors) => setFieldErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
   const formId = useId();
   const sourceUrlId = `${formId}-source-url`;
   const sourceJsonId = `${formId}-source-json`;
@@ -577,6 +593,7 @@ export function CreateToolCard({
   const baseUrlId = `${formId}-base-url`;
   const authMethodId = `${formId}-auth-method`;
   const credentialId = `${formId}-credential`;
+  const sourceInputId = `${formId}-source-input`;
   const sourceUrlTabId = `${formId}-source-url-tab`;
   const sourceMcpTabId = `${formId}-source-mcp-tab`;
   const sourceJsonTabId = `${formId}-source-json-tab`;
@@ -638,6 +655,14 @@ export function CreateToolCard({
   const [detectedOauth, setDetectedOauth] = useState<{ mcp_url: string; provider: string | null } | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
+  // Leave guard (config-form): anything typed or read on the way to 创建 counts; an address the mount suggested does not.
+  const dirty =
+    !redirecting &&
+    step !== "success" &&
+    (step !== "source" || urlVal.trim() !== (specUrlHint ?? "").trim() || Boolean(jsonVal.trim()) || Boolean(secret.trim()));
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   // review P2: if authorize fails AFTER the empty oauth source is created, remember its id so a retry
   // re-authorizes it instead of minting a duplicate empty source.
   const [createdOauthSrcId, setCreatedOauthSrcId] = useState<string | null>(null);
@@ -676,6 +701,22 @@ export function CreateToolCard({
   // ── source step → preview ──
   // override lets a preset pick drive the preview without waiting for setUrlVal/setSrcMode to
   // commit (same-tick stale-state) — existing callers pass nothing → read state as before.
+  /** A different source type has a different field, so an error that named the old one no longer applies. */
+  const chooseSrcMode = (mode: typeof srcMode) => {
+    setSrcMode(mode);
+    clearFieldError("source");
+  };
+  const sourceLabel = srcMode === "mcp" ? t("source_address_mcp") : srcMode === "json" ? t("source_json_label") : t("source_address_openapi");
+  /** 读取工具: names the empty address under its field instead of a disabled button (config-form D1). */
+  const readTools = () => {
+    if (srcMode === "json" ? !jsonVal.trim() : !urlVal.trim()) {
+      setFieldErrors({ source: tCommon("field_required", { field: sourceLabel }) });
+      focusFirstInvalid();
+      return;
+    }
+    setFieldErrors({});
+    void doPreview();
+  };
   const doPreview = async (override?: { url?: string; mode?: "url" | "json"; kind?: "mcp" }) => {
     const mode = override?.mode ?? srcMode;
     const url = (override?.url ?? urlVal).trim();
@@ -831,7 +872,9 @@ export function CreateToolCard({
     setRouteAway(null);
     setDetectedOauth(null);
     setError(null);
-    setSrcMode(backend.modes.includes("url") ? "url" : "mcp");
+    clearFieldError("source");
+    // An MCP preset is an MCP server address: show it under 服务地址, not 文档地址.
+    setSrcMode(p.kind === "mcp" && backend.modes.includes("mcp") ? "mcp" : backend.modes.includes("url") ? "url" : "mcp");
     setUrlVal(url);
     setName((prev) => (prev.trim() ? prev : p.name));
     if (p.kind === "mcp" && p.auth !== "none" && p.auth !== "oauth") {
@@ -887,10 +930,27 @@ export function CreateToolCard({
   };
 
   // ── create ──
-  const canCreate = oauthMode
-    ? !!name.trim() && !!baseUrl.trim()
-    : sel.size >= 1 && !!name.trim() && !!baseUrl.trim() &&
-      (auth === "none" || !!secret) && (selectedExecutableWriteCount === 0 || writeAck);
+  /** What 创建 still needs, named under each field (config-form D1). Same rules the button used to be disabled by. */
+  const createProblems = (): typeof fieldErrors => {
+    const found: typeof fieldErrors = {};
+    if (!name.trim()) found.name = tCommon("field_required", { field: t("source_name") });
+    if (!baseUrl.trim()) found.base_url = tCommon("field_required", { field: t("base_url_label") });
+    if (oauthMode) return found;
+    if (sel.size < 1) found.ops = t("select_ops_required");
+    if (auth !== "none" && !secret) found.credential = tCommon("field_required", { field: auth === "api_key" ? "API Key" : auth === "bearer" ? "Bearer Token" : t("credential") });
+    if (selectedExecutableWriteCount > 0 && !writeAck) found.write_ack = t("write_ack_required");
+    return found;
+  };
+  /** Runs `action` only when nothing is missing; otherwise names each problem and moves focus to the first field. */
+  const whenComplete = (action: () => Promise<void>) => {
+    const found = createProblems();
+    setFieldErrors(found);
+    if (Object.values(found).some(Boolean)) {
+      focusFirstInvalid();
+      return;
+    }
+    void action();
+  };
   const doCreate = async () => {
     setBusy(true);
     setError(null);
@@ -1062,7 +1122,7 @@ export function CreateToolCard({
           </>
         ) : null}
         {backend.modes.length > 1 ? (
-        <Tabs value={srcMode} onValueChange={setSrcMode}>
+        <Tabs value={srcMode} onValueChange={chooseSrcMode}>
         <TabList
           aria-label={t("step_source")}
           style={{
@@ -1107,10 +1167,11 @@ export function CreateToolCard({
             aria-labelledby={backend.modes.length > 1 ? (srcMode === "mcp" ? sourceMcpTabId : sourceUrlTabId) : undefined}
             style={{ display: "flex", flexDirection: "column", gap: 8 }}
           >
+          <Field id={sourceInputId} label={sourceLabel} error={fieldErrors.source}>
           <div
             className="create-tool-compound-field"
             style={{
-              display: "flex", alignItems: "center", gap: 9, border: "1.5px solid var(--c-line)",
+              display: "flex", alignItems: "center", gap: 9, border: `1.5px solid ${fieldErrors.source ? "var(--c-err)" : "var(--c-line)"}`,
               borderRadius: "var(--r-1)", background: "var(--c-surface)", padding: "0 6px 0 12px",
             }}
           >
@@ -1118,24 +1179,27 @@ export function CreateToolCard({
               <Icon name="plug" s={15} />
             </span>
             <input
+              id={sourceInputId}
               name="tool_source_url"
               type="url"
               autoComplete="url"
-              aria-label={srcMode === "mcp" ? t("tab_mcp") : t("tab_url")}
+              aria-invalid={fieldErrors.source ? true : undefined}
+              aria-describedby={fieldErrors.source ? `${sourceInputId}-error` : undefined}
               data-create-step-focus="source"
               className="bh-mono"
               value={urlVal}
-              onChange={(e) => setUrlVal(e.target.value)}
+              onChange={(e) => { setUrlVal(e.target.value); clearFieldError("source"); }}
               spellCheck={false}
               placeholder={srcMode === "mcp" ? t("mcp_placeholder") : t("url_placeholder")}
               style={{ flex: 1, border: "none", outline: "none", background: "transparent", padding: "11px 0", fontSize: "0.78125rem", color: "var(--c-ink)" }}
             />
           </div>
+          </Field>
           {srcMode === "mcp" ? (
             /* Optional credential, collected BEFORE preview: a token-protected MCP server refuses an
                unauthenticated tools/list, and that 401 reads as "needs OAuth" — so asking for it only
                at the configure step would never get there. */
-            <Field id={mcpTokenId} label={t("mcp_token_label")}>
+            <Field id={mcpTokenId} label={t("mcp_token_label")} marker="optional" hint={t("mcp_token_hint")}>
               <SecretInput
                 name="tool_mcp_token"
                 value={secret}
@@ -1143,7 +1207,6 @@ export function CreateToolCard({
                 saved={null}
                 replacing={false}
                 onReplacingChange={() => {}}
-                placeholder={t("mcp_token_placeholder")}
               />
             </Field>
           ) : null}
@@ -1166,19 +1229,23 @@ export function CreateToolCard({
         ) : null}
         {srcMode === "json" ? (
           <div id={sourceJsonId} role="tabpanel" aria-labelledby={sourceJsonTabId}>
+            <Field id={sourceInputId} label={sourceLabel} error={fieldErrors.source}>
             <textarea
+              id={sourceInputId}
               name="tool_source_json"
               autoComplete="off"
-              aria-label={t("tab_json")}
+              aria-invalid={fieldErrors.source ? true : undefined}
+              aria-describedby={fieldErrors.source ? `${sourceInputId}-error` : undefined}
               data-create-step-focus="source"
               className="bh-mono bh-scroll"
               value={jsonVal}
-              onChange={(e) => setJsonVal(e.target.value)}
+              onChange={(e) => { setJsonVal(e.target.value); clearFieldError("source"); }}
               spellCheck={false}
               rows={5}
               placeholder={'{\n  "openapi": "3.0.0",\n  "paths": { … }\n}'}
-              style={{ ...fieldInput(), resize: "vertical", fontSize: "0.75rem", lineHeight: 1.6 }}
+              style={{ ...fieldInput(!!fieldErrors.source), resize: "vertical", fontSize: "0.75rem", lineHeight: 1.6 }}
             />
+            </Field>
           </div>
         ) : null}
         <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: "0.71875rem", color: "var(--c-ink-4)" }}>
@@ -1194,15 +1261,10 @@ export function CreateToolCard({
         ) : null}
         {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          {(() => {
-            const empty = srcMode === "json" ? !jsonVal.trim() : !urlVal.trim();
-            return (
-              <button type="button" disabled={busy || empty} className={BTN_PRIMARY} onClick={() => void doPreview()}>
-                <Icon name="wand" s={15} />
-                {busy ? t("parsing") : t("parse")}
-              </button>
-            );
-          })()}
+          <button type="button" disabled={busy} className={BTN_PRIMARY} onClick={readTools}>
+            <Icon name="wand" s={15} />
+            {busy ? t("parsing") : t("parse")}
+          </button>
         </div>
       </div>
     );
@@ -1227,7 +1289,8 @@ export function CreateToolCard({
         <div className="bh-scroll" style={{ padding: "16px 18px 16px", display: "flex", flexDirection: "column", gap: 15 }}>
           <div>
             <label htmlFor={sourceNameId} style={{ display: "block", fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)", marginBottom: 6 }}>{t("source_name")}</label>
-            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => setName(e.target.value)} maxLength={backend.nameMaxLength} style={fieldInput()} />
+            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => { setName(e.target.value); clearFieldError("name"); }} maxLength={backend.nameMaxLength} aria-invalid={fieldErrors.name ? true : undefined} aria-describedby={fieldErrors.name ? `${sourceNameId}-error` : undefined} style={fieldInput(!!fieldErrors.name)} />
+            {fieldErrors.name ? <div id={`${sourceNameId}-error`} role="alert" className="create-tool-field-error">{fieldErrors.name}</div> : null}
             <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 6 }}>{t("oauth_name_hint")}</div>
           </div>
           <div>
@@ -1269,7 +1332,7 @@ export function CreateToolCard({
               <Icon name="chevronLeft" s={15} />{t("back")}
             </button>
             <div style={{ flex: 1 }} />
-            <button type="button" disabled={!canCreate || busy} className={BTN_PRIMARY} onClick={() => void doCreateAndAuthorize()}>
+            <button type="button" disabled={busy} className={BTN_PRIMARY} onClick={() => whenComplete(doCreateAndAuthorize)}>
               {t("create_and_authorize")}<Icon name="arrowRight" s={15} />
             </button>
           </div>
@@ -1363,6 +1426,13 @@ export function CreateToolCard({
               />
             </div>
           </div>
+          {/* Config-form R1/R5: what each row's two lines are, once above the list (the description input had only a
+              screen-reader name). */}
+          <div className="create-tool-op-head" aria-hidden="true">
+            <span>{t("op_head_tool")}</span>
+            {backend.descriptionOverrides ? <span>{t("op_head_desc")}</span> : null}
+          </div>
+          {fieldErrors.ops ? <div role="alert" className="create-tool-field-error" style={{ padding: "0 12px" }}>{fieldErrors.ops}</div> : null}
           <div style={{ padding: 6, display: "flex", flexDirection: "column", gap: 2 }}>
             {[...grouped.entries()].map(([tag, list]) => (
               <div key={tag}>
@@ -1376,7 +1446,7 @@ export function CreateToolCard({
                     key={op.operation_id}
                     op={op}
                     on={sel.has(op.operation_id)}
-                    onToggle={() => toggle(op.operation_id)}
+                    onToggle={() => { toggle(op.operation_id); clearFieldError("ops"); }}
                     desc={descs[op.operation_id] ?? ""}
                     onDesc={(v) => setDescs((d) => ({ ...d, [op.operation_id]: v }))}
                     t={t}
@@ -1401,9 +1471,12 @@ export function CreateToolCard({
               ) : null}
               {selectedExecutableWriteCount > 0 ? (
                 <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, cursor: "pointer" }}>
-                  <Check on={writeAck} label={t("write_ack")} onToggle={() => setWriteAck((a) => !a)} />
+                  <Check on={writeAck} label={t("write_ack")} onToggle={() => { setWriteAck((a) => !a); clearFieldError("write_ack"); }} />
                   <span style={{ fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-warn-ink)" }}>{t("write_ack")}</span>
                 </label>
+              ) : null}
+              {selectedExecutableWriteCount > 0 && fieldErrors.write_ack ? (
+                <div role="alert" className="create-tool-field-error">{fieldErrors.write_ack}</div>
               ) : null}
             </div>
           </Callout>
@@ -1415,7 +1488,8 @@ export function CreateToolCard({
             <label htmlFor={sourceNameId} style={{ display: "block", fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)", marginBottom: 6 }}>
               {t("source_name")}
             </label>
-            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => setName(e.target.value)} maxLength={backend.nameMaxLength} style={fieldInput()} />
+            <input id={sourceNameId} name="tool_source_name" autoComplete="organization" data-create-step-focus="configure" value={name} onChange={(e) => { setName(e.target.value); clearFieldError("name"); }} maxLength={backend.nameMaxLength} aria-invalid={fieldErrors.name ? true : undefined} aria-describedby={fieldErrors.name ? `${sourceNameId}-error` : undefined} style={fieldInput(!!fieldErrors.name)} />
+            {fieldErrors.name ? <div id={`${sourceNameId}-error`} role="alert" className="create-tool-field-error">{fieldErrors.name}</div> : null}
             <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 6 }}>
               {t("source_name_hint")}
             </div>
@@ -1424,7 +1498,7 @@ export function CreateToolCard({
               and REQUIRED (a pasted JSON spec with no servers would otherwise 422). FE-5/CONTRACT-4. */}
           <div>
             <label htmlFor={baseUrlId} style={{ display: "block", fontSize: "0.78125rem", fontWeight: 600, color: "var(--c-ink-2)", marginBottom: 6 }}>
-              {t("base_url_label")}
+              <ConsoleKeyLabel label={t("base_url_label")} consoleKey="Base URL" />
             </label>
             <input
               id={baseUrlId}
@@ -1433,10 +1507,13 @@ export function CreateToolCard({
               autoComplete="url"
               className="bh-mono"
               value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
+              onChange={(e) => { setBaseUrl(e.target.value); clearFieldError("base_url"); }}
               placeholder="https://api.example.com"
-              style={{ ...fieldInput(!baseUrl.trim()), fontSize: "0.78125rem" }}
+              aria-invalid={fieldErrors.base_url ? true : undefined}
+              aria-describedby={fieldErrors.base_url ? `${baseUrlId}-error` : undefined}
+              style={{ ...fieldInput(!!fieldErrors.base_url), fontSize: "0.78125rem" }}
             />
+            {fieldErrors.base_url ? <div id={`${baseUrlId}-error`} role="alert" className="create-tool-field-error">{fieldErrors.base_url}</div> : null}
             <div style={{ fontSize: "0.71875rem", color: "var(--c-ink-4)", marginTop: 6 }}>
               {t("base_url_hint")}
             </div>
@@ -1475,10 +1552,11 @@ export function CreateToolCard({
               value={secret}
               show={showKey}
               onToggleShow={() => setShowKey((s) => !s)}
-              onChange={setSecret}
+              onChange={(value) => { setSecret(value); clearFieldError("credential"); }}
               method={auth}
               inputId={credentialId}
               t={t}
+              error={fieldErrors.credential}
             />
           ) : null}
         </div>
@@ -1495,7 +1573,7 @@ export function CreateToolCard({
             <Icon name="chevronLeft" s={15} />{t("back")}
           </button>
           <div style={{ flex: 1 }} />
-          <button type="button" disabled={!canCreate || busy} className={BTN_PRIMARY} onClick={() => void doCreate()}>
+          <button type="button" disabled={busy} className={BTN_PRIMARY} onClick={() => whenComplete(doCreate)}>
             <Icon name="check" s={16} />
             {busy ? t("creating") : t("create_tool_btn")}
           </button>

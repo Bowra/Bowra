@@ -3,7 +3,7 @@
 只验证 request body 构造正确性, 不打真 API. 真 API 调用 e2e 走可选 dogfood 测试 (跟
 test_openai_compat.py 同 pattern, 需要 ANTHROPIC_API_KEY 才跑).
 
-设计文档: docs/M157-routing-user-pref-design.md §4.4
+设计文档: docs/design/chat-pipeline.en-US.md#composer-model-preference
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@
  */
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { ReportSection } from "@/lib/types";
 import { isFigureKind, replacedFigureLabel } from "./report-history-split";
@@ -33,6 +33,7 @@ import {
   RotateCcw as LucideRotateCcw,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
+import { useDisclosure } from "@/components/ui/disclosure";
 import { useSessionTurnOrdinals } from "@/lib/session-turn-ordinals";
 
 /** A prior report = the sections of one superseded turn, with derived meta. */
@@ -49,7 +50,7 @@ function sectionText(s: ReportSection): string {
   }
   // M3 (report-pipeline-reliability): a folded design/poster turn has no h1/eyebrow,
   // so it would show an EMPTY title in the history accordion and look "gone" once
-  // superseded (prod s_5675241ee4). Fall back to the design's own title.
+  // superseded (prod an observed conversation). Fall back to the design's own title.
   if (s.kind === "design" && typeof (s as { title?: string }).title === "string") {
     return (s as { title: string }).title;
   }
@@ -125,8 +126,7 @@ export interface ReportHistoryProps {
 
 export function ReportHistory({ superseded, allSections, renderArchived }: ReportHistoryProps) {
   const t = useTranslations("canvas");
-  const [entryOpen, setEntryOpen] = useState(false);
-  const [openTurns, setOpenTurns] = useState<Set<string>>(new Set());
+  const entry = useDisclosure();
   const sessionOrdinals = useSessionTurnOrdinals();
 
   const reports = useMemo(
@@ -135,60 +135,56 @@ export function ReportHistory({ superseded, allSections, renderArchived }: Repor
   );
   if (reports.length === 0) return null;
 
-  const toggleTurn = (turnId: string) =>
-    setOpenTurns((prev) => {
-      const next = new Set(prev);
-      if (next.has(turnId)) next.delete(turnId);
-      else next.add(turnId);
-      return next;
-    });
-
   return (
-    <div className={`hist${entryOpen ? " open" : ""}`} data-testid="report-history">
+    <div className={`hist${entry.open ? " open" : ""}`} data-testid="report-history">
       {/* L0 — one summary row, scales to any N */}
-      <button
-        className="hist-entry"
-        aria-expanded={entryOpen}
-        onClick={() => setEntryOpen((v) => !v)}
-      >
+      <button className="hist-entry" {...entry.triggerProps}>
         <Chevron />
         <span className="hicon"><HistoryIcon /></span>
         <span className="label">{t.rich("history_entry", { n: reports.length, b: (c) => <b>{c}</b> })}</span>
         <span className="right">
           <span className="superseded"><RecycleIcon /> <span>{t("history_allSuperseded")}</span></span>
-          <span className="hint">{entryOpen ? t("history_collapse") : t("history_expand")}</span>
+          <span className="hint">{entry.open ? t("history_collapse") : t("history_expand")}</span>
         </span>
       </button>
 
       {/* L1 — bounded scrollable list (older → newer) */}
-      <div className={`hist-list${reports.length > 6 ? " scroll" : ""}`}>
-        {reports.map((r) => {
-          const open = openTurns.has(r.turnId);
-          return (
-            <div className={`hitem${open ? " open" : ""}`} key={r.turnId}>
-              <button className="hrow" aria-expanded={open} onClick={() => toggleTurn(r.turnId)}>
-                <span className="turn">{t("row_turn", { n: r.ordinal })}</span>
-                <span className="rt">{r.title}</span>
-                <span className="rm">{t("row_sections", { n: r.sections.length })}</span>
-                <RowChevron />
+      <div className={`hist-list${reports.length > 6 ? " scroll" : ""}`} {...entry.panelProps}>
+        {reports.map((r) => (
+          <PriorReportRow key={r.turnId} report={r} renderArchived={renderArchived} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One prior report: its row opens the archived report under it (L2), which renders only while open. */
+function PriorReportRow({ report, renderArchived }: { report: PriorReport; renderArchived: (sections: ReportSection[]) => ReactNode }) {
+  const t = useTranslations("canvas");
+  const row = useDisclosure();
+  return (
+    <div className={`hitem${row.open ? " open" : ""}`}>
+      <button className="hrow" {...row.triggerProps}>
+        <span className="turn">{t("row_turn", { n: report.ordinal })}</span>
+        <span className="rt">{report.title}</span>
+        <span className="rm">{t("row_sections", { n: report.sections.length })}</span>
+        <RowChevron />
+      </button>
+      <div {...row.panelProps}>
+        {row.open ? (
+          <div className="arch">
+            <div className="arch-notice">
+              <span className="ni"><HistoryIcon /></span>
+              <span className="nt">
+                <span>{t("archive_notice")}</span>
+              </span>
+              <button type="button" className="arch-collapse" onClick={() => row.setOpen(false)}>
+                <CollapseCaret /> <span>{t("archive_collapse")}</span>
               </button>
-              {open && (
-                <div className="arch">
-                  <div className="arch-notice">
-                    <span className="ni"><HistoryIcon /></span>
-                    <span className="nt">
-                      <span>{t("archive_notice")}</span>
-                    </span>
-                    <button className="arch-collapse" onClick={() => toggleTurn(r.turnId)}>
-                      <CollapseCaret /> <span>{t("archive_collapse")}</span>
-                    </button>
-                  </div>
-                  <div className="arch-doc">{renderArchived(r.sections)}</div>
-                </div>
-              )}
             </div>
-          );
-        })}
+            <div className="arch-doc">{renderArchived(report.sections)}</div>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -213,7 +209,7 @@ export interface ReplacedFiguresProps {
  */
 export function ReplacedFigures({ figures, renderArchived }: ReplacedFiguresProps) {
   const t = useTranslations("canvas");
-  const [open, setOpen] = useState(false);
+  const { open, triggerProps, panelProps } = useDisclosure();
   // Count **figure-kind** sections (code blocks are companions, not counted separately); figures include more than chart/image
   // Backend also collapses data_table / html_artifact / datarc_iframe as figures (`_FIGURE_KINDS`).
   const charts = useMemo(() => figures.filter((s) => isFigureKind(s.kind)), [figures]);
@@ -221,7 +217,7 @@ export function ReplacedFigures({ figures, renderArchived }: ReplacedFiguresProp
   const labels = charts.map(replacedFigureLabel).filter((x) => x.length > 0);
   return (
     <div className={`hist hist-replaced${open ? " open" : ""}`} data-testid="report-replaced-figures">
-      <button className="hist-entry" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button className="hist-entry" {...triggerProps}>
         <Chevron />
         <span className="hicon"><FigureIcon /></span>
         <span className="label">{t.rich("replaced_figures_entry", { n: charts.length || figures.length, b: (c) => <b>{c}</b> })}</span>
@@ -230,7 +226,7 @@ export function ReplacedFigures({ figures, renderArchived }: ReplacedFiguresProp
           <span className="hint">{open ? t("history_collapse") : t("history_expand")}</span>
         </span>
       </button>
-      <div className="hist-list">
+      <div className="hist-list" {...panelProps}>
         <div className="hitem open">
           {labels.length > 0 && (
             <div className="arch-notice">

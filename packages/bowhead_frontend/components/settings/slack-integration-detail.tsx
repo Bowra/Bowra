@@ -20,7 +20,8 @@ import { beginSlackInstall, fetchSlackAdminConfig, type SlackAdminConfig, update
 
 import { withUiHooks } from "./ui-hook-classes";
 import rawStyles from "./integration-pages.module.css";
-import { CharIcon, CharIconText } from "@/components/char-icon";
+import { CharIcon } from "@/components/char-icon";
+import { Banner } from "@/components/ui/banner";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
 // Append a global ui-integ-* hook to each class (new appearance in styles/ui-refresh-pages-settings.css).
@@ -175,9 +176,7 @@ export function SlackIntegrationDetail() {
   const problemNames = problems.map((field) => (field === "status" ? tCommon("status_label") : labels[field]));
 
   return <div className={styles.page}>
-    <button className={styles.backButton} type="button" onClick={() => router.push("/team/settings/integrations/")}><CharIconText ch="←">{tCommon("back")}</CharIconText></button>
-    <header className={styles.pageHeader}><div><p className={styles.eyebrow}>{t("eyebrow")}</p><h1 className="ui-page-title">Slack</h1><p className="ui-page-desc">{t("description")}</p></div></header>
-    {loadError ? <div className={`${styles.statusBanner} ${styles.statusBannerWarn}`}><strong>{t("error_title")}</strong><p>{loadError}</p></div> : null}
+    {loadError ? <Banner tone="warning" title={t("error_title")}>{loadError}</Banner> : null}
     <section className={styles.teamsHelp}>
       <div><p className={styles.eyebrow}>{t("step", { n: 1 })}</p><h2>{t("step1_title")}</h2></div>
       <p className={styles.teamsHelpNote}>{t("step1_note")}</p>

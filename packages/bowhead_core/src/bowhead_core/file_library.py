@@ -47,11 +47,15 @@ class UnverifiableDeliveryHistory(ValueError):
 async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: bool = False) -> list[Delivery]:
     """Read only authoritative file cards, native presentations and promoted document outputs."""
     result: list[Delivery] = []
-    source = """FROM sessions s JOIN turns t ON t.session_id=s.id
+    owner_events = """FROM sessions s JOIN turns t ON t.session_id=s.id
         JOIN workspaces w ON w.id=s.workspace_id
-        JOIN turn_events e ON e.turn_id=t.id WHERE s.user_id=? AND t.status='completed'"""
+        JOIN turn_events e{index} ON e.turn_id=t.id WHERE s.user_id=? AND t.status='completed'"""
     if not for_retention:
-        source += " AND s.deleted_at IS NULL"
+        owner_events += " AND s.deleted_at IS NULL"
+    source = owner_events.format(index="")
+    # Without table statistics SQLite reads receipts through the plain turn index and parses every
+    # Tool result of every Turn (about 1 s for 4,500 Turns on 116). The partial index holds only receipts.
+    receipts = owner_events.format(index=" INDEXED BY idx_turn_events_artifact_presentation")
     select = f"SELECT s.id,s.workspace_id,s.title,e.occurred_at,e.payload_json,t.id,{TURN_GENERATION},w.team_id "
     finals = f""" AND e.event_type='lead.final.payload' AND e.seq=(
         SELECT x.seq FROM turn_events x WHERE x.turn_id=t.id AND x.event_type='lead.final.payload'
@@ -77,7 +81,7 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
                 if isinstance(aid, str) and aid.startswith("art_"):
                     result.append(Delivery(aid, root if isinstance(root, str) else "", sid, ws, title, delivered_at))
     async with db.execute(
-        select + source + f" AND (e.generation IS NULL OR e.generation={TURN_GENERATION}) AND " + PRESENTATION_EVENT_SQL, (owner,)
+        select + receipts + f" AND (e.generation IS NULL OR e.generation={TURN_GENERATION}) AND " + PRESENTATION_EVENT_SQL, (owner,)
     ) as cur:
         async for sid, ws, title, stamp, raw, turn, generation, team in cur:
             data = json.loads(raw)

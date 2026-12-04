@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 
 import messages from "../../edition/shared-messages/zh-CN.json";
 import { parseResultsQueryResponse, type ResultItemDTO, type ResultsQueryRequest } from "../../lib/results-api";
@@ -9,6 +9,7 @@ import { parseResultsQueryResponse, type ResultItemDTO, type ResultsQueryRequest
 
 const apiPort = process.env.PLAYWRIGHT_API_PORT ?? "18080";
 const copy = messages.presentation_edit;
+const shellCopy = messages.edit_shell;
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 /** The table's cells as drawn: two 240-pixel columns and two 81-pixel rows from (48, 216). */
@@ -165,6 +166,16 @@ async function openDeck(page: Page, options: { table?: boolean; chart?: boolean;
   return state;
 }
 
+/** The first slide on the editor's stage; the page strip's thumbnail carries the same name. */
+function stageSlide(editor: Locator): Locator {
+  return editor.getByRole("group", { name: /^编辑模式 · / }).getByRole("img", { name: "Board.pptx · 第 1 页" });
+}
+
+/** The top bar's save status while it counts unsaved changes. */
+function unsavedStatus(editor: Locator, count: number): Locator {
+  return editor.getByRole("status").filter({ hasText: `${count} 处未保存的修改` });
+}
+
 test("a deck is edited in place, saved as version 2, checked for overflow and reopened without a second render", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await openDeck(page);
@@ -172,11 +183,11 @@ test("a deck is edited in place, saved as version 2, checked for overflow and re
   const editor = page.getByTestId("presentation-editor");
   await expect(editor).toBeVisible();
   await expect(editor.getByText(copy.editing_version.replace("{version}", "1"), { exact: false })).toBeVisible();
-  await expect(editor.getByRole("img", { name: "Board.pptx · 第 1 页" })).toBeVisible();
+  await expect(stageSlide(editor)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("1-edit-mode.png") });
 
   // A click selects; a second click edits the text where it is drawn (design §13.3).
-  const slide = editor.getByRole("img", { name: "Board.pptx · 第 1 页" });
+  const slide = stageSlide(editor);
   const before = await slide.boundingBox();
   const title = editor.getByRole("button", { name: /^文字：Quarterly review/ });
   await expect(editor.locator("[data-layout-ready]")).toHaveCount(1);
@@ -190,14 +201,14 @@ test("a deck is edited in place, saved as version 2, checked for overflow and re
   await expect(field).toBeFocused();
   await expect(field).not.toHaveAttribute("data-armed");
   await field.fill("Quarterly review for the whole year");
-  await expect(editor.getByText("1 处未保存的修改")).toBeVisible();
+  await expect(unsavedStatus(editor, 1)).toBeVisible();
   // Esc keeps the text and returns to the selection; the new text is painted on the slide.
   await page.keyboard.press("Escape");
   const selection = editor.getByRole("textbox", { name: /^文字：Quarterly review for the who.* · 未保存的第 1 处修改$/ });
   await expect(selection).toBeFocused();
   await expect(selection).toHaveAttribute("data-armed", "true");
   await expect(editor.locator("[data-painted='text']", { hasText: "Quarterly review for the whole year" })).toBeVisible();
-  // The save bar's space was kept, so the slide did not move.
+  // The save controls sit in the top bar, so the slide did not move.
   expect((await slide.boundingBox())?.y).toBe(before?.y);
   await page.screenshot({ path: test.info().outputPath("2-pending.png") });
 
@@ -207,7 +218,10 @@ test("a deck is edited in place, saved as version 2, checked for overflow and re
     artifact_id: "art_deck_1",
     edits: [{ kind: "text", key: "256:2", paragraph: 0, text: "Quarterly review for the whole year", expect: "Quarterly review" }],
   });
-  await expect(editor.getByText("第 1 页「Quarterly review for the who…」比原来长，在新预览里超出了文本框。")).toBeVisible();
+  // 修改记录 says what the save kept and which text now runs past its box.
+  await editor.getByRole("button", { name: shellCopy.panel_changes, exact: true }).click();
+  const changes = editor.getByRole("complementary", { name: new RegExp(shellCopy.panel_changes) });
+  await expect(changes.getByText("第 1 页「Quarterly review for the who…」比原来长，在新预览里超出了文本框。")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("3-saved.png") });
 
   await editor.getByRole("button", { name: copy.exit, exact: true }).click();
@@ -235,7 +249,9 @@ test("a table cell is edited on the slide where it is drawn", async ({ page }) =
   const table = editor.getByRole("button", { name: /^表格：/ });
   await table.click();
   await expect(editor.locator("input[data-armed]")).toBeFocused();
-  await expect(editor.locator("aside").getByText(copy.in_place_table_hint)).toBeVisible();
+  // The toolbar names the table and the cell that takes typing; the hidden field says how to edit it on the slide.
+  await expect(editor.getByRole("group", { name: /^选中的内容：表格/ })).toContainText("第 1 行 · Line");
+  await expect(editor.locator("input[data-armed]")).toHaveAccessibleDescription(copy.in_place_table_hint);
   // The cell that takes typing is outlined (design §13.7).
   await expect(editor.locator("[class*='cellTarget']")).toBeVisible();
 
@@ -253,7 +269,7 @@ test("a table cell is edited on the slide where it is drawn", async ({ page }) =
   await page.keyboard.press("Enter");
   await expect(editor.getByRole("textbox", { name: /^表格：.* · 未保存的第 1 处修改$/ })).toBeFocused();
   await expect(editor.locator("[data-painted='cell']", { hasText: "3,050" })).toBeVisible();
-  await expect(editor.getByText("1 处未保存的修改")).toBeVisible();
+  await expect(unsavedStatus(editor, 1)).toBeVisible();
 
   // Typing on the selected table continues in the cell it was in: a number is typed over, as in a
   // spreadsheet (design §13.7); Shift+Tab moves back to a text cell, where typing appends.
@@ -266,7 +282,7 @@ test("a table cell is edited on the slide where it is drawn", async ({ page }) =
   await page.keyboard.type("x");
   await expect(previous).toHaveValue("Bx");
   await page.keyboard.press("Escape");
-  await expect(editor.getByText("2 处未保存的修改")).toBeVisible();
+  await expect(unsavedStatus(editor, 2)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("9-cells-painted.png") });
 });
 
@@ -344,11 +360,15 @@ test("an input method types on a selected box from its first key", async ({ page
   await page.keyboard.press("Escape");
   await expect(editor.getByRole("button", { name: /^表格：.* · 未保存的第 2 处修改$/ })).toBeFocused();
   await expect(editor.getByRole("button", { name: /^表格：/ })).toHaveAttribute("aria-pressed", "false");
-  await expect(editor.getByText("2 处未保存的修改")).toBeVisible();
+  await expect(unsavedStatus(editor, 2)).toBeVisible();
 
-  // Leaving the selection by keyboard and coming back keeps it ready for an input method.
+  // Leaving the selection by keyboard and coming back keeps it ready for an input method. Shift+Tab
+  // reaches the current page in the page strip, Tab its 引用这一页 (shown once the page has focus),
+  // and the next Tab is back on the slide.
   await editor.locator('[data-element-key="256:2"]').click();
   await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(editor.getByRole("button", { name: "引用这一页 · 第 1 页" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(editor.locator("textarea[data-armed]")).toBeFocused();
   await client.send("Input.imeSetComposition", { text: "zhong", selectionStart: 5, selectionEnd: 5 });
@@ -390,7 +410,7 @@ test("slide marks stay visible, focus stays in the editor, and a low chart's dat
   await chart.click();
   const popover = editor.getByRole("dialog", { name: /Sales chart/ });
   await expect(popover).toBeVisible();
-  const slide = await editor.getByRole("img", { name: "Board.pptx · 第 1 页" }).boundingBox();
+  const slide = await stageSlide(editor).boundingBox();
   const placed = await popover.boundingBox();
   expect(placed && slide && placed.y + placed.height).toBeLessThanOrEqual((slide?.y ?? 0) + (slide?.height ?? 0));
   await expect(popover.getByRole("button", { name: "完成" })).toBeInViewport();
@@ -402,23 +422,26 @@ test("slide marks stay visible, focus stays in the editor, and a low chart's dat
   await editor.locator('[data-element-key="256:3"]').click();
   await page.keyboard.type("s");
   await page.keyboard.press("Escape");
-  await expect(editor.getByText("2 处未保存的修改")).toBeVisible();
+  await expect(unsavedStatus(editor, 2)).toBeVisible();
   await editor.getByRole("button", { name: copy.discard, exact: true }).click();
   const confirm = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: messages.canvas_object.guard_title }));
   await expect(confirm).toContainText("这 2 处修改还没保存");
   await confirm.getByRole("button", { name: messages.canvas_object.guard_discard, exact: true }).click();
-  await expect(editor.getByText("2 处未保存的修改")).toHaveCount(0);
+  await expect(unsavedStatus(editor, 2)).toHaveCount(0);
   await expect(editor.getByRole("group", { name: "编辑模式 · 第 1 / 1 页" })).toBeFocused();
 
-  // After a save, focus is on the summary of what was saved, and the slide stays where it was (design §13.7).
+  // After a save, focus is on 「继续修改」, which took the save button's place, and the slide stays where it was (design §13.7).
+  // The first-run guide line under the toolbar gives its row to what comes next, so the slide does not move.
+  await expect(editor.getByRole("status").filter({ hasText: copy.changes_footer_saved.replace("{version}", "2") })).toHaveCount(0);
   await editor.locator('[data-element-key="256:2"]').click();
   await page.keyboard.type("!");
   await page.keyboard.press("Escape");
-  const beforeSave = await editor.getByRole("img", { name: "Board.pptx · 第 1 页" }).boundingBox();
+  const beforeSave = await stageSlide(editor).boundingBox();
   await editor.getByRole("button", { name: copy.save_version, exact: true }).click();
   await expect(editor.getByText("已保存为第 2 版", { exact: false }).first()).toBeVisible();
-  await expect(page.locator(":focus")).toContainText("1 处修改已存为第 2 版");
-  expect((await editor.getByRole("img", { name: "Board.pptx · 第 1 页" }).boundingBox())?.y).toBe(beforeSave?.y);
+  await expect(editor.getByRole("button", { name: copy.edit_again, exact: true })).toBeFocused();
+  await expect(editor.getByRole("status").filter({ hasText: copy.changes_footer_saved.replace("{version}", "2") })).toBeVisible();
+  expect((await stageSlide(editor).boundingBox())?.y).toBe(beforeSave?.y);
 });
 
 test("several pages of a deck gather in one Composer chip and are sent as one reference", async ({ page }) => {
@@ -474,7 +497,7 @@ test("a page set loses one page at a time, and an element reference says which p
   const editor = page.getByTestId("presentation-editor");
   await expect(editor.getByText("已引用 2 页", { exact: true })).toBeVisible();
   await editor.locator('[data-element-key="256:2"]').click();
-  await editor.getByRole("button", { name: copy.reference_element, exact: true }).click();
+  await editor.getByRole("button", { name: copy.tool_reference_item, exact: true }).click();
   const replaced = page.getByText(/^已改为引用「.+」，第 1、3 页的引用已取消$/);
   await expect(replaced).toBeVisible();
   await expect(editor).toBeVisible();
@@ -523,22 +546,26 @@ test("on a phone, referencing pages stays on Results and a toast leads to the ch
   await expect(page.getByText("第 1、2 页", { exact: true }).first()).toBeVisible();
 });
 
-test("the narrow desktop layout swaps the page rail for a page switcher", async ({ page }) => {
+test("a picture is explained in the toolbar, a table not found on the render is edited beside it, and Esc asks before leaving", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await openDeck(page);
   await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
   const editor = page.getByTestId("presentation-editor");
-  await expect(editor.getByText("第 1 / 1 页")).toBeVisible();
+  await expect(editor.locator("[data-layout-ready]")).toHaveCount(1);
   await editor.getByRole("button", { name: /^图片：Logo/ }).click();
-  await expect(editor.getByText(copy.unsupported_title_picture)).toBeVisible();
+  await expect(editor.getByRole("group", { name: /^选中的内容：图片/ })).toContainText(copy.unsupported_title_picture);
   await page.screenshot({ path: test.info().outputPath("5-narrow-unsupported.png") });
-  // This table's text is not on the render, so its cells are edited in the inspector.
-  await editor.getByRole("button", { name: /^表格：/ }).click();
+  // This table's text is not on the render, so a second click opens its cells beside it.
+  const table = editor.getByRole("button", { name: /^表格：/ });
+  await table.click();
+  await table.click();
   await editor.getByRole("textbox", { name: "第 2 行第 2 列 · Sales" }).fill("3,050");
   await page.screenshot({ path: test.info().outputPath("6-narrow-table.png") });
+  // Esc closes the cells and keeps the table selected; the next Esc clears the selection, the one after asks before leaving.
   await page.keyboard.press("Escape");
-  await expect(editor.getByText("第 1 页可修改的内容")).toBeVisible();
   await expect(editor.getByRole("button", { name: /^表格：.* · 未保存的第 1 处修改$/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(editor.getByRole("group", { name: shellCopy.page_group, exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: messages.canvas_object.guard_keep, exact: true })).toBeVisible();
   // The guard says 「退出编辑」 and counts the changes (design §13.7).
@@ -546,9 +573,6 @@ test("the narrow desktop layout swaps the page rail for a page switcher", async 
   await page.screenshot({ path: test.info().outputPath("7-leave-guard.png") });
   await page.getByRole("button", { name: messages.canvas_object.guard_keep, exact: true }).click();
   await expect(editor).toBeVisible();
-  // Below 1024 px the list sits under the slide, and the guide says so.
-  await page.setViewportSize({ width: 960, height: 800 });
-  await expect(editor.getByText(copy.guide_text_below)).toBeVisible();
 });
 
 test("on a phone the slides are a list and elements are edited in sheets", async ({ page }) => {
@@ -591,7 +615,10 @@ test("a newer version while editing keeps the editor and its edits, and the save
   const state = await openDeck(page);
   await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
   const editor = page.getByTestId("presentation-editor");
-  await editor.getByRole("button", { name: /^表格：/ }).click();
+  // The table's text is not on the render: a second click opens its cells beside it.
+  const table = editor.getByRole("button", { name: /^表格：/ });
+  await table.click();
+  await table.click();
   await editor.getByRole("textbox", { name: "第 2 行第 2 列" }).fill("3,050");
 
   // An agent Turn saves version 2 meanwhile; returning to the window refreshes Results, which now lists version 2.
@@ -601,7 +628,7 @@ test("a newer version while editing keeps the editor and its edits, and the save
   await page.evaluate(() => { window.dispatchEvent(new Event("blur")); window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
   await page.waitForTimeout(1500);
   await expect(editor).toBeVisible();
-  await expect(editor.getByText("1 处未保存的修改")).toBeVisible();
+  await expect(unsavedStatus(editor, 1)).toBeVisible();
 
   await editor.getByRole("button", { name: copy.save_version, exact: true }).click();
   await expect(editor.getByText(/AI 在 .* 把这份文件存成了第 2 版（对话「把第 2 页的标题改成区域明细」）/)).toBeVisible();
@@ -616,20 +643,45 @@ test("a newer version while editing keeps the editor and its edits, and the save
   expect(state.saved).toMatchObject({ artifact_id: "art_deck_2", edits: [{ kind: "cell", text: "3,050", expect: "2,905" }] });
 });
 
-// The shared editor shell (PPT design §13.8, canvas Google 式排列), behind FEATURE_DOCX_INLINE_EDIT.
-async function enableShell(page: Page) {
-  await page.route("**/api/v1/auth/me", async (route: Route) => {
-    const response = await route.fetch();
-    const body = await response.json() as { capabilities?: Record<string, unknown> };
-    await route.fulfill({ response, json: { ...body, capabilities: { ...(body.capabilities ?? {}), docx_inline_edit: true } } });
-  });
-}
+// The shared editor shell's frame (PPT design §13.8, canvas Google 式排列).
 
-const shellCopy = messages.edit_shell;
+test("scrolling a long slide strip leaves the editor fixed over the conversation", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await openDeck(page, { pages: 16 });
+  await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Board.pptx" });
+  const editor = page.getByTestId("presentation-editor");
+  const strip = editor.getByRole("navigation", { name: copy.pages });
+  const first = strip.locator('[data-rail-page="1"]');
+  const last = strip.locator('[data-rail-page="16"]');
+  await expect(stageSlide(editor)).toBeInViewport();
+  const topBar = editor.getByRole("heading", { name: "Board.pptx" });
+  const initialTop = (await topBar.boundingBox())?.y;
+  expect(initialTop).toBeGreaterThanOrEqual(0);
+
+  await first.hover();
+  await page.mouse.wheel(0, 2400);
+  await expect.soft(last).toBeInViewport();
+  await expect.soft(first).toHaveAttribute("aria-current", "page");
+  await page.mouse.wheel(0, -2400);
+  await expect(first).toBeInViewport();
+
+  await first.focus();
+  await page.keyboard.press("End");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("PageDown");
+  const stage = editor.getByRole("group", { name: /^编辑模式 · / });
+  await expect(stage.getByRole("img", { name: "Board.pptx · 第 16 页" })).toBeInViewport();
+  await expect.soft(topBar).toBeInViewport();
+  expect.soft((await topBar.boundingBox())?.y).toBe(initialTop);
+  await expect.poll(() => dialog.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.screenshot({ path: test.info().outputPath("slide-strip-end.png") });
+});
 
 test("in the editor shell, a deck is edited on the slide, saved from the top bar and listed in 修改记录", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await enableShell(page);
   const state = await openDeck(page, { table: true, pages: 3 });
   await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
   const editor = page.getByTestId("presentation-editor");
@@ -655,9 +707,13 @@ test("in the editor shell, a deck is edited on the slide, saved from the top bar
   await expect(panel.getByText("Quarterly review for the whole year")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("shell-3-changes.png") });
 
+  await expect(page).toHaveURL(/[?&]result=art_deck_1(&|$)/);
   await editor.getByRole("button", { name: copy.save_version, exact: true }).click();
   await expect(editor.getByRole("button", { name: copy.edit_again, exact: true })).toBeFocused();
   await expect(editor.getByText("已保存为第 2 版", { exact: false }).first()).toBeVisible();
+  // The address follows the save while the editor stays open, so a reload or Back then Forward shows version 2.
+  await expect(page).toHaveURL(/[?&]result=art_deck_2(&|$)/);
+  await expect(editor.getByRole("button", { name: copy.edit_again, exact: true })).toBeVisible();
   expect(state.saved).toEqual({
     artifact_id: "art_deck_1",
     edits: [{ kind: "text", key: "256:2", paragraph: 0, text: "Quarterly review for the whole year", expect: "Quarterly review" }],
@@ -667,7 +723,6 @@ test("in the editor shell, a deck is edited on the slide, saved from the top bar
 
 test("in the editor shell, a refused save opens 修改记录 with the newer version's facts and keeps the edits", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await enableShell(page);
   const state = await openDeck(page);
   state.conflictOnce = true;
   await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
@@ -688,7 +743,6 @@ test("in the editor shell, a refused save opens 修改记录 with the newer vers
 for (const width of [1100, 960]) {
   test(`in the editor shell at ${width} px, an open panel pushes the page and hides the page strip`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await enableShell(page);
     await openDeck(page, { pages: 3 });
     await page.getByRole("button", { name: messages.artifact_viewer.edit_presentation, exact: true }).click();
     const editor = page.getByTestId("presentation-editor");

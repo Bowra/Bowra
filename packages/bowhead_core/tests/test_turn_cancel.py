@@ -1,6 +1,6 @@
 """M2.1 · Turn cancel 单元测试.
 
-设计文档: docs/M157-cancel-turn-design.md
+Stop contract: docs/design/chat-pipeline.en-US.md#explicit-stop-request
 
 覆盖:
 - Orchestrator.signal_cancel 幂等 / 返值正确

@@ -102,7 +102,7 @@ def _advance(monkeypatch, when):
     monkeypatch.setattr("bowhead_core.chat_reference_retention.datetime", Clock)
 
 
-async def test_session_delete_and_undo_do_not_restore_private_material(case):
+async def test_session_delete_purges_private_material_and_preserves_transcript(case):
     await _seed(case)
     await _second_plan(case)
     coordinator = SessionLifecycleCoordinator(SessionStore(str(case.path)), TerminalProtocolStore(str(case.path)))
@@ -127,20 +127,12 @@ async def test_session_delete_and_undo_do_not_restore_private_material(case):
             "source_deleted",
             2,
         )
-    assert (
-        await coordinator.revive(
-            session_id=case.scope.session_id,
-            actor_audit_ref=case.scope.user_id,
-            request_id="undo-reference",
-            expected_user_id=case.scope.user_id,
-        )
-    ).changed
     after = _facts(case.path)
     for table in ("chat_turn_user_sources", "chat_submission_receipts", "turns"):
         assert after[table] == before[table]  # Soft deletion is not transcript erasure.
     async with open_shared_ctx(str(case.path)) as db:
         await db.execute("BEGIN IMMEDIATE")
-        with pytest.raises(ValueError, match="reference_source_unavailable"):
+        with pytest.raises(ValueError, match="reference_scope_unavailable"):
             await _content(db, case, descriptor=case.descriptor.model_copy(update={"content_key": "late"}))
     assert await purge_expired_reference_material(case.path) == ReferenceRetentionResult()
 

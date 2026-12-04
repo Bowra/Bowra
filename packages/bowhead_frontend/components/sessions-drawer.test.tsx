@@ -11,9 +11,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
-import { archiveSession, fetchSessions, renameSession } from "@/lib/api";
+import { archiveSession, deleteSession, fetchSessions, renameSession } from "@/lib/api";
 import { fetchMe } from "@/lib/auth-api";
 import { resetSessionTitleOverridesForTest } from "@/lib/session-rename";
 import { sessionPages, sessionsResource } from "@/lib/use-sessions";
@@ -116,6 +117,7 @@ vi.mock("@/lib/api", () => ({
     ],
   }),
   archiveSession: vi.fn().mockResolvedValue(undefined),
+  deleteSession: vi.fn().mockResolvedValue(undefined),
   restoreSession: vi.fn().mockResolvedValue(undefined),
   pinSession: vi.fn(),
   unpinSession: vi.fn(),
@@ -188,6 +190,7 @@ describe("SessionsDrawer", () => {
     drawerRouter.push.mockReset();
     drawerRouter.replace.mockReset();
     vi.mocked(archiveSession).mockReset().mockResolvedValue(undefined);
+    vi.mocked(deleteSession).mockReset().mockResolvedValue(undefined);
     vi.mocked(fetchSessions).mockReset().mockResolvedValue({
       groups: [
         {
@@ -260,10 +263,11 @@ describe("SessionsDrawer", () => {
     render(<Harness />);
     fireEvent.click(screen.getByTestId("open-btn"));
     const entry = await screen.findByTestId("unified-drawer-nav-agents");
-    expect(entry.getAttribute("href")).toBe("/agents/manage/hired/");
-    expect(screen.getByTestId("unified-drawer-nav-my_agents").getAttribute("aria-current")).toBe("page");
+    expect(entry.tagName).toBe("BUTTON");
+    const myAgents = screen.getByTestId("unified-drawer-nav-my_agents");
+    expect(myAgents.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeTruthy();
-    fireEvent.click(entry);
+    fireEvent.click(myAgents);
     await waitFor(() => expect(window.location.href).toBe("/agents/manage/hired/"));
     expect(screen.queryByTestId("sessions-drawer")).toBeNull();
   });
@@ -402,7 +406,7 @@ describe("SessionsDrawer", () => {
     fireEvent.click(screen.getByTestId("open-btn"));
 
     const row = await screen.findByRole("button", { name: "更早的会话" });
-    expect(row.className).toContain("is-touch");
+    expect(row.closest(".ui-load-more")?.className).toContain("ui-load-more--touch");
     fireEvent.click(row);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
@@ -629,6 +633,23 @@ describe("SessionsDrawer", () => {
     expect(drawerRouter.push).not.toHaveBeenCalled();
   });
 
+  it("confirms deletion in the phone drawer before removing the current session", async () => {
+    drawerNavigationState.search = "session=s_1";
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("open-btn"));
+    const row = (await screen.findByText("Q3 营收分析")).closest(".unified-work-item")!;
+    fireEvent.keyDown(row.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "rail_delete_title…" }));
+
+    const confirmation = await screen.findByRole("dialog", { name: "rail_delete_confirm_title" });
+    expect(deleteSession).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmation).getByRole("button", { name: "rail_delete_title" }));
+
+    await waitFor(() => expect(deleteSession).toHaveBeenCalledWith("s_1"));
+    expect(drawerRouter.replace).toHaveBeenCalledWith("/");
+    expect(screen.queryByText("Q3 营收分析")).toBeNull();
+  });
+
   it("offers Rename first in the phone row menu and saves through the sessions API", async () => {
     vi.mocked(renameSession).mockResolvedValue({ id: "s_1", title: "Q3 复盘" });
     render(<Harness archiveEnabled />);
@@ -641,7 +662,7 @@ describe("SessionsDrawer", () => {
     );
     const items = await screen.findAllByRole("menuitem");
     expect(items[0].textContent).toBe("rail_rename_title…");
-    expect(items[items.length - 1].textContent).toBe("rail_delete_title");
+    expect(items[items.length - 1].textContent).toBe("rail_delete_title…");
     fireEvent.click(items[0]);
 
     const field = await screen.findByRole("textbox", { name: "rename_field_label" });

@@ -100,10 +100,13 @@ const PEER_FAILURE_MESSAGE_KEYS: Record<
 };
 
 /**
- * Agent-to-agent messaging and new-presentation codes the server forwards on a failed step.
+ * Agent-to-agent messaging, new-presentation and result-lookup codes the server forwards on a failed step.
  * Each family shares one sentence that says what happened and what the user can do.
  */
-const COLLABORATION_AND_DECK_ERROR_KEYS: Record<string, `collab_errors.${string}` | `deck_errors.${string}`> = {
+const COLLABORATION_AND_DECK_ERROR_KEYS: Record<
+  string,
+  `collab_errors.${string}` | `deck_errors.${string}` | `lookup_errors.${string}`
+> = {
   collaboration_unresolved: "collab_errors.waiting",
   collaboration_arguments_invalid: "collab_errors.format",
   collaboration_coordination_reply_only: "collab_errors.format",
@@ -141,6 +144,8 @@ const COLLABORATION_AND_DECK_ERROR_KEYS: Record<string, `collab_errors.${string}
   invalid_deck_arguments: "deck_errors.invalid",
   deck_validation_failed: "deck_errors.invalid",
   deck_delivery_missing: "deck_errors.missing",
+  find_results_unavailable: "lookup_errors.unavailable",
+  report_conversation_unavailable: "lookup_errors.report_unavailable",
 };
 
 /** A bare machine identifier ("wallclock_exceeded", "peer.timeout") — never shown as a sentence. */
@@ -430,7 +435,9 @@ function StepFromView({ s, agentName }: StepFromViewProps) {
         // Historical receipts may contain crossed model-authored labels. Use the
         // native filename for every file action, including replay and tooltips.
         if (artifact.dataRole === "stdout") {
-          const downloadLabel = tResults("download_object", { filename });
+          // The chip names what the file holds (the run's printed output); the stored filename stays in the
+          // name and tooltip and is still the downloaded file's name.
+          const downloadLabel = tResults("download_run_output", { filename });
           return (
             <a
               key={artifact.artifactId}
@@ -441,7 +448,7 @@ function StepFromView({ s, agentName }: StepFromViewProps) {
               title={downloadLabel}
             >
               <span aria-hidden><CharIcon ch="↓" aria-hidden /></span>
-              <span>{filename}</span>
+              <span>{tResults("run_output")}</span>
             </a>
           );
         }

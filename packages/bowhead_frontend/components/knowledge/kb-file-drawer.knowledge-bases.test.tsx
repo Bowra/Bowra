@@ -1,5 +1,5 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): file details rows "所属知识库" / "谁能访问" and "移到其他知识库…" (PRD §4.5,
-// mockup ⑥), plus M7 (chunk text without HTML tags or Markdown code fences). Switch off: today's drawer.
+// Knowledge bases: file details rows "所属知识库" / "谁能访问" and "移到其他知识库…" (PRD §4.5, mockup ⑥), plus M7
+// (chunk text without HTML tags or Markdown code fences).
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -13,7 +13,6 @@ import { openRowMenu } from "@/__tests__/row-actions";
 import { SPACES_FIXTURE, directoryFixture, knowledgeBase } from "./bases/kb-target-picker.fixtures";
 
 const mocks = vi.hoisted(() => ({
-  knowledgeBases: true,
   directory: null as ReturnType<typeof directoryFixture> | null,
   members: vi.fn(),
   getKnowledgeBase: vi.fn(),
@@ -27,7 +26,7 @@ vi.mock("@/lib/kb-api", async (importOriginal) => ({
 }));
 vi.mock("mammoth", () => ({ convertToHtml: () => Promise.reject(new Error("not a DOCX archive")) }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { capabilities: { knowledge_bases: mocks.knowledgeBases } } }),
+  useOptionalAuthSession: () => ({ me: { capabilities: {} } }),
 }));
 vi.mock("@/lib/use-space", () => ({
   useSpaceSelection: () => ({ items: SPACES_FIXTURE, activeId: "ws_1", loading: false, error: null, setActiveId: () => {}, refresh: () => {} }),
@@ -77,7 +76,7 @@ function file(overrides: Partial<KbFileDTO> = {}): KbFileDTO {
   } as KbFileDTO;
 }
 
-function renderDrawer(f: KbFileDTO, props: { onMove?: () => void; onChangeScope?: () => void } = {}) {
+function renderDrawer(f: KbFileDTO, props: { onMove?: () => void } = {}) {
   render(
     <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
       <KbFileDrawer file={f} onClose={vi.fn()} onDeleted={() => undefined} {...props} />
@@ -96,7 +95,6 @@ function summary(people: number, edit: number) {
 }
 
 beforeEach(() => {
-  mocks.knowledgeBases = true;
   mocks.directory = directoryFixture();
   mocks.members.mockReset();
   mocks.members.mockResolvedValue(summary(12, 3));
@@ -105,12 +103,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("KbFileDrawer · knowledge bases on", () => {
+describe("KbFileDrawer · knowledge bases", () => {
   it("shows the knowledge base as a link and who has access, with View members", async () => {
     renderDrawer(file());
     openTab("详情");
     expect(screen.getByText("所属知识库")).toBeInTheDocument();
-    expect(screen.queryByText(messagesZh.knowledge_base.drawer.meta_scope)).toBeNull();
     expect(screen.getByRole("link", { name: "门店运营手册" })).toHaveAttribute("href", "/knowledge/base/?id=kb_ops");
     const access = screen.getByTestId("kb-drawer-access");
     expect(access).toHaveTextContent("空间成员可使用");
@@ -145,15 +142,12 @@ describe("KbFileDrawer · knowledge bases on", () => {
     expect(mocks.getKnowledgeBase).toHaveBeenCalledWith("kb_other");
   });
 
-  it("offers 移到其他知识库… in the ⋯ menu instead of 更改可见范围", async () => {
+  it("offers 移到其他知识库… in the ⋯ menu", async () => {
     const onMove = vi.fn();
-    const onChangeScope = vi.fn();
-    renderDrawer(file(), { onMove, onChangeScope });
+    renderDrawer(file(), { onMove });
     const menu = await openRowMenu(MENU);
-    expect(within(menu).queryByRole("menuitem", { name: messagesZh.knowledge_base.drawer.change_scope })).toBeNull();
     fireEvent.click(within(menu).getByRole("menuitem", { name: messagesZh.knowledge_bases.drawer.move }));
     expect(onMove).toHaveBeenCalledOnce();
-    expect(onChangeScope).not.toHaveBeenCalled();
   });
 
   it("keeps the move entry disabled with the reason when the file may not be moved", async () => {
@@ -177,21 +171,5 @@ describe("KbFileDrawer · knowledge bases on", () => {
     expect(cards[0].textContent).not.toContain("<p>");
     expect(cards[1]).toHaveTextContent("# 开业前 1 天");
     expect(cards[1].textContent).not.toContain("```");
-  });
-});
-
-describe("KbFileDrawer · knowledge bases off", () => {
-  it("keeps 可见范围 and 更改可见范围 and ignores onMove", async () => {
-    mocks.knowledgeBases = false;
-    const onChangeScope = vi.fn();
-    renderDrawer(file(), { onMove: vi.fn(), onChangeScope });
-    openTab("详情");
-    expect(screen.getByText(messagesZh.knowledge_base.drawer.meta_scope)).toBeInTheDocument();
-    expect(screen.queryByText("所属知识库")).toBeNull();
-    const menu = await openRowMenu(MENU);
-    expect(within(menu).queryByRole("menuitem", { name: messagesZh.knowledge_bases.drawer.move })).toBeNull();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: messagesZh.knowledge_base.drawer.change_scope }));
-    expect(onChangeScope).toHaveBeenCalledOnce();
-    expect(mocks.members).not.toHaveBeenCalled();
   });
 });

@@ -241,7 +241,7 @@ def test_registries_and_the_erasure_policy_match_the_migrated_schema(tmp_path):
     for table in ("kb_knowledge_bases", "kb_knowledge_base_members"):
         assert APPENDED_TABLES[table] == ("files", MIGRATION.revision)
         assert table in DOMAIN_TABLES["files"]
-    assert APPENDED_COLUMNS["kb_files"] == (("knowledge_base_id",), MIGRATION.revision)
+    assert APPENDED_COLUMNS["kb_files"] == ((("knowledge_base_id",), MIGRATION.revision),)
     path = tmp_path / "kb_files.db"
     command.upgrade(_config(path, "files"), MIGRATION.revision)
     policy_path = Path(knowledge_base_store.__file__).parents[1] / "account_erasure_policy.json"

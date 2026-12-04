@@ -66,6 +66,7 @@ import {
 } from "@/lib/auth-api";
 import { appPath } from "@/lib/base-path";
 import { AppShell } from "@/components/shell/AppShell";
+import type { ActiveSidebarDestination } from "@/lib/sidebar-nav";
 import { PageStateHeading } from "@/components/shell/PageStateHeading";
 import { Topbar } from "@/components/shell/Topbar";
 import { HomeWorkSurface, homePageTitleKey } from "@/components/home/HomeWorkSurface";
@@ -78,6 +79,7 @@ import {
 } from "@/components/chat/v2-composer";
 import { ComposerRecoveryNotice } from "@/components/chat/composer-recovery-notice";
 import { CreateToolCard } from "@/components/canvas/sections/create-tool-card";
+import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
 import { useConnectorPresets } from "@/lib/use-connector-presets";
 import { CreateSubagentCard } from "@/components/canvas/sections/create-subagent-card";
 import { SubagentManualDraftBootstrap } from "@/components/canvas/sections/subagent-manual-draft-bootstrap";
@@ -135,7 +137,6 @@ import {
   archiveSession,
   cancelTurn,
   deleteSession,
-  undeleteSession,
   fetchCanvasBySession,
   fetchSessionChatExecutionPreflight,
   fetchSessionDetail,
@@ -308,6 +309,8 @@ import type {
 
 const SSE_MODE = (process.env.NEXT_PUBLIC_BOWHEAD_SSE_MODE ?? "mock") as "sse" | "mock";
 const FALLBACK_WORKSPACE = process.env.NEXT_PUBLIC_BOWHEAD_WORKSPACE_ID ?? "1";
+/** Sidebar item while an Agent is created or its draft is open on Home (P1 tech design §3). */
+const AGENT_CREATION_SIDEBAR_DESTINATION: ActiveSidebarDestination = { primaryId: "agents", leafId: "my_agents" };
 type CanvasBySessionDTO = Awaited<ReturnType<typeof fetchCanvasBySession>>;
 type PendingChatActionController = {
   action: ComposerChatAction;
@@ -2905,6 +2908,9 @@ function CanvasHomeInner() {
     submissionWireSnapshot: pendingSendWireSnapshot ?? recoveredSubmission?.wireSnapshot ?? null,
     onWorkspaceSettingsTurnAccepted: settingsBridge?.acceptTurn,
     onWorkspaceSettingsAccessDenied: settingsBridge?.denyBinding,
+    // SendInitErrorBanner shows the reason unless a recovered submission or chat action owns the composer, so the
+    // runner skips its toast exactly when the strip will state it (same condition as the strip below).
+    sendInitFailureShownOnPage: () => recoveredChatActionRef.current === null && recoveredSubmissionRef.current === null,
     replaySourceTurnId: pendingReplaySourceTurnId,
     chatAction: chatActionAttempt?.action ?? null,
     chatActionWorkspaceId: chatActionAttempt?.workspaceId ?? null,
@@ -2995,6 +3001,12 @@ function CanvasHomeInner() {
   // Local open state seeded by a fresh runner.createToolOpen identity (the runner state isn't
   // cleared; we gate rendering on the local flag so closing the card doesn't re-trigger).
   const [createCardOpen, setCreateCardOpen] = useState(false);
+  const [createCardDirty, setCreateCardDirty] = useState(false);
+  const closeCreateCard = useCallback(() => {
+    setCreateCardOpen(false);
+    setCreateCardDirty(false);
+  }, []);
+  const { requestClose: requestCloseCreateCard, guardDialog: createCardGuardDialog } = useDirtyCloseGuard(createCardDirty, closeCreateCard);
   const [createCardHint, setCreateCardHint] = useState<string | null>(null);
   const [createCardKind, setCreateCardKind] = useState<"openapi" | "mcp" | null>(null);
   // external-capability-onboarding §3.1 — curated preset catalog, fetched when the card opens.
@@ -4771,11 +4783,6 @@ function CanvasHomeInner() {
     return "success" as const;
   };
 
-  const handleUndeleteSession = async (sid: string) => {
-    await undeleteSession(sid);
-    notifySessionListChanged();
-  };
-
   // A conversation belongs to the Space it was created in, while the next message is sent with the tab's
   // Space. Choosing another Space in this tab (the picker already confirmed unsaved Canvas changes) therefore
   // leaves the open or opening conversation for New Work in the chosen Space, instead of keeping a conversation
@@ -4822,6 +4829,10 @@ function CanvasHomeInner() {
   // The composer on screen: New work's (also while an editor is open before the first message) or the conversation's.
   const composerSurface: "home" | "workbench" = runner.started || showingReportOnly ? "workbench" : "home";
   const agentCreationActive = agentCreation !== null && composerSurface === "home" && !sessionLoading && !activeSessionId;
+  // Creating an Agent happens on Home's route, so the page tells the sidebar it belongs to 智能体 › 我的智能体
+  // (the route would select 新工作); an Agent draft open on Home without a conversation counts too.
+  const agentCreationInSidebar = agentCreationActive
+    || (Boolean(selectedAgentObject) && composerSurface === "home" && !sessionLoading && !activeSessionId);
   // Sending (the runner starts a session) or opening a session ends creation mode.
   useEffect(() => {
     if (runner.started || activeSessionId) setAgentCreation(null);
@@ -5749,7 +5760,6 @@ function CanvasHomeInner() {
       onRestore={() => handleRestoreSession(menuSessionId)}
       archiveDisabledReason={runner.running ? tSessionMenu("rail_archive_running_error") : null}
       onDelete={() => handleDeleteSession(menuSessionId)}
-      onUndelete={() => handleUndeleteSession(menuSessionId)}
       deleteDisabledReason={runner.running ? tSessionMenu("rail_delete_running_error") : null}
       onRename={currentSessionItem ? () => setRenamingSessionId(currentSessionItem.id) : undefined}
     />
@@ -5769,6 +5779,7 @@ function CanvasHomeInner() {
     {trialChat.dialogs}
     <AppShell
       onNewSession={handleNewSession}
+      sidebarDestination={agentCreationInSidebar ? AGENT_CREATION_SIDEBAR_DESTINATION : undefined}
       mobileActions={sessionMenu}
       mobileTitle={topbarTitle}
       // 116 phone: the top bar said "New work" while a session was loading. Until the session (or its list
@@ -5792,7 +5803,6 @@ function CanvasHomeInner() {
         onArchive: handleArchiveSession,
         onRestore: handleRestoreSession,
         onDelete: handleDeleteSession,
-        onUndelete: handleUndeleteSession,
       }}
       topbar={
         <Topbar
@@ -6060,7 +6070,7 @@ function CanvasHomeInner() {
             overflowY: "auto",
           }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setCreateCardOpen(false);
+            if (e.target === e.currentTarget) requestCloseCreateCard();
           }}
         >
           <div style={{ width: "100%", maxWidth: 560 }}>
@@ -6068,9 +6078,11 @@ function CanvasHomeInner() {
               specUrlHint={createCardHint}
               kindHint={createCardKind}
               presets={connectorPresets}
-              onClose={() => setCreateCardOpen(false)}
+              onClose={requestCloseCreateCard}
+              onDirtyChange={setCreateCardDirty}
             />
           </div>
+          {createCardGuardDialog}
         </div>
       ) : null}
 

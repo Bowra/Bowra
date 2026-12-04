@@ -1,4 +1,4 @@
-"""知识库文件路由：个人文件归属按 scope_id、范围变更迁移失败回滚、单条分块读取。
+"""Knowledge base file routes: personal file ownership follows scope_id, and single chunk reads.
 
 真 KbFilesStore + 真 KbStore（chromadb 临时目录）；只替身当前用户与原件存储。
 """
@@ -113,68 +113,6 @@ async def test_admin_owns_a_file_moved_into_their_personal_scope(env) -> None:
         resp = env.client.get(path)
         assert resp.status_code == 404, path
         assert _code(resp) == "kb_file_not_found"
-
-
-# ─── Scope change: migration failure rolls back SQL ─────────
-
-
-class _FailingDeleteColl:
-    def __init__(self, inner) -> None:
-        self._inner = inner
-
-    def delete(self, *_a, **_kw):
-        raise RuntimeError("vector store down")
-
-    def __getattr__(self, name: str):
-        return getattr(self._inner, name)
-
-
-async def test_scope_change_rolls_back_when_vector_store_fails_midway(env, monkeypatch) -> None:
-    """空间→团队跨集合迁移时旧集合删除失败：结构化错误，SQL 范围回到空间，分块全部仍在空间集合。"""
-    file_id, chunk_ids = await env.index(scope="space", scope_id=WS, uploaded_by=ADMIN.id, contents=["甲", "乙"])
-    real_routing = env.store._routing_collection
-
-    async def _routing(scope, workspace_id, team_id, *, create):
-        coll = await real_routing(scope, workspace_id, team_id, create=create)
-        return _FailingDeleteColl(coll) if coll is not None and scope != "team" else coll
-
-    monkeypatch.setattr(env.store, "_routing_collection", _routing)
-
-    resp = env.client.patch(
-        f"/api/v1/kb/files/{file_id}/scope",
-        json={"new_scope": "team", "new_scope_id": TEAM},
-        headers={"X-Space-Id": WS},
-    )
-
-    assert resp.status_code == 500
-    assert _code(resp) == "kb_scope_change_failed"
-    monkeypatch.setattr(env.store, "_routing_collection", real_routing)
-    row = await env.files.get(file_id)
-    assert row is not None and (row.scope, row.scope_id, row.workspace_id) == ("space", WS, WS)
-    assert sorted(cid for cid, _, _ in await env.store.list_active_chunks(row)) == sorted(chunk_ids)
-    team_view = row.model_copy(update={"scope": "team", "scope_id": TEAM, "workspace_id": ""})
-    assert await env.store.list_active_chunks(team_view) == []
-
-
-async def test_scope_change_rolls_back_on_unexpected_vector_store_error(env, monkeypatch) -> None:
-    """迁移抛出非迁移类异常（如向量库连接错误）也回滚并返回结构化错误，而不是裸 500。"""
-    file_id, _ = await env.index(scope="space", scope_id=WS, uploaded_by=ADMIN.id, contents=["甲"])
-
-    async def _boom(**_kw):
-        raise ConnectionError("chroma unreachable")
-
-    monkeypatch.setattr(env.store, "update_chunks_scope", _boom)
-
-    resp = env.client.patch(
-        f"/api/v1/kb/files/{file_id}/scope",
-        json={"new_scope": "team", "new_scope_id": TEAM},
-        headers={"X-Space-Id": WS},
-    )
-
-    assert resp.status_code == 500
-    assert _code(resp) == "kb_scope_change_failed"
-    row = await env.files.get(file_id)
-    assert row is not None and (row.scope, row.scope_id) == ("space", WS)
 
 
 # ─── GET /files/{id}/chunks?chunk_id= ──────────────────

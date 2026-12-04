@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { AppShell } from "@/components/shell/AppShell";
+import { AdminRouteState } from "@/components/shell/AdminRouteState";
 import { Topbar } from "@/components/shell/Topbar";
 import { administrationDestinationsForUser } from "@/lib/navigation-centers";
 import { fetchMe } from "@/lib/auth-api";
@@ -18,6 +19,9 @@ type EntryState = "loading" | "denied" | "error";
  * The standalone IA names a management-console destination but does not define
  * a new dashboard. Route to the first existing destination the current role can
  * actually open, while preserving every leaf URL for deep links and bookmarks.
+ *
+ * Until it redirects, it reads like the other admin pages: AdminRouteState keeps the title in the page head and says
+ * what is happening (checking access, no destination, or the check failed with a Retry).
  */
 export function AdministrationEntry() {
   const router = useAppRouter();
@@ -59,24 +63,15 @@ export function AdministrationEntry() {
       topbar={<Topbar titleSlot={<span className="title">{title}</span>} />}
     >
       <div className="administration-entry">
-        {state === "loading" ? (
-          <p role="status">{t("loading")}</p>
-        ) : null}
-        {state === "denied" ? (
-          <p role="alert">{t("access_denied")}</p>
-        ) : null}
-        {state === "error" ? (
-          <div>
-            <p role="alert">{t("load_failed")}</p>
-            <button
-              type="button"
-              className="settings-inline-retry"
-              onClick={() => setRetryTick((current) => current + 1)}
-            >
-              {t("retry")}
-            </button>
-          </div>
-        ) : null}
+        {/* Keyed by state, so each state is a new live region and is announced (a failure as an alert). */}
+        <AdminRouteState
+          key={state}
+          title={title}
+          tone={state === "denied" ? "forbidden" : state}
+          action={state === "error" ? { label: t("retry"), onClick: () => setRetryTick((current) => current + 1) } : undefined}
+        >
+          {state === "loading" ? t("loading") : state === "denied" ? t("access_denied") : t("load_failed")}
+        </AdminRouteState>
       </div>
     </AppShell>
   );

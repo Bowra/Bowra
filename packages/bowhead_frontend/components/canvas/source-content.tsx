@@ -18,6 +18,7 @@ import type { ChartSpec } from "@/lib/chart/types";
 import { formatDateTime } from "@/lib/locale";
 import { Markdown } from "@/lib/md";
 import { HighlightedCode } from "@/components/highlighted-code";
+import { Disclosure } from "@/components/ui/disclosure";
 import { parseNumberCell, type CodeRunSection, type SourceBlock, type SourceTable } from "@/lib/source-content";
 
 /** Text excerpts stay bounded like before; tables carry their own row cap. */
@@ -148,9 +149,8 @@ export function SourceRunCode({ run }: { run: CodeRunSection }) {
   const code = run.code || run.sql || "";
   if (!code) return null;
   return (
-    <details className="source-panel-block source-panel-run-code" data-testid="source-panel-run-code">
-      <summary>{t("run_code")}</summary>
+    <Disclosure className="source-panel-block source-panel-run-code" summary={t("run_code")}>
       <pre className="legacy-source-panel-preview"><code className="hljs"><HighlightedCode code={code} lang={run.code ? run.lang : "sql"} /></code></pre>
-    </details>
+    </Disclosure>
   );
 }

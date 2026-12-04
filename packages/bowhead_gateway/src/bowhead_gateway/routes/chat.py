@@ -566,7 +566,7 @@ class ChatSendRequest(BaseModel):
     client_info: dict[str, str] = Field(default_factory=dict)
     user_profile: UserProfileHint | None = None
     # M2.2: user's Composer model-picker (provider, model) passes through TurnRequest to
-    # routing_resolver's user_pref priority tier (M2.3). See docs/M157-routing-user-pref-design.md.
+    # routing_resolver's user_pref priority tier (M2.3). See docs/design/chat-pipeline.en-US.md#composer-model-preference.
     preferred_provider: str | None = None
     preferred_model: str | None = None
     # Planning Mode (BOWHEAD_PLANNING_MODE) — composer mode selector. "planning"

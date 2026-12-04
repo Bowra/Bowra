@@ -42,7 +42,7 @@ describe("KbUploadModal · kb_vision 现场提示", () => {
 
   it("kb_vision=disabled 时在上传入口显示「未开启」警示", async () => {
     mocks.fetchKbCapabilities.mockResolvedValue(caps("disabled"));
-    renderIntl(<KbUploadModal defaultScope="personal" onClose={() => {}} onUploaded={() => {}} />);
+    renderIntl(<KbUploadModal onClose={() => {}} onUploaded={() => {}} />);
     await waitFor(() => {
       expect(screen.getByTestId("kb-vision-degraded-hint")).toHaveTextContent("视觉解析未开启");
     });
@@ -51,7 +51,7 @@ describe("KbUploadModal · kb_vision 现场提示", () => {
 
   it("kb_vision=invalid 时显示「配置无效」变体", async () => {
     mocks.fetchKbCapabilities.mockResolvedValue(caps("invalid"));
-    renderIntl(<KbUploadModal defaultScope="personal" onClose={() => {}} onUploaded={() => {}} />);
+    renderIntl(<KbUploadModal onClose={() => {}} onUploaded={() => {}} />);
     await waitFor(() => {
       expect(screen.getByTestId("kb-vision-degraded-hint")).toHaveTextContent("视觉解析配置无效");
     });
@@ -59,7 +59,7 @@ describe("KbUploadModal · kb_vision 现场提示", () => {
 
   it("kb_vision=enabled 时不出现提示", async () => {
     mocks.fetchKbCapabilities.mockResolvedValue(caps("enabled"));
-    renderIntl(<KbUploadModal defaultScope="personal" onClose={() => {}} onUploaded={() => {}} />);
+    renderIntl(<KbUploadModal onClose={() => {}} onUploaded={() => {}} />);
     await waitFor(() => {
       expect(mocks.fetchKbCapabilities).toHaveBeenCalled();
     });
@@ -68,7 +68,7 @@ describe("KbUploadModal · kb_vision 现场提示", () => {
 
   it("能力状态取不到（null）时静默无提示", async () => {
     mocks.fetchKbCapabilities.mockResolvedValue(null);
-    renderIntl(<KbUploadModal defaultScope="personal" onClose={() => {}} onUploaded={() => {}} />);
+    renderIntl(<KbUploadModal onClose={() => {}} onUploaded={() => {}} />);
     await waitFor(() => {
       expect(mocks.fetchKbCapabilities).toHaveBeenCalled();
     });

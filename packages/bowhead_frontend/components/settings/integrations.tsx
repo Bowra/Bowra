@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
-import { Plug, RefreshCw, Spinner } from "@/components/icons";
+import { Plug, RefreshCw } from "@/components/icons";
 import {
   fetchIntegrationOverview,
   type IntegrationOverviewItemDTO,
@@ -11,6 +11,10 @@ import {
 } from "@/lib/api";
 import { teamSettingsPath } from "@/lib/team-settings-paths";
 import { useAppRouter } from "@/lib/use-app-router";
+import { SettingsHeaderSlot } from "@/components/settings/settings-shell";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/state-block";
 
 import { withUiHooks } from "./ui-hook-classes";
 import rawStyles from "./integration-pages.module.css";
@@ -100,32 +104,28 @@ export function SettingsIntegrations() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.pageHeader}>
-        <div>
-          <h1 className="ui-page-title">{t("title")}</h1>
-          <p className="ui-page-desc">{t("overview_description")}</p>
-        </div>
-        <button
-          className={styles.refreshButton}
-          type="button"
-          disabled={loading}
-          onClick={() => void load()}
-        >
-          {loading ? (
-            <Spinner className={styles.spinner} aria-hidden="true" />
-          ) : (
-            <RefreshCw size={14} aria-hidden="true" />
-          )}
-          {loading ? t("refreshing") : t("refresh")}
-        </button>
-      </header>
+      {/* The route draws the head (title, description) through the role check; the page adds Refresh. While loading,
+       * the button shows the shared spinner in place of its arrow. */}
+      <SettingsHeaderSlot
+        actions={
+          <Button
+            variant="secondary"
+            icon={loading ? undefined : RefreshCw}
+            loading={loading}
+            // aria-disabled rather than disabled, so the button keeps focus while the overview reloads.
+            aria-disabled={loading || undefined}
+            onClick={() => {
+              if (!loading) void load();
+            }}
+          >
+            {loading ? t("refreshing") : t("refresh")}
+          </Button>
+        }
+      />
       {error ? (
-        <div className={`${styles.statusBanner} ${styles.statusBannerWarn}`}>
-          <div>
-            <strong>{t("overview_load_failed")}</strong>
-            <p>{t("overview_load_failed_description")}</p>
-          </div>
-        </div>
+        <Banner tone="warning" title={t("overview_load_failed")}>
+          {t("overview_load_failed_description")}
+        </Banner>
       ) : null}
       {(!loading && !error) || visibleProviders.length > 0 ? (
         <>
@@ -177,9 +177,8 @@ function ProviderSection({
           ))}
         </div>
       ) : (
-        <section className={styles.callbackCard}>
-          <p>{empty}</p>
-        </section>
+        // Nothing in this group yet: one line under its heading; the page shows it on arrival, so it is not announced.
+        <EmptyState layout="inline" title={empty} announce="off" />
       )}
     </>
   );

@@ -10,7 +10,7 @@ Ce guide vous aide lorsqu’un message indique que vos crédits sont épuisés o
 - Le coût dépend du contenu réellement traité pendant un échange et est appliqué à sa fin.
 - Les nouveaux travaux comptent séparément les jetons d’entrée, les entrées servies depuis le cache et les sorties de chaque modèle. Chaque nombre est multiplié par le coefficient enregistré pour l’appel, puis les résultats sont additionnés, divisés par 1 000 et arrondis une seule fois à l’entier supérieur. Les trois coefficients valent 1 par défaut ; les anciennes écritures gardent leur calcul initial. Si un fournisseur déclare les jetons en cache séparément de l’entrée, le résultat peut changer même avec trois coefficients à 1.
 - Pour lancer une analyse, il faut à la fois un solde personnel disponible et des crédits dans le solde de l’équipe.
-- Les allocations mensuelles sont réinitialisées avec l’abonnement. Les crédits inutilisés ne sont pas reportés.
+- Au début de chaque période mensuelle, les soldes personnels et la réserve de l’équipe sont rechargés jusqu’à leur allocation mensuelle. Les soldes égaux ou supérieurs à cette allocation sont reportés intégralement.
 
 ## Vérifier un solde épuisé et reprendre
 
@@ -30,5 +30,7 @@ Pour les propriétaires et administrateurs d’équipe :
 Vous pouvez aussi modifier directement l’allocation, l’abonnement ou le solde d’un membre. Vérifiez que son **Solde / allocation** est à jour. Un solde négatif est d’abord compensé. Un solde d’équipe à zéro bloque les nouvelles analyses pour tous, même si certains membres disposent encore de crédits personnels.
 
 Dans le détail de consommation d’un membre, la colonne du modèle indique les modèles enregistrés pour les nouveaux débits. Développez une ligne pour voir les trois catégories de jetons et leurs coefficients ; plusieurs modèles apparaissent séparément. Une consommation sans appel de modèle confirmé apparaît comme modèle inconnu avec des coefficients de 1. Les anciennes écritures peuvent ne pas indiquer de modèle. L’export CSV du membre contient également les modèles et leur consommation enregistrée.
+
+Utilisez **Réinitialisation périodique** pour appliquer la même règle de recharge à la réserve de l’équipe et aux membres actifs. Vous pouvez utiliser les allocations actuelles ou les actualiser selon les valeurs par défaut de l’abonnement. Vérifiez l’aperçu avant de confirmer. Si le chargement échoue, sélectionnez **Réessayer**. La réinitialisation manuelle est possible une fois toutes les 24 heures.
 
 Voir aussi : [Rôles et autorisations de l’équipe](permissions/team-roles.fr-FR.md).

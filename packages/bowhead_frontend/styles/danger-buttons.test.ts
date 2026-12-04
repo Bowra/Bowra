@@ -496,11 +496,6 @@ const CONTROLS: Control[] = [
     html: '<div class="memory-v2-privacy-grid"><div class="memory-v2-privacy-danger"><button data-probe class="memory-v2-text-button">Delete all</button></div></div>',
   },
   { name: "memory empty trash .memory-v2-clear-trash", look: "text", html: '<div class="memory-v2-state-tabs"><button data-probe class="is-danger memory-v2-clear-trash">Empty trash</button></div>' },
-  {
-    name: "memory confirm .memory-modal-actions .danger",
-    look: "solid",
-    html: '<div role="dialog" class="memory-modal"><div class="memory-modal-actions"><button>Cancel</button><button data-probe class="danger">Delete</button></div></div>',
-  },
   { name: "credits .credits-btn--danger (page)", look: "text", html: '<button data-probe class="credits-btn credits-btn--danger">Reset</button>' },
   {
     name: "credits reset confirm .credits-modal-foot",
@@ -513,11 +508,10 @@ const CONTROLS: Control[] = [
     html: '<div role="dialog" class="legacy-share-revoke"><div class="legacy-share-revoke-foot"><button data-probe class="legacy-share-btn legacy-share-btn--danger">Stop sharing</button></div></div>',
   },
   {
-    name: "agent dialog .am-danger-confirm",
+    name: "agent unhire confirm: Button danger in the .am-dialog footer",
     look: "solid",
-    html: '<div role="dialog" class="am-dialog"><footer><button data-probe class="am-danger-confirm">Disable</button></footer></div>',
+    html: '<div role="dialog" class="am-dialog"><footer><button class="settings-button settings-button--secondary settings-button--md">Cancel</button><button data-probe class="settings-button settings-button--danger settings-button--md">Disable</button></footer></div>',
   },
-  { name: "agent management .am-danger-action", look: "text", html: '<div class="am-management-actions"><button data-probe class="am-danger-action">Unhire</button></div>' },
   { name: "floating menu item .is-danger", look: "text", html: '<div role="menu" class="app-floating-menu"><button role="menuitem" data-probe class="app-floating-menu-item is-danger">Delete</button></div>' },
   {
     name: "row actions menu item",

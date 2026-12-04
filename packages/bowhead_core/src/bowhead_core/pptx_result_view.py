@@ -1030,13 +1030,16 @@ async def _render_pdf(data: bytes) -> tuple[bytes | None, str]:
     from pathlib import Path
 
     import anyio
+    from bowhead_skill.runtime import _resolve_workdir_root
 
-    root, url, token = (
-        os.environ.get(name, "") for name in ("BOWHEAD_SKILL_WORKDIR_ROOT", "BOWHEAD_SANDBOX_EXECUTOR_URL", "BOWHEAD_SANDBOX_EXECUTOR_TOKEN")
-    )
-    if not root or not url or not token:
+    url = os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_URL", "")
+    token = os.environ.get("BOWHEAD_SANDBOX_EXECUTOR_TOKEN", "")
+    if not url or not token:
         return None, "renderer_unavailable"
     try:
+        root = _resolve_workdir_root()
+        if not root:
+            return None, "renderer_unavailable"
         from bowhead_core.documents.authoring_executor import AuthoringExecutor
 
         renderer = AuthoringExecutor(root=Path(root), url=url, token=token)

@@ -489,12 +489,12 @@ describe("AgentVersionWorkbenchPanel · release check", () => {
     const view = renderPanel({}, "en-US");
 
     const card = (await screen.findByRole("heading", { name: "Test passed" })).closest("section")!;
-    await waitFor(() => expect(card.querySelector("details.am-ci-changes")).toBeTruthy());
+    await waitFor(() => expect(card.querySelector(".am-ci-changes details")).toBeTruthy());
     expect(card.textContent).toContain("Better 0 · Same 6 · Worse 0");
     // The counts appear once, and no second card repeats the result.
     expect(view.container.textContent!.match(/Same 6/g)).toHaveLength(1);
     expect(view.container.textContent).not.toContain("Comparison complete");
-    const details = card.querySelector("details.am-ci-changes") as HTMLDetailsElement;
+    const details = card.querySelector(".am-ci-changes details") as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.querySelector("summary")!.textContent).toBe("Comparison details");
     expect(details.textContent).toContain("No case changed between the two versions.");
@@ -1496,6 +1496,10 @@ describe("AgentVersionWorkbenchPanel · proposals", () => {
 
     fireEvent.click(await screen.findByText("查看或调整用例"));
     const task = await screen.findByRole("textbox", { name: "用例任务" });
+    // The field names are visible once, in a header row above the suggested cases (config-form R1/R5).
+    const head = document.querySelector(".am-ci-case-head");
+    expect(head?.textContent).toBe("用例任务");
+    expect(head?.compareDocumentPosition(task) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     fireEvent.change(task, { target: { value: "编辑后的任务" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "加入这 1 条用例" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "加入这 1 条用例" }));

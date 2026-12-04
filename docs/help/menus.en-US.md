@@ -16,11 +16,11 @@ Open **Release notes** in the account menu, between **Help Center** and **Langua
 
 Open **Settings** from your account menu for Personal, Team and current Space settings. Open **Administration Console** for the operations and governance pages available to your role. Each area has its own sidebar directory.
 
-- The main sidebar keeps New Work, My Reports and Library first, followed by **Agents**, then **Capability Center**, including on capability resource pages. Agents opens **My Agents → Hired by me**. Expand Agents to open Marketplace, My Agents, or Top Charts.
-- Capability Center opens its overview and expands **Skills and Workflows**, **Tools**, **Team Plugins**, **My Connections** and **Scheduled Tasks**. Availability follows your account's permissions and enabled features.
-- Agent Tabs and Skill filters stay inside their pages. Agent details and management keep Agents selected; other catalogs and configuration keep their corresponding resource selected. Use a resource's management action when available, then its return link to go back. Management opened from Team Management returns to that overview view; management opened from the Skills page's Mine filter returns to Mine. Opening management links in another browser tab also retains the supported return context.
+- The main sidebar keeps New Work, My Reports and Library first, followed by **Agents**, then **Capability Center**, including on capability resource pages. Clicking **Agents** only expands it: Marketplace, My Agents (opening Hired by me) and Top Charts are below.
+- Clicking **Capability Center** also only expands it: **Overview**, **Skills**, **Tools**, **Plugins**, **My Connections** and **Scheduled Tasks** are below. Library works the same way. Availability follows your account's permissions and enabled features.
+- Agent Tabs and Skill filters stay inside their pages. Agent details and management keep Agents selected; other catalogs and configuration keep their corresponding resource selected. Use a resource's management action when available, then its return link to go back. Management opened from the overview returns to the overview; management opened from the Skills page's Mine filter returns to Mine. Opening management links in another browser tab also retains the supported return context.
 - Search the Settings or Administration directory by name, or search within a resource catalog. Counts show pending decisions or active scheduled tasks. In Settings and Administration, **Back to Work** returns to your previous work page.
-- On narrow screens, use the top-left menu button to open the same navigation. In the compact rail, the Capability Center icon opens a menu with its overview and resource pages; Settings and Administration retain their group menus.
+- On narrow screens, use the top-left menu button to open the same navigation. In the compact rail, each group icon opens a menu of its pages, with Overview first for Capability Center; Settings and Administration retain their group menus.
 
 ## Change the interface language
 
@@ -30,18 +30,18 @@ The language setting is in the account menu. See [Language settings](language.en
 
 Red menu actions whose names end in “…” (for example **Delete report…**, **Clear report…**, or **Remove from Team…**) delete content or remove access. Selecting one first opens a confirmation that explains what will happen; choosing **Cancel** or pressing Esc changes nothing.
 
-Deletions that can be undone are the exception: **Delete Session**, moving a memory to the trash, and **Delete** on the Files page don't ask for confirmation and don't end in “…”. Afterwards, **Undo** appears at the top of the page for at least 8 seconds; select it to restore the item (see [Mobile dialogs and undo](mobile-dialogs-undo.en-US.md)). A file that a report links to still shows a warning first that downloads in the report will stop working.
+Deletions that can be undone are the exception: moving a memory to the trash, and **Delete** on the Files page don't ask for confirmation and don't end in “…”. Afterwards, **Undo** appears at the top of the page for at least 8 seconds; select it to restore the item (see [Mobile dialogs and undo](mobile-dialogs-undo.en-US.md)). A file that a report links to still shows a warning first that downloads in the report will stop working.
 
 ## Where to delete a conversation
 
 Deleting a conversation is in the “⋯” on that conversation's row in the sidebar, and in the “⋯” to the right of the open conversation's title (on a phone, at the right of the top bar). Both menus have the same items in the same order:
 
-- On a computer: hover over a conversation in the sidebar, and “⋯” appears at the end of the row; select “⋯” and choose **Delete Session**. **Pin** and **Archive Session** are also in the “⋯” menu, and the row shows only “⋯”. You can also press Tab to reach “⋯”, press Enter or Down Arrow to open the menu, use the arrow keys to choose, and press Esc to close it. When the sidebar is collapsed, open the list from the **Recent Sessions** icon and do the same.
+- On a computer: hover over a conversation in the sidebar, and “⋯” appears at the end of the row; select “⋯” and choose **Delete Session…**. **Pin** and **Archive Session** are also in the “⋯” menu, and the row shows only “⋯”. You can also press Tab to reach “⋯”, press Enter or Down Arrow to open the menu, use the arrow keys to choose, and press Esc to close it. When the sidebar is collapsed, open the list from the **Recent Sessions** icon and do the same.
 - Conversations you haven't viewed yet have a bold title; screen readers say “Unread” after the title.
 - On a phone: open the sidebar; the “⋯” on each conversation row is always shown.
 - A running conversation can't be deleted. Wait until it finishes or stop it first.
 
-Deleting a conversation doesn't ask for confirmation. Afterwards, **Undo** appears at the top of the page for at least 8 seconds.
+Confirm the deletion to remove the conversation from your list. Deletion cannot be undone.
 
 ## Rename a conversation
 

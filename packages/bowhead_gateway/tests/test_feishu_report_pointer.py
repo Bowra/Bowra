@@ -52,22 +52,20 @@ class _Store:
         self.calls.append((turn_id, event_types))
         if isinstance(self.payloads, Exception):
             raise self.payloads
-        return [SimpleNamespace(payload=payload) for payload in self.payloads]
+        return [SimpleNamespace(event_type=payload.get("event_type", "lead.final.payload"), payload=payload) for payload in self.payloads]
 
 
-async def _changed(store: _Store | None) -> bool:
+async def _stored(store: _Store | None, generation: int = 1) -> dict[str, Any]:
     fake = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(turn_log_store=store)))
-    return await feishu_bridge.FeishuTurnBridge._turn_changed_report(fake, "t_1")  # type: ignore[arg-type]
+    return await feishu_bridge.FeishuTurnBridge._stored_final_payload(fake, "t_1", generation)  # type: ignore[arg-type]
 
 
 @pytest.mark.anyio
 async def test_a_turn_without_live_events_reads_report_changes_from_its_stored_payload() -> None:
-    store = _Store(
-        [{"report_changes": {"added": [], "updated": []}}, {"report_changes": {"added": [{"section_id": "s", "title": "概览"}], "updated": []}}]
-    )
-    assert await _changed(store) is True
-    assert store.calls == [("t_1", ("lead.final.payload",))]
-    assert await _changed(_Store([{"outputs": [{"kind": "presentation", "count": 1}]}])) is False
-    assert await _changed(_Store([])) is False
-    assert await _changed(_Store(RuntimeError("db locked"))) is False
-    assert await _changed(None) is False
+    final = {"report_changes": {"added": [{"section_id": "s", "title": "概览"}], "updated": []}, "inline_artifacts": [{"kind": "table"}]}
+    store = _Store([{"report_changes": {"added": [], "updated": []}}, {"event_type": "turn.resumed", "execution_generation": 2}, final])
+    assert await _stored(store, 2) == final
+    assert store.calls == [("t_1", ("lead.final.payload", "turn.resumed"))]
+    assert await _stored(_Store([])) == {}
+    assert await _stored(_Store(RuntimeError("db locked"))) == {}
+    assert await _stored(None) == {}

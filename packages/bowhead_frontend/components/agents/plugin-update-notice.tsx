@@ -14,6 +14,8 @@ import { useLocale, useTranslations } from "next-intl";
 
 import type { AgentPluginUpdate, AgentSkillUpdate } from "@/lib/agents-api";
 import { formatDate } from "@/lib/locale";
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 
 function formatDay(value: string | null, locale: string): string | null {
   return formatDate(value, locale) || null;
@@ -38,15 +40,19 @@ export function PluginUpdateNotice({ updates, skillUpdates, onReevaluate }: {
     lines.push(t("skill_update_line", { count: skillNames.length, names }));
   }
   return (
-    <div className="am-notice" role="status" data-tone="info">
-      <span>
-        {lines.join(" ")} {t("update_suggest")}
-      </span>
-      {onReevaluate ? (
-        <button type="button" onClick={onReevaluate}>
-          {t("reevaluate")}
-        </button>
-      ) : null}
-    </div>
+    // Present when the page opens, so screen readers read it in order instead of announcing it.
+    <Banner
+      tone="info"
+      announce="off"
+      actions={
+        onReevaluate ? (
+          <Button size="sm" onClick={onReevaluate}>
+            {t("reevaluate")}
+          </Button>
+        ) : undefined
+      }
+    >
+      {lines.join(" ")} {t("update_suggest")}
+    </Banner>
   );
 }

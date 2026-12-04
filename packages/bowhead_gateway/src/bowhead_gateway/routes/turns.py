@@ -1454,7 +1454,7 @@ async def cancel_turn(
       TurnCancelledError → 进 _finish_cancelled → emit turn_cancelled + done(status=cancelled).
     - turn 已结束 / 不存在 → 返 noop, 不报错 (幂等).
 
-    见 docs/M157-cancel-turn-design.md §4
+    Stop contract: docs/design/chat-pipeline.en-US.md#explicit-stop-request.
     """
     session_store = _session_store(request)
     turn = await session_store.get_turn(turn_id)
@@ -2689,8 +2689,7 @@ async def retry_subtask(
 # ─────────────────────────────────────────────────────────────
 # chat-redesign p0-p1-followup B1 — Step-level retry / skip
 #
-# Audit doc: docs/chat-redesign-prd-gap-audit-2026-05-23.md §2 P0-1
-# PRD ref: §4.4 Failure ack + US-5 + R5 SLO (users can continue operating in ≥80% of failed turns).
+# Current compatibility contract: docs/design/chat-pipeline.en-US.md#errors-and-experimental-boundaries.
 #
 # FE (FailureAckCard + StepFailureButtons) renders Retry / Skip buttons on
 # failed steps. Pre-B1 those buttons no-op'd because no endpoint existed.

@@ -136,28 +136,13 @@ async def teams_due_for_monthly_reset(db_path: str, now: datetime | None = None)
 
 
 async def monthly_credit_reset(db_path: str, *, team_ids: Sequence[str] | None = None) -> dict[str, int]:
-    """Reset all team + user credit_balance to quota.
+    """Top up Team and member balances to their quotas while preserving surplus.
 
-    `team_ids=None` 重置全部 active team(既有调用方语义不变); 传了就只重置这些 team ——
-    cron 用它只重置真正 due 的 team, 避免把本月已经重置过的 team 的用量一并抹掉。
-
-    User credit_quota 从 team.tier_credits_json[user.tier] 重算 (admin 改了 tier_credits 也跟).
-
-    **安全约束**: `tier_credits` 缺 `user.tier` 键时**保留该用户现有 quota**, 绝不写 0 ——
-    与 `UserStore.admin_period_reset` 的 `balance_and_quota` 分支同口径 (那里用的是
-    `tier_credits.get(tier, before["quota"])`)。曾用的 `get(tier, 0)` 会在新增/改名 tier
-    档位、或 `tier_credits_json` 变成 `{}` (如 license 漏签 tier_credits) 时,于月初把**全员**
-    quota+balance 一起归零 → 此后每轮 chat 撞 402。缺键是配置异常, 不是「该用户额度为零」。
-
-    `tier_key_missing` 计缺键用户数并额外打 WARNING —— 它是需要人工修 `tier_credits_json`
-    的配置错误。`quota_changed` 计「写入值 != 原值」的用户数, 让本函数改动 quota 这件事不再
-    完全静默 (设计要求 quota 覆盖必须可见, 见 `docs/credit-usage-activation-model.md` §6)。
-    ⚠ 该计数**区分不了**「admin 定制的 quota 被按 tier 重写」与「admin 改了 tier 默认额度后
-    正常传播」——两者在数据上都只是 `旧值 != 新值`。要真正满足设计里「定制必须存活」的要求,
-    需要显式的 `credit_quota_custom` 标记列; 靠值比较反推会在 admin **下调** tier 默认额度时
-    把所有仍持旧默认值的用户误判成定制而免于下调, 方向正好相反。
+    With no Team IDs, process all active Teams. For the scheduler's list of due
+    Teams, recheck each period inside the write transaction before topping up.
+    Member quotas follow the current tier defaults, with the existing quota as
+    the fallback for missing tiers. Report missing tiers and quota changes.
     """
-    now = datetime.now(UTC).isoformat()
     teams_reset = 0
     users_reset = 0
     tier_key_missing = 0
@@ -165,6 +150,10 @@ async def monthly_credit_reset(db_path: str, *, team_ids: Sequence[str] | None =
     ledger_rows = 0
     async with diagnostic_connect(db_path) as db:
         db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        current = datetime.now(UTC)
+        now = current.isoformat()
+        current_month = current.strftime("%Y-%m")
         # All active teams (if team_ids is supplied, only those listed).
         if team_ids is None:
             async with db.execute(
@@ -176,13 +165,16 @@ async def monthly_credit_reset(db_path: str, *, team_ids: Sequence[str] | None =
         else:
             placeholders = ",".join("?" * len(team_ids))
             async with db.execute(
-                f"SELECT id, team_credit_quota, tier_credits_json FROM teams WHERE status = 'active' AND id IN ({placeholders})",
+                f"SELECT id, team_credit_quota, tier_credits_json, team_credit_period_start "
+                f"FROM teams WHERE status = 'active' AND id IN ({placeholders})",
                 tuple(team_ids),
             ) as cur:
                 teams = await cur.fetchall()
         for team in teams:
+            if team_ids is not None and (period_month := _utc_month_key(team["team_credit_period_start"])) and period_month >= current_month:
+                continue
             await db.execute(
-                "UPDATE teams SET team_credit_balance = ?, team_credit_period_start = ? WHERE id = ?",
+                "UPDATE teams SET team_credit_balance = MAX(team_credit_balance, ?), team_credit_period_start = ? WHERE id = ?",
                 (int(team["team_credit_quota"]), now, team["id"]),
             )
             teams_reset += 1
@@ -219,16 +211,14 @@ async def monthly_credit_reset(db_path: str, *, team_ids: Sequence[str] | None =
                         current_quota,
                         quota,
                     )
+                balance = int(u["credit_balance"] or 0)
+                new_balance = max(balance, quota)
                 await db.execute(
                     "UPDATE users SET credit_quota = ?, credit_balance = ?, credit_period_start = ? WHERE id = ?",
-                    (quota, quota, now, u["id"]),
+                    (quota, new_balance, now, u["id"]),
                 )
-                # Ledger rows match `UserStore.admin_period_reset`: same columns/reason,
-                # delta = balance change. Without them, monthly resets are invisible in the ledger: 116 had
-                # zero reset records; whether this month reset could only be inferred from users.credit_period_start,
-                # while reconciliation/usage analysis reads credit_ledger.
-                delta = quota - int(u["credit_balance"] or 0)
-                if delta != 0:
+                delta = new_balance - balance
+                if delta > 0:
                     await db.execute(
                         "INSERT INTO credit_ledger(id,user_id,team_id,workspace_id,"
                         "turn_id,delta,reason,tokens_input,tokens_output,created_at) "

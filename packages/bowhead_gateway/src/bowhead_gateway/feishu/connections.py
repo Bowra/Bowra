@@ -191,53 +191,69 @@ class FeishuConnections:
             return result.rowcount > 0
 
     async def bind_email_and_adopt_message(
-        self, connection: FeishuConnection, event_key: str, body: dict[str, Any], *, tenant_key: str, open_id: str, email: str
-    ) -> str | None:
-        """Publish the binding and give its triggering inbox receipt the same owner and version."""
+        self, connection: FeishuConnection, event_key: str, body: dict[str, Any], *, tenant_key: str, open_id: str, emails: tuple[str, ...]
+    ) -> tuple[str | None, tuple[str, ...]]:
+        """Adopt the inbox receipt for the first matching account if its binding is allowed."""
+        if not emails:
+            return None, ()
         version = datetime.now(tz=UTC).isoformat(timespec="microseconds")
         payload = encrypt_llm_config({**body, "_binding_version": version})
         async with open_shared_ctx(self.db_path) as db:
-            async with db.execute(
+            await db.execute("BEGIN IMMEDIATE")
+            for index, email in enumerate(emails):
+                async with db.execute(
+                    """SELECT u.id FROM users u
+                       JOIN team_members tm ON tm.user_id=u.id JOIN teams t ON t.id=tm.team_id
+                       WHERE u.email=? AND u.email_verified=1 AND u.status='active'
+                         AND tm.team_id=? AND tm.status='active' AND t.status='active'""",
+                    (email, connection.team_id),
+                ) as result:
+                    account = await result.fetchone()
+                if account is not None:
+                    checked = emails[: index + 1]
+                    break
+            else:
+                await db.rollback()
+                return None, emails
+            user_id = account[0]
+            result = await db.execute(
                 """INSERT INTO feishu_user_bindings
-                   (tenant_key,open_id,bowhead_user_id,binding_method,created_at,updated_at)
-                   SELECT ?,?,u.id,'email_match',?,?
+                   (tenant_key,open_id,bowhead_user_id,binding_method,created_at,updated_at,space_intro_pending)
+                   SELECT ?,?,?,'email_match',?,?,1
                    FROM feishu_connections c
                    JOIN feishu_inbox i ON i.connection_id=c.id AND i.event_key=? AND i.app_id=c.app_id
-                   JOIN teams t ON t.id=c.team_id
-                   JOIN team_members tm ON tm.team_id=c.team_id
-                   JOIN users u ON u.id=tm.user_id
-                   WHERE c.id=? AND c.revision=? AND c.enabled=1 AND i.user_id IS NULL AND i.payload IS NOT NULL
-                     AND t.status='active' AND tm.status='active' AND u.status='active' AND u.email_verified=1 AND u.email=?
+                   WHERE c.id=? AND c.team_id=? AND c.revision=? AND c.enabled=1 AND i.user_id IS NULL AND i.payload IS NOT NULL
                      AND NOT EXISTS (SELECT 1 FROM feishu_user_bindings b WHERE b.tenant_key=?
-                                     AND (b.open_id=? OR b.bowhead_user_id=u.id))
+                                     AND (b.open_id=? OR b.bowhead_user_id=?))
                      AND NOT EXISTS (SELECT 1 FROM feishu_binding_revocations r WHERE r.tenant_key=?
-                                     AND (r.open_id=? OR r.user_id=u.id))
-                   RETURNING bowhead_user_id""",
+                                     AND (r.open_id=? OR r.user_id=?))""",
                 (
                     tenant_key,
                     open_id,
+                    user_id,
                     version,
                     version,
                     event_key,
                     connection.id,
+                    connection.team_id,
                     connection.revision,
-                    email,
                     tenant_key,
                     open_id,
+                    user_id,
                     tenant_key,
                     open_id,
+                    user_id,
                 ),
-            ) as result:
-                owner = await result.fetchone()
-            if owner is None:
+            )
+            if result.rowcount != 1:
                 await db.rollback()
-                return None
+                return None, checked
             await db.execute(
                 "UPDATE feishu_inbox SET user_id=?,payload=? WHERE connection_id=? AND event_key=?",
-                (owner[0], payload, connection.id, event_key),
+                (user_id, payload, connection.id, event_key),
             )
             await db.commit()
-        return version
+        return version, checked
 
     async def next_event(self) -> tuple[str, str, str, dict[str, Any], int] | None:
         now = int(time.time())
@@ -260,6 +276,16 @@ class FeishuConnections:
             return None
         connection_id, key, app_id, payload, attempts = row
         return connection_id, key, app_id, decrypt_llm_config(payload), attempts
+
+    async def checkpoint_message(self, connection_id: str, key: str, attempts: int, body: dict[str, Any]) -> None:
+        async with open_shared_ctx(self.db_path) as db:
+            result = await db.execute(
+                "UPDATE feishu_inbox SET payload=? WHERE connection_id=? AND event_key=? AND attempts=? AND payload IS NOT NULL",
+                (encrypt_llm_config(body), connection_id, key, attempts),
+            )
+            await db.commit()
+            if result.rowcount != 1:
+                raise RuntimeError("Feishu message claim expired")
 
     async def finish_event(self, connection_id: str, key: str, *, retry: bool = False) -> None:
         async with open_shared_ctx(self.db_path) as db:

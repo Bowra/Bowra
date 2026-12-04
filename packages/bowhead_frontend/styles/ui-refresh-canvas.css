@@ -395,24 +395,6 @@
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
 }
-:root:root .rc-ai-bar .legacy-rc-ai-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: var(--r-2);
-  color: var(--c-ink-3);
-}
-:root:root .rc-ai-bar .legacy-rc-ai-close:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
-}
-:root:root .rc-ai-bar .legacy-rc-ai-close:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 0;
-}
 :root:root .rc-ai-block-bar {
   display: block;
   padding: 12px;
@@ -1328,13 +1310,10 @@
   row-gap: 0;
   gap: 4px;
 }
+/* The back IconButton keeps a 44 target in the merged bar on every pointer */
 :root:root .results-report-phone-back {
-  flex: none;
-  justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  padding: 0;
-  font-size: 1rem;
 }
 /* Title takes remaining width, ellipsized when long (full title in title and screen-reader text). Original mobile header hid the title after back; merged toolbar must show it */
 :root:root .results-report-object-toolbar .results-report-phone-title {
@@ -1351,7 +1330,7 @@
 }
 /* Touch: merged share/more/status badge targets at least 44 (buttons transparent, icon and badge visual sizes unchanged) */
 @media (pointer: coarse) {
-  :root:root .results-report-object-toolbar[data-phone-reading="true"] :is(.results-report-share, .ws-menu-wrap > .v2-icon-btn, .rc-status-trigger) {
+  :root:root .results-report-object-toolbar[data-phone-reading="true"] :is(.results-report-share, .ws-menu-wrap > .ui-icon-btn, .rc-status-trigger) {
     min-width: 44px;
     min-height: 44px;
   }
@@ -1619,14 +1598,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── R6 · Secondary buttons of the results surfaces (batch 1 secondary: filled, no border, r2, control height, 13 system font);
- * one accent-text primary per toolbar ── */
+/* ── R6 · Secondary buttons of the results surfaces (batch 1 secondary: filled, no border, r2, control height, 13 system font).
+ * In the object toolbar they draw only the buttons that are not shared Buttons yet (share, full view, close): a Button or
+ * ButtonLink there draws itself, so these rules never outrank its variant (the one `accent` action). `:where()` keeps the
+ * rules' specificity unchanged. ── */
 :root:root
   :is(
     .results-nav-footer button,
     .results-explorer-state button,
-    .result-file-viewer .artifact-viewer-actions a,
-    .result-file-viewer .artifact-viewer-actions button,
+    .result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .result-file-viewer .artifact-content-toolbar button,
     .result-file-viewer .safe-html-preview-status button,
     .result-file-viewer .artifact-recovery-actions a,
@@ -1662,8 +1642,7 @@
   :is(
     .results-nav-footer button,
     .results-explorer-state button,
-    .result-file-viewer .artifact-viewer-actions a,
-    .result-file-viewer .artifact-viewer-actions button,
+    .result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .result-file-viewer .artifact-content-toolbar button,
     .result-file-viewer .safe-html-preview-status button,
     .result-file-viewer .artifact-recovery-actions a,
@@ -1678,8 +1657,7 @@
   :is(
     .results-nav-footer button,
     .results-explorer-state button,
-    .result-file-viewer .artifact-viewer-actions a,
-    .result-file-viewer .artifact-viewer-actions button,
+    .result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
     .result-file-viewer .artifact-content-toolbar button,
     .result-file-viewer .safe-html-preview-status button,
     .result-file-viewer .artifact-recovery-actions a,
@@ -1704,16 +1682,12 @@
   width: 14px;
   height: 14px;
 }
-/* Primary action: accent text on the secondary fill (legacy uses !important accent border/text). With two primaries side by side
- * (reference in chat + download of a deliverable) only the last keeps the accent, so each toolbar has one emphasis. */
-:root:root :is(.result-file-viewer .result-object-action-primary, .code-run-actions button.primary) {
+/* Code run primary action: accent text on the secondary fill (legacy uses !important accent border/text). The result toolbar's
+ * one emphasized action is the shared Button / ButtonLink `variant="accent"` (components/canvas/result-object-actions.tsx). */
+:root:root .code-run-actions button.primary {
   border-color: transparent !important;
   color: var(--c-accent-text) !important;
   font-weight: 600 !important;
-}
-:root:root .result-file-viewer .result-object-action-primary:has(+ .result-object-action-primary) {
-  color: var(--c-ink) !important;
-  font-weight: 500 !important;
 }
 .shared-html-page {
   padding: clamp(12px, 2vw, 28px);
@@ -1886,6 +1860,15 @@
   border-bottom: var(--hairline) solid var(--c-separator);
 }
 
+/* Keep wheel scrolling and focus reveal inside the PowerPoint thumbnail strip. */
+:root:root .presentation-slide-strip {
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
 /* The compact session viewer keeps one row of chrome above its renderer. */
 :root:root .result-file-viewer.standalone.result-file-viewer--compact {
   padding: 0;
@@ -1981,6 +1964,25 @@
   font-family: var(--font-control);
   font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
+}
+/* Details: the stored identifiers leave the table for one 复制诊断信息 action with a line saying what it copies. */
+:root:root .artifact-details-diagnostics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0 var(--space-1);
+  border-top: var(--hairline) solid var(--c-separator);
+}
+:root:root .artifact-details-diagnostics p {
+  flex: 1 1 16rem;
+  margin: 0;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+:root:root .result-file-viewer--compact .artifact-details-diagnostics {
+  padding-inline: 12px;
 }
 
 /* ── R8 · Code runs: one hairline card per run (r3, no shadow), plain head, meta 12 system font; outputs are filled file chips;
@@ -2083,20 +2085,6 @@
   font-family: var(--font-control);
   font-size: var(--fs-base);
   font-weight: 600;
-}
-:root:root .results-state-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--c-ink-3);
-}
-:root:root .results-state-icon svg {
-  width: 20px;
-  height: 20px;
-}
-:root:root .results-state-icon[data-tone="error"] {
-  color: var(--c-err);
 }
 /* Loading: neutral fill-1 skeleton rows at list-row height */
 :root:root .result-file-viewer .artifact-viewer-note {

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PresentationInventory } from "@/lib/presentation-edit";
 import { appNavigationAllowed } from "@/lib/use-app-router";
 import { toast } from "@/lib/use-toast";
-import { setDocxInlineEditCapabilityForTest } from "@/lib/use-docx-inline-edit-capability";
 import { FakeNavigation } from "../edit-shell/use-history-leave-guard.fixtures";
 import { placeChartPopover, PresentationEditor } from "./presentation-editor";
 
@@ -122,29 +121,35 @@ describe("PresentationEditor", () => {
 
     const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
     fireEvent.click(hit);
-    // A click selects, also when the text is edited in the inspector; Enter starts editing
-    // without adding a new line to the field.
+    // A click selects, also when the text is edited beside the element; Enter opens the field beside
+    // it without adding a new line to the field.
     await waitFor(() => expect(hit).toHaveFocus());
-    const field = await screen.findByRole("textbox");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     fireEvent.keyDown(hit, { key: "Enter" });
+    const field = await screen.findByRole("textbox");
     await waitFor(() => expect(field).toHaveFocus());
     expect(field).toHaveValue("季度复盘");
     expect(screen.queryByText(/pending_count/)).not.toBeInTheDocument();
     expect(screen.getByText("mixed_style_hint")).toBeInTheDocument();
 
     fireEvent.change(field, { target: { value: "年度复盘" } });
-    expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument();
+    expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
     // The element's name carries the new text and its change number (design §13.3).
     expect(screen.getByRole("button", { name: /kind_textlabel_separator年度复盘 · unsaved_numbered:\{"number":1\}/ })).toHaveAttribute("data-pending", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "save_version" }));
-    await screen.findByText('saved_summary:{"count":1,"version":4,"previous":3}');
+    await screen.findByRole("button", { name: "edit_again" });
+    expect(screen.getByText(/^saved_version:\{"version":4\}/)).toBeInTheDocument();
     expect(calls.find((call) => call.path.endsWith("/presentation-edits"))?.body).toEqual({
       artifact_id: "art_v3",
       edits: [{ kind: "text", key: "256:2", paragraph: 0, text: "年度复盘", expect: "季度复盘" }],
     });
     expect(fetchPresentationPdf).toHaveBeenCalledWith("/api/v1/files/art_v4/representations/pptx-pdf", expect.any(AbortSignal));
     expect(screen.queryByRole("button", { name: "save_version" })).not.toBeInTheDocument();
+    // 修改记录 says what the save kept.
+    fireEvent.click(screen.getByRole("button", { name: "panel_changes" }));
+    const panel = screen.getByRole("complementary", { name: /panel_changes/ });
+    expect(within(panel).getByText('saved_summary:{"count":1,"version":4,"previous":3}')).toBeInTheDocument();
   });
 
   it("tells the host about the saved version while the editor stays open", async () => {
@@ -160,7 +165,9 @@ describe("PresentationEditor", () => {
           initialPdfData={new ArrayBuffer(8)} onExit={onExit} onSaved={onSaved} />
       </div>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ }));
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(hit);
+    fireEvent.keyDown(hit, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
     fireEvent.click(screen.getByRole("button", { name: "save_version" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("art_v4"));
@@ -178,17 +185,23 @@ describe("PresentationEditor", () => {
     });
     renderEditor();
 
-    fireEvent.click(await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ }));
+    const title = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(title);
+    fireEvent.keyDown(title, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
-    fireEvent.click(screen.getByRole("button", { name: "back_to_list" }));
-    fireEvent.click(screen.getByRole("button", { name: /kind_tablelabel_separator/ }));
+    // Selecting the table closes the text's field; Enter opens the table's grid beside it.
+    const table = screen.getByRole("button", { name: /kind_tablelabel_separator/ });
+    fireEvent.click(table);
+    fireEvent.keyDown(table, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox", { name: 'cell_label:{"row":2,"col":1} · 产品线' }), { target: { value: "产品线 B（华东）" } });
     fireEvent.click(screen.getByRole("button", { name: "save_version" }));
 
     expect(await screen.findByText(/^conflict_agent:/)).toHaveTextContent("把总结页改成三条要点");
     await screen.findByText("conflict_applicable");
     expect(screen.getByText("conflict_manual")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "save_version" })).toBeDisabled();
+    // Saving over the newer version is not offered: the top bar says why and offers 放弃我的修改.
+    expect(screen.queryByRole("button", { name: "save_version" })).not.toBeInTheDocument();
+    expect(screen.getByText('conflict_bar:{"version":4}')).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "discard_mine" })).toBeInTheDocument();
 
     // The row that cannot be re-applied offers a choice; 「用我的」 counts it in (design §13.7).
@@ -196,7 +209,7 @@ describe("PresentationEditor", () => {
     fireEvent.click(within(choice).getByRole("radio", { name: "conflict_use_mine" }));
     fireEvent.click(screen.getByRole("button", { name: 'reapply:{"version":4,"count":2}' }));
     expect(await screen.findByText('reapplied:{"version":4,"count":2}')).toBeInTheDocument();
-    expect(screen.getByText('pending_count:{"count":2}')).toBeInTheDocument();
+    expect(screen.getByText(/pending_count:\{"count":2\}/)).toBeInTheDocument();
     expect(fetchPresentationPdf).toHaveBeenCalledWith("/api/v1/files/art_v4/representations/pptx-pdf", expect.any(AbortSignal));
   });
 
@@ -221,10 +234,11 @@ describe("PresentationEditor", () => {
     expect(within(popover).queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.blur(cell);
     expect(within(popover).getByRole("alert")).toHaveTextContent("not_a_number");
-    // The save waits, and the footer names the value, with a way to it (design §13.7).
-    expect(screen.getByText('invalid_chart_value:{"page":1,"name":"Chart 3","category":"1 月"}')).toBeInTheDocument();
+    // The save waits; the top bar's status and the line under the toolbar name the value, the line with a
+    // way to it (design §13.7).
+    expect(screen.getAllByText('invalid_chart_value:{"page":1,"name":"Chart 3","category":"1 月"}')).toHaveLength(2);
     expect(screen.getByRole("button", { name: "save_version" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "go_edit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "go_edit" }).closest("section")).toHaveTextContent('invalid_chart_value:{"page":1,"name":"Chart 3","category":"1 月"}');
     // The chart is marked as a change, numbered, and says why.
     expect(screen.getByRole("button", { name: /kind_chartlabel_separatorChart 3 · unsaved_numbered:\{"number":1\} · chart_invalid_label/ })).toHaveAttribute("data-pending", "true");
   });
@@ -239,7 +253,7 @@ describe("PresentationEditor", () => {
     fireEvent.click(hit);
     await waitFor(() => expect(hit).toHaveFocus());
     fireEvent.keyDown(hit, { key: "PageDown" });
-    // The hit left with page 1; focus moves to the page (or its rail thumbnail) instead of the body.
+    // The hit left with page 1; focus moves to the page (or its page strip thumbnail) instead of the body.
     await waitFor(() => expect(screen.getByRole("group", { name: 'stage_label:{"page":2,"count":2}' })).toHaveFocus());
     fireEvent.keyDown(document.activeElement as Element, { key: "PageUp" });
     await waitFor(() => expect(screen.getByRole("group", { name: 'stage_label:{"page":1,"count":2}' })).toHaveFocus());
@@ -253,7 +267,9 @@ describe("PresentationEditor", () => {
       <PresentationEditor sessionId="s_e" artifactId="art_v3" filename="季度复盘.pptx" downloadHref="/api/v1/files/art_v3" onExit={onExit}
         onToggleSlide={onToggleSlide} referencedSlides={{}} />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: 'reference_page_label:{"page":1}' }));
+    // With nothing selected, the toolbar offers 「引用这一页」 for the page on the stage.
+    const toolbar = screen.getByRole("toolbar", { name: "toolbar_label" });
+    fireEvent.click(await within(toolbar).findByRole("button", { name: 'reference_page_label:{"page":1}' }));
     expect(onToggleSlide).toHaveBeenCalledWith(expect.objectContaining({ fileId: "art_v3", referenceKind: "result" }), 1);
     expect(onExit).not.toHaveBeenCalled();
     // The Composer holds the page: the button reads 「已引用」, pressed.
@@ -261,7 +277,7 @@ describe("PresentationEditor", () => {
       <PresentationEditor sessionId="s_e" artifactId="art_v3" filename="季度复盘.pptx" downloadHref="/api/v1/files/art_v3" onExit={onExit}
         onToggleSlide={onToggleSlide} referencedSlides={{ art_v3: [1] }} />,
     );
-    const pressed = screen.getByRole("button", { name: 'referenced_page_label:{"page":1}' });
+    const pressed = within(toolbar).getByRole("button", { name: 'referenced_page_label:{"page":1}' });
     expect(pressed).toHaveAttribute("aria-pressed", "true");
     expect(pressed).toHaveTextContent("referenced_page");
   });
@@ -277,13 +293,13 @@ describe("PresentationEditor", () => {
     fireEvent.keyDown(hit, { key: "Enter" });
     const field = await screen.findByRole("textbox");
     fireEvent.change(field, { target: { value: "年度复盘" } });
-    expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument();
+    expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
     const editor = screen.getByTestId("presentation-editor");
     fireEvent.keyDown(editor, { key: "z", metaKey: true });
-    await waitFor(() => expect(screen.queryByText('pending_count:{"count":1}')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/pending_count:\{"count":1\}/)).not.toBeInTheDocument());
     expect(screen.getByText('undo_announce:{"page":1,"name":"季度复盘"}')).toBeInTheDocument();
     fireEvent.keyDown(editor, { key: "z", metaKey: true, shiftKey: true });
-    await waitFor(() => expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument());
     expect(screen.getByText('redo_announce:{"page":1,"name":"季度复盘"}')).toBeInTheDocument();
   });
 
@@ -295,11 +311,11 @@ describe("PresentationEditor", () => {
     fireEvent.keyDown(hit, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
     fireEvent.click(screen.getByRole("button", { name: "discard" }));
-    await waitFor(() => expect(screen.queryByText('pending_count:{"count":1}')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/pending_count:\{"count":1\}/)).not.toBeInTheDocument());
     const call = vi.mocked(toast).mock.calls.at(-1)?.[0] as { text: string; action: { label: string; onAction: () => void } };
     expect(call).toMatchObject({ text: "discarded_one", action: { label: "undo_discard" } });
     act(() => call.action.onAction());
-    expect(await screen.findByText('pending_count:{"count":1}')).toBeInTheDocument();
+    expect(await screen.findByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
   });
 
   it("says before saving which older version the save pushes out, and has one way out in the Results panel", async () => {
@@ -309,7 +325,9 @@ describe("PresentationEditor", () => {
     fireEvent.click(hit);
     fireEvent.keyDown(hit, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
-    expect(screen.getByText('pending_count:{"count":1}message_separatorsave_drops_versions:{"versions":"1"}')).toBeInTheDocument();
+    // The top bar's status counts the change and says, after it, which version the save no longer keeps.
+    expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
+    expect(screen.getByText('save_drops_versions:{"versions":"1"}')).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "exit" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "close_full_view" })).not.toBeInTheDocument();
   });
@@ -319,21 +337,31 @@ describe("PresentationEditor", () => {
     renderEditor();
 
     fireEvent.click(await screen.findByRole("button", { name: /kind_picturelabel_separatorLOGO · unsupported_badge/ }));
-    expect(await screen.findByText("unsupported_title_picture")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "download" })).toBeInTheDocument();
-    expect(screen.getByText("unsupported_list_notes")).toBeInTheDocument();
+    // The toolbar names the selection, says why it cannot change here and how to change it.
+    const group = await screen.findByRole("group", { name: /selection_group/ });
+    expect(within(group).getByText("unsupported_title_picture")).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "tool_download" })).toBeInTheDocument();
+    expect(screen.getByText("tool_hint_unsupported")).toBeInTheDocument();
   });
 
   it("Esc clears the selection first, then asks before leaving with unsaved edits", async () => {
     stubServer({ "/presentation-edit/inventory": [() => ({ status: 200, body: deck() })] });
     const onExit = renderEditor();
 
-    fireEvent.click(await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ }));
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(hit);
+    fireEvent.keyDown(hit, { key: "Enter" });
     const field = await screen.findByRole("textbox");
     fireEvent.change(field, { target: { value: "年度复盘" } });
+    // Esc closes the field beside the element and keeps it selected; the next Esc clears the selection.
     fireEvent.keyDown(field, { key: "Escape" });
-    await screen.findByText('page_list_title:{"page":1}');
-    expect(screen.getByText("inherited_text_note")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    const selected = screen.getByRole("button", { name: /kind_textlabel_separator年度复盘/ });
+    await waitFor(() => expect(selected).toHaveFocus());
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(selected, { key: "Escape" });
+    expect(selected).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("group", { name: "page_group" })).toHaveTextContent('page_label:{"page":1}');
 
     fireEvent.keyDown(screen.getByTestId("presentation-editor"), { key: "Escape" });
     const guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /guard_title/ }));
@@ -342,7 +370,7 @@ describe("PresentationEditor", () => {
     expect(onExit).not.toHaveBeenCalled();
 
     fireEvent.keyDown(screen.getByTestId("presentation-editor"), { key: "z", metaKey: true });
-    expect(screen.queryByText('pending_count:{"count":1}')).not.toBeInTheDocument();
+    expect(screen.queryByText(/pending_count:\{"count":1\}/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "exit" }));
     await waitFor(() => expect(onExit).toHaveBeenCalledWith({ artifactId: "art_v3", close: false, page: 1 }));
   });
@@ -356,8 +384,10 @@ describe("PresentationEditor", () => {
     });
     const onExit = renderEditor();
 
-    expect(await screen.findByText('guide_upload:{"filename":"季度复盘（已修改）.pptx"}')).toBeInTheDocument();
-    expect(screen.getByText('edited_copy_exists:{"filename":"季度复盘（已修改）.pptx"}')).toBeInTheDocument();
+    // The line under the toolbar names the copy; the status and the save button say a save makes another file.
+    expect(await screen.findByText('edited_copy_exists:{"filename":"季度复盘（已修改）.pptx"}')).toBeInTheDocument();
+    expect(screen.getByText(/^editing_new_file/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "save_new_file" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "open_edited_copy" }));
     await waitFor(() => expect(onExit).toHaveBeenCalledWith({ artifactId: "art_copy_v2", pdfData: undefined, close: false, edit: true }));
   });
@@ -375,14 +405,16 @@ describe("PresentationEditor", () => {
     expect(screen.queryByText(/^edited_copy_exists:/)).not.toBeInTheDocument();
   });
 
-  it("asks before another part of the app leads away from unsaved edits, and docks waiting confirmations above Save", async () => {
+  it("asks before another part of the app leads away from unsaved edits, and docks waiting confirmations under the page", async () => {
     stubServer({ "/presentation-edit/inventory": [() => ({ status: 200, body: deck() })] });
     renderEditor();
-    fireEvent.click(await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ }));
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(hit);
     expect(screen.getByTestId("tool-confirmation-notice-slot")).toBeInTheDocument();
     const clean = vi.fn();
     expect(appNavigationAllowed("/?session=s_other", clean)).toBe(true);
 
+    fireEvent.keyDown(hit, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
@@ -396,7 +428,7 @@ describe("PresentationEditor", () => {
     fireEvent.click(within(guard).getByRole("button", { name: "guard_keep" }));
     await waitFor(() => expect(screen.queryByText("leave_guard_title")).not.toBeInTheDocument());
     expect(proceed).not.toHaveBeenCalled();
-    expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument();
+    expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
 
     expect(appNavigationAllowed("/?session=s_other", proceed)).toBe(false);
     guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
@@ -408,7 +440,9 @@ describe("PresentationEditor", () => {
     const navigation = new FakeNavigation().install();
     stubServer({ "/presentation-edit/inventory": [() => ({ status: 200, body: deck() })] });
     renderEditor();
-    fireEvent.click(await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ }));
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(hit);
+    fireEvent.keyDown(hit, { key: "Enter" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
 
     expect(navigation.move("list").defaultPrevented).toBe(true);
@@ -417,7 +451,7 @@ describe("PresentationEditor", () => {
     fireEvent.click(within(guard).getByRole("button", { name: "guard_keep" }));
     await waitFor(() => expect(screen.queryByText("leave_guard_title")).not.toBeInTheDocument());
     expect(navigation.traverseTo).not.toHaveBeenCalled();
-    expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument();
+    expect(screen.getByText(/pending_count:\{"count":1\}/)).toBeInTheDocument();
 
     expect(navigation.move("list").defaultPrevented).toBe(true);
     guard = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog", { name: /leave_guard_title/ }));
@@ -432,8 +466,8 @@ describe("PresentationEditor", () => {
     const onExit = renderEditor(vi.fn(), onReferenceElement);
 
     fireEvent.click(await screen.findByRole("button", { name: /kind_picturelabel_separatorLOGO · unsupported_badge/ }));
-    expect(screen.getByText('reference_element_note:{"page":1,"name":"LOGO"}')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "reference_element" }));
+    expect(screen.getByText("tool_hint_unsupported")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: /selection_group/ })).getByRole("button", { name: "tool_reference_item" }));
     // Like 「引用这一页」, editing goes on (design §13.7).
     expect(onReferenceElement).toHaveBeenCalledWith({
       fileId: "art_v3", filename: "季度复盘.pptx", size: 4096, referenceKind: "result",
@@ -459,7 +493,8 @@ describe("PresentationEditor", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "done" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "季度复盘" })).not.toBeInTheDocument());
     expect(screen.getByText('phone_page_pending:{"count":1}')).toBeInTheDocument();
-    expect(screen.getByText('pending_count:{"count":1}')).toBeInTheDocument();
+    // The save bar names the unsaved changes.
+    expect(screen.getByText(/changes_dirty:\{"count":1\}/)).toBeInTheDocument();
 
     // A table wider than 3 columns is edited one row at a time on a phone.
     fireEvent.click(screen.getByRole("button", { name: /kind_tablelabel_separatorc0/ }));
@@ -469,14 +504,11 @@ describe("PresentationEditor", () => {
     expect(screen.getByTestId("presentation-editor").querySelector("[data-covered]")).not.toBeNull();
     fireEvent.click(within(table).getByRole("button", { name: 'row_label:{"row":1} · c0' }));
     fireEvent.change(within(table).getByRole("textbox", { name: "c2" }), { target: { value: "c2 new" } });
-    expect(screen.getByText('pending_count:{"count":2}')).toBeInTheDocument();
+    expect(screen.getByText(/changes_dirty:\{"count":2\}/)).toBeInTheDocument();
   });
 });
 
 describe("PresentationEditor in the editor shell (PPT design §13.8, canvas Google 式排列)", () => {
-  beforeEach(() => setDocxInlineEditCapabilityForTest(true));
-  afterEach(() => setDocxInlineEditCapabilityForTest(null));
-
   it("on a phone names the unsaved changes in the save bar and opens 修改记录 as a sheet with save inside (canvas G9)", async () => {
     narrow.value = true;
     const calls = stubServer({
@@ -496,6 +528,19 @@ describe("PresentationEditor in the editor shell (PPT design §13.8, canvas Goog
     expect(within(changes).getByText("年度复盘")).toBeInTheDocument();
     fireEvent.click(within(changes).getByRole("button", { name: "save_version" }));
     await waitFor(() => expect(calls.some((call) => call.path.endsWith("/presentation-edits"))).toBe(true));
+  });
+
+  it("says in one sentence in 修改记录 which older versions the save pushes out (116 dogfood on 1.8.9)", async () => {
+    stubServer({ "/presentation-edit/inventory": [() => ({ status: 200, body: deck({ drops_on_save: [1, 2] }) })] });
+    renderEditor();
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    fireEvent.click(hit);
+    fireEvent.keyDown(hit, { key: "Enter" });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
+    fireEvent.click(screen.getByRole("button", { name: 'rail_changes_count:{"count":1}' }));
+    const panel = screen.getByRole("complementary", { name: /panel_changes/ });
+    // The footer was two sentences glued with a second full stop: 「…保持原样。。保存后不再保留第 5 版」.
+    expect(within(panel).getByText('changes_footer_dirty_drops:{"next":4,"base":3,"versions":"1version_list_separator2"}')).toBeInTheDocument();
   });
 
   it("saves from the top bar, lists each change in 修改记录 and has no permanent inspector", async () => {
@@ -532,6 +577,28 @@ describe("PresentationEditor in the editor shell (PPT design §13.8, canvas Goog
       artifact_id: "art_v3",
       edits: [{ kind: "text", key: "256:2", paragraph: 0, expect: "季度复盘", text: "年度复盘" }],
     });
+  });
+
+  it.each([
+    { guide: true, row: true },
+    { guide: false, row: false },
+  ])("after a save keeps the line under the toolbar only where one showed, so the page does not move: guide $guide (116 dogfood on 1.8.11)", async ({ guide, row }) => {
+    if (guide) window.localStorage.removeItem("bowhead.presentationEdit.guideDismissed");
+    stubServer({
+      "/presentation-edit/inventory": [() => ({ status: 200, body: deck() }), () => ({ status: 200, body: deck({ artifact_id: "art_v4", version_no: 4 }) })],
+      "/presentation-edits": () => ({ status: 201, body: { artifact_id: "art_v4", version_no: 4, filename: "季度复盘.pptx", new_file: false } }),
+    });
+    renderEditor();
+    const hit = await screen.findByRole("button", { name: /kind_textlabel_separator季度复盘/ });
+    expect(Boolean(screen.queryByText(/^guide_text_shell:/))).toBe(guide);
+    fireEvent.click(hit);
+    fireEvent.keyDown(hit, { key: "Enter" });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "年度复盘" } });
+    fireEvent.click(screen.getByRole("button", { name: "save_version" }));
+    await screen.findByRole("button", { name: "edit_again" });
+    // The editing guide is gone; in its row, what 继续修改 and 退出编辑 do next (修改记录 is closed here).
+    expect(screen.queryByText(/^guide_text_shell:/)).toBeNull();
+    expect(Boolean(screen.queryByText('changes_footer_saved:{"version":4}'))).toBe(row);
   });
 
   it("names the newer version when 继续修改 is refused after a save, and opens it (116 dogfood on 1.7.97)", async () => {

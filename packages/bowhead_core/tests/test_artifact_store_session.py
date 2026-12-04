@@ -597,24 +597,6 @@ async def test_hard_delete_old_soft_deleted(tmp_path: Path) -> None:
     assert art_old.id not in ids
 
 
-@pytest.mark.asyncio
-async def test_find_turn_artifact_ids_by_filename_scopes_to_the_turn_and_takes_latest(tmp_path) -> None:
-    """沙箱入口按文件名找回本 turn 上次运行写出的文件：只认本 turn、同名取最近一份。"""
-    import asyncio
-
-    from bowhead_core.artifact_store import ArtifactStore, LocalBackend
-
-    store = ArtifactStore(db_path=str(tmp_path / "a.db"), backend=LocalBackend(root_dir=str(tmp_path / "blobs")))
-    await store.initialize()
-    await store.put_bytes(created_by=None, content=b"x", filename="m.csv", mime="text/csv", source="python_sandbox", created_by_turn="t_other")
-    first = await store.put_bytes(created_by=None, content=b"1", filename="m.csv", mime="text/csv", source="python_sandbox", created_by_turn="t1")
-    assert await store.find_turn_artifact_ids_by_filename("t1", ["m.csv", "none.csv"]) == {"m.csv": first.id}
-    await asyncio.sleep(0.01)
-    latest = await store.put_bytes(created_by=None, content=b"2", filename="m.csv", mime="text/csv", source="python_sandbox", created_by_turn="t1")
-    assert await store.find_turn_artifact_ids_by_filename("t1", ["m.csv"]) == {"m.csv": latest.id}
-    assert await store.find_turn_artifact_ids_by_filename("t2", ["m.csv"]) == {}
-
-
 @pytest.mark.anyio
 @pytest.mark.parametrize("invalid", [None, "foreign_owner", "foreign_space", "other_source", "deleted"])
 async def test_kb_chat_binding_retains_upload_owner_and_space_fences(store: ArtifactStore, invalid: str | None) -> None:

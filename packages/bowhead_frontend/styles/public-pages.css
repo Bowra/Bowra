@@ -8,6 +8,11 @@
  * - All colors come from tokens (the team brand injected by the gateway at first paint, or the product default), never literal values;
  *   the only exception is the four colors of the Feishu logo (a third-party mark).
  * - Everything is solid; no translucent materials.
+ * - Four rules match the shared controls (controls decision "Public pages"): a 2px --c-focus ring at offset 2 on
+ *   everything focusable except text inputs and menu rows (accent halo and row highlight, as in the app), disabled
+ *   buttons and links at opacity 0.4,
+ *   field errors as a line under the field, and the password toggle read like SecretInput's (auth-shell.tsx).
+ *   Controls stay 32 high (44 on touch) on purpose.
  * ───────────────────────────────────────────────────────────── */
 
 /* The global body is overflow: hidden (the app shell scrolls itself); public pages scroll the whole page so fields can scroll into view when the soft keyboard opens. */
@@ -159,7 +164,7 @@ body:has(.pub-page) {
 }
 .pub-title:focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 4px;
+  outline-offset: 2px;
   border-radius: var(--pub-r1);
 }
 .pub-lead {
@@ -484,7 +489,7 @@ textarea.pub-input {
 }
 .pub-eye:focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 .pub-rules {
   margin: 0;
@@ -735,7 +740,7 @@ textarea.pub-input {
   padding: 0;
 }
 .pub-link-button:disabled {
-  color: var(--c-ink-3);
+  opacity: 0.4;
   cursor: default;
 }
 .pub-field__aside .pub-link {
@@ -807,7 +812,12 @@ textarea.pub-input {
 .pub-diagnostics summary {
   width: fit-content;
   color: var(--pub-accent-text);
+  border-radius: 3px;
   cursor: pointer;
+}
+.pub-diagnostics summary:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: 2px;
 }
 .pub-diagnostics dl {
   margin: 6px 0 0;

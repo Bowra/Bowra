@@ -68,12 +68,12 @@
           "platform:routine"
         ],
         "contextRefs": [],
-        "id": "hpi_b07d762d18e185c8",
+        "id": "hpi_22fed7ed01fbc4da",
         "kind": "automate",
         "outputFormat": null,
-        "prompt": "Help me define a recurring workflow as a Routine. Confirm the inputs, schedule, recipients, and failure handling before creating it.",
-        "reason": "Routine creation is available for recurring work.",
-        "title": "Turn a repeated workflow into a Routine"
+        "prompt": "Help me define a recurring workflow as a scheduled task. Confirm the inputs, schedule, recipients, and failure handling before creating it.",
+        "reason": "Scheduled tasks are available for recurring work.",
+        "title": "Turn a repeated workflow into a scheduled task"
       }
     ],
     "full_default_limit": [
@@ -212,12 +212,12 @@
           "platform:routine"
         ],
         "contextRefs": [],
-        "id": "hpi_b07d762d18e185c8",
+        "id": "hpi_22fed7ed01fbc4da",
         "kind": "automate",
         "outputFormat": null,
-        "prompt": "Help me define a recurring workflow as a Routine. Confirm the inputs, schedule, recipients, and failure handling before creating it.",
-        "reason": "Routine creation is available for recurring work.",
-        "title": "Turn a repeated workflow into a Routine"
+        "prompt": "Help me define a recurring workflow as a scheduled task. Confirm the inputs, schedule, recipients, and failure handling before creating it.",
+        "reason": "Scheduled tasks are available for recurring work.",
+        "title": "Turn a repeated workflow into a scheduled task"
       }
     ]
   },
@@ -232,7 +232,7 @@
         "kind": "create",
         "outputFormat": "docx",
         "prompt": "请把我接下来提供的材料整理成一版可编辑的 DOCX 初稿。先确认受众和预期结果，再开始产出。",
-        "reason": "当前可用的报告导出 Word支持产出 DOCX。",
+        "reason": "当前空间可以用「报告导出 Word」生成 DOCX 文件。",
         "title": "生成一版可编辑的 DOCX 初稿"
       },
       {
@@ -244,7 +244,7 @@
         "kind": "analyze",
         "outputFormat": null,
         "prompt": "请分析我从当前空间选择的材料，区分事实、假设和待确认项，整理成一份带来源引用的简明决策简报。",
-        "reason": "当前可用的空间知识可以读取并整理材料。",
+        "reason": "「空间知识」可以读取并整理当前空间的材料。",
         "title": "把空间材料整理成决策简报"
       }
     ],
@@ -258,7 +258,7 @@
         "kind": "create",
         "outputFormat": "pptx",
         "prompt": "请把我接下来提供的材料整理成一版可编辑的 PPTX 初稿。先确认受众和预期结果，再开始产出。",
-        "reason": "当前可用的Presentation builder支持产出 PPTX。",
+        "reason": "当前空间可以用「Presentation builder」生成 PPTX 文件。",
         "title": "生成一版可编辑的 PPTX 初稿"
       },
       {
@@ -270,7 +270,7 @@
         "kind": "analyze",
         "outputFormat": null,
         "prompt": "请分析我从当前空间选择的材料，区分事实、假设和待确认项，整理成一份带来源引用的简明决策简报。",
-        "reason": "当前可用的空间知识可以读取并整理材料。",
+        "reason": "「空间知识」可以读取并整理当前空间的材料。",
         "title": "把空间材料整理成决策简报"
       },
       {
@@ -278,24 +278,24 @@
           "tool:crm.update"
         ],
         "contextRefs": [],
-        "id": "hpi_58ea84156691ba90",
+        "id": "hpi_96ee1e65b4e79373",
         "kind": "act",
         "outputFormat": null,
-        "prompt": "请帮我规划一项使用CRM 更新完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
+        "prompt": "请帮我规划一项用「CRM 更新」完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
         "reason": "当前存在可写工具；实际变更仍会经过正常确认流程。",
-        "title": "用CRM 更新执行一项已确认操作"
+        "title": "用「CRM 更新」执行一项已确认的操作"
       },
       {
         "capabilityRefs": [
           "platform:routine"
         ],
         "contextRefs": [],
-        "id": "hpi_29f9f5c8102dc1ae",
+        "id": "hpi_c650ebed84b012a7",
         "kind": "automate",
         "outputFormat": null,
-        "prompt": "请帮我把一项重复工作整理成 Routine。创建前先确认输入、运行时间、接收人和失败处理方式。",
-        "reason": "当前空间支持把重复工作配置为 Routine。",
-        "title": "把重复工作整理成一个 Routine"
+        "prompt": "请帮我把一项重复工作整理成定时任务。创建前先确认输入、运行时间、接收人和失败处理方式。",
+        "reason": "当前空间可以把重复工作设置为定时任务。",
+        "title": "把重复工作整理成一个定时任务"
       }
     ],
     "full_default_limit": [
@@ -308,7 +308,7 @@
         "kind": "create",
         "outputFormat": "pptx",
         "prompt": "请把我接下来提供的材料整理成一版可编辑的 PPTX 初稿。先确认受众和预期结果，再开始产出。",
-        "reason": "当前可用的Presentation builder支持产出 PPTX。",
+        "reason": "当前空间可以用「Presentation builder」生成 PPTX 文件。",
         "title": "生成一版可编辑的 PPTX 初稿"
       },
       {
@@ -320,7 +320,7 @@
         "kind": "analyze",
         "outputFormat": null,
         "prompt": "请分析我从当前空间选择的材料，区分事实、假设和待确认项，整理成一份带来源引用的简明决策简报。",
-        "reason": "当前可用的空间知识可以读取并整理材料。",
+        "reason": "「空间知识」可以读取并整理当前空间的材料。",
         "title": "把空间材料整理成决策简报"
       },
       {
@@ -328,12 +328,12 @@
           "tool:crm.update"
         ],
         "contextRefs": [],
-        "id": "hpi_58ea84156691ba90",
+        "id": "hpi_96ee1e65b4e79373",
         "kind": "act",
         "outputFormat": null,
-        "prompt": "请帮我规划一项使用CRM 更新完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
+        "prompt": "请帮我规划一项用「CRM 更新」完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
         "reason": "当前存在可写工具；实际变更仍会经过正常确认流程。",
-        "title": "用CRM 更新执行一项已确认操作"
+        "title": "用「CRM 更新」执行一项已确认的操作"
       }
     ],
     "lead_only": [
@@ -374,7 +374,7 @@
         "kind": "analyze",
         "outputFormat": null,
         "prompt": "请分析我从当前空间选择的材料，区分事实、假设和待确认项，整理成一份带来源引用的简明决策简报。",
-        "reason": "当前可用的空间知识可以读取并整理材料。",
+        "reason": "「空间知识」可以读取并整理当前空间的材料。",
         "title": "把空间材料整理成决策简报"
       },
       {
@@ -382,12 +382,12 @@
           "tool:scheduled_job_create"
         ],
         "contextRefs": [],
-        "id": "hpi_6272faf13e62d9b0",
+        "id": "hpi_3136a8ac864dae15",
         "kind": "act",
         "outputFormat": null,
-        "prompt": "请帮我规划一项使用scheduled_job_create完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
+        "prompt": "请帮我规划一项用「scheduled_job_create」完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
         "reason": "当前存在可写工具；实际变更仍会经过正常确认流程。",
-        "title": "用scheduled_job_create执行一项已确认操作"
+        "title": "用「scheduled_job_create」执行一项已确认的操作"
       }
     ],
     "read_skill_as_knowledge": [
@@ -400,7 +400,7 @@
         "kind": "analyze",
         "outputFormat": null,
         "prompt": "请分析我从当前空间选择的材料，区分事实、假设和待确认项，整理成一份带来源引用的简明决策简报。",
-        "reason": "当前可用的简报阅读可以读取并整理材料。",
+        "reason": "「简报阅读」可以读取并整理当前空间的材料。",
         "title": "把空间材料整理成决策简报"
       },
       {
@@ -408,12 +408,12 @@
           "tool:send_email"
         ],
         "contextRefs": [],
-        "id": "hpi_c91d6a1f3ee6cbd7",
+        "id": "hpi_7b12893d4097638b",
         "kind": "act",
         "outputFormat": null,
-        "prompt": "请帮我规划一项使用Send email完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
+        "prompt": "请帮我规划一项用「Send email」完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
         "reason": "当前存在可写工具；实际变更仍会经过正常确认流程。",
-        "title": "用Send email执行一项已确认操作"
+        "title": "用「Send email」执行一项已确认的操作"
       }
     ],
     "write_tool_with_display_name": [
@@ -422,24 +422,24 @@
           "tool:scheduled_job_create"
         ],
         "contextRefs": [],
-        "id": "hpi_6272faf13e62d9b0",
+        "id": "hpi_3136a8ac864dae15",
         "kind": "act",
         "outputFormat": null,
-        "prompt": "请帮我规划一项使用scheduled_job_create完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
+        "prompt": "请帮我规划一项用「scheduled_job_create」完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
         "reason": "当前存在可写工具；实际变更仍会经过正常确认流程。",
-        "title": "用scheduled_job_create执行一项已确认操作"
+        "title": "用「scheduled_job_create」执行一项已确认的操作"
       },
       {
         "capabilityRefs": [
           "platform:routine"
         ],
         "contextRefs": [],
-        "id": "hpi_29f9f5c8102dc1ae",
+        "id": "hpi_c650ebed84b012a7",
         "kind": "automate",
         "outputFormat": null,
-        "prompt": "请帮我把一项重复工作整理成 Routine。创建前先确认输入、运行时间、接收人和失败处理方式。",
-        "reason": "当前空间支持把重复工作配置为 Routine。",
-        "title": "把重复工作整理成一个 Routine"
+        "prompt": "请帮我把一项重复工作整理成定时任务。创建前先确认输入、运行时间、接收人和失败处理方式。",
+        "reason": "当前空间可以把重复工作设置为定时任务。",
+        "title": "把重复工作整理成一个定时任务"
       }
     ]
   }

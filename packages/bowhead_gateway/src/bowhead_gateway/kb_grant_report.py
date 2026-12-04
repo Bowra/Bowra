@@ -1,4 +1,4 @@
-"""Knowledge base grant report (organization phase 1, slice 6), behind ``FEATURE_KNOWLEDGE_BASES``.
+"""Knowledge base grant report (organization phase 1, slice 6).
 
 A read-only view for the people who manage resource grants on ``/admin/access/``: every unrevoked
 ``kb_scope`` and ``kb_file`` grant of the Team, who it applies to, its target, what it restricts

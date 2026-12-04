@@ -161,4 +161,29 @@ describe("AgentTaxonomyPanel", () => {
     expect(screen.getByRole("button", { name: "让 AI 推荐" }).hasAttribute("disabled")).toBe(true);
     expect(suggestAgentTaxonomy).not.toHaveBeenCalled();
   });
+
+  it("stops at three business scenarios, says why, and saves the choice in a stable order", async () => {
+    vi.mocked(getAgentTaxonomy).mockResolvedValue({
+      ...MANAGER,
+      platform: {
+        ...MANAGER.platform,
+        domains: [{ id: "sales", label: "销售" }, { id: "finance", label: "财务" }, { id: "marketing", label: "市场" }, { id: "people", label: "人力与团队" }],
+      },
+      selection: { ...MANAGER.selection, domains: [] },
+    });
+    renderIntl(
+      <AgentTaxonomyPanel agentId="osa_1" archived={false} parentDirty={false} refreshToken="awc_1:4" onTaxonomyChanged={() => undefined} />,
+    );
+
+    for (const name of ["销售", "财务", "市场"]) fireEvent.click(await screen.findByRole("button", { name }));
+    const fourth = screen.getByRole("button", { name: "人力与团队" });
+    expect(fourth.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("已选满 3 个，先取消一个再选。").id).toBe(fourth.getAttribute("aria-describedby"));
+    fireEvent.click(fourth);
+    expect(fourth.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "保存分类" }));
+    await waitFor(() => expect(saveAgentTaxonomy).toHaveBeenCalled());
+    expect(JSON.stringify(vi.mocked(saveAgentTaxonomy).mock.calls[0])).toContain('"domains":["finance","marketing","sales"]');
+  });
 });

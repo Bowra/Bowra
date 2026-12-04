@@ -1,4 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): Delete knowledge base… confirms with the file count (PRD Q5).
+// Knowledge bases: Delete knowledge base… confirms with the file count (PRD Q5).
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";

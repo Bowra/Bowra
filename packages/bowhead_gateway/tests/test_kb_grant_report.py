@@ -1,7 +1,6 @@
 """Knowledge base grant report (organization phase 1, slice 6) against a migrated layout and the real stores.
 
-``GET /api/v1/resource-grants/knowledge-base-report`` behind ``FEATURE_KNOWLEDGE_BASES``: the switch,
-the grant management guard, names instead of raw IDs (within the caller's read rights), deleted and
+``GET /api/v1/resource-grants/knowledge-base-report``: the grant management guard, names instead of raw IDs (within the caller's read rights), deleted and
 unresolvable targets, what each grant restricts with enforcement on or off, the member mapping for
 scope and file grants on default and named knowledge bases, keyset pages, and that nothing changes.
 """
@@ -47,7 +46,6 @@ def layout(tmp_path_factory):
 
 @pytest.fixture
 async def env(tmp_path, layout, monkeypatch):
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     monkeypatch.delenv("BOWHEAD_RESOURCE_GRANTS_ENFORCE", raising=False)
     monkeypatch.setenv("BOWHEAD_JWT_SECRET", SECRET)
     monkeypatch.setenv("BOWHEAD_AUTH_MODE", "prod")
@@ -177,17 +175,7 @@ def by_grant(body):
     return {item["grant_id"]: item for item in body["items"]}
 
 
-# ─── Switch and guard ────────────────────────────────────────────────────
-
-
-async def test_switch_off_answers_like_an_unknown_route(env, monkeypatch):
-    await grant(env, "kb_scope", f"workspace:{env.finance}", "user", env.ids["mem"])
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    for user in ("tadmin", "mem", None):
-        response = get(env, user=user)
-        assert (response.status_code, response.json()) == (404, {"detail": "Not Found"}), (user, response.text)
-    # Grant management itself is unchanged.
-    assert get(env, "/api/v1/resource-grants").status_code == 200
+# ─── Guard ────────────────────────────────────────────────────
 
 
 async def test_guard_is_the_grant_management_guard(env):

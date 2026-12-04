@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import sqlite3
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
@@ -15,6 +16,10 @@ FeishuAppType = Literal["internal", "store"]
 FeishuEventIngress = Literal["webhook", "long_connection", "disabled"]
 
 logger = logging.getLogger(__name__)
+
+
+def requires_verified_account_email() -> bool:
+    return os.environ.get("BOWHEAD_EMAIL_VERIFY_REQUIRED", "0") == "1"
 
 
 @dataclass(frozen=True)

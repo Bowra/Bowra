@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES): the Share dialog (PRD §4.3; mockups ④, ⑬ as a bottom sheet on phones).
+ * Knowledge bases: the Share dialog (PRD §4.3; mockups ④, ⑬ as a bottom sheet on phones).
  *
  * Managers of a Space or Team knowledge base get, in order: "who can use it" cards, "add members or Spaces", the
  * list and the summary; changes apply immediately. Everyone else (and My knowledge bases, which cannot be shared)

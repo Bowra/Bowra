@@ -14,7 +14,7 @@ La guía tiene tres niveles: esta página de inicio, las áreas temáticas y las
 ## Recuerde tres límites
 
 1. **Los equipos y espacios** determinan dónde colaboran las personas. No conceden automáticamente acceso a datos de negocio externos.
-2. **Agents, Capabilities, Skills y Tools** determinan cómo se realiza el trabajo. Poder utilizar un Agent no concede permiso para editarlo ni publicarlo.
+2. **Agents, Plugins, resultados, Skills y Tools** indican quién hace el trabajo, con qué recursos, qué resultado se promete y cómo se realiza. Poder utilizar un Agent no concede permiso para editarlo ni publicarlo.
 3. **Su identidad de datos** determina lo que puede ver una consulta. Compartir un Agent, informe o espacio nunca transfiere los permisos de datos de su autor.
 
 Si una página indica que no tiene acceso, compruebe primero la cuenta, el equipo y el espacio. Anote el mensaje y el nombre del recurso y siga los pasos de [Resolución de problemas de acceso](permissions/troubleshoot-access.en-US.md). Si se han agotado los créditos, consulte [Consultar y asignar créditos](credits.en-US.md).

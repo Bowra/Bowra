@@ -26,7 +26,7 @@ Sans cette indication, suivez les exigences de la page. Sans outils, l’assista
 
 Propriétaires et administrateurs ouvrent **Agents → Gérer les Agents intégrés** et utilisent l’interrupteur de la ligne souhaitée. Lisez les conséquences si une confirmation apparaît. Attendez la mise à jour de l’état affiché. **Paramètres système** et **Personnalisé** permettent de repérer les adaptations de l’équipe.
 
-La page contient uniquement les Agents fournis avec le produit. Les Agents créés, partagés ou obtenus ailleurs se gèrent sur leurs propres pages. Certains portent des capacités essentielles, comme l’unique Agent rédigeant les rapports du canevas : leur désactivation explique d’abord les conséquences. Elle concerne seulement l’équipe actuelle et reste réversible.
+La page contient uniquement les Agents fournis avec le produit. Les Agents créés, partagés ou obtenus ailleurs se gèrent sur leurs propres pages. Certains portent des capacités essentielles, comme l’unique Agent rédigeant les rapports du canevas : leur désactivation explique d’abord les conséquences. Elle concerne seulement l’équipe actuelle et reste réversible. Lorsque le **Consultant en présentations stratégiques** est désactivé, l’**Analyste de données et calculs** crée les nouvelles présentations.
 
 La liste comprend aussi **Coach** et l’**Agent de configuration**. Pour ces deux Agents, vous pouvez seulement les activer ou les désactiver et modifier leur nom et leur description. La boîte de dialogue masque les autres champs, car leur modèle, leurs Skills et leurs instructions sont fixés par le produit. Un Agent intégré désactivé n’apparaît plus dans la place de marché ni dans la liste @ du Chat, et ne reçoit plus de nouvelles tâches. Si vous modifiez un champ qu’un Agent n’autorise pas, l’enregistrement échoue et le message indique ce champ.
 
@@ -78,6 +78,20 @@ Responsabilités et Skills aident à sélectionner l’Agent. Ils n’accordent 
 
 Dans les détails de l’exécution, **Créer une nouvelle présentation** crée un nouveau PPTX modifiable à partir du contenu fourni. **Modifier un document modèle** prépare un brouillon privé à partir d’un modèle PPTX ou DOCX importé pris en charge ; Word nécessite l’activation de la fonction. Relisez le brouillon dans le Canvas, puis confirmez la publication. Le choix Word seul publie uniquement le fichier Word ; un PDF facultatif provient du même fichier source relu. L’export d’un rapport existant du Canvas reste une action distincte.
 
+### Configurer sur la page de l’Agent
+
+Si un clic sur une ligne de la liste ouvre la page de l’Agent au lieu d’une fenêtre de configuration, procédez ainsi :
+
+1. Dans **Agents → Agents intégrés**, choisissez la ligne de l’Agent. L’en-tête de la page affiche son nom, avec **Personnalisé** ou **Désactivé** en dessous si votre équipe l’a modifié ou désactivé.
+2. Sous **Nom et objectif**, modifiez **Nom affiché** et **Quand faire appel à lui**. L’assistant principal s’appuie sur ce texte pour décider s’il lui demande de l’aide ; 200 caractères maximum.
+3. Sous **Ce qu’il peut utiliser**, consultez ses outils, regroupés par plugin d’origine. Ils ne peuvent pas être modifiés ; pour utiliser d’autres outils, créez un agent dans **Mes agents**.
+4. À côté de **Skills**, choisissez **Ajouter des skills**, recherchez ou filtrez par **Skill intégré** ou **Skill d’équipe**, cochez les skills puis choisissez **Terminé**. Seuls les skills disponibles pour toute l’équipe sont proposés ; **Annuler** ne change pas la sélection. Choisissez **Retirer** pour un skill dont l’Agent n’a plus besoin.
+5. Si nécessaire, ajustez **Responsabilité principale** et **Niveau du modèle** sous **Exécution**, ainsi que **Complément d’équipe** sous **Consignes d’équipe** (il s’ajoute après les instructions d’origine sans les remplacer).
+6. Quand la barre d’enregistrement apparaît en bas de la page, choisissez **Enregistrer** ; **Abandonner** rétablit les dernières valeurs enregistrées. Si vous quittez la page avec des modifications non enregistrées, elle vous demande d’abord si vous voulez les abandonner.
+7. **Désactiver**, **Activer** et **Rétablir les valeurs par défaut** se trouvent dans le menu **⋯** de l’en-tête. Enregistrez ou abandonnez les modifications en cours avant de rétablir les valeurs par défaut.
+
+Les champs laissés vides suivent la valeur par défaut du système, y compris lors des mises à jour. Si l’enregistrement échoue, la barre d’enregistrement en indique la raison ; si un champ précis doit être corrigé, l’explication apparaît sous ce champ, par exemple lorsque **Quand faire appel à lui** contient des mots comme « en priorité » ou « doit » qui orientent l’assistant principal vers cet Agent.
+
 ## Trouver le responsable d’une activation
 
 | Besoin                                               | Responsable                                                                                                                     |
@@ -88,8 +102,8 @@ Dans les détails de l’exécution, **Créer une nouvelle présentation** crée
 | Instructions ou Skills d’un Agent créé par un membre | Auteur de l’Agent                                                                                                               |
 | Capacité absente du produit                          | Responsable du produit                                                                                                          |
 
-Un Outcome décrit un résultat promis et peut présenter preuves ou disponibilité. Un plugin d’équipe regroupe Tools et Skills sélectionnables par les auteurs. Aucun ne remplace les autorisations des fonctionnalités, outils ou données.
+La page de détails d’un Agent indique d’abord ce qu’il peut faire pour vous, les questions que vous pouvez lui poser, qui le fournit, avec quels droits il travaille et ce qu’il peut modifier. L’état de vérification, les preuves d’implémentation et la disponibilité de chaque responsabilité (Outcome) se trouvent en bas de page dans **Détails techniques**, replié par défaut, pour les administrateurs et les créateurs. Un plugin d’équipe regroupe Tools et Skills sélectionnables par les auteurs. Ni une responsabilité ni un plugin ne remplace les autorisations des fonctionnalités, outils ou données.
 
-## Gérer les workflows partagés
+## Gérer les Skills de l’équipe
 
-Si les workflows d’équipe sont disponibles, ouvrez la gestion depuis le catalogue. Consultez les approbations de partage en attente et la liste publiée. Utilisez les actions proposées pour partager, activer, désactiver ou supprimer. Vérifiez les effets indiqués sur le travail en cours ou planifié avant une désactivation ou une suppression. Vos propres workflows restent accessibles dans la vue personnelle des Skills et workflows.
+Les propriétaires et administrateurs ouvrent **Centre des capacités → Skills** et choisissent **Gérer les skills de l’équipe** dans le menu **⋯** de l’en-tête. Consultez les approbations de partage en attente et la liste publiée. Utilisez les actions proposées pour partager, activer, désactiver ou supprimer. Vérifiez les effets indiqués sur le travail en cours ou planifié avant une désactivation ou une suppression. Vos propres Skills restent accessibles dans la vue personnelle des Skills.

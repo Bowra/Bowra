@@ -423,8 +423,8 @@ test.describe("Feishu feedback regression dogfood", () => {
     });
 
     await page.goto("/skills");
-    // skill-* lacks category, slug fallback groups under “平台与工具”.
-    const group = page.locator("section.sgroup").filter({ hasText: "平台与工具" });
+    // skill-* lacks category, slug fallback groups under “平台辅助”.
+    const group = page.locator("section.sgroup").filter({ hasText: "平台辅助" });
     await expect(group.getByText("启用 0/55")).toBeVisible();
     await group.getByRole("button", { name: "全部启用" }).click();
     await expect.poll(() => bulkBody).toMatchObject({
@@ -463,7 +463,7 @@ test.describe("Feishu feedback regression dogfood", () => {
     });
 
     await page.goto("/skills");
-    const group = page.locator("section.sgroup").filter({ hasText: "平台与工具" });
+    const group = page.locator("section.sgroup").filter({ hasText: "平台辅助" });
     await group.getByRole("button", { name: "全部启用" }).click();
     await expect(page.getByText("批量操作部分失败: 1 个技能未更新")).toBeVisible();
   });

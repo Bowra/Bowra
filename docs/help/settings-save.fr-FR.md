@@ -24,7 +24,7 @@ Avec des modifications non enregistrées :
 ## Pages concernées
 
 - Paramètres personnels : Compte, pour le nom affiché et le style des réponses.
-- Paramètres de l’équipe : brouillons de modèles (**Vérifier et appliquer**), conservation des documents de référence et sélection des styles de graphiques.
+- Paramètres de l’équipe : brouillons de modèles (**Vérifier et appliquer**), conservation des documents de référence, sélection des styles de graphiques et éditeur de styles de graphiques (**Enregistrer le brouillon**).
 - Paramètres de l’espace : Général, pour le nom et la description.
 
 L’intégration Feishu se sauvegarde avec **Enregistrer la configuration**, sous le formulaire de connexion.

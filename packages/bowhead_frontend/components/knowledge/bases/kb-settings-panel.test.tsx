@@ -1,5 +1,5 @@
 /**
- * The Settings tab of one knowledge base (FEATURE_KNOWLEDGE_BASES, PRD §4.2, technical design §3.1 C6 / Transfer).
+ * The Settings tab of one knowledge base (PRD §4.2, technical design §3.1 C6 / Transfer).
  *
  * Contract:
  *   1. Saving sends only the changed fields with the revision the form was read from; a revision conflict explains
@@ -35,7 +35,7 @@ vi.mock("@/lib/auth/auth-session-context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth/auth-session-context")>();
   return {
     ...actual,
-    useOptionalAuthSession: () => ({ status: "authenticated", me: { id: "u_me", capabilities: { knowledge_bases: true } } }),
+    useOptionalAuthSession: () => ({ status: "authenticated", me: { id: "u_me" } }),
   };
 });
 

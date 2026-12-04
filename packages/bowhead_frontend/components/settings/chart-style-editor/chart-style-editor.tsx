@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ApiError } from "@/lib/api-client";
+import { BEFORE_APP_NAVIGATION_EVENT, type AppNavigationDetail } from "@/lib/app-navigation-event";
 import { formatDateTime } from "@/lib/locale";
 import {
   chartThemeBaseForMode,
@@ -35,7 +36,6 @@ import { useAppRouter } from "@/lib/use-app-router";
 import {
   AlertCircle,
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Check,
   Clock,
@@ -45,11 +45,15 @@ import {
   RefreshCw,
   Trash,
 } from "@/components/icons";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, fieldDescribedBy } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
+import { SaveBar } from "@/components/ui/save-bar";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { ChartStylePreview } from "./chart-style-preview";
 import { describeIssue } from "./issue-description";
@@ -76,6 +80,8 @@ const BUILT_IN_LABELS: Record<string, string> = {
 };
 const HEX = /^#[0-9A-F]{6}$/;
 const DEFAULT_NEW_COLORS = ["#2F6F84", "#7A527C", "#4B6F44", "#B04A2A", "#8A6D3B", "#4F5B5C"];
+/** The chart style library (team settings › brand & appearance), where this editor returns to. */
+const LIBRARY_PATH = "/team/settings/brand-appearance/";
 
 export function ChartStyleEditor({ styleId }: { styleId: string }) {
   const t = useTranslations("settings.appearance.chartStyleV2");
@@ -105,12 +111,22 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
   const [acceptedWarningFingerprint, setAcceptedWarningFingerprint] = useState<string | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // The head's "⋯": its confirmations return focus there, because the menu item that opened them is gone.
+  const moreActionsRef = useRef<HTMLButtonElement | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<ChartStyleRevision | null>(null);
   const [restoreValidation, setRestoreValidation] = useState<ChartStylePreviewResult | null>(null);
   const [publishNextOpen, setPublishNextOpen] = useState(false);
+  // 发布… asks first and names who is affected (controls decision "Draft/publish editors").
+  const [publishOpen, setPublishOpen] = useState(false);
+  // Only a draft save shows the SaveBar's saving state; other operations reuse `status` without it.
+  const [draftSaving, setDraftSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const mounted = useRef(true);
+  // The in-app navigation the leave dialog holds back; it resumes unchanged after 放弃本地修改 or a successful save.
+  const leaveProceed = useRef<(() => void) | null>(null);
+  const publishReasonId = useId();
+  const validationHeadingId = useId();
 
   const adopt = useCallback((
     next: TeamChartStyleDetail,
@@ -207,11 +223,18 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
     };
   }, [candidate, detail?.draft, invalidPalette, serializedCandidate, styleId, t]);
 
+  // Leave guard. Refresh and closing the tab ask through the SaveBar's shared `beforeunload` guard. Every in-app
+  // navigation (the back link, the settings menu) is held here and asks with this page's own dialog, which can also
+  // save the draft before leaving; `proceed()` then resumes that navigation unchanged.
   useEffect(() => {
     if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", guard);
-    return () => window.removeEventListener("beforeunload", guard);
+    const guard = (event: Event) => {
+      event.preventDefault();
+      leaveProceed.current = (event as CustomEvent<AppNavigationDetail>).detail.proceed;
+      setLeaveOpen(true);
+    };
+    window.addEventListener(BEFORE_APP_NAVIGATION_EVENT, guard);
+    return () => window.removeEventListener(BEFORE_APP_NAVIGATION_EVENT, guard);
   }, [dirty]);
 
   const beginOperation = () => {
@@ -242,6 +265,7 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
     if (!candidate || !detail?.draftEtag || invalidPalette) return null;
     beginOperation();
     setStatus("saving");
+    setDraftSaving(true);
     setError(null);
     try {
       const result = await saveTeamChartStyleDraft(styleId, detail.draftEtag, candidate);
@@ -253,7 +277,14 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
       setStatus(conflict ? "conflict" : "error");
       setError(messageOf(caught, conflict ? t("errors.conflict") : t("errors.save"), t));
       return null;
+    } finally {
+      if (mounted.current) setDraftSaving(false);
     }
+  };
+
+  /** SaveBar 放弃: drop the unsaved edits and show the saved draft again; nothing is sent. */
+  const discardLocalEdits = () => {
+    setCandidate(serverSource ? structuredClone(serverSource) : null);
   };
 
   const startEditing = async () => {
@@ -270,7 +301,10 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
   };
 
   const publish = async () => {
-    if (!detail?.draftEtag || !preview || previewFingerprint !== serializedCandidate) return;
+    if (!detail?.draftEtag || !preview || previewFingerprint !== serializedCandidate) {
+      setPublishOpen(false);
+      return;
+    }
     const firstPublish = detail.style.activeRevisionId === null;
     beginOperation();
     setStatus("publishing");
@@ -281,11 +315,14 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
         detail.draftEtag,
         preview.validation.warnings.length ? preview.validationFingerprint : undefined,
       );
+      // Close the confirmation before the first-publish follow-up dialog opens, so the two never stack.
+      setPublishOpen(false);
       adopt(result.detail);
       setStatus("saved");
       setPublishNextOpen(firstPublish);
       await refreshConfirmedStatus();
     } catch (caught) {
+      setPublishOpen(false);
       setStatus(caught instanceof ApiError && [409, 412].includes(caught.status) ? "conflict" : "error");
       setError(messageOf(caught, t("errors.publish"), t));
     }
@@ -307,7 +344,7 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
       }, current.etag);
       setPublishNextOpen(false);
       setStatus("saved");
-      if (await refreshConfirmedStatus()) router.push("/team/settings/brand-appearance/");
+      if (await refreshConfirmedStatus()) router.push(LIBRARY_PATH);
     } catch (caught) {
       const conflict = caught instanceof ApiError && [409, 412].includes(caught.status);
       setStatus(conflict ? "conflict" : "error");
@@ -335,7 +372,7 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
     setStatus("saving");
     try {
       await deleteDraftOnlyTeamChartStyle(styleId, detail.resourceEtag);
-      router.push("/team/settings/brand-appearance/");
+      router.push(LIBRARY_PATH);
     } catch (caught) {
       setStatus(caught instanceof ApiError && [409, 412].includes(caught.status) ? "conflict" : "error");
       setError(messageOf(caught, t("errors.delete"), t));
@@ -384,31 +421,47 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
     }
   };
 
-  const back = () => {
-    if (dirty) setLeaveOpen(true);
-    else router.push("/team/settings/brand-appearance/");
+  const closeLeaveDialog = () => {
+    leaveProceed.current = null;
+    setLeaveOpen(false);
   };
+  /** Resume the held navigation (the dialog only opens from one); the library is the fallback destination. */
+  const leave = () => {
+    const proceed = leaveProceed.current;
+    closeLeaveDialog();
+    if (proceed) proceed();
+    else router.push(LIBRARY_PATH);
+  };
+
+  // The back link sits in the page head in every state; it is an in-app link, so the leave guard above holds it.
+  const backLink = <BackLink href={LIBRARY_PATH} label={t("back")} />;
+  // Before the style is loaded its name is unknown: the head names the editor instead, so the title never disappears.
+  const placeholderHead = <SettingsPageHeader crumb={backLink} title={t("editorKicker")} />;
 
   if (unavailable && !detail) {
     return (
       <div className="cs-page cs-page--narrow">
+        {placeholderHead}
         <Notice tone="info">{t(`unavailable.${unavailable}`)}</Notice>
-        <Button onClick={() => router.push("/team/settings/brand-appearance/")}>
-          <ArrowLeft size={14} aria-hidden /> {t("back")}
-        </Button>
       </div>
     );
   }
   if (error && !detail) {
     return (
       <div className="cs-page cs-page--narrow">
+        {placeholderHead}
         <Notice tone="error">{error}</Notice>
         <Button onClick={() => void load()}><RefreshCw size={14} aria-hidden /> {baseT("retry")}</Button>
       </div>
     );
   }
   if (!detail || !candidate) {
-    return <div className="cs-editor-skeleton" aria-label={baseT("loading")} />;
+    return (
+      <div className="cs-page">
+        {placeholderHead}
+        <div className="cs-editor-skeleton" aria-label={baseT("loading")} />
+      </div>
+    );
   }
 
   const editable = Boolean(detail.draft);
@@ -476,41 +529,70 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
     );
   };
 
+  const busy = status === "saving" || status === "publishing";
+  // The issues and the warning acknowledgement live in 发布检查; 发布… takes the reader there instead of doing nothing.
+  const publishNeedsReview = editable
+    && !dirty
+    && !previewing
+    && previewCurrent
+    && (blockers.length > 0
+      || (warnings.length > 0 && acceptedWarningFingerprint !== preview?.validationFingerprint));
+  // Controls decision "Draft/publish editors": 发布… stays focusable and says why it cannot publish yet (aria-disabled,
+  // the reason beside the save state) instead of going grey without a word. While the SaveBar shows it steps down to
+  // secondary, so 保存草稿 is the one primary action.
+  const publishReason = editable && !canPublish ? publishBlockedReason : null;
+  const headMeta = status !== "idle" || publishReason ? (
+    <>
+      <SaveStateBadge status={status} t={t} />
+      {publishReason ? (
+        <span id={publishReasonId} className="cs-publish-blocked" role="status">{publishReason}</span>
+      ) : null}
+    </>
+  ) : undefined;
+  const menuActions: RowAction[] = !editable ? [] : [
+    detail.state === "draft_only"
+      ? { id: "delete", label: t("deleteDraftStyle"), danger: true, disabled: busy, onSelect: () => setDeleteOpen(true) }
+      : { id: "discard", label: t("discardDraft"), danger: true, disabled: busy, onSelect: () => setDiscardOpen(true) },
+  ];
+  // Who a publication reaches: nobody until a first version is offered, nobody while the style is deactivated,
+  // otherwise the members who use it (by choice, or by following the team default when it is the default).
+  const publishImpact = detail.style.activeRevisionId === null
+    ? t("publishImpactFirst")
+    : detail.style.lifecycle === "inactive"
+      ? t("publishImpactInactive")
+      : t("publishImpactActive");
+
   return (
     <div className="cs-page" data-testid="chart-style-editor">
-      <header className="cs-page__header">
-        <button type="button" className="cs-back" onClick={back}>
-          <ArrowLeft size={15} aria-hidden /> {t("back")}
-        </button>
-        <div className="cs-page__heading-row">
-          <div>
-            <span className="cs-kicker">{t("editorKicker")}</span>
-            <h1 className="ui-page-title">{candidate.name || t("untitled")}</h1>
-            <p className="ui-page-desc">{t("editorDescription")}</p>
-          </div>
-          <div className="cs-page__actions">
-            <SaveState status={status} t={t} />
-            {!editable ? (
-              <Button variant="primary" onClick={() => void startEditing()} disabled={!detail.capabilities.createDraft.allowed}>
-                <Edit aria-hidden /> {t("edit")}
-              </Button>
-            ) : (
-              <>
-                <Button onClick={() => void save()} disabled={!dirty || invalidPalette || status === "saving" || status === "publishing"}>
-                  {t("saveDraft")}
-                </Button>
-                <Button variant="primary" onClick={() => void publish()} disabled={!canPublish}>
-                  <Check size={14} aria-hidden /> {t("saveAndApply")}
-                </Button>
-                {/* A greyed-out primary button with no stated reason reads as broken. */}
-                {!canPublish && publishBlockedReason ? (
-                  <span className="cs-publish-blocked" role="status">{publishBlockedReason}</span>
-                ) : null}
-              </>
-            )}
-          </div>
-        </div>
-      </header>
+      <SettingsPageHeader
+        crumb={backLink}
+        eyebrow={t("editorKicker")}
+        title={candidate.name || t("untitled")}
+        description={t("editorDescription")}
+        meta={headMeta}
+        moreActions={menuActions.length ? <RowActionsMenu actions={menuActions} pending={busy} triggerRef={moreActionsRef} /> : undefined}
+        primary={!editable ? (
+          <Button variant="primary" onClick={() => void startEditing()} disabled={!detail.capabilities.createDraft.allowed}>
+            <Edit aria-hidden /> {t("edit")}
+          </Button>
+        ) : (
+          <Button
+            variant={dirty ? "secondary" : "primary"}
+            disabled={busy}
+            aria-disabled={!canPublish || undefined}
+            aria-describedby={publishReason ? publishReasonId : undefined}
+            onClick={() => {
+              if (publishNeedsReview) {
+                document.getElementById(validationHeadingId)?.focus();
+                return;
+              }
+              if (canPublish) setPublishOpen(true);
+            }}
+          >
+            {t("publish")}
+          </Button>
+        )}
+      />
 
       {error ? (
         <Notice tone="error">
@@ -628,7 +710,12 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
           </EditorSection>
 
           {editable ? (
-            <EditorSection number="05" title={t("sections.validation")} description={t("sections.validationDesc")}>
+            <EditorSection
+              number="05"
+              title={t("sections.validation")}
+              description={t("sections.validationDesc")}
+              headingId={validationHeadingId}
+            >
               {previewError ? <Notice tone="error">{previewError}</Notice> : null}
               {previewing ? <div className="cs-validation__pending">{t("previewUpdating")}</div> : null}
               <IssueList issues={blockers} tone="error" t={t} palettes={issuePalettes} />
@@ -665,20 +752,6 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
               }}
             />
           </EditorSection>
-
-          {editable ? (
-            <div className="cs-danger-zone">
-              {detail.state === "draft_only" ? (
-                <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-                  <Trash size={14} aria-hidden /> {t("deleteDraftStyle")}
-                </Button>
-              ) : (
-                <Button variant="danger" onClick={() => setDiscardOpen(true)}>
-                  <Trash size={14} aria-hidden /> {t("discardDraft")}
-                </Button>
-              )}
-            </div>
-          ) : null}
         </main>
 
         <aside className="cs-editor-preview">
@@ -697,6 +770,7 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
           confirmLabel={t("discardDraft")}
           cancelLabel={t("cancel")}
           busy={status === "saving"}
+          returnFocusRef={moreActionsRef}
           onCancel={() => setDiscardOpen(false)}
           onConfirm={() => void discardDraft()}
         />
@@ -708,6 +782,7 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
           confirmLabel={t("deleteDraftStyle")}
           cancelLabel={t("cancel")}
           busy={status === "saving"}
+          returnFocusRef={moreActionsRef}
           onCancel={() => setDeleteOpen(false)}
           onConfirm={() => void deleteStyle()}
         />
@@ -729,19 +804,31 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
           onConfirm={() => void restore()}
         />
       ) : null}
+      {publishOpen ? (
+        <ConfirmDialog
+          title={t("publishTitle", { name: candidate.name || t("untitled") })}
+          description={publishImpact}
+          confirmLabel={status === "publishing" ? t("publishing") : t("publishConfirm")}
+          cancelLabel={t("cancel")}
+          tone="primary"
+          busy={status === "publishing"}
+          onCancel={() => setPublishOpen(false)}
+          onConfirm={() => void publish()}
+        />
+      ) : null}
       {leaveOpen ? (
         <Dialog
           title={t("leaveTitle")}
-          onClose={() => setLeaveOpen(false)}
+          onClose={closeLeaveDialog}
           footer={(
             <>
-              <Button onClick={() => setLeaveOpen(false)}>{t("stay")}</Button>
-              <Button onClick={() => router.push("/team/settings/brand-appearance/")}>{t("discardLocal")}</Button>
+              <Button onClick={closeLeaveDialog}>{t("stay")}</Button>
+              <Button onClick={leave}>{t("discardLocal")}</Button>
               <Button
                 variant="primary"
                 disabled={invalidPalette}
                 onClick={() => void save().then((saved) => {
-                  if (saved) router.push("/team/settings/brand-appearance/");
+                  if (saved) leave();
                 })}
               >
                 {t("saveAndLeave")}
@@ -771,6 +858,16 @@ export function ChartStyleEditor({ styleId }: { styleId: string }) {
           <p className="settings-dialog__description">{t("publishedNextDescription")}</p>
         </Dialog>
       ) : null}
+      {editable ? (
+        <SaveBar
+          dirty={dirty}
+          saving={draftSaving}
+          saveLabel={t("saveDraft")}
+          saveDisabled={invalidPalette || busy}
+          onSave={() => void save()}
+          onDiscard={discardLocalEdits}
+        />
+      ) : null}
     </div>
   );
 }
@@ -779,18 +876,21 @@ function EditorSection({
   number,
   title,
   description,
+  headingId,
   children,
 }: {
   number: string;
   title: string;
   description: string;
+  /** Makes the heading a focus target (发布… sends the reader to 发布检查). */
+  headingId?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="cs-editor-section">
       <header>
         <span>{number}</span>
-        <div><h2>{title}</h2><p>{description}</p></div>
+        <div><h2 id={headingId} tabIndex={headingId ? -1 : undefined}>{title}</h2><p>{description}</p></div>
       </header>
       <div className="cs-editor-section__body">{children}</div>
     </section>
@@ -1037,7 +1137,8 @@ function RevisionHistory({
   );
 }
 
-function SaveState({ status, t }: { status: SaveStatus; t: ReturnType<typeof useTranslations> }) {
+/** The save state badge in the page head meta; nothing while idle. */
+function SaveStateBadge({ status, t }: { status: SaveStatus; t: ReturnType<typeof useTranslations> }) {
   if (status === "idle") return null;
   const key = status === "saving" ? "saving" : status === "publishing" ? "publishing" : status === "saved" ? "saved" : status === "conflict" ? "conflictShort" : "failedShort";
   return <span className={`cs-save-state cs-save-state--${status}`} role="status">{t(key)}</span>;

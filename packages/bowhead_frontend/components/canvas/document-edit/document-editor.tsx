@@ -6,7 +6,7 @@
  * on them by their text and edited where they are drawn. An edit that fits its paragraph's last line
  * is painted; one that adds a line stays pending with a card in the margin until the save re-renders
  * the pages. Saving writes the next version (an upload: a new file); a newer version refuses the
- * save and 修改记录 lists what can be re-applied. Behind FEATURE_DOCX_INLINE_EDIT.
+ * save and 修改记录 lists what can be re-applied.
  *
  * Phones (canvas WP1–WP5) list the pages with 修改第 N 页 and 引用这一页 under each; a tap on a
  * paragraph (44 px areas, the nearest paragraph wins) or a pick from the page's sheet opens the
@@ -33,7 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import { Notice } from "@/components/ui/notice";
+import { Banner } from "@/components/ui/banner";
 import { useNarrowViewport } from "@/components/ui/sheet";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { canvasCloseGuardOptions, ChangeRow, StateBlock } from "@/components/canvas/object";
@@ -169,6 +169,12 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   const [conflictChoices, setConflictChoices] = useState<Record<string, "mine" | "theirs">>({});
   const [reapplied, setReapplied] = useState<{ version: number; applied: number; manual: DocumentReapplyRow[] } | null>(null);
   const [saved, setSaved] = useState<SavedState | null>(null);
+  /**
+   * Whether the line under the toolbar shows while editing. A save keeps that row, saying what comes next, so the
+   * page does not move when the editing notice (the first-run guide, for one) goes away.
+   */
+  const noticeShownRef = useRef(false);
+  const keepNoticeRowRef = useRef(false);
   const [panel, setPanel] = useState<ShellPanelId | null>(null);
   const [panelFocus, setPanelFocus] = useState(true);
   const [stripOpen, setStripOpen] = useState<boolean | null>(null);
@@ -452,6 +458,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
       const result = await saveDocumentEdits({ sessionId, artifactId: base.artifactId, edits: toDocumentWireEdits(edits) });
       if (!aliveRef.current) return;
       newerRef.current = null;
+      keepNoticeRowRef.current = noticeShownRef.current;
       setSaved({ result, changes: edits, previousVersion: base.versionNo, inventory: base.inventory });
       anchorRef.current = edits[0]?.key ?? null;
       onSaved?.(result.artifact_id);
@@ -659,7 +666,8 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   const refusal = inventory?.document.refusal ?? null;
   const saveLabel = newFile ? t("save_new_file") : t("save_version");
   const editingLabel = newFile ? t("editing_new_file") : t("editing_version", { version: base?.versionNo ?? 1 });
-  const dropsText = inventory?.drops_on_save?.length ? t("save_drops_versions", { versions: inventory.drops_on_save.join(t("version_list_separator")) }) : undefined;
+  const dropVersions = inventory?.drops_on_save?.length ? inventory.drops_on_save.join(t("version_list_separator")) : undefined;
+  const dropsText = dropVersions ? t("save_drops_versions", { versions: dropVersions }) : undefined;
   const latestTime = (latest: LatestVersionFacts) => {
     const date = new Date(latest.created_at);
     if (Number.isNaN(date.getTime())) return "";
@@ -672,7 +680,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
   };
   const saveErrorMessage = (error: DocumentEditError): string => {
     if (error.code === "version_target_not_latest" && error.latest) return conflictMessage(error.latest);
-    if (error.code === "results_scope_unavailable" || error.code === "document_not_editable" || error.code === "document_edit_disabled") return t("error_permission");
+    if (error.code === "results_scope_unavailable" || error.code === "document_not_editable") return t("error_permission");
     if (error.code === "edit_refused") return t("error_refused", { count: Math.max(1, error.refused.length) });
     if (error.code === "no_changes") return t("error_no_changes");
     if (error.code === "document_unreadable") return t("error_unreadable");
@@ -694,8 +702,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     }
     return (
       <StateBlock tone="error" title={t("inventory_failed_title")}
-        body={error.code === "results_scope_unavailable" || error.code === "document_not_editable" ? t("inventory_not_editable")
-          : error.code === "document_edit_disabled" ? t("inventory_disabled") : t("inventory_failed_body")}
+        body={error.code === "results_scope_unavailable" || error.code === "document_not_editable" ? t("inventory_not_editable") : t("inventory_failed_body")}
         primaryAction={{ label: t("retry"), onClick: () => { void loadInventory(inventoryTargetRef.current); } }}
         secondaryActions={[{ label: t("download_file"), onClick: () => { window.open(downloadHref, "_blank", "noopener"); } }]} />
     );
@@ -783,7 +790,8 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
         : selectedPending ? t("hint_pending")
           : t("hint_selected");
 
-  const notice = saved || !base || inventoryError || refusal ? null
+  const notice = saved ? (keepNoticeRowRef.current ? <EditorNoticeRow>{t("changes_footer_saved", { version: saved.result.version_no })}</EditorNoticeRow> : null)
+    : !base || inventoryError || refusal ? null
     : saveError && !conflict && saveError.code !== "edit_refused" ? (
       <div className={styles.stageState} style={{ margin: 0, width: "auto", padding: "8px 16px" }}>
         <ErrorNotice message={saveErrorMessage(saveError)} surface="task" diagnostics={saveError.diagnostics}
@@ -817,6 +825,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
             {t("guide_text", { save: saveLabel })}
           </EditorNoticeRow>
         ) : null;
+  if (!saved) noticeShownRef.current = notice !== null;
 
   // The outline: headings with their level and page, and the section each paragraph belongs to.
   const { headings, sectionOf } = useMemo(() => {
@@ -1064,16 +1073,17 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, {
     : conflict ? t("changes_footer_conflict", { next: conflict.latest.version_no + 1 })
       : !base ? undefined
         : newFile ? t("changes_footer_new_file", { filename: inventory?.new_filename ?? filename })
-          : `${t("changes_footer_dirty", { next: base.versionNo + 1, base: base.versionNo })}${dropsText ? `${t("message_separator")}${dropsText}` : ""}`;
+          : dropVersions ? t("changes_footer_dirty_drops", { next: base.versionNo + 1, base: base.versionNo, versions: dropVersions })
+            : t("changes_footer_dirty", { next: base.versionNo + 1, base: base.versionNo });
   const changesBody = (
     <>
       {saved ? (
         <>
-          <Notice tone="info">
+          <Banner tone="info" layout="inline">
             {saved.result.new_file
               ? t("saved_summary_new_file", { count: saved.changes.length, filename: saved.result.filename })
               : t("saved_summary", { count: saved.changes.length, version: saved.result.version_no, previous: saved.previousVersion })}
-          </Notice>
+          </Banner>
           {savedPages.state === "failed" || savedPages.state === "busy" ? (
             <ErrorNotice message={t("saved_pages_failed", { version: saved.result.version_no })} surface="task"
               action={{ kind: "retry", label: t("retry") }} onAction={savedPages.reload} />

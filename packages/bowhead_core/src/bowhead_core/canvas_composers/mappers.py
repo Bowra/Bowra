@@ -54,6 +54,11 @@ def _artifact_ref_from_spec(spec: Any) -> dict[str, str] | None:
     mime = spec.get("mime") or spec.get("mime_type")
     if mime:
         ref["mime"] = str(mime)
+    # The runner's role for the file (its printed output or a data table). Kept so a persisted code block
+    # tells the run's printed output apart the same way the live step does; never inferred from the filename.
+    data_role = spec.get("data_role")
+    if data_role in {"stdout", "structured"}:
+        ref["data_role"] = data_role
     return ref
 
 

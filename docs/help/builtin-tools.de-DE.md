@@ -1,6 +1,6 @@
 # Integrierte Dienste
 
-Teamverantwortliche und Teamadministratoren können die von Bowra unterstützten Tools von Drittanbietern unter **Fähigkeiten → Tools → Werkzeugquellen verwalten → Integrierte Dienste** verbinden. Derzeit werden Tavily, Datarc und Power BI unterstützt. Im Auswahlfeld und in der Liste der konfigurierten Tools ist jedes Angebot mit einem eigenen Symbol gekennzeichnet.
+Teamverantwortliche und Teamadministratoren können die von Bowra unterstützten Tools von Drittanbietern unter **Fähigkeitszentrum → Tools → Team-Tool-Verbindungen verwalten → Integrierte Dienste** verbinden. Derzeit werden Tavily, Datarc und Power BI unterstützt. Shopify und Google Workspace erscheinen, wenn Ihre Bereitstellung sie aktiviert; beide haben einen eigenen Hilfeartikel. Im Auswahlfeld und in der Liste der konfigurierten Tools ist jedes Angebot mit einem eigenen Symbol gekennzeichnet.
 
 ## Tavily
 
@@ -14,7 +14,7 @@ Geben Sie in Ihrer Frage an, worauf die Suche eingegrenzt werden soll. Der Agent
 
 ### Webseiten lesen und Websites durchsuchen
 
-Wenn diese Funktionen in Ihrer Bereitstellung aktiviert sind (unter **Tool hinzufügen** für einen Agent sind dann beispielsweise Optionen wie **Webseiten extrahieren** zu sehen), kann Tavily außerdem den Text mehrerer öffentlicher Webseiten gleichzeitig lesen, Seiten einer Website auflisten und anschließend die gewünschten Seiten lesen oder Links folgen, um mehrere Seiten einer Website abzurufen. Beispiele: „Lies diese drei Links und fasse sie zusammen“, „Welche Produktseiten gibt es auf dieser Website?“ oder „Lies alle Installationsanleitungen auf dieser Dokumentationswebsite.“ Eine Website-Suche ruft standardmäßig etwa 20 Seiten ab (höchstens 100), kann zwei bis drei Minuten dauern und verbraucht mehr Credits. Wenn Sie nur wenige Seiten benötigen, geht es schneller, die Links direkt anzugeben.
+Wenn diese Funktionen in Ihrer Bereitstellung aktiviert sind (unter **Hinzufügen…** für einen Agent sind dann beispielsweise Tools wie **Webseiten extrahieren** zu sehen), kann Tavily außerdem den Text mehrerer öffentlicher Webseiten gleichzeitig lesen, Seiten einer Website auflisten und anschließend die gewünschten Seiten lesen oder Links folgen, um mehrere Seiten einer Website abzurufen. Beispiele: „Lies diese drei Links und fasse sie zusammen“, „Welche Produktseiten gibt es auf dieser Website?“ oder „Lies alle Installationsanleitungen auf dieser Dokumentationswebsite.“ Eine Website-Suche ruft standardmäßig etwa 20 Seiten ab (höchstens 100), kann zwei bis drei Minuten dauern und verbraucht mehr Credits. Wenn Sie nur wenige Seiten benötigen, geht es schneller, die Links direkt anzugeben.
 
 Damit keine Informationen an unbekannte Websites gesendet werden, liest der Agent nur Links, die Sie im Chat angegeben haben, Links aus Suchergebnissen sowie Seiten, die auf derselben Website aufgelistet oder abgerufen wurden. Links auf diesen Seiten, die zu anderen Websites führen, werden zwar angezeigt, aber nicht gelesen. Auch die Recherche bleibt auf Websites beschränkt, die Sie genannt haben; zuvor entfernt der Agent unbekannte Webadressen aus der Frage. Interne Adressen und Seiten, für die eine Anmeldung erforderlich ist, gehören nicht zu diesen Funktionen. Der Agent öffnet solche Seiten stattdessen direkt.
 
@@ -24,7 +24,7 @@ Auch diese Funktion ist nur verfügbar, wenn sie in Ihrer Bereitstellung aktivie
 
 ### Funktionen aktivieren
 
-Webseiten lesen, Websites durchsuchen und tiefgehende Recherche werden für jeden Agent separat aktiviert. Die integrierten Agents für Datenanalyse und Marketinganalyse können standardmäßig Webseiten lesen und Websites durchsuchen. Tiefgehende Recherche ist standardmäßig nur für den Agent für Marketinganalyse verfügbar. Öffnen Sie bei selbst erstellten Agents **Konfigurieren → Was er nutzen kann → Hinzufügen… → Tool hinzufügen** und wählen Sie **Webseiten extrahieren**, **Website erfassen**, **Website durchsuchen** und **Tiefgehende Recherche** aus.
+Webseiten lesen, Websites durchsuchen und tiefgehende Recherche werden für jeden Agent separat aktiviert. Die integrierten Agents für Datenanalyse und Marketinganalyse können standardmäßig Webseiten lesen und Websites durchsuchen. Tiefgehende Recherche ist standardmäßig nur für den Agent für Marketinganalyse verfügbar. Öffnen Sie bei selbst erstellten Agents **Konfigurieren → Was er nutzen kann**, wählen Sie **Hinzufügen…** und dann **Webseiten extrahieren**, **Website erfassen**, **Website durchsuchen** und **Tiefgehende Recherche** aus.
 
 ### Credits
 
@@ -50,17 +50,17 @@ Eine Organisationsadministration muss die Anwendung in Microsoft Entra registrie
 
 Jede Verbindung hat eigene DAX-Vorlagen. Teamverantwortliche und Teamadministratoren können sie auf der Verbindungskarte hinzufügen oder entfernen. Wenn eine Verbindung deaktiviert oder gelöscht wird, wechselt ein Agent nicht automatisch zu einer anderen. Beim Löschen der Verbindung werden auch ihre Vorlagen gelöscht.
 
-Wählen Sie im Abschnitt **Konfigurieren → Was er nutzen kann** des Agents die gewünschte Power-BI-Verbindung aus und speichern Sie. Jede Verbindung wird einzeln aufgeführt. Agents können nur die ihnen zugewiesenen Verbindungen verwenden. Bestehende Verbindungen mit Dienstprinzipal wurden zu den Tool-Quellen migriert. Eine ältere Verbindung mit delegierter Autorisierung muss mit einem Dienstprinzipal neu eingerichtet werden. Wählen Sie anschließend die Verbindung in den Agent-Einstellungen aus und speichern Sie. Power BI prüft die Berechtigungen des Dienstprinzipals des Teams und nicht die der einzelnen Person im Chat.
+Wählen Sie im Abschnitt **Konfigurieren → Was er nutzen kann** des Agents die gewünschte Power-BI-Verbindung aus und speichern Sie. Jede Verbindung wird einzeln aufgeführt. Agents können nur die ihnen zugewiesenen Verbindungen verwenden. Bestehende Verbindungen mit Dienstprinzipal wurden zu **Integrierte Dienste** verschoben. Eine ältere Verbindung mit delegierter Autorisierung muss dort mit einem Dienstprinzipal neu eingerichtet werden. Wählen Sie anschließend die Verbindung in den Agent-Einstellungen aus und speichern Sie. Power BI prüft die Berechtigungen des Dienstprinzipals des Teams und nicht die der einzelnen Person im Chat.
 
 ## Agents zuweisen
 
-Öffnen Sie **Agent-Verwaltung → Von mir erstellt → Konfigurieren → Was er nutzen kann**, wählen Sie **Hinzufügen…** und dann **Tool hinzufügen**. Team-Tools erscheinen als Verbindungskarten:
+Öffnen Sie **Agenten → Meine Agenten → Von mir erstellt**, dann beim Agent **Konfigurieren → Was er nutzen kann**, und wählen Sie **Hinzufügen…**. Team-Tool-Verbindungen erscheinen als Karten (unter **Werkzeuge**, wenn die Liste in Plugins, Werkzeuge und Skills aufgeteilt ist):
 
 - Die Karte zeigt den Konfigurationsnamen, zum Beispiel „Datarc – Finanzen“.
 - Mit einem Klick auf eine Karte fügen Sie die gesamte Verbindung hinzu.
-- Klappen Sie **Enthaltene Funktionen anzeigen** auf, um die Tools der Verbindung zu sehen.
-- Die Suche berücksichtigt sowohl Verbindungsnamen als auch Funktionsnamen.
-- **Team-Tool-Verbindungen verwalten** führt Sie zur Tool-Seite in den Team-Einstellungen.
+- Klappen Sie eine Karte auf, um die Tools der Verbindung zu sehen.
+- Die Suche berücksichtigt sowohl Verbindungsnamen als auch Tool-Namen.
+- Der Link **Tools** bzw. **Team-Werkzeugverbindungen verwalten** daneben öffnet **Fähigkeitszentrum → Tools**.
 
 Beim Speichern des Agents übernimmt Bowra die konkreten Tools aus der zuletzt gespeicherten Prüfung der Verbindung. Bowra prüft den Umfang nicht bei jedem Aufruf erneut und erweitert ihn auch nicht. Der Umfang wird erst aktualisiert, wenn Sie den Agent erneut speichern. Später hinzugefügte Berechtigungen des externen Schlüssels werden nicht automatisch zu bestehenden Agents hinzugefügt. Ist eine API auf der externen Seite nicht verfügbar, schlagen Aufrufe an sie fehl.
 

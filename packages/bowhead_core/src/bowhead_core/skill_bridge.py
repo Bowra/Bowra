@@ -34,9 +34,6 @@ if TYPE_CHECKING:
 from bowhead_core.sandbox_inputs_normalize import (
     FLAT_SANDBOX_TOOL,
     SKILL_INVOKE_TOOL,
-    bind_literal_file_refs,
-    candidate_prior_filenames,
-    describe_bindings,
     normalize_sandbox_tool_args,
     skill_invoke_field_conflicts,
 )
@@ -160,32 +157,9 @@ def _wrap_sandbox_inputs_normalization(tool_name: str, handler: Any) -> Any:
             args = normalize_sandbox_tool_args(tool_name, args, ctx)
         except Exception:  # noqa: BLE001 — normalization is best-effort; never break valid calls
             logger.warning("sandbox_inputs.normalize_failed tool=%s", tool_name, exc_info=True)
-        bound: list[dict[str, str]] = []
-        try:
-            args, bound = await _bind_literal_file_refs(tool_name, args, ctx)
-        except Exception:  # noqa: BLE001 — likewise: failed binding passes through unchanged; downstream reports errors normally
-            logger.warning("sandbox_inputs.literal_bind_failed tool=%s", tool_name, exc_info=True)
-        result = await handler(args, ctx)
-        if bound and isinstance(result, dict):
-            result = {**result, "input_autobind_note": describe_bindings(bound)}
-        return result
+        return await handler(args, ctx)
 
     return _wrapped
-
-
-async def _bind_literal_file_refs(tool_name: str, args: Any, ctx: Any) -> tuple[Any, list[dict[str, str]]]:
-    """代码里写死的 `art_xxx` 路径 / 本 turn 上次沙箱运行写出的文件名 → 绑定成输入。
-
-    文件名要查库（只查本 turn 的 artifact），所以放在 async wrapper 里，不进同步的归一。
-    """
-    prior: dict[str, str] = {}
-    names = candidate_prior_filenames(tool_name, args)
-    store = getattr(ctx, "artifact_store", None)
-    finder = getattr(store, "find_turn_artifact_ids_by_filename", None)
-    turn_id = str(getattr(ctx, "turn_id", "") or "")
-    if names and finder is not None and turn_id:
-        prior = await finder(turn_id, names)
-    return bind_literal_file_refs(tool_name, args, prior)
 
 
 def _wrap_skill_execution_gate(tool_name: str, handler: Any, catalog: SkillCatalog) -> Any:
@@ -311,10 +285,12 @@ def _current_helper() -> str:
 
 
 def _install_helper_copy_hooks(ctx: Any) -> None:
-    """Give the sandbox tool this Turn's lookup and record of each helper's last saved copy.
+    """Give the sandbox tool this Turn's lookup and record of each helper's last saved copy, and its run key.
 
     The tool package cannot import Core, and the calling helper is known only from Core's context
-    variable, which the hooks read at call time: parallel helpers can share one tool context.
+    variable, which the hooks read at call time: parallel helpers can share one tool context. The run
+    key (``"<turn_id>:<helper>"``) names the agent's work state, whose files stay in /workdir across its
+    code calls in this Turn (docs/sprints/sandbox-workdir-repeat-loops-2026-12-03/tech-design.md §3.1).
     """
     turn_id = getattr(ctx, "turn_id", None)
     if not isinstance(turn_id, str) or not turn_id:
@@ -336,6 +312,7 @@ def _install_helper_copy_hooks(ctx: Any) -> None:
 
     ctx.same_helper_previous_copy = previous_copy
     ctx.record_same_helper_copy = record_copy
+    ctx.sandbox_work_state_key = lambda: f"{turn_id}:{_current_helper()}"
 
 
 def _wrap_same_helper_copies(handler: Any) -> Any:

@@ -2,16 +2,17 @@
 
 /**
  * The Plugins page (`/capabilities/plugins/`) as one table. Design: docs/sprints/capabilities-center-2026-11-29/
- * tech-design.md (S4) and the shared list rules: "Team" and "Me" are named once in the header, a row shows only the
+ * tech-design.md (S4) and the shared list rules: "Team" and "Personal use" are named once in the header, a row shows only the
  * states it has (after the name), built-in, team and settings-assistant Plugins are groups, and one row at a time
  * opens to list what it brings and, for administrators, who uses it.
  *
  * Administrators get a Team switch for built-in Plugins (team Plugins keep theirs on the management page) and the
- * "In use" column; everyone gets a Me switch, locked while the team has the Plugin off. A team-level disable previews
- * the affected Agents and scheduled tasks first; a personal disable applies at once with Undo. Settings Plugins only
+ * "In use" column; everyone gets a Me switch, locked while the team has the Plugin off. Both are locked, off and
+ * explained when the deployment does not provide the Plugin. A team-level change, on or off, previews
+ * the Agents and scheduled tasks that include the Plugin first; a personal disable applies at once with Undo. Settings Plugins only
  * decide which settings forms the assistant may open (`form_plugin_disabled`), so their group starts collapsed.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type MouseEvent, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
@@ -32,7 +33,6 @@ import {
   setBuiltinPluginTeamState,
   setTeamPluginMyState,
   type BuiltinPluginState,
-  type DisableImpact,
   type UsageCounts,
   type UsageSummary,
 } from "@/lib/builtin-resources-api";
@@ -41,7 +41,7 @@ import type { Locale } from "@/lib/locale";
 import { toolDisplay } from "@/lib/tool-display";
 import { toast } from "@/lib/use-toast";
 import { CapabilityManagementLink } from "./capability-management-link";
-import { ImpactBody, countAgents } from "./impact-body";
+import { ImpactBody, ImpactSection, countAgents } from "./impact-body";
 import styles from "./capability-center.module.css";
 
 type Family = "builtin" | "team" | "settings";
@@ -96,6 +96,7 @@ export function PluginsTable({
   const locale = useLocale() as Locale;
   const phone = useListRowsLayout();
   const { confirm, dialog } = useConfirmDialog();
+  const idBase = useId();
   const [busy, setBusy] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<"all" | Family>("all");
@@ -157,7 +158,7 @@ export function PluginsTable({
       toolCount: plugin.tool_count,
       skillCount: plugin.skill_count,
       tools: [],
-      teamDisabled: false,
+      teamDisabled: plugin.status === "disabled",
       myDisabled: teamMyDisabled.includes(plugin.id),
       notReady: false,
       notInDeployment: false,
@@ -194,17 +195,28 @@ export function PluginsTable({
       setBusy(null);
     }
   };
+  /** Both directions ask first with who includes it: turning on makes it available to the team's Agents again. */
   const setTeam = async (row: Row, enabled: boolean) => {
-    if (!enabled) {
-      const impact = await fetchDisableImpact("builtin_plugin", row.id).catch(() => null);
-      const ok = await confirm({
-        title: impact && countAgents(impact) > 0 ? r("disable_impact_title", { name: row.name, count: countAgents(impact) }) : r("disable_title", { name: row.name }),
-        description: <ImpactBody impact={impact} reportsWarning={row.id === "reports-canvas"} />,
-        confirmLabel: r("disable"),
-        tone: "danger",
-      });
-      if (!ok) return;
-    }
+    const impact = await fetchDisableImpact("builtin_plugin", row.id).catch(() => null);
+    const ok = enabled
+      ? await confirm({
+          title: r("enable_title", { name: row.name }),
+          description: (
+            <>
+              <p>{r(row.family === "settings" ? "enable_settings_effect" : "enable_plugin_effect")}</p>
+              <ImpactBody impact={impact} effect="enable" />
+            </>
+          ),
+          confirmLabel: r("enable"),
+          tone: "primary",
+        })
+      : await confirm({
+          title: impact && countAgents(impact) > 0 ? r("disable_impact_title", { name: row.name, count: countAgents(impact) }) : r("disable_title", { name: row.name }),
+          description: <ImpactBody impact={impact} reportsWarning={row.id === "reports-canvas"} />,
+          confirmLabel: r("disable"),
+          tone: "danger",
+        });
+    if (!ok) return;
     await run(row.key, () => setBuiltinPluginTeamState(row.id, !enabled));
   };
   const setMine = async (row: Row, enabled: boolean) => {
@@ -259,26 +271,47 @@ export function PluginsTable({
     );
   };
   const contents = (row: Row) => t("bundle_count", { tools: row.toolCount, skills: row.skillCount });
+  // A switch that cannot be used stays focusable (aria-disabled) and is described by the visible reason under the
+  // row's description (DESIGN.md principle 6). A Plugin this deployment does not provide shows both switches off, since
+  // nothing here can make it work; a team-level disable locks only the personal switch.
+  const reasonId = (row: Row) => `${idBase}-reason-${row.family}-${row.id}`;
+  const lockReason = (row: Row): string | null =>
+    row.notInDeployment ? r("not_in_deployment_reason") : row.teamDisabled ? r("team_locked") : null;
+  const reasonLine = (row: Row): ReactNode => {
+    const reason = lockReason(row);
+    return reason ? (
+      <span id={reasonId(row)} className={styles.cellSub} data-testid="plugin-lock-reason">
+        {reason}
+      </span>
+    ) : null;
+  };
+  const ignoreLocked = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
   const teamSwitch = (row: Row): ReactNode =>
     admin && row.family !== "team" ? (
       <Switch
-        checked={!row.teamDisabled}
+        checked={!row.notInDeployment && !row.teamDisabled}
         busy={busy === row.key}
         aria-label={r("team_switch", { name: row.name })}
+        aria-disabled={row.notInDeployment || undefined}
+        aria-describedby={row.notInDeployment ? reasonId(row) : undefined}
+        onClick={row.notInDeployment ? ignoreLocked : undefined}
         onCheckedChange={(enabled) => void setTeam(row, enabled)}
       />
     ) : null;
-  const meSwitch = (row: Row): ReactNode => (
-    <span title={row.teamDisabled ? r("team_locked") : undefined}>
+  const meSwitch = (row: Row): ReactNode => {
+    const locked = row.notInDeployment || row.teamDisabled;
+    return (
       <Switch
-        checked={!row.myDisabled && !row.teamDisabled}
-        disabled={row.teamDisabled}
+        checked={!locked && !row.myDisabled}
         busy={busy === row.key}
-        aria-label={row.teamDisabled ? `${r("me_switch", { name: row.name })} ${r("team_locked")}` : r("me_switch", { name: row.name })}
+        aria-label={r("me_switch", { name: row.name })}
+        aria-disabled={locked || undefined}
+        aria-describedby={locked ? reasonId(row) : undefined}
+        onClick={locked ? ignoreLocked : undefined}
         onCheckedChange={(enabled) => void setMine(row, enabled)}
       />
-    </span>
-  );
+    );
+  };
   const toggleOpen = (row: Row) => setOpen((current) => (current === row.key ? null : row.key));
   const expandButton = (row: Row): ReactNode => (
     <button
@@ -361,7 +394,14 @@ export function PluginsTable({
                         {badges(row)}
                       </>
                     }
-                    subtitle={row.description}
+                    subtitle={
+                      row.description || lockReason(row) ? (
+                        <>
+                          {row.description}
+                          {reasonLine(row)}
+                        </>
+                      ) : undefined
+                    }
                     meta={contents(row)}
                     actions={
                       <>
@@ -425,6 +465,7 @@ export function PluginsTable({
                             {row.description}
                           </span>
                         ) : null}
+                        {reasonLine(row)}
                       </td>
                       <td className={styles.nowrap}>{contents(row)}</td>
                       {usageColumn ? <td>{summary === undefined ? null : usageCell(row)}</td> : null}
@@ -455,11 +496,8 @@ export function PluginsTable({
           </button>
         </p>
       ) : null}
-      {!filtering && teamRows.length === 0 ? (
-        <p className={styles.cellSub}>
-          {pt("team_empty")} <CapabilityManagementLink resource="plugins" me={me} />
-        </p>
-      ) : null}
+      {/* Text only: administrators manage team Plugins from the page head's one management action. */}
+      {!filtering && teamRows.length === 0 ? <p className={styles.cellSub}>{pt("team_empty")}</p> : null}
       {dialog}
     </section>
   );
@@ -489,19 +527,6 @@ function GroupTitle({ family, title, count, open, onToggle }: { family: Family; 
 function PluginDetail({ row, admin, me, usage }: { row: Row; admin: boolean; me: MeUser; usage?: ReactNode }) {
   const pt = useTranslations("sidebar.centers.plugins_table");
   const locale = useLocale() as Locale;
-  const [impact, setImpact] = useState<DisableImpact | null | undefined>(undefined);
-  useEffect(() => {
-    if (!admin) return;
-    let cancelled = false;
-    void fetchDisableImpact(row.family === "team" ? "team_plugin" : "builtin_plugin", row.id)
-      .catch(() => null)
-      .then((value) => {
-        if (!cancelled) setImpact(value);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [admin, row.family, row.id]);
   return (
     <div className={styles.pluginDetail} data-testid="plugin-detail">
       {row.tools.length ? (
@@ -524,7 +549,7 @@ function PluginDetail({ row, admin, me, usage }: { row: Row; admin: boolean; me:
       {admin ? (
         <div className={styles.detailUsage}>
           <h4>{pt("detail_usage")}</h4>
-          {impact === undefined ? null : <ImpactBody impact={impact} lead={false} />}
+          <ImpactSection kind={row.family === "team" ? "team_plugin" : "builtin_plugin"} id={row.id} />
         </div>
       ) : null}
     </div>

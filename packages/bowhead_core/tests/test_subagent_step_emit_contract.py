@@ -617,7 +617,7 @@ async def test_expected_outcome_kinds_render_non_failure(zh_ui: Any) -> None:
     """feedback-0713 #1/#2: 预期内 outcome（needs_clarification 澄清哨兵 /
     not_accessible 预期 miss）绝不渲染成红色失败步骤。
 
-    prod s_f7f79d3d2ceb: per-user 选工作区澄清（设计内 HITL）与 switch_context
+    An expected user-specific workspace clarification and context switch
     查无此名（错别字, 模型列候选问用户——行为正确）都被 step 状态机按
     ok=False → state=failure 渲染成「运行报错」+ FailureAckCard, 与澄清卡并存。
     契约: step_done.state == success、无 error payload、tool_result.ok == True、
@@ -1090,7 +1090,7 @@ async def test_turn_event_bus_increments_step_count_on_step_done() -> None:
 async def test_execute_tool_does_not_emit_legacy_tool_call_event_b2_regression() -> None:
     """B2 regression — _execute_tool must NOT emit `tool_call` event.
 
-    Audit doc: docs/chat-redesign-prd-gap-audit-2026-05-23.md §3 P1-1.
+    Current event contract: docs/design/chat-pipeline.en-US.md#events-and-sse.
     Sprint chat-redesign p0-p1-followup B2: dual-emit cleanup.
 
     Before B2: subagent.py:2267 emitted `tool_call` + `step_started` in parallel
@@ -1276,9 +1276,12 @@ def test_host_path_redaction_leaves_urls_and_relative_paths_alone(monkeypatch, r
 @pytest.mark.parametrize(
     ("tool_name", "result", "code"),
     [
-        # 116 s_beffa22dce1f: a listed code used to show "failed without a specific error".
+        # 116 an observed conversation: a listed code used to show "failed without a specific error".
         ("agent_message", {"ok": False, "error": "collaboration_coordination_reply_only"}, "collaboration_coordination_reply_only"),
         ("agent_message", {"ok": False, "error": "some unlisted prose"}, "tool_execution_failed"),
+        # The lookup's sentence is for the model; its kind names the cause on the step row.
+        ("find_results", {"ok": False, "error_kind": "find_results_unavailable", "error": "could not be listed"}, "find_results_unavailable"),
+        ("find_results", {"ok": False, "error_kind": "unlisted_kind", "error": "could not be listed"}, "tool_execution_failed"),
     ],
 )
 async def test_failed_step_carries_only_a_listed_finite_code(tool_name: str, result: dict, code: str | None) -> None:

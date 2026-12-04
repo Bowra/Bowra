@@ -34,6 +34,33 @@ def _failure(code: str, message: str):
     return {"ok": False, "error": code, "message": message}, None
 
 
+# Cross-conversation results tech design §5: a report of the user's other conversation is read, never changed.
+_ELSEWHERE_NOTE = (
+    "This report belongs to another conversation. Its sections cannot be changed from here, and its figure IDs cannot be "
+    "placed in this conversation's report; quote what the user needs."
+)
+_ELSEWHERE_FIGURE_NOTE = "From another conversation's report: quote it; this ID cannot be placed in this conversation's report."
+_ELSEWHERE_UNAVAILABLE = (
+    "That conversation's report is not available: the conversation is deleted, in another Space, or not the user's. "
+    "Use a conversation id from find_results with scope my_conversations."
+)
+MAX_CONVERSATION_ID_CHARS = 64
+
+
+def _read_only(result: dict[str, Any], conversation: dict[str, str]) -> dict[str, Any]:
+    """Mark a read of another conversation's report: nothing in it is editable from this conversation."""
+    result["conversation"] = conversation
+    result["read_only"] = True
+    result["note"] = _ELSEWHERE_NOTE
+    for row in result.get("outline", []):
+        row["editable"] = False
+        row["prior_turn"] = True
+    for figure in result.get("figures", []):
+        figure["fresh"] = False
+        figure["note"] = _ELSEWHERE_FIGURE_NOTE
+    return result
+
+
 @dataclass(frozen=True)
 class ReportReadAccess:
     request: Any
@@ -142,6 +169,42 @@ class ReportReadAccess:
         return self._recorded(await _build_source_refs_for_session(self.request, self.session_id, strict=True))
 
     async def read(self, arguments, ctx):
+        """Read this conversation's report, or with ``conversation`` the report of another of the user's conversations."""
+        conversation = arguments.get("conversation")
+        if conversation is not None and (not isinstance(conversation, str) or len(conversation) > MAX_CONVERSATION_ID_CHARS):
+            return _failure("invalid_report_selection", "conversation is a conversation id from find_results.")
+        conversation = (conversation or "").strip()
+        arguments = {key: value for key, value in arguments.items() if key != "conversation"}
+        if not conversation or conversation == self.session_id:
+            return await self._read(arguments, ctx)
+        if any(getattr(ctx, name, None) != getattr(self, name) for name in ("session_id", "workspace_id", "team_id", "user_id")):
+            return _failure("not_found_or_unavailable", "The requested report is unavailable in this conversation.")
+        other = replace(self, session_id=conversation)
+        try:
+            # The shared reference scope: the user's own, live conversation in this Space, and its report.
+            await other._canvas()
+            title = await other._conversation_title()
+        except ValueError:
+            return _failure("report_conversation_unavailable", _ELSEWHERE_UNAVAILABLE)
+        except Exception as exc:
+            logger.warning("report_read_unavailable session=%s failure=%s", conversation, type(exc).__name__)
+            return _failure("report_reader_unavailable", "Current report access could not be established. The saved report has not been changed.")
+        read_ctx = copy(ctx)
+        read_ctx.session_id = conversation
+        return await other._read(arguments, read_ctx, elsewhere={"id": conversation, "title": title})
+
+    async def _conversation_title(self) -> str:
+        from bowhead_core._db import open_shared_ctx
+        from bowhead_core.delivered_files import quoted
+
+        async with (
+            open_shared_ctx(self.request.app.state.session_store.db_path) as db,
+            db.execute("SELECT title FROM sessions WHERE id=?", (self.session_id,)) as cursor,
+        ):
+            row = await cursor.fetchone()
+        return quoted(row[0] if row else "", 80)
+
+    async def _read(self, arguments, ctx, *, elsewhere: dict[str, str] | None = None):
         from bowhead_core.agents.report_tools import _read_report_snapshot
         from bowhead_core.context_segments import MAX_CONTEXT_BYTES
 
@@ -162,6 +225,9 @@ class ReportReadAccess:
                 if ids:
                     return _failure("not_found_or_unavailable", "The selected sections are unavailable in this conversation.")
                 result = {"ok": True, "outline": [], "sections": [], "figures": [], "coverage": {"view": "outline", "complete": True}}
+                if elsewhere is not None:
+                    _read_only(result, elsewhere)
+                    result["note"] = "That conversation has no report."
                 return result, self._observation(None, [], [], [], result)
             store = self.request.app.state.canvas_store
             snapshot = await store.read_canvas_projection_state(canvas.id)
@@ -194,6 +260,8 @@ class ReportReadAccess:
             read_ctx = copy(ctx)
             read_ctx.canvas_store = _SnapshotStore(canvas, sections, store)
             result = await _read_report_snapshot(arguments, read_ctx)
+            if elsewhere is not None:
+                _read_only(result, elsewhere)
             returned = {row["section_id"] for row in result.get("outline", [])} | {row["id"] for row in result.get("figures", [])}
             observed = [s for s in sections if s.id in returned]
             source_sections = [{"kind": "narrative", "source_refs": required[s.id]} for s in observed]
@@ -294,8 +362,15 @@ class ReportReadAccess:
         return {identity: identity in present for identity in identities}
 
     async def validate(self, observation):
-        if any(getattr(observation, name) != getattr(self, name) for name in ("session_id", "workspace_id", "team_id", "user_id")):
+        if any(getattr(observation, name) != getattr(self, name) for name in ("workspace_id", "team_id", "user_id")):
             raise ValueError("Report observation scope changed")
+        if observation.session_id != self.session_id:
+            # A read of the user's other conversation's report: checked again through that conversation's
+            # own boundary (ownership, membership, deletion) every time.
+            if not observation.session_id:
+                raise ValueError("Report observation scope changed")
+            await replace(self, session_id=observation.session_id).validate(observation)
+            return
         # A pass over a conversation's history meets the same report once per recorded read. It reads the
         # report once and projects each distinct set of sources once; outside a pass every check reads.
         canvas = await self._pass_read(("canvas",), self._canvas)

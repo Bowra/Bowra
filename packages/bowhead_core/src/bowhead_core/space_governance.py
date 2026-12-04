@@ -7,8 +7,11 @@ store transactions.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import unicodedata
+from collections.abc import Collection
 from enum import StrEnum
 from typing import Any
 
@@ -34,6 +37,15 @@ class SpaceGovernanceError(ValueError):
         super().__init__(code)
 
 
+def resolve_default_space(ordered_ids: Collection[str], preferred: object, *, selected: str | None = None) -> str | None:
+    """Resolve an active Space from the caller's authorized, ordered list."""
+    if selected is not None and selected in ordered_ids:
+        return selected
+    if isinstance(preferred, str) and preferred in ordered_ids:
+        return preferred
+    return next(iter(ordered_ids), None)
+
+
 def normalize_space_name(value: str) -> tuple[str, str]:
     """Return the canonical display name and case-insensitive uniqueness key."""
 
@@ -41,6 +53,12 @@ def normalize_space_name(value: str) -> tuple[str, str]:
     if not display_name:
         raise SpaceGovernanceError("workspace_name_required")
     return display_name, display_name.casefold()
+
+
+def member_import_space_check(spaces: dict[str, tuple[str, str | None]]) -> str:
+    """Identify the names and Space IDs reviewed for one member."""
+    targets = sorted((key, workspace_id) for key, (_, workspace_id) in spaces.items())
+    return hashlib.sha256(json.dumps(targets).encode()).hexdigest()[:32]
 
 
 def normalize_space_role(value: str | None) -> str | None:

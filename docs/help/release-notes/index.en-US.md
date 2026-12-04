@@ -2,6 +2,7 @@
 
 Community source snapshots have independent history. Application versions do not imply that images or a hosted service have been published.
 
+- [v1.8.27](releases/v1.8.27.en-US.md) — Reuse earlier conversation results, edit Office files and receive richer Feishu answers.
 - [v1.8.5](releases/v1.8.5.en-US.md) — Browse one Results list, organize named knowledge bases and use Bowra in Spanish.
 - [v1.7.95](releases/v1.7.95.en-US.md) — Attach library files, follow live results and connect reviewed Notion and n8n tools.
 - [v1.7.76](releases/v1.7.76.en-US.md) — Explore break-even scenarios, reference several slides and get clearer model setup feedback.

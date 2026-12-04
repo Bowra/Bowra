@@ -34,7 +34,7 @@ Cuando tienes cambios sin guardar:
 ## Dónde se utiliza
 
 - Ajustes personales: Cuenta (nombre mostrado y estilo de respuesta).
-- Ajustes del equipo: Modelos (borradores; la barra muestra **Revisar y aplicar**), retención de material de referencia y selección de estilos de gráficos.
+- Ajustes del equipo: Modelos (borradores; la barra muestra **Revisar y aplicar**), retención de material de referencia, selección de estilos de gráficos y editor de estilos de gráficos (la barra muestra **Guardar borrador**).
 - Ajustes del espacio: General (nombre y descripción del espacio).
 
 La integración de Feishu se guarda con **Guardar configuración** debajo del formulario de conexión.

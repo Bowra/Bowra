@@ -15,16 +15,18 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import re
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import aiosqlite
+import anyio
 from bowhead_core._email_utils import mask_email
 from bowhead_core.audit_actions import AuditAction
-from bowhead_core.space_governance import SpaceGovernanceError
+from bowhead_core.entitlements import EntitlementDenied
+from bowhead_core.new_user_defaults import seed_new_user_settings
+from bowhead_core.space_governance import SpaceGovernanceError, member_import_space_check
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.user_store import (
     TeamOwnerTransferError,
@@ -48,10 +50,18 @@ from bowhead_gateway.routes.auth import (
     _require_team_role_dep,
     _store,
 )
+from bowhead_gateway.teams.member_import import (
+    EMAIL_RE,
+    MAX_BYTES,
+    MAX_ROWS,
+    ImportRow,
+    MemberImportError,
+    build_import_template,
+    read_import_rows,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 _TEAM_INVITE_STATUS_ERROR_CODES = {
     "revoked": "invite_status_revoked",
     "consumed": "invite_status_consumed",
@@ -114,7 +124,7 @@ class TeamInviteBody(BaseModel):
         v = v.lower().strip()
         if any(c in v for c in "\r\n\t\0\v\f"):
             raise ValueError("email contains invalid characters")
-        if not _EMAIL_RE.match(v):
+        if not EMAIL_RE.fullmatch(v):
             raise ValueError("invalid email")
         return v
 
@@ -327,6 +337,19 @@ async def invite_team_member(
     caller: User = Depends(_REQUIRE_TEAM_ADMIN_OR_CREATOR),
     store: UserStore = Depends(_store),
 ) -> dict:
+    return await _invite_team_member(body, request, response, caller, store)
+
+
+async def _invite_team_member(
+    body: TeamInviteBody,
+    request: Request,
+    response: Response,
+    caller: User,
+    store: UserStore,
+    *,
+    preserve_existing_grants: bool = False,
+    preview: bool = False,
+) -> dict:
     """Invite a person with an explicit Team-only or initial-Space assignment."""
     existing = await store.get_user_by_email(body.email)
     existing_role = await store.get_team_role(existing.id, caller.team_id) if existing is not None else None
@@ -352,6 +375,23 @@ async def invite_team_member(
     if max_seats is not None and await store.count_active_seats(caller.team_id) >= max_seats:
         raise HTTPException(409, {"code": "seat_full"})
 
+    assignment_mode = body.assignment_mode
+    if assignment_mode is None and body.initial_workspace_grants:
+        raise HTTPException(422, {"code": "invite_assignment_mode_required"})
+    entry, invite_public_context = await _resolve_invite_public_context(
+        request,
+        team_id=caller.team_id,
+        public_entry_id=None,
+    )
+    if preview:
+        pending = await store.get_active_team_invite_by_email(caller.team_id, body.email)
+        workspace_ids = {grant.workspace_id for grant in body.initial_workspace_grants}
+        if pending is not None:
+            workspace_ids.update(grant["workspace_id"] for grant in await store.list_team_invite_workspace_grants(pending["id"]))
+        if len(workspace_ids) > 20:
+            raise HTTPException(422, {"code": "too_many_initial_workspace_grants"})
+        return {"method": "preview"}
+
     invite_id = _id("oinv")
     token, expires_at = _new_team_invite_token(
         team_id=caller.team_id,
@@ -359,19 +399,8 @@ async def invite_team_member(
         invite_id=invite_id,
         token_version=1,
     )
-    assignment_mode = body.assignment_mode
     method = "email_invite"
     invite: dict[str, object] | None = None
-    if assignment_mode is None and body.initial_workspace_grants:
-        raise HTTPException(
-            422,
-            {"code": "invite_assignment_mode_required"},
-        )
-    entry, invite_public_context = await _resolve_invite_public_context(
-        request,
-        team_id=caller.team_id,
-        public_entry_id=None,
-    )
     if assignment_mode is None:
         response.headers["Warning"] = '299 Bowhead "assignment_mode is required by Space Admin V2"'
         try:
@@ -414,6 +443,7 @@ async def invite_team_member(
                 invite_id=invite_id,
                 token_version=1,
                 public_entry_id=entry.entry_id,
+                preserve_existing_grants=preserve_existing_grants,
             )
         except SpaceGovernanceError as exc:
             status_code = {
@@ -479,6 +509,205 @@ async def invite_team_member(
         "initial_workspace_grants": (invite["initial_workspace_grants"] if invite is not None else []),
         **({"deprecation_warning": "assignment_mode_required"} if assignment_mode is None else {}),
     }
+
+
+@router.get("/api/v1/admin/members/import/template")
+async def download_team_member_import_template(
+    team_id: str,
+    file_format: Literal["csv", "xlsx"],
+    locale: str = "en-US",
+    caller: User = Depends(_REQUIRE_TEAM_ADMIN_OR_CREATOR),
+) -> Response:
+    if team_id != caller.team_id:
+        raise HTTPException(409, {"code": "team_changed"})
+    try:
+        content = await anyio.to_thread.run_sync(build_import_template, file_format, locale)
+    except OSError as exc:
+        logger.exception("team_member_import.template_unavailable team_id=%s format=%s", team_id, file_format)
+        raise HTTPException(503, {"code": "template_unavailable"}) from exc
+    media_type = "text/csv; charset=utf-8" if file_format == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="team-members.{file_format}"', "Cache-Control": "no-store"},
+    )
+
+
+@router.post("/api/v1/admin/members/import/{phase}", dependencies=[Depends(require_not_readonly)])
+async def import_team_members(
+    phase: Literal["preview", "apply"],
+    request: Request,
+    response: Response,
+    team_id: str,
+    file_format: Literal["csv", "xlsx"],
+    caller: User = Depends(_REQUIRE_TEAM_ADMIN_OR_CREATOR),
+    store: UserStore = Depends(_store),
+    space_checks: list[str] | None = Query(default=None, max_length=MAX_ROWS),
+) -> dict:
+    from bowhead_gateway.space_assignment_notifications import resolve_space_assignment_if_ready
+
+    if team_id != caller.team_id:
+        raise HTTPException(409, {"code": "team_changed"})
+    team = await store.get_team(team_id)
+    if team is None:
+        raise HTTPException(403, {"code": "team_not_found"})
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, {"code": "file_size"})
+        data.extend(chunk)
+    try:
+        rows = await anyio.to_thread.run_sync(read_import_rows, bytes(data), file_format)
+    except MemberImportError as exc:
+        raise HTTPException(422, {"code": str(exc)}) from exc
+
+    preview = phase == "preview"
+    local = getattr(request.app.state, "deployment_mode", "local") == "local"
+    groups: dict[str, list[ImportRow]] = {}
+    results: dict[int, dict] = {}
+    for row in rows:
+        results[row.line] = {
+            "line": row.line,
+            "email": row.email,
+            "space": row.space,
+            "spaces": [{"name": space.name, "status": None} for space in row.spaces],
+        }
+        if row.error:
+            results[row.line]["member_status"] = row.error
+        else:
+            groups.setdefault(row.email, []).append(row)
+
+    if space_checks is not None and len(space_checks) != len(groups):
+        raise HTTPException(422, {"code": "import_spaces_changed"})
+    preview_checks: list[str] = []
+    entitlements = getattr(request.app.state, "entitlements", None)
+    max_seats = (await entitlements.get(team_id)).max_seats if entitlements is not None else team.max_seats
+    initial_seats = await store.count_active_seats(team_id)
+    counts = {
+        "created": 0,
+        "existing": 0,
+        "joined": 0,
+        "invited": 0,
+        "spaces": 0,
+        "skipped_spaces": 0,
+        "errors": len(rows) - sum(map(len, groups.values())),
+    }
+
+    for group_index, (email, entries) in enumerate(groups.items()):
+        nicknames = {entry.nickname for entry in entries if entry.nickname and not entry.nickname_invalid}
+        nickname_error = None
+        if any(entry.nickname_invalid for entry in entries):
+            nickname_error = "field_length"
+        elif len(nicknames) > 1:
+            nickname_error = "nickname_conflict"
+        invite_url = None
+        spaces: dict[str, tuple[str, str | None]] = {}
+        space_keys: set[str] = set()
+        space_alternatives: dict[str, set[str]] = {}
+        for entry in entries:
+            keys = {space.key for space in entry.spaces if space.key}
+            if entry.literal_space:
+                space_alternatives.setdefault(entry.literal_space.key, set()).update(keys)
+            else:
+                space_keys.update(keys)
+        try:
+            method, user_id, spaces = await store.import_team_member(
+                team_id=team_id,
+                actor_id=caller.id,
+                email=email,
+                nickname=next(iter(nicknames), None),
+                space_keys=space_keys,
+                tier=team.default_user_tier,
+                max_seats=max_seats,
+                local=local,
+                preview=preview,
+                nickname_error=nickname_error,
+                space_alternatives=space_alternatives,
+                expected_space_check=space_checks[group_index] if not preview and space_checks is not None else None,
+            )
+            if preview and method in {"created", "joined", "invited"} and max_seats is not None:
+                if initial_seats + counts["created"] + counts["joined"] >= max_seats:
+                    method = "seat_full"
+            if method == "invited":
+                grants = [
+                    WorkspaceGrantBody(workspace_id=workspace_id, role="viewer")
+                    for status, workspace_id in spaces.values()
+                    if status == "space_invited" and workspace_id is not None
+                ]
+                if len(grants) > 20:
+                    raise HTTPException(422, {"code": "too_many_initial_workspace_grants"})
+                invite = await _invite_team_member(
+                    TeamInviteBody(email=email, assignment_mode="spaces" if grants else "team_only", initial_workspace_grants=grants),
+                    request,
+                    response,
+                    caller,
+                    store,
+                    preserve_existing_grants=True,
+                    preview=preview,
+                )
+                if invite["method"] == "already_member":
+                    raise HTTPException(409, {"code": "import_member_changed"})
+                if not preview:
+                    if not invite.get("email_sent"):
+                        invite_url = invite.get("invite_url")
+                    invited_ids = {grant["workspace_id"] for grant in invite["initial_workspace_grants"]}
+                    spaces = {
+                        key: ("space_changed", None) if status == "space_invited" and workspace_id not in invited_ids else (status, workspace_id)
+                        for key, (status, workspace_id) in spaces.items()
+                    }
+            if method == "created" and user_id:
+                await seed_new_user_settings(getattr(request.app.state, "user_settings_store", None), user_id)
+            if user_id and any(status == "space_added" for status, _ in spaces.values()):
+                await resolve_space_assignment_if_ready(request, store=store, team_id=team_id, user_id=user_id)
+        except SpaceGovernanceError as exc:
+            if exc.code == "not_team_admin":
+                raise HTTPException(403, {"code": exc.code}) from exc
+            method = exc.code
+        except EntitlementDenied as exc:
+            method = "seat_full" if exc.reason == "seat_exceeded" else exc.reason
+        except HTTPException as exc:
+            method = exc.detail.get("code", "failed") if isinstance(exc.detail, dict) else "failed"
+            if method == "not_team_admin":
+                raise HTTPException(403, {"code": method}) from exc
+        except aiosqlite.Error:
+            logger.exception("team_member_import.write_failed team_id=%s line=%s", team_id, entries[0].line)
+            method = "failed"
+
+        successful = method in {"created", "existing", "joined", "invited"}
+        if preview:
+            preview_checks.append(member_import_space_check(spaces))
+        counts[method if successful else "errors"] += 1
+        if successful:
+            counts["spaces"] += sum(status in {"space_added", "space_invited"} for status, _ in spaces.values())
+            counts["skipped_spaces"] += sum(workspace_id is None for _, workspace_id in spaces.values())
+        seen: set[str] = set()
+        for entry in entries:
+            literal = entry.literal_space
+            selected_spaces = entry.spaces
+            if literal and spaces.get(literal.key, ("space_missing", None))[0] != "space_missing":
+                selected_spaces = (literal,)
+            space_results = []
+            for space in selected_spaces:
+                status = None
+                if successful:
+                    status = space.error
+                    if status:
+                        counts["skipped_spaces"] += 1
+                    elif space.key:
+                        status = "space_duplicate" if space.key in seen else spaces[space.key][0]
+                        seen.add(space.key)
+                space_results.append({"name": space.name, "status": status})
+            results[entry.line].update(
+                member_status=method,
+                spaces=space_results,
+                space_status=space_results[0]["status"] if len(space_results) == 1 else None,
+                nickname=entry.nickname if method == "created" else None,
+            )
+        if invite_url:
+            results[entries[0].line]["invite_url"] = invite_url
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"counts": counts, "rows": list(results.values()), **({"space_checks": preview_checks} if preview else {})}
 
 
 @router.get("/api/v1/admin/members/invites")

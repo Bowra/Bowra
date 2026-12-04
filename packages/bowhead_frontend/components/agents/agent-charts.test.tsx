@@ -140,7 +140,9 @@ describe("AgentCharts", () => {
     renderIntl(<AgentCharts />);
     expect(await screen.findByText("18 位成员使用")).toBeTruthy();
 
-    expect(document.querySelector("select, details")).toBeNull();
+    // No native select; the method note is the shared Disclosure (a native details, controls standard 折叠区).
+    expect(document.querySelector("select")).toBeNull();
+    expect(document.querySelectorAll("details")).toHaveLength(1);
     expect(screen.getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["热门", "上升", "最近更新"]);
     const category = await screen.findByTestId("ac-category-filter");
     await waitFor(() => expect(category.textContent).toBe("分类：全部"));
@@ -149,12 +151,12 @@ describe("AgentCharts", () => {
     await waitFor(() => expect(listAgentRankings).toHaveBeenLastCalledWith(expect.objectContaining({ domain: "finance" })));
     expect(window.location.search).toContain("domain=finance");
 
-    const toggle = screen.getByRole("button", { name: "榜单说明" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const panel = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-    expect(panel.hidden).toBe(true);
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(panel.hidden).toBe(false);
+    // The method note is the shared Disclosure: a native details whose summary names it, closed at first.
+    const summary = screen.getByText("榜单说明").closest("summary")!;
+    const details = summary.closest("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("榜单说明");
+    details.open = true;
+    expect(details.querySelector(".ac-method-panel")?.textContent).toBeTruthy();
   });
 });

@@ -118,6 +118,22 @@ export async function fetchTeamDirectory(
   return (await r.json()) as { items: DirectoryUser[]; next_cursor: number | null };
 }
 
+/**
+ * One page of the team directory for a picker that shows failures: unlike fetchTeamDirectory it throws ApiError when
+ * the request fails (instead of returning an empty page), and the request can be aborted by a newer search.
+ */
+export async function searchTeamDirectory(
+  q: string | undefined,
+  cursor: number,
+  signal?: AbortSignal,
+): Promise<{ items: DirectoryUser[]; next_cursor: number | null }> {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (cursor > 0) params.set("cursor", String(cursor));
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  return apiJson<{ items: DirectoryUser[]; next_cursor: number | null }>(`/api/v1/team/directory${qs}`, { signal });
+}
+
 export async function fetchTeamGroups(): Promise<{ items: DirectoryGroup[] }> {
   const r = await apiFetch(`/api/v1/team/groups-directory`);
   if (!r.ok) return { items: [] };

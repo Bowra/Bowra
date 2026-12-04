@@ -68,7 +68,7 @@ async def _read(path: Path) -> ChatTurnUserSource | None:
 
 def test_bound_matches_the_skill_read_kernel_and_column_is_registered():
     assert MAX_SELECTED_SKILLS == CLOSURE_MAX_SELECTED_SKILLS
-    assert APPENDED_COLUMNS["chat_turn_user_sources"] == (("selected_skills_json",), MIGRATION.revision)
+    assert APPENDED_COLUMNS["chat_turn_user_sources"] == ((("selected_skills_json",), MIGRATION.revision),)
 
 
 @pytest.mark.asyncio

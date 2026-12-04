@@ -1,6 +1,6 @@
 """M158-18 phase 4 framework · project_memory 周期 cron 聚合.
 
-设计文档: docs/M158-paradigm-shift-lead-as-manager.md §6
+Contract: docs/design/agent-runtime.en-US.md#lead-execution-compatibility.
 
 ### 用途
 

@@ -29,7 +29,7 @@ const PROGRESS_FETCH_MAX_BYTES = 16 * 1024 * 1024;
 const DONE_RESET_MS = 1800;
 
 /** Trigger a browser "Save As" for an already-fetched blob (or a URL). */
-function saveBlobOrUrl(href: string, filename: string, revoke?: () => void): void {
+export function saveBlobOrUrl(href: string, filename: string, revoke?: () => void): void {
   const a = document.createElement("a");
   a.href = href;
   a.download = filename;

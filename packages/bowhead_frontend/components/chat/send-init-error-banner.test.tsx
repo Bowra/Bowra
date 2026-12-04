@@ -9,6 +9,12 @@ import { LOCALE_MESSAGES } from "@/lib/locale-messages";
 
 import { SendInitErrorBanner } from "./send-init-error-banner";
 
+// The Configure action is a ButtonLink, which navigates through the app router.
+vi.mock("@/lib/use-app-router", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+
 // Match production: banner copy (pure lookup) and「去配置」(useTranslations) use the same UI language.
 function render(ui: ReactElement) {
   const locale = getCurrentLocale();

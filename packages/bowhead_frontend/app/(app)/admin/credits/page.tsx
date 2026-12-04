@@ -12,8 +12,8 @@
  *   - PeriodResetModal  (preview + cooldown)
  *   - CsvDownloadButton (four-scope dropdown)
  *
- * Design: docs/V3-admin-credits-page-design.md (PRD v2)
- *       + docs/V3-admin-credits-tech-design.md §2.3
+ * Credits administration: docs/design/credits-administration.md
+ *       See the Console and member detail section.
  */
 
 import { useEffect, useState } from "react";
@@ -21,7 +21,9 @@ import { useTranslations } from "next-intl";
 
 import { AdminShell } from "@/components/admin-shell";
 import { AdminRouteState } from "@/components/shell/AdminRouteState";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { AccessWhoCanHelpWhenEnabled } from "@/components/access/access-request-panel";
+import { Button } from "@/components/ui/button";
 import { CsvDownloadButton } from "@/components/admin/credits/csv-download-button";
 import { EditUserModal } from "@/components/admin/credits/edit-user-modal";
 import { GrantCreditModal } from "@/components/admin/credits/grant-credit-modal";
@@ -210,38 +212,29 @@ export default function CreditsAdminPage() {
   return (
     <AdminShell current="credits" mobileTitle={t("page_title")}>
       <div className="admin-config-page admin-credits-page">
-        <header className="admin-config-page__header">
-          <div>
-            <h1 className="ui-page-title legacy-admin-credits-title">
-              {t("page_title")}
-            </h1>
-            <p className="ui-page-desc legacy-admin-credits-desc">
-              {t("page_subtitle")}
-            </p>
-          </div>
-          <div className="legacy-credits-head-actions">
-            <CsvDownloadButton />
-            {creditCaps?.credit_team_quota_write ? (
-              <button
-                type="button"
-                onClick={() => setAdjustingTeamQuota(true)}
-                className="ui-btn legacy-credits-head-btn"
+        <SettingsPageHeader
+          title={t("page_title")}
+          description={t("page_subtitle")}
+          // The three page actions keep their order; none of them is the page's primary action.
+          secondary={(
+            <>
+              <CsvDownloadButton />
+              {creditCaps?.credit_team_quota_write ? (
+                <Button onClick={() => setAdjustingTeamQuota(true)}>
+                  {t("team_quota_adjust_button")}
+                </Button>
+              ) : null}
+              <Button
+                onClick={() => {
+                  if (creditCaps?.credit_period_reset) setResetMode("balance_only");
+                }}
+                disabled={!creditCaps?.credit_period_reset}
               >
-                {t("team_quota_adjust_button")}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                if (creditCaps?.credit_period_reset) setResetMode("balance_only");
-              }}
-              disabled={!creditCaps?.credit_period_reset}
-              className="ui-btn legacy-credits-head-btn legacy-credits-head-btn--dim-disabled"
-            >
-              <CharIconText ch="▾" at="end">{t("period_reset_button")}</CharIconText>
-            </button>
-          </div>
-        </header>
+                <CharIconText ch="▾" at="end">{t("period_reset_button")}</CharIconText>
+              </Button>
+            </>
+          )}
+        />
 
         <SummaryCard
           summary={summary}

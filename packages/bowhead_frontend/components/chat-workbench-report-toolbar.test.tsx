@@ -4,7 +4,7 @@
  *   · Flag off: no share button/status group, and no status host passed to ReportView (same as before).
  */
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState, type ComponentProps } from "react";
 
@@ -12,6 +12,17 @@ const chartReferences = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/lib/chart/chart-followup", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   chartFollowupReference: chartReferences.read,
+}));
+const exportApi = vi.hoisted(() => ({ listExportJobs: vi.fn() }));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listExportJobs: exportApi.listExportJobs,
+}));
+// The export toast's history link (`?exports=<canvasId>`) is read through the app router's search params, which follow
+// the address bar.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 const canvasState = {
@@ -287,6 +298,30 @@ afterEach(() => {
   HTMLElement.prototype.getBoundingClientRect = originalRect;
 });
 
+describe("export history link from the export toast", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it.each([
+    ["cv_1", true],
+    ["cv_other", false],
+  ] as const)("?exports=%s opens that canvas's export history and drops the parameter (Regenerate: %s)", async (canvasId, regenerate) => {
+    exportApi.listExportJobs.mockResolvedValue([{
+      jobId: "exp_legacy", canvasId, contractVersion: 1, fmt: "pdf", status: "done", url: "/api/v1/files/art_1",
+      artifactId: "art_1", filename: "history.pdf", size: 2048, error: null,
+      createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:01Z",
+    }]);
+    window.history.replaceState({}, "", `/?session=s_1&report=1&exports=${canvasId}`);
+    renderWorkbench();
+
+    const drawer = await screen.findByTestId("exports-drawer");
+    expect(exportApi.listExportJobs).toHaveBeenCalledWith(canvasId);
+    expect(window.location.search).toBe("?session=s_1&report=1");
+    await within(drawer).findByText("history.pdf");
+    // Regenerate exports the report on screen, so another canvas's history does not offer it.
+    expect(within(drawer).queryByRole("button", { name: "重新生成" }) !== null).toBe(regenerate);
+  });
+});
+
 describe("第 4b 批余项：写作中导出不可用、窄工具条、手机阅读工具条", () => {
   const exportButton = () => toolbar()!.querySelector<HTMLButtonElement>(".ws-export");
   const editHost = () => toolbar()!.querySelector(".results-report-edit-controls");
@@ -387,7 +422,7 @@ describe("第 4b 批余项：写作中导出不可用、窄工具条、手机阅
     expect(document.querySelector(".v2-ws-right-head .results-current-title")).toBeNull();
     // Order: Back → title → status group → Share / More.
     const order = Array.from(toolbar()!.children).map((el) => el.className);
-    expect(order.indexOf("results-mobile-back results-report-phone-back")).toBeLessThan(order.indexOf("results-current-title results-report-phone-title"));
+    expect(order.indexOf("ui-icon-btn results-report-phone-back")).toBeLessThan(order.indexOf("results-current-title results-report-phone-title"));
     expect(order.indexOf("results-current-title results-report-phone-title")).toBeLessThan(order.indexOf("results-report-status-group"));
     fireEvent.click(back);
     await waitFor(() => expect(pane).not.toHaveAttribute("data-phone-reading-bar"));

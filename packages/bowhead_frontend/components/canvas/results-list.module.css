@@ -257,42 +257,9 @@
   padding: 8px 0;
 }
 
-.state {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 40px 24px;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  text-align: center;
-}
-
-.state p {
-  margin: 0;
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-}
-
-.stateActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
+/* Places the Banner that says part of the list did not load. */
 .pageError {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 8px 12px;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
-
-.pageError > span {
-  flex: 1 1 auto;
 }
 
 .paneTitle {
@@ -311,34 +278,6 @@
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  height: 28px;
-  padding: 0 8px 0 4px;
-  border: 0;
-  border-radius: var(--r-2);
-  background: transparent;
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: var(--fs-md);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.back:hover {
-  background: var(--c-fill-1);
-  color: var(--c-ink);
-}
-
-.backCompact {
-  width: 36px;
-  justify-content: center;
-  padding: 0;
 }
 
 /* Maximized view (D5): list column beside the viewer. */
@@ -374,7 +313,8 @@
   border-bottom: var(--hairline) solid var(--c-separator);
 }
 
-.columnToggle {
+/* The hide button is an IconButton, whose base rule resets margins at (0,3,0). */
+:global(:root:root) .columnToggle.columnToggle {
   margin-inline-start: auto;
 }
 
@@ -444,7 +384,6 @@
 
 .row:focus-visible,
 .headingButton:focus-visible,
-.back:focus-visible,
 .turn:focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: -2px;
@@ -458,13 +397,5 @@
 
   .headingButton {
     min-height: 44px;
-  }
-
-  .back {
-    height: 44px;
-  }
-
-  .backCompact {
-    width: 44px;
   }
 }

@@ -7,11 +7,15 @@ import json
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
 from bowhead_core._db import open_shared_ctx
+
+from bowhead_gateway.feishu.config import requires_verified_account_email
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS feishu_user_bindings (
@@ -143,6 +147,10 @@ def _now() -> str:
     return datetime.now(tz=UTC).isoformat(timespec="seconds")
 
 
+def _binding_group_version(bindings: list[tuple[str, str, str]]) -> str:
+    return hashlib.sha256(json.dumps(bindings, separators=(",", ":")).encode()).hexdigest()
+
+
 @dataclass
 class FeishuBinding:
     tenant_key: str
@@ -152,6 +160,7 @@ class FeishuBinding:
     bowhead_user_id: str
     binding_method: str
     created_at: str = ""
+    space_intro_pending: bool = False
 
 
 @dataclass
@@ -345,6 +354,16 @@ class FeishuEventStore:
                 row = await cur.fetchone()
         return _binding_from_row(row) if row else None
 
+    async def take_space_intro(self, *, tenant_key: str, open_id: str, user_id: str, binding_version: str) -> bool:
+        async with open_shared_ctx(self.db_path) as db:
+            result = await db.execute(
+                """UPDATE feishu_user_bindings SET space_intro_pending=0 WHERE tenant_key=? AND open_id=?
+                   AND bowhead_user_id=? AND created_at=? AND space_intro_pending=1""",
+                (tenant_key, open_id, user_id, binding_version),
+            )
+            await db.commit()
+            return result.rowcount == 1
+
     async def upsert_binding(
         self,
         *,
@@ -418,7 +437,9 @@ class FeishuEventStore:
                 "ON CONFLICT(turn_id) DO UPDATE SET "
                 "  card_message_id=COALESCE(excluded.card_message_id, card_message_id), "
                 "  answer_message_id=COALESCE(excluded.answer_message_id, answer_message_id), "
-                "  meta_json=excluded.meta_json, updated_at=excluded.updated_at",
+                "  meta_json=CASE WHEN json_type(feishu_turn_links.meta_json, '$.result_files')='object' "
+                "    THEN json_set(excluded.meta_json, '$.result_files', json_extract(feishu_turn_links.meta_json, '$.result_files')) "
+                "    ELSE excluded.meta_json END, updated_at=excluded.updated_at",
                 (
                     turn_id,
                     session_id,
@@ -455,6 +476,26 @@ class FeishuEventStore:
             await db.execute(
                 "UPDATE feishu_turn_links SET meta_json=json_set(meta_json, '$.steer_source_message_id', ?), updated_at=? WHERE turn_id=?",
                 (message_id, _now(), turn_id),
+            )
+            await db.commit()
+
+    async def remember_result_title(self, *, turn_id: str, title: str) -> str:
+        """Keep the first resolved title, including an intentionally absent heading."""
+        async with open_shared_ctx(self.db_path) as db:
+            async with db.execute(
+                "UPDATE feishu_turn_links SET meta_json=json_insert(meta_json, '$.result_title', ?) WHERE turn_id=? "
+                "RETURNING json_extract(meta_json, '$.result_title')",
+                (title, turn_id),
+            ) as rows:
+                row = await rows.fetchone()
+            await db.commit()
+        return str(row[0] or "") if row else ""
+
+    async def remember_result_file(self, *, turn_id: str, delivery_id: str, outcome: str) -> None:
+        async with open_shared_ctx(self.db_path) as db:
+            await db.execute(
+                "UPDATE feishu_turn_links SET meta_json=json_insert(meta_json, ?, ?), updated_at=? WHERE turn_id=?",
+                (f"$.result_files.{delivery_id}", outcome, _now(), turn_id),
             )
             await db.commit()
 
@@ -743,40 +784,63 @@ class FeishuEventStore:
                 return False
             await db.execute(
                 """INSERT INTO feishu_user_bindings
-                   (tenant_key,open_id,union_id,email,bowhead_user_id,binding_method,created_at,updated_at)
-                   VALUES (?,?,?,?,?,'verified',?,?)""",
-                (session.tenant_key, session.open_id, session.union_id, None, session.bound_user_id, version, version),
+                   (tenant_key,open_id,union_id,email,bowhead_user_id,binding_method,created_at,updated_at,space_intro_pending)
+                   VALUES (?,?,?,?,?,'verified',?,?,NOT EXISTS (
+                       SELECT 1 FROM feishu_binding_revocations WHERE tenant_key=? AND (open_id=? OR user_id=?)))""",
+                (
+                    session.tenant_key,
+                    session.open_id,
+                    session.union_id,
+                    None,
+                    session.bound_user_id,
+                    version,
+                    version,
+                    session.tenant_key,
+                    session.open_id,
+                    session.bound_user_id,
+                ),
             )
             await db.commit()
         return True
 
-    async def list_team_bindings(self, team_id: str, scope: str) -> list[tuple[str, str, str | None]]:
+    async def list_team_bindings(self, team_id: str, scope: str) -> list[tuple[str, str | None, str | None, str, bool]]:
         async with (
             open_shared_ctx(self.db_path) as db,
             db.execute(
-                """SELECT u.id,u.display_name,MAX(b.created_at) FROM team_members tm
-                   JOIN users u ON u.id=tm.user_id
-                   LEFT JOIN feishu_user_bindings b ON b.bowhead_user_id=u.id AND b.tenant_key GLOB ?
-                   WHERE tm.team_id=? AND tm.status='active' AND u.status='active'
-                   GROUP BY u.id ORDER BY u.display_name""",
-                (scope + "*", team_id),
+                """SELECT b.bowhead_user_id, u.display_name, u.email,
+                          CASE WHEN u.status='active' AND (NOT ? OR u.email_verified) AND EXISTS (
+                              SELECT 1 FROM team_members tm
+                              WHERE tm.team_id=? AND tm.user_id=b.bowhead_user_id AND tm.status='active'
+                          ) THEN 0 ELSE 1 END,
+                          b.tenant_key, b.open_id, b.created_at
+                   FROM feishu_user_bindings b
+                   LEFT JOIN users u ON u.id=b.bowhead_user_id
+                   WHERE b.tenant_key GLOB ?
+                   ORDER BY u.display_name, b.bowhead_user_id, b.tenant_key, b.open_id""",
+                (requires_verified_account_email(), team_id, scope + "*"),
             ) as result,
         ):
-            return [(row[0], row[1], row[2]) for row in await result.fetchall()]
+            return [
+                (user_id, name, email, _binding_group_version([row[4:] for row in group]), bool(invalid))
+                for (user_id, name, email, invalid), group in groupby(await result.fetchall(), key=itemgetter(0, 1, 2, 3))
+            ]
 
     async def unbind_team_member(self, scope: str, user_id: str, version: str) -> bool:
         async with open_shared_ctx(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
             async with db.execute(
-                """DELETE FROM feishu_user_bindings WHERE tenant_key GLOB ? AND bowhead_user_id=? AND created_at=?
-                   RETURNING tenant_key, open_id""",
-                (scope + "*", user_id, version),
+                """SELECT tenant_key, open_id, created_at FROM feishu_user_bindings
+                   WHERE tenant_key GLOB ? AND bowhead_user_id=? ORDER BY tenant_key, open_id""",
+                (scope + "*", user_id),
             ) as result:
-                removed = await result.fetchall()
-            if not removed:
+                bindings = await result.fetchall()
+            if not bindings or _binding_group_version(bindings) != version:
+                await db.rollback()
                 return False
+            await db.execute("DELETE FROM feishu_user_bindings WHERE tenant_key GLOB ? AND bowhead_user_id=?", (scope + "*", user_id))
             await db.executemany(
                 "INSERT OR IGNORE INTO feishu_binding_revocations(tenant_key,open_id,user_id) VALUES (?,?,?)",
-                [(tenant_key, open_id, user_id) for tenant_key, open_id in removed],
+                [(tenant_key, open_id, user_id) for tenant_key, open_id, _ in bindings],
             )
             await db.execute("DELETE FROM feishu_workspace_bindings WHERE tenant_key GLOB ? AND bowhead_user_id=?", (scope + "*", user_id))
             await db.execute("DELETE FROM feishu_binding_sessions WHERE tenant_key GLOB ? AND bound_user_id=?", (scope + "*", user_id))
@@ -938,6 +1002,7 @@ def _binding_from_row(row: aiosqlite.Row) -> FeishuBinding:
         bowhead_user_id=row["bowhead_user_id"],
         binding_method=row["binding_method"],
         created_at=row["created_at"],
+        space_intro_pending=bool(dict(row).get("space_intro_pending")),
     )
 
 

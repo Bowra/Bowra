@@ -86,7 +86,7 @@ describe("KbFileDrawer", () => {
     expect(text).not.toContain("usr_e9b84046e672");
     expect(text).not.toContain("personal");
     expect(text).not.toContain("L0");
-    expect(screen.getByText(messagesZh.knowledge_base.drawer.scope_personal_desc)).toBeInTheDocument();
+    expect(screen.getByTestId("kb-drawer-knowledge-base")).toBeInTheDocument();
   });
 
   it("有上传者姓名时显示姓名", () => {

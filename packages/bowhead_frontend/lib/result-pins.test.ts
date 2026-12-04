@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clearCanvas, deleteCanvas, deleteFile, deleteSession, purgeFiles, restoreFile, undeleteSession } from "@/lib/api";
+import { clearCanvas, deleteCanvas, deleteFile, deleteSession, purgeFiles, restoreFile } from "@/lib/api";
 import { readApiError } from "@/lib/api-client";
 import { RESULT_TARGETS_CHANGED_EVENT } from "@/lib/result-pin-events";
 import {
@@ -222,7 +222,6 @@ describe("keeping the pinned group current", () => {
     ["restoring a file", () => restoreFile("art_v3")],
     ["purging files", () => purgeFiles(["art_v3"])],
     ["deleting a conversation", () => deleteSession("s_1")],
-    ["restoring a deleted conversation", () => undeleteSession("s_1")],
     ["clearing a report", () => clearCanvas("cv_1")],
     ["deleting a report", () => deleteCanvas("cv_1")],
   ])("announces %s only when the server accepted it", async (_label, change) => {

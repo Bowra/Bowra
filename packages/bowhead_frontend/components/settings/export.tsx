@@ -2,15 +2,14 @@
 
 import { useTranslations } from "next-intl";
 
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+
 export function SettingsExport() {
   const t = useTranslations("settings.export");
 
   return (
     <div>
-      <h1 className="ui-page-title legacy-export-title">
-        {t("title")}
-      </h1>
-      <p className="ui-page-desc legacy-export-desc">{t("subtitle")}</p>
+      <SettingsPageHeader title={t("title")} description={t("subtitle")} />
 
       <section className="legacy-export-section ui-group">
         <h3 className="legacy-export-heading ui-group-title">{t("tpl_section")}</h3>

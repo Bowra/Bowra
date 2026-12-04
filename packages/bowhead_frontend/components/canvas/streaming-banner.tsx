@@ -37,6 +37,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
+import { useCopyFeedback } from "@/components/ui/copy-button";
 import {
   subscribeCanvas,
   getCanvasSnapshot,
@@ -146,7 +147,10 @@ export function StreamingBanner({
   onCancel?: () => void;
 }) {
   const t = useTranslations("streaming");
+  const common = useTranslations("common");
   const { title, detail } = useStreamingActivity(turnId);
+  // Copies with the manual-copy prompt as fallback (plain HTTP), and says in place whether it worked.
+  const turnCopy = useCopyFeedback();
 
   // Design D6: simple accent-tint bar — rc-spinner + "AI is writing — Section N of M" + Stop ghost pill.
   // (Remove merged canvas-activity-strip: orb pulse / bottom scanline / frosted background.)
@@ -172,9 +176,15 @@ export function StreamingBanner({
           className="rc-stream-turn"
           title={t("turn_copy_title")}
           aria-label={t("turn_copy_title")}
-          onClick={() => void navigator.clipboard?.writeText(turnId)}
+          onClick={() => {
+            if (!turnCopy.busy) void turnCopy.copy(turnId, t("turn_copy_title"));
+          }}
         >
-          turn {turnId.slice(-8)}
+          {turnCopy.state === "copied"
+            ? common("copied")
+            : turnCopy.state === "failed"
+              ? common("copy_failed")
+              : `turn ${turnId.slice(-8)}`}
         </button>
       )}
       {onCancel && (

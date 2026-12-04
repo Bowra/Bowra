@@ -160,4 +160,23 @@ describe("AgentPageFrame", () => {
     fireEvent.click(builtins);
     expect(push).toHaveBeenCalledWith("/team/settings/subagents/");
   });
+
+  it.each([
+    ["/agents/manage/governance/", "/agents/dashboard/?return_view=pending"],
+    ["/agents/manage/created/", "/agents/dashboard/?return_view=created"],
+    ["/agents/marketplace/", "/agents/dashboard/?return_page=marketplace"],
+    ["/agents/charts/", "/agents/dashboard/?return_page=charts"],
+  ])("opens Agent overview from %s with that page as its way back", async (path, href) => {
+    window.history.replaceState(null, "", path);
+    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true } } });
+    render(<AgentPageFrame><AgentPageHeader page="manage" canCreate={false} description="d" /></AgentPageFrame>);
+
+    const triggers = screen.getAllByRole("button", { name: "more_actions" });
+    fireEvent.click(triggers[triggers.length - 1]);
+    const menu = await screen.findByRole("menu", { name: "more_actions" });
+    const overview = within(menu).getByRole("menuitem", { name: "menu_overview" });
+    expect(overview.getAttribute("href")).toBe(href);
+    fireEvent.click(overview);
+    expect(push).toHaveBeenCalledWith(href);
+  });
 });

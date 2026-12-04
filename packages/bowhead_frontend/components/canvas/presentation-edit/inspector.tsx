@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
-import { Chat, Check, Lock, Undo } from "@/components/icons";
+import { Lock } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, fieldDescribedBy } from "@/components/ui/field";
@@ -49,42 +49,19 @@ function kindLabel(element: InventoryElement, t: Translate): string {
   return t(`kind_${element.kind}`);
 }
 
-export function ElementList({
-  slide, pending, numbers, fieldToken, keyboardHint, onSelect, onReferencePage, pageReferenced = false, hideHeading = false,
-}: {
+/** A slide's elements, in a phone sheet or the 本页内容 panel, whose title already names the slide. */
+export function ElementList({ slide, pending, numbers, fieldToken, onSelect }: {
   slide: InventorySlide;
   pending: ReadonlyArray<PendingEdit>;
   /** Each changed element's number, matching the outline on the slide and the change list. */
   numbers?: ReadonlyMap<string, number>;
   fieldToken: string;
-  keyboardHint?: string;
   onSelect: (key: string) => void;
-  /** Reference the whole slide in chat, or stop referencing it (design §13.2, §13.6). */
-  onReferencePage?: () => void;
-  /** The slide is in the Composer: the button reads 「已引用」 and is pressed. */
-  pageReferenced?: boolean;
-  /** In a sheet whose title already names the slide. */
-  hideHeading?: boolean;
 }) {
   const t = useTranslations("presentation_edit");
   const pendingKeys = new Set(pending.map((edit) => edit.key));
   return (
     <div className={styles.panel}>
-      {hideHeading ? null : (
-        <div className={styles.listHead}>
-          <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}>{t("page_list_title", { page: slide.index })}</h3>
-            <p className={styles.panelHint}>{t("page_list_hint")}</p>
-          </div>
-          {onReferencePage ? (
-            <Button size="sm" variant="secondary" className={styles.pageReference} onClick={onReferencePage} aria-pressed={pageReferenced}
-              aria-label={t(pageReferenced ? "referenced_page_label" : "reference_page_label", { page: slide.index })}>
-              {pageReferenced ? <Check size={13} aria-hidden="true" /> : <Chat size={13} aria-hidden="true" />}
-              {t(pageReferenced ? "referenced_page" : "reference_page")}
-            </Button>
-          ) : null}
-        </div>
-      )}
       {slide.elements.length ? (
         <ul className={styles.elementList}>
           {slide.elements.map((element) => (
@@ -108,18 +85,18 @@ export function ElementList({
         </ul>
       ) : <p className={styles.panelHint}>{t("page_empty")}</p>}
       {slide.inherited_text ? <p className={styles.panelNote}>{t("inherited_text_note")}</p> : null}
-      {keyboardHint ? <p className={styles.keyboardHint}>{keyboardHint}</p> : null}
     </div>
   );
 }
 
-function PanelHeader({ element, page, meta, onBack, onReference, t, fieldToken }: {
-  element: InventoryElement; page: number; meta?: string; onBack?: () => void; onReference?: () => void; t: Translate; fieldToken: string;
+/** An element's head in its phone sheet: the sheet's footer holds 「撤销这处」 and 「完成」. */
+function PanelHeader({ element, page, meta, onReference, t, fieldToken }: {
+  element: InventoryElement; page: number; meta?: string; onReference?: () => void; t: Translate; fieldToken: string;
 }) {
   return (
     <div className={styles.panelHead}>
       <span className={styles.panelHeadActions}>
-        {onBack ? <Button size="sm" variant="plain" className={styles.backButton} onClick={onBack}>{t("back_to_list")}</Button> : <span />}
+        <span />
         {onReference ? <Button size="sm" variant="plain" onClick={onReference}>{t("reference_element")}</Button> : null}
       </span>
       <span className={styles.panelKind}><Badge tone="neutral" size="sm">{kindLabel(element, t)}</Badge></span>
@@ -135,17 +112,9 @@ function refusalMessage(code: string | undefined, t: Translate): string | null {
   return t("refused_other");
 }
 
-function UndoButton({ onClick, label }: { onClick: () => void; label: string }) {
-  return (
-    <Button size="sm" variant="plain" onClick={onClick} aria-label={label}>
-      <Undo size={13} aria-hidden="true" />
-      {label}
-    </Button>
-  );
-}
-
+/** A text element's paragraphs as fields: in a phone sheet, or bare in the popover beside the element. */
 export function TextPanel({
-  element, page, pending, refusals, fieldToken, onChange, onUndo, onBack, onReference, inPlace = false, sheet = false, bare = false,
+  element, page, pending, refusals, fieldToken, onChange, onReference, bare = false,
 }: {
   element: InventoryElement;
   page: number;
@@ -153,13 +122,7 @@ export function TextPanel({
   refusals: Readonly<Record<string, string>>;
   fieldToken: string;
   onChange: (paragraph: number, text: string) => void;
-  onUndo: (id: string) => void;
-  onBack: () => void;
   onReference?: () => void;
-  /** The text is edited on the slide (desktop, design §13.3): no fields here. */
-  inPlace?: boolean;
-  /** Inside a phone sheet, whose footer holds 「撤销这处」 and 「完成」. */
-  sheet?: boolean;
   /** Only the fields, in the editor shell's popover: its title names the element and 修改记录 lists the changes. */
   bare?: boolean;
 }) {
@@ -168,22 +131,10 @@ export function TextPanel({
   const edits = pending.filter((edit): edit is Extract<PendingEdit, { kind: "text" }> => edit.kind === "text" && edit.key === element.key);
   const paragraphs = element.paragraphs ?? [];
   const shown = paragraphs.map((paragraph, index) => ({ paragraph, index })).filter(({ paragraph }) => paragraph.text.trim() || paragraph.fields);
-  const mixed = paragraphs.some((paragraph) => paragraph.mixed_style);
   return (
     <div className={styles.panel}>
-      {bare ? null : <PanelHeader element={element} page={page} onBack={sheet ? undefined : onBack} onReference={onReference} t={t} fieldToken={fieldToken} />}
-      {inPlace ? (
-        <>
-          <p className={styles.panelHint}>{t("in_place_text_hint")}</p>
-          {mixed ? <p className={styles.panelNote}>{t("mixed_style_hint")}</p> : null}
-          {edits.some((edit) => countFieldTokens(edit.text, fieldToken) !== countFieldTokens(edit.expect, fieldToken))
-            ? <p className="settings-field__error" role="alert">{t("field_error", { token: fieldToken })}</p> : null}
-          {edits.map((edit) => {
-            const refused = refusalMessage(refusals[pendingEditId(edit)], t);
-            return refused ? <p key={pendingEditId(edit)} className="settings-field__error" role="alert">{refused}</p> : null;
-          })}
-        </>
-      ) : <div className={styles.fields}>
+      {bare ? null : <PanelHeader element={element} page={page} onReference={onReference} t={t} fieldToken={fieldToken} />}
+      <div className={styles.fields}>
         {shown.map(({ paragraph, index }) => {
           const id = `${baseId}-p${index}`;
           const edit = edits.find((item) => item.paragraph === index);
@@ -211,23 +162,21 @@ export function TextPanel({
             </Field>
           );
         })}
-      </div>}
+      </div>
       {bare ? null : <ElementChanges title={t("changes_here")} rows={edits.map((edit) => ({
         id: pendingEditId(edit),
         location: shown.length > 1 ? t("paragraph_label", { number: edit.paragraph + 1 }) : t("text_label"),
         before: excerpt(edit.expect, fieldToken, 120),
         after: excerpt(edit.text, fieldToken, 120),
-      }))} onUndo={sheet ? undefined : onUndo} undoLabel={t("undo_this")} />}
+      }))} />}
     </div>
   );
 }
 
-function ElementChanges({ title, rows, onUndo, undoLabel }: {
+/** The element's unsaved changes in its phone sheet, whose footer undoes them. */
+function ElementChanges({ title, rows }: {
   title: string;
   rows: Array<{ id: string; location: ReactNode; before: string; after: string }>;
-  /** Absent in a phone sheet, whose footer undoes the element. */
-  onUndo?: (id: string) => void;
-  undoLabel: string;
 }) {
   if (!rows.length) return null;
   return (
@@ -239,7 +188,6 @@ function ElementChanges({ title, rows, onUndo, undoLabel }: {
           location={row.location}
           before={row.before ? { kind: "text", text: row.before } : { kind: "empty" }}
           after={row.after ? { kind: "text", text: row.after } : { kind: "empty" }}
-          trailing={onUndo ? <UndoButton onClick={() => onUndo(row.id)} label={undoLabel} /> : undefined}
         />
       ))}
     </section>
@@ -278,8 +226,9 @@ function cellName(rows: ReadonlyArray<ReadonlyArray<{ text: string }>>, row: num
   return heading ? `${place} · ${heading}` : place;
 }
 
+/** A table's cells as a grid: in a phone sheet, or bare in the popover beside the table. */
 export function TablePanel({
-  element, page, pending, refusals, fieldToken, onChange, onUndo, onBack, onReference, inPlace = false, sheet = false, rowForm = false, focusCell, bare = false,
+  element, page, pending, refusals, fieldToken, onChange, onReference, rowForm = false, focusCell, bare = false,
 }: {
   element: InventoryElement;
   page: number;
@@ -287,13 +236,7 @@ export function TablePanel({
   refusals: Readonly<Record<string, string>>;
   fieldToken: string;
   onChange: (row: number, col: number, text: string) => void;
-  onUndo: (id: string) => void;
-  onBack: () => void;
   onReference?: () => void;
-  /** Cells are edited on the slide (desktop, design §13.3): no grid here. */
-  inPlace?: boolean;
-  /** Inside a phone sheet, whose footer holds 「撤销这处」 and 「完成」. */
-  sheet?: boolean;
   /** A table too wide for a phone is edited one row at a time. */
   rowForm?: boolean;
   /** The cell the person clicked, which takes focus. */
@@ -325,26 +268,14 @@ export function TablePanel({
     location: cellName(rows, edit.row, edit.col, t, fieldToken),
     before: excerpt(edit.expect, fieldToken, 120),
     after: excerpt(edit.text, fieldToken, 120),
-  }))} onUndo={sheet ? undefined : onUndo} undoLabel={t("undo_this")} />;
+  }))} />;
   const errorLines = errors.map(({ edit, message }) => (
     <p key={pendingEditId(edit)} className="settings-field__error" role="alert">
       {t("cell_label", { row: edit.row + 1, col: edit.col + 1 })}{t("label_separator")}{message}
     </p>
   ));
-  const header = <PanelHeader element={element} page={page} t={t} fieldToken={fieldToken} onBack={sheet ? undefined : onBack} onReference={onReference}
+  const header = <PanelHeader element={element} page={page} t={t} fieldToken={fieldToken} onReference={onReference}
     meta={t("table_meta", { page, rows: rows.length, cols })} />;
-  if (inPlace) {
-    return (
-      <div className={styles.panel}>
-        {header}
-        <p className={styles.panelHint}>{t("in_place_table_hint")}</p>
-        {errorLines}
-        <ReviewLine>{t("table_formula_note")}</ReviewLine>
-        {rows.some((cells) => cells.some((cell) => !cell.editable)) ? <p className={styles.panelNote}>{t("table_locked_note")}</p> : null}
-        {changes}
-      </div>
-    );
-  }
   if (rowForm) {
     const heading = (col: number) => excerpt(rows[0]?.[col]?.text ?? "", fieldToken, 24) || t("column_label", { col: col + 1 });
     return (
@@ -449,7 +380,7 @@ export function TablePanel({
   );
 }
 
-/** The chart's values as a grid of fields, in the inspector, a phone sheet or the popover beside the chart. */
+/** The chart's values as a grid of fields, in a phone sheet or the popover beside the chart. */
 export function ChartGrid({
   element, pending, drafts, invalid, locale, fieldToken, onDraft, typed,
 }: {
@@ -536,8 +467,9 @@ export function ChartGrid({
   );
 }
 
+/** A chart's values in its phone sheet, with what changed and the same value written elsewhere on the slide. */
 export function ChartPanel({
-  element, page, slide, pending, drafts, invalid, locale, fieldToken, onDraft, onUndo, onBack, onSelect, onReference, inPlace = false, sheet = false,
+  element, page, slide, pending, drafts, invalid, locale, fieldToken, onDraft, onSelect, onReference,
 }: {
   element: InventoryElement;
   page: number;
@@ -549,14 +481,8 @@ export function ChartPanel({
   locale: string;
   fieldToken: string;
   onDraft: (series: number, category: number, text: string) => void;
-  onUndo: (id: string) => void;
-  onBack: () => void;
   onSelect: (key: string) => void;
   onReference?: () => void;
-  /** The values are edited in a popover beside the chart (desktop, design §13.3). */
-  inPlace?: boolean;
-  /** Inside a phone sheet, whose footer holds 「撤销这处」 and 「完成」. */
-  sheet?: boolean;
 }) {
   const t = useTranslations("presentation_edit");
   const chart = element.chart;
@@ -577,9 +503,9 @@ export function ChartPanel({
   const repeatedElement = firstRepeat ? slide.elements.find((item) => item.key === firstRepeat.key) : undefined;
   return (
     <div className={styles.panel}>
-      <PanelHeader element={element} page={page} t={t} fieldToken={fieldToken} onBack={sheet ? undefined : onBack} onReference={onReference}
+      <PanelHeader element={element} page={page} t={t} fieldToken={fieldToken} onReference={onReference}
         meta={t("chart_meta", { page, series: chart.series.length, categories: chart.categories.length })} />
-      <p className={styles.panelHint}>{t(inPlace ? "in_place_chart_hint" : "chart_hint")}</p>
+      <p className={styles.panelHint}>{t("chart_hint")}</p>
       {/* A value that is not a number holds the save back; say which one here too (design §13.7). */}
       {invalid.some((row) => row.some(Boolean)) ? (
         <p className="settings-field__error">
@@ -588,7 +514,7 @@ export function ChartPanel({
           })}
         </p>
       ) : null}
-      {inPlace ? null : <ChartGrid element={element} pending={pending} drafts={drafts} invalid={invalid} locale={locale} fieldToken={fieldToken} onDraft={onDraft} />}
+      <ChartGrid element={element} pending={pending} drafts={drafts} invalid={invalid} locale={locale} fieldToken={fieldToken} onDraft={onDraft} />
       {firstRepeat && repeatedElement ? (
         <ReviewLine actions={[{ label: t("go_edit"), onSelect: () => onSelect(repeatedElement.key) }]}>
           {t("repeated_value", { name: elementLabel(repeatedElement, t, fieldToken), value: firstRepeat.value })}
@@ -605,7 +531,6 @@ export function ChartPanel({
               after={change.after === null ? { kind: "empty" } : { kind: "number", text: formatChartValue(change.after, change.series.format, locale) }}
             />
           ))}
-          {sheet ? null : <UndoButton onClick={() => onUndo(pendingEditId(edit))} label={t("undo_chart")} />}
         </section>
       ) : null}
     </div>
@@ -626,7 +551,7 @@ export function unsupportedTitle(element: InventoryElement, t: Translate): strin
 }
 
 export function UnsupportedPanel({
-  element, page, fieldToken, downloadHref, onReference, onReferenceElement, onBack, title: titleOverride, body: bodyOverride, phone = false,
+  element, page, fieldToken, downloadHref, onReference, onReferenceElement, onBack, title: titleOverride, body: bodyOverride,
 }: {
   element: InventoryElement;
   page: number;
@@ -638,7 +563,6 @@ export function UnsupportedPanel({
   onBack: () => void;
   title?: string;
   body?: string;
-  phone?: boolean;
 }) {
   const t = useTranslations("presentation_edit");
   const title = titleOverride ?? t(UNSUPPORTED_TITLES[element.reason ?? element.kind] ?? "unsupported_title_other");

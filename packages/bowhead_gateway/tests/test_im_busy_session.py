@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from bowhead_core.datarc_selection import DatarcConnectionBinding
@@ -11,6 +13,7 @@ from bowhead_gateway.im.error_messages import im_interface_message
 from bowhead_gateway.routes import slack as slack_routes
 from bowhead_gateway.routes import teams as teams_routes
 
+from bowhead_core import SessionStore
 from bowhead_gateway import channel_language, datarc_context, turn_service
 
 
@@ -54,7 +57,7 @@ def _state(active_turn_id: str | None) -> SimpleNamespace:
 @pytest.fixture
 def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Stub everything before admission; record whether a Turn was admitted or spawned."""
-    record: dict[str, Any] = {"admitted": 0, "spawned": 0, "spawn_error": None}
+    record: dict[str, Any] = {"admitted": 0, "spawned": 0, "spawn_error": None, "sessions": []}
 
     async def _language(*_args: Any, **_kwargs: Any) -> Any:
         return SimpleNamespace(ui_language="en-US", output_language="en-US")
@@ -69,8 +72,9 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         record["admitted"] += 1
         return object()
 
-    async def _spawn(*_args: Any, **_kwargs: Any) -> None:
+    async def _spawn(_orchestrator: Any, turn: Any, **_kwargs: Any) -> None:
         record["spawned"] += 1
+        record["sessions"].append(turn.session_id)
         if record["spawn_error"] is not None:
             raise record["spawn_error"]
 
@@ -97,8 +101,6 @@ def _teams(monkeypatch: pytest.MonkeyPatch, active_turn_id: str | None) -> tuple
 
     async def _send_activity(_request: Any, _activity: Any, _connection: Any, card: Any) -> None:
         cards.append(str(card))
-
-    from unittest.mock import AsyncMock
 
     monkeypatch.setattr("bowhead_gateway.teams.delivery.track_delivery", AsyncMock())
     monkeypatch.setattr(teams_routes, "_send_activity", _send_activity)
@@ -138,6 +140,32 @@ async def test_slack_reports_a_busy_session_detected_at_turn_start(monkeypatch, 
     )
 
     assert posted == [im_interface_message("slack_processing", "en-US"), im_interface_message("channel_session_busy", "en-US")]
+
+
+async def test_slack_rotates_deleted_sessions_and_reuses_the_replacement(tmp_path: Path, monkeypatch, started) -> None:
+    app, _posted = _slack(monkeypatch, None)
+    store = SessionStore(tmp_path / "slack.db")
+    await store.initialize()
+    app.state.orchestrator.session_store = store
+    monkeypatch.setattr(slack_routes, "_mirror_turn", AsyncMock())
+    connection = SimpleNamespace(id="sc_1", team_id="team_a")
+    user = SimpleNamespace(id="u_1", email="a@test.com")
+
+    async def send(text: str) -> None:
+        await slack_routes._start_turn(app, connection, user, "ws_1", "C1", "1.0", text)
+
+    await send("First question")
+    original = started["sessions"][-1]
+    assert original == "slack:sc_1:C1:1.0:u_1"
+    assert await store.soft_delete_session(original)
+
+    await send("New question")
+    replacement = started["sessions"][-1]
+    await send("Follow-up")
+    assert replacement != original
+    assert started["sessions"] == [original, replacement, replacement]
+    assert (await store.get_session(original)).deleted_at is not None
+    assert (await store.get_session(replacement)).deleted_at is None
 
 
 async def test_teams_tells_the_user_to_resend_after_the_running_answer(monkeypatch, started) -> None:

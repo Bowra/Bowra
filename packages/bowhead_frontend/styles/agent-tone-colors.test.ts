@@ -1,7 +1,7 @@
 /**
- * Tone colours in the Agents stylesheet match their meaning. The controls audit (2026-11-29) found an informational
- * plugin-update notice painted in the error palette, because `.am-notice` is red by default and had no info tone, and
- * selected Agent category chips with red text on the accent tint.
+ * Tone colours in the Agents stylesheet match their meaning. The controls audit (2026-11-29) found selected Agent
+ * category chips with red text on the accent tint. (Its other finding, the plugin-update notice in the error palette,
+ * went away with `.am-notice`: the notices are shared Banners now.)
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -24,9 +24,10 @@ describe("Agents tone colours", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("gives informational notices a neutral palette instead of the default error one", () => {
-    const info = rules().find(({ selector }) => selector === '.am-notice[data-tone="info"]');
-    expect(info?.body).toMatch(/color:\s*var\(--c-ink-2\)/);
-    expect(info?.body).not.toMatch(/--c-err/);
+  it("colours warning-toned rules as warnings, not errors", () => {
+    const offenders = rules()
+      .filter(({ selector, body }) => /\[data-tone="warning"\]/.test(selector) && /(^|;|\s)color:\s*var\(--c-err(-ink)?\)/.test(body))
+      .map(({ selector }) => selector);
+    expect(offenders).toEqual([]);
   });
 });

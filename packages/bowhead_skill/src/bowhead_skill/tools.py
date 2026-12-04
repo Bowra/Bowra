@@ -268,7 +268,7 @@ async def _same_name_revisions(ctx: Any, deliverable_outputs: list[str], revises
     """In a "revise this file" dispatch, a deliverable with the target's file name is its next version (Regression check N10).
 
     Coding harnesses identify a file by its path, so a write to the same path is an edit of that file.
-    A sandbox call starts in an empty directory and has no path for a delivered file, so the file name
+    A sandbox call has no path for a file delivered in an earlier Turn, so the file name
     within the dispatch's revision targets stands in for it. Each target maps to its newest live version
     at this moment (the run may already have saved one). Outputs the model mapped itself, other names,
     and targets it already used are left alone; ``_validated_revises`` checks the result like any other.
@@ -435,6 +435,27 @@ def _undeclared_work_file_note(raw: Any) -> dict[str, str]:
             f"To give {them} to the user, save {them} with purpose='deliverable' and list {them} in deliverable_outputs."
         )
     }
+
+
+def _sandbox_work_state_dir(ctx: Any) -> str | None:
+    """The calling agent's work-state directory in this Turn, or None without a Turn.
+
+    docs/sprints/sandbox-workdir-repeat-loops-2026-12-03/tech-design.md §3.1: Core supplies the run key
+    (``"<turn_id>:<helper>"``, read at call time because parallel helpers can share one tool context).
+    """
+    run_key = getattr(ctx, "sandbox_work_state_key", None)
+    if not callable(run_key):
+        return None
+    try:
+        key = run_key()
+    except Exception:  # noqa: BLE001 — without a key the call starts in an empty directory, as before
+        logger.warning("python_sandbox.work_state_key_failed", exc_info=True)
+        return None
+    if not isinstance(key, str) or not key:
+        return None
+    from bowhead_skill.runtime import work_state_dir
+
+    return str(work_state_dir(key))
 
 
 async def _written_by_this_turn(store: Any, artifact_id: str, ctx: Any) -> bool:
@@ -934,6 +955,7 @@ def build_skill_tools(
                 f'"scripts/{_example_entry}"）。用 {{inputs.<名>}} 引用你在 input.inputs 里声明的工件、'
                 "{output_dir} 作输出目录（产物必须写到 {output_dir} 才会被捕获；**不要**用 SKILL.md 里"
                 "指向 examples/ 的示例路径或 output/ 相对目录）。"
+                ' Each input.inputs entry names a saved file by its artifact_id: {"spec": {"artifact_id": "art_..."}}.'
             )
             _hints = _read_invocation_hints(spec)
             if _hints:
@@ -993,6 +1015,7 @@ def build_skill_tools(
         input_data.pop("_revises", None)
         input_data.pop("_revises_implicit", None)
         input_data.pop("_derived_copies", None)
+        input_data.pop("_work_state_dir", None)
         _output_purpose = "analysis"
         _output_purpose_declared = False
         _deliverable_outputs: list[str] = []
@@ -1116,7 +1139,7 @@ def build_skill_tools(
             return {
                 # invalid_args: LLM arg-shape slip — the agent retries autonomously,
                 # so the step classifier must NOT surface a temporary-failure / retry-or-skip card
-                # for it (prod t_2e569479 self-recovered yet still showed the card).
+                # for it (prod an observed task self-recovered yet still showed the card).
                 "error_kind": "invalid_args",
                 "error": ("skill_invoke 需要 'name' 参数. 先用 `skill_list` 看可用 skills, 再传 name='<skill>' + script='<file>' + input={...}."),
             }
@@ -1278,6 +1301,14 @@ def build_skill_tools(
                 "_skill_entry": _skill_entry_name,
                 "timeout_sec": input_data.get("timeout_sec") or sandbox_default_timeout_s(),
             }
+            # The call now runs as python_sandbox, but skill_bridge normalized its inputs while it still
+            # carried the uploaded Skill's name, so normalize them here with the same single implementation.
+            from bowhead_core.sandbox_inputs_normalize import normalize_sandbox_inputs
+
+            _norm_inputs, _norm_shapes = normalize_sandbox_inputs(input_data.get("inputs"), ctx)
+            if _norm_shapes:
+                input_data["inputs"] = _norm_inputs
+                logger.info("sandbox_inputs.coerced tool=skill_invoke skill=%s shapes=%s", _orig_skill_name, _norm_shapes)
             if _cmd_mode:
                 # Server-set marker (rollout authority) + original argv (including {inputs.X}/{output_dir} tokens)
                 # + argv[0] allowlist (single source of truth). Token substitution + guards run on the runner host side (resolved paths
@@ -1353,6 +1384,9 @@ def build_skill_tools(
         if name == "python_sandbox":
             input_data["_session_id"] = getattr(ctx, "session_id", "") or ""
             input_data["_turn_id"] = getattr(ctx, "turn_id", "") or ""
+            # Code runs keep the agent's /workdir files across its calls in this Turn; Skill scripts start empty.
+            if not input_data.get("_skill_dir") and (_state_dir := _sandbox_work_state_dir(ctx)) is not None:
+                input_data["_work_state_dir"] = _state_dir
             # cca P3 F-B: mint a FRESH artifact-fetch-scoped token (via the gateway-set ctx
             # closure — the signing secret never reaches here) so the runner's host-side
             # artifact GET carries the caller's identity. ctx-sourced, NEVER an LLM value.
@@ -1460,7 +1494,7 @@ def build_skill_tools(
         # envelope (no skill_result key), preserving behavior.
         # ⚠ The envelope's ok is the **authoritative** success/failure signal: _mark_input_errors sets envelope.ok=False when input artifact fetching
         # fails (the runner still exits 0 → result.ok stays True). After unpacking skill_result,
-        # **check envelope.ok first**, or the child script's exit 0 hides missing inputs and falsely reports success (s_8a923ed27a cases).
+        # **check envelope.ok first**, or the child script's exit 0 hides missing inputs and falsely reports success (an observed conversation cases).
         _env = result.result_json
         _work_file_note = (
             _undeclared_work_file_note(_env.pop("undeclared_work_files", None)) if _direct_python_sandbox and isinstance(_env, dict) else {}
@@ -1654,9 +1688,11 @@ def build_skill_tools(
     _invoke_desc = (
         "在沙箱里跑 skill 的一个 script。**必传 name**（skill 名）+ script（脚本文件名）。"
         "CPU/内存/墙钟 limits，env 屏蔽敏感变量。"
-        "成功时 output_artifacts 是产出文件的 artifact 引用（跨调用复用数据用它的 "
-        "artifact_id 重新声明 inputs）。⚠ 沙箱每次调用都是全新工作目录：上次调用"
-        "结果里的任何文件路径在下次调用中必然失效，不要复用路径。"
+        "成功时 output_artifacts 是产出文件的 artifact 引用。"
+        "Working directory: in python_sandbox code runs, the files an agent wrote under /workdir in this Turn are there "
+        "again at the same paths in its later code runs, folders included; /tmp and paths outside /workdir are emptied "
+        "after every call. Skill scripts start in an empty directory. Files from other agents, earlier Turns or uploads "
+        "arrive only through inputs, by artifact_id."
         # ⚠ This description is **shared by every holder of skill_invoke**, and some have no flat `python_exec`
         # (marketing-analyst, and Team or personal Agents that select skill_invoke alone). Therefore the legacy shape
         # specification must always remain; replacing it with "use python_exec" directs them to a tool they do not have.
@@ -1684,7 +1720,8 @@ def build_skill_tools(
                 "**不要照抄 SKILL.md 里指向 examples/ 的示例路径**（会生成示例 deck 不是用户内容）；"
                 "② 输出**必须**写到 {output_dir}（→ 工作目录顶层）——**不要**用 SKILL.md 里的 output/ "
                 "相对目录（写进 skill 子目录不会被捕获，静默丢失）。"
-                '例：["python3","scripts/run_pipeline.py","--spec","{inputs.spec}","--output","{output_dir}/deck.pptx"]。'
+                '例：["python3","scripts/run_pipeline.py","--spec","{inputs.spec}","--output","{output_dir}/deck.pptx"]，'
+                'with input={"inputs":{"spec":{"artifact_id":"art_..."}}}: each inputs entry names a saved file by its artifact_id. '
                 "不传 command → 走向后兼容默认（要求脚本读 --input/--workdir 写 result.json）。"
             ),
         }
@@ -1818,8 +1855,8 @@ def build_skill_tools(
                         "items": {"type": "string"},
                         "description": (
                             "Optional: top-level output filenames that are work in progress, such as a half-edited .pptx or .xlsx. "
-                            "They are kept and can be passed to a later call through inputs by artifact_id, and are not shown to the user as result files. "
-                            "Each call starts with an empty /workdir, so this is how a file is carried from one call to the next."
+                            "They are saved, returned with an artifact_id that passes them to another agent or a later Turn through inputs, "
+                            "and are not shown to the user as result files. Your later code calls in this Turn also find them in /workdir."
                         ),
                     },
                     "revises": {

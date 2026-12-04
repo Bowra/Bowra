@@ -446,7 +446,7 @@ test.describe("admin credits activation actions", () => {
     await page.goto("/admin/credits/");
     const row = page.locator("tr", { hasText: "last@example.com" });
     await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "更多", exact: true }).click();
+    await row.getByRole("button", { name: "last@example.com 的更多操作", exact: true }).click();
     const menu = page.getByRole("menu");
     await expect(menu).toBeVisible();
     const probe = await probeLayer(menu);

@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from bowhead_core._db import open_shared_ctx
 from bowhead_core.kb.ingestion import KnowledgeAction, KnowledgeWriteError, canonical_hash
-from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
 from bowhead_core.space_governance import SpaceOperation
 from bowhead_core.sqlite_domains import domain_database_path
 from bowhead_router.types import LLMRequest, Message
@@ -349,7 +348,7 @@ class KnowledgeManagementAccess:
             await _require_artifact_visible(
                 request, self.app.state.artifact_store, artifact, operation=SpaceOperation.READ_HISTORY, user_id=ctx.user_id
             )
-            target = await self._add_target(request, user, arguments) if knowledge_bases_enabled() else None
+            target = await self._add_target(request, user, arguments)
             action = await self._admit(ctx, action="add", artifact=artifact, scope=arguments["scope"], knowledge_base=target)
             ctx._knowledge_write_action = action
             file = await kb._promote_with_action(
@@ -361,8 +360,7 @@ class KnowledgeManagementAccess:
         else:
             scope_ctx = await kb._make_scope_context_checked(user, request)
             file = await kb._kb_scope_check(arguments["file_id"], scope_ctx, files, request, include_deleted=True)
-            if knowledge_bases_enabled():
-                await self._remove_target(scope_ctx, file, arguments.get("knowledge_base_id"))
+            await self._remove_target(scope_ctx, file, arguments.get("knowledge_base_id"))
             artifact = await self.app.state.artifact_store.get(file.artifact_id)
             if artifact is None:
                 raise KnowledgeWriteError("knowledge_source_unavailable")

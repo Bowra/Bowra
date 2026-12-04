@@ -1,6 +1,6 @@
 """chat-v4 W1 — Lead prompt web_search unblock UT.
 
-Per docs/chat-v4-prd.md §6 invariant I-W1-1 + tech-design CHANGE-W1.1:
+Current web reference contract: docs/design/chat-web-links-tech-design.md.
 - 知识边界段 must NOT contain "NEVER 调用 web search" directive
 - Must contain positive routing guidance for external / industry / competitor queries
 

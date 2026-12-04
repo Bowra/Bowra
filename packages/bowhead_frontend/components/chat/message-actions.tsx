@@ -10,7 +10,7 @@
  * The original design's「有帮助 / 没帮助」thumbs were removed because nothing consumed them. The
  * 2026-10-19 decision brings back a **thumbs-down only**, on team-Agent answers only, because the
  * Agent's Owner now consumes it (workbench Pending list and evaluation-case candidates):
- *   - Copy → existing `lib/clipboard.ts` copyTextWithFallback
+ *   - Copy → shared `CopyButton` icon form (manual-copy prompt when the browser refuses; 「已复制」 or 「复制失败」 beside it)
  *   - Edit and send → restore the original question to the composer for users to recheck references and attachments
  *   - Thumbs-down → `AnswerFeedbackDialog` (reasons, comment, and the share consent when someone else
  *     owns the Agent); the receipt toast has Undo, and pressing the button again removes the
@@ -26,15 +26,11 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { stripCiteMarkers, stripLegacy, stripProvenanceTags } from "@/lib/citation-marks";
-import { copyTextWithFallback } from "@/lib/clipboard";
 import { stripFigureAnchors } from "@/lib/md";
-import {
-  Check as LucideCheck,
-  Copy as LucideCopy,
-  Pencil as LucidePencil,
-  ThumbsDown as LucideThumbsDown,
-} from "lucide-react";
+import { Pencil as LucidePencil, ThumbsDown as LucideThumbsDown } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
+import { CopyButton } from "@/components/ui/copy-button";
+import { IconButton } from "@/components/ui/icon-button";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { ApiError } from "@/lib/api-client";
 import { dismissToast, toast } from "@/lib/use-toast";
@@ -70,7 +66,6 @@ export function MessageActions({ answerText, resendText, onResend, latest = fals
   const trial = useAgentTrialChat() !== null;
   const evalShare = useTurnEvalShare(trial ? null : sessionId, trial ? null : turnId);
   // Icon-only buttons (the text is the accessible name / tooltip); "edit and send" uses a pencil icon.
-  const [copied, setCopied] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // The receipt toast whose Undo would take back the current thumbs-down; closed once it no longer applies.
   const receiptToast = useRef<string | null>(null);
@@ -165,46 +160,29 @@ export function MessageActions({ answerText, resendText, onResend, latest = fals
     }
   }
 
-  async function doCopy() {
-    const ok = await copyTextWithFallback(copyText, t("msg_copy"));
-    if (!ok) return; // Prompt fallback is not a successful copy; never falsely claim「已复制」.
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  }
-
   return (
     <div className="bh-msg-actions" data-testid="message-actions" data-latest={latest ? "1" : undefined}>
       {canCopy ? (
-        <button
-          type="button"
-          className="bh-msg-actions__btn"
+        // The outcome sits beside the button and is announced; idle, it takes no room in the row. The manual-copy
+        // prompt is not a successful copy: it reads 「复制失败」 until the next attempt, never a false 「已复制」.
+        <CopyButton
+          appearance="icon"
           data-testid="msg-action-copy"
-          data-state={copied ? "copied" : undefined}
-          onClick={doCopy}
-          aria-label={copied ? t("msg_copied") : t("msg_copy")}
-          title={!copied ? t("msg_copy") : undefined}
-        >
-          {copied ? (
-            <LucideGlyph icon={LucideCheck} size={13} aria-hidden />
-          ) : (
-            <LucideGlyph icon={LucideCopy} size={13} aria-hidden />
-          )}
-          <span>{copied ? t("msg_copied") : t("msg_copy")}</span>
-        </button>
+          text={copyText}
+          fallbackPrompt={t("msg_copy")}
+          label={t("msg_copy")}
+          copiedLabel={t("msg_copied")}
+        />
       ) : null}
 
       {canResend ? (
-        <button
-          type="button"
-          className="bh-msg-actions__btn"
+        <IconButton
           data-testid="msg-action-resend"
           onClick={() => onResend?.(retryText)}
-          aria-label={t("msg_resend")}
+          label={t("msg_resend")}
           title={t("msg_resend_hint")}
-        >
-          <LucideGlyph icon={LucidePencil} size={13} aria-hidden />
-          <span>{t("msg_resend")}</span>
-        </button>
+          icon={<LucideGlyph icon={LucidePencil} size={13} />}
+        />
       ) : null}
 
       {evalShare && feedbackOpen ? (
@@ -233,19 +211,14 @@ export function MessageActions({ answerText, resendText, onResend, latest = fals
       ) : null}
 
       {evalShare ? (
-        <button
-          type="button"
-          className="bh-msg-actions__btn"
+        <IconButton
           data-testid="msg-action-thumbs-down"
-          aria-pressed={markedBad}
-          aria-label={markedBad ? t("msg_feedback_down_remove") : t("msg_feedback_down")}
-          title={markedBad ? t("msg_feedback_down_remove") : t("msg_feedback_down")}
+          pressed={markedBad}
+          label={markedBad ? t("msg_feedback_down_remove") : t("msg_feedback_down")}
+          icon={<LucideGlyph icon={LucideThumbsDown} size={13} />}
           disabled={evalShare.busy}
           onClick={() => (markedBad ? void removeFeedback() : setFeedbackOpen(true))}
-        >
-          <LucideGlyph icon={LucideThumbsDown} size={13} aria-hidden />
-          <span>{markedBad ? t("msg_feedback_down_remove") : t("msg_feedback_down")}</span>
-        </button>
+        />
       ) : null}
     </div>
   );

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 class TurnCancelledError(Exception):
     """M2.1: 用户点 Stop, TurnRunner 检测到 cancel_event 抛此异常.
 
-    设计文档: docs/M157-cancel-turn-design.md
+    Stop contract: docs/design/chat-pipeline.en-US.md#explicit-stop-request
     TurnRunner.run() 顶层 catch 这个异常 → emit turn_cancelled + done(status=cancelled).
     """
 
@@ -127,7 +127,7 @@ class Orchestrator:
     ar2_thresholds_by_ws: dict[str, dict[str, float]] = field(default_factory=dict)
     # M2.1: cancel signal registry for running turns. TurnRunner.run registers an asyncio.Event at startup
     # and unregisters it in finally. POST /turns/:tid/cancel → signal_cancel(tid) → the next boundary check raises
-    # TurnCancelledError. See docs/M157-cancel-turn-design.md.
+    # TurnCancelledError. See docs/design/chat-pipeline.en-US.md#explicit-stop-request.
     _cancel_events: dict[str, asyncio.Event] = field(default_factory=dict)
     # Terminal v1 reuses one turn_id across generations.  Its cancellation
     # registry therefore needs the generation identity; otherwise an old Web

@@ -1,8 +1,7 @@
-"""Knowledge base API (organization phase 1, slice 3), behind ``FEATURE_KNOWLEDGE_BASES``.
+"""Knowledge base API (organization phase 1, slice 3).
 
 Every route lives under ``/api/v1/kb/knowledge-bases`` on the original KB router and its
-authorization helpers. With the switch off each one answers 404 ``knowledge_base_not_found``.
-Per-ID routes go through ``_knowledge_base_check``: one 404 for every refusal (unknown,
+authorization helpers. Per-ID routes go through ``_knowledge_base_check``: one 404 for every refusal (unknown,
 another Team's, deleted, a Space knowledge base outside the current Space, no level) and 403
 ``knowledge_base_level_required`` only when the caller can use the knowledge base but needs
 more. Names need not be unique (C4); lists show the owner and home to tell them apart.
@@ -39,7 +38,6 @@ from bowhead_core.kb.knowledge_base_store import (
     default_knowledge_base_id,
     home_for_scope,
     knowledge_base_key,
-    knowledge_bases_enabled,
 )
 from bowhead_core.kb.permission import KbPermission
 from bowhead_core.kb.telemetry import emit_audit
@@ -58,15 +56,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _require_enabled() -> None:
-    """With the switch off every knowledge base route answers like an unknown knowledge base."""
-    if not knowledge_bases_enabled():
-        from bowhead_gateway.routes.kb import _knowledge_base_not_found
-
-        raise _knowledge_base_not_found()
-
-
-router = APIRouter(prefix="/knowledge-bases", tags=["knowledge-base"], dependencies=[Depends(_require_enabled)])
+router = APIRouter(prefix="/knowledge-bases", tags=["knowledge-base"])
 
 _LEVEL_OUT = {KNOWLEDGE_USE: "use", KNOWLEDGE_EDIT: "edit", KNOWLEDGE_MANAGE: "manage", KNOWLEDGE_OWNER: "manage"}
 _AUDIENCES = {"personal": ("owner",), "space": ("members", "space"), "team": ("members", "team")}

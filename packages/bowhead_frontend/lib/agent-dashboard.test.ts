@@ -2,7 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dashboardAgent, dashboardCollection } from "@/__tests__/fixtures/agent-dashboard";
 import { listManagedAgents } from "./agents-api";
-import { agentDashboardAttention, agentDashboardDetailHref, agentDashboardReturnHref, agentListingState, readAgentDashboard } from "./agent-dashboard";
+import {
+  agentDashboardAttention,
+  agentDashboardBackHref,
+  agentDashboardCounts,
+  agentDashboardDetailHref,
+  agentDashboardHref,
+  agentDashboardReturnHref,
+  agentListingState,
+  readAgentDashboard,
+} from "./agent-dashboard";
 
 vi.mock("./agents-api", () => ({ listManagedAgents: vi.fn() }));
 const signal = () => new AbortController().signal;
@@ -59,5 +68,41 @@ describe("Agent dashboard projection", () => {
     expect(href).toContain("id=agent%2Fone&return_page=dashboard");
     expect(agentDashboardReturnHref(href.split("?")[1])).toBe("/agents/dashboard/");
     expect(agentDashboardReturnHref("return_page=https://untrusted.invalid")).toBeNull();
+  });
+
+  it("counts Agents, team defaults and listing states the same way for the overview and 团队智能体", () => {
+    const blocked = { effective_status: "blocked", deterministic_status: "blocked", semantic_status: "not_run", listing_hash: null, reasons: [] };
+    const items = [
+      dashboardAgent("one", { team_default: { enabled: true, policy_version: 1, row_version: 1 } }),
+      dashboardAgent("two", { listing_safety: blocked }),
+      dashboardAgent("three", { listing_safety: undefined }),
+    ];
+    expect(agentDashboardCounts(items)).toEqual({ total: 3, defaults: 1, pass: 1, blocked: 1, unknown: 1 });
+    expect(agentDashboardCounts([])).toEqual({ total: 0, defaults: 0, pass: 0, blocked: 0, unknown: 0 });
+  });
+
+  it.each([
+    ["/agents/manage/team/", "/agents/dashboard/?return_view=team"],
+    ["/bowhead/agents/manage/governance/", "/agents/dashboard/?return_view=pending"],
+    ["/agents/manage/", "/agents/dashboard/?return_view=hired"],
+    ["/agents/marketplace/", "/agents/dashboard/?return_page=marketplace"],
+    ["/bowhead/agents/charts/", "/agents/dashboard/?return_page=charts"],
+    ["/agents/detail/", "/agents/dashboard/"],
+    ["", "/agents/dashboard/"],
+  ])("opens the overview from %s carrying that page", (from, href) => {
+    expect(agentDashboardHref(from)).toBe(href);
+  });
+
+  it.each([
+    ["return_view=team", { page: "manage", tab: "team", href: "/agents/manage/team/" }],
+    ["return_view=pending", { page: "manage", tab: "pending", href: "/agents/manage/governance/" }],
+    ["return_view=hired", { page: "manage", tab: "hired", href: "/agents/manage/hired/" }],
+    ["return_page=marketplace", { page: "marketplace", href: "/agents/marketplace/" }],
+    ["return_page=charts&chart=trending", { page: "charts", href: "/agents/charts/?chart=trending" }],
+    // No return, or one that is not an Agent page: My Agents › 团队智能体, never the marketplace.
+    ["", { page: "manage", tab: "team", href: "/agents/manage/team/" }],
+    ["return_page=https://untrusted.invalid", { page: "manage", tab: "team", href: "/agents/manage/team/" }],
+  ])("sends the overview's back link for %s to the page it came from", (search, back) => {
+    expect(agentDashboardBackHref(search)).toEqual(back);
   });
 });

@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Download, ExternalLink } from "lucide-react";
 
 import { renderIntl } from "@/__tests__/intl-render";
+import { FileDown } from "@/components/icons";
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -35,6 +36,11 @@ describe("ButtonLink, in-app", () => {
     expect(link.getAttribute("href")).toBe("/bowhead/team/settings/models/");
     expect(link.className).toBe("settings-button settings-button--secondary settings-button--md");
     expect(link.hasAttribute("target")).toBe(false);
+  });
+
+  it("wrap draws the same wrapping label as Button", () => {
+    render(<ButtonLink href="/agents/" wrap>打开这个名字很长的评测用例</ButtonLink>);
+    expect(screen.getByRole("link").className).toBe("settings-button settings-button--secondary settings-button--md settings-button--wrap");
   });
 
   it("uses the bare route when the app is served at the root", () => {
@@ -101,6 +107,13 @@ describe("ButtonLink, outside pages and downloads", () => {
     expect(link.hasAttribute("target")).toBe(false);
     fireEvent.click(link);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("takes an @/components/icons export as its icon, at the button's 14px box", () => {
+    render(<ButtonLink href="/api/v1/x.csv" download icon={FileDown}>下载</ButtonLink>);
+    const glyph = screen.getByRole("link", { name: "下载" }).querySelector("svg");
+    expect(glyph?.getAttribute("width")).toBe("14");
+    expect(glyph?.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("names the downloaded file when download is a string, and download={false} is an ordinary link", () => {

@@ -1,4 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): "Move to another knowledge base" (PRD §4.6, mockup ⑦).
+// Knowledge bases: "Move to another knowledge base" (PRD §4.6, mockup ⑦).
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";

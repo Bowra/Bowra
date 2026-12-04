@@ -1,6 +1,6 @@
 # Services intégrés
 
-Les propriétaires et administrateurs d’équipe peuvent connecter les services pris en charge dans **Centre de capacités → Outils → Gérer les sources d’outils → Services intégrés**. Tavily, Datarc et Power BI sont disponibles. Leur icône apparaît dans le sélecteur et la liste des outils configurés pour les distinguer.
+Les propriétaires et administrateurs d’équipe peuvent connecter les services pris en charge dans **Centre des capacités → Outils → Gérer les connexions d’outils d’équipe → Services intégrés**. Tavily, Datarc et Power BI sont disponibles. Shopify et Google Workspace apparaissent lorsque votre déploiement les active ; chacun a son propre article d’aide. Leur icône apparaît dans le sélecteur et la liste des outils configurés pour les distinguer.
 
 ## Tavily
 
@@ -14,7 +14,7 @@ Précisez le périmètre dans votre question : « seulement les actualités de l
 
 ### Lire des pages et explorer des sites
 
-Si ces capacités sont activées dans votre déploiement, des options comme **Lire plusieurs pages web** apparaissent sous **Ajouter un outil** d’un Agent. Tavily permet de lire plusieurs pages publiques ensemble, répertorier les pages d’un site avant de choisir lesquelles lire, ou suivre les liens pour récupérer plusieurs pages du même site. Exemples : « Lisez et résumez ces trois liens », « Quelles pages produits ce site propose-t-il ? », « Lisez toutes les instructions d’installation de cette documentation ». Une exploration récupère environ 20 pages par défaut, jusqu’à 100, peut prendre deux à trois minutes et consomme davantage de crédits. Pour quelques pages, fournir directement les liens est plus rapide.
+Si ces capacités sont activées dans votre déploiement, des outils comme **Lire plusieurs pages web** apparaissent sous **Ajouter…** d’un Agent. Tavily permet de lire plusieurs pages publiques ensemble, répertorier les pages d’un site avant de choisir lesquelles lire, ou suivre les liens pour récupérer plusieurs pages du même site. Exemples : « Lisez et résumez ces trois liens », « Quelles pages produits ce site propose-t-il ? », « Lisez toutes les instructions d’installation de cette documentation ». Une exploration récupère environ 20 pages par défaut, jusqu’à 100, peut prendre deux à trois minutes et consomme davantage de crédits. Pour quelques pages, fournir directement les liens est plus rapide.
 
 Pour éviter d’envoyer des informations à des sites inconnus, l’Agent lit uniquement les liens fournis dans la conversation, issus de résultats de recherche ou répertoriés et récupérés sur le même site. Les liens vers d’autres sites sont listés sans être lus. La recherche approfondie reste également sur les sites que vous avez mentionnés et retire d’abord les adresses inconnues de la question. Les adresses internes et pages nécessitant une connexion ne relèvent pas de ces capacités ; l’Agent les ouvre directement.
 
@@ -24,7 +24,7 @@ Elle nécessite aussi l’activation de ces capacités. Pour une recherche exter
 
 ### Activer les capacités
 
-Lecture de pages, exploration et recherche approfondie s’activent séparément pour chaque Agent. Les Agents intégrés d’analyse de données et d’analyse marketing peuvent lire et explorer des sites par défaut. La recherche approfondie n’est disponible par défaut que pour l’analyse marketing. Pour vos Agents, ouvrez **Configurer → Ce qu’il peut utiliser → Ajouter… → Ajouter un outil** et sélectionnez **Lire plusieurs pages web**, **Lister les liens d’un site**, **Parcourir un site web** et **Effectuer une recherche approfondie**.
+Lecture de pages, exploration et recherche approfondie s’activent séparément pour chaque Agent. Les Agents intégrés d’analyse de données et d’analyse marketing peuvent lire et explorer des sites par défaut. La recherche approfondie n’est disponible par défaut que pour l’analyse marketing. Pour vos Agents, ouvrez **Configurer → Ce qu’il peut utiliser**, choisissez **Ajouter…** et sélectionnez **Lire plusieurs pages web**, **Lister les liens d’un site**, **Parcourir un site web** et **Effectuer une recherche approfondie**.
 
 ### Crédits
 
@@ -50,17 +50,17 @@ Un administrateur de l’organisation doit enregistrer l’application dans Micr
 
 Chaque connexion possède ses modèles DAX. Les propriétaires et administrateurs peuvent les ajouter ou les retirer depuis sa carte. Désactiver ou supprimer une connexion ne redirige pas les Agents ; sa suppression supprime aussi ses modèles DAX.
 
-Dans **Configurer → Ce qu’il peut utiliser** de l’Agent, sélectionnez sa connexion Power BI et enregistrez. Chaque connexion figure séparément ; l’Agent utilise uniquement celles qui lui sont affectées. Les anciennes connexions avec principal de service sont déplacées vers Sources d’outils. Une ancienne connexion avec autorisation déléguée doit être reconfigurée avec un principal de service, puis sélectionnée et enregistrée dans l’Agent. Power BI vérifie les autorisations du principal de service de l’équipe, pas celles de l’utilisateur individuel de la conversation.
+Dans **Configurer → Ce qu’il peut utiliser** de l’Agent, sélectionnez sa connexion Power BI et enregistrez. Chaque connexion figure séparément ; l’Agent utilise uniquement celles qui lui sont affectées. Les anciennes connexions avec principal de service ont été déplacées vers **Services intégrés**. Une ancienne connexion avec autorisation déléguée doit y être reconfigurée avec un principal de service, puis sélectionnée et enregistrée dans l’Agent. Power BI vérifie les autorisations du principal de service de l’équipe, pas celles de l’utilisateur individuel de la conversation.
 
 ## Affecter les connexions aux Agents
 
-Ouvrez **Gestion des Agents → Créés par moi → Configurer → Skills et outils → Ajouter un outil**. Les outils d’équipe apparaissent sous forme de cartes de connexion :
+Ouvrez **Agents → Mes agents → Créés par moi**, puis **Configurer → Ce qu’il peut utiliser** de l’Agent, et choisissez **Ajouter…**. Les connexions d’outils d’équipe apparaissent sous forme de cartes (sous **Outils** lorsque la liste est séparée en Plugins, Outils et Skills) :
 
 - Le nom reprend celui de la configuration, par exemple « Datarc - Finance ».
 - Une sélection ajoute toute la connexion.
-- **Voir les capacités incluses** détaille les outils fournis.
-- La recherche porte sur les noms de connexions et de capacités.
-- **Gérer les connexions d’outils de l’équipe** ouvre la page correspondante des paramètres.
+- Déployez une carte pour voir les outils fournis.
+- La recherche porte sur les noms de connexions et d’outils.
+- Le lien **Outils** ou **Gérer les connexions d’outils d’équipe** ouvre **Centre des capacités → Outils**.
 
 À l’enregistrement de l’Agent, Bowra conserve les outils précis d’après la dernière vérification enregistrée de la connexion. Le périmètre n’est ni revérifié ni élargi à chaque appel ; il est actualisé uniquement lorsque vous enregistrez de nouveau l’Agent. Des autorisations ajoutées ultérieurement à une clé externe ne s’ajoutent pas automatiquement aux Agents existants. Une API devenue indisponible renvoie une erreur lors de son appel.
 

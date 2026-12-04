@@ -1,15 +1,15 @@
 # Añadir una herramienta MCP del equipo
 
-Los propietarios y administradores pueden añadir una herramienta MCP en **Centro de capacidades → Tools → Gestionar fuentes de herramientas** para que los Agents del equipo usen capacidades seleccionadas de un servicio externo. Se añade un servicio MCP y herramientas elegidas de él; esto no concede automáticamente a los miembros acceso a una cuenta en ese servicio.
+Los propietarios y administradores pueden añadir una herramienta MCP en **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo** para que los Agents del equipo usen capacidades seleccionadas de un servicio externo. Se añade un servicio MCP y herramientas elegidas de él; esto no concede automáticamente a los miembros acceso a una cuenta en ese servicio.
 
 Si cada miembro debe usar su propia cuenta en vez de una compartida, puede iniciar sesión en **Mis conexiones**; consulte [Conectar un servicio MCP personal](personal-mcp.en-US.md).
 
 ## Añadir un servicio MCP y elegir herramientas
 
-1. Abra **Centro de capacidades → Tools → Gestionar fuentes de herramientas** y, en la pestaña **Fuentes externas de herramientas**, elija **Añadir herramienta MCP**.
+1. Abra **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo** y, en la pestaña **Fuentes externas de herramientas**, elija **Añadir herramienta MCP**.
 2. Seleccione **Servidor MCP** e introduzca la dirección. Si requiere autenticación, introduzca las credenciales o complete la autorización cuando se le solicite.
-3. Espere a que Bowra cargue las herramientas ofrecidas y seleccione las que necesitan los Agents del equipo.
-4. Introduzca un nombre para la fuente y confirme. Después puede verla, probar su conexión, desactivarla o editarla desde la lista.
+3. Seleccione **Leer herramientas**, espere a que Bowra cargue las herramientas ofrecidas y seleccione las que necesitan los Agents del equipo.
+4. Introduzca un nombre para la fuente y confirme. Después puede verla, probar su conexión, desactivarla o editarla desde la lista. Si cierra el asistente después de escribir una dirección o leer las herramientas, primero pregunta **¿Descartar estos cambios?**
 
 Las credenciales guardadas no pueden volver a leerse ni mostrarse. Conecte solo servicios confiables y use credenciales con los privilegios mínimos. Las instalaciones en la nube requieren direcciones HTTPS públicas; las internas pueden usar direcciones internas.
 
@@ -80,7 +80,7 @@ Cuando la instalación activa las herramientas de flujos de n8n, una fuente MCP 
 3. Seleccione **Revisar** junto a un flujo. Elija su categoría según lo que hace con los datos, escriba la descripción que leerá el modelo y compruebe el esquema de entrada: los campos del cuerpo de la solicitud webhook. El borrador enumera los campos que lee la versión publicada; añada tipos y marque los obligatorios.
 4. Seleccione **Aprobar**. El flujo se convierte en una herramienta a partir de la siguiente tarea.
 
-El asistente puede usar flujos aprobados en cualquier tarea. Para dar a un Agent personalizado los flujos de una fuente, cree un Plugin a partir de la plantilla **Flujos de trabajo de n8n** en **Configuración del equipo → Plugins** y selecciónelo en el Agent.
+El asistente puede usar flujos aprobados en cualquier tarea. Para dar a un Agent personalizado los flujos de una fuente, cree un Plugin a partir de la plantilla **Flujos de trabajo de n8n** en **Centro de capacidades → Plugins → Administrar Plugins del equipo** y selecciónelo en el Agent.
 
 Tenga en cuenta:
 

@@ -25,7 +25,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -62,7 +62,7 @@ from bowhead_core.member_storage import (
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active, require_domain_schema
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
+    from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 
 # CREATE TABLE only, without indexes on new columns (CREATE INDEX fails on old DBs before ALTER).
 # Create indexes on new columns after initialize()'s ALTER migrations.
@@ -486,6 +486,10 @@ class Artifact:
     version_of: str | None = None
     lineage_id: str | None = None
     version_no: int | None = None
+    # The Datarc workspace a `bi_query` result was read from (migration 0248), written once by its
+    # insert. None for every other file, for files written before 0248 and on the frozen legacy layout.
+    datarc_workspace_id: str | None = None
+    datarc_workspace_name: str | None = None
     # Listing-only: how many versions of this file the listing covers (None outside file listings).
     version_count: int | None = None
 
@@ -551,6 +555,14 @@ class VersionTargetRefused(Exception):
         self.latest_id = latest_id
 
 
+class OtherConversationResult(NamedTuple):
+    """A file of another conversation of the same user and Space, with the conversation it is listed under."""
+
+    artifact: Artifact
+    session_id: str
+    session_title: str
+
+
 @dataclass(frozen=True, slots=True)
 class NewerVersion:
     """A delivered version whose file has a newer live version (file-versions design R3, R6)."""
@@ -580,6 +592,9 @@ class ResultsArtifactEntry:
     sort_tuple: tuple[int | str | None, ...]
     # File versions: matching versions of this entry's file (the entry shows the latest of them).
     lineage_count: int = 1
+    # Files listed under the same title in the same group: this entry's place by first appearance, and how many.
+    duplicate_ordinal: int = 1
+    duplicate_count: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -1572,6 +1587,7 @@ class ArtifactStore:
     #: Space isolation batch 3: independent detection for the same reason.
     _workspace_col_present: bool | None = field(default=None, repr=False)
     _version_cols_present: bool | None = field(default=None, repr=False)
+    _datarc_source_cols_present: bool | None = field(default=None, repr=False)
     _session_pins_present: bool | None = field(default=None, repr=False)
     _account_deletion_schema_present: bool | None = field(default=None, repr=False)
     _member_storage_schema_present: bool | None = field(default=None, repr=False)
@@ -2142,8 +2158,13 @@ class ArtifactStore:
         bind_chat_upload: bool = False,
         authorize_in_connection: Callable[[aiosqlite.Connection], Awaitable[None]] | None = None,
         version_of_target: str | None = None,
+        datarc_source: Mapping[str, Any] | None = None,
     ) -> Artifact:
         """Persist artifact + (Sprint µ N4 fix) optionally pin to session.
+
+        ``datarc_source`` is a ``bi_query`` result's ``data_source`` (``context_id``,
+        ``context_name``): the Datarc workspace the rows were read from. The insert records it;
+        the frozen legacy layout has no columns for it and drops it.
 
         ``version_of_target`` records this file as a new version of that artifact
         (file-versions design §5): it is checked before the bytes are written and
@@ -2254,6 +2275,7 @@ class ArtifactStore:
                 manifest_artifact_id=manifest_artifact_id,
                 origin_query=(origin_query or "").strip() or None,
                 row_count=row_count if isinstance(row_count, int) and row_count >= 0 else None,
+                **_datarc_source_fields(datarc_source),
             )
             async with _open_db(self.db_path) as db:
                 await db.execute("BEGIN IMMEDIATE")
@@ -2342,6 +2364,16 @@ class ArtifactStore:
                 if art.version_of:
                     columns += ",version_of,lineage_id,version_no"
                     values += (art.version_of, art.lineage_id, art.version_no)
+                if art.datarc_workspace_id:
+                    if self._datarc_source_cols_present is None:
+                        async with db.execute("PRAGMA table_info(artifacts)") as dcur:
+                            self._datarc_source_cols_present = "datarc_workspace_id" in {r[1] for r in await dcur.fetchall()}
+                    if self._datarc_source_cols_present:
+                        # Insert only: trg_artifact_datarc_source_immutable refuses a later change.
+                        columns += ",datarc_workspace_id,datarc_workspace_name"
+                        values += (art.datarc_workspace_id, art.datarc_workspace_name)
+                    else:
+                        art.datarc_workspace_id = art.datarc_workspace_name = None
                 try:
                     await db.execute(
                         f"INSERT INTO artifacts({columns}) VALUES ({','.join('?' for _ in values)})",  # noqa: S608 -- Fixed schema column names.
@@ -2805,34 +2837,6 @@ class ArtifactStore:
             logger.debug("turn_has_deliverable degraded turn=%s err=%s", turn_id, e)
             return False
 
-    async def find_turn_artifact_ids_by_filename(self, turn_id: str, filenames: list[str]) -> dict[str, str]:
-        """同一 turn 里按文件名找最近一份未删除的 artifact：``{filename: artifact_id}``。
-
-        给沙箱入口用：模型常把**上一次沙箱运行写出的文件名**（`category_metrics.csv`）
-        直接写进这一次的代码，而每次运行都是全新工作目录。那份文件其实已经作为
-        artifact 落库（`created_by_turn` = 本 turn），按名字能找回来。
-        只查本 turn，找不到就不返回——宁可让下游照常报 FileNotFoundError 也不跨 turn 猜。
-        """
-        names = [n for n in dict.fromkeys(filenames) if n]
-        if not turn_id or not names:
-            return {}
-        marks = ",".join("?" for _ in names)
-        try:
-            async with (
-                _open_db(self.db_path) as db,
-                db.execute(
-                    f"SELECT id, filename FROM artifacts WHERE created_by_turn = ? AND filename IN ({marks}) "  # noqa: S608 — placeholders only
-                    "AND deleted_at IS NULL ORDER BY created_at ASC, rowid ASC",
-                    (turn_id, *names),
-                ) as cur,
-            ):
-                rows = await cur.fetchall()
-        except Exception as e:
-            logger.debug("find_turn_artifact_ids_by_filename degraded turn=%s err=%s", turn_id, e)
-            return {}
-        # ASC traversal with later overwrites ⇒ newest artifact for duplicate names (version from the last run).
-        return {str(name): str(aid) for aid, name in rows}
-
     async def _session_deliverables_sql(self, *, session_id: str, user_id: str, exclude_turn_id: str) -> tuple[str, tuple[object, ...]]:
         """``FROM … WHERE`` of a session's revisable deliverables; the list and its count share it so they cannot drift."""
         from bowhead_core.results_artifact_policy import results_internal_artifact_sql
@@ -2972,6 +2976,117 @@ class ArtifactStore:
                 async with db.execute(indexed_members + select, [*([session_id] * 3), *params]) as cur:
                     rows = await cur.fetchall()
         return [_row_to_artifact(row) for row in rows], int(rows[0]["matched_total"]) if rows else 0
+
+    async def find_other_conversation_results(
+        self,
+        *,
+        user_id: str,
+        workspace_id: str,
+        exclude_session_id: str,
+        kinds: Sequence[str] = (),
+        sources: Sequence[str] = (),
+        name: str = "",
+        limit: int = 20,
+    ) -> tuple[list[OtherConversationResult], bool]:
+        """Files of the user's other live conversations in one Space, newest first, and whether more match.
+
+        docs/sprints/cross-conversation-results-2026-12-03/tech-design.md §2-§3. A file belongs to a
+        conversation whose Turn produced or attached it; a file in several is listed once, under the
+        conversation that produced it, else the first that attached it. The file filters are those of
+        ``find_session_results``, plus the file's own Space, which ``present_artifacts`` requires.
+        ``name`` matches the file name or the conversation title, literally. No exact total: on a large
+        account it took up to 26 s (spike §4), so one extra row answers "more".
+        """
+        if not user_id or not workspace_id:
+            return [], False
+        from bowhead_core.results_artifact_policy import results_internal_artifact_sql
+
+        internal, internal_params = results_internal_artifact_sql("a")
+        where = (
+            "WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.created_by = ? AND a.workspace_id = ? "
+            "AND COALESCE(a.producer_kind, '') <> 'template_document_internal_v1' "
+            f"AND NOT {internal} "
+            "AND NOT EXISTS (SELECT 1 FROM artifact_purge_claims p WHERE p.artifact_id = a.id) "
+        )
+        params: list[object] = [user_id, workspace_id, *internal_params]
+        if await self.versions_supported():
+            where += (
+                "AND NOT EXISTS (SELECT 1 FROM artifacts n WHERE n.lineage_id = COALESCE(a.lineage_id, a.id) "
+                "AND COALESCE(n.version_no, 1) > COALESCE(a.version_no, 1) AND n.deleted_at IS NULL AND n.status = 'ready') "
+            )
+        for column, values in (("kind", kinds), ("source", sources)):
+            chosen = [value for value in dict.fromkeys(values) if value]
+            if chosen:
+                where += f"AND a.{column} IN ({', '.join('?' for _ in chosen)}) "
+                params.extend(chosen)
+        fragment = name.strip()
+        if fragment:
+            escaped = fragment.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            where += "AND (a.filename LIKE ? ESCAPE '\\' OR COALESCE(mine.title, '') LIKE ? ESCAPE '\\') "
+            params.extend([f"%{escaped}%"] * 2)
+        sql = (
+            """
+            WITH mine AS (
+                SELECT id, title FROM sessions WHERE user_id = ? AND workspace_id = ? AND deleted_at IS NULL AND id <> ?
+            ),
+            member AS (
+                SELECT a.id AS artifact_id, t.session_id AS sid, 0 AS how
+                FROM artifacts a JOIN turns t ON t.id = a.created_by_turn JOIN mine ON mine.id = t.session_id
+                WHERE a.created_by = ?
+                UNION ALL
+                SELECT ta.artifact_id, t.session_id, 1
+                FROM turn_attachments ta JOIN turns t ON t.id = ta.turn_id JOIN mine ON mine.id = t.session_id
+            ),
+            origin AS (
+                SELECT artifact_id, sid FROM (
+                    SELECT artifact_id, sid, ROW_NUMBER() OVER (PARTITION BY artifact_id ORDER BY how, sid) AS pick FROM member
+                ) WHERE pick = 1
+            )
+            SELECT a.*, origin.sid AS origin_session_id, mine.title AS origin_title
+            FROM artifacts a JOIN origin ON origin.artifact_id = a.id JOIN mine ON mine.id = origin.sid
+            """
+            + where
+            + "ORDER BY a.created_at DESC, a.id DESC LIMIT ?"
+        )
+        shown = max(1, int(limit))
+        async with _open_db(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(sql, [user_id, workspace_id, exclude_session_id, user_id, *params, shown + 1]) as cur:
+                rows = await cur.fetchall()
+        found = [OtherConversationResult(_row_to_artifact(row), row["origin_session_id"], row["origin_title"] or "") for row in rows[:shown]]
+        return found, len(rows) > shown
+
+    async def live_conversation_titles(self, *, user_id: str, workspace_id: str, session_ids: Sequence[str]) -> dict[str, str]:
+        """Titles of the listed conversations that are the user's, in this Space, and not deleted; others are left out."""
+        chosen = [item for item in dict.fromkeys(session_ids) if item]
+        if not user_id or not workspace_id or not chosen:
+            return {}
+        marks = ", ".join("?" for _ in chosen)
+        sql = f"SELECT id, title FROM sessions WHERE id IN ({marks}) AND user_id = ? AND workspace_id = ? AND deleted_at IS NULL"  # noqa: S608 — placeholders only
+        async with _open_db(self.db_path) as db, db.execute(sql, [*chosen, user_id, workspace_id]) as cur:
+            return {row[0]: row[1] or "" for row in await cur.fetchall()}
+
+    async def other_conversation_of(self, *, user_id: str, workspace_id: str, exclude_session_id: str, artifact_id: str) -> tuple[str, str] | None:
+        """``(conversation id, title)`` of the user's other live conversation in this Space holding this file, or None.
+
+        The membership rule of ``find_other_conversation_results`` for one file, without its file filters:
+        the caller applies those (``available_artifact``) and the version rule itself.
+        """
+        if not user_id or not workspace_id or not artifact_id:
+            return None
+        live = "s.user_id = ? AND s.workspace_id = ? AND s.deleted_at IS NULL AND s.id <> ?"
+        sql = (
+            "SELECT s.id, s.title, 0 AS how FROM artifacts a JOIN turns t ON t.id = a.created_by_turn "
+            f"JOIN sessions s ON s.id = t.session_id WHERE a.id = ? AND a.created_by = ? AND {live} "
+            "UNION ALL "
+            "SELECT s.id, s.title, 1 FROM turn_attachments ta JOIN turns t ON t.id = ta.turn_id "
+            f"JOIN sessions s ON s.id = t.session_id WHERE ta.artifact_id = ? AND {live} "
+            "ORDER BY how, 1 LIMIT 1"
+        )
+        scope = [user_id, workspace_id, exclude_session_id]
+        async with _open_db(self.db_path) as db, db.execute(sql, [artifact_id, user_id, *scope, artifact_id, *scope]) as cur:
+            row = await cur.fetchone()
+        return (row[0], row[1] or "") if row else None
 
     async def session_turn_positions(self, *, session_id: str, artifacts: Sequence[Artifact]) -> dict[str, int]:
         """Position, among a conversation's ordinary Turns, of the Turn that produced or attached each file.
@@ -3522,6 +3637,8 @@ class ArtifactStore:
     # ─── Results complete read model ───────────────────────────
     @staticmethod
     def _results_membership_cte() -> str:
+        # The unary + keeps the presented file lookup on its primary key. Without table statistics SQLite
+        # otherwise walks every file of the Space by workspace index for each receipt (about 1 s per query on 116).
         from bowhead_core.artifact_presentation import PRESENTATION_EVENT_SQL
 
         return f"""
@@ -3552,7 +3669,7 @@ class ArtifactStore:
                 '$.result_meta.artifact_presentation.items')='array' THEN
                 json_extract(e.payload_json,'$.result_meta.artifact_presentation.items') ELSE '[]' END) item
             JOIN artifacts presented ON presented.id=json_extract(CASE WHEN item.type='object' THEN item.value ELSE '{{}}' END,'$.artifact_id')
-              AND presented.workspace_id=owner.workspace_id AND presented.created_by=owner.user_id
+              AND +presented.workspace_id=owner.workspace_id AND +presented.created_by=owner.user_id
             WHERE t.session_id=? AND e.rowid <= ? AND {PRESENTATION_EVENT_SQL}
               AND json_extract(CASE WHEN json_valid(e.payload_json) THEN e.payload_json ELSE '{{}}' END,
                 '$.result_meta.artifact_presentation.contract')='artifact-presentation.v1'
@@ -3978,6 +4095,9 @@ class ArtifactStore:
                 "filter_primary_rank = 1 AND filter_secondary_rank = 2",
             )
         order_asc = "search_rank,primary_rank,main_rank,direct_rank,secondary_rank,sort_created_at DESC,stable_key"
+        # Identical titles in one group (the displayed title is the filename cut to 500 characters) are told apart by
+        # an ordinal over the whole matching set, oldest first, so it stays the same across pages and new files.
+        duplicate_partition = "substr(COALESCE(filename, ''), 1, 500), filter_primary_rank, filter_secondary_rank"
         turn_sql = " AND a.created_by_turn = ?" if turn_id else ""
         turn_params: list[object] = [turn_id] if turn_id else []
         base_sql = (
@@ -4020,7 +4140,9 @@ class ArtifactStore:
             ) WHERE lineage_rank = 1
         ), ranked AS MATERIALIZED (
             SELECT grouped.*,
-                   ROW_NUMBER() OVER (ORDER BY {order_asc}) AS result_position
+                   ROW_NUMBER() OVER (ORDER BY {order_asc}) AS result_position,
+                   COUNT(*) OVER (PARTITION BY {duplicate_partition}) AS duplicate_count,
+                   ROW_NUMBER() OVER (PARTITION BY {duplicate_partition} ORDER BY sort_created_at, stable_key) AS duplicate_ordinal
             FROM grouped
         )
         """
@@ -4159,6 +4281,8 @@ class ArtifactStore:
                     str(row["stable_key"]),
                 ),
                 lineage_count=int(row["lineage_count"]),
+                duplicate_ordinal=int(row["duplicate_ordinal"]),
+                duplicate_count=int(row["duplicate_count"]),
             )
             for row in page_rows
         )
@@ -5522,5 +5646,20 @@ def _row_to_artifact(row: aiosqlite.Row) -> Artifact:
         version_of=_g("version_of") or None,  # type: ignore[arg-type]
         lineage_id=_g("lineage_id") or None,  # type: ignore[arg-type]
         version_no=_g("version_no"),  # type: ignore[arg-type]
+        datarc_workspace_id=_g("datarc_workspace_id") or None,  # type: ignore[arg-type]
+        datarc_workspace_name=_g("datarc_workspace_name") or None,  # type: ignore[arg-type]
         version_count=_g("version_count"),  # type: ignore[arg-type]
     )
+
+
+def _datarc_source_fields(source: Mapping[str, Any] | None) -> dict[str, str | None]:
+    """The recorded Datarc workspace of a ``data_source``; both None without a workspace ID."""
+    workspace_id = str(source.get("context_id") or "").strip() if isinstance(source, Mapping) else ""
+    if not workspace_id:
+        return {"datarc_workspace_id": None, "datarc_workspace_name": None}
+    return {"datarc_workspace_id": workspace_id, "datarc_workspace_name": str(source.get("context_name") or "").strip() or None}
+
+
+def datarc_workspace_label(artifact: Any) -> str:
+    """How a listing names the Datarc workspace a file was read from: its name, else its ID; "" when unrecorded."""
+    return str(getattr(artifact, "datarc_workspace_name", None) or getattr(artifact, "datarc_workspace_id", None) or "")

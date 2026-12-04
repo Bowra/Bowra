@@ -303,6 +303,41 @@ async def test_denied_lineages_do_not_consume_the_page(library_ctx, monkeypatch)
 
 
 @pytest.mark.anyio
+async def test_uploads_page_reads_only_upload_lineages(library_ctx, monkeypatch):
+    from bowhead_gateway.routes import file_library as routes
+
+    c = library_ctx
+    upload = await c.store.put_bytes(
+        content=b"brief", filename="brief.md", mime="text/markdown", created_by=c.user, kind="user_upload", workspace_id=c.space
+    )
+
+    async def attach(db):
+        await db.execute("INSERT INTO turn_attachments(turn_id,artifact_id,seq) VALUES('t_filelibrary0001',?,0)", (c.transient,))
+
+    await run_sqlite_authority_write(domain_database_path(c.core, "execution"), attach)
+    read = []
+    inventory = routes.inventory
+
+    async def recorded(request, **kwargs):
+        read.append(set(kwargs["roots"]))
+        return await inventory(request, **kwargs)
+
+    monkeypatch.setattr(routes, "inventory", recorded)
+    with http_library(c) as client:
+        first = client.get("/api/v1/files/library", params={"view": "uploads", "limit": 1})
+        assert first.status_code == 200, first.text
+        second = client.get("/api/v1/files/library", params={"view": "uploads", "limit": 1, "cursor": first.json()["next_cursor"]}).json()
+        # The uploaded file, then the run output attached to a message; the delivered run output is never read.
+        assert [first.json()["items"][0]["file_id"], second["items"][0]["file_id"]] == [upload.id, c.transient]
+        assert second["next_cursor"] is None
+        assert set().union(*read) == {upload.id, c.transient}
+        await c.sessions.rename_session(user_id=c.user, session_id=c.sid, title="Planning")
+        read.clear()
+        assert client.get("/api/v1/files/library/sources", params={"view": "uploads"}).json() == [{"id": c.sid, "title": "Planning"}]
+        assert read == [{upload.id, c.transient}]
+
+
+@pytest.mark.anyio
 async def test_native_receipt_and_replaced_final_cards(library_ctx):
     from bowhead_core.artifact_presentation import CONTRACT
 

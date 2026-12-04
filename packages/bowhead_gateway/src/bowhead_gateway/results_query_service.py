@@ -352,10 +352,12 @@ def _to_dto(item: ProjectedResult) -> ResultItemDTOV1:
         display_context=ResultDisplayContextV1(
             source_role=item.source_role,
             output_role=item.output_role,
+            # Typed execution relations are not recorded yet (projection_status.execution_relations is unavailable);
+            # `created_by_turn` is not a run, so no label is invented.
             execution_label=None,
             occurred_at=item.occurred_at,
-            duplicate_ordinal=None,
-            duplicate_count=None,
+            duplicate_ordinal=item.duplicate[0] if item.duplicate else None,
+            duplicate_count=item.duplicate[1] if item.duplicate else None,
         ),
         position=item.position,
         version=None,
@@ -450,9 +452,6 @@ def _position_artifacts(
     report_relations: ReportRelations,
 ) -> list[ProjectedResult]:
     out: list[ProjectedResult] = []
-    from bowhead_core.docx_inline_edit_flag import docx_inline_edit_enabled
-
-    word_editing = docx_inline_edit_enabled()
     for entry in entries:
         projected = project_artifact_result(
             entry.artifact,
@@ -470,7 +469,7 @@ def _position_artifacts(
             capabilities = (*capabilities, "view_history")
         if writable and not report_only and _presentation_editable(entry.artifact):
             capabilities = (*capabilities, "edit_presentation")
-        if writable and not report_only and word_editing and _document_editable(entry.artifact):
+        if writable and not report_only and _document_editable(entry.artifact):
             capabilities = (*capabilities, "edit_document")
         projected = replace(
             projected,
@@ -478,6 +477,7 @@ def _position_artifacts(
             sort_tuple=entry.sort_tuple,
             lineage=lineage,
             capabilities=capabilities,
+            duplicate=(entry.duplicate_ordinal, entry.duplicate_count) if entry.duplicate_count > 1 else None,
         )
         synthetic_before = sum(compare_sort_tuples(item.sort_tuple, projected.sort_tuple) < 0 for item in synthetics)
         out.append(replace(projected, position=entry.position + synthetic_before))

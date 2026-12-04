@@ -317,8 +317,10 @@ function EyeOffIcon() {
 }
 
 /**
- * Password input with a show/hide toggle. The toggle uses `aria-pressed` and is named "Show password / Hide password"; toggling neither moves focus nor clears the value.
- * The field's id / aria attributes come from `AuthField` (`control`).
+ * Password input with a show/hide toggle. The toggle reads like `SecretInput`'s (controls decision "Public pages"): one
+ * state signal, its name says what pressing does ("Show password" / "Hide password"), so no `aria-pressed` as well, and
+ * `aria-controls` points at the input. No native `title` either: it would be read again as the description.
+ * Toggling neither moves focus nor clears the value. The field's id / aria attributes come from `AuthField` (`control`).
  */
 export function PasswordInput({
   value, onChange, autoComplete, minLength, required, placeholder, ariaLabel, showLabel, hideLabel,
@@ -340,11 +342,14 @@ export function PasswordInput({
   name?: string;
 }) {
   const [show, setShow] = useState(false);
+  const generatedId = useId();
+  const inputId = control?.id ?? generatedId;
   const label = show ? (hideLabel ?? "Hide password") : (showLabel ?? "Show password");
   return (
     <div className="pub-input-wrap">
       <input
         {...control}
+        id={inputId}
         ref={inputRef}
         name={name}
         type={show ? "text" : "password"}
@@ -366,8 +371,7 @@ export function PasswordInput({
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-label={label}
-        aria-pressed={show}
-        title={label}
+        aria-controls={inputId}
         className="pub-eye"
       >
         {show ? <EyeOffIcon /> : <EyeIcon />}

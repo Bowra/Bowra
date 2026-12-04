@@ -22,6 +22,7 @@ import { dataTableToRendering } from "@/lib/chart/data-table-to-spec";
 import type { ReportSection } from "@/lib/types";
 
 import { ChartTable } from "./chart-table";
+import { FigureEmpty } from "./figure-empty";
 
 export type DataTableSectionData = Extract<ReportSection, { kind: "data_table" }>;
 
@@ -35,7 +36,7 @@ export function DataTableSection({
   // memo: although `ChartTable` now resets by **content signature** (rerenders with new wrapper objects no longer
   // clear expanded state), mapping again on every render would still be wasted work.
   const rendering = useMemo(() => dataTableToRendering(data), [data]);
-  if (!data.rows?.length) return null;
+  if (!data.rows?.length) return <FigureEmpty />;
   return (
     <ChartTable
       spec={rendering.spec}

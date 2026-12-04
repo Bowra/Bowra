@@ -16,7 +16,7 @@ Cuando vea un archivo Word (.docx) en **Resultados**, verá sus páginas maqueta
 - es propietario de la conversación y puede escribir en su espacio;
 - el archivo se entregó en esta conversación o usted lo subió. Los documentos de plantilla no tienen **Editar**.
 
-Si falta el botón, la edición aún no está disponible en su instalación o usted no puede modificar archivos en esta conversación. Para editar desde un teléfono, consulte «Editar en un teléfono» más abajo.
+Si falta el botón, usted no puede modificar archivos en esta conversación. Para editar desde un teléfono, consulte «Editar en un teléfono» más abajo.
 
 ## El diseño del editor
 
@@ -30,7 +30,7 @@ Si falta el botón, la edición aún no está disponible en su instalación o us
   - **En esta página**: párrafos, celdas y elementos que no se pueden editar aquí, en orden de tabulación. Con teclado o lector de pantalla puede elegir elementos de esta lista.
   - **Atajos**: las teclas disponibles durante la edición y consejos.
 
-Donde se pueden editar archivos Word, el editor de PowerPoint en un ordenador usa el mismo diseño, con una lista de diapositivas a la izquierda en lugar del esquema: los botones de guardado están en la barra superior, los cambios en **Cambios**, los elementos editables en **En esta página** y las indicaciones en la barra y **Atajos**. En un teléfono, la barra de guardado de PowerPoint muestra «N sin guardar · Ver cambios»; púlsela para abrir **Cambios**. Para editar una presentación, consulte [Diseño de la página de conversación](conversation-workbench.es-ES.md).
+El editor de PowerPoint en un ordenador usa el mismo diseño, con una lista de diapositivas a la izquierda en lugar del esquema: los botones de guardado están en la barra superior, los cambios en **Cambios**, los elementos editables en **En esta página** y las indicaciones en la barra y **Atajos**. En un teléfono, la barra de guardado de PowerPoint muestra «N sin guardar · Ver cambios»; púlsela para abrir **Cambios**. Para editar una presentación, consulte [Diseño de la página de conversación](conversation-workbench.es-ES.md).
 
 ## Cambiar texto
 

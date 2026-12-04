@@ -27,14 +27,14 @@ vi.mock("@/lib/knowledge-bases-api", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/content-share-api", () => ({
-  fetchTeamDirectory: vi.fn(async () => ({ items: [{ id: "usr_me", display_name: "张敏", email_masked: "z***@example.com" }], next_cursor: null })),
+  searchTeamDirectory: vi.fn(async () => ({ items: [{ id: "usr_me", display_name: "张敏", email_masked: "z***@example.com" }], next_cursor: null })),
   fetchTeamGroups: vi.fn(async () => ({ items: [] })),
 }));
 vi.mock("@/lib/use-space", () => ({
   useSpaceSelection: () => ({ items: [{ id: "ws_store", name: "门店", desc: "" }], activeId: "ws_store", loading: false, error: null }),
 }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { id: "usr_me", capabilities: { knowledge_bases: true } } }),
+  useOptionalAuthSession: () => ({ me: { id: "usr_me" } }),
 }));
 vi.mock("@/lib/use-toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/use-toast")>();

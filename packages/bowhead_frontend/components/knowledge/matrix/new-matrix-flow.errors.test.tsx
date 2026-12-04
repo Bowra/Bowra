@@ -26,13 +26,12 @@ const locales = [
   {
     locale: "zh-CN",
     messages: messagesZh,
-    expected: "个人文件不能加入空间矩阵。请先将文件移动到当前空间后重试。",
+    expected: messagesZh.kbMatrix.err_create_personal_files_private,
   },
   {
     locale: "en-US",
     messages: messagesEn,
-    expected:
-      "Personal files cannot be added to a space matrix. Move them into the current space and try again.",
+    expected: messagesEn.kbMatrix.err_create_personal_files_private,
   },
 ] as const;
 
@@ -80,14 +79,14 @@ describe.each(locales)("new matrix errors — $locale", (entry) => {
   });
 });
 
-describe("personal files refused where only-me matrices can be chosen", () => {
+describe("personal files refused in a new matrix", () => {
   it("points to switching who can see it to only me, with moving the files as the alternative", async () => {
     const [entry] = locales;
     function PrivateHarness() {
       const [error, setError] = useState("");
       return (
         <NextIntlClientProvider locale={entry.locale} messages={entry.messages}>
-          <NewMatrixFlow workspaceId="ws_test" preselectedFileIds={["file_test"]} privateOption onCancel={vi.fn()} onCreated={vi.fn()} onError={setError} />
+          <NewMatrixFlow workspaceId="ws_test" preselectedFileIds={["file_test"]} onCancel={vi.fn()} onCreated={vi.fn()} onError={setError} />
           <output>{error}</output>
         </NextIntlClientProvider>
       );

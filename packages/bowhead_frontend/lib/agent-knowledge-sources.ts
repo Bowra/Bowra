@@ -2,7 +2,7 @@ import type { KnowledgeBaseAudience, KnowledgeBaseHome } from "./knowledge-bases
 
 /**
  * An Agent's knowledge source policy (`definition.knowledge_access`). Schema 1: everything the user can read in the
- * current context, or selected files. Schema 2 (FEATURE_KNOWLEDGE_BASES): selected knowledge bases, whose files added
+ * current context, or selected files. Schema 2: selected knowledge bases, whose files added
  * later count too. Each mode carries only its own selection field.
  */
 export interface KnowledgeAccess {

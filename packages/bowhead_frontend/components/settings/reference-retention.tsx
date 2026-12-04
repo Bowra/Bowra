@@ -100,9 +100,8 @@ function RetentionEditor() {
       onChange={(event) => { setDraft(event.target.value); setSaved(false); }} />
   </Field>;
 
+  // The page head (title and description) is drawn by the route through SettingsShell `header`.
   return <section>
-    <h1 className="ui-page-title legacy-retention-title">{t("title")}</h1>
-    <p className="ui-page-desc legacy-retention-desc">{t("description")}</p>
     <Notice tone="muted">{t("scope")}</Notice>
     {loading ? <LoadingSkeleton variant="form" rows={1} label={t("loading")} /> : null}
     {error ? <Notice tone="error">{t(error)}</Notice> : null}

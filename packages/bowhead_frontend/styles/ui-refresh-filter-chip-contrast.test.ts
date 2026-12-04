@@ -2,11 +2,13 @@
 /**
  * Shared filter chip: selected text contrast.
  *
- * The selected chip (.sset .fchip.on, .kb-filterchip.active, agent marketplace capability radios) paints its label on
+ * The selected chip (.ui-filter-chip pressed or checked, .kb-filterchip.active, agent marketplace capability radios) paints its label on
  * --c-accent-soft. Pure --c-accent there measured 4.47:1 in the default warm palette and about 4.0:1 on the served
  * product palette with a deeper soft fill, below body-text AA. The label now uses --c-accent-text (accent mixed toward
  * --c-ink); this test resolves the real token values of every globals.css palette in light and dark, plus a served
  * brand palette, and requires >= 4.5:1 for the selected chip and for the selected chip under hover (--c-fill-3).
+ * The count after an unselected chip's label is --c-ink-2 on --c-fill-2 (and --c-fill-3 on hover): --c-ink-3 there measured
+ * 3.99:1 on the dark surface, so the count uses --c-ink-2, checked here at >= 4.5:1 over both the surface and the page.
  * Generated presets and legacy registry palettes are covered by bowhead_core/tests/test_theme_filter_chip_contrast.py.
  */
 import { readFileSync } from "node:fs";
@@ -104,16 +106,53 @@ function accentTextWeight(): number {
   return Number(match![1]) / 100;
 }
 
-/** Share of --c-accent-soft in the selected-hover fill (`color-mix(in srgb, var(--c-accent-soft) N%, var(--c-surface))`). */
-function selectedHoverWeight(): number {
-  const match = refreshCss.match(
-    /\.kb-filterchip\.active\):hover:not\(:disabled\) \{\s*background: color-mix\(in srgb, var\(--c-accent-soft\) (\d+)%, var\(--c-surface\)\);/,
-  );
-  expect(match, "selected chips keep an accent fill on hover").not.toBeNull();
-  return Number(match![1]) / 100;
+/** Selected chip rules: the KB filter dropdown and the shared FilterChip (pressed toggle or checked radio). */
+const SELECTED_SELECTORS = [
+  ":root:root .kb-filterchip.active",
+  ':root:root .ui-filter-chip:is([aria-pressed="true"], [aria-checked="true"])',
+];
+
+function ruleBody(selector: string): string {
+  return blocks(refreshCss).find((block) => block.selector === selector)?.body ?? "";
 }
 
-const SELECTED_RULE =/:is\(\.sset \.fchip\.on, \.kb-filterchip\.active\) \{([^}]*)\}/;
+/** Share of --c-accent-soft in the selected-hover fill (`color-mix(in srgb, var(--c-accent-soft) N%, var(--c-surface))`), the same for both chips. */
+function selectedHoverWeight(): number {
+  const weights = [
+    ruleBody(":root:root .kb-filterchip.active:hover:not(:disabled)"),
+    ruleBody(':root:root .ui-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not([aria-disabled="true"])'),
+  ].map((body) => decl(body, "background")?.match(/^color-mix\(in srgb, var\(--c-accent-soft\) (\d+)%, var\(--c-surface\)\)$/)?.[1]);
+  expect(weights[0], "selected chips keep an accent fill on hover").toBeDefined();
+  expect(weights[1], "the shared chip eases its selected hover the same way").toBe(weights[0]);
+  return Number(weights[0]) / 100;
+}
+
+/** `--c-fill-N: color-mix(in srgb, var(--c-ink) P%, transparent)` per mode, from globals.css. */
+function fillWeights(): Record<"light" | "dark", { fill2: number; fill3: number }> {
+  const out = { light: { fill2: 0, fill3: 0 }, dark: { fill2: 0, fill3: 0 } };
+  for (const block of blocks(globalsCss)) {
+    const mode = block.selector === ":root" ? "light" : block.selector === '[data-theme="dark"]' ? "dark" : null;
+    if (!mode) continue;
+    for (const [key, name] of [["fill2", "--c-fill-2"], ["fill3", "--c-fill-3"]] as const) {
+      const weight = decl(block.body, name)?.match(/^color-mix\(in srgb, var\(--c-ink\) (\d+)%, transparent\)$/)?.[1];
+      if (weight) out[mode][key] = Number(weight) / 100;
+    }
+  }
+  return out;
+}
+
+/** --c-ink-2 / --c-ink-3 per mode: globals.css defines them on :root and dark only; the served scheme has its own. */
+function mutedInks(): Record<"light" | "dark", { ink2: Rgb; ink3: Rgb }> {
+  const out = {} as Record<"light" | "dark", { ink2: Rgb; ink3: Rgb }>;
+  for (const block of blocks(globalsCss)) {
+    const mode = block.selector === ":root" ? "light" : block.selector === '[data-theme="dark"]' ? "dark" : null;
+    if (!mode) continue;
+    const ink2 = decl(block.body, "--c-ink-2");
+    const ink3 = decl(block.body, "--c-ink-3");
+    if (ink2?.startsWith("#") && ink3?.startsWith("#")) out[mode] = { ink2: hex(ink2), ink3: hex(ink3) };
+  }
+  return out;
+}
 
 describe("shared filter chip selected contrast", () => {
   const palettes = [...globalsPalettes(), ...servedPalettes()];
@@ -125,8 +164,8 @@ describe("shared filter chip selected contrast", () => {
     for (const { palette } of palettes) expect(Object.keys(palette).sort()).toEqual(["accent", "accentSoft", "background", "ink", "surface"]);
   });
 
-  it("paints the selected label with --c-accent-text on --c-accent-soft", () => {
-    const body = refreshCss.match(SELECTED_RULE)?.[1] ?? "";
+  it.each(SELECTED_SELECTORS)("%s paints the selected label with --c-accent-text on --c-accent-soft", (selector) => {
+    const body = ruleBody(selector);
     expect(decl(body, "background")).toBe("var(--c-accent-soft)");
     expect(decl(body, "color")).toBe("var(--c-accent-text)");
   });
@@ -138,6 +177,29 @@ describe("shared filter chip selected contrast", () => {
     const hover = contrast(text, mix(hex(palette.accentSoft), hex(palette.surface), selectedHoverWeight()));
     expect(selected).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
     expect(hover).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+  });
+
+  it("draws an unselected count in --c-ink-2 and lets a selected count follow the label", () => {
+    expect(decl(ruleBody(":root:root .ui-filter-chip__count"), "color")).toBe("var(--c-ink-2)");
+    expect(decl(ruleBody(':root:root .ui-filter-chip:is([aria-pressed="true"], [aria-checked="true"]) .ui-filter-chip__count'), "color")).toBe("inherit");
+  });
+
+  it.each(palettes.map((p) => [`${p.name} ${p.mode}`, p] as const))("%s: the count reaches 4.5:1 on the chip fill, resting and hovered", (_label, { name, mode, palette }) => {
+    const weights = fillWeights()[mode];
+    const served = E2E_PERSONAL_APPEARANCE.effective.colorScheme[mode];
+    const ink2 = name === "served-product" ? hex(served.ink2) : mutedInks()[mode].ink2;
+    for (const under of [palette.surface, palette.background]) {
+      for (const weight of [weights.fill2, weights.fill3]) {
+        expect(weight).toBeGreaterThan(0);
+        expect(contrast(ink2, mix(hex(palette.ink), hex(under), weight))).toBeGreaterThanOrEqual(BODY_TEXT_MIN);
+      }
+    }
+  });
+
+  it("would fail with --c-ink-3 for the count on the dark surface (negative control)", () => {
+    const dark = palettes.find((p) => p.name === "default" && p.mode === "dark")!.palette;
+    const fill = mix(hex(dark.ink), hex(dark.surface), fillWeights().dark.fill2);
+    expect(contrast(mutedInks().dark.ink3, fill)).toBeLessThan(BODY_TEXT_MIN);
   });
 
   it("would fail with pure --c-accent on the served palette (negative control)", () => {

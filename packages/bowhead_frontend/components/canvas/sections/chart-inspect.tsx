@@ -40,10 +40,11 @@ import { track } from "@/lib/metrics";
 import { Dialog, DialogShell } from "@/components/ui/dialog";
 import { useNarrowViewport } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { X } from "@/components/icons";
 import { ChartSourceLine } from "./chart-source-line";
 
 import { ChartBlock } from "./chart-block";
-import { CharIcon } from "@/components/char-icon";
 
 const TOP_N_CHOICES = [5, 10, 20, 50] as const;
 /** Chart-kind candidates for the "视图" chip. Unlike ChartBlock's _compatibleKinds, which recommends
@@ -234,13 +235,7 @@ export function ChartInspect({ spec, captionText, onClose, returnFocusRef }: Cha
             <Tab value="data" className={tab === "data" ? "is-on" : undefined}>{t("tab_data")}</Tab>
           </TabList>
         </Tabs>
-        <button
-          type="button"
-          className="rc-inspect-close"
-          data-dialog-initial-focus=""
-          aria-label={t("close")}
-          onClick={onClose}
-        ><CharIcon ch="✕" /></button>
+        <IconButton data-dialog-initial-focus="" label={t("close")} icon={<X />} onClick={onClose} />
       </header>
 
       {scope ? <p className="px-5 text-xs text-muted-foreground">{scope.label}</p> : null}

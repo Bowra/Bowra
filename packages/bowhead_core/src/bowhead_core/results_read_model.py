@@ -154,6 +154,8 @@ class ProjectedResult:
     position: int = 1
     # File versions: (displayed version number, matching versions) when the file has more than one version.
     lineage: tuple[int, int] | None = None
+    # (ordinal, count) among files listed under the same title in the same group, when there is more than one.
+    duplicate: tuple[int, int] | None = None
 
 
 def normalize_results_query(value: str | None) -> str:

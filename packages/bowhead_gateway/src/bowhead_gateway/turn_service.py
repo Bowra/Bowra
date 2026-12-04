@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -411,6 +412,23 @@ async def is_session_deleted(orchestrator: Any, session_id: str) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return bool(sess is not None and getattr(sess, "deleted_at", None))
+
+
+async def current_im_session_id(orchestrator: Any, original: str, prefix: str, *, strict_read: bool = False) -> str:
+    """Resolve a stable channel Session while skipping deleted generations."""
+    candidate = original
+    generation = 0
+    while True:
+        if strict_read:
+            session = await orchestrator.session_store.get_session(candidate)
+            deleted = session is not None and session.deleted_at is not None
+        else:
+            deleted = await is_session_deleted(orchestrator, candidate)
+        if not deleted:
+            return candidate
+        generation += 1
+        digest = hashlib.sha256(f"{original}:{generation}".encode()).hexdigest()
+        candidate = prefix + digest
 
 
 async def session_has_active_turn(orchestrator: Any, session_id: str) -> bool:

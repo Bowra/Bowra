@@ -3,7 +3,7 @@
 /**
  * LedgerTable—single-user ledger details (drill-down).
  *
- * Columns: Time / Type / Workspace / Tokens / Δ⚡
+ * Columns: Time / Type / Workspace / Tokens / Credit change
  * Filter: ledger type / All
  * Paginated, default size=50.
  *
@@ -13,13 +13,16 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
+import { Pagination } from "@/components/ui/pagination";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableRow } from "@/components/ui/table";
 import { fetchUserLedger, type LedgerEntry } from "@/lib/admin-credits-api";
 import { adminCreditsErrorKey } from "@/lib/admin-credits-error";
 import { formatDateTime } from "@/lib/locale";
-import { CharIcon } from "@/components/char-icon";
 
 interface Props {
   userId: string;
@@ -27,6 +30,18 @@ interface Props {
 }
 
 const PAGE_SIZE = 50;
+
+/** Ledger types offered by the type filter, in menu order ("" is all types). */
+const LEDGER_FILTER_TYPES = [
+  "turn",
+  "subagent_draft_reservation",
+  "subagent_draft_reservation_refund",
+  "subagent_draft_reservation_extra",
+  "subagent_draft_reservation_release",
+  "admin_grant",
+  "admin_set_balance",
+  "period_reset",
+] as const;
 
 export function LedgerTable({ userId, refreshTick = 0 }: Props) {
   const t = useTranslations("admin.credits");
@@ -65,22 +80,17 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
     <section className="legacy-credits-card">
       <div className="legacy-credits-ledger-head">
         <h2 className="legacy-credits-section-title legacy-credits-ledger-title">{t("ledger_table_title")}</h2>
-        <select
-          aria-label={t("ledger_type_filter")}
+        <FilterMenuButton
           value={type}
-          onChange={(e) => { setType(e.target.value); setPage(1); }}
-          className="ui-input legacy-credits-ledger-filter"
-        >
-          <option value="">{t("ledger_type_all")}</option>
-          <option value="turn">{t("ledger_type_turn")}</option>
-          <option value="subagent_draft_reservation">{t("ledger_type_subagent_draft_reservation")}</option>
-          <option value="subagent_draft_reservation_refund">{t("ledger_type_subagent_draft_reservation_refund")}</option>
-          <option value="subagent_draft_reservation_extra">{t("ledger_type_subagent_draft_reservation_extra")}</option>
-          <option value="subagent_draft_reservation_release">{t("ledger_type_subagent_draft_reservation_release")}</option>
-          <option value="admin_grant">{t("ledger_type_admin_grant")}</option>
-          <option value="admin_set_balance">{t("ledger_type_admin_set_balance")}</option>
-          <option value="period_reset">{t("ledger_type_period_reset")}</option>
-        </select>
+          onChange={(next) => { setType(next); setPage(1); }}
+          options={[
+            { value: "", label: t("ledger_type_all") },
+            ...LEDGER_FILTER_TYPES.map((value) => ({ value, label: t(`ledger_type_${value}`) })),
+          ]}
+          format={(value) => t("ledger_type_value", { value })}
+          menuLabel={t("ledger_type_filter")}
+          active={type !== ""}
+        />
       </div>
 
       {listLayout ? (
@@ -88,9 +98,9 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
           {loading ? (
             <LoadingSkeleton rows={4} label={t("loading")} />
           ) : error ? (
-            <div role="alert" className="legacy-credits-state legacy-credits-state--error">{error}</div>
+            <EmptyState kind="error" layout="list" title={error} />
           ) : items.length === 0 ? (
-            <div className="legacy-credits-state legacy-credits-state--empty">{t("empty_ledger")}</div>
+            <EmptyState layout="list" title={t("empty_ledger")} />
           ) : (
             <ListRows label={t("ledger_table_title")} className="credits-ledger-rows">
               {items.map((it) => <LedgerListRow key={it.id} entry={it} />)}
@@ -108,7 +118,7 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
               <Th>{t("ledger_col_turn")}</Th>
               <Th>{t("ledger_col_model")}</Th>
               <Th align="right" num>{t("ledger_col_tokens")}</Th>
-              <Th align="right" num>Δ<CharIcon ch="⚡" /></Th>
+              <Th align="right" num>{t("ledger_col_delta")}</Th>
             </tr>
           </thead>
           <tbody>
@@ -117,12 +127,12 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
                 <LoadingSkeleton rows={4} label={t("loading")} />
               </td></tr>
             ) : error ? (
-              <tr><td colSpan={7} className="legacy-credits-state legacy-credits-state--error">
-                {error}
+              <tr><td colSpan={7}>
+                <EmptyState kind="error" layout="list" title={error} />
               </td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={7} className="legacy-credits-state legacy-credits-state--empty">
-                {t("empty_ledger")}
+              <tr><td colSpan={7}>
+                <EmptyState layout="list" title={t("empty_ledger")} />
               </td></tr>
             ) : (
               items.map((it) => <LedgerRow key={it.id} entry={it} />)
@@ -132,15 +142,7 @@ export function LedgerTable({ userId, refreshTick = 0 }: Props) {
       </div>
       )}
 
-      {totalPages > 1 ? (
-        <div className="ui-pager legacy-credits-pager">
-          <PageBtn disabled={page <= 1} onClick={() => setPage(page - 1)}><CharIcon ch="‹" /></PageBtn>
-          <span className="ui-pager-summary legacy-credits-pager-summary">
-            {page} / {totalPages}
-          </span>
-          <PageBtn disabled={page >= totalPages} onClick={() => setPage(page + 1)}><CharIcon ch="›" /></PageBtn>
-        </div>
-      ) : null}
+      <Pagination mode="steps" page={page} pageCount={totalPages} onPageChange={setPage} loading={loading} />
     </section>
   );
 }
@@ -176,9 +178,9 @@ function ModelUsage({ entry }: { entry: LedgerEntry }) {
 function LedgerType({ type }: { type: string }) {
   const t = useTranslations("admin.credits");
   return (
-    <span className={`legacy-credits-ledger-type ${typeTone(type)}`}>
+    <Badge tone={typeTone(type)} size="sm">
       {t.has(`ledger_type_${type}`) ? t(`ledger_type_${type}`) : t("ledger_type_other")}
-    </span>
+    </Badge>
   );
 }
 
@@ -251,13 +253,13 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
   );
 }
 
-// Former typeColor: type-specific inline colors become tone modifiers (values in styles/ui-controls-legacy.css “逐页验收 B”).
-function typeTone(type: string): string {
+// Ledger type badge tones: credits added read positive, a balance overwrite warns, turns stay neutral, the rest recede.
+function typeTone(type: string): BadgeTone {
   switch (type) {
-    case "turn": return "is-turn";
-    case "admin_grant": return "is-grant";
-    case "admin_set_balance": return "is-set";
-    default: return "is-muted";
+    case "turn": return "neutral";
+    case "admin_grant": return "positive";
+    case "admin_set_balance": return "warning";
+    default: return "outline";
   }
 }
 
@@ -278,13 +280,3 @@ function Th({ children, align = "left", num = false }: { children: React.ReactNo
   );
 }
 
-function PageBtn({ disabled, onClick, children }: {
-  disabled: boolean; onClick: () => void; children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button" disabled={disabled} onClick={onClick}
-      className="ui-pager-btn legacy-credits-pagebtn"
-    >{children}</button>
-  );
-}

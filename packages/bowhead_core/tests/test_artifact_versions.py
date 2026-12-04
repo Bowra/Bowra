@@ -305,6 +305,30 @@ async def test_a_turns_card_shows_only_its_newest_version_with_its_file_identity
     assert [(card["id"], card["lineage_id"], card["version_no"]) for card in files] == [(second.id, first.id, 2)]
 
 
+async def test_presenting_an_older_version_last_keeps_the_newest_card(store: ArtifactStore) -> None:
+    """Observed execution: the helper wrote v1 then v2, the Lead presented v2 and then v1; the answer kept no file."""
+    from types import SimpleNamespace
+
+    from bowhead_core.agents.lead_orchestrator import _collect_inline_artifacts
+    from bowhead_core.turn_log_store import TurnLogStore
+
+    first = await _put(store)
+    second = await _put(store, target=first.id, content=b"<html>fixed</html>")
+    log = TurnLogStore(store.db_path)
+    await log.initialize()
+    steps = [("sandbox_1", "python_sandbox", "sub_compute", first.id), ("sandbox_2", "python_sandbox", "sub_compute", second.id)]
+    steps += [("present_1", "present_artifacts", "sub_lead", second.id), ("present_2", "present_artifacts", "sub_lead", first.id)]
+    for step_id, tool, helper, artifact_id in steps:
+        await log.record(turn_id="t1", event_type="step_started", payload={"step_id": step_id, "tool_name": tool, "subagent_id": helper})
+        output = {"artifact_id": artifact_id, "filename": "report.html", "mime": "text/html"}
+        await log.record(
+            turn_id="t1", event_type="step_done", payload={"step_id": step_id, "state": "success", "result_meta": {"output_artifacts": [output]}}
+        )
+    canvas = SimpleNamespace(list_sections_appended_by_turn=lambda turn_id: _async([]))
+    cards = await _collect_inline_artifacts(SimpleNamespace(canvas_store=canvas, artifact_store=store, parent_bus=None), "t1")
+    assert [card["id"] for card in cards if card["kind"] == "file"] == [second.id]
+
+
 async def _async(value):
     return value
 

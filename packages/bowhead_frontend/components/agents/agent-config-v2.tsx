@@ -15,6 +15,7 @@ import { getAgentKnowledgeBaseSources, getAgentKnowledgeSources } from "@/lib/ag
 import { readKnowledgeAccess, selectedKnowledgeBaseIds, type KnowledgeBaseSourceGroup } from "@/lib/agent-knowledge-sources";
 import { knowledgeBaseName } from "@/lib/knowledge-base-display";
 import type { DraftFieldChip } from "@/lib/agent-draft-changes";
+import { CopyButton } from "@/components/ui/copy-button";
 
 /** 你改过 / Coach 改过 / AI 优化过 beside a field label. */
 export function FieldChip({ chip }: { chip: DraftFieldChip | null }) {
@@ -23,9 +24,12 @@ export function FieldChip({ chip }: { chip: DraftFieldChip | null }) {
   return <Badge size="sm" tone={chip === "manual" ? "neutral" : "accent"} className="am-cfg2-chip">{t(`chip_${chip}` as never)}</Badge>;
 }
 
-/** One selected Plugin, connection, Tool or Skill (or a knowledge / methods row) with its action. */
+/**
+ * One selected Plugin, connection, Tool or Skill (or a knowledge / methods row) with its action. Inside a
+ * `ConfigGroup` the kind is the group title, so the row leaves `kind` out (config-form R3).
+ */
 export function ConfigRow({ kind, title, meta, action, tone, children }: {
-  kind: string;
+  kind?: string;
   title: ReactNode;
   meta?: ReactNode;
   action?: ReactNode;
@@ -33,8 +37,8 @@ export function ConfigRow({ kind, title, meta, action, tone, children }: {
   children?: ReactNode;
 }) {
   return (
-    <li className="am-cfg2-row" data-tone={tone}>
-      <span className="am-cfg2-row-kind">{kind}</span>
+    <li className="am-cfg2-row" data-tone={tone} data-kindless={kind ? undefined : true}>
+      {kind ? <span className="am-cfg2-row-kind">{kind}</span> : null}
       <span className="am-cfg2-row-body">
         <strong>{title}</strong>
         {meta ? <small>{meta}</small> : null}
@@ -43,6 +47,27 @@ export function ConfigRow({ kind, title, meta, action, tone, children }: {
       {action ? <span className="am-cfg2-row-action">{action}</span> : null}
     </li>
   );
+}
+
+/**
+ * Rows of one kind under one title with their count (config-form R3: 工具 · 5 instead of 工具 on every row).
+ * `countLabel` replaces the bare number when the count is not the number of rows (工具 · 能用 10 个).
+ */
+export function ConfigGroup({ id, title, count, countLabel, children }: { id: string; title: string; count: number; countLabel?: string; children: ReactNode }) {
+  return (
+    <section className="am-cfg2-group" aria-labelledby={id}>
+      <h4 id={id} className="am-cfg2-group-title">
+        {title}
+        <span className="am-cfg2-group-count">{countLabel ?? count}</span>
+      </h4>
+      <ul className="am-cfg2-rows" aria-labelledby={id}>{children}</ul>
+    </section>
+  );
+}
+
+/** A source line inside a ConfigGroup's rows (来自内置工具 / 来自团队工具连接 / …), above the rows it names. */
+export function ConfigSubhead({ children }: { children: ReactNode }) {
+  return <li className="am-cfg2-subhead">{children}</li>;
 }
 
 export function RemoveButton({ name, disabled, reason, onRemove }: { name: string; disabled?: boolean; reason?: string; onRemove: () => void }) {
@@ -129,7 +154,8 @@ export function useKnowledgeSummary(agentId: string, value: unknown, enabled = t
  * notification (Q9), so the notice bullet offers the Agent link to send them when the page can copy it. */
 export function ShareConsequences({ mode, copyLink }: {
   mode: "private" | "custom" | "teamwide";
-  copyLink?: { label: string; onCopy: () => void };
+  /** The Agent link for members; read on click, since building it needs the browser's address. */
+  copyLink?: { label: string; copiedLabel: string; text: () => string; fallbackPrompt: string };
 }) {
   const t = useTranslations("agent_config_v2");
   const titleId = useId();
@@ -141,7 +167,7 @@ export function ShareConsequences({ mode, copyLink }: {
         <li>{t("who_after_review")}</li>
         <li>
           {t("who_after_notice")}
-          {copyLink ? <Button size="sm" variant="ghost" onClick={copyLink.onCopy}>{copyLink.label}</Button> : null}
+          {copyLink ? <CopyButton size="sm" variant="ghost" text={copyLink.text} label={copyLink.label} copiedLabel={copyLink.copiedLabel} fallbackPrompt={copyLink.fallbackPrompt} /> : null}
         </li>
         <li>{t("who_after_permissions")}</li>
       </ul>

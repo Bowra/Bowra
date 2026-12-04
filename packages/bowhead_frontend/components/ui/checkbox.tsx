@@ -7,9 +7,11 @@
  *   enable state is a Switch and applies at once (config-form D4).
  * - `description` and `disabledReason` are lines under the label, both referenced by `aria-describedby`; the name
  *   comes from the label text alone (`aria-labelledby`), so the row stays one click target without a long name.
- * - Without `label` (table selection cells) pass `aria-label`.
+ * - Without `label` (table selection cells) pass `aria-label`; a `description` or `disabledReason` is then kept for
+ *   screen readers only (visually hidden), so the box is still described by it.
  * - Disabled with a `disabledReason`, it stays focusable (`aria-disabled`, changes ignored) so keyboard users can reach
- *   the reason; without a reason it is natively disabled.
+ *   the reason; without a reason it is natively disabled. When one reason covers many rows (a list limit stated once),
+ *   pass its element id as `disabledReasonId` instead of repeating it under every row.
  * - Its name is its own label only. Put a single yes/no Checkbox directly in the form, not inside a Field; a Field
  *   around several Checkboxes names the group, and each Checkbox names its option.
  */
@@ -28,6 +30,8 @@ export interface CheckboxProps
   description?: ReactNode;
   /** Always visible while disabled: why it cannot be changed and what to do instead. */
   disabledReason?: ReactNode;
+  /** While disabled: the id of a reason already shown elsewhere (once for the list); the box stays focusable and is described by it. */
+  disabledReasonId?: string;
   invalid?: boolean;
   /** Saving: ignores changes, marks `aria-busy`, stays focusable. */
   busy?: boolean;
@@ -41,6 +45,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
     label,
     description,
     disabledReason,
+    disabledReasonId,
     invalid,
     busy = false,
     disabled = false,
@@ -58,8 +63,9 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   const labelId = label !== undefined ? `${inputId}-text` : undefined;
   const descId = description ? `${inputId}-desc` : undefined;
   const reasonId = disabled && disabledReason ? `${inputId}-reason` : undefined;
+  const sharedReasonId = disabled && !reasonId ? disabledReasonId : undefined;
   // Reachable while disabled when there is a reason to hear; otherwise native disabled.
-  const softDisabled = Boolean(reasonId);
+  const softDisabled = Boolean(reasonId || sharedReasonId);
   const isInvalid = invalid ?? field?.invalid ?? false;
   const innerRef = useRef<HTMLInputElement | null>(null);
   const setRef = useCallback(
@@ -89,7 +95,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
       aria-labelledby={labelId ?? rest["aria-labelledby"]}
       aria-busy={busy || undefined}
       aria-invalid={isInvalid ? true : undefined}
-      aria-describedby={joinIds(descId, reasonId, field?.describedBy, describedBy)}
+      aria-describedby={joinIds(descId, reasonId, sharedReasonId, field?.describedBy, describedBy)}
       onChange={(event) => {
         if (busy || disabled) return;
         onCheckedChange(event.target.checked);
@@ -97,7 +103,25 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
     />
   );
 
-  if (label === undefined) return input;
+  if (label === undefined) {
+    if (!descId && !reasonId) return input;
+    // No visible row to hold them: keep the description and reason for screen readers so aria-describedby resolves.
+    return (
+      <>
+        {input}
+        {descId ? (
+          <span id={descId} className="sr-only">
+            {description}
+          </span>
+        ) : null}
+        {reasonId ? (
+          <span id={reasonId} className="sr-only">
+            {disabledReason}
+          </span>
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <label className={["ui-check", disabled ? "is-disabled" : null, className].filter(Boolean).join(" ")} htmlFor={inputId}>

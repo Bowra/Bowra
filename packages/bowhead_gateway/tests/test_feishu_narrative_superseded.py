@@ -1,9 +1,4 @@
-"""The Feishu status card follows the browser's narrative rules.
-
-116 t_7edbc155f8d8: the Turn's `done` carried `narrative_superseded`, so the browser hid
-the bounced question, but the IM card kept it and joined the narrative beats without a
-break ("…按方案1执行；…绿色柱状图已经画好…").
-"""
+"""Verify how Feishu's current progress block responds to narrative restart and supersession."""
 
 from __future__ import annotations
 
@@ -28,13 +23,15 @@ def _stream(state: renderer.FeishuTurnCardState) -> None:
         renderer.apply_event_to_state(state, event_type, payload)
 
 
-def test_narrative_beats_are_separated_where_a_step_started() -> None:
+def test_progress_narrative_starts_after_the_latest_step() -> None:
     state = renderer.FeishuTurnCardState(status="running", locale="zh-CN")
     _stream(state)
-    assert state.narrative == QUESTION + "\n\n" + REPLY
+    assert renderer.answer_progress(state) == REPLY
     assert state.narrative_stream == QUESTION + REPLY, "Restart withdrawals keep counting raw code points"
     renderer.apply_event_to_state(state, "llm.stream_restarted", {"discarded_narrative_chars": len(REPLY)})
-    assert state.narrative == QUESTION
+    assert QUESTION not in renderer.answer_progress(state)
+    renderer.apply_event_to_state(state, "narrative.delta", {"delta": "新的进度说明。"})
+    assert renderer.answer_progress(state) == "新的进度说明。"
 
 
 @pytest.mark.parametrize(
@@ -47,15 +44,16 @@ def test_narrative_beats_are_separated_where_a_step_started() -> None:
 def test_superseded_narrative_leaves_the_status_card(event_type: str, payload: dict) -> None:
     state = renderer.FeishuTurnCardState(status="running", locale="zh-CN")
     _stream(state)
-    renderer.apply_event_to_state(state, "final_answer", {"text": "旧图仍保留，是否改为重画一张绿色图？"})
     assert renderer.apply_event_to_state(state, event_type, payload) is True
     dumped = json.dumps(renderer.turn_status_card(state), ensure_ascii=False)
     assert QUESTION not in dumped and REPLY not in dumped
-    assert "派出智能体" in dumped, "Steps stay visible"
+    assert "派出智能体" not in dumped
+    renderer.apply_event_to_state(state, "narrative.delta", {"delta": "继续核对结果。"})
+    assert renderer.answer_progress(state) == "继续核对结果。"
 
 
 def test_done_without_the_marker_keeps_the_narrative() -> None:
     state = renderer.FeishuTurnCardState(status="running", locale="zh-CN")
     _stream(state)
     assert renderer.apply_event_to_state(state, "done", {"turn_id": "t_1", "status": "completed"}) is False
-    assert QUESTION in json.dumps(renderer.turn_status_card(state), ensure_ascii=False)
+    assert renderer.answer_progress(state) == REPLY

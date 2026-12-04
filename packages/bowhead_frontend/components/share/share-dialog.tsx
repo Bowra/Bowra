@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { appPath } from "@/lib/base-path";
@@ -17,17 +17,14 @@ import { copyPermissionedReportLink } from "@/lib/report-share";
 import { copyShareLink } from "@/lib/share-link";
 import { retryResultsCapabilities, useResultsCapabilities } from "@/lib/use-results-capabilities";
 import { DialogShell } from "@/components/ui/dialog";
+import { DirectoryPicker } from "@/components/ui/directory-picker";
 import {
   KIND_META,
   type Audience,
-  type DirectoryGroup,
-  type DirectoryUser,
   type ShareKind,
   type ShareGrant,
   type ShareState,
   addShareGrant,
-  fetchTeamDirectory,
-  fetchTeamGroups,
   getShares,
   putAudience,
   revokeShareGrant,
@@ -56,10 +53,6 @@ export interface ShareDialogProps {
   /** Return focus here on close (Safari clicking button never focuses it, so opening focus misses trigger). Omitted uses opening focus. */
   returnFocusRef?: RefObject<HTMLElement | null>;
 }
-
-type Suggestion =
-  | { kind: "user"; user: DirectoryUser }
-  | { kind: "group"; group: DirectoryGroup };
 
 /** translator handle for the `share` namespace, threaded into child fn-components */
 type Tr = ReturnType<typeof useTranslations>;
@@ -426,7 +419,13 @@ function CustomBody({
   return (
     <>
       {sharingAllowed && <div className="legacy-share-search-row">
-        <DirectorySearch t={t} busy={busy} existing={existing} onPick={onAddGrant} />
+        <DirectoryPicker
+          label={t("search_placeholder")}
+          placeholder={t("search_placeholder")}
+          disabled={busy}
+          isExcluded={(principal) => existing.has(principal.id)}
+          onPick={(principal) => onAddGrant({ principal_type: principal.type, principal_id: principal.id })}
+        />
       </div>}
       {grants.length === 0 ? (
         <div className="legacy-share-roster-empty">
@@ -479,119 +478,6 @@ function RosterRow({ t, fileT, grant, perm, busy, onRevoke }: {
 }
 
 /* ───────── directory search + suggestions ───────── */
-function DirectorySearch({
-  t, busy, existing, onPick,
-}: {
-  t: Tr;
-  busy: boolean;
-  existing: Set<string>;
-  onPick: (p: { principal_type: "user" | "group"; principal_id: string }) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [focus, setFocus] = useState(false);
-  // ⑥ (bug 0708): users paginate (infinite scroll), groups are a bounded one-shot.
-  // Keep them separate; filter out already-shared principals at render time.
-  const [users, setUsers] = useState<DirectoryUser[]>([]);
-  const [groups, setGroups] = useState<DirectoryGroup[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Monotonic request id — drop out-of-order responses (a slow page-1 or page-2
-  // resolving after the query already changed would otherwise clobber results).
-  const reqIdRef = useRef(0);
-
-  // Debounced page-1 fetch on query change (+ groups, refetched each query).
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current);
-    // Park pagination while the new query's page 1 is in flight: null cursor makes
-    // loadMore a no-op, so a scroll during the debounce window can't fetch the
-    // PREVIOUS query's next page at a wrong offset (review nit). page-1 resolution
-    // below re-sets the cursor. (Don't clear users here — that would flash empty.)
-    setNextCursor(null);
-    timer.current = setTimeout(async () => {
-      const term = q.trim();
-      const myReq = ++reqIdRef.current;
-      const [dir, grp] = await Promise.all([fetchTeamDirectory(term || undefined, 0), fetchTeamGroups()]);
-      if (myReq !== reqIdRef.current) return; // a newer query superseded this one
-      setUsers(dir.items);
-      setNextCursor(dir.next_cursor);
-      setGroups(grp.items.filter((g) => !term || g.name.includes(term)));
-    }, 180);
-    return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [q]);
-
-  const loadMore = useCallback(async () => {
-    if (nextCursor == null || loadingMore) return;
-    setLoadingMore(true);
-    const myReq = reqIdRef.current;
-    try {
-      const dir = await fetchTeamDirectory(q.trim() || undefined, nextCursor);
-      if (myReq !== reqIdRef.current) return; // query changed mid-load
-      setUsers((prev) => [...prev, ...dir.items]);
-      setNextCursor(dir.next_cursor);
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [nextCursor, loadingMore, q]);
-
-  // Merged dropdown list: groups (bounded) first, then users (paginated), both
-  // minus already-shared principals. Re-filters when `existing` changes (picking
-  // someone) without a refetch.
-  const sugg: Suggestion[] = [
-    ...groups.filter((g) => !existing.has(g.id)).map((g) => ({ kind: "group", group: g } as Suggestion)),
-    ...users.filter((u) => !existing.has(u.id)).map((u) => ({ kind: "user", user: u } as Suggestion)),
-  ];
-
-  return (
-    // Feishu07.06 #24: dropdown candidates were in-flow placeholders, stretching sharing dialog with more content.
-    // position:relative container + absolute dropdown overlay → floats above following content without adding height.
-    <div className="legacy-share-search" onFocus={() => setFocus(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocus(false);
-      }}>
-      <label className={`legacy-share-search-box${focus ? " is-focus" : ""}`}>
-        <ShIcon name="search" size={14} />
-        <input value={q} disabled={busy} onChange={(e) => setQ(e.target.value)}
-          aria-label={t("search_placeholder")}
-          placeholder={t("search_placeholder")} className="legacy-share-search-input" />
-      </label>
-      {focus && sugg.length > 0 && (
-        <div
-          onScroll={(e) => {
-            // ⑥: near the bottom → pull the next page of users.
-            const el = e.currentTarget;
-            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) loadMore();
-          }} className="legacy-share-suggest">
-          {sugg.map((s) => <SuggestRow key={s.kind === "user" ? s.user.id : s.group.id} t={t} s={s} busy={busy} onPick={onPick} />)}
-          {loadingMore ? (
-            <div className="legacy-share-suggest-more">
-              {t("loading_more")}
-            </div>
-          ) : null}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SuggestRow({ t, s, busy, onPick }: { t: Tr; s: Suggestion; busy: boolean; onPick: (p: { principal_type: "user" | "group"; principal_id: string }) => void }) {
-  const [hover, setHover] = useState(false);
-  const isUser = s.kind === "user";
-  return (
-    <button type="button" disabled={busy} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={() => onPick(isUser ? { principal_type: "user", principal_id: s.user.id } : { principal_type: "group", principal_id: s.group.id })}
-      className={`legacy-share-suggest-row${hover ? " is-hover" : ""}`}>
-      {isUser ? <ShAvatar name={s.user.display_name} color={avatarColor(s.user.id)} size={26} /> : <ShGroupAvatar size={26} />}
-      <span className="legacy-share-suggest-name">{isUser ? s.user.display_name : s.group.name}</span>
-      <span className="legacy-share-suggest-meta">{isUser ? s.user.email_masked : t("member_count", { count: s.group.member_count })}</span>
-      {!isUser && <ShTypeTag kind={t("tag_group")} />}
-      <span className="legacy-share-grow" />
-      {hover && <span className="legacy-share-suggest-add"><ShIcon name="plus" size={11} />{t("add")}</span>}
-    </button>
-  );
-}
-
 /* ───────── recipient read-only ───────── */
 function ReadOnlyBody({ t, state, mobile }: { t: Tr; state: DialogShareState; mobile: boolean }) {
   const tMember = useTranslations("agents_marketplace");

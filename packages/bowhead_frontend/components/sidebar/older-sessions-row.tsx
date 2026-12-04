@@ -1,24 +1,26 @@
 "use client";
 
 /**
- * The last row of the session list (Header, Language & Paging spec 4a, D12): a quiet text row that loads the next
- * 50 older sessions in place. Shared by the desktop sidebar (expanded, overlay, compact flyout) and the phone drawer.
+ * The last row of the session list (Header, Language & Paging spec 4a, D12): the shared LoadMore row that loads the
+ * next 50 older sessions in place. Shared by the desktop sidebar (expanded, overlay, compact flyout) and the phone
+ * drawer.
  *
- * - more to load: "Show older" (32 high, 44 on touch and in the drawer);
- * - loading: three session-height skeleton rows after the shared 300ms delay;
- * - failed: an error row with Retry replaces the row; loaded sessions stay;
+ * - more to load: "Show older" (32 high, 44 on touch; always 44 with base text in the drawer);
+ * - loading: the same row stays focused and busy, with three session-height skeleton rows below it after the shared
+ *   300ms delay;
+ * - failed: an error line with Retry replaces the row; loaded sessions stay;
  * - nothing older after at least one load: "No older sessions" in ink4;
  * - otherwise (the list fits one batch): nothing.
  *
- * Never loads on scroll: the identity row sits under the list and would keep jumping.
+ * Never loads on scroll: the identity row sits under the list and would keep jumping. The list (WorkRecovery) moves
+ * focus to the first new session, which a virtualized list may first have to scroll into its window, and to Retry
+ * after a failure.
  */
 
 import { useTranslations } from "next-intl";
-import { ChevronDown, CircleAlert } from "lucide-react";
-import clsx from "clsx";
 
-import { LucideGlyph } from "@/components/icon-refresh";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { LoadMore } from "@/components/ui/load-more";
 import type { SessionListState } from "@/lib/use-sessions";
 
 export interface OlderSessionsPaging {
@@ -64,54 +66,44 @@ export function OlderSessionsRow({
   const t = useTranslations("session");
   const { hasMore, loadingMore, loadMoreError, olderPagesLoaded, onLoadMore } =
     paging;
-  const touch = surface === "drawer";
+  const ended = !hasMore && olderPagesLoaded > 0;
+  if (!hasMore && !ended) return null;
 
-  if (loadingMore) {
-    return (
-      <div className="older-sessions" data-state="loading">
+  return (
+    <div
+      className="older-sessions"
+      data-state={
+        loadMoreError
+          ? "error"
+          : loadingMore
+            ? "loading"
+            : hasMore
+              ? "idle"
+              : "end"
+      }
+    >
+      <LoadMore
+        variant="row"
+        size={surface === "drawer" ? "touch" : "auto"}
+        hasMore={hasMore}
+        loading={loadingMore}
+        error={loadMoreError || undefined}
+        onLoadMore={onLoadMore}
+        endLabel={ended ? t("rail_no_older") : undefined}
+        labels={{
+          more: t("rail_load_older"),
+          loading: t("rail_loading"),
+          retry: t("rail_search_retry"),
+          failed: t("rail_load_older_failed"),
+        }}
+      />
+      {loadingMore && !loadMoreError ? (
         <LoadingSkeleton
           variant="sessions"
           rows={3}
           label={t("rail_loading")}
         />
-      </div>
-    );
-  }
-  if (loadMoreError) {
-    return (
-      <div className="older-sessions" data-state="error">
-        <div className="older-sessions-error">
-          <LucideGlyph icon={CircleAlert} size={14} aria-hidden="true" />
-          <span role="status">{t("rail_load_older_failed")}</span>
-          <button type="button" onClick={() => void onLoadMore()}>
-            {t("rail_search_retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (hasMore) {
-    return (
-      <div className="older-sessions" data-state="idle">
-        <button
-          type="button"
-          className={clsx("older-sessions-more", { "is-touch": touch })}
-          onClick={() => void onLoadMore()}
-        >
-          <LucideGlyph icon={ChevronDown} size={14} aria-hidden="true" />
-          <span>{t("rail_load_older")}</span>
-        </button>
-      </div>
-    );
-  }
-  if (olderPagesLoaded > 0) {
-    return (
-      <div className="older-sessions" data-state="end">
-        <p className={clsx("older-sessions-end", { "is-touch": touch })}>
-          {t("rail_no_older")}
-        </p>
-      </div>
-    );
-  }
-  return null;
+      ) : null}
+    </div>
+  );
 }

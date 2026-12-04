@@ -374,7 +374,7 @@ describe("第 4b 批余项", () => {
 
   it("手机合并条在触屏下分享、更多与状态徽标的可点区域不小于 44", () => {
     expect(
-      rule('.results-report-object-toolbar[data-phone-reading="true"] :is(.results-report-share, .ws-menu-wrap > .v2-icon-btn, .rc-status-trigger)', /pointer: coarse/),
+      rule('.results-report-object-toolbar[data-phone-reading="true"] :is(.results-report-share, .ws-menu-wrap > .ui-icon-btn, .rc-status-trigger)', /pointer: coarse/),
     ).toMatchObject({ "min-width": "44px", "min-height": "44px" });
   });
 

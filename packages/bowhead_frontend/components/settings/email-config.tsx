@@ -330,11 +330,6 @@ export function SettingsEmailSection() {
             <Button size="sm" onClick={() => void sendTest()} disabled={testing || saving || resp.configured === "none"}>
               {testing ? t("email_testing") : t("email_send_test")}
             </Button>
-            {resp.configured === "team" ? (
-              <Button size="sm" variant="danger" onClick={() => setConfirmClear(true)} disabled={clearing || saving}>
-                {t("email_clear")}
-              </Button>
-            ) : null}
           </span>
         </div>
         {test ? (
@@ -345,6 +340,14 @@ export function SettingsEmailSection() {
         {clearError ? <Notice tone="error">{clearError}</Notice> : null}
         {resp.configured === "none" ? <Notice tone="muted">{t("email_none_warning")}</Notice> : null}
         {resp.configured === "env" ? <Notice tone="muted">{t("email_env_notice")}</Notice> : null}
+        {/* Clearing the team configuration is destructive: it sits apart from 发送测试邮件, last in the group. */}
+        {resp.configured === "team" ? (
+          <div className="ui-group-danger">
+            <Button size="sm" variant="danger" onClick={() => setConfirmClear(true)} disabled={clearing || saving}>
+              {t("email_clear")}
+            </Button>
+          </div>
+        ) : null}
       </section>
 
       {group("email-connection-title", t("email_connection_title"), t("email_connection_description"), (

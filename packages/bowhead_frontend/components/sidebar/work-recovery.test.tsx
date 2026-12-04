@@ -450,7 +450,7 @@ describe("WorkRecovery session lifecycle", () => {
     renderRecovery({ onDelete: vi.fn(() => "success" as const) });
 
     fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    const item = await screen.findByRole("menuitem", { name: "删除会话" });
+    const item = await screen.findByRole("menuitem", { name: "删除会话…" });
     expect(item.getAttribute("data-danger")).toBe("true");
   });
 
@@ -469,7 +469,7 @@ describe("WorkRecovery session lifecycle", () => {
     );
     const menu = await screen.findByRole("menu");
     expect(menu.classList.contains("app-floating-menu")).toBe(true);
-    for (const label of ["Unpin", "Archive Session", "Delete Session"]) {
+    for (const label of ["Unpin", "Archive Session", "Delete Session…"]) {
       expect(
         screen
           .getByRole("menuitem", { name: label })
@@ -482,31 +482,20 @@ describe("WorkRecovery session lifecycle", () => {
     renderRecovery({ archiveEnabled: false, onDelete: vi.fn(() => "success" as const) });
 
     fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    expect(await screen.findByRole("menuitem", { name: "删除会话" })).not.toBeNull();
+    expect(await screen.findByRole("menuitem", { name: "删除会话…" })).not.toBeNull();
     expect(screen.queryByRole("menuitem", { name: "归档会话" })).toBeNull();
   });
 
-  it("删除成功后行消失，并可经撤销恢复", async () => {
+  it("removes the row after deletion is confirmed", async () => {
     const onDelete = vi.fn().mockResolvedValue("success");
-    const onUndelete = vi.fn().mockResolvedValue(undefined);
-    renderRecovery({ groups: [ACTIVE_GROUPS[0]], onDelete, onUndelete });
-
-    fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话" }));
-
+    renderRecovery({ groups: [ACTIVE_GROUPS[0]], onDelete });
+    fireEvent.click(screen.getByRole("button", { name: "更多会话操作：季度复盘" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话…" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
     await waitFor(() => expect(screen.queryByText("季度复盘")).toBeNull());
     expect(onDelete).toHaveBeenCalledWith("s_done");
-    expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "已删除“季度复盘”", durationMs: 8_000 }),
-    );
-
-    const successToast = toastMock.mock.calls.at(-1)?.[0] as {
-      action?: { onAction: () => Promise<void> };
-    };
-    expect(successToast.action).toBeTruthy();
-    await successToast.action!.onAction();
-    expect(onUndelete).toHaveBeenCalledWith("s_done");
-    await waitFor(() => expect(screen.queryByText("季度复盘")).not.toBeNull());
+    expect(toastMock).toHaveBeenCalledWith({ kind: "success", text: "已删除“季度复盘”" });
   });
 
   it.each([
@@ -516,25 +505,10 @@ describe("WorkRecovery session lifecycle", () => {
   ])("explains a blocked deletion for %s and keeps the session visible", async (code, message) => {
     renderRecovery({ groups: [ACTIVE_GROUPS[0]], onDelete: vi.fn().mockRejectedValue(new SessionArchiveError(503, code)) });
     fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ kind: "error", text: message })));
     expect(screen.queryByText("季度复盘")).not.toBeNull();
-  });
-
-  it("explains recovery blocking Undo and keeps the deleted session hidden", async () => {
-    const error = new SessionArchiveError(409, "terminal_dependency_recovering");
-    renderRecovery({
-      groups: [ACTIVE_GROUPS[0]],
-      onDelete: vi.fn().mockResolvedValue("success"),
-      onUndelete: vi.fn().mockRejectedValue(error),
-    });
-    fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话" }));
-    await waitFor(() => expect(screen.queryByText("季度复盘")).toBeNull());
-    const undo = toastMock.mock.calls.at(-1)?.[0].action.onAction;
-    await expect(undo()).rejects.toBe(error);
-    expect(toastMock).toHaveBeenLastCalledWith({ kind: "error", text: "该会话正在恢复先前任务，请等待恢复完成后重试。" });
-    expect(screen.queryByText("季度复盘")).toBeNull();
   });
 
   it("★ 后端说「有活跃 turn」时给专门的话术，别混进通用失败", async () => {
@@ -544,7 +518,8 @@ describe("WorkRecovery session lifecycle", () => {
     renderRecovery({ groups: [ACTIVE_GROUPS[0]], onDelete });
 
     fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话" }));
 
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(
@@ -597,64 +572,21 @@ describe("WorkRecovery desktop “⋯”", () => {
     fireEvent.click(trigger, { detail: 0 });
     const menu = await screen.findByRole("menu", { name: "更多会话操作：季度复盘" });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "取消置顶" })));
-    const del = screen.getByRole("menuitem", { name: "删除会话" });
-    expect(del.textContent).toBe("删除会话");
+    const del = screen.getByRole("menuitem", { name: "删除会话…" });
+    expect(del.textContent).toBe("删除会话…");
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("删除会话：不确认，直接删并给 8 秒撤销；撤销调用恢复接口、行放回", async () => {
-    const onDelete = vi.fn().mockResolvedValue("success");
-    const onUndelete = vi.fn().mockResolvedValue(undefined);
-    renderRecovery({ groups: [ACTIVE_GROUPS[0]], archiveEnabled: true, onArchive: vi.fn(), onDelete, onUndelete });
-    fireEvent.click(screen.getByRole("button", { name: "更多会话操作：季度复盘" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "删除会话" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("s_done"));
-    await waitFor(() => expect(screen.queryByText("季度复盘")).toBeNull());
-    const undoToast = toastMock.mock.calls.at(-1)?.[0] as {
-      text: string;
-      durationMs: number;
-      action?: { label: string; onAction: () => Promise<void> };
-    };
-    expect(undoToast).toMatchObject({ text: "已删除“季度复盘”", durationMs: 8_000, action: { label: "撤销" } });
-    await undoToast.action!.onAction();
-    expect(onUndelete).toHaveBeenCalledWith("s_done");
-    await waitFor(() => expect(screen.queryByText("季度复盘")).not.toBeNull());
-  });
+
 });
 
-// Behavior batch A (design “行为批 A：菜单”): deletes without confirmation/“…” (undoable deletes no longer confirm);
 // running/processing disabled items retain the action name, always show the reason beneath, and remain keyboard-highlightable.
 describe("WorkRecovery session “⋯” (behavior batch A)", () => {
   afterEach(() => {
     cleanup();
     toastMock.mockReset();
-  });
-
-  it("删除会话不确认、不带「…」：选中直接删除，删后给 8 秒撤销，撤销能把会话放回来", async () => {
-    const onDelete = vi.fn().mockResolvedValue("success");
-    const onUndelete = vi.fn().mockResolvedValue(undefined);
-    renderRecovery({ groups: [ACTIVE_GROUPS[0]], onDelete, onUndelete });
-
-    fireEvent.click(screen.getAllByRole("button", { name: /^更多会话操作/ })[0]);
-    const item = await screen.findByRole("menuitem", { name: "删除会话" });
-    expect(item.getAttribute("data-danger")).toBe("true");
-    fireEvent.click(item);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("s_done"));
-    await waitFor(() => expect(screen.queryByText("季度复盘")).toBeNull());
-    const undoToast = toastMock.mock.calls.at(-1)?.[0] as {
-      text: string;
-      durationMs: number;
-      action?: { onAction: () => Promise<void> };
-    };
-    // Behavior batch B: Undo Toast appearance (no status marker).
-    expect(undoToast).toMatchObject({ text: "已删除“季度复盘”", durationMs: 8_000, undo: true });
-    await undoToast.action!.onAction();
-    expect(onUndelete).toHaveBeenCalledWith("s_done");
-    await waitFor(() => expect(screen.queryByText("季度复盘")).not.toBeNull());
   });
 
   it("运行中的会话：归档与删除保留动作名，原因第二行常显并经 aria-describedby 读出；可被键盘高亮但不执行", async () => {
@@ -670,7 +602,7 @@ describe("WorkRecovery session “⋯” (behavior batch A)", () => {
     const trigger = screen.getAllByRole("button", { name: /^更多会话操作/ })[0];
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const archive = await screen.findByRole("menuitem", { name: "归档会话" });
-    const del = screen.getByRole("menuitem", { name: "删除会话" });
+    const del = screen.getByRole("menuitem", { name: "删除会话…" });
     for (const [item, reason] of [
       [archive, "这项工作仍在运行，完成或停止后才能归档。"],
       [del, "这项工作仍在运行，完成或停止后才能删除。"],
@@ -733,13 +665,13 @@ describe("WorkRecovery session rows", () => {
     renderRecovery({ ...props, onTogglePin });
     fireEvent.click(screen.getByRole("button", { name: "更多会话操作：季度复盘" }));
     await screen.findByRole("menu");
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["取消置顶", "归档会话", "删除会话"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["取消置顶", "归档会话", "删除会话…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "取消置顶" }));
     await waitFor(() => expect(onTogglePin).toHaveBeenCalledWith("s_done", true));
 
     fireEvent.click(screen.getByRole("button", { name: "更多会话操作：渠道分析" }));
     await screen.findByRole("menu");
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["置顶", "归档会话", "删除会话"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["置顶", "归档会话", "删除会话…"]);
   });
 
   it("keeps Pin reachable through “⋯” even when archive and delete are unavailable", async () => {
@@ -762,7 +694,7 @@ describe("WorkRecovery session rows", () => {
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "归档会话" }));
     fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "删除会话" }));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "删除会话…" }));
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -830,13 +762,13 @@ describe("WorkRecovery session rename", () => {
     const menu = screen.getByRole("menu");
     const separator = menu.querySelector('[role="separator"]');
     expect(separator).not.toBeNull();
-    expect(separator?.nextElementSibling?.textContent).toBe("删除会话");
+    expect(separator?.nextElementSibling?.textContent).toBe("删除会话…");
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "重命名…",
       "取消置顶",
       "归档会话",
-      "删除会话",
+      "删除会话…",
     ]);
   });
 

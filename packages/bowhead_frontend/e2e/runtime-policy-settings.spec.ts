@@ -59,6 +59,8 @@ for (const scenario of [
       } }));
 
       await page.goto("/team/settings/models/assignments/", { waitUntil: "domcontentloaded" });
+      // The count sits in a collapsed optional-settings disclosure on the assignments page.
+      await page.locator("summary", { hasText: /^(Search result count|检索返回数量)$/ }).click();
       const count = page.locator("#kb-retrieval-count");
       await expect(count).toHaveValue("15");
       await count.focus();
@@ -106,14 +108,15 @@ for (const scenario of [
       await expect(htmlMaximum).toHaveValue("25");
       await sandboxMaximum.fill("60");
       await expect(sandboxDefault).toHaveAttribute("aria-invalid", "true");
-      const executionSave = page.getByRole("button", { name: /^(Save sandbox and HTML limits|保存沙箱和 HTML 上限)$/ });
+      const executionSave = page.getByRole("button", { name: /^(Save limits|保存上限)$/ });
       await expect(executionSave).toBeDisabled();
       await sandboxMaximum.fill("500");
       await sandboxDefault.fill("240");
       await sandboxOutputMaximum.fill("12");
       await htmlMaximum.fill("8");
       if (browserName === "chromium") {
-        await htmlMaximum.press("Tab");
+        // The member storage fields (0217c56fd7) are the form's last fields; Discard then Save follow them.
+        await page.locator("#execution-member_storage_ultra_gib").press("Tab");
         await page.keyboard.press("Tab");
       } else {
         // Safari's native Tab preference can skip buttons; explicit focus still supports keyboard activation.

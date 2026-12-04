@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, Field
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1046,19 +1046,8 @@ class FileKbStatusDTO(BaseModel):
     parse_stuck: bool = False
     parse_error_code: str | None = None
     # The knowledge base the row is in (the scope's default when none is stored), so the Files page
-    # can name it. Responses carry it only while knowledge bases are on, like ``KbFileDTO``.
+    # can name it, like ``KbFileDTO``.
     knowledge_base_id: str | None = None
-
-    @model_serializer(mode="wrap")
-    def _knowledge_base_while_enabled(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:
-        """With FEATURE_KNOWLEDGE_BASES off, JSON (API responses) keeps today's fields exactly."""
-        data = handler(self)
-        if info.mode == "json" and isinstance(data, dict) and "knowledge_base_id" in data:
-            from bowhead_core.kb.knowledge_base_store import knowledge_bases_enabled
-
-            if not knowledge_bases_enabled():
-                data.pop("knowledge_base_id")
-        return data
 
 
 class FileListItemDTO(BaseModel):

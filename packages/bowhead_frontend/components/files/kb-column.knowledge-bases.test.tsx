@@ -1,5 +1,5 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): the Files page "加入知识库" dialog picks a knowledge base (PRD §4.7) and the
-// Knowledge column opens the knowledge base page with the file selected. Switch off: today's scope cards and links.
+// Knowledge bases: the Files page "加入知识库" dialog picks a knowledge base (PRD §4.7) and the Knowledge column opens
+// the knowledge base page with the file selected.
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -11,16 +11,12 @@ import type { FileDTO, FileKbStatus } from "@/lib/api";
 import messagesZh from "@/messages/zh-CN.json";
 
 const mocks = vi.hoisted(() => ({
-  knowledgeBases: true,
   readiness: "ready" as "ready" | "missing",
   directory: null as ReturnType<typeof directoryFixture> | null,
 }));
 
 vi.mock("@/lib/kb-ingestion-readiness", () => ({
   useKbIngestionReadiness: () => ({ state: mocks.readiness, retry: vi.fn() }),
-}));
-vi.mock("@/lib/auth/auth-session-context", () => ({
-  useOptionalAuthSession: () => ({ me: { capabilities: { knowledge_bases: mocks.knowledgeBases } } }),
 }));
 vi.mock("@/lib/use-space", () => ({
   useSpaceSelection: () => ({ items: SPACES_FIXTURE, activeId: "ws_1", loading: false, error: null, setActiveId: () => {}, refresh: () => {} }),
@@ -55,18 +51,16 @@ const DLG = { kind: "kb-add" as const, name: "供应商合同-华东区.pdf" };
 const checked = (id: string) => screen.getByTestId(`kb-target-${id}`).getAttribute("aria-checked") === "true";
 
 beforeEach(() => {
-  mocks.knowledgeBases = true;
   mocks.readiness = "ready";
   mocks.directory = directoryFixture();
 });
 afterEach(cleanup);
 
-describe("加入知识库 · knowledge bases on", () => {
-  it("picks a knowledge base instead of a scope, defaulting to My knowledge (never shared unless chosen)", () => {
+describe("加入知识库", () => {
+  it("picks a knowledge base, defaulting to My knowledge (never shared unless chosen)", () => {
     const onConfirm = vi.fn();
-    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" />);
+    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam={false} />);
     expect(screen.getByRole("radiogroup", { name: "加入到" })).toBeInTheDocument();
-    expect(screen.queryByTestId("kb-scope-personal")).toBeNull();
     expect(checked("kb_my")).toBe(true);
     expect(checked("kb_space")).toBe(false);
     expect(screen.getByTestId("kb-target-kb_policy")).toBeDisabled();
@@ -76,39 +70,30 @@ describe("加入知识库 · knowledge bases on", () => {
 
   it("confirms the chosen knowledge base with its home as the scope", () => {
     const onConfirm = vi.fn();
-    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" />);
+    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam={false} />);
     fireEvent.click(screen.getByTestId("kb-target-kb_comp"));
     fireEvent.click(screen.getByTestId("kb-add-confirm"));
     expect(onConfirm).toHaveBeenCalledWith("personal", "kb_comp");
   });
 
   it("preselects ?add_to_kb when you can add to it, else falls back", () => {
-    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm: vi.fn() }} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" knowledgeBaseTarget="kb_ops" />);
+    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm: vi.fn() }} onClose={vi.fn()} canPromoteToTeam={false} knowledgeBaseTarget="kb_ops" />);
     expect(checked("kb_ops")).toBe(true);
     cleanup();
-    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm: vi.fn() }} onClose={vi.fn()} canPromoteToTeam={false} spaceName="商超零售场景" knowledgeBaseTarget="kb_policy" />);
+    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm: vi.fn() }} onClose={vi.fn()} canPromoteToTeam={false} knowledgeBaseTarget="kb_policy" />);
     expect(checked("kb_my")).toBe(true);
   });
 
-  it("keeps the embedding model check", () => {
+  it("names the file and keeps the embedding model check", () => {
     mocks.readiness = "missing";
     const onConfirm = vi.fn();
-    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam spaceName="商超零售场景" />);
+    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam />);
+    expect(screen.getByText(messagesZh.files_page.kb.kb_add_sub.replace("{name}", DLG.name))).toBeInTheDocument();
     expect(screen.getByTestId("kb-ingestion-readiness")).toHaveTextContent("团队尚未配置并启用嵌入模型");
+    expect(screen.getByRole("link", { name: /^配置嵌入模型/ })).toHaveAttribute("href", "/team/settings/models/");
     expect(screen.getByTestId("kb-add-confirm")).toBeDisabled();
-  });
-});
-
-describe("加入知识库 · knowledge bases off", () => {
-  it("keeps today's scope cards and ignores ?add_to_kb", () => {
-    mocks.knowledgeBases = false;
-    const onConfirm = vi.fn();
-    renderZh(<FilesDialogs dlg={{ ...DLG, onConfirm }} onClose={vi.fn()} canPromoteToTeam spaceName="商超零售场景" knowledgeBaseTarget="kb_ops" />);
-    expect(screen.getByText(messagesZh.files_page.kb.kb_scope_title)).toBeInTheDocument();
-    expect(screen.queryByTestId("kb-target-picker")).toBeNull();
-    fireEvent.click(screen.getByTestId("kb-scope-team"));
     fireEvent.click(screen.getByTestId("kb-add-confirm"));
-    expect(onConfirm).toHaveBeenCalledWith("team");
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 });
 
@@ -119,12 +104,6 @@ describe("Knowledge column links", () => {
     cleanup();
     renderZh(<KbColumn file={file({ in_kb: true, kb: kb({ scope: "personal", parse_status: "failed", parse_error_code: "x" }) })} onAdd={vi.fn()} />);
     expect(screen.getByRole("link", { name: "去知识库重试" })).toHaveAttribute("href", "/knowledge/base/?file_id=kbf_1");
-  });
-
-  it("keeps today's address with the switch off", () => {
-    mocks.knowledgeBases = false;
-    renderZh(<KbColumn file={file({ in_kb: true, kb: kb({ workspace_id: "ws_retail", parse_status: "parsing" }) })} onAdd={vi.fn()} />);
-    expect(screen.getByRole("link", { name: "查看处理进度" })).toHaveAttribute("href", "/knowledge/?scope=space&space=ws_retail&file_id=kbf_1");
   });
 });
 
@@ -147,12 +126,5 @@ describe("Knowledge column knowledge base name", () => {
     mocks.directory = null;
     renderZh(<KbColumn file={file({ in_kb: true, kb: kb({ knowledge_base_id: "kb_contracts" }) })} onAdd={vi.fn()} />);
     expect(screen.getByText("已加入 · 可用")).toBeInTheDocument();
-  });
-
-  it("ignores the field with the switch off", () => {
-    mocks.knowledgeBases = false;
-    renderZh(<KbColumn file={file({ in_kb: true, kb: kb({ knowledge_base_id: "kb_contracts" }) })} onAdd={vi.fn()} />);
-    expect(screen.getByText("已加入 · 可用")).toBeInTheDocument();
-    expect(screen.queryByText(/供应商合同/)).toBeNull();
   });
 });

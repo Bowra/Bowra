@@ -123,7 +123,7 @@ const ROLE_PREFERENCES: AgentRolePreferences = {
 
 describe("AgentManagement", () => {
   beforeEach(() => {
-    window.history.replaceState({}, "", "/agents/manage/governance/");
+    window.history.replaceState({}, "", "/agents/manage/team/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("hired", [], false));
     vi.mocked(getAgentReleaseInboxCount).mockResolvedValue({
       kind: "agent_release_inbox_count",
@@ -302,6 +302,7 @@ describe("AgentManagement", () => {
   });
 
   it("follows the server-normalized view for a member deep link", async () => {
+    window.history.replaceState({}, "", "/agents/manage/governance/");
     renderIntl(<AgentManagement />);
 
     await waitFor(() => expect(listManagedAgents).toHaveBeenCalledWith("team", {
@@ -312,7 +313,41 @@ describe("AgentManagement", () => {
       expect(screen.getByRole("link", { name: "我聘用的" }).getAttribute("aria-current")).toBe("page");
       expect(window.location.search).toBe("");
     });
-    expect(screen.queryByRole("link", { name: "团队治理" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "团队智能体" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "待审批" })).toBeNull();
+  });
+
+  it("opens 团队智能体 directly on its own route, with the team list and the Team head", async () => {
+    directUse.teamAdmin = true;
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team"));
+    renderIntl(<AgentManagement />);
+
+    expect(await screen.findByRole("button", { name: "设为团队默认" })).toBeTruthy();
+    expect(listManagedAgents).toHaveBeenCalledWith("team", { cursor: undefined, limit: 48 });
+    expect(screen.getByRole("link", { name: "团队智能体" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "待审批" }).getAttribute("href")).toBe("/agents/manage/governance/");
+    expect(screen.getByText("管理团队里的智能体：审批发布、设团队默认、整理标签。这里的修改对整个团队生效。")).toBeTruthy();
+    expect(appRouter.replace).not.toHaveBeenCalled();
+    // The approval queue has its own tab.
+    expect(listAgentReleaseInbox).not.toHaveBeenCalled();
+  });
+
+  it("shows only the approval queue on 待审批 with the switch off, and moves to 团队智能体 without leaving the layout", async () => {
+    directUse.teamAdmin = true;
+    window.history.replaceState({}, "", "/agents/manage/governance/");
+    vi.mocked(listManagedAgents).mockResolvedValue(collection("team"));
+    const view = renderIntl(<AgentManagement />);
+    const openTab = navigateWithinLayout(view);
+
+    expect(await screen.findByRole("region", { name: "待审批的智能体版本" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "待审批" }).getAttribute("aria-current")).toBe("page");
+    await waitFor(() => expect(listManagedAgents).toHaveBeenCalledWith("team", { cursor: undefined, limit: 48 }));
+    expect(screen.queryByRole("button", { name: "设为团队默认" })).toBeNull();
+
+    openTab("团队智能体");
+    expect(push).toHaveBeenCalledWith("/agents/manage/team/");
+    expect(await screen.findByRole("button", { name: "设为团队默认" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "待审批的智能体版本" })).toBeNull();
   });
 
   it("shows the team tab and Create Agent from the session, then follows the list answer", async () => {
@@ -324,11 +359,13 @@ describe("AgentManagement", () => {
     renderIntl(<AgentManagement />);
 
     // Before the list answers, the tab bar and the header already match what the server will say.
-    expect(screen.getByRole("link", { name: "团队治理" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "团队智能体" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "待审批" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "创建智能体" })).toBeTruthy();
 
     await act(async () => { answer({ ...collection("hired", [ITEM], false), actions: { create: false, manage_team_defaults: false } }); });
-    expect(screen.queryByRole("link", { name: "团队治理" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "团队智能体" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "待审批" })).toBeNull();
     expect(screen.queryByRole("link", { name: "创建智能体" })).toBeNull();
   });
 
@@ -349,7 +386,7 @@ describe("AgentManagement", () => {
     openTab("我创建的");
     expect(push).toHaveBeenCalledWith("/agents/manage/created/");
     expect(screen.getByRole("link", { name: "我创建的" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "团队治理" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "团队智能体" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "创建智能体" })).toBeTruthy();
     // The hired rows never show under the created tab.
     expect(screen.queryByText("Finance Partner")).toBeNull();
@@ -360,7 +397,7 @@ describe("AgentManagement", () => {
     expect(screen.getByText("Finance Partner")).toBeTruthy();
     expect(screen.queryByText("Sales Partner")).toBeNull();
     expect(document.querySelector(".am-management-list")?.getAttribute("aria-busy")).toBe("true");
-    expect(screen.getByRole("link", { name: "团队治理" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "团队智能体" })).toBeTruthy();
     expect(listManagedAgents).toHaveBeenLastCalledWith("hired", { cursor: undefined, limit: 48 });
 
     await act(async () => { revalidate(collection("hired", [{ ...ITEM, display_name: "Finance Partner Plus" }])); });
@@ -404,6 +441,8 @@ describe("AgentManagement", () => {
     const dialog = await screen.findByRole("dialog", { name: /设为团队默认/ });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(document.querySelector(".am-page-content")?.hasAttribute("inert")).toBe(true);
+    // The footer confirmation is the shared primary Button (agent-dialog-buttons.test.ts keeps footer rules off it).
+    expect(screen.getByRole("button", { name: "确认设为默认" }).classList.contains("settings-button--primary")).toBe(true);
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -411,10 +450,10 @@ describe("AgentManagement", () => {
   });
 
   it.each([
-    ["created", "配置与分享", ["停用", "解聘"]],
-    ["team", "设为团队默认", ["停用", "解聘"]],
+    ["created", "配置与分享", ["为我关闭", "解聘"]],
+    ["team", "设为团队默认", ["为我关闭", "解聘"]],
   ] as const)("projects only %s relationship actions", async (requestedView, expectedAction, hiddenActions) => {
-    window.history.replaceState({}, "", `/agents/manage/${requestedView === "team" ? "governance" : requestedView}/`);
+    window.history.replaceState({}, "", `/agents/manage/${requestedView}/`);
     vi.mocked(listManagedAgents).mockResolvedValue(collection(requestedView));
     renderIntl(<AgentManagement />);
 
@@ -520,7 +559,7 @@ describe("AgentManagement", () => {
     vi.mocked(listManagedAgents).mockResolvedValue(collection("hired"));
     renderIntl(<AgentManagement />);
 
-    expect(await screen.findByRole("button", { name: "停用" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "为我关闭" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "配置与分享" })).toBeNull();
   });
 
@@ -532,7 +571,7 @@ describe("AgentManagement", () => {
     vi.mocked(listManagedAgents).mockResolvedValue(collection("hired"));
     vi.mocked(setAgentPersonalStatus).mockRejectedValueOnce(failure);
     renderIntl(<AgentManagement />);
-    fireEvent.click(await screen.findByRole("button", { name: "停用" }));
+    fireEvent.click(await screen.findByRole("button", { name: "为我关闭" }));
     expect((await screen.findByRole("alert")).textContent).toContain(messages.agents_marketplace.action_failed);
     expect(screen.queryByText(failure.message)).toBeNull();
   });
@@ -691,8 +730,8 @@ describe("AgentManagement", () => {
     });
     renderIntl(<AgentManagement />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "停用" }));
-    expect(await screen.findByRole("button", { name: "启用" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "为我关闭" }));
+    expect(await screen.findByRole("button", { name: "为我开启" })).toBeTruthy();
     expect(await screen.findByText(/操作已成功，但最新状态暂时无法刷新/)).toBeTruthy();
     expect(screen.getByText("Finance Partner")).toBeTruthy();
   });
@@ -760,6 +799,8 @@ describe("AgentManagement", () => {
     await chooseRowAction("Finance Partner 的更多操作", /^解聘/);
     const dialog = await screen.findByRole("dialog", { name: /解聘 Finance Partner/ });
     expect((document.querySelector(".ui-page-frame-scroll") as HTMLElement).style.overflow).toBe("hidden");
+    // The unhire confirmation is the shared danger Button (solid red in this footer, styles/danger-buttons.test.ts).
+    expect(screen.getByRole("button", { name: "确认解聘" }).classList.contains("settings-button--danger")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "确认解聘" }));
 
     const cancel = screen.getByRole("button", { name: "取消" });
@@ -865,7 +906,7 @@ describe("AgentManagement", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "加载更多智能体" }));
     await screen.findByText("Sales Partner");
-    fireEvent.click(screen.getAllByRole("button", { name: "停用" })[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: "为我关闭" })[1]);
 
     const heading = await screen.findByRole("heading", { name: "我聘用的" });
     expect(await screen.findByText("已保存，列表已回到首屏。")).toBeTruthy();
@@ -897,7 +938,7 @@ describe("AgentManagement", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "设为团队默认" })[1]);
     fireEvent.click(await screen.findByRole("button", { name: "确认设为默认" }));
 
-    const heading = await screen.findByRole("heading", { name: "团队治理" });
+    const heading = await screen.findByRole("heading", { name: "团队智能体" });
     expect(await screen.findByText("已保存，列表已回到首屏。")).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(screen.queryByText("Sales Partner")).toBeNull();

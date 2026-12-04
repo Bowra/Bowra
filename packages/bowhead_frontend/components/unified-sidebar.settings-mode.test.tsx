@@ -125,7 +125,7 @@ describe("UnifiedSidebar settings mode and docking (P2 batch 4)", () => {
   it("highlights the page's own settings tab when the page reports it", () => {
     nav.pathname = "/settings/workflows/";
     renderIntl(<UnifiedSidebar onNewSession={() => "created"} settingsActiveTab="workflows" />);
-    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("技能与流程");
+    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("技能");
   });
 
   it.each([
@@ -133,8 +133,8 @@ describe("UnifiedSidebar settings mode and docking (P2 batch 4)", () => {
     ["/capabilities/plugins/", "", "capabilities_catalog", "插件"],
     ["/team/settings/tools/", "capability_return=team", "tools_catalog", "工具"],
     ["/team/settings/plugins/", "", "capabilities_catalog", "插件"],
-    ["/skills/", "scope=mine", "skills", "技能与流程"],
-    ["/team/settings/workflows/", "", "skills", "技能与流程"],
+    ["/skills/", "scope=mine", "skills", "技能"],
+    ["/team/settings/workflows/", "", "skills", "技能"],
     ["/connections/", "", "connections", "我的连接"],
     ["/team/settings/scheduled/", "bind=osa_1", "scheduled", "定时任务"],
   ])("keeps primary navigation and selects the resource for %s", (path, search, resource, label) => {
@@ -150,7 +150,8 @@ describe("UnifiedSidebar settings mode and docking (P2 batch 4)", () => {
     const selected = screen.getByTestId(`unified-nav-${resource}`);
     expect(selected.getAttribute("aria-current")).toBe("page");
     expect(selected.textContent).toBe(label);
-    expect(screen.getByTestId("unified-nav-capabilities").getAttribute("href")).toBe("/bowhead/capabilities/");
+    expect(screen.getByTestId("unified-nav-capabilities").tagName).toBe("BUTTON");
+    expect(screen.getByTestId("unified-nav-overview").getAttribute("href")).toBe("/bowhead/capabilities/");
     delete window.__BOWHEAD_BASE_PATH__;
   });
 

@@ -484,9 +484,8 @@ async def unlock_notes(
 # ─── V4 PRD-D-5 save-from-canvas ──────────────────────────
 
 
-# Verified-fact whitelist per Day 0 spike (real canvas section.kind values).
-# narrative / insight_card / chart_placeholder / sql_block / sources are NOT
-# verified-fact (LLM-text or metadata). See V4-sprint-1-spike-report.md §1.2.
+# Only supported data-bearing Canvas sections may supply verification anchors.
+# Narrative, insight, placeholder, code, and source metadata sections are excluded.
 _VERIFIED_FACT_KINDS = {"kpi_row", "chart", "data_table"}
 
 

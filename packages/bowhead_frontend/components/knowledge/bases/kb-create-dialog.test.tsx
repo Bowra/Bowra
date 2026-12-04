@@ -1,4 +1,4 @@
-// Knowledge bases (FEATURE_KNOWLEDGE_BASES): New knowledge base (PRD §4.4 ⑤, creation rights §3).
+// Knowledge bases: New knowledge base (PRD §4.4 ⑤, creation rights §3).
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";

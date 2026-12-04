@@ -15,7 +15,7 @@ import { releaseEvidence } from "@/lib/agent-release-evidence";
 import { formatDateTime } from "@/lib/locale";
 import { ApiError } from "@/lib/api-client";
 import { appPath } from "@/lib/base-path";
-import { AgentBreadcrumb } from "./agent-breadcrumb";
+import { BackLink } from "@/components/ui/back-link";
 import { agentArtworkStyle } from "./agent-artwork";
 import { agentMark } from "./agent-mark";
 import { agentReleaseBlockedText, agentReleaseErrorKey, agentReleaseReasonKey } from "./agent-release-reason";
@@ -26,6 +26,11 @@ import { releaseNoteText } from "@/lib/agent-release-notes";
 import { PluginUpdateNotice } from "./plugin-update-notice";
 import { AgentReleaseReviewV2 } from "./agent-release-review-v2";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
+import { Banner } from "@/components/ui/banner";
+import { Disclosure } from "@/components/ui/disclosure";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/input";
 
 const DIFF_KEYS = [
   "instructions_changed",
@@ -110,7 +115,7 @@ export function AgentReleaseReview({ agentId, candidateId }: { agentId: string; 
   };
 
   if (!detail) {
-    return <div className="am-page am-release-page"><AgentBreadcrumb documentLink href="/agents/manage/governance/" label={reviewV2 ? tList("view_team") : t("back_to_manage")} />{error && !rejectOpen ? <div className="am-notice" role="alert"><span>{error}</span></div> : <div className="am-detail-loading" aria-busy="true" />}</div>;
+    return <div className="am-page am-release-page"><BackLink navigation="document" href="/agents/manage/governance/" label={reviewV2 ? tList("view_team") : t("back_to_inbox")} />{error && !rejectOpen ? <Banner tone="error">{error}</Banner> : <div className="am-detail-loading" aria-busy="true" />}</div>;
   }
 
   const candidate = detail.candidate;
@@ -143,7 +148,7 @@ export function AgentReleaseReview({ agentId, candidateId }: { agentId: string; 
     onCancel={() => setRejectOpen(false)}
     onConfirm={() => void act("reject")}
   >
-    <label className="am-review-rejection"><span>{t("release_rejection_reason")}</span><select name="release-rejection-reason" autoComplete="off" value={reason} disabled={busy !== null} onChange={(event) => setReason(event.target.value)}><option value="needs_changes">{t("release_reject_needs_changes")}</option><option value="risk_not_justified">{t("release_reject_risk")}</option><option value="audience_too_broad">{t("release_reject_audience")}</option><option value="insufficient_evidence">{t("release_reject_evidence")}</option></select></label>
+    <Field className="am-review-rejection" id="release-rejection-reason" label={t("release_rejection_reason")}><Select name="release-rejection-reason" value={reason} disabled={busy !== null} onValueChange={setReason}><option value="needs_changes">{t("release_reject_needs_changes")}</option><option value="risk_not_justified">{t("release_reject_risk")}</option><option value="audience_too_broad">{t("release_reject_audience")}</option><option value="insufficient_evidence">{t("release_reject_evidence")}</option></Select></Field>
     {error ? <p role="alert">{error}</p> : null}
   </ConfirmDialog> : null;
 
@@ -169,12 +174,12 @@ export function AgentReleaseReview({ agentId, candidateId }: { agentId: string; 
 
   return (
     <div className="am-page am-release-page">
-      <AgentBreadcrumb documentLink href="/agents/manage/governance/" label={t("back_to_inbox")} />
+      <BackLink navigation="document" href="/agents/manage/governance/" label={t("back_to_inbox")} />
       <header className="am-review-hero">
         <span className="am-management-mark" style={agentArtworkStyle(`${agentId}:${detail.agent.display_name}`)}>{agentMark(detail.agent.display_name)}</span>
         <div><p>{t("release_review_eyebrow")}</p><h1>{detail.agent.display_name}</h1><span>{t("release_review_submitted", { date: formatDate(detail.submitted_at, locale) })}</span></div>
       </header>
-      {error && !rejectOpen ? <div className="am-notice" role="alert"><span style={{ whiteSpace: "pre-line" }}>{error}</span><button onClick={() => setError(null)}>{t("dismiss")}</button></div> : null}
+      {error && !rejectOpen ? <Banner tone="error" onDismiss={() => setError(null)} dismissLabel={t("dismiss")}><span style={{ whiteSpace: "pre-line" }}>{error}</span></Banner> : null}
       <PluginUpdateNotice updates={detail.plugin_updates} skillUpdates={detail.skill_updates} />
       {effectiveCompletion ? <section className="am-review-complete" role="status"><strong>{t(`release_review_complete_${effectiveCompletion}` as never)}</strong><p>{t("release_review_complete_body")}</p><a href={appPath("/agents/manage/governance/")}>{t("back_to_inbox")}</a></section> : null}
 
@@ -224,8 +229,8 @@ export function AgentReleaseReview({ agentId, candidateId }: { agentId: string; 
               {legacyEvaluation.suites.map((suite) => <div key={suite.suite_id}><div><strong>{suite.suite_kind === "platform_contract" ? t("eval_platform_suite_name") : suite.name}</strong><span>{t(`eval_state_${suite.evidence.state}` as never)}</span></div><small>{t("release_review_eval_cases", { count: suite.evidence.run?.summary?.case_count ?? suite.revision?.case_count ?? 0, passed: suite.evidence.run?.summary?.["pass@k_cases"] ?? 0 })}</small></div>)}
             </div>
           </section> : null}
-          <details className="am-review-card am-review-details">
-            <summary>{t("release_review_behavior_title")}</summary>
+          <section className="am-review-card am-review-details">
+            <Disclosure appearance="row" summary={t("release_review_behavior_title")}>
             <p>{t("release_review_behavior_body")}</p>
             <dl className="am-review-facts">
               <div className="am-review-fact-wide"><dt>{t("release_review_primary")}</dt><dd>{primaryCapabilityName || t("release_primary_none")} {candidate.behavior.requested_primary_capability_ref ? <small translate="no">{candidate.behavior.requested_primary_capability_ref}</small> : null}</dd></div>
@@ -235,7 +240,8 @@ export function AgentReleaseReview({ agentId, candidateId }: { agentId: string; 
               <div><dt>{t("release_review_skills")}</dt><dd>{candidate.behavior.skill_count}</dd></div>
               <div><dt>{t("release_output_contract_title")}</dt><dd>{candidate.behavior.has_output_contract ? t("yes") : t("no")}</dd></div>
             </dl>
-          </details>
+            </Disclosure>
+          </section>
 
         </div>
 
@@ -247,9 +253,9 @@ export function AgentReleaseReview({ agentId, candidateId }: { agentId: string; 
             <div className="am-review-safety" data-status={candidate.safety.status}><strong>{t("release_safety_status", { status: t(`release_safety_${candidate.safety.status}` as never) })}</strong><p>{safetyReasons.length ? safetyReasons.join(" · ") : t("release_safety_no_findings")}</p><small>{t("release_review_safety_boundary")}</small></div>
 
             {!effectiveCompletion ? <div className="am-review-actions">
-              {detail.actions.approve ? <button className="am-action-primary" disabled={busy !== null || legacyEvaluation?.release_gate.ready === false || versionEvaluation?.decision_availability.approve === false} onClick={() => void act("approve")}>{busy === "approve" ? t("release_approving") : t("release_approve")}</button> : null}
-              {detail.actions.reject ? <button className="am-danger-action" disabled={busy !== null || versionEvaluation?.decision_availability.reject === false} onClick={() => { setReason("needs_changes"); setError(null); setRejectOpen(true); }}>{busy === "reject" ? t("release_rejecting") : t("release_reject")}</button> : null}
-              {detail.actions.withdraw ? <button disabled={busy !== null} onClick={() => void act("withdraw")}>{busy === "withdraw" ? t("release_withdrawing") : t("release_withdraw")}</button> : null}
+              {detail.actions.approve ? <Button variant="primary" disabled={busy !== null || legacyEvaluation?.release_gate.ready === false || versionEvaluation?.decision_availability.approve === false} loading={busy === "approve"} onClick={() => void act("approve")}>{busy === "approve" ? t("release_approving") : t("release_approve")}</Button> : null}
+              {detail.actions.reject ? <Button variant="danger" disabled={busy !== null || versionEvaluation?.decision_availability.reject === false} loading={busy === "reject"} onClick={() => { setReason("needs_changes"); setError(null); setRejectOpen(true); }}>{busy === "reject" ? t("release_rejecting") : t("release_reject")}</Button> : null}
+              {detail.actions.withdraw ? <Button disabled={busy !== null} loading={busy === "withdraw"} onClick={() => void act("withdraw")}>{busy === "withdraw" ? t("release_withdrawing") : t("release_withdraw")}</Button> : null}
             </div> : null}
             <small>{t("release_review_runtime_note")}</small>
           </section>

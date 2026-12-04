@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { generateSkill, type SkillDetailDTO } from "@/lib/api";
 import type { ErrorPresentation } from "@/lib/error-presentation";
@@ -8,6 +8,13 @@ import { ErrorNotice } from "@/components/error-notice";
 import { DialogShell } from "@/components/ui/dialog";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { X } from "@/components/icons";
+import { Field } from "@/components/ui/field";
+import { focusFirstInvalid } from "@/components/ui/field-context";
+import { Input, Textarea } from "@/components/ui/input";
+
+/** The identifier rule the server applies (lowercase letters, digits and hyphens, starting with a letter or digit). */
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+type CreateField = "name" | "description" | "body";
 
 export function SkillCreateModal({
   onClose,
@@ -19,6 +26,11 @@ export function SkillCreateModal({
   presentError: (error: unknown) => ErrorPresentation;
 }) {
   const t = useTranslations("skills_page");
+  const tCommon = useTranslations("common");
+  const idBase = useId();
+  // Config-form D1: problems are named under the field when 新建技能 is clicked, not by the browser's required bubbles.
+  const [errors, setErrors] = useState<Partial<Record<CreateField, string>>>({});
+  const clearError = (field: CreateField) => setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
@@ -59,8 +71,19 @@ export function SkillCreateModal({
       {/* The shell div is the panel; the form only handles submission. display:contents keeps form children directly in .modal's flex layout. */}
       <form
         style={{ display: "contents" }}
+        noValidate
         onSubmit={async (event) => {
           event.preventDefault();
+          const found: Partial<Record<CreateField, string>> = {};
+          if (!name.trim()) found.name = tCommon("field_required", { field: t("create.name") });
+          else if (!SKILL_NAME.test(name.trim())) found.name = t("create.name_format");
+          if (!description.trim()) found.description = tCommon("field_required", { field: t("create.description") });
+          if (!body.trim()) found.body = tCommon("field_required", { field: t("create.body") });
+          setErrors(found);
+          if (Object.values(found).some(Boolean)) {
+            focusFirstInvalid();
+            return;
+          }
           setBusy(true);
           setError(null);
           try {
@@ -81,26 +104,18 @@ export function SkillCreateModal({
           </button>
         </div>
         <div className="modal-body skill-create-fields">
-          <label>
-            {t("create.name")}
-            <input
-              required
-              pattern="[a-z0-9][a-z0-9-]{0,63}"
-              maxLength={64}
-              disabled={busy}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="my-skill"
-            />
-          </label>
-          <label>
-            {t("create.description")}
-            <textarea required maxLength={2048} disabled={busy} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </label>
-          <label>
-            {t("create.body")}
-            <textarea required rows={10} disabled={busy} value={body} onChange={(e) => setBody(e.target.value)} />
-          </label>
+          <Field id={`${idBase}-name`} label={t("create.name")} hint={t("create.name_hint")} error={errors.name}>
+            <Input mono maxLength={64} disabled={busy} value={name} placeholder="my-skill"
+              onValueChange={(value) => { setName(value); clearError("name"); }} />
+          </Field>
+          <Field id={`${idBase}-description`} label={t("create.description")} error={errors.description}>
+            <Textarea maxLength={2048} disabled={busy} value={description}
+              onValueChange={(value) => { setDescription(value); clearError("description"); }} />
+          </Field>
+          <Field id={`${idBase}-body`} label={t("create.body")} error={errors.body}>
+            <Textarea rows={10} disabled={busy} value={body}
+              onValueChange={(value) => { setBody(value); clearError("body"); }} />
+          </Field>
           <p>{t("create.hint")}</p>
           {error ? <ErrorNotice message={error.message} diagnostics={error.diagnostics} surface="settings" diagnosticsEnabled /> : null}
         </div>

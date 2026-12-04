@@ -10,7 +10,7 @@ Nutzen Sie diese Anleitung, wenn Ihr Kontingent aufgebraucht ist oder Sie einem 
 - Abgerechnet werden die Inhalte, die in einem Durchlauf tatsächlich verarbeitet wurden. Die Belastung erfolgt nach Abschluss des Durchlaufs.
 - Neue Arbeiten erfassen Eingabe, Cache-Treffer und Ausgabe für jedes Modell getrennt. Die Mengen werden mit den beim Modellaufruf erfassten Faktoren multipliziert, zusammengezählt, durch 1.000 geteilt und einmal aufgerundet. Alle drei Faktoren sind standardmäßig 1; ältere Buchungen behalten ihre bisherige Berechnung. Meldet ein Anbieter Cache-Treffer getrennt von der Eingabe, kann sich der Betrag auch bei drei Faktoren von 1 ändern.
 - Für eine neue Analyse benötigt eine Person sowohl persönliches Kontingent als auch verfügbares Kontingent im Teampool.
-- Monatliche Kontingente werden entsprechend dem Tarif zurückgesetzt. Nicht verbrauchtes Kontingent wird nicht übertragen.
+- Zu Beginn jedes Monatszeitraums werden persönliche Guthaben und der Teampool bis zum jeweiligen Monatskontingent aufgefüllt. Guthaben ab der Höhe des Kontingents werden vollständig übernommen.
 
 ## Aufgebrauchtes Kontingent prüfen und beheben
 
@@ -30,5 +30,7 @@ Für Teamverantwortliche und Teamadministratoren:
 Sie können das Kontingent, den Tarif oder den Saldo eines Mitglieds auch direkt ändern. Prüfen Sie, ob **Saldo / Kontingent** aktualisiert wurde. Ein negativer Saldo wird zuerst ausgeglichen. Ein Teampool mit Stand null verhindert neue Analysen für alle, auch wenn einzelne Mitglieder noch einen positiven Saldo haben.
 
 In den Verbrauchsdetails eines Mitglieds zeigt die Modellspalte die für neue Belastungen erfassten Modelle. Klappen Sie einen Eintrag auf, um die drei Tokenmengen und ihre Faktoren zu sehen; mehrere Modelle werden einzeln aufgeführt. Verbrauch ohne bestätigten Modellaufruf erscheint als unbekanntes Modell mit Faktoren von 1. Bei älteren Einträgen kann das Modell fehlen. Der CSV-Export des Mitglieds enthält ebenfalls Modellnamen und erfasste Modellmengen.
+
+Mit **Zeitraum zurücksetzen** gilt dieselbe Auffüllregel für den Teampool und aktive Mitglieder. Sie können die bestehenden Mitgliedskontingente verwenden oder sie zusätzlich anhand der Tarifvorgaben aktualisieren. Prüfen Sie die Vorschau vor der Bestätigung. Falls sie nicht geladen wird, wählen Sie **Erneut versuchen**. Ein manuelles Zurücksetzen ist einmal alle 24 Stunden möglich.
 
 Weitere Informationen: [Teamrollen und Berechtigungen](permissions/team-roles.de-DE.md).

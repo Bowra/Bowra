@@ -367,7 +367,7 @@ export function ResourceSkillPicker({ skills, selected, onToggle, disabled = fal
 }
 
 /** Tools-page groups in mockup order (brief §4.5). Google delivery and Email share "Delivery". */
-export const TOOL_GROUP_ORDER = ["data", "reports", "designs", "knowledge", "web", "compute", "media", "delivery", "skills"] as const;
+export const TOOL_GROUP_ORDER = ["data", "reports", "designs", "knowledge", "web", "compute", "media", "delivery", "other"] as const;
 export type ToolGroupKey = (typeof TOOL_GROUP_ORDER)[number];
 
 export const TOOL_GROUP_OF_PLUGIN: Record<string, ToolGroupKey> = {
@@ -419,7 +419,7 @@ export function toolGroups(plugins: readonly Pick<PickerPlugin, "kind" | "id" | 
     const group = TOOL_GROUP_OF_PLUGIN[plugin.id.replace(/^builtin:/, "")];
     if (group) for (const tool of plugin.tools) byPlugin.set(tool, group);
   }
-  return (ref) => byPlugin.get(ref) ?? TOOL_GROUP_OF_CATEGORY[toolDisplay(ref).category] ?? "skills";
+  return (ref) => byPlugin.get(ref) ?? TOOL_GROUP_OF_CATEGORY[toolDisplay(ref).category] ?? "other";
 }
 
 export interface ResourceGroupProps {

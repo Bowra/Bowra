@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 
@@ -20,8 +20,8 @@ import { codeLanguageForFile } from "@/lib/code-highlight";
 import { formatByteSize } from "@/lib/format";
 import { fileExtensionLabel } from "@/lib/file-type-icon";
 import { itemsOnOneLine, noOverflow, writeFitTokens, type FitStep } from "@/lib/toolbar-fit";
-import { useDocxInlineEditCapability } from "@/lib/use-docx-inline-edit-capability";
 import { DocumentEditor, type DocumentEditorHandle } from "./document-edit/document-editor";
+import { useToastClearance } from "@/lib/toast-clearance";
 import { useToolbarFit } from "@/lib/use-toolbar-fit";
 import type { AttachmentRef } from "@/lib/types";
 import type { ResultsWorkspaceErrorClass } from "@/lib/results-workspace-errors";
@@ -204,8 +204,8 @@ export function ArtifactPreview({
   });
   const safeHtmlActive = mode === "preview" && isSafeHtmlMime(mime) && !loading && !error;
   const pptxPreview = mode === "preview" && profile === "pptx";
-  // Word files show their rendered pages while the switch is on (docx inline edit design §5.1).
-  const docxPages = useDocxInlineEditCapability() && mode === "preview" && profile === "docx";
+  // Word files show their rendered pages (docx inline edit design §5.1).
+  const docxPages = mode === "preview" && profile === "docx";
   // Word pages open in the same in-place full view as slides, where the Word editor also shows.
   const inPlaceFullView = safeHtmlActive || pptxPreview || docxPages;
   const videoActive = mode === "preview" && isVideoPreviewMime(mime) && !loading && !error;
@@ -651,12 +651,19 @@ function ArtifactPreviewHeader({
   const compact = Boolean(compactActions || readerActions);
   const expandLabel = t(fullViewActive ? "close" : "open_full");
   const headRef = useRef<HTMLDivElement | null>(null);
+  const [headElement, setHeadElement] = useState<HTMLDivElement | null>(null);
+  const setHead = useCallback((node: HTMLDivElement | null) => {
+    headRef.current = node;
+    setHeadElement(node);
+  }, []);
   useToolbarFit(headRef, {
     steps: FILE_HEADER_FIT_STEPS,
     first: fileHeaderStacked,
     fits: fileHeaderFits,
     enabled: !compact,
   });
+  // The phone Results file toolbar replaces the pane header under the top bar, where toasts appear.
+  useToastClearance(compactActions ? headElement : null);
   if (fileReader && readerActions) {
     return (
       <header className="artifact-viewer-head library-reader-head">
@@ -706,7 +713,7 @@ function ArtifactPreviewHeader({
     </div>
   ) : null;
   return (
-    <div ref={headRef} className={compact ? "artifact-viewer-head result-file-toolbar" : "artifact-viewer-head"}>
+    <div ref={setHead} className={compact ? "artifact-viewer-head result-file-toolbar" : "artifact-viewer-head"}>
       {compactTitle ?? (
         <div className="artifact-viewer-title">
           {showTitle ? <strong title={filename}>{filename}</strong> : null}

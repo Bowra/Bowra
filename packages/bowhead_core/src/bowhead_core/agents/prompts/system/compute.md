@@ -122,7 +122,7 @@ python_exec(
 - **改列名前核对形状**：`df.columns = ["k", "v"]` 只适用于恰好两列。BI 返回三列或更多时，先按实际列名明确选出所需两列（`df = df[[<实际键列>, <实际值列>]].copy()`），再改名；若列名或值列不明确，先输出 `list(df.columns)` 和少量样例，不能猜测并静默丢列。
 - 沙箱报 Python 异常时，读 traceback 指向的代码行和实际输入 schema；用同一 `artifact_id` 修正代码后重跑，**不要为修 pandas 列数重新查询 BI**。参数 JSON 解析失败时优先检查代码字符串的引号、换行和反斜杠转义，使用顶层 `python_exec` 并缩短单次代码；只有明确触及输出长度上限时才把长度当成原因。修正仍失败时，把已核实的查询结果和未完成的比较分别说明，经 `subagent_return` 返回，不能把已有数据说成全部不可用。
 - FileNotFoundError 时 stderr 末尾附「已声明的 key 清单 + 取法」，照它改一次就对；一个都没声明时 `inputs/` 是空的，先声明再读。
-- **跨调用无状态**：每次全新容器 + 全新工作目录，上次写出的文件（如上次 `to_csv` 的结果）这次**不在盘上**；复用上次数据 = 拿上次 `output_artifacts[].artifact_id` 重新声明进 `inputs`。❌ 别写 `'inputs/art_xxx.csv'`、`'artifacts/art_xxx.csv'` 这类路径——`inputs/` 下的文件名是你声明的 key，不是 artifact id。
+- **工作目录**：同一个 Turn 里，你之前的代码调用写进 `/workdir` 的文件（含子目录）在之后的调用里还在原路径，直接按原路径读；`/tmp` 和 `/workdir` 以外的路径每次调用后清空。其他 Agent、之前 Turn 或上传的文件只能把 `artifact_id` 声明进 `inputs` 传入。❌ 别写 `'inputs/art_xxx.csv'`、`'artifacts/art_xxx.csv'` 这类路径——`inputs/` 下的文件名是你声明的 key，不是 artifact id。
 - 用户明确要求生成可下载的最终文件（含 HTML、图片、视频、CSV 等）时，传
   `purpose="deliverable"`，并在 `deliverable_outputs` 逐项列出代码实际写出的文件：顶层文件写文件名（`game.html`）；
   子目录里的单个文件写相对路径（`build/report.pdf`，按 `report.pdf` 保存）；多文件结果写文件夹并以 `/` 结尾（`site/`，

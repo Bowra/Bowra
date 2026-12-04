@@ -2242,11 +2242,8 @@ class SessionStore:
         （`turn_service.is_session_deleted`），但 turn/trace/账单流水保持可审计，
         定时任务的历史深链也仍能解析。
 
-        与 `soft_delete_session` 的区别：那个是**不带 owner 收敛的裸原语**（删报告联动时
-        由调用方先校验过）。`revive_session` 的注释已经点名警告过——裸 undelete 原语接到
-        用户可控 session_id 上就是越权。所以用户面走这一个：owner 收敛写进 WHERE，
-        并且照 `archive_session` 的规矩拒绝有活跃 turn 的会话（删掉一个正在跑的会话
-        只会让那轮 turn 继续烧额度却无处可见）。
+        The owner-scoped write rejects Sessions with an active Turn so the user
+        can still track that work while it is running.
 
         幂等：已删或不属于该用户都返回 "not_found"（存在性一并隐藏）。
         """
@@ -2275,39 +2272,6 @@ class SessionStore:
                 )
                 await db.commit()
                 return "ok"
-            except BaseException:
-                if db.in_transaction:
-                    await db.rollback()
-                raise
-
-    async def undelete_session(self, *, user_id: str, session_id: str) -> bool:
-        """撤销上一步的软删（用户面「撤销」用）。owner 收敛由 revive_session 落实。"""
-        return await self.revive_session(session_id, user_id=user_id)
-
-    async def revive_session(self, session_id: str, *, user_id: str | None = None) -> bool:
-        """feedback-0713 F2: 复活软删会话（清 deleted_at, 回到列表可见）。
-
-        仅供 IM 通道（feishu/teams）: IM 线程↔session 绑定是确定性的（无法换绑），
-        用户在线程里再发消息=明确要继续用 → 复活消除「隐形计费」。web/resume/
-        scheduler 走 410/失败拒绝（turn_service.is_session_deleted），不得调这里。
-        幂等（未删返 False）。
-
-        review 安全加固: 传 user_id 时 WHERE 收敛到 owner —— 防这个裸 undelete 原语
-        将来被误接到用户可控 session_id（如 web「撤销删除」端点）成越权复活。IM caller
-        必传其绑定链解析出的 user_id（与能 spawn turn 的 principal 同源）。
-        """
-        where = "id=? AND deleted_at IS NOT NULL"
-        params: list = [session_id]
-        if user_id is not None:
-            where += " AND user_id=?"
-            params.append(user_id)
-        async with open_shared_ctx(self._db_path) as db:
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                await _assert_legacy_session_lifecycle(db)
-                cur = await db.execute(f"UPDATE sessions SET deleted_at=NULL WHERE {where}", params)
-                await db.commit()
-                return cur.rowcount > 0
             except BaseException:
                 if db.in_transaction:
                     await db.rollback()
@@ -7261,7 +7225,7 @@ class SessionStore:
         """M2.1: 用户 stop 后落库. 跟 mark_completed 类似但 status='cancelled' + 不要求 final_answer.
 
         计费: tokens 已用部分仍累计 (业界 ChatGPT/Claude 都按 used 收费即使 stop).
-        见 docs/M157-cancel-turn-design.md §5
+        See docs/design/chat-pipeline.en-US.md#explicit-stop-request.
 
         ``context_publication`` applies when this worker itself ends the Turn. After a Stop
         request has committed the status, this returns False and the transcript is published

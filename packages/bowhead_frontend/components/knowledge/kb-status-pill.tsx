@@ -21,6 +21,7 @@ import type { KbFileDTO } from "@/lib/kb-api";
 import { formatShortDateTime } from "@/lib/locale";
 
 import { IconChevR, IconRetry } from "./kb-icons";
+import { IconButton } from "@/components/ui/icon-button";
 
 export type ExtractionState =
   | "uploading"            // Knowledge-base experience cleanup §4: large-file direct upload incomplete.
@@ -177,17 +178,7 @@ export function KbStatusPill({ state, href, size = "md", jobProgress, onRetry, r
     return (
       <span className="kb-pill-group">
         <span className={className} title={tooltip} data-state={state} data-status={legacyStatus}>{inner}</span>
-        <button
-          type="button"
-          className="kb-iconbtn kb-pill-retry"
-          onClick={onRetry}
-          aria-label={retryLabel}
-          title={retryLabel}
-          data-testid="kb-pill-retry"
-          data-state={state}
-        >
-          <IconRetry />
-        </button>
+        <IconButton size="sm" label={retryLabel} icon={<IconRetry />} onClick={onRetry} data-testid="kb-pill-retry" data-state={state} />
       </span>
     );
   }

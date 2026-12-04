@@ -503,13 +503,12 @@ async def test_failed_handoff_recovers_only_native_authorized_files(presentation
     assert await retained_failure_artifacts(invocations, ctx) == []
 
 
-async def test_presenting_an_older_version_states_the_newer_one(presentation):
-    """File versions R6: the result names the newer version; the presented file is not replaced."""
+async def _two_versions(ctx):
+    """Add the file-version columns (migration 0228) and save report.html twice as versions 1 and 2."""
     from importlib import import_module
 
     import aiosqlite
 
-    ctx, _ = presentation
     contract = import_module("bowhead_core.migrations.versions.0228_artifact_versions")
     async with aiosqlite.connect(ctx.artifact_store.db_path) as db:
         for column, declaration in contract.COLUMNS:
@@ -532,6 +531,33 @@ async def test_presenting_an_older_version_states_the_newer_one(presentation):
     first = await ctx.artifact_store.put_bytes(**fields)
     second = await ctx.artifact_store.put_bytes(**{**fields, "content": b"<html>revised</html>"}, version_of_target=first.id)
     assert second.version_no == 2
+    return first, second
+
+
+async def test_failed_handoff_recovers_each_file_once_at_its_newest_version(presentation):
+    """Observed execution: the producer declared v1 and v2; the review then required presenting the older v1 too."""
+    from bowhead_core.artifact_presentation import retained_failure_artifacts
+    from bowhead_core.types import ToolInvocation
+
+    ctx, _ = presentation
+    first, second = await _two_versions(ctx)
+    invocations = [
+        ToolInvocation(
+            "python_sandbox",
+            {},
+            result=NativePresentationResult({}, declaration={"origin": "producer_declared", "items": [{"artifact_id": artifact_id}]}, receipt={}),
+        )
+        for artifact_id in (first.id, second.id)
+    ]
+    expected = [{"artifact_id": second.id, "filename": "report.html", "mime": "text/html", "size_bytes": second.size}]
+    assert await retained_failure_artifacts(invocations, ctx) == expected
+    assert await retained_failure_artifacts(invocations[::-1], ctx) == expected
+
+
+async def test_presenting_an_older_version_states_the_newer_one(presentation):
+    """File versions R6: the result names the newer version; the presented file is not replaced."""
+    ctx, _ = presentation
+    first, second = await _two_versions(ctx)
     older = await present_artifacts({"artifacts": [{"artifact_id": first.id}]}, ctx)
     assert older["output_artifacts"][0]["artifact_id"] == first.id
     assert older["output_artifacts"][0]["newer_version"] == {"id": second.id, "version": 2}
@@ -557,3 +583,24 @@ async def test_declared_folder_archive_is_presented_by_its_saved_name(presentati
     result = await normalize_producer_declaration("python_exec", {"purpose": "deliverable", "deliverable_outputs": ["site/"]}, output, ctx)
     assert isinstance(result, NativePresentationResult)
     assert result.declaration["items"] == [{"artifact_id": artifact.id}]
+
+
+async def test_a_file_an_earlier_conversation_made_keeps_its_card_after_the_turn(presentation):
+    """116 (1.8.27): "where is my earlier PPT" presented it, and the card was gone once the Turn ended."""
+    from bowhead_core.agents.lead_orchestrator import _collect_inline_artifacts, _collect_turn_outputs
+
+    ctx, artifact = presentation
+    canvases = SimpleNamespace(list_sections_appended_by_turn=AsyncMock(return_value=[]))
+    parent = SimpleNamespace(
+        artifact_store=ctx.artifact_store, canvas_store=canvases, session_id=ctx.session_id, user_id=ctx.user_id, parent_bus=None
+    )
+    assert await _collect_inline_artifacts(parent, ctx.turn_id) == []
+    bus = TurnEventBus(log_sink=OrderedTurnLogSink(TurnLogStore(ctx.artifact_store.db_path)))
+    assert (await _execute(ctx, bus, {"artifacts": [{"artifact_id": artifact.id}]})).result["ok"] is True
+
+    cards = await _collect_inline_artifacts(parent, ctx.turn_id)
+    assert [(card["kind"], card["id"], card["filename"]) for card in cards] == [("file", artifact.id, "main.tex")]
+    # Shown, not made: the finished line counts nothing, and another conversation's Turn shows no card.
+    assert await _collect_turn_outputs(parent, ctx.turn_id) == []
+    elsewhere = SimpleNamespace(**{**vars(parent), "session_id": "s_old"})
+    assert await _collect_inline_artifacts(elsewhere, ctx.turn_id) == []

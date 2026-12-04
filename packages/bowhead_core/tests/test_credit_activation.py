@@ -129,3 +129,53 @@ def test_team_pool_warning_recommends_open_billing_action() -> None:
         "capability_required": "credits:read",
     }
     assert any(a["key"] == "open_billing" for a in decorated["available_actions"])
+
+
+def _blocked_candidate(*, balance: int, exhausted_blocks_7d: int) -> CreditUsageCandidate:
+    return CreditUsageCandidate(
+        user_id="u_member",
+        credit_balance=balance,
+        credit_quota=1_000,
+        spend_7d=50,
+        spend_30d=900,
+        meaningful_turns_7d=0,
+        meaningful_turns_30d=6,
+        exhausted_blocks_7d=exhausted_blocks_7d,
+    )
+
+
+def test_blocked_item_shows_while_the_member_is_still_blocked() -> None:
+    team = CreditTeamContext("team_a", team_credit_balance=50_000, team_credit_quota=100_000)
+
+    out = evaluate_credit_attention(team, [_blocked_candidate(balance=0, exhausted_blocks_7d=2)], now="2026-12-03T00:00:00+00:00")
+
+    item = next(i for i in out if i.user_id == "u_member")
+    assert item.policy_key == "blocked_valuable_user"
+    assert "blocked_valuable_user" in item.segment_flags
+
+
+def test_blocked_item_clears_once_credit_is_restored() -> None:
+    team = CreditTeamContext("team_a", team_credit_balance=50_000, team_credit_quota=100_000)
+
+    out = evaluate_credit_attention(team, [_blocked_candidate(balance=800, exhausted_blocks_7d=2)], now="2026-12-03T00:00:00+00:00")
+
+    assert all("blocked_valuable_user" not in i.segment_flags for i in out)
+    assert [i for i in out if i.user_id == "u_member"] == []
+
+
+def test_no_blocked_item_for_a_member_who_was_never_blocked() -> None:
+    team = CreditTeamContext("team_a", team_credit_balance=50_000, team_credit_quota=100_000)
+
+    out = evaluate_credit_attention(team, [_blocked_candidate(balance=800, exhausted_blocks_7d=0)], now="2026-12-03T00:00:00+00:00")
+
+    assert [i for i in out if i.user_id == "u_member"] == []
+
+
+def test_blocked_item_stays_while_the_team_pool_is_empty() -> None:
+    team = CreditTeamContext("team_a", team_credit_balance=0, team_credit_quota=100_000)
+
+    out = evaluate_credit_attention(team, [_blocked_candidate(balance=800, exhausted_blocks_7d=1)], now="2026-12-03T00:00:00+00:00")
+
+    item = next(i for i in out if i.user_id == "u_member")
+    assert item.policy_key == "blocked_valuable_user"
+    assert item.recommended_action_key == "increase_team_quota"

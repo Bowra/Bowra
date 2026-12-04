@@ -1,11 +1,12 @@
 "use client";
 
-import clsx from "clsx";
 import { ChevronLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 
 import styles from "./results-list.module.css";
 
@@ -55,19 +56,21 @@ export function ResultsBackButton({
   const t = useTranslations("results_workspace");
   const label = origin === "report" ? t("report") : origin === "code" ? t("code") : t("title");
   const name = origin === "report" ? t("back_to_report") : origin === "code" ? t("back_to_code") : t("back_to_results");
+  if (compact) {
+    return (
+      <IconButton
+        ref={buttonRef}
+        label={name}
+        icon={<LucideGlyph icon={ChevronLeft} size={16} />}
+        data-origin={origin}
+        onClick={onClick}
+      />
+    );
+  }
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className={clsx(styles.back, { [styles.backCompact]: compact })}
-      aria-label={name}
-      title={name}
-      data-origin={origin}
-      onClick={onClick}
-    >
-      <LucideGlyph icon={ChevronLeft} size={16} aria-hidden="true" />
-      {compact ? null : <span>{label}</span>}
-    </button>
+    <Button ref={buttonRef} variant="plain" icon={ChevronLeft} aria-label={name} title={name} data-origin={origin} onClick={onClick}>
+      {label}
+    </Button>
   );
 }
 
@@ -105,27 +108,27 @@ export function ResultsListColumn({
   matchedTotal,
   total,
   onHide,
+  hideButtonRef,
 }: {
   children: ReactNode;
   filtered: boolean;
   matchedTotal: number | null;
   total: number | null;
   onHide: () => void;
+  hideButtonRef?: Ref<HTMLButtonElement>;
 }) {
   const t = useTranslations("results_workspace");
   return (
     <aside className={styles.column} aria-label={t("navigator_label")}>
       <div className={styles.columnHead}>
         <ResultsListHeading filtered={filtered} matchedTotal={matchedTotal} total={total} />
-        <button
-          type="button"
-          className={clsx("v2-icon-btn", styles.columnToggle)}
-          aria-label={t("list_column_hide")}
-          title={t("list_column_hide")}
+        <IconButton
+          ref={hideButtonRef}
+          className={styles.columnToggle}
+          label={t("list_column_hide")}
+          icon={<LucideGlyph icon={PanelLeftClose} size={16} />}
           onClick={onHide}
-        >
-          <LucideGlyph icon={PanelLeftClose} size={16} aria-hidden="true" />
-        </button>
+        />
       </div>
       {children}
     </aside>
@@ -133,17 +136,20 @@ export function ResultsListColumn({
 }
 
 /** Shows the hidden list column again; sits at the start of the viewer's header. */
-export function ResultsListColumnShowButton({ onShow }: { onShow: () => void }) {
+export function ResultsListColumnShowButton({
+  onShow,
+  buttonRef,
+}: {
+  onShow: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
   const t = useTranslations("results_workspace");
   return (
-    <button
-      type="button"
-      className="v2-icon-btn"
-      aria-label={t("list_column_show")}
-      title={t("list_column_show")}
+    <IconButton
+      ref={buttonRef}
+      label={t("list_column_show")}
+      icon={<LucideGlyph icon={PanelLeftOpen} size={16} />}
       onClick={onShow}
-    >
-      <LucideGlyph icon={PanelLeftOpen} size={16} aria-hidden="true" />
-    </button>
+    />
   );
 }

@@ -6,26 +6,31 @@ import copy
 import hashlib
 import json
 import os
+import re
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx2 as httpx
 import lark_oapi.ws.client as lark_ws_client
 import pytest
 from bowhead_core._db import open_shared_ctx
 from bowhead_core.clarification_store import ClarificationCandidate, ClarificationStore
+from bowhead_core.document_chat_continuation import DocumentTurnOwner
 from bowhead_core.events import OrchestratorEvent, get_event_registry
 from bowhead_core.public_entries import PublicEntryStore, normalize_public_base_url
-from bowhead_core.session_lifecycle import SessionLifecycleError
+from bowhead_core.session_lifecycle import SessionLifecycleCoordinator
+from bowhead_core.terminal_protocol_store import TerminalProtocolStore
 from bowhead_core.types import IntentType, TurnRequest, TurnResult, TurnStatus
 from bowhead_core.user_store import UserStore
 from bowhead_gateway.feishu import long_connection as feishu_long_connection_module
 from bowhead_gateway.feishu import renderer
 from bowhead_gateway.feishu.bridge import FeishuTurnBridge, extract_text, parse_message_event
+from bowhead_gateway.feishu.channel import FeishuChannel
 from bowhead_gateway.feishu.config import (
     DbBackedFeishuAppConfigResolver,
     EnvFeishuAppConfigResolver,
@@ -42,6 +47,7 @@ from bowhead_gateway.feishu.security import (
     parse_callback_body,
 )
 from bowhead_gateway.feishu.store import FeishuEventStore
+from bowhead_gateway.im.error_messages import im_error_message
 from bowhead_gateway.main import _load_dotenv_into_process
 from bowhead_gateway.member_resolver import MemberUidResolver
 from bowhead_gateway.public_entry_context import (
@@ -89,11 +95,6 @@ class _LegacySurfaceProtocolStore:
         if self.error is not None:
             raise self.error
         return "feishu:tenant_1:oc_chat:ou_user", self.version
-
-
-class _NoopSessionLifecycleCoordinator:
-    async def revive(self, **_kwargs: Any) -> Any:
-        return SimpleNamespace(changed=False)
 
 
 def test_feishu_security_verifies_challenge_token() -> None:
@@ -1465,45 +1466,18 @@ def test_spanish_workspace_picker_retains_locale_in_callback() -> None:
     assert card["elements"][1]["actions"][0]["value"]["locale"] == "es-ES"
 
 
-def test_completed_status_card_hides_narrative_when_final_answer_is_separate() -> None:
-    state = renderer.FeishuTurnCardState(
-        status="completed",
-        narrative="最终答案单独回复。",
-        final_answer="最终答案单独回复。",
-        steps={
-            "s1": renderer.FeishuStepView(
-                step_id="s1",
-                title="查询指标",
-                state="success",
-                output="ok",
-            ),
-        },
-        locale="zh-CN",
-    )
+@pytest.mark.parametrize(("answer", "body"), [("", "完成。"), ("最终答案单独回复。", "最终答案已发送")])
+def test_completed_status_card_is_a_short_receipt(answer, body) -> None:
+    state = renderer.FeishuTurnCardState(locale="zh-CN")
+    renderer.apply_event_to_state(state, "step_started", {"step_id": "step_query", "header_zh": "查询指标"})
+    renderer.apply_event_to_state(state, "narrative.delta", {"delta": "核对去年同期。"})
+    renderer.apply_event_to_state(state, "final_answer", {"text": answer})
 
     card = renderer.turn_status_card(state)
-    dumped = json.dumps(card, ensure_ascii=False)
-
-    assert "处理过程" not in dumped
-    assert "最终答案已发送" in dumped
-    assert "查询指标" in dumped
-
-
-def test_completed_status_card_keeps_process_summary_without_duplicate_answer() -> None:
-    state = renderer.FeishuTurnCardState(
-        status="completed",
-        narrative="正在查询 BI schema。已拉取 2026 年 1-5 月营业额, 准备对比去年同期。",
-        final_answer="2026 年 1-5 月营业额约 78.62 亿元, 同比基本持平。",
-        locale="zh-CN",
-    )
-
-    card = renderer.turn_status_card(state)
-    dumped = json.dumps(card, ensure_ascii=False)
-
-    assert "处理过程" in dumped
-    assert "正在查询 BI schema" in dumped
-    assert "2026 年 1-5 月营业额约 78.62 亿元" not in dumped
-    assert "未记录到可展示的工具步骤" in dumped
+    assert len(card["elements"]) == 1
+    assert body in card["elements"][0]["text"]["content"]
+    assert "核对去年同期" not in json.dumps(card, ensure_ascii=False)
+    assert "查询指标" not in json.dumps(card, ensure_ascii=False)
 
 
 def test_status_card_strips_response_kind_and_headline_markers_from_narrative() -> None:
@@ -1536,14 +1510,14 @@ def test_status_card_withdraws_narrative_of_a_restarted_model_attempt() -> None:
     ]:
         renderer.apply_event_to_state(state, kind, payload)
 
-    # The withdrawn text is cut from the unclipped stream, then the card view is clipped again.
+    # Withdrawals count code points in the unclipped stream.
     assert state.narrative_stream == long_prefix + "营收持平。"
-    assert state.narrative == renderer._clip(long_prefix + "营收持平。", 2500)
+    assert renderer.answer_progress(state) == "前" * 71 + "…"
     short = renderer.FeishuTurnCardState(status="running", locale="zh-CN")
     renderer.apply_event_to_state(short, "narrative.delta", {"delta": "中断的回答 😀"})
     assert renderer.apply_event_to_state(short, "llm.stream_restarted", {"discarded_narrative_chars": 7})
     renderer.apply_event_to_state(short, "narrative.delta", {"delta": "营收持平。"})
-    assert short.narrative == "营收持平。"
+    assert renderer.answer_progress(short) == "营收持平。"
 
 
 def test_answer_card_converts_markdown_tables_to_feishu_table_component() -> None:
@@ -1575,6 +1549,26 @@ def test_answer_card_converts_inline_chart_artifacts_to_feishu_chart_component()
     assert chart["chart_spec"]["xField"] == "月份"
     assert chart["chart_spec"]["yField"] == "营业额"
     assert chart["chart_spec"]["data"]["values"][0]["月份"] == "1月"
+
+
+def test_large_result_tables_leave_room_for_the_answer_and_full_result_link() -> None:
+    tables = [
+        {"kind": "table", "data": {"columns": ["A", "B", "C", "D"], "rows": [["明" * 160] * 4] * 10}} for _ in range(renderer.MAX_TABLES_PER_CARD)
+    ]
+    card = renderer.answer_card("分析完成。", artifacts=tables, locale="zh-CN", result_url="https://bowhead.example/portal/?session=s_result")
+    assert renderer.card_request_bytes(card) <= renderer.MAX_CARD_BODY_BYTES
+    assert 0 < sum(element["tag"] == "table" for element in card["elements"]) < len(tables)
+    output = json.dumps(card, ensure_ascii=False)
+    assert "分析完成。" in output and "[查看完整结果](https://bowhead.example/portal/?session=s_result)" in output
+
+
+def test_answer_card_preserves_the_data_of_a_chart_without_a_native_mapping() -> None:
+    artifact = _sample_inline_chart_artifact()
+    artifact["spec"]["kind"] = "heatmap"
+    card = renderer.answer_card("分析完成。", artifacts=[artifact], locale="zh-CN")
+    table = next(element for element in card["elements"] if element["tag"] == "table")
+    assert table["rows"][0]["col_0"] == "1月"
+    assert all(element["tag"] != "chart" for element in card["elements"])
 
 
 def test_answer_card_never_draws_a_silently_partial_chart() -> None:
@@ -1612,7 +1606,7 @@ def test_answer_card_request_stays_under_the_feishu_limit() -> None:
     超了从最后一张图起换成提示，直到请求体放得下。
     """
     charts = [_long_chart(f"图{n}", renderer.MAX_CHART_ROWS, n_series=2) for n in range(3)]
-    unshrunk = renderer._card(title="t", template="green", elements=renderer._answer_elements("营业额趋势如下。", artifacts=charts))
+    unshrunk = renderer._card(title="t", template="green", elements=renderer._answer_elements(["营业额趋势如下。"], set(), artifacts=charts))
     assert renderer.card_request_bytes(unshrunk) > renderer.MAX_CARD_BODY_BYTES, "正对照：不收缩时确实超限"
 
     card = renderer.answer_card("营业额趋势如下。", artifacts=charts, locale="zh-CN")
@@ -1870,7 +1864,24 @@ async def test_bridge_auto_binds_email_and_mirrors_turn_events(
     fake_client = FakeFeishuClient(email="alice@example.com")
     orchestrator = FakeOrchestrator(
         session_store,
-        inline_artifacts=[_sample_inline_chart_artifact()],
+        inline_artifacts=[
+            _sample_inline_chart_artifact(),
+            {
+                "kind": "table",
+                "id": "sec_results",
+                "data": {
+                    "caption": "经营明细",
+                    "columns": [
+                        {"key": "amount", "header": "营业额", "unit": "万元"},
+                        {"key": "rate", "header": "毛利率", "percent_scale": "fraction"},
+                        {"key": "count", "header": "订单数"},
+                        {"key": "flag", "header": "有效"},
+                        {"key": "extra", "header": "其他"},
+                    ],
+                    "rows": [{"amount": 43964.125, "rate": 0.02125, "count": 0, "flag": False}] * 12,
+                },
+            },
+        ],
     )
     registry = get_event_registry()
     registry.set_log_sink(OrderedTurnLogSink(turn_log_store))
@@ -1882,7 +1893,6 @@ async def test_bridge_auto_binds_email_and_mirrors_turn_events(
     app.state.turn_log_store = turn_log_store
     app.state.orchestrator = orchestrator
     app.state.legacy_session_lifecycle_allowed = True
-    app.state.session_lifecycle_coordinator = _NoopSessionLifecycleCoordinator()
     app.state.member_resolver = StaticMemberResolver("member_1")
     app.state.datarc_connection_store = FakeDatarcConnectionStore(auth_key="team-key")
     app.state.datarc_client_factory = FakeDatarcClientFactory(object())
@@ -1919,7 +1929,7 @@ async def test_bridge_auto_binds_email_and_mirrors_turn_events(
     binding = await feishu_store.get_binding(tenant_key="tenant_1", open_id="ou_user")
     assert binding is not None
     assert binding.bowhead_user_id == user.id
-    assert orchestrator.requests[0].session_id == "feishu:tenant_1:oc_chat:ou_user"
+    assert re.fullmatch(r"s_feishu_[0-9a-f]{64}", orchestrator.requests[0].session_id)
     assert orchestrator.requests[0].workspace_id == workspace_id
     assert orchestrator.requests[0].active_datarc_project == "datarc_ws_1"
     assert orchestrator.requests[0].member_uid == "member_1"
@@ -1930,14 +1940,16 @@ async def test_bridge_auto_binds_email_and_mirrors_turn_events(
     assert answer_card["msg_type"] == "interactive"
     # No saved language preference: the Chinese question sets the turn and card language.
     assert orchestrator.requests[0].language_context.output_language == "zh-CN"
-    assert answer_card["content"]["header"]["title"]["content"] == "Bowhead 最终答案"
+    assert "header" not in answer_card["content"]
     assert answer_card["content"]["elements"][0]["tag"] == "markdown"
     assert any(element["tag"] == "chart" for element in answer_card["content"]["elements"])
+    table = next(element for element in answer_card["content"]["elements"] if element["tag"] == "table")
+    assert table["columns"][0]["display_name"] == "营业额 (万元)"
+    assert table["rows"][0] == {"col_0": "43964.125", "col_1": "2.12500", "col_2": "0", "col_3": "False"}
+    assert len(table["rows"]) == 10 and len(table["columns"]) == 4
+    assert "显示前 10/12 行 · 前 4/5 列" in json.dumps(answer_card["content"], ensure_ascii=False)
     assert "这是最终答案" in json.dumps(answer_card["content"], ensure_ascii=False)
-    assert "这是最终答案" not in json.dumps(
-        fake_client.patches[-1]["card"],
-        ensure_ascii=False,
-    )
+    assert fake_client.patches[-1]["card"] == answer_card["content"]
 
     link = None
     for _ in range(100):
@@ -2165,7 +2177,7 @@ async def test_bridge_throttles_progress_card_patches_and_flushes_final(
         lambda: len(_answer_cards(fixture.fake_client)) == 1 and len(fixture.fake_client.patches) == 2,
     )
     assert len(fixture.fake_client.patches) == 2
-    assert fixture.fake_client.patches[-1]["card"]["header"]["title"]["content"] == "Bowhead 已完成 · 1 步"
+    assert not _answer_replies(fixture.fake_client)
     assert "burst final" in json.dumps(_answer_cards(fixture.fake_client)[-1]["content"])
     assert fixture.fake_client.text_replies == []
     await _wait_for_dispatch_settlement_and_close(
@@ -2372,8 +2384,51 @@ async def test_group_public_policy_enabled_allows_group_turn(
     )
 
 
+@pytest.mark.parametrize(
+    ("preference", "selection", "expected_index"),
+    [
+        (None, None, 0),
+        (1, None, 1),
+        ("ws_missing", "ws_revoked", 0),
+        (0, 1, 1),
+    ],
+    ids=["first-space", "web-preference", "stale-spaces", "explicit-channel-selection"],
+)
+async def test_team_feishu_starts_original_message_in_default_space(
+    tmp_path, monkeypatch, initialize_migrated_core_database, preference, selection, expected_index
+):
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=2)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    users = bridge.app.state.user_store
+    spaces = await users.list_workspaces_for_user(fixture.user.id, team_id=bridge.team_id)
+    ordered_ids = [space["workspace_id"] for space in spaces]
+    if preference is not None:
+        await users.set_user_preference_key(
+            fixture.user.id, "last_workspace_id", ordered_ids[preference] if isinstance(preference, int) else preference
+        )
+    await fixture.feishu_store.upsert_binding(
+        tenant_key="tenant_1", open_id="ou_user", union_id=None, email=None, bowhead_user_id=fixture.user.id, binding_method="verified"
+    )
+    scope = {"tenant_key": "tenant_1", "chat_id": "oc_chat", "open_id": "ou_user"}
+    if selection is not None:
+        await fixture.feishu_store.upsert_workspace_binding(
+            **scope, bowhead_user_id=fixture.user.id, workspace_id=ordered_ids[selection] if isinstance(selection, int) else selection
+        )
+    prior_selection = await fixture.feishu_store.get_workspace_binding(**scope)
+    original_text = "看看上个月的销售额"
+    result = await bridge.handle_message_event(_message_event(content={"text": original_text}))
+
+    assert result["status"] == "started"
+    await _wait_for(lambda: len(fixture.orchestrator.requests) == 1)
+    request = fixture.orchestrator.requests[0]
+    assert (request.text, request.workspace_id, request.team_id) == (original_text, ordered_ids[expected_index], bridge.team_id)
+    assert await fixture.feishu_store.get_workspace_binding(**scope) == prior_selection
+    await _wait_for_dispatch_settlement_and_close(fixture.orchestrator, request.turn_id)
+
+
 @pytest.mark.asyncio
-async def test_multi_workspace_requires_picker_then_uses_selected_binding(
+async def test_legacy_multi_workspace_requires_picker_then_uses_selected_binding(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
     initialize_migrated_core_database,
@@ -2461,7 +2516,7 @@ async def test_switch_workspace_command_prompts_picker_without_starting_turn(
     )
 
     result = await fixture.bridge.handle_message_event(
-        _message_event(content={"text": "/switch workspace"}),
+        _message_event(content={"text": "/space"}),
     )
 
     assert result["status"] == "needs_workspace"
@@ -2488,7 +2543,8 @@ async def test_switch_workspace_command_prompts_picker_without_starting_turn(
         chat_id="oc_chat",
         open_id="ou_user",
     )
-    assert switch_click["toast"] == {"type": "success", "content": "Space switched. Send your question again."}
+    name = f"Workspace {fixture.workspace_ids.index(actions[1]['value']['workspace_id'])}"
+    assert switch_click["toast"] == {"type": "success", "content": f"Switched to the Space “{name}”. Send your question."}
     assert selected is not None
     assert selected.workspace_id == actions[1]["value"]["workspace_id"]
 
@@ -2519,7 +2575,8 @@ async def test_switch_workspace_picker_follows_message_language_not_account_colu
     switch_click = await fixture.bridge.handle_card_callback(
         {"tenant_key": "tenant_1", "event": {"operator": {"operator_id": {"open_id": "ou_user"}}, "action": {"value": actions[0]["value"]}}}
     )
-    assert switch_click["toast"] == {"type": "success", "content": "已切换空间，请重新发送问题。"}
+    name = f"Workspace {fixture.workspace_ids.index(actions[0]['value']['workspace_id'])}"
+    assert switch_click["toast"] == {"type": "success", "content": f"已切换到空间「{name}」，请发送你的问题。"}
 
 
 @pytest.mark.asyncio
@@ -2742,6 +2799,111 @@ async def test_clarification_callback_requires_clicker_and_resolves_owner(
 
 
 @pytest.mark.asyncio
+async def test_team_feishu_dropdown_resumes_with_current_space_access(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    initialize_migrated_core_database,
+) -> None:
+    from bowhead_gateway import turn_service
+
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    user_id, workspace_id = fixture.user.id, fixture.workspace_ids[0]
+    session_id, turn_id = "feishu:tenant_1:oc_chat:ou_user", "turn_dropdown_scope"
+    store = ClarificationStore(fixture.feishu_store.db_path)
+    await store.initialize()
+    bridge.app.state.clarification_store = store
+    await fixture.feishu_store.upsert_binding(
+        tenant_key="tenant_1", open_id="ou_user", union_id=None, email=None, bowhead_user_id=user_id, binding_method="verified"
+    )
+    binding = await fixture.feishu_store.get_binding(tenant_key="tenant_1", open_id="ou_user")
+    assert binding is not None
+    card = await store.put(
+        turn_id=turn_id,
+        session_id=session_id,
+        user_id=user_id,
+        workspace_id=workspace_id,
+        token="",
+        rationale="Select a metric",
+        kind="options",
+        candidates=[ClarificationCandidate(value="sales", label="Sales")],
+        resume_context={
+            "session_id": session_id,
+            "team_id": bridge.team_id,
+            "user_text": "Compare metrics",
+            "access_context": {"workspace_role": "admin"},
+        },
+    )
+    monkeypatch.setattr(fixture.orchestrator.session_store, "is_turn_resume_ready", AsyncMock(return_value=True))
+    spawn = AsyncMock(return_value=SimpleNamespace(execution_generation=2))
+    monkeypatch.setattr(turn_service, "spawn_resume_turn", spawn)
+    callback = {
+        "header": {"tenant_key": "tenant_1"},
+        "event": {
+            "operator": {"open_id": "ou_user"},
+            "action": {
+                "option": "sales",
+                "value": {
+                    "bowhead_action": "clarification_resolve",
+                    "request_id": card.request_id,
+                    "turn_id": turn_id,
+                    "allowed_open_id": "ou_user",
+                    "binding_version": binding.created_at,
+                    "single_choice": True,
+                },
+            },
+        },
+    }
+
+    user_store = bridge.app.state.user_store
+    primary_team = await user_store.create_team(name="Other Team")
+    get_user = user_store.get_user
+
+    async def get_user_with_other_primary_team(user_id, **kwargs):
+        user = await get_user(user_id, **kwargs)
+        return replace(user, team_id=primary_team.id) if user else None
+
+    monkeypatch.setattr(user_store, "get_user", get_user_with_other_primary_team)
+    assert await user_store.remove_member(workspace_id, user_id)
+    denied = await bridge.handle_card_callback(callback)
+    assert denied["toast"]["type"] == "warning"
+    pending = await store.get(card.request_id)
+    assert pending is not None and pending.status == "pending" and pending.chosen_value is None
+    spawn.assert_not_awaited()
+
+    await user_store.add_member(workspace_id=workspace_id, user_id=user_id, role="member")
+    async with open_shared_ctx(user_store.db_path) as db:
+        await db.execute("UPDATE teams SET team_credit_balance = 0 WHERE id = ?", (bridge.team_id,))
+        await db.commit()
+    exhausted = await bridge.handle_card_callback(callback)
+    assert exhausted["toast"]["content"] == im_error_message("team_pool_exhausted", "en-US")
+    pending = await store.get(card.request_id)
+    assert pending is not None and pending.status == "pending"
+    spawn.assert_not_awaited()
+
+    async with open_shared_ctx(user_store.db_path) as db:
+        await db.execute("UPDATE teams SET team_credit_balance = 1 WHERE id = ?", (bridge.team_id,))
+        await db.execute("UPDATE teams SET team_credit_balance = 0 WHERE id = ?", (primary_team.id,))
+        await db.commit()
+    accepted = await bridge.handle_card_callback(callback)
+    assert accepted["toast"]["type"] == "success"
+    resolved = await store.get(card.request_id)
+    assert resolved is not None and resolved.status == "resolved" and resolved.chosen_value == "sales"
+    spawn.assert_awaited_once()
+    request = spawn.await_args.args[1]
+    assert (request.turn_id, request.session_id) == (turn_id, session_id)
+    assert request.text == "Compare metrics"
+    assert json.loads(request.resume_answer_context) == {
+        "clarification_responses": [{"clarification_id": card.request_id, "answers": [], "skipped": False, "legacy_selected_values": ["sales"]}]
+    }
+    assert request.access_context["user_id"] == user_id
+    assert request.access_context["workspace_id"] == workspace_id
+    assert request.access_context["team_id"] == bridge.team_id
+    assert request.access_context["workspace_role"] == "member"
+
+
+@pytest.mark.asyncio
 async def test_clarification_readiness_failure_keeps_feishu_choice_pending(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2936,37 +3098,294 @@ async def test_clarification_terminal_surface_guard_blocks_source_write(
 
 
 @pytest.mark.asyncio
-async def test_lifecycle_rejection_sends_finite_error_card_without_turn(
+async def test_feishu_delivers_published_office_files_and_falls_back_per_file(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, initialize_migrated_core_database
+) -> None:
+    from bowhead_gateway.feishu.attachments import FILE_LIMIT
+    from bowhead_gateway.feishu.client import FeishuAPIError
+
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    fixture.bridge.app_config_resolver = SimpleNamespace(public_base="https://example.com/nested/bowhead")
+    formats = {
+        "art_pdf": ("report.pdf", "application/pdf"),
+        "art_word": ("report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "art_excel": ("report.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "art_deck": ("report.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "art_csv": ("report.csv", "text/csv"),
+        "art_upload_fails": ("unavailable.pdf", "application/pdf"),
+        "art_reply_fails": ("refused.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "art_large": ("large.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "art_input": ("source.pdf", "application/pdf"),
+        "art_other": ("someone-elses.pdf", "application/pdf"),
+    }
+    artifacts = {
+        aid: SimpleNamespace(
+            id=aid,
+            filename=filename,
+            mime=mime,
+            size=FILE_LIMIT + 1 if aid == "art_large" else len(b"file content"),
+            path=aid,
+            kind="user_upload" if aid == "art_input" else "deliverable",
+            producer_kind=None,
+            created_by="other_user" if aid == "art_other" else fixture.user.id,
+            workspace_id=fixture.workspace_ids[0],
+        )
+        for aid, (filename, mime) in formats.items()
+    }
+    fixture.orchestrator.inline_artifacts = [{"id": aid, "kind": "file"} for aid in (*formats, "art_deck")]
+    file_store = SimpleNamespace(
+        get_result_artifact_for_scope=AsyncMock(side_effect=lambda *, artifact_id, **_: artifacts.get(artifact_id)),
+        backend=SimpleNamespace(read_bounded=AsyncMock(return_value=b"file content")),
+    )
+    fixture.bridge.app.state.artifact_store = file_store
+
+    async def upload_file(*, filename, **_kwargs):
+        if filename == "unavailable.pdf":
+            raise FeishuAPIError("Upload refused")
+        return f"key-{filename}"
+
+    upload = AsyncMock(side_effect=upload_file)
+    monkeypatch.setattr(fixture.fake_client, "upload_file", upload, raising=False)
+    original_reply = fixture.fake_client.reply_message
+
+    async def reply(**kwargs):
+        if kwargs["msg_type"] == "file" and kwargs["content"]["file_key"] == "key-refused.docx":
+            raise FeishuAPIError("File reply refused")
+        return await original_reply(**kwargs)
+
+    monkeypatch.setattr(fixture.fake_client, "reply_message", reply)
+    result = await fixture.bridge.handle_message_event(_message_event(content={"text": "把成果文件发给我"}))
+    assert result["status"] == "started"
+    await asyncio.wait_for(asyncio.gather(*fixture.bridge._mirror_tasks), timeout=5)
+
+    native = fixture.fake_client.text_replies
+    assert [message["content"]["file_key"] for message in native] == [
+        "key-report.pdf",
+        "key-report.docx",
+        "key-report.xlsx",
+        "key-report.pptx",
+        "key-report.csv",
+    ]
+    assert all(message["msg_type"] == "file" and message["message_id"] == "om_msg" for message in native)
+    assert {call.kwargs["filename"] for call in upload.await_args_list} == {
+        "report.pdf",
+        "report.docx",
+        "report.xlsx",
+        "report.pptx",
+        "report.csv",
+        "unavailable.pdf",
+        "refused.docx",
+    }
+    fallback = [message for message in fixture.fake_client.card_replies if (message["uuid"] or "").startswith("feishu_file_web_")]
+    assert len(fallback) == 3
+    for message, artifact_id in zip(fallback, ("art_upload_fails", "art_reply_fails", "art_large"), strict=True):
+        assert message["message_id"] == "om_msg"
+        assert f"https://example.com/nested/bowhead/?session={result['session_id']}&result={artifact_id}&mode=preview" in json.dumps(
+            message["content"]
+        )
+    assert _answer_cards(fixture.fake_client)
+    link = await fixture.feishu_store.get_turn_link(result["turn_id"])
+    assert link is not None and sorted(link.meta["result_files"].values()) == ["fallback"] * 3 + ["sent"] * 5
+
+    # Rebuilding a mirror keeps delivery receipts on the persisted Turn link.
+    await fixture.feishu_store.upsert_turn_link(
+        turn_id=link.turn_id,
+        session_id=link.session_id,
+        tenant_key=link.tenant_key,
+        chat_id=link.chat_id,
+        sender_open_id=link.sender_open_id,
+        source_message_id=link.source_message_id,
+        meta={key: value for key, value in link.meta.items() if key != "result_files"},
+    )
+    turn = await fixture.orchestrator.session_store.get_turn(result["turn_id"])
+    await fixture.bridge._report_turn_without_events(
+        turn,
+        card_message_id=None,
+        source_message_id="om_msg",
+        tenant_key="tenant_1",
+        sender_open_id="ou_user",
+        locale="zh-CN",
+        answer_locale="zh-CN",
+        router=None,
+    )
+    assert len(fixture.fake_client.text_replies) == 5
+    assert upload.await_count == 7
+
+
+@pytest.mark.asyncio
+async def test_new_feishu_message_starts_a_fresh_session_after_clear(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
     initialize_migrated_core_database,
 ) -> None:
     fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
-
-    class RejectingLifecycle:
-        async def revive(self, **_kwargs):
-            raise SessionLifecycleError("terminal_protocol_future_version")
-
-    fixture.bridge.app.state.session_lifecycle_coordinator = RejectingLifecycle()
-
-    result = await fixture.bridge.handle_message_event(_message_event(content={"text": "继续分析"}))
-
-    assert result == {
-        "status": "rejected",
-        "code": "terminal_protocol_future_version",
-    }
+    store = fixture.orchestrator.session_store
+    event = _message_event()
+    inbound = parse_message_event(event)
+    assert inbound is not None
+    previous_id = fixture.bridge._session_id(inbound, user_id=fixture.user.id, workspace_id=fixture.workspace_ids[0])
+    await store.ensure_session(session_id=previous_id, user_id=fixture.user.id, workspace_id=fixture.workspace_ids[0])
+    clear = _message_event(content={"text": "/clear"})
+    clear["event"]["message"]["message_id"] = "om_clear"
+    assert await fixture.bridge.handle_message_event(clear) == {"status": "clear_handled"}
     assert fixture.orchestrator.requests == []
-    assert fixture.fake_client.card_replies
-    card_text = json.dumps(
-        fixture.fake_client.card_replies[-1]["content"],
-        ensure_ascii=False,
-    )
-    assert "该会话由更新版本的服务写入" in card_text
-    assert "secret" not in card_text
+    assert fixture.fake_client.text_replies[-1]["content"]["text"].startswith("Conversation cleared. You’re in Workspace 0.")
+
+    result = await fixture.bridge.handle_message_event(event)
+
+    assert result["status"] == "started"
+    new_id = result["session_id"]
+    assert new_id != previous_id
+    assert (await store.get_session(previous_id)).deleted_at is not None
+    assert (await store.get_session(new_id)).deleted_at is None
+    await _wait_for(lambda: len(_answer_cards(fixture.fake_client)) == 1)
+
+    event = _message_event(content={"text": "Follow up"})
+    event["event"]["message"]["message_id"] = "om_follow_up"
+    follow_up = await fixture.bridge.handle_message_event(event)
+
+    assert follow_up == {"status": "buffered", "turn_id": result["turn_id"]}
 
 
 @pytest.mark.asyncio
-async def test_clarification_resume_rejection_returns_warning_not_false_success(
+@pytest.mark.parametrize("send_fails", [False, True], ids=["delivered", "delivery-failed"])
+async def test_feishu_new_binding_gets_one_private_space_tip_before_processing(
+    tmp_path, monkeypatch, initialize_migrated_core_database, send_fails
+) -> None:
+    from importlib import import_module
+
+    from bowhead_gateway.feishu.config import FeishuAppConfig
+
+    monkeypatch.setenv("BOWHEAD_FERNET_KEY", Fernet.generate_key().decode())
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1, group_public=True)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    bridge.app.state.feishu_event_store = fixture.feishu_store
+    channel = FeishuChannel(bridge.app, str(fixture.feishu_store.db_path), "https://open.feishu.cn")
+    ddl = (
+        *import_module("bowhead_core.migrations.versions.0244_feishu_connections").DDL,
+        *import_module("bowhead_core.migrations.versions.0245_feishu_binding_revocations").DDL,
+        *import_module("bowhead_core.migrations.versions.0247_im_space_intro").FEISHU_DDL,
+    )
+    async with open_shared_ctx(channel.connections.db_path) as db:
+        for statement in ddl:
+            await db.execute(statement)
+        await db.commit()
+    connection = await channel.connections.save(
+        bridge.team_id,
+        FeishuAppConfig(enabled=True, app_id="cli_intro", bot_open_id="ou_bot", group_public_answers_enabled=True),
+        "https://bowhead.example",
+        None,
+    )
+    monkeypatch.setattr(channel, "bridge", lambda _: bridge)
+    monkeypatch.setattr(bridge, "lookup_directory_emails", AsyncMock(return_value=(fixture.user.email,)))
+
+    async def send_private(**_kwargs):
+        assert not fixture.orchestrator.requests and not fixture.fake_client.card_replies
+        if send_fails:
+            raise RuntimeError("Provider unavailable")
+        return {}
+
+    send = AsyncMock(side_effect=send_private)
+    monkeypatch.setattr(fixture.fake_client, "send_message", send, raising=False)
+    for index, question in enumerate(("Show sales", "Show profit"), start=1):
+        event = _message_event(
+            chat_type="group", content={"text": f"@_user_1 {question}"}, mentions=[{"key": "@_user_1", "id": {"open_id": "ou_bot"}}]
+        )
+        event["header"].update(app_id=connection.config.app_id, event_id=f"evt_intro_{index}")
+        event["event"]["message"]["message_id"] = f"om_intro_{index}"
+        event["event"]["message"]["chat_id"] = f"oc_intro_{index}"
+        await channel.receive(connection, event)
+        queued = await channel.connections.next_event()
+        assert queued is not None
+        await channel._deliver(*queued)
+        await _wait_for(lambda expected=index: len(fixture.orchestrator.requests) == expected)
+        request = fixture.orchestrator.requests[-1]
+        assert request.text == question
+        await _wait_for_dispatch_settlement_and_close(fixture.orchestrator, request.turn_id)
+
+    send.assert_awaited_once()
+    assert send.await_args.kwargs["receive_id"] == "ou_user"
+    assert send.await_args.kwargs["content"] == {"text": "I’ll handle this task in Workspace 0. To switch Spaces later, send /space."}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_session", [True, False], ids=["existing-session", "empty"])
+async def test_feishu_clear_deletes_only_the_original_session_on_inbox_retry(
+    tmp_path, monkeypatch, initialize_migrated_core_database, has_session
+) -> None:
+    from importlib import import_module
+
+    from bowhead_core.user_settings_store import UserSettingsStore
+    from bowhead_gateway.feishu.config import FeishuAppConfig
+    from bowhead_gateway.turn_service import current_im_session_id
+
+    monkeypatch.setenv("BOWHEAD_FERNET_KEY", Fernet.generate_key().decode())
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1, group_public=True)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    bridge.app.state.feishu_event_store = fixture.feishu_store
+    bridge.app.state.member_resolver = None
+    settings = UserSettingsStore(fixture.feishu_store.db_path)
+    await settings.init()
+    await settings.set(fixture.user.id, "ui_language", "zh-CN")
+    bridge.app.state.user_settings_store = settings
+    channel = FeishuChannel(bridge.app, str(fixture.feishu_store.db_path), "https://open.feishu.cn")
+    async with open_shared_ctx(channel.connections.db_path) as db:
+        for statement in import_module("bowhead_core.migrations.versions.0244_feishu_connections").DDL:
+            await db.execute(statement)
+        await db.commit()
+    connection = await channel.connections.save(
+        bridge.team_id, FeishuAppConfig(enabled=True, app_id="cli_clear", bot_open_id="ou_bot"), "https://bowhead.example", None
+    )
+    monkeypatch.setattr(channel, "bridge", lambda _: bridge)
+    event = _message_event(chat_type="group", content={"text": "@_user_1 /clear"}, mentions=[{"key": "@_user_1", "id": {"open_id": "ou_bot"}}])
+    event["header"]["app_id"] = connection.config.app_id
+    tenant_key = f"{connection.id}:{connection.config.app_id}:tenant_1"
+    await fixture.feishu_store.upsert_binding(
+        tenant_key=tenant_key, open_id="ou_user", union_id=None, email=None, bowhead_user_id=fixture.user.id, binding_method="manual"
+    )
+    await channel.receive(connection, event)
+    queued = await channel.connections.next_event()
+    assert queued is not None
+    inbound = parse_message_event(queued[3], bot_open_id="ou_bot")
+    assert inbound is not None
+    store = fixture.orchestrator.session_store
+    scope = {"user_id": fixture.user.id, "workspace_id": fixture.workspace_ids[0]}
+    original = bridge._session_id(inbound, **scope)
+    if has_session:
+        await store.ensure_session(session_id=original, **scope)
+    send_private = AsyncMock(side_effect=[RuntimeError("Delivery unavailable"), {}])
+    monkeypatch.setattr(fixture.fake_client, "send_message", send_private, raising=False)
+
+    await channel._deliver(*queued)
+
+    original_session = await store.get_session(original)
+    if has_session:
+        assert original_session is not None and original_session.deleted_at is not None
+    else:
+        assert original_session is None
+    replacement = await current_im_session_id(fixture.orchestrator, original, "s_feishu_")
+    assert (replacement != original) == has_session
+    assert await store.get_session(replacement) is None
+    await store.ensure_session(session_id=replacement, **scope)
+    async with open_shared_ctx(channel.connections.db_path) as db:
+        await db.execute("UPDATE feishu_inbox SET due_at=0")
+        await db.commit()
+    await channel._deliver(*(await channel.connections.next_event()))
+
+    assert (await store.get_session(replacement)).deleted_at is None
+    assert not fixture.orchestrator.requests
+    assert not fixture.fake_client.card_replies and not fixture.fake_client.text_replies
+    assert send_private.await_count == 2
+    assert send_private.await_args.kwargs["receive_id"] == "ou_user"
+    assert [call.kwargs["content"]["text"] for call in send_private.await_args_list] == [
+        "当前对话已清除。你现在在「Workspace 0」空间，发条新消息就能开启新对话。"
+    ] * 2
+
+
+@pytest.mark.asyncio
+async def test_feishu_clarification_cannot_resume_deleted_session(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
     initialize_migrated_core_database,
@@ -2983,42 +3402,28 @@ async def test_clarification_resume_rejection_returns_warning_not_false_success(
         bowhead_user_id=fixture.user.id,
         binding_method="email",
     )
-
-    class RejectingLifecycle:
-        async def revive(self, **_kwargs):
-            raise SessionLifecycleError("session_revive_blocked")
-
-    fixture.bridge.app.state.session_lifecycle_coordinator = RejectingLifecycle()
-
-    async def resume_ready(_turn_id: str) -> bool:
-        return True
-
-    monkeypatch.setattr(
-        fixture.orchestrator.session_store,
-        "is_turn_resume_ready",
-        resume_ready,
+    store = fixture.orchestrator.session_store
+    session_id = "feishu:tenant_1:oc_chat:ou_user"
+    workspace_id = fixture.workspace_ids[0]
+    await store.ensure_session(session_id=session_id, user_id=fixture.user.id, workspace_id=workspace_id)
+    deleted = await fixture.bridge.app.state.session_lifecycle_coordinator.soft_delete(
+        session_id=session_id,
+        actor_audit_ref=fixture.user.id,
+        request_id="delete-card-session",
+        require_idle=True,
     )
-    turn_log_store = TurnLogStore(str(fixture.feishu_store.db_path))
-    await turn_log_store.initialize()
-    fixture.bridge.app.state.turn_log_store = turn_log_store
-    registry = get_event_registry()
-    await registry.close("turn_resume_rejected")
-    monkeypatch.setattr(
-        registry,
-        "_default_log_sink",
-        OrderedTurnLogSink(turn_log_store),
-    )
+    assert deleted.changed
     clarification = await clarification_store.put(
         turn_id="turn_resume_rejected",
         user_id=fixture.user.id,
-        workspace_id=fixture.workspace_ids[0],
+        workspace_id=workspace_id,
         token="经营指标",
         rationale="请选择要分析的指标。",
         candidates=[ClarificationCandidate(value="营业额", label="营业额")],
         kind="options",
         resume_context={
-            "session_id": "feishu:tenant_1:oc_chat:ou_user",
-            "workspace_id": fixture.workspace_ids[0],
+            "session_id": session_id,
+            "workspace_id": workspace_id,
             "user_id": fixture.user.id,
             "member_uid": "member_1",
             "user_text": "继续分析营业额",
@@ -3044,11 +3449,11 @@ async def test_clarification_resume_rejection_returns_warning_not_false_success(
         }
     )
 
-    resolved = await clarification_store.get(clarification.request_id)
+    pending = await clarification_store.get(clarification.request_id)
     assert response["toast"]["type"] == "warning"
-    assert "选择已保存" in response["toast"]["content"]
-    assert "恢复先前任务" in response["toast"]["content"]
-    assert resolved is not None and resolved.status == "resolved"
+    assert "该会话已被删除" in response["toast"]["content"]
+    assert pending is not None and pending.status == "pending"
+    assert (await store.get_session(session_id)).deleted_at is not None
     assert fixture.orchestrator.requests == []
 
 
@@ -3327,7 +3732,7 @@ async def _build_bridge_fixture(
     app.state.turn_log_store = turn_log_store
     app.state.orchestrator = orchestrator
     app.state.legacy_session_lifecycle_allowed = True
-    app.state.session_lifecycle_coordinator = _NoopSessionLifecycleCoordinator()
+    app.state.session_lifecycle_coordinator = SessionLifecycleCoordinator(session_store, TerminalProtocolStore(str(db_path)))
     app.state.member_resolver = StaticMemberResolver("member_1")
     app.state.datarc_connection_store = FakeDatarcConnectionStore(auth_key="team-key")
     app.state.datarc_client_factory = FakeDatarcClientFactory(object())
@@ -3512,14 +3917,33 @@ class FakeFeishuClient:
         )
         return {}
 
-    async def get_user_email(
+    async def get_user_emails(
         self,
         *,
         open_id: str,
         tenant_key: str | None = None,
-    ) -> str | None:
+    ) -> tuple[str, ...]:
         del tenant_key
-        return self.email
+        return (self.email,) if self.email else ()
+
+
+async def test_legacy_feishu_directory_lookup_skips_an_inactive_account():
+    disabled = SimpleNamespace(id="disabled", status="disabled")
+    active = SimpleNamespace(id="active", status="active", email_verified=True)
+    users = SimpleNamespace(get_user_by_email=AsyncMock(side_effect=[disabled, active]))
+    store = SimpleNamespace(get_binding=AsyncMock(return_value=None), upsert_binding=AsyncMock())
+    client = SimpleNamespace(get_user_emails=AsyncMock(return_value=("enterprise@example.com", "directory@example.com")))
+    bridge = FeishuTurnBridge(
+        app=SimpleNamespace(state=SimpleNamespace(user_store=users)),
+        client=client,
+        store=store,
+        config=FeishuSecurityConfig(bot_open_id="ou_bot"),
+    )
+    inbound = parse_message_event(_message_event(content={"text": "Check sales"}))
+    assert inbound is not None
+    _, user, email, outcome = await bridge._resolve_user_context(inbound)
+    assert (user, email, outcome) == (active, "directory@example.com", "ok")
+    assert store.upsert_binding.await_args.kwargs["bowhead_user_id"] == active.id
 
 
 class _StubTeamRouterRegistry:
@@ -3630,6 +4054,7 @@ class FakeOrchestrator:
     session_store: SessionStore
     requests: list[TurnRequest] | None = None
     inline_artifacts: list[dict[str, Any]] | None = None
+    final_answer: str = "这是最终答案"
 
     def __post_init__(self) -> None:
         if self.requests is None:
@@ -3667,9 +4092,7 @@ class FakeOrchestrator:
                 payload={"step_id": "s1", "state": "success", "output_preview": "ok"},
             )
         )
-        final_payload: dict[str, Any] = {"text": "这是最终答案"}
-        if self.inline_artifacts:
-            final_payload["inline_artifacts"] = self.inline_artifacts
+        final_payload: dict[str, Any] = {"text": self.final_answer}
         await bus.emit(
             OrchestratorEvent(
                 event_type="final_answer",
@@ -3677,10 +4100,14 @@ class FakeOrchestrator:
                 payload=final_payload,
             )
         )
+        if self.inline_artifacts:
+            await bus.emit(
+                OrchestratorEvent(event_type="lead.final.payload", turn_id=req.turn_id, payload={"inline_artifacts": self.inline_artifacts})
+            )
         assert await self.session_store.mark_completed(
             turn_id=req.turn_id,
             intent=IntentType.LOOKUP.value,
-            final_answer="这是最终答案",
+            final_answer=self.final_answer,
             tokens_input=0,
             tokens_output=0,
             cost_usd=0.0,
@@ -3696,7 +4123,7 @@ class FakeOrchestrator:
             turn_id=req.turn_id,
             status=TurnStatus.COMPLETED,
             intent=IntentType.LOOKUP,
-            final_answer="这是最终答案",
+            final_answer=self.final_answer,
         )
 
 
@@ -3849,8 +4276,18 @@ def _fixture_raw_body(fixture: dict[str, Any]) -> bytes:
     raise AssertionError("fixture must include raw_body string or body object")
 
 
-def _answer_cards(client: FakeFeishuClient) -> list[dict[str, Any]]:
+def _answer_replies(client: FakeFeishuClient) -> list[dict[str, Any]]:
     return [reply for reply in client.card_replies if str(reply.get("uuid") or "").startswith("feishu_answer_")]
+
+
+def _answer_cards(client: FakeFeishuClient) -> list[dict[str, Any]]:
+    initial_cards = {f"card_{i}": reply for i, reply in enumerate(client.card_replies, start=1)}
+    updates = [
+        {**initial_cards[patch["message_id"]], "content": patch["card"]}
+        for patch in client.patches
+        if patch["message_id"] in initial_cards and any(element["tag"] == "markdown" for element in patch["card"]["elements"])
+    ]
+    return updates + _answer_replies(client)
 
 
 async def test_bridge_replies_unconfigured_card_and_skips_turn(
@@ -3878,11 +4315,22 @@ async def test_bridge_replies_unconfigured_card_and_skips_turn(
     [
         (
             "de-DE",
-            "Der Raum wurde gewechselt. Senden Sie Ihre Frage erneut.",
+            "Sie sind jetzt im Space „Workspace 0“. Senden Sie Ihre Frage.",
             "Ihre Auswahl wurde übermittelt.",
             "Schließen Sie diese Genehmigung in Bowhead Web ab.",
         ),
-        ("fr-FR", "L’espace a été changé. Renvoyez votre question.", "Votre choix a été envoyé.", "Effectuez cette approbation dans Bowhead Web."),
+        (
+            "fr-FR",
+            "Vous êtes maintenant dans l’espace « Workspace 0 ». Envoyez votre question.",
+            "Votre choix a été envoyé.",
+            "Effectuez cette approbation dans Bowhead Web.",
+        ),
+        (
+            "es-ES",
+            "Ahora estás en el espacio «Workspace 0». Envía tu pregunta.",
+            "Tu selección se ha enviado.",
+            "Completa esta aprobación en Bowhead Web.",
+        ),
     ],
 )
 async def test_card_snapshot_then_saved_preference_reach_real_card_callbacks(
@@ -3970,15 +4418,14 @@ async def test_card_snapshot_then_saved_preference_reach_real_card_callbacks(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "locale, processing, answer",
-    [("de-DE", "Bowhead arbeitet", "Abschließende Bowhead-Antwort"), ("fr-FR", "Bowhead travaille", "Réponse finale de Bowhead")],
+    "locale, processing",
+    [("de-DE", "Bowhead arbeitet"), ("fr-FR", "Bowhead travaille")],
 )
 async def test_saved_interface_language_reaches_mirrored_cards_and_answer_language_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     locale: str,
     processing: str,
-    answer: str,
     initialize_migrated_core_database,
 ) -> None:
     from bowhead_core.team_settings_store import TeamSettingsStore
@@ -3996,7 +4443,7 @@ async def test_saved_interface_language_reaches_mirrored_cards_and_answer_langua
     assert result["status"] == "started"
     await _wait_for(lambda: len(_answer_cards(fixture.fake_client)) == 1)
     assert fixture.fake_client.card_replies[0]["content"]["header"]["title"]["content"] == processing
-    assert _answer_cards(fixture.fake_client)[0]["content"]["header"]["title"]["content"] == answer
+    assert "header" not in _answer_cards(fixture.fake_client)[0]["content"]
     request = fixture.orchestrator.requests[0]
     assert request.language_context.ui_language == locale
     assert request.language_context.output_language == locale
@@ -4025,14 +4472,27 @@ async def test_saved_interface_language_reaches_mirrored_cards_and_answer_langua
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "title"),
+    [
+        ("From January to November, foot traffic fell 2.53% year over year.", "Jan–Nov foot traffic fell 2.53% year over year"),
+        ("Select a calendar month in the date picker to see its foot traffic.", "Viewing monthly foot traffic"),
+        ("The result is ready.", ""),
+    ],
+)
 async def test_answer_card_title_follows_answer_language_while_other_cards_follow_interface(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     initialize_migrated_core_database,
+    answer: str,
+    title: str,
 ) -> None:
     from bowhead_core.user_settings_store import UserSettingsStore
 
     fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1, locale="zh-CN")
+    fixture.orchestrator.final_answer = answer
+    invoke = AsyncMock(return_value=SimpleNamespace(content=title))
+    monkeypatch.setattr(_StubTeamRouterRegistry, "get", AsyncMock(return_value=SimpleNamespace(invoke=invoke)))
     settings = UserSettingsStore(fixture.feishu_store.db_path)
     await settings.init()
     await settings.set(fixture.user.id, "ui_language", "zh-CN")
@@ -4044,16 +4504,109 @@ async def test_answer_card_title_follows_answer_language_while_other_cards_follo
     request = fixture.orchestrator.requests[0]
     assert (request.language_context.ui_language, request.language_context.output_language) == ("zh-CN", "en-US")
     assert fixture.fake_client.card_replies[0]["content"]["header"]["title"]["content"] == "Bowhead 正在处理"
-    assert _answer_cards(fixture.fake_client)[0]["content"]["header"]["title"]["content"] == "Bowhead final answer"
+    card = _answer_cards(fixture.fake_client)[0]["content"]
+    if title:
+        assert card["header"]["title"]["content"] == title
+    else:
+        assert "header" not in card
+    assert fixture.orchestrator.final_answer in json.dumps(card)
+    invoke.assert_awaited_once()
+    role, title_request = invoke.await_args.args
+    assert role == "narrative" and "en-US" in title_request.system
+    assert "otherwise name the topic" in title_request.system
+    assert title_request.messages[0].content == fixture.orchestrator.final_answer
+    link = await fixture.feishu_store.get_turn_link(request.turn_id)
+    assert link.meta["result_title"] == title
+    assert await fixture.bridge._result_title(link, fixture.orchestrator.final_answer, "en-US", request.team_router) == title
+    invoke.assert_awaited_once()
     await _wait_for_dispatch_settlement_and_close(fixture.orchestrator, request.turn_id)
+    turn = await fixture.orchestrator.session_store.get_turn(request.turn_id)
+    await fixture.bridge._report_turn_without_events(
+        turn,
+        card_message_id=link.card_message_id,
+        source_message_id=link.source_message_id,
+        tenant_key=link.tenant_key,
+        sender_open_id=link.sender_open_id,
+        locale="zh-CN",
+        answer_locale="en-US",
+        router=request.team_router,
+    )
+    assert _answer_cards(fixture.fake_client)[-1]["content"].get("header") == card.get("header")
+    invoke.assert_awaited_once()
 
 
-def test_feishu_answer_card_uses_answer_locale_for_title_and_empty_fallback() -> None:
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["patch", "entity", "refused", "missing", "too_long"])
+async def test_feishu_recovers_the_persisted_answer_in_the_existing_card_when_possible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, initialize_migrated_core_database, delivery: str
+) -> None:
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    client = fixture.fake_client
+    answer = "Sales grew.\n\n- North grew.\n- South held steady."
+    if delivery == "too_long":
+        answer += "\n" + "报" * renderer.MAX_CARD_MARKDOWN_CHARS
+    turn = SimpleNamespace(id="t_answer", session_id="s_chat", status="completed", final_answer=answer)
+    card_message_id = None if delivery == "missing" else "om_progress"
+    await fixture.feishu_store.upsert_turn_link(
+        turn_id=turn.id,
+        session_id=turn.session_id,
+        tenant_key="tenant_1",
+        chat_id="oc_chat",
+        sender_open_id="ou_user",
+        source_message_id="om_source",
+        card_message_id=card_message_id,
+        meta={"card_entity_id": "card_entity"} if delivery == "entity" else {},
+    )
+    replace_card = AsyncMock()
+    monkeypatch.setattr(client, "replace_card_entity", replace_card, raising=False)
+    if delivery == "refused":
+        monkeypatch.setattr(client, "patch_card", AsyncMock(side_effect=RuntimeError("Card update refused")))
+
+    await fixture.bridge._report_turn_without_events(
+        turn,
+        card_message_id=card_message_id,
+        source_message_id="om_source",
+        tenant_key="tenant_1",
+        sender_open_id="ou_user",
+        locale="en-US",
+        answer_locale="en-US",
+        router=None,
+    )
+    link = await fixture.feishu_store.get_turn_link(turn.id)
+    assert link is not None
+    if delivery == "too_long":
+        assert not _answer_replies(client)
+        assert "".join(reply["content"]["text"] for reply in client.text_replies) == answer
+        assert link.answer_message_id == "text_1"
+        assert client.patches[0]["message_id"] == card_message_id
+        return
+    if delivery == "entity":
+        replace_card.assert_awaited_once()
+        card = replace_card.await_args.args[1]["body"]
+    elif delivery == "patch":
+        [patch] = client.patches
+        assert patch["message_id"] == card_message_id
+        card = patch["card"]
+    else:
+        [reply] = _answer_replies(client)
+        assert reply["message_id"] == "om_source"
+        card = reply["content"]
+    assert any(element.get("content") == answer for element in card["elements"])
+    assert not client.text_replies
+    if delivery in {"patch", "entity"}:
+        assert not _answer_replies(client)
+        assert link.answer_message_id == card_message_id
+    else:
+        assert link.answer_message_id == "card_1"
+
+
+def test_feishu_answer_card_omits_missing_title_and_localizes_empty_fallback() -> None:
     card = renderer.answer_card("", locale="zh-CN", answer_locale="en-US", sources_lines=["[1] a.md"])
     dumped = json.dumps(card, ensure_ascii=False)
-    assert card["header"]["title"]["content"] == "Bowhead final answer"
+    assert "header" not in card and "header" not in renderer.card_entity(card)
     assert "Done." in dumped and "**来源**" in dumped
-    assert renderer.answer_card("", locale="zh-CN")["header"]["title"]["content"] == "Bowhead 最终答案"
+    titled = renderer.answer_card("按月选择日期范围。", title="月度客流查询", locale="zh-CN")
+    assert renderer.card_entity(titled)["header"]["title"]["content"] == "月度客流查询"
 
 
 @pytest.mark.asyncio
@@ -4072,7 +4625,7 @@ async def test_unset_language_follows_the_feishu_message_then_the_previous_answe
     request = fixture.orchestrator.requests[0]
     assert (request.language_context.ui_language, request.language_context.output_language) == ("zh-CN", "zh-CN")
     assert fixture.fake_client.card_replies[0]["content"]["header"]["title"]["content"] == im_interface_message("processing_title", "zh-CN")
-    assert _answer_cards(fixture.fake_client)[0]["content"]["header"]["title"]["content"] == "Bowhead 最终答案"
+    assert "header" not in _answer_cards(fixture.fake_client)[0]["content"]
     await _wait_for_dispatch_settlement_and_close(fixture.orchestrator, request.turn_id)
 
     inbound = parse_message_event(_message_event(), bot_open_id="ou_bot")
@@ -4232,7 +4785,7 @@ async def test_message_buffered_during_a_turn_gets_its_continuation_answer(
     assert first["message_id"] == "om_msg"
     # The continuation answers the buffered message, with its own status card under it.
     assert follow_up["message_id"] == "om_msg_2"
-    assert follow_up["uuid"] == f"feishu_answer_{follow_up_turn_id}"
+    assert follow_up["uuid"] == f"feishu_card_{follow_up_turn_id}"
     assert "华东 60 万，华南 40 万" in json.dumps(follow_up["content"], ensure_ascii=False)
     status_cards = [reply for reply in fixture.fake_client.card_replies if reply["uuid"] == f"feishu_card_{follow_up_turn_id}"]
     assert [reply["message_id"] for reply in status_cards] == ["om_msg_2"]
@@ -4250,7 +4803,6 @@ async def test_continuation_that_never_starts_reports_its_persisted_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, initialize_migrated_core_database
 ) -> None:
     from bowhead_gateway.feishu import bridge as feishu_bridge
-    from bowhead_gateway.im.error_messages import im_error_message
 
     monkeypatch.setattr(feishu_bridge, "_UNSTARTED_TURN_CHECK_S", 0.01)
     fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
@@ -4284,39 +4836,298 @@ async def test_continuation_that_never_starts_reports_its_persisted_failure(
 
     status_card = next(reply for reply in fixture.fake_client.card_replies if reply["uuid"] == "feishu_card_t_child000001")
     assert status_card["message_id"] == "om_msg_2"
-    assert "按区域拆一下" in json.dumps(status_card["content"], ensure_ascii=False)
+    assert len(status_card["content"]["elements"]) == 1
     patch = fixture.fake_client.patches[-1]
     assert patch["message_id"] == "card_1"
     assert im_error_message("user_credit_exhausted", "en-US") in json.dumps(patch["card"], ensure_ascii=False)
     assert _answer_cards(fixture.fake_client) == []
 
 
-def test_streaming_card_includes_current_and_completed_tool_steps() -> None:
-    state = renderer.FeishuTurnCardState(
-        locale="zh-CN",
-        narrative="正在比较趋势",
-        steps={
-            "one": renderer.FeishuStepView("one", "读取数据", state="success"),
-            "two": renderer.FeishuStepView("two", "分析趋势"),
+def test_feishu_progress_keeps_one_current_block_across_both_card_formats() -> None:
+    state = renderer.FeishuTurnCardState(locale="zh-CN")
+    renderer.apply_event_to_state(state, "narrative.delta", {"delta": "准备查询销售情况。"})
+    renderer.apply_event_to_state(state, "step_started", {"step_id": "one", "header_zh": "读取数据"})
+    renderer.apply_event_to_state(state, "step_started", {"step_id": "two", "header_zh": "分析趋势", "input_preview": "对比本月和上月 +7 more"})
+
+    def check(expected: str) -> None:
+        assert renderer.answer_progress(state) == expected
+        card = renderer.turn_status_card(state)
+        assert len(card["elements"]) == 1
+        assert renderer.card_entity(card)["body"]["elements"] == [{"tag": "markdown", "content": expected}]
+
+    check("**分析趋势**\n对比本月和上月")
+    assert not renderer.apply_event_to_state(state, "step_done", {"step_id": "one", "output_preview": "查询统计"})
+    assert not renderer.apply_event_to_state(state, "step_progress", {"step_id": "two", "content_delta": "SELECT * FROM raw"})
+    check("**分析趋势**\n对比本月和上月")
+    assert renderer.apply_event_to_state(state, "step_done", {"step_id": "two", "state": "success"})
+    check("✓ **分析趋势**\n对比本月和上月")
+    renderer.apply_event_to_state(state, "narrative.delta", {"delta": "现在整理结果。"})
+    check("现在整理结果。")
+
+
+def test_feishu_failed_card_shows_localized_reason_only() -> None:
+    state = renderer.FeishuTurnCardState(locale="zh-CN")
+    renderer.apply_event_to_state(state, "step_started", {"step_id": "one", "header_zh": "读取数据"})
+    renderer.apply_event_to_state(state, "turn_failed", {"reason": "user_credit_exhausted", "message": "A raw provider error"})
+    card = renderer.turn_status_card(state)
+    assert card["header"]["template"] == "red"
+    assert card["elements"] == [renderer._markdown(im_error_message("user_credit_exhausted", "zh-CN"))]
+
+
+@pytest.mark.parametrize("delivery", ["entity", "patch", "web", "group", "rejected"])
+async def test_clarification_updates_task_card_or_uses_scoped_fallback(tmp_path, monkeypatch, initialize_migrated_core_database, delivery):
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    bridge = fixture.bridge
+    bridge.team_id = fixture.user.team_id
+    bridge.app_config_resolver = SimpleNamespace(public_base="https://bowhead.example/customer/bowhead")
+    client = fixture.fake_client
+    store = ClarificationStore(fixture.feishu_store.db_path)
+    await store.initialize()
+    bridge.app.state.clarification_store = store
+    tenant_key, open_id, turn_id = "tenant_1", "ou_user", "turn_select"
+    session_id = "feishu:tenant_1:oc_chat:ou_user"
+    await fixture.feishu_store.upsert_binding(
+        tenant_key=tenant_key,
+        open_id=open_id,
+        union_id=None,
+        email=None,
+        bowhead_user_id=fixture.user.id,
+        binding_method="verified",
+    )
+    binding = await fixture.feishu_store.get_binding(tenant_key=tenant_key, open_id=open_id)
+    clarification = await store.put(
+        turn_id=turn_id,
+        user_id=fixture.user.id,
+        workspace_id=fixture.workspace_ids[0],
+        session_id=session_id,
+        token="",
+        rationale="Lead clarification_ask: query 太模糊, 候选挑选或自定义",
+        kind="tool_context_select" if delivery == "group" else "options",
+        multi_select=delivery == "web",
+        candidates=[ClarificationCandidate(value=letter, label=letter) for letter in "abc"],
+    )
+    await fixture.feishu_store.upsert_turn_link(
+        turn_id=turn_id,
+        session_id=session_id,
+        tenant_key=tenant_key,
+        chat_id="oc_chat",
+        sender_open_id=open_id,
+        source_message_id="om_source",
+        card_message_id="om_progress",
+        meta={
+            "binding_version": binding.created_at,
+            "chat_type": "group" if delivery == "group" else "p2p",
+            "card_entity_id": "card_entity" if delivery in {"entity", "rejected"} else None,
         },
     )
-    text = renderer.answer_progress(state)
-    assert "✓ **读取数据**" in text
-    assert "• **分析趋势**" in text
-    assert "正在比较趋势" in text
+    entity_updates = []
+
+    async def replace_card(card_id, card, sequence, **kwargs):
+        if delivery == "rejected":
+            raise RuntimeError("CardKit unavailable")
+        entity_updates.append((card_id, card, sequence))
+
+    async def events():
+        payload = {"clarification_id": clarification.request_id}
+        if delivery in {"entity", "patch", "web"}:
+            payload["fallback_text"] = "Which letters fit your task?"
+        if delivery == "entity":
+            payload["questions"] = [{"type": "single_select", "question": "Which letter should we use?", "options": list("abc")}]
+        for seq in (10, 11):
+            yield OrchestratorEvent(
+                event_type="clarification_required",
+                turn_id=turn_id,
+                seq=seq,
+                payload=payload,
+            )
+        yield OrchestratorEvent(event_type="done", turn_id=turn_id, seq=12, payload={"status": "clarification_pending"})
+
+    monkeypatch.setattr(client, "replace_card_entity", replace_card, raising=False)
+    await bridge._mirror_turn_events(
+        turn_id=turn_id,
+        tenant_key=tenant_key,
+        card_message_id="om_progress",
+        source_message_id="om_source",
+        sender_open_id=open_id,
+        locale="en-US",
+        bus=SimpleNamespace(subscribe=events),
+    )
+    if delivery == "entity":
+        [(card_id, content, sequence)] = entity_updates
+        assert card_id == "card_entity" and sequence >= 80
+        assert [item["content"] for item in content["body"]["elements"] if item["tag"] == "markdown"] == ["Which letter should we use?"]
+        buttons = [item for item in content["body"]["elements"] if item["tag"] == "button"]
+        value = buttons[1]["behaviors"][0]["value"]
+        assert buttons[-1]["behaviors"][0]["default_url"].startswith("https://bowhead.example/customer/bowhead/?session=")
+    else:
+        if delivery == "group":
+            [record] = client.ephemeral_cards
+            assert record["open_id"] == open_id
+            assert client.patches == []
+            content = record["card"]
+        elif delivery == "rejected":
+            [record] = client.card_replies
+            assert record["uuid"] == f"feishu_clarify_{clarification.request_id}"
+            content = record["content"]
+        else:
+            [record] = client.patches
+            assert record["message_id"] == "om_progress"
+            content = record["card"]
+        buttons = [button for element in content["elements"] for button in element.get("actions", [])]
+        question_text = [element["text"]["content"] for element in content["elements"] if element["tag"] == "div"]
+        assert question_text == (["Which letters fit your task?"] if delivery in {"patch", "web"} else [])
+        if not question_text:
+            assert content["header"]["title"]["content"] == "Choose an option"
+        assert buttons[-1]["url"].startswith("https://bowhead.example/customer/bowhead/?session=")
+        if delivery == "web":
+            assert all("value" not in button for button in buttons)
+            value = None
+        else:
+            value = buttons[1]["value"]
+    assert buttons[-1]["text"]["content"] == ("Answer on the web" if delivery in {"web", "group"} else "Write your own answer on the web")
+    if delivery != "rejected":
+        assert client.card_replies == []
+    if value is not None:
+        assert value["binding_version"] == binding.created_at
+        assert value["chosen_value"] == "b"
+    if delivery == "patch":
+        result = await bridge.handle_card_callback(
+            {"tenant_key": tenant_key, "event": {"operator": {"open_id": open_id}, "action": {"value": value}}}
+        )
+        assert result["toast"]["type"] == "success"
+        resolved = await store.get(clarification.request_id)
+        assert resolved.chosen_values == ["b"]
+
+
+def test_clarification_dropdown_uses_choice_placeholder():
+    card = renderer.clarification_card(
+        {"candidates": [{"value": letter, "label": letter.upper()} for letter in "abcd"]},
+        allowed_open_id="ou_user",
+        locale="zh-CN",
+        native_selector=True,
+        web_url="https://bowhead.example/?session=s_test",
+    )
+
+    [selector_row, web_row] = card["elements"]
+    [selector] = selector_row["actions"]
+    assert selector["tag"] == "select_static"
+    assert selector["placeholder"]["content"] == "请选择一个选项"
+    assert [option["value"] for option in selector["options"]] == list("abcd")
+    assert web_row["actions"][0]["text"]["content"] == "在网页中回答"
+
+
+async def test_clarification_callback_leaves_resumed_progress_card_to_mirror():
+    client = SimpleNamespace(update_callback_card=AsyncMock())
+    bridge = SimpleNamespace(
+        client=client,
+        handle_card_callback=AsyncMock(return_value={"toast": {"type": "success", "content": "Submitted"}, "progress_message_id": "om_progress"}),
+    )
+    channel = FeishuChannel(None, ":memory:", "https://open.feishu.cn")
+    body = {
+        "header": {"tenant_key": "tenant_1"},
+        "event": {"token": "test", "operator": {"open_id": "ou_user"}, "context": {"open_message_id": "om_progress"}},
+    }
+    await channel._deliver_card(bridge, body)
+    client.update_callback_card.assert_not_awaited()
+    body["event"]["context"]["open_message_id"] = "om_fallback"
+    await channel._deliver_card(bridge, body)
+    client.update_callback_card.assert_awaited_once()
+
+
+async def test_space_selection_callback_preserves_the_full_space_name_as_plain_text():
+    name = "Regional reporting and analysis " * 2 + "[North]"
+    receipt = f"Switched to the Space “{name}”. Send your question."
+    client = SimpleNamespace(update_callback_card=AsyncMock())
+    bridge = SimpleNamespace(client=client, handle_card_callback=AsyncMock(return_value={"toast": {"type": "success", "content": receipt}}))
+    channel = FeishuChannel(None, ":memory:", "https://open.feishu.cn")
+    await channel._deliver_card(
+        bridge,
+        {
+            "header": {"tenant_key": "tenant_1"},
+            "event": {
+                "token": "test",
+                "operator": {"open_id": "ou_user"},
+                "action": {"value": {"bowhead_action": "workspace_select"}},
+            },
+        },
+    )
+    [element] = client.update_callback_card.await_args.kwargs["card"]["elements"]
+    assert element["text"] == {"tag": "plain_text", "content": receipt}
+
+
+@pytest.mark.parametrize("chat_type", ["p2p", "group"])
+async def test_resumed_card_sends_selection_receipt_then_final_result(tmp_path, monkeypatch, initialize_migrated_core_database, chat_type):
+    fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
+    bridge = fixture.bridge
+    turn_id, session_id = "turn_resumed_card", "feishu:resumed-card"
+    store = ClarificationStore(fixture.feishu_store.db_path)
+    await store.initialize()
+    bridge.app.state.clarification_store = store
+    card = await store.put(
+        turn_id=turn_id,
+        session_id=session_id,
+        user_id=fixture.user.id,
+        workspace_id=fixture.workspace_ids[0],
+        token="",
+        rationale="Choose an option",
+        kind="options",
+        candidates=[ClarificationCandidate(value="a_internal", label="Option A")],
+    )
+    await store.resolve(card.request_id, "a_internal")
+    await fixture.feishu_store.upsert_turn_link(
+        turn_id=turn_id,
+        session_id=session_id,
+        tenant_key="tenant_1",
+        chat_id="oc_chat",
+        sender_open_id="ou_user",
+        source_message_id="om_source",
+        card_message_id="om_progress",
+        meta={"card_entity_id": "card_entity", "chat_type": chat_type},
+    )
+    replace_card = AsyncMock()
+    monkeypatch.setattr(fixture.fake_client, "replace_card_entity", replace_card, raising=False)
+
+    async def events():
+        yield OrchestratorEvent(event_type="turn.resumed", turn_id=turn_id, seq=20, payload={"request_id": card.request_id})
+        for seq in range(21, 121):
+            yield OrchestratorEvent(event_type="narrative.delta", turn_id=turn_id, seq=seq, payload={"delta": "Progress "})
+        yield OrchestratorEvent(event_type="final_answer", turn_id=turn_id, seq=121, payload={"text": "The task is complete."})
+        yield OrchestratorEvent(event_type="step_list_card_finalized", turn_id=turn_id, seq=122, payload={"status": "completed"})
+        yield OrchestratorEvent(event_type="done", turn_id=turn_id, seq=123, payload={"status": "completed"})
+
+    await bridge._mirror_turn_events(
+        turn_id=turn_id,
+        tenant_key="tenant_1",
+        card_message_id="om_progress",
+        source_message_id="om_source",
+        sender_open_id="ou_user",
+        locale="en-US",
+        bus=SimpleNamespace(subscribe=events),
+    )
+    receipt, final = replace_card.await_args_list
+    assert receipt.args[0] == final.args[0] == "card_entity"
+    assert receipt.args[2] < final.args[2]
+    expected_receipt = "You selected Option A. Continuing…" if chat_type == "p2p" else "Your choice was submitted."
+    assert receipt.args[1]["body"]["elements"][0]["content"] == expected_receipt
+    assert "The task is complete." in final.args[1]["body"]["elements"][0]["content"]
+    assert (await fixture.feishu_store.get_turn_link(turn_id)).answer_message_id == "om_progress"
 
 
 async def test_team_messages_reuse_the_localized_feishu_session(tmp_path, monkeypatch, initialize_migrated_core_database):
     fixture = await _build_bridge_fixture(tmp_path, monkeypatch, initialize_migrated_core_database, workspace_count=1)
     bridge = fixture.bridge
     bridge.team_id = fixture.user.team_id
+    bridge.app_config_resolver = SimpleNamespace(public_base="https://bowhead.example/portal")
+    fixture.orchestrator.inline_artifacts = [_sample_inline_chart_artifact()]
     card_updates = []
+    stream_attempts = []
 
     async def create_card(card, **kwargs):
         assert card["config"]["streaming_mode"]
         return "card_entity"
 
-    async def reject_stream(*args, **kwargs):
+    async def reject_stream(card_id, text, sequence, **kwargs):
+        stream_attempts.append(text)
         raise RuntimeError("The card stream is unavailable")
 
     async def replace_card(card_id, card, sequence, **kwargs):
@@ -4326,29 +5137,51 @@ async def test_team_messages_reuse_the_localized_feishu_session(tmp_path, monkey
     monkeypatch.setattr(fixture.fake_client, "create_card_entity", create_card, raising=False)
     monkeypatch.setattr(fixture.fake_client, "stream_card_text", reject_stream, raising=False)
     monkeypatch.setattr(fixture.fake_client, "replace_card_entity", replace_card, raising=False)
+    tenant_key = f"fsc_{'a' * 32}:cli_{'b' * 16}:{'c' * 16}"
+    chat_id = f"oc_{'d' * 32}"
+    open_id = f"ou_{'e' * 32}"
     await fixture.feishu_store.upsert_binding(
-        tenant_key="tenant_1",
-        open_id="ou_user",
+        tenant_key=tenant_key,
+        open_id=open_id,
         union_id=None,
         email=None,
         bowhead_user_id=fixture.user.id,
         binding_method="verified",
     )
-    binding = await fixture.feishu_store.get_binding(tenant_key="tenant_1", open_id="ou_user")
+    binding = await fixture.feishu_store.get_binding(tenant_key=tenant_key, open_id=open_id)
     assert binding is not None
 
     first = _message_event(content={"text": "本月的销售额是多少"})
+    first["header"]["tenant_key"] = tenant_key
+    first["event"]["sender"]["sender_id"]["open_id"] = open_id
+    first["event"]["message"]["chat_id"] = chat_id
     first["_binding_version"] = binding.created_at
     result = await bridge.handle_message_event(first)
     assert result["status"] == "started", result
     await asyncio.gather(*bridge._mirror_tasks)
+    (request,) = fixture.orchestrator.requests
+    assert request.session_id == result["session_id"]
+    DocumentTurnOwner(
+        team_id=request.team_id,
+        user_id=request.user_id,
+        workspace_id=request.workspace_id,
+        session_id=request.session_id,
+        turn_id=request.turn_id,
+        generation=1,
+        owner_id="test_worker",
+    )
+    assert re.fullmatch(r"s_feishu_[0-9a-f]{64}", request.session_id)
     session = await fixture.orchestrator.session_store.get_session(result["session_id"])
     assert session is not None and session.title == "飞书会话"
     assert len(card_updates) >= 2
+    assert card_updates[0][1]["body"]["elements"] == [{"tag": "markdown", "content": stream_attempts[0]}]
     assert all(next_sequence > sequence + 1 for (sequence, _), (next_sequence, _) in zip(card_updates, card_updates[1:], strict=False))
     assert "这是最终答案" in json.dumps(card_updates[-1][1], ensure_ascii=False)
-    second = _message_event(content={"text": "再看看上个月"})
-    second["_binding_version"] = binding.created_at
+    elements = card_updates[-1][1]["body"]["elements"]
+    assert any(element["tag"] == "chart" for element in elements)
+    assert elements[-1]["content"] == f"[查看完整结果](https://bowhead.example/portal/?session={request.session_id})"
+    second = copy.deepcopy(first)
+    second["event"]["message"]["content"] = json.dumps({"text": "再看看上个月"})
     second["header"]["event_id"] = "evt_2"
     second["event"]["message"]["message_id"] = "om_msg_2"
     followup = await bridge.handle_message_event(second)

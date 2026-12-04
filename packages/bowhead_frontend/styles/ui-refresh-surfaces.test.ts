@@ -184,7 +184,7 @@ describe("弹窗与面板（已定取舍 2；Component Spec「弹窗 · 确认�
 });
 
 describe("弹窗里的自写按钮：第一批的变体", () => {
-  const FAMILY = [".am-dialog footer button", ".am-filter-sheet > footer button", ".artifact-viewer-modal .artifact-viewer-actions button", ".rc-inspect-panel .v2-chart-action-btn", ".reference-parameter-panel footer button", ".legacy-credits-quota-btn", ".legacy-share-btn", ".legacy-ctool-btn"];
+  const FAMILY = [".artifact-viewer-modal .artifact-viewer-actions :is(a, button):where(:not(.settings-button))", ".rc-inspect-panel .v2-chart-action-btn", ".reference-parameter-panel footer button", ".legacy-credits-quota-btn", ".legacy-share-btn", ".legacy-ctool-btn"];
 
   it("外形：控件高、左右 12、r2、13px/500 系统字体、无描边；默认是次按钮（fill-2）", () => {
     const base = RULES.find((r) => r.media === null && FAMILY.every((f) => norm(r.selector).includes(f)) && !r.selector.includes(":hover") && !r.selector.includes("):is("));
@@ -201,16 +201,18 @@ describe("弹窗里的自写按钮：第一批的变体", () => {
   });
 
   it("主按钮强调色；两处确认动作（停用智能体、停止访问）是实心红（取舍第 23 条）；变体规则权重高于外形规则", () => {
-    const primary = RULES.find((r) => r.selector.includes(".am-action-primary") && r.selector.includes("):is("));
+    const primary = RULES.find((r) => r.selector.includes(".legacy-share-btn--primary") && r.selector.includes("):is("));
     expect(primary, "主按钮变体写成 :is(家族):is(变体)").toBeDefined();
     expect(decls(primary!.body)["--ui-btn-bg"]).toBe("var(--c-accent)");
-    for (const v of [".am-filter-apply", ".reference-parameter-panel__apply", ".legacy-credits-quota-btn--primary", ".legacy-share-btn--primary", ".legacy-ctool-btn--primary"]) {
+    for (const v of [".reference-parameter-panel__apply", ".legacy-credits-quota-btn--primary", ".legacy-share-btn--primary", ".legacy-ctool-btn--primary"]) {
       expect(primary!.selector, v).toContain(v);
     }
-    const danger = RULES.find((r) => r.selector.includes(".am-danger-confirm"));
+    const danger = RULES.find((r) => r.selector.includes(".legacy-share-btn--danger"));
     expect(danger).toBeDefined();
     expect(danger!.selector).toContain("):is(");
-    expect(danger!.selector).toContain(".legacy-share-btn--danger");
+    // The Agent unhire confirmation is the shared danger Button in the .am-dialog footer.
+    expect(danger!.selector).toContain(".am-dialog footer .settings-button");
+    expect(danger!.selector).toContain(".settings-button--danger");
     expect(decls(danger!.body)).toMatchObject({ "--ui-btn-bg": "var(--c-err)", "--ui-btn-fg": "var(--c-err-on)" });
   });
 
@@ -232,7 +234,7 @@ describe("弹窗里的自写按钮：第一批的变体", () => {
   it("关闭按钮是控件高见方的图标按钮", () => {
     const d = ruleWith(".legacy-share-close");
     expect(d).toMatchObject({ width: "var(--control-h-md)", height: "var(--control-h-md)", background: "transparent", color: "var(--c-ink-3)", border: "0" });
-    for (const s of [".am-filter-close", ".am-fork-dialog > header > button", ".rc-inspect-close", ".kb-upload .kb-x", ".legacy-ctool-close", ".v2-mobile-drawer-close"]) {
+    for (const s of [".legacy-ctool-close", ".v2-mobile-drawer-close"]) {
       expect(rulesWith(".legacy-share-close")[0].selector, s).toContain(s);
     }
   });
@@ -440,7 +442,7 @@ describe("batch 5 base classes moved from inline styles", () => {
     const expectations: [string, string[], RegExp[]][] = [
       ["components/admin/credits/edit-user-modal.tsx", ["legacy-credits-modal legacy-credits-modal--edit", "legacy-credits-modal-backdrop"], [/modalBox|modalBackdrop|font-v2-serif/]],
       ["components/admin/credits/grant-credit-modal.tsx", ["legacy-credits-modal legacy-credits-modal--grant"], [/backdropStyle=|panelStyle=/]],
-      ["components/admin/credits/period-reset-modal.tsx", ["legacy-credits-modal legacy-credits-modal--reset", "legacy-credits-mode-tab"], [/backdropStyle=|panelStyle=/]],
+      ["components/admin/credits/period-reset-modal.tsx", ["legacy-credits-modal legacy-credits-modal--reset", "<SegmentedControl<Mode>"], [/backdropStyle=|panelStyle=/]],
       ["components/admin/credits/team-quota-modal.tsx", ["legacy-credits-quota-modal", "legacy-credits-quota-btn legacy-credits-quota-btn--primary"], [/buttonStyle|backdropStyle=|panelStyle=/]],
       ["components/admin/credits/tier-defaults.tsx", ["legacy-credits-modal legacy-credits-modal--tier", "ui-input legacy-input-tier-default"], [/backdropStyle=|panelStyle=/]],
       ["components/share/share-dialog.tsx", ["legacy-share-panel", "legacy-share-sheet", "legacy-share-revoke"], [/function backdropStyle|borderRadius: 18,/]],

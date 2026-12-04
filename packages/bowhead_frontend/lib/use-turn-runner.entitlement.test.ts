@@ -138,3 +138,41 @@ describe("send-init credit exhaustion is distinguished from an entitlement denia
     expect(entHook.result.current.readOnly).toBe(false);
   });
 });
+
+describe("send-init failure is stated once", () => {
+  const creditExhausted = () => vi.fn(async (url: RequestInfo | URL) => {
+    if (String(url).includes("/chat/send")) {
+      return _resp(402, { detail: { error: { code: "user_credit_exhausted", message: "test" } } });
+    }
+    return _resp(200, {});
+  }) as typeof fetch;
+
+  it("raises no toast when the page shows the reason in its strip", async () => {
+    globalThis.fetch = creditExhausted();
+    const toastsHook = renderHook(() => useToasts());
+    const runnerHook = renderHook(() =>
+      useTurnRunner({
+        mode: "sse", message: "hello", workspaceId: "w", memberUid: "m", sendTick: 1,
+        sendInitFailureShownOnPage: () => true,
+      }),
+    );
+
+    await waitFor(() => expect(runnerHook.result.current.sendErrorReason).toBe("user_credit_exhausted"));
+    expect(toastsHook.result.current).toHaveLength(0);
+  });
+
+  it("keeps the toast while the page hides its strip", async () => {
+    globalThis.fetch = creditExhausted();
+    const toastsHook = renderHook(() => useToasts());
+    const runnerHook = renderHook(() =>
+      useTurnRunner({
+        mode: "sse", message: "hello", workspaceId: "w", memberUid: "m", sendTick: 1,
+        sendInitFailureShownOnPage: () => false,
+      }),
+    );
+
+    await waitFor(() => expect(toastsHook.result.current.length).toBeGreaterThan(0));
+    expect(toastsHook.result.current[0].kind).toBe("error");
+    expect(runnerHook.result.current.sendErrorReason).toBe("user_credit_exhausted");
+  });
+});

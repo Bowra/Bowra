@@ -28,7 +28,7 @@ This flow works with local accounts. The create action appears when local organi
 
 ## Review knowledge base grants
 
-Administrators are rolling knowledge bases out gradually. When knowledge bases are enabled, **Access control** also shows the read-only **Knowledge base grants** section to the Team owner and Team admins. It lists every resource grant on a knowledge scope or a knowledge file:
+**Access control** also shows the read-only **Knowledge base grants** section to the Team owner and Team admins. It lists every resource grant on a knowledge scope or a knowledge file:
 
 - **Applies to:** the person, group, Space members or everyone in the Team, by name. People who left the Team, removed groups and deleted Spaces are marked.
 - **Target:** a Space's or the Team's knowledge files, or one file and the knowledge base it is in. A file you can't open, a file in someone else's My knowledge and a Space's members-only knowledge bases are not named. Deleted files and Spaces are marked.

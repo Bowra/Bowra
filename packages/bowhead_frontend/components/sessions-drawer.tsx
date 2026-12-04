@@ -14,7 +14,7 @@
  *   - ProductShell injects current sessions/actions; fallback fetch only without page binding
  *   - Picking session navigates /?session=<id> and autocloses
  *
- * Matches docs/V5-mobile-fix-tech-design.md §2.2.
+ * Responsive shell contract: docs/design/menus.en-US.md#responsive-shell.
  */
 
 import {
@@ -32,7 +32,6 @@ import {
   pinSession,
   renameSession,
   restoreSession,
-  undeleteSession,
   unpinSession,
 } from "@/lib/api";
 import { fetchMe, type MeUser } from "@/lib/auth-api";
@@ -41,6 +40,7 @@ import {
   activeSidebarDestination,
   resolveSidebarActiveContext,
   visibleSidebarNavigation,
+  type ActiveSidebarDestination,
   type SidebarGroupId,
 } from "@/lib/sidebar-nav";
 import type {
@@ -153,6 +153,8 @@ interface SessionsDrawerProps {
   archiveEnabled?: boolean;
   /** Settings tab rendered by the current page; see UnifiedSidebar. */
   settingsActiveTab?: SettingsTabId;
+  /** Destination the current page names when its route does not; see UnifiedSidebar. */
+  sidebarDestination?: ActiveSidebarDestination;
 }
 
 export function SessionsDrawer({
@@ -161,6 +163,7 @@ export function SessionsDrawer({
   sessions,
   archiveEnabled = false,
   settingsActiveTab,
+  sidebarDestination,
 }: SessionsDrawerProps) {
   const { isOpen, close, returnFocusRef } = useSessionsDrawer();
   const router = useAppRouter();
@@ -325,18 +328,6 @@ export function SessionsDrawer({
     [currentSessionId, router, sessions],
   );
 
-  const handleUndelete = useCallback(
-    async (sid: string) => {
-      if (sessions?.onUndelete) {
-        await sessions.onUndelete(sid);
-        return;
-      }
-      await undeleteSession(sid);
-      notifySessionListChanged();
-    },
-    [sessions],
-  );
-
   const handleNewSession = useCallback(async () => {
     if (isStartingNewSession) return;
     setIsStartingNewSession(true);
@@ -359,6 +350,7 @@ export function SessionsDrawer({
     search: searchParams.size ? `?${searchParams.toString()}` : "",
     appBasePath: basePath(),
     currentSessionId,
+    pageDestination: sidebarDestination,
   }).destination;
   const unifiedActiveLeafId = unifiedActive?.leafId ?? null;
   const unifiedActivePrimaryId = unifiedActive?.primaryId ?? null;
@@ -494,7 +486,7 @@ export function SessionsDrawer({
                   data-testid={`unified-drawer-nav-${item.id}`}
                   onClick={() => setOpenGroups((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])}
                 >
-                  <Folder size={20} aria-hidden />
+                  {item.id === "agents" ? <Bot size={20} aria-hidden /> : item.id === "capabilities" ? <Spark size={20} aria-hidden /> : <Folder size={20} aria-hidden />}
                   {tNav(item.labelKey)}
                   <Caret className="unified-nav-disclosure-caret" aria-hidden />
                 </button> : (
@@ -677,7 +669,6 @@ export function SessionsDrawer({
             onArchive={archiveEnabled ? handleArchive : undefined}
             onRestore={archiveEnabled ? handleRestore : undefined}
             onDelete={handleDelete}
-            onUndelete={handleUndelete}
             onRename={sessions?.onRename ?? renameSession}
             onNavigateSearchResult={handleSearchResult}
             resultPinsEnabled

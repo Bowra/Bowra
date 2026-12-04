@@ -24,18 +24,16 @@ El asistente recibe un directorio pequeño limitado a las fuentes permitidas par
 
 La página de la base de conocimientos tiene cuatro tipos de contenido; selecciona uno para cambiar. Se muestran como pestañas sobre el contenido; en una ventana estrecha se convierten en una fila de botones con desplazamiento horizontal.
 
-- **Archivos**: todos los archivos de la base de conocimientos. Súbelos, búscalos, ábrelos y adminístralos aquí.
+- **Bases de conocimiento**: las bases que puedes usar. Créalas y compártelas aquí, y abre una para subir, buscar, abrir y administrar sus archivos.
 - **Matriz de documentos**: coloca varios archivos en una tabla donde cada columna es una pregunta y obtén en cada celda una respuesta con su fuente.
-- **Resultados extraídos**: lo que cada tabla de extracción ha extraído de tus archivos.
-- **Plantillas**: aquí se crean y administran las plantillas integradas, las guardadas, las de la biblioteca del equipo y las tablas de extracción.
+- **Tablas de extracción**: las tablas de extracción que obtienen campos de tus archivos al subirlos, seguidas de **Resultados extraídos**, lo que ha extraído cada una.
+- **Plantillas**: las plantillas integradas, las guardadas y las de la biblioteca del equipo, todas para matrices de documentos.
 
-**Añadir conocimiento** en el encabezado funciona desde cualquier vista; cambia a Archivos y abre la ventana de subida.
-
-Cuando las bases de conocimiento están activadas, las cuatro pestañas pasan a ser **Bases de conocimiento / Matriz de documentos / Tablas de extracción / Plantillas**; consulte la sección siguiente.
+**Añadir archivos** en el encabezado funciona desde cualquier pestaña y abre la ventana de subida. En la pestaña **Bases de conocimiento**, el encabezado también ofrece **Nueva base de conocimiento**.
 
 ## Organizar y compartir material en bases de conocimiento
 
-Cuando esta función está disponible, la primera pestaña de Conocimiento es **Bases de conocimiento**. Sin ella, la página funciona como describen las demás secciones de este artículo. Cada base tiene nombre, descripción, ubicación, reglas de acceso y lista de miembros; salvo las predeterminadas del espacio y del equipo, también tiene un propietario. Cada archivo pertenece a una sola base; para cambiarlo de lugar, muévalo.
+El material se organiza en bases de conocimiento con nombre, que aparecen en la primera pestaña de Conocimiento, **Bases de conocimiento**. Cada base tiene nombre, descripción, ubicación, reglas de acceso y lista de miembros; salvo las predeterminadas del espacio y del equipo, también tiene un propietario. Cada archivo pertenece a una sola base; para cambiarlo de lugar, muévalo.
 
 ### Dónde se encuentra una base de conocimiento
 
@@ -45,7 +43,7 @@ Cuando esta función está disponible, la primera pestaña de Conocimiento es **
 
 Las bases predeterminadas están marcadas **Predeterminada**; no se pueden renombrar, cambiar de descripción, eliminar ni transferir, y su audiencia es fija. Los miembros del espacio pueden editar la base predeterminada del espacio (los de solo lectura solo pueden usarla); todos los miembros del equipo pueden usar la del equipo. Quienes las administran pueden dar más derechos a personas concretas mediante la lista de miembros.
 
-Las matrices de documentos aceptan archivos de bases del espacio y del equipo. Cuando estén disponibles las matrices visibles solo para usted, también podrán contener archivos de sus bases personales; consulte «Matrices visibles solo para usted».
+Las matrices de documentos visibles para los miembros del espacio aceptan archivos de bases del espacio y del equipo. Sus matrices visibles solo para usted también pueden contener archivos de sus bases personales; consulte «Matrices visibles solo para usted».
 
 ### Quién puede usarla y niveles de acceso
 
@@ -73,7 +71,7 @@ Para crear una base, seleccione **Nueva base de conocimiento**, introduzca un no
 
 Abra una base por su nombre. La página muestra ubicación, nombre, descripción, audiencia, nivel y última actualización. Si puede editarla aparece **Añadir archivos**; si puede administrarla aparece **Compartir**, y en caso contrario **Quién tiene acceso**. Puede guardar o enviar su dirección, pero abrirla no concede acceso: quien no lo tenga ve el mismo aviso que si no existiera.
 
-- **Archivos** permite buscar, hacer búsqueda profunda, filtrar por estado, tipo y fecha, ordenar, paginar y seleccionar archivos para acciones en lote. No tiene filtro ni columna de ámbito; muestra **Añadido por**.
+- **Archivos** permite buscar, hacer búsqueda profunda, filtrar por estado, tipo y fecha, ordenar, paginar y seleccionar archivos para acciones en lote. La lista también muestra **Añadido por**.
 - **Miembros** muestra audiencia, nivel predeterminado del espacio, lugar de uso y nivel y origen de cada entrada (propietario, automático, directo, grupo o espacio).
 - **Configuración** contiene nombre, descripción, propietario, **Transferir propiedad…** y **Eliminar base de conocimiento…**.
 
@@ -91,30 +89,24 @@ Para mover archivos, abra los detalles de uno o seleccione varios en **Archivos*
 
 En **Biblioteca → Archivos**, **Añadir a la base de conocimiento** pide una base y **Ver en la base de conocimiento** abre aquella que contiene el archivo. Al pedir al asistente que añada un archivo, indique la base; si no lo hace o no puede editarla, el asistente preguntará antes de añadir nada.
 
-En los detalles, **Base de conocimiento** enlaza a la base y **Quién tiene acceso** resume la audiencia; **Ver miembros** abre su pestaña. **Mover a otra base de conocimiento…** sustituye a Cambiar visibilidad. Las conversaciones buscan en todas las bases accesibles de Mi conocimiento, espacio actual y equipo, sin elegir una en el chat. Las citas y fuentes de informes respetan el acceso; **Abrir en la base de conocimiento** abre el archivo en su base. La búsqueda global también solo muestra archivos accesibles.
+En los detalles, **Base de conocimiento** enlaza a la base y **Quién tiene acceso** resume la audiencia; **Ver miembros** abre su pestaña. Su menú **⋯** ofrece **Mover a otra base de conocimiento…**. Las conversaciones buscan en todas las bases accesibles de Mi conocimiento, espacio actual y equipo, sin elegir una en el chat. Las citas y fuentes de informes respetan el acceso; **Abrir en la base de conocimiento** abre el archivo en su base. La búsqueda global también solo muestra archivos accesibles.
 
-Al abrir Conocimiento por primera vez tras la activación, un aviso explica dónde quedaron los archivos personales, del espacio y del equipo; quién puede verlos no cambia. Los miembros de solo lectura reciben además un aviso de que ya no pueden añadir ni eliminar archivos del espacio. En teléfonos, bases y archivos aparecen como filas, las pestañas se desplazan horizontalmente y los diálogos de varios campos se abren desde abajo. Si más adelante se desactiva la función, los archivos de bases creadas en un espacio o equipo no se pueden buscar ni abrir hasta reactivarla; los de bases predeterminadas y personales siguen disponibles.
+Al abrir Conocimiento por primera vez tras la actualización, un aviso explica dónde quedaron los archivos personales, del espacio y del equipo; quién puede verlos no cambia. Los miembros de solo lectura reciben además un aviso de que ya no pueden añadir ni eliminar archivos del espacio. En teléfonos, bases y archivos aparecen como filas, las pestañas se desplazan horizontalmente y los diálogos de varios campos se abren desde abajo.
 
 ## Elegir quién puede ver un archivo
 
-Cuando las bases de conocimiento están activadas, elija una base en **Añadir a** al subir; esa base determina quién puede ver el archivo.
+Al subir, elige una base en **Añadir a**; esa base determina quién puede ver y buscar el archivo. Un archivo de una base personal es solo para ti; uno de una base del espacio o del equipo es para quienes pueden usar esa base. Al cambiar de espacio ves las bases de ese espacio.
 
-Elige un ámbito de visibilidad al subir:
+Ser administrador de un espacio no permite añadir archivos a las bases del equipo. Pide a un administrador del equipo que añada el conocimiento de equipo.
 
-- **Personal**: solo tú puedes verlo y buscar en él.
-- **Espacio**: los miembros del espacio actual pueden buscar en él. Al cambiar de espacio ves el material de ese espacio.
-- **Equipo**: todos los miembros del equipo pueden buscar en él. Solo los administradores del equipo pueden subir al ámbito del equipo.
-
-Ser administrador de un espacio no concede permiso de subida para todo el equipo. Pide a un administrador del equipo que añada el conocimiento de equipo.
-
-Los lectores de un espacio pueden leer y buscar en su conocimiento, pero no añadir, cambiar ni eliminar archivos allí, incluidos los que añadieron antes. Sus archivos personales no se ven afectados. Para añadir material, pide a un administrador del espacio que cambie tu rol.
+Los lectores de un espacio pueden usar sus bases para buscar, ver y descargar, pero no añadir, cambiar ni eliminar archivos allí, incluidos los que añadieron antes. Sus bases personales no se ven afectadas. Para añadir material, pide a un administrador del espacio que cambie tu rol.
 
 ## Subir archivos
 
-1. Ve a **Biblioteca → Base de conocimientos** y selecciona **Añadir conocimiento** arriba a la derecha.
+1. Ve a **Biblioteca → Base de conocimientos** y selecciona **Añadir archivos** arriba a la derecha, o **Añadir archivos** en la página de una base.
 2. La ventana comprueba si el equipo tiene un modelo de embeddings activo. Si indica que no hay ninguno configurado, un administrador del equipo puede usar **Configurar modelo de embeddings**; los demás miembros deben pedirlo a un administrador. Vuelve a la ventana y selecciona **Comprobar de nuevo** después de configurarlo. La subida estará disponible cuando la comprobación sea correcta.
-3. Elige un ámbito y arrastra o selecciona un archivo cada vez. Para añadir varios, súbelos individualmente o ponlos en un ZIP. Se admiten PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, imágenes y ZIP de hasta 200 MB por archivo. Los archivos no admitidos dentro de un ZIP se omiten y el resultado de importación indica el motivo; las carpetas no se importan como archivos.
-4. Un mensaje confirma la subida, el archivo aparece en la lista y empieza a procesarse. Cuando su estado sea **Disponible**, los chats podrán buscarlo.
+3. Elige una base en **Añadir a** y arrastra o selecciona un archivo cada vez. Para añadir varios, súbelos individualmente o ponlos en un ZIP. Se admiten PDF, Word, PowerPoint, Excel, CSV, Markdown, TXT, imágenes y ZIP de hasta 200 MB por archivo. Los archivos no admitidos dentro de un ZIP se omiten y el resultado de importación indica el motivo; las carpetas no se importan como archivos.
+4. Un mensaje confirma la subida y el archivo empieza a procesarse. En la página de una base, el archivo aparece en su lista; desde la lista de bases, el mensaje nombra la base y **Abrir base de conocimiento** te lleva a ella. Cuando su estado sea **Disponible**, los chats podrán buscarlo.
 
 Si eliges un archivo vacío o de más de 200 MB, el diálogo explica qué hacer. Elige otro para continuar.
 
@@ -124,20 +116,20 @@ Para archivos Excel y CSV solo se pueden buscar las primeras 5.000 filas de cada
 
 En **Biblioteca → Archivos**, la columna **Base de conocimientos** muestra el estado de cada archivo:
 
-- **Añadido · estado**: el archivo está en la base de conocimientos; consulta «Estado del archivo» más abajo para conocer cada estado. Selecciona **Ver en la base de conocimientos**, **Ver progreso** o **Reintentar en la base de conocimientos** para abrirlo allí.
+- **Añadido a «base» · estado**: el archivo está en esa base; consulta «Estado del archivo» más abajo para conocer cada estado. Una base de otro espacio no se nombra; la columna muestra entonces **Añadido · estado**. Selecciona **Ver en la base de conocimientos**, **Ver progreso** o **Reintentar en la base de conocimientos** para abrir la base que contiene el archivo, con el archivo seleccionado.
 - **Sugerido para la base de conocimientos** o **No añadido**: selecciona **Añadir a la base de conocimientos** y elige una base. Por defecto se selecciona Mi conocimiento, donde solo tú puedes buscar el archivo; elige una base del espacio o del equipo para compartirlo. Si llegaste desde una base donde puedes añadir archivos, esta aparece seleccionada. Las bases donde no puedes añadir aparecen deshabilitadas con el motivo. Una vez añadido, **Ver progreso** en el mensaje lleva directamente al archivo.
 
 Añadir un archivo a la base de conocimientos no lo mueve ni copia. Permanece en Archivos.
 
 La ventana **Añadir a la base de conocimientos** comprueba que haya un modelo de embeddings activo del equipo antes de confirmar. Si falta, sigue las mismas indicaciones de configuración de la ventana de subida; el archivo permanece en Archivos.
 
-Subir a Archivos o adjuntar en un chat solo almacena el archivo; clasificarlo como material a largo plazo no lo añade al conocimiento. Elige **Añadir a la base de conocimientos**, súbelo desde la página de Conocimiento o pide explícitamente al agente que añada un archivo exacto e indica su visibilidad. El agente comprueba tu solicitud original y tus permisos actuales; las solicitudes ambiguas necesitan aclaración. El procesamiento debe terminar antes de que se pueda buscar el archivo. Los ZIP adjuntos en el chat permanecen como un solo archivo y no se descomprimen ni indexan; usa la página de Conocimiento para importar documentos de un ZIP. **Eliminar de la base de conocimientos** conserva el archivo original. Una solicitud antigua no puede volver a añadirlo después de eliminarlo; sí puede hacerlo una nueva solicitud explícita.
+Subir a Archivos o adjuntar en un chat solo almacena el archivo; clasificarlo como material a largo plazo no lo añade al conocimiento. Elige **Añadir a la base de conocimientos**, súbelo desde la página de Conocimiento o pide explícitamente al agente que añada un archivo exacto e indica la base de conocimiento. El agente comprueba tu solicitud original y tus permisos actuales; las solicitudes ambiguas necesitan aclaración. El procesamiento debe terminar antes de que se pueda buscar el archivo. Los ZIP adjuntos en el chat permanecen como un solo archivo y no se descomprimen ni indexan; usa la página de Conocimiento para importar documentos de un ZIP. **Eliminar de la base de conocimientos** conserva el archivo original. Una solicitud antigua no puede volver a añadirlo después de eliminarlo; sí puede hacerlo una nueva solicitud explícita.
 
-Cuando se revisa un archivo en **Archivos**, la base de conocimientos conserva la versión añadida anteriormente e indica si hay una más reciente. En **Archivos**, selecciona **Añadir versión N** para añadir la nueva versión al ámbito deseado. Comprueba que esté lista antes de eliminar la entrada anterior si ya no quieres que aparezca en búsquedas.
+Cuando se revisa un archivo en **Archivos**, la base de conocimientos conserva la versión añadida anteriormente e indica si hay una más reciente. En **Archivos**, selecciona **Añadir versión N** para añadir la nueva versión a la base deseada. Comprueba que esté lista antes de eliminar la entrada anterior si ya no quieres que aparezca en búsquedas.
 
 ## Estado del archivo
 
-Después de que el equipo cambie su modelo de embeddings, la vista Archivos muestra un aviso del índice del equipo mientras se actualiza o si falló la última actualización. Es independiente del estado de procesamiento de cada archivo. Si falla, un propietario o administrador del equipo puede seleccionar **Revisar y reintentar** para inspeccionar y confirmar el destino; los demás miembros deben contactar con un administrador. El aviso se oculta si no hay ninguna actualización pendiente.
+Después de que el equipo cambie su modelo de embeddings, la pestaña **Bases de conocimiento** muestra un aviso del índice del equipo mientras se actualiza o si falló la última actualización. Es independiente del estado de procesamiento de cada archivo. Si falla, un propietario o administrador del equipo puede seleccionar **Revisar y reintentar** para inspeccionar y confirmar el destino; los demás miembros deben contactar con un administrador. El aviso se oculta si no hay ninguna actualización pendiente.
 
 | Estado     | Significado                                                                                                                                                                                    |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -159,15 +151,15 @@ Si falla un archivo, sigue el mensaje:
 
 ## Buscar archivos
 
-- Usa el ámbito sobre la lista para cambiar entre Personal, Espacio y Equipo. Es el filtro **Ámbito** de la barra de herramientas (en un teléfono, en **Filtros**). Espacio muestra su nombre actual y una nota breve sobre quién puede buscar en él.
-- Si el filtro **Ámbito** ofrece **Todos**, enumera a la vez los archivos personales, del espacio actual y del equipo en los que puedes buscar; la columna **Ámbito** indica a dónde pertenece cada uno. La página recuerda el último ámbito elegido; la primera vez muestra el espacio actual.
+Las acciones siguientes se hacen en la pestaña **Archivos** de la página de una base y abarcan los archivos de esa base. Para buscar en varias bases, usa la búsqueda y la búsqueda profunda de la lista de bases.
+
 - Escribe en el cuadro de búsqueda para buscar archivos por nombre.
-- Activa **Búsqueda profunda** y pulsa Intro para buscar contenido de archivos dentro del ámbito actual. La nota junto al cuadro indica cuántos archivos se encontraron y en qué ámbito; cada resultado muestra el pasaje coincidente y su ubicación (página, sección o párrafo). En un teléfono no hay espacio para el pasaje, por lo que cada resultado indica dónde está la coincidencia, por ejemplo «Página 3 · Coincidencia».
-- Si la búsqueda profunda no encuentra nada, prueba otras palabras, usa el botón para buscar en otro ámbito o selecciona **Buscar por nombre de archivo** para desactivarla.
+- Activa **Búsqueda profunda** y pulsa Intro para buscar contenido de archivos dentro de esta base. La nota junto al cuadro indica cuántos archivos se encontraron; cada resultado muestra el pasaje coincidente y su ubicación (página, sección o párrafo). En un teléfono no hay espacio para el pasaje, por lo que cada resultado indica dónde está la coincidencia, por ejemplo «Página 3 · Coincidencia».
+- Si la búsqueda profunda no encuentra nada, prueba otras palabras o selecciona **Buscar por nombre de archivo** para desactivarla.
 - Filtra por estado, tipo y fecha de subida y cambia el orden cuando la página lo ofrezca. Cada botón de filtro muestra lo seleccionado; para quitar un grupo completo, abre su menú y elige **Borrar estado** o **Borrar tipo**.
-- Cuando se seleccionan dos o más condiciones (la palabra clave, cada estado, cada tipo y la fecha cuentan por separado), se enumeran bajo la barra. Quítalas una a una con × o elige **Borrar todo**. El ámbito no aparece en esa lista.
-- En un teléfono, **Filtros** abre un panel inferior con los grupos Ámbito, Estado, Tipo y Fecha. Las elecciones se aplican inmediatamente; selecciona **Mostrar N archivos** para volver a la lista. La ordenación y **Búsqueda profunda** permanecen en la barra.
-- Tras una subida correcta, la lista cambia al ámbito de destino (permanece en **Todos** si ya lo estabas viendo), borra búsqueda y filtros y muestra la primera página ordenada por subida más reciente, para que no tengas que buscar el archivo. Si los archivos de un ZIP siguen procesándose, selecciona **Volver a la lista de archivos** para seguir su estado. Cuando termine, selecciona **Listo**; la lista se actualiza igual.
+- Cuando se seleccionan dos o más condiciones (la palabra clave, cada estado, cada tipo y la fecha cuentan por separado), se enumeran bajo la barra. Quítalas una a una con × o elige **Borrar todo**.
+- En un teléfono, **Filtros** abre un panel inferior con los grupos Estado, Tipo y Fecha. Las elecciones se aplican inmediatamente; selecciona **Mostrar N archivos** para volver a la lista. La ordenación y **Búsqueda profunda** permanecen en la barra.
+- Tras una subida correcta, la lista borra búsqueda y filtros y muestra la primera página ordenada por subida más reciente, para que no tengas que buscar el archivo. Si los archivos de un ZIP siguen procesándose, selecciona **Volver a la lista de archivos** para seguir su estado. Cuando termine, selecciona **Listo**; la lista se actualiza igual.
 
 Si la dirección de la página cambia al buscar y filtrar, recuerda búsqueda, filtros, orden, página y archivo abierto: el botón Atrás vuelve a los resultados anteriores y actualizar conserva la posición. Enviar la dirección a un compañero solo muestra los archivos a quien ya tiene acceso; no concede permisos.
 
@@ -175,14 +167,14 @@ Cuando la página recuerda así la dirección, la lista también admite teclado 
 
 ## Detalles del archivo
 
-Selecciona un archivo de la lista para abrir sus detalles: estado, visibilidad, quién lo subió, hora y tamaño.
+Selecciona un archivo de la lista para abrir sus detalles: estado, **Base de conocimiento** (un enlace a la base del archivo), **Quién tiene acceso** (un resumen de una línea; en una base del espacio o del equipo, **Ver miembros** abre su pestaña Miembros), quién lo subió, hora y tamaño.
 
 - Cuando está disponible, selecciona **Usar en el chat** para iniciar un chat nuevo con el archivo adjunto. Se ofrece para archivos que subiste en el espacio actual; los demás siguen buscándose automáticamente en los chats.
 - Si se ha citado en chats, el número de citas aparece bajo su nombre.
 - Al abrir un archivo desde resultados de búsqueda profunda, el pasaje coincidente aparece primero y resaltado.
 - En una matriz de documentos, **Ver fuente** en una celda abre los detalles en la misma página con el pasaje citado primero; ciérralos para volver a la matriz.
 - Un archivo en procesamiento muestra su progreso; puedes cerrar los detalles y el procesamiento continúa. Si falló, los detalles explican por qué y puedes **Reintentar** allí mismo.
-- Si tienes permiso, también puedes cambiar la visibilidad, extraer el archivo a una tabla o eliminarlo desde los detalles.
+- Si tienes permiso, también puedes mover el archivo a otra base, extraerlo a una tabla o eliminarlo desde los detalles. Si no puedes moverlo, **Mover a otra base de conocimiento…** indica el motivo.
 - Si no se puede abrir la vista previa, los detalles explican por qué. Cuando aparezca **Reintentar vista previa**, puedes hacerlo sin cerrarlos. Si el contenido se puede leer pero no mostrar en ese momento, puedes descargar el original. Si no tienes acceso o ya no se puede acceder al archivo, comprueba tus permisos o contacta con quien lo administra.
 
 ## Comprobar la fuente y restaurar el original
@@ -233,7 +225,7 @@ Los miembros del espacio pueden añadir archivos, renombrar y quitar archivos si
 
 ### Matrices visibles solo para usted
 
-Cuando esta función esté disponible, al crear una matriz elija **Quién puede verla**:
+Al crear una matriz, elija **Quién puede verla**:
 
 - **Miembros del espacio** (predeterminado): pueden encontrarla y abrirla; cada fila respeta su acceso al archivo.
 - **Solo yo**: solo usted puede verla y usarla, ni siquiera los administradores del espacio o equipo. Puede seleccionar sus archivos personales y la matriz muestra **Solo yo**.
@@ -242,7 +234,7 @@ Si selecciona archivos personales y elige **Abrir como matriz**, la visibilidad 
 
 El creador puede cambiar la visibilidad desde **⋯** en un ordenador y confirmar. Al hacerla privada, se indican los miembros que editaron, verificaron o ejecutaron: sus cambios se conservan, pero ya no pueden abrirla. Espere a que terminen las ejecuciones de otros miembros y cambie a «Ninguna» la finalidad de descubrimiento de fuentes de las columnas antes de hacerla privada. Para compartirla con el espacio, quite primero los archivos personales que el aviso enumera.
 
-Las matrices privadas no permiten descubrimiento de fuentes y sus plantillas no pueden incluir archivos personales; el aviso indica cuáles quitar. Sus ejecuciones cuentan para el límite simultáneo del espacio. Si elimina su cuenta, también se eliminan sus matrices privadas con sus celdas, ejecuciones e historial; las visibles para el espacio permanecen. Si después se desactiva la función, las matrices privadas existentes siguen siendo privadas y conservan sus archivos personales, pero ya no se pueden crear ni cambiar de visibilidad.
+Las matrices privadas no permiten descubrimiento de fuentes y sus plantillas no pueden incluir archivos personales; el aviso indica cuáles quitar. Sus ejecuciones cuentan para el límite simultáneo del espacio. Si elimina su cuenta, también se eliminan sus matrices privadas con sus celdas, ejecuciones e historial; las visibles para el espacio permanecen.
 
 ### Ejecutar y volver a ejecutar
 
@@ -281,16 +273,16 @@ Un conjunto de columnas de preguntas que usas con frecuencia se puede **guardar 
 
 ## Convertir campos de archivos en una tabla mediante tablas de extracción
 
-Cuando tengas archivos similares (por ejemplo, estados de resultados mensuales o contratos), crea una **tabla de extracción** que enumere los campos que quieres obtener (por ejemplo, ingresos y beneficio neto). Cada archivo añadido se extrae en una fila con esos campos. Puedes ver los resultados en la base de conocimientos y consultarlos directamente en el chat.
+Cuando tengas archivos similares (por ejemplo, estados de resultados mensuales o contratos), crea una **tabla de extracción** que enumere los campos que quieres obtener (por ejemplo, ingresos y beneficio neto). Según la configuración de extracción de la tabla, un archivo puede producir una fila o varias con esos campos. Puedes ver los resultados en la base de conocimientos y consultarlos directamente en el chat.
 
-1. En la base de conocimientos, selecciona **Plantillas**, después **Nueva plantilla**, y elige **Tabla de extracción (extraer al subir)**. Describe los campos en una frase, revísalos y guarda.
+1. En la página de Conocimiento, selecciona **Tablas de extracción** y después **Nueva tabla de extracción**. Describe los campos en una frase, revísalos y guarda.
 2. Selecciona **Extraer a tabla** en los detalles del archivo o en el menú Más de la lista y responde «¿A qué tabla debe extraerse este archivo?». También puedes seleccionar varios archivos y extraerlos juntos. Al subir un Excel puedes elegir la tabla directamente en «Tabla de extracción».
-3. Al terminar, abre **Resultados extraídos**. Cada celda enlaza con el texto de la fuente y muestra su ubicación como en una matriz de documentos.
+3. Al terminar, abre la tabla en **Resultados extraídos**, en la pestaña **Tablas de extracción**. Cada celda enlaza con el texto de la fuente y muestra su ubicación como en una matriz de documentos.
 4. Para dejar de extraer un archivo, selecciona **No extraer** en **Extraer a tabla**. El archivo sigue disponible para búsqueda de texto completo.
 
 Solo ves resultados extraídos de archivos que puedes leer; los archivos personales de otros miembros no aparecen en Conocimiento ni en el chat.
 
-La extracción entra en cola dentro de una cuota diaria, por lo que puede tardar si hay muchos archivos. La vista **Plantillas** contiene plantillas de columnas reutilizables para matrices y tablas de extracción que obtienen campos al subir archivos. Cuando las bases de conocimiento están activadas, las tablas de extracción y sus resultados están en **Tablas de extracción**, donde puedes crear una con **Nueva tabla de extracción**; **Plantillas** contiene solo plantillas de matrices.
+La extracción entra en cola dentro de una cuota diaria, por lo que puede tardar si hay muchos archivos. La pestaña **Plantillas** contiene plantillas de columnas reutilizables para matrices. La pestaña **Tablas de extracción** contiene las tablas de extracción que obtienen campos al subir archivos, que puedes crear con **Nueva tabla de extracción**, y sus resultados en **Resultados extraídos**.
 
 ## Ver fuentes en respuestas e informes
 
@@ -305,7 +297,7 @@ Cuando está disponible la lectura directa de conocimientos, el asistente que ge
 Cuando una respuesta usa contenido de la base de conocimientos, la frase lleva un marcador de cita con un icono pequeño de documento. Su número continúa la misma secuencia que las citas de datos.
 
 - Selecciona el marcador para expandir bajo la frase una tarjeta de fuente con nombre, ubicación (página, sección o párrafo) y pasaje, con la parte relacionada resaltada. Selecciona otra vez el marcador o **×** para cerrarla. Un marcador dentro de una tabla abre la tarjeta debajo de ella. Las tarjetas se pueden abrir cuando termina la respuesta.
-- Selecciona **Abrir en la base de conocimientos** para abrir los detalles con el pasaje citado primero. Si se eliminó el archivo o no tienes acceso a su espacio, la página muestra un aviso de que no se pudo abrir.
+- Selecciona **Abrir en la base de conocimientos** para abrir los detalles en la base que contiene el archivo, con el pasaje citado primero. Si se eliminó el archivo o no tienes acceso a él, la página indica que no se encuentra la base de conocimiento.
 - Si se volvió a procesar y el pasaje citado ya no existe, la tarjeta indica que se actualizó la fuente; abre la base para ver el contenido más reciente.
 - Si no tienes acceso al archivo, el marcador aparece atenuado y solo indica que la fuente está restringida, sin nombre ni contenido. Si se eliminó, indica que ya no está disponible.
 - Si se volvió a procesar pero el pasaje aún se puede leer, la tarjeta indica que procede de un procesamiento anterior. No se sustituye automáticamente por otro pasaje.
@@ -326,7 +318,7 @@ Eliminar desde los detalles surte efecto en cuanto confirmas y no se puede desha
 
 ## Problemas al subir
 
-El diálogo indica por qué no se subió un archivo. Permanece abierto y conserva el ámbito elegido.
+El diálogo indica por qué no se subió un archivo. Permanece abierto y conserva la base elegida.
 
 Si cualquiera de las ventanas no puede confirmar que la base de conocimientos esté lista, selecciona **Comprobar de nuevo**. Si sigue fallando, pide a un administrador del equipo que revise los ajustes de modelos. No se sube ni añade ningún archivo mientras la comprobación no se resuelva.
 

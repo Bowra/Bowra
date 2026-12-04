@@ -1,7 +1,6 @@
 """Knowledge base API (phase 1 slice 3) against a migrated split layout and the real stores.
 
-Routes under ``/api/v1/kb/knowledge-bases`` behind ``FEATURE_KNOWLEDGE_BASES``: the switch,
-creation rights, the directory, uniform not-found, members (Q2, groups, Spaces) and their
+Routes under ``/api/v1/kb/knowledge-bases``: creation rights, the directory, uniform not-found, members (Q2, groups, Spaces) and their
 summary, settings revisions, deletion, transfer, per-knowledge-base files, moves with their
 access preview, upload targets with the retention guard, and the chat tool targets.
 """
@@ -54,7 +53,6 @@ def layout(tmp_path_factory):
 
 @pytest.fixture
 async def env(tmp_path, layout, monkeypatch):
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "1")
     monkeypatch.setenv("BOWHEAD_FERNET_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
     directory = tmp_path / "sqlite"
     shutil.copytree(layout, directory, ignore=shutil.ignore_patterns("*.lock"))
@@ -147,40 +145,6 @@ def members(env, knowledge_base_id, changes, *, user="mem", space=None):
 def _rows(env, sql, params=()):
     with closing(sqlite3.connect(env.directory / "kb_files.db")) as db:
         return db.execute(sql, params).fetchall()
-
-
-# ─── Switch ──────────────────────────────────────────────────────────────
-
-
-async def test_switch_off_answers_404_everywhere_and_ignores_the_new_fields(env, monkeypatch):
-    finance = create(env, space=env.ws1)
-    named = upload(env, space=env.ws1, knowledge_base_id=finance["id"])
-    assert named.status_code == 200, named.text
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    probes = [
-        ("GET", BASE, {}),
-        ("POST", BASE, {"json": {"name": "x", "home": "personal", "audience": "owner"}}),
-        ("POST", f"{BASE}/files/move", {"json": {"file_ids": ["kbf_x"], "target_knowledge_base_id": finance["id"]}}),
-        ("GET", f"{BASE}/{finance['id']}", {}),
-        ("PATCH", f"{BASE}/{finance['id']}", {"json": {"revision": 1, "name": "y"}}),
-        ("DELETE", f"{BASE}/{finance['id']}?file_count=0", {}),
-        ("GET", f"{BASE}/{finance['id']}/members", {}),
-        ("PUT", f"{BASE}/{finance['id']}/members", {"json": {"changes": []}}),
-        ("POST", f"{BASE}/{finance['id']}/transfer", {"json": {"user_id": "u"}}),
-        ("GET", f"{BASE}/{finance['id']}/files", {}),
-    ]
-    for method, path, kwargs in probes:
-        response = call(env, method, path, space=env.ws1, **kwargs)
-        assert (response.status_code, error(response)["code"]) == (404, "knowledge_base_not_found"), (method, path, response.text)
-    # The target field is ignored as before: the file goes to the Space's default, and responses keep today's fields.
-    ignored = upload(env, space=env.ws1, knowledge_base_id=finance["id"], name="b.md")
-    assert ignored.status_code == 200, ignored.text
-    assert "knowledge_base_id" not in ignored.json()
-    assert (await env.files.get(ignored.json()["file_id"])).knowledge_base_id == default_knowledge_base_id(env.team, "space", env.ws1)
-    # C3: the named knowledge base's file is hidden, even from its owner, never widened to the Space.
-    listed = call(env, "GET", "/api/v1/kb/files", space=env.ws1, params={"scope": "all"})
-    assert {item["file_id"] for item in listed.json()["files"]} == {ignored.json()["file_id"]}
-    assert call(env, "GET", f"/api/v1/kb/files/{named.json()['file_id']}", space=env.ws1).status_code == 404
 
 
 # ─── Creation, directory and non-disclosure ──────────────────────────────
@@ -630,6 +594,60 @@ async def test_moves_within_a_home_and_across_collections_keep_embeddings(env):
     assert again["unchanged"] == 1 and again["results"][0] == {"file_id": file_id, "ok": True, "unchanged": True}
 
 
+class _FailingDeleteCollection:
+    """A Chroma collection whose delete fails, as a vector store going down midway through a migration."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+
+    def delete(self, *_args, **_kwargs):
+        raise RuntimeError("vector store down")
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
+
+
+@pytest.mark.parametrize("failure", ["old_collection_delete", "unexpected_store_error"])
+async def test_a_move_across_collections_rolls_back_when_the_vector_store_fails(env, monkeypatch, failure):
+    """A Space file moved into a Team knowledge base: when the chunk migration fails, the file keeps its knowledge
+    base and scope, its chunks stay in the Space collection only, and the file's result names the failure."""
+    store = env.app.state.kb_store
+    legal = create(env, user="tadmin", home="team", audience="members", name="Legal")
+    members(env, legal["id"], [{"principal_type": "user", "principal_id": env.ids["mem"], "level": "edit"}], user="tadmin")
+    file_id = upload(env, space=env.ws1).json()["file_id"]
+    await _index(env, file_id, 5)
+    space_collection, team_collection = store._ws_collection_name(env.ws1), store._team_collection_name(env.team)
+    chunk_ids, _, _ = _chunks(env, space_collection, file_id)
+    before = await env.files.get(file_id)
+    if failure == "old_collection_delete":
+        real_routing = store._routing_collection
+
+        async def routing(scope, workspace_id, team_id, *, create):
+            collection = await real_routing(scope, workspace_id, team_id, create=create)
+            return _FailingDeleteCollection(collection) if collection is not None and scope != "team" else collection
+
+        monkeypatch.setattr(store, "_routing_collection", routing)
+    else:
+
+        async def unreachable(**_kwargs):
+            raise ConnectionError("chroma unreachable")
+
+        monkeypatch.setattr(store, "update_chunks_scope", unreachable)
+
+    moved = call(env, "POST", f"{BASE}/files/move", space=env.ws1, json={"file_ids": [file_id], "target_knowledge_base_id": legal["id"]})
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["results"] == [{"file_id": file_id, "ok": False, "error_code": "kb_scope_change_failed"}]
+    after = await env.files.get(file_id)
+    assert (after.scope, after.scope_id, after.workspace_id, after.knowledge_base_id) == (
+        before.scope,
+        before.scope_id,
+        before.workspace_id,
+        before.knowledge_base_id,
+    )
+    assert sorted(_chunks(env, space_collection, file_id)[0]) == sorted(chunk_ids)
+    assert _chunks(env, team_collection, file_id)[0] == []
+
+
 async def test_move_preview_counts_gains_and_losses_and_writes_nothing(env):
     finance = create(env, space=env.ws1)
     members(env, finance["id"], [{"principal_type": "user", "principal_id": env.ids["mem2"], "level": "use"}], space=env.ws1)
@@ -822,7 +840,7 @@ async def test_chat_tools_ask_before_writing_when_the_target_is_unclear_or_not_e
     finance = create(env, space=env.ws1, name="Finance")
     registry, ctx, artifact = await _tool_context(env, "Add this file to the Finance knowledge base")
     add = registry.get("kb_add_file").handler
-    # The model sees the knowledge base field only while the switch is on.
+    # The model sees the knowledge base field.
     schema = next(item for item in registry.to_schemas(["kb_add_file"]) if item.name == "kb_add_file")
     assert "knowledge_base_id" in schema.input_schema["properties"]
 
@@ -849,9 +867,3 @@ async def test_chat_tools_ask_before_writing_when_the_target_is_unclear_or_not_e
     assert (elsewhere["error"], elsewhere["reason"]) == ("knowledge_base_needs_clarification", "not_in_knowledge_base")
     assert [item["knowledge_base_id"] for item in elsewhere["knowledge_bases"]] == [finance["id"]]
     assert not (await env.files.get(added["file_id"])).soft_deleted_at
-
-    # Off, the field is refused exactly as an unknown field was.
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", "0")
-    off = (await add({"artifact_id": artifact.id, "scope": "space", "knowledge_base_id": finance["id"]}, ctx)).result
-    assert off["error"] == "knowledge_arguments_invalid"
-    assert "knowledge_base_id" not in next(item for item in registry.to_schemas(["kb_add_file"])).input_schema["properties"]

@@ -6,33 +6,6 @@
   color: var(--c-ink);
 }
 
-.header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.header h1 {
-  margin: 0;
-  font-family: var(--font-v2-serif);
-  font-size: var(--fs-2xl);
-  font-weight: 400;
-  line-height: 1.2;
-}
-
-.header p {
-  max-width: 700px;
-  margin: 7px 0 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-}
-
-.header > button {
-  flex: none;
-}
-
 .error {
   margin: 0;
   padding: 10px 12px;
@@ -338,11 +311,5 @@
 @media (max-width: 900px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 600px) {
-  .header {
-    flex-direction: column;
   }
 }

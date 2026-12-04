@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from bowhead_core.agents._generated.tool_display import TOOL_DISPLAY
 from bowhead_core.agents._generated.tool_renames import canonical_tool_name
 from bowhead_core.capability_resolver import CapabilityRef
+from bowhead_core.product_identity import product_name
 from bowhead_core.scrub import scrub as scrub_credentials
 from bowhead_core.scrubber import scrub as scrub_pii
 
@@ -134,27 +135,28 @@ _SPECIFIC_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 # Deterministic proposal copy, one table per locale. Every table must define the same keys.
-# Templates use str.format placeholders: {format} (upper-case output format, create_* only) and {label}
-# (localized capability display name, see _display_label). zh-CN and en-US are the authoritative texts.
+# Templates use str.format placeholders: {format} (upper-case output format, create_* only), {label}
+# (localized capability display name, see _display_label) and {product} (the edition's product name, Bowhead or
+# Bowra, from product_identity). zh-CN and en-US are the authoritative texts.
 _ZH_CN_COPY: dict[str, str] = {
     "create_title": "生成一版可编辑的 {format} 初稿",
-    "create_reason": "当前可用的{label}支持产出 {format}。",
+    "create_reason": "当前空间可以用「{label}」生成 {format} 文件。",
     "create_prompt": "请把我接下来提供的材料整理成一版可编辑的 {format} 初稿。先确认受众和预期结果，再开始产出。",
     "analyze_title": "把空间材料整理成决策简报",
-    "analyze_reason": "当前可用的{label}可以读取并整理材料。",
+    "analyze_reason": "「{label}」可以读取并整理当前空间的材料。",
     "analyze_prompt": "请分析我从当前空间选择的材料，区分事实、假设和待确认项，整理成一份带来源引用的简明决策简报。",
-    "act_title": "用{label}执行一项已确认操作",
+    "act_title": "用「{label}」执行一项已确认的操作",
     "act_reason": "当前存在可写工具；实际变更仍会经过正常确认流程。",
-    "act_prompt": "请帮我规划一项使用{label}完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
-    "automate_title": "把重复工作整理成一个 Routine",
-    "automate_reason": "当前空间支持把重复工作配置为 Routine。",
-    "automate_prompt": "请帮我把一项重复工作整理成 Routine。创建前先确认输入、运行时间、接收人和失败处理方式。",
+    "act_prompt": "请帮我规划一项用「{label}」完成的操作。先列出具体变更内容，并在写入前等待所需确认。",
+    "automate_title": "把重复工作整理成一个定时任务",
+    "automate_reason": "当前空间可以把重复工作设置为定时任务。",
+    "automate_prompt": "请帮我把一项重复工作整理成定时任务。创建前先确认输入、运行时间、接收人和失败处理方式。",
     "lead_title": "把一个目标拆成可推进的工作计划",
-    "lead_reason": "Bowhead 可以先澄清目标，再识别所需材料和可执行步骤。",
+    "lead_reason": "{product} 可以先澄清目标，再识别所需材料和可执行步骤。",
     "lead_prompt": "请帮我拆解一个工作目标。先澄清预期结果，再列出所需材料、关键决策和可执行步骤。",
-    "platform_label_lead": "Bowhead",
+    "platform_label_lead": "{product}",
     "platform_label_knowledge": "空间知识",
-    "platform_label_routine": "Routine",
+    "platform_label_routine": "定时任务",
 }
 
 _EN_US_COPY: dict[str, str] = {
@@ -177,19 +179,19 @@ _EN_US_COPY: dict[str, str] = {
     "act_prompt": (
         "Help me plan an action using {label}. Show the exact proposed changes first and wait for the required confirmation before writing anything."
     ),
-    "automate_title": "Turn a repeated workflow into a Routine",
-    "automate_reason": "Routine creation is available for recurring work.",
+    "automate_title": "Turn a repeated workflow into a scheduled task",
+    "automate_reason": "Scheduled tasks are available for recurring work.",
     "automate_prompt": (
-        "Help me define a recurring workflow as a Routine. Confirm the inputs, schedule, recipients, and failure handling before creating it."
+        "Help me define a recurring workflow as a scheduled task. Confirm the inputs, schedule, recipients, and failure handling before creating it."
     ),
     "lead_title": "Turn a goal into a workable plan",
-    "lead_reason": "Bowhead can clarify the goal and identify the capabilities and materials needed.",
+    "lead_reason": "{product} can clarify the goal and identify the capabilities and materials needed.",
     "lead_prompt": (
         "Help me break down a work goal. First clarify the expected outcome, then identify the required materials, decisions, and execution steps."
     ),
-    "platform_label_lead": "Bowhead",
+    "platform_label_lead": "{product}",
     "platform_label_knowledge": "Space knowledge",
-    "platform_label_routine": "Routine",
+    "platform_label_routine": "Scheduled task",
 }
 
 # Localized proposal copy preserves the source keys, formatting placeholders, and product names.
@@ -212,19 +214,19 @@ _DE_DE_COPY: dict[str, str] = {
     "act_prompt": (
         "Hilf mir, eine Aktion mit {label} zu planen. Zeige zuerst genau die vorgeschlagenen Änderungen und warte vor jedem Schreibvorgang auf die erforderliche Bestätigung."
     ),
-    "automate_title": "Einen wiederkehrenden Arbeitsablauf in eine Routine umwandeln",
-    "automate_reason": "Für wiederkehrende Aufgaben können Routinen erstellt werden.",
+    "automate_title": "Einen wiederkehrenden Arbeitsablauf in eine geplante Aufgabe umwandeln",
+    "automate_reason": "Wiederkehrende Arbeit kann als geplante Aufgabe eingerichtet werden.",
     "automate_prompt": (
-        "Hilf mir, einen wiederkehrenden Arbeitsablauf als Routine einzurichten. Kläre vor der Erstellung Eingaben, Zeitplan, Empfänger und den Umgang mit Fehlern."
+        "Hilf mir, einen wiederkehrenden Arbeitsablauf als geplante Aufgabe einzurichten. Kläre vor der Erstellung Eingaben, Zeitplan, Empfänger und den Umgang mit Fehlern."
     ),
     "lead_title": "Aus einem Ziel einen umsetzbaren Plan machen",
-    "lead_reason": "Bowhead kann das Ziel klären und die benötigten Fähigkeiten und Materialien ermitteln.",
+    "lead_reason": "{product} kann das Ziel klären und die benötigten Fähigkeiten und Materialien ermitteln.",
     "lead_prompt": (
         "Hilf mir, ein Arbeitsziel aufzuschlüsseln. Kläre zuerst das gewünschte Ergebnis und ermittle dann die benötigten Materialien, Entscheidungen und Ausführungsschritte."
     ),
-    "platform_label_lead": "Bowhead",
+    "platform_label_lead": "{product}",
     "platform_label_knowledge": "Space-Wissen",
-    "platform_label_routine": "Routine",
+    "platform_label_routine": "Geplante Aufgabe",
 }
 
 # French proposal copy.
@@ -244,19 +246,19 @@ _FR_FR_COPY: dict[str, str] = {
     "act_prompt": (
         "Aidez-moi à préparer une action avec {label}. Présentez d’abord précisément les modifications proposées et attendez la confirmation requise avant toute écriture."
     ),
-    "automate_title": "Transformer un processus récurrent en Routine",
-    "automate_reason": "La création d’une Routine est disponible pour les tâches récurrentes.",
+    "automate_title": "Transformer un processus récurrent en tâche planifiée",
+    "automate_reason": "Le travail récurrent peut être configuré comme tâche planifiée.",
     "automate_prompt": (
-        "Aidez-moi à définir un processus récurrent sous forme de Routine. Avant de la créer, confirmez les entrées, le calendrier, les destinataires et la gestion des échecs."
+        "Aidez-moi à définir un processus récurrent sous forme de tâche planifiée. Avant de la créer, confirmez les entrées, le calendrier, les destinataires et la gestion des échecs."
     ),
     "lead_title": "Transformer un objectif en plan réalisable",
-    "lead_reason": "Bowhead peut clarifier l’objectif et déterminer les capacités et les éléments nécessaires.",
+    "lead_reason": "{product} peut clarifier l’objectif et déterminer les capacités et les éléments nécessaires.",
     "lead_prompt": (
         "Aidez-moi à décomposer un objectif de travail. Clarifiez d’abord le résultat attendu, puis déterminez les éléments, décisions et étapes d’exécution nécessaires."
     ),
-    "platform_label_lead": "Bowhead",
+    "platform_label_lead": "{product}",
     "platform_label_knowledge": "Connaissances du Space",
-    "platform_label_routine": "Routine",
+    "platform_label_routine": "Tâche planifiée",
 }
 
 _ES_ES_COPY: dict[str, str] = {
@@ -269,15 +271,15 @@ _ES_ES_COPY: dict[str, str] = {
     "act_title": "Realizar una acción confirmada con {label}",
     "act_reason": "Hay una herramienta que puede realizar cambios; estos siguen el proceso normal de confirmación.",
     "act_prompt": "Ayúdame a planificar una acción con {label}. Muestra primero los cambios exactos propuestos y espera la confirmación necesaria antes de escribir nada.",
-    "automate_title": "Convertir un trabajo recurrente en una Routine",
-    "automate_reason": "Se pueden crear Routines para trabajos recurrentes.",
-    "automate_prompt": "Ayúdame a definir un trabajo recurrente como una Routine. Antes de crearla, confirma las entradas, el horario, los destinatarios y cómo gestionar los errores.",
+    "automate_title": "Convertir un trabajo recurrente en una tarea programada",
+    "automate_reason": "Se pueden crear tareas programadas para trabajos recurrentes.",
+    "automate_prompt": "Ayúdame a definir un trabajo recurrente como una tarea programada. Antes de crearla, confirma las entradas, el horario, los destinatarios y cómo gestionar los errores.",
     "lead_title": "Convertir un objetivo en un plan realizable",
-    "lead_reason": "Bowhead puede aclarar el objetivo e identificar las capacidades y los materiales necesarios.",
+    "lead_reason": "{product} puede aclarar el objetivo e identificar las capacidades y los materiales necesarios.",
     "lead_prompt": "Ayúdame a desglosar un objetivo de trabajo. Primero aclara el resultado esperado y después identifica los materiales, las decisiones y los pasos necesarios.",
-    "platform_label_lead": "Bowhead",
+    "platform_label_lead": "{product}",
     "platform_label_knowledge": "Conocimiento del espacio",
-    "platform_label_routine": "Routine",
+    "platform_label_routine": "Tarea programada",
 }
 
 _PROPOSAL_COPY: dict[ProposalLocale, dict[str, str]] = {
@@ -391,7 +393,7 @@ def proposal_copy_fingerprint(locale: str) -> str:
     normalized = normalize_locale(locale)
     display_key = _TOOL_DISPLAY_KEYS.get(normalized)
     tool_labels = {name: str(entry.get(display_key, "")) for name, entry in TOOL_DISPLAY.items()} if display_key else {}
-    payload = {"copy": _PROPOSAL_COPY[normalized], "toolLabels": tool_labels}
+    payload = {"copy": _PROPOSAL_COPY[normalized], "product": product_name(), "toolLabels": tool_labels}
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -442,32 +444,32 @@ def platform_capability_refs(
     platforms = [
         _platform_ref(
             "lead",
-            _PROPOSAL_COPY["zh-CN"]["platform_label_lead"],
+            _copy("zh-CN", "platform_label_lead"),
             "Clarify goals, plan work, and coordinate available capabilities.",
             frozenset({"read", "execute"}),
-            label_en=_PROPOSAL_COPY["en-US"]["platform_label_lead"],
+            label_en=_copy("en-US", "platform_label_lead"),
         )
     ]
     if "tool:kb_search" in ids or "subagent:kb-analyst" in ids:
         platforms.append(
             _platform_ref(
                 "knowledge",
-                _PROPOSAL_COPY["zh-CN"]["platform_label_knowledge"],
+                _copy("zh-CN", "platform_label_knowledge"),
                 "Read available space materials and preserve source references.",
                 frozenset({"read", "execute"}),
                 # home-i18n: English proposal cards previously rendered "空间知识 can read and organize…"
                 # by interpolating a Chinese label into the English template (confirmed in cached 116 en-US rows).
-                label_en=_PROPOSAL_COPY["en-US"]["platform_label_knowledge"],
+                label_en=_copy("en-US", "platform_label_knowledge"),
             )
         )
     if not read_only and "tool:scheduled_job_create" in ids:
         platforms.append(
             _platform_ref(
                 "routine",
-                _PROPOSAL_COPY["zh-CN"]["platform_label_routine"],
-                "Create a recurring Bowhead job after explicit confirmation.",
+                _copy("zh-CN", "platform_label_routine"),
+                "Create a recurring scheduled task after explicit confirmation.",
                 frozenset({"create", "execute"}),
-                label_en=_PROPOSAL_COPY["en-US"]["platform_label_routine"],
+                label_en=_copy("en-US", "platform_label_routine"),
             )
         )
     return tuple(platforms)
@@ -851,7 +853,8 @@ def _display_label(capability: CapabilityRef, locale: ProposalLocale) -> str:
 def _localized_platform_label(capability: CapabilityRef, locale: ProposalLocale) -> str:
     if capability.kind != "platform" or not capability.id.startswith("platform:"):
         return ""
-    return _PROPOSAL_COPY[locale].get(f"platform_label_{capability.id.removeprefix('platform:')}", "")
+    key = f"platform_label_{capability.id.removeprefix('platform:')}"
+    return _copy(locale, key) if key in _PROPOSAL_COPY[locale] else ""
 
 
 def _localized_tool_label(capability: CapabilityRef, locale: ProposalLocale) -> str:
@@ -865,8 +868,7 @@ def _localized_tool_label(capability: CapabilityRef, locale: ProposalLocale) -> 
 
 
 def _copy(locale: ProposalLocale, key: str, **values: str) -> str:
-    template = _PROPOSAL_COPY[locale][key]
-    return template.format(**values) if values else template
+    return _PROPOSAL_COPY[locale][key].format(product=product_name(), **values)
 
 
 def _create_output_proposal(

@@ -77,6 +77,21 @@ describe("Field", () => {
     expect(document.getElementById("plain")?.getAttribute("aria-required")).toBe("true");
   });
 
+  it("puts read-only value actions after the value on its line, outside the value text", () => {
+    render(
+      <Field id="token" label="令牌" readOnly={{ mono: true, actions: <button type="button">复制令牌</button> }}>
+        tok_123
+      </Field>,
+    );
+    const value = screen.getByText("tok_123");
+    expect(value.className).toBe("settings-field__value-text settings-field__value-text--mono");
+    const copy = screen.getByRole("button", { name: "复制令牌" });
+    expect(copy.parentElement?.className).toBe("settings-field__value-actions");
+    expect(copy.parentElement?.parentElement?.className).toBe("settings-field__value-row");
+    expect(screen.getByRole("group", { name: "令牌" }).contains(copy)).toBe(true);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
   it("shows a read-only value as text with its reason, not as an input", () => {
     render(
       <Field id="url" label="地址" readOnly={{ reason: "保存后不能修改。" }}>
@@ -126,6 +141,39 @@ describe("Input, Select, Textarea", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  it("Input shows a prefix inside its box without adding it to the value or the name", () => {
+    const onValueChange = vi.fn();
+    render(
+      <Field id="identifier" label="标识名称" error="格式不对">
+        <Input value="sales" prefix="#" mono width="compact" className="extra" onValueChange={onValueChange} />
+      </Field>,
+    );
+    const input = screen.getByRole("textbox", { name: "标识名称" }) as HTMLInputElement;
+    const box = input.parentElement as HTMLElement;
+    expect(box.className).toBe("ui-input ui-input--compact ui-input--mono ui-input-affix extra");
+    expect(input.className).toBe("ui-input-affix__control");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("identifier-error");
+    const prefix = screen.getByText("#");
+    expect(prefix.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.mouseDown(prefix);
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: "sales-2" } });
+    expect(onValueChange).toHaveBeenCalledWith("sales-2");
+  });
+
+  it("Input takes date and time types and still reads the Field", () => {
+    render(
+      <Field id="from" label="开始时间" hint="按本地时间">
+        <Input type="datetime-local" value="2026-11-30T09:00" />
+      </Field>,
+    );
+    const input = document.getElementById("from") as HTMLInputElement;
+    expect(input.type).toBe("datetime-local");
+    expect(input.value).toBe("2026-11-30T09:00");
+    expect(input.getAttribute("aria-describedby")).toBe("from-hint");
+  });
+
   it("Select renders a disabled placeholder before data options", () => {
     const onValueChange = vi.fn();
     render(
@@ -137,6 +185,48 @@ describe("Input, Select, Textarea", () => {
     expect(Array.from(select.options).map((o) => [o.value, o.disabled])).toEqual([["", true], ["a", false], ["b", true]]);
     fireEvent.change(select, { target: { value: "a" } });
     expect(onValueChange).toHaveBeenCalledWith("a");
+  });
+
+  it("Select disabled with a reason beside it stays focusable, is described by it and ignores changes", () => {
+    const onValueChange = vi.fn();
+    render(
+      <Field id="merge" label="合并到">
+        <Select value="a" disabled disabledReasonId="merge-reason" onValueChange={onValueChange} options={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} />
+      </Field>,
+    );
+    const select = screen.getByRole("combobox", { name: "合并到" }) as HTMLSelectElement;
+    expect(select.disabled).toBe(false);
+    expect(select.getAttribute("aria-disabled")).toBe("true");
+    expect(select.getAttribute("aria-describedby")).toBe("merge-reason");
+    expect(fireEvent.mouseDown(select)).toBe(false);
+    expect(document.activeElement).toBe(select);
+    fireEvent.change(select, { target: { value: "b" } });
+    expect(onValueChange).not.toHaveBeenCalled();
+    cleanup();
+
+    render(<Select aria-label="合并到" value="a" disabled options={[{ value: "a", label: "A" }]} />);
+    expect((screen.getByRole("combobox", { name: "合并到" }) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("Textarea while busy is read-only but focusable and announced as busy", () => {
+    const onValueChange = vi.fn();
+    render(
+      <Field id="brief" label="工作说明">
+        <Textarea value="草稿" busy onValueChange={onValueChange} />
+      </Field>,
+    );
+    const box = screen.getByRole("textbox", { name: "工作说明" }) as HTMLTextAreaElement;
+    expect(box.readOnly).toBe(true);
+    expect(box.disabled).toBe(false);
+    expect(box.getAttribute("aria-busy")).toBe("true");
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    cleanup();
+
+    render(<Textarea aria-label="工作说明" value="草稿" />);
+    const idle = screen.getByRole("textbox", { name: "工作说明" }) as HTMLTextAreaElement;
+    expect(idle.readOnly).toBe(false);
+    expect(idle.getAttribute("aria-busy")).toBeNull();
   });
 
   it("Textarea defaults to three rows and can fix its height", () => {
@@ -217,6 +307,34 @@ describe("Checkbox", () => {
     fireEvent.click(busyBox);
     expect(busyBox.checked).toBe(false);
     expect(screen.queryByText("先连接飞书。")).toBeNull();
+  });
+
+  it("stays focusable when one reason for the whole list is shown elsewhere, without repeating it", () => {
+    const onCheckedChange = vi.fn();
+    render(
+      <>
+        <p id="kb-limit">最多选 5 个知识库。</p>
+        <Checkbox label="销售知识库" checked={false} disabled disabledReasonId="kb-limit" onCheckedChange={onCheckedChange} />
+      </>,
+    );
+    const box = screen.getByRole("checkbox", { name: "销售知识库" }) as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    expect(box.getAttribute("aria-describedby")).toBe("kb-limit");
+    expect(document.querySelectorAll(".ui-check__reason")).toHaveLength(0);
+    fireEvent.click(box);
+    expect(onCheckedChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reason without a visible label for screen readers, so the description resolves", () => {
+    render(<Checkbox aria-label="选择 报告 A" checked={false} disabled disabledReason="正在导出，不能选择。" onCheckedChange={() => {}} />);
+    const box = screen.getByRole("checkbox", { name: "选择 报告 A" }) as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = box.getAttribute("aria-describedby") ?? "";
+    const reason = document.getElementById(describedBy);
+    expect(reason?.textContent).toBe("正在导出，不能选择。");
+    expect(reason?.className).toBe("sr-only");
   });
 
   it("sets the native mixed state without a label for selection cells", () => {

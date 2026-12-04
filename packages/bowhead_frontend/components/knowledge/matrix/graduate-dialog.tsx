@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { DialogShell } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
 import { listDocTypesWithStats } from "@/lib/kb-knowledge-tables-api";
 import {
@@ -153,9 +154,7 @@ export function GraduateDialog({
     >
       <div className="kb-modal-head mx-grad-head">
         <h3>{t("grad_title")}</h3>
-        <button type="button" className="kb-x" aria-label={t("cancel")} disabled={submitting} onClick={onClose}>
-          <IcX s={16} />
-        </button>
+        <IconButton label={t("cancel")} icon={<IcX s={16} />} disabled={submitting} onClick={onClose} />
       </div>
       {/* Review disposition #4: submitting disables entire dialog, not just CTA. */}
       <div className={`kb-modal-body${submitting ? " mx-grad-busy" : ""}`}>

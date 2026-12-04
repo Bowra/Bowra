@@ -492,7 +492,7 @@ export const TOOL_DISPLAY: Record<string, GeneratedToolDisplay> = {
   },
   find_results: {
     label: { "zh-CN": "查找会话结果", "en-US": "Find conversation results", "de-DE": "Gesprächsergebnisse finden", "fr-FR": "Rechercher les résultats de la conversation", "es-ES": "Buscar resultados de la conversación" },
-    blurb: { "zh-CN": "按名称和类别查找本会话的文件，返回编号，不返回内容。", "en-US": "Finds this conversation's files by name and kind. Returns identifiers, not content.", "de-DE": "Findet Dateien dieses Gesprächs nach Name und Art. Liefert Kennungen, keine Inhalte.", "fr-FR": "Recherche les fichiers de cette conversation par nom et type. Renvoie des identifiants, pas le contenu.", "es-ES": "Buscar los archivos de esta conversación por nombre y tipo. Devuelve identificadores, no contenido." },
+    blurb: { "zh-CN": "按名称和类别查找本会话的文件，也可以查你在当前 Space 其他会话里的文件；返回编号，不返回内容。", "en-US": "Finds files by name and kind in this conversation or in your other conversations in this Space. Returns identifiers, not content.", "de-DE": "Findet Dateien nach Name und Art in diesem Gespräch oder in Ihren anderen Gesprächen in diesem Space. Liefert Kennungen, keine Inhalte.", "fr-FR": "Recherche des fichiers par nom et type dans cette conversation ou dans vos autres conversations de ce Space. Renvoie des identifiants, pas le contenu.", "es-ES": "Buscar archivos por nombre y tipo en esta conversación o en sus otras conversaciones de este Space. Devuelve identificadores, no contenido." },
     sigil: "🔎",
     category: "orchestrate",
     kind: "part",
@@ -643,7 +643,7 @@ export const TOOL_DISPLAY: Record<string, GeneratedToolDisplay> = {
   },
   read_report: {
     label: { "zh-CN": "读取报告", "en-US": "Read Report", "de-DE": "Bericht lesen", "fr-FR": "Lire le rapport", "es-ES": "Leer informe" },
-    blurb: { "zh-CN": "读取当前画布报告：段落顺序、每段归属，以及已有图表的真实 id。", "en-US": "Read the current canvas report: section order, ownership, and the real ids of existing figures.", "de-DE": "Den aktuellen Bericht auf der Arbeitsfläche lesen, einschließlich Abschnittsreihenfolge, Zuständigkeiten und Kennungen vorhandener Abbildungen.", "fr-FR": "Lire le rapport actuel du canevas, avec l’ordre des sections, leurs responsables et les identifiants des figures existantes.", "es-ES": "Leer el informe actual del lienzo: orden y propiedad de las secciones e identificadores reales de los gráficos existentes." },
+    blurb: { "zh-CN": "读取当前画布报告：段落顺序、每段归属，以及已有图表的真实 id；也可以只读你在当前 Space 其他会话里的报告。", "en-US": "Read the current canvas report: section order, ownership, and the real ids of existing figures. Can also read, without changing, the report of your other conversation in this Space.", "de-DE": "Den aktuellen Bericht auf der Arbeitsfläche lesen, einschließlich Abschnittsreihenfolge, Zuständigkeiten und Kennungen vorhandener Abbildungen. Liest auch, ohne ihn zu ändern, den Bericht eines Ihrer anderen Gespräche in diesem Space.", "fr-FR": "Lire le rapport actuel du canevas, avec l’ordre des sections, leurs responsables et les identifiants des figures existantes. Peut aussi lire, sans le modifier, le rapport d’une autre de vos conversations de ce Space.", "es-ES": "Leer el informe actual del lienzo: orden y propiedad de las secciones e identificadores reales de los gráficos existentes. También lee, sin cambiarlo, el informe de otra de sus conversaciones de este Space." },
     sigil: "📄",
     category: "canvas",
     kind: "tool",

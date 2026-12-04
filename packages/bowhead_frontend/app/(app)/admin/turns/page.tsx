@@ -6,9 +6,13 @@ import { useTranslations } from "next-intl";
 import { AdminShell } from "@/components/admin-shell";
 import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/components/error-notice";
 import { AdminRouteState } from "@/components/shell/AdminRouteState";
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { Banner } from "@/components/ui/banner";
 import { AccessWhoCanHelpWhenEnabled } from "@/components/access/access-request-panel";
 import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
+import { Disclosure } from "@/components/ui/disclosure";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { EmptyState } from "@/components/ui/state-block";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
 import {
   fetchAdminTurnSnapshot,
@@ -129,10 +133,13 @@ export default function TurnsPage() {
   if (auth.status === "error") {
     return (
       <AdminShell current="traces" mobileTitle={tT("title")}>
-        <AdminRouteState title={tT("title")} tone="error">
+        <AdminRouteState
+          title={tT("title")}
+          tone="error"
+          aside={<ErrorDiagnosticsInline error={auth.errorCause} surface="route" />}
+        >
           {tT("load_failed")}
         </AdminRouteState>
-        <ErrorDiagnosticsInline error={auth.errorCause} surface="route" />
       </AdminShell>
     );
   }
@@ -141,10 +148,7 @@ export default function TurnsPage() {
     <AdminShell current="traces" mobileTitle={tT("title")}>
       <div className="admin-config-page">
         <div className="admin-config-page__content">
-          <h1 className="ui-page-title">{tT("title")}</h1>
-          <p className="admin-config-page__lead ui-page-desc">
-            {tT("lead")}
-          </p>
+          <SettingsPageHeader title={tT("title")} description={tT("lead")} />
 
           <div className="legacy-turns-toolbar">
             <input
@@ -180,10 +184,9 @@ export default function TurnsPage() {
           </div>
 
           {err ? (
-            <div className="approval-card legacy-turns-error">
-              <strong>{tT("error_label")}</strong> {err.message}
-              <ErrorDiagnosticsInline error={err.error} surface="route" />
-            </div>
+            <Banner tone="error" actions={<ErrorDiagnosticsInline error={err.error} surface="route" />}>
+              {err.message}
+            </Banner>
           ) : null}
 
           <div className="legacy-turns-layout">
@@ -206,21 +209,21 @@ export default function TurnsPage() {
                 </div>
               ))}
               {filtered.length === 0 ? (
-                <div className="legacy-turns-muted">{tT("no_match")}</div>
+                <EmptyState kind="no-match" layout="inline" title={tT("no_match")} />
               ) : null}
             </div>
 
             <div className="legacy-turns-events">
               {!selected ? (
-                <div className="legacy-turns-hint">
-                  {tT("select_hint")}
-                </div>
+                <EmptyState layout="list" announce="off" title={tT("select_hint")} />
               ) : listLayout ? (
                 <>
                   {eventsLoading ? (
                     <LoadingSkeleton rows={4} label={tT("events_loading")} />
                   ) : events.length === 0 && !err ? (
-                    <div className="legacy-turns-hint" data-testid="admin-replay-events-empty">{tT("events_empty")}</div>
+                    <div data-testid="admin-replay-events-empty">
+                      <EmptyState layout="list" title={tT("events_empty")} />
+                    </div>
                   ) : null}
                   <ListRows label={tT("events_list_aria")} className="turns-event-rows">
                     {events.map((e) => (
@@ -265,12 +268,8 @@ export default function TurnsPage() {
                       </tr>
                     ) : events.length === 0 && !err ? (
                       <tr>
-                        <td
-                          colSpan={4}
-                          data-testid="admin-replay-events-empty"
-                          className="legacy-turns-state"
-                        >
-                          {tT("events_empty")}
+                        <td colSpan={4} data-testid="admin-replay-events-empty">
+                          <EmptyState layout="list" title={tT("events_empty")} />
                         </td>
                       </tr>
                     ) : null}
@@ -333,23 +332,19 @@ function MemoryPackSnapshotPanel({
         {t("snapshot_title")}
       </h2>
       {loading ? (
-        <div className="legacy-turns-muted">
-          {t("loading")}
-        </div>
+        <EmptyState kind="loading" layout="list" title={t("loading")} />
       ) : error ? (
-        <div
-          className="approval-card legacy-turns-error"
-          data-testid="admin-replay-error"
-        >
-          <strong>{t("snapshot_error")}</strong> {error.message}
-          <ErrorDiagnosticsInline error={error.error} surface="route" />
+        <div data-testid="admin-replay-error">
+          <EmptyState
+            kind="error"
+            layout="list"
+            title={error.message}
+            aside={<ErrorDiagnosticsInline error={error.error} surface="route" />}
+          />
         </div>
       ) : snapshot === null ? (
-        <div
-          className="legacy-turns-muted"
-          data-testid="admin-replay-empty"
-        >
-          {t("snapshot_empty")}
+        <div data-testid="admin-replay-empty">
+          <EmptyState layout="list" title={t("snapshot_empty")} />
         </div>
       ) : (
         <>
@@ -375,17 +370,14 @@ function MemoryPackSnapshotPanel({
                 .join(" · ") || "—"}
             </div>
           </div>
-          <details>
-            <summary className="legacy-turns-summary">
-              {t("snapshot_show_content", { count: snapshot.char_count })}
-            </summary>
+          <Disclosure summary={t("snapshot_show_content", { count: snapshot.char_count })}>
             <pre
               data-testid="admin-replay-content"
               className="legacy-turns-content"
             >
               {snapshot.content}
             </pre>
-          </details>
+          </Disclosure>
         </>
       )}
     </section>

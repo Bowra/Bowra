@@ -879,7 +879,7 @@ async def test_eager_compose_in_revise_or_append_mode_lands_no_document_chrome(m
 
 @pytest.mark.unit
 async def test_eager_landing_nothing_does_not_mark_compose_done(monkeypatch: pytest.MonkeyPatch) -> None:
-    """116 s_f2c1700cd1d3 追问轮：revise 档下 eager 去了 title/kpis/exec_summary 后一段没落（kinds=[]），
+    """Regression: eager removal of title, KPIs and summary left a revision with no persisted sections,
     却标了 _psi_compose_done ⇒ Lead 末轮 compose_skip_eager_done ⇒ 修订收尾器整轮不跑。零落段不标。"""
     monkeypatch.setenv("FEATURE_CANVAS_SECTION_REVISE", "1")
     reg, ctx, calls = _eager_harness(monkeypatch)

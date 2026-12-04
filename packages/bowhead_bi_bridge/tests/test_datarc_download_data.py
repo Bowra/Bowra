@@ -123,3 +123,47 @@ async def test_bool_in_errors_is_not_counted_as_an_index(client: DatarcClient) -
     r = await _run(client)
 
     assert r.download_errors == []
+
+
+def _mock_failed_task(params: dict) -> None:
+    """A status-3 task as demo.datarc.cn returned it for 318 (2026-11-30): a bare message, the chosen model in params."""
+    respx.post(f"{BASE}/openapi/v1/async-tasks/").respond(
+        200,
+        json={"errcode": 200, "errmsg": "success", "data": {"uid": "task_1", "taskType": 22, "status": 0, "result": {}}},
+    )
+    respx.get(f"{BASE}/openapi/v1/async-tasks/task_1/").respond(
+        200,
+        json={
+            "errcode": 200,
+            "errmsg": "success",
+            "data": {"uid": "task_1", "taskType": 22, "status": 3, "params": params, "result": {"message": "下载数据失败, 请检查 query 日志"}},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("params", "note"),
+    [
+        ({"text": "2026年10月 支付金额", "queryMessageJson": {"models": ["店铺整体"], "measures": ["支付金额"]}}, "Model Datarc used: 店铺整体."),
+        (
+            {"text": "2026年10月 支付金额", "queryMessage": "模型：店铺整体\n度量：支付金额"},
+            "Query as Datarc read it: 模型：店铺整体 度量：支付金额.",
+        ),
+        ({"text": "2026年10月 支付金额", "queryMessageJson": {}}, None),
+    ],
+)
+@pytest.mark.unit
+@respx.mock
+async def test_a_failed_download_names_the_model_datarc_chose(client, params, note):
+    """Datarc chooses the model per member; without its name the caller can only repeat the same query."""
+    from bowhead_bi_bridge import BIQueryFailedError
+
+    _mock_failed_task(params)
+    with pytest.raises(BIQueryFailedError) as failure:
+        await _run(client)
+    message = str(failure.value)
+    assert "下载数据失败, 请检查 query 日志." in message
+    if note is None:
+        assert "Datarc used" not in message and "Datarc read it" not in message
+    else:
+        assert note in message

@@ -93,7 +93,9 @@ describe("知识库授权对照", () => {
     expect(section).toHaveTextContent("只会拦下访问，从不授予访问");
     expect(section).toHaveTextContent("只是建议，不会做任何改动");
     expect(screen.getByTestId("kb-grant-report-enforcement")).toHaveTextContent("仅记录日志");
-    expect(screen.getByTestId("kb-grant-report-enforcement")).toHaveTextContent("BOWHEAD_RESOURCE_GRANTS_ENFORCE 不是 1");
+    // The mode is explained in words; the deployment variable stays in operator docs.
+    expect(screen.getByTestId("kb-grant-report-enforcement")).toHaveTextContent("强制执行由部署管理员开启");
+    expect(screen.getByTestId("kb-grant-report-enforcement").textContent).not.toContain("BOWHEAD_");
     expect(within(section).queryAllByRole("button")).toHaveLength(0);
     expect(within(section).queryAllByRole("textbox")).toHaveLength(0);
     // Names, not raw IDs.
@@ -172,5 +174,22 @@ describe("知识库授权对照", () => {
     await waitFor(() => expect(rows()).toHaveLength(5));
     expect(api.fetchKnowledgeGrantReport).toHaveBeenLastCalledWith({ cursor: "cur_1" });
     expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
+  });
+
+  it("keeps the loaded rows when a further page fails and loads it on the next press", async () => {
+    api.fetchKnowledgeGrantReport
+      .mockResolvedValueOnce(report({ total: 5, next_cursor: "cur_1" }))
+      .mockRejectedValueOnce(new ApiError(500, "internal"))
+      .mockResolvedValueOnce({ enforced: false, total: 5, next_cursor: null, items: [item({ grant_id: "grt_last" })] });
+    renderIntl(<KnowledgeGrantReport />);
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("更多授权没有加载出来。请再点一次「加载更多」");
+    expect(alert).not.toHaveTextContent(/500|internal/i);
+    expect(rows()).toHaveLength(4);
+    fireEvent.click(within(alert).getByRole("button", { name: "加载更多" }));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

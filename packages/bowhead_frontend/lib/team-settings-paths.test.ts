@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { modelSettingsOverviewPath, teamSettingsPath } from "./team-settings-paths";
+import { BUILTIN_SUBAGENT_NAMES, builtinSubagentSettingsPath, modelSettingsOverviewPath, teamSettingsPath } from "./team-settings-paths";
 
 describe("teamSettingsPath", () => {
   it("uses the user-facing models segment for the internal llm tab id", () => {
@@ -26,5 +26,15 @@ describe("teamSettingsPath", () => {
     expect(teamSettingsPath("team-appearance")).toBe(
       "/team/settings/brand-appearance/",
     );
+  });
+});
+
+describe("builtinSubagentSettingsPath", () => {
+  it("addresses each built-in Agent's own page below the Agents module", () => {
+    expect(builtinSubagentSettingsPath("kb-analyst")).toBe("/team/settings/subagents/kb-analyst/");
+    // Every name the static export renders round-trips through the path unchanged.
+    for (const name of BUILTIN_SUBAGENT_NAMES) {
+      expect(builtinSubagentSettingsPath(name)).toBe(`/team/settings/subagents/${name}/`);
+    }
   });
 });

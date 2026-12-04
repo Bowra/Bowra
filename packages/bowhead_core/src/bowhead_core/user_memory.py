@@ -2568,7 +2568,7 @@ class ProjectMemoryStore:
     复用同一个 sqlite memory_entries 表 (subject_type='project', subject_id=workspace_id).
     存的内容包括: high-impact sub_q patterns / typical satisfaction / 跨 user 投票统计.
 
-    设计文档: docs/M158-paradigm-shift-lead-as-manager.md §6.1 project_memory_store schema.
+    Project memory contract: docs/design/agent-runtime.en-US.md#lead-execution-compatibility.
 
     数据写入时机:
     - cron 每周聚合 user_memory.preferences (跨 user) → project_memory.patterns (M158-11)

@@ -38,6 +38,10 @@ vi.mock("@/lib/kb-api", async (importOriginal) => ({
   })),
 }));
 vi.mock("@/lib/canvas-pm-adapter/kb-chunk-cache", () => ({ useKbChunkContent: () => ({ status: "idle" }) }));
+vi.mock("@/lib/kb-matrix/run-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/kb-matrix/run-api")>()),
+  estimateRun: vi.fn(async () => ({ cells_pending: 1, credits_estimate: 1, columns: [], trial_file_ids: [] })),
+}));
 vi.mock("@/lib/kb-matrix/use-is-mobile", () => ({ useIsMobile: () => false }));
 const poll = vi.hoisted(() => ({ reload: async () => undefined as unknown }));
 vi.mock("@/lib/kb-matrix/use-matrix-poll", () => ({ useMatrixPolling: () => ({ reload: () => poll.reload() }) }));
@@ -111,6 +115,19 @@ describe("the matrix side panel", () => {
     expect(screen.queryByTestId("kb-matrix-panel")).toBeNull();
     fireEvent.click(within(source).getByRole("button", { name: m.back_to_cell.replace("{name}", "Term") }));
     expect(await screen.findByTestId("kb-matrix-panel")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a cell", "cell a.pdf", "kb-matrix-panel"],
+    ["a row's file", "file a.pdf", "kb-matrix-panel-file"],
+  ])("closes %s before the run confirmation, which would open under the panel", async (_, opener, panelId) => {
+    renderView();
+    fireEvent.click(await screen.findByRole("button", { name: opener }));
+    expect(await screen.findByTestId(panelId)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("kb-matrix-run"));
+    expect(await screen.findByTestId("kb-matrix-run-modal")).toBeInTheDocument();
+    expect(screen.queryByTestId(panelId)).toBeNull();
+    expect(document.querySelector(".mx-panelwrap.open")).toBeNull();
   });
 
   it("opens a row's file from its name in the same panel; a cell click replaces it", async () => {

@@ -34,7 +34,7 @@ When you have unsaved changes:
 ## Where it is used
 
 - Personal settings: Account (display name, answer style)
-- Team settings: Models (drafts; the bar says **Review and apply**), reference material retention, and the chart style selection
+- Team settings: Models (drafts; the bar says **Review and apply**), reference material retention, the chart style selection, and the chart style editor (the bar says **Save draft**)
 - Space settings: General (space name and description)
 
 Feishu integration uses **Save configuration** below the connection form.

@@ -148,6 +148,39 @@ describe("DocumentEditor (docx inline edit design §8; canvas W1–W10)", () => 
     });
   });
 
+  it("says in one sentence in 修改记录 which older versions the save pushes out (116 dogfood on 1.8.9)", async () => {
+    stubServer({ "/document-edit/inventory": [() => ({ status: 200, body: inventory({ drops_on_save: [1, 2] }) })] });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /kind_body.*销售额 2,905 万元/ }));
+    const field = await screen.findByRole("textbox", { name: /kind_body/ });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "销售额 3,105 万元。" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: 'rail_changes_count:{"count":1}' }));
+    const panel = await screen.findByRole("complementary", { name: /panel_changes/ });
+    // The footer was two sentences glued with a second full stop: 「…保持原样。。保存后不再保留第 7 版」.
+    expect(within(panel).getByText('changes_footer_dirty_drops:{"next":4,"base":3,"versions":"1version_list_separator2"}')).toBeInTheDocument();
+  });
+
+  it("after a save keeps the line under the toolbar that showed, saying what comes next, so the pages do not move (116 dogfood on 1.8.11)", async () => {
+    stubServer({
+      "/document-edit/inventory": [() => ({ status: 200, body: inventory() })],
+      "/document-edits": [() => ({ status: 201, body: { artifact_id: "art_doc_2", version_no: 4, filename: "复盘.docx", new_file: false, changes: [] } })],
+    });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /kind_body.*销售额 2,905 万元/ }));
+    // One paragraph of this document is not found on the pages, so that notice holds the row while editing.
+    expect(screen.getByText('missing_notice:{"count":1}')).toBeInTheDocument();
+    const field = await screen.findByRole("textbox", { name: /kind_body/ });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "销售额 3,105 万元。" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "save_version" }));
+    await screen.findByRole("button", { name: "edit_again" });
+    expect(screen.queryByText('missing_notice:{"count":1}')).toBeNull();
+    expect(screen.getByText('changes_footer_saved:{"version":4}')).toBeInTheDocument();
+  });
+
   it("asks before Back leaves unsaved edits, and goes there only once leaving is confirmed (116 dogfood on 1.7.100)", async () => {
     const navigation = new FakeNavigation().install();
     stubServer({ "/document-edit/inventory": [() => ({ status: 200, body: inventory() })] });

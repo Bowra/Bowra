@@ -84,8 +84,14 @@ async def test_composed_lead_document_guidance_matches_advertised_tools(monkeypa
     assert "produces a downloadable deck from the template" not in request.system
     assert "exports are rendered\nfrom the canvas" not in request.system
     if not deck_peer:
-        assert "New PPT slide-deck post currently has no holder" in request.system
         assert "consultant" not in request.system
+    if not deck_peer and not compute_peer:
+        assert "New PPT slide-deck post currently has no holder" in request.system
+    elif not deck_peer:
+        # Without the Consultant, compute writes new decks in the sandbox.
+        assert "→ compute: it writes a new deck in the sandbox" in request.system
+        assert "New PPT slide-deck post currently has no holder" not in request.system
+        assert "**Not** compute" not in request.system
     else:
         assert "it does not change an existing file" in request.system
     if not compute_peer:

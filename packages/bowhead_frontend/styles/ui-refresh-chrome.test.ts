@@ -99,11 +99,11 @@ describe("sidebar (P2 Sidebar & Topbar Spec)", () => {
     expect(rule(".unified-work-search input")).toMatchObject({ height: "28px" });
   });
 
-  it("navigation rows: 32 high, radius 7, 13px system font, 16px icon in --c-ink-2", () => {
+  it("navigation rows: 32 high, the item radius (7 by default), 13px system font, 16px icon in --c-ink-2", () => {
     for (const sel of [".unified-sidebar-nav-item", ".unified-drawer-nav-item", ".unified-sidebar-subnav-item", ".unified-drawer-subnav-item"]) {
       expect(rule(sel), sel).toMatchObject({
         "min-height": "32px",
-        "border-radius": "7px",
+        "border-radius": "var(--r-item)",
         font: "400 var(--fs-md) / 1.35 var(--font-control)",
       });
     }
@@ -350,6 +350,24 @@ describe("icon sizes (14 / 16 / 20 tiers)", () => {
     for (const r of sectionRules) {
       // the last compound is an svg carrying .bh-icon (optionally with other classes)
       for (const sel of splitSelectors(r.selector)) expect(sel, sel).toMatch(/(?:^|[\s>])svg(?:\.[\w-]+)*\.bh-icon(?:\.[\w-]+)*$/);
+    }
+  });
+});
+
+describe("Item radius token", () => {
+  // --r-item rounds rows inside lists and menus: 7 at the default scheme, following the team radius schemes like --r-*.
+  const tokens = parseRules(stripComments(read("styles/ui-refresh.css")));
+  const token = (selector: string) => decls(tokens.find((r) => r.media === null && norm(r.selector) === selector)!.body)["--r-item"];
+
+  it("is 7 by default, 5 sharp and 9 soft, between --r-1 and --r-2 in each scheme", () => {
+    expect(token(PREFIX)).toBe("7px");
+    expect(token(`${PREFIX}[data-theme-radius="sharp"]`)).toBe("5px");
+    expect(token(`${PREFIX}[data-theme-radius="soft"]`)).toBe("9px");
+  });
+
+  it("rounds sidebar session rows, group rows and the archive entry", () => {
+    for (const sel of [".unified-work-item", ".unified-sidebar-nav-group-row", ".unified-work-archive-entry"]) {
+      expect(rule(sel)["border-radius"], sel).toBe("var(--r-item)");
     }
   });
 });

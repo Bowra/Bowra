@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Knowledge bases (FEATURE_KNOWLEDGE_BASES): the target picker of "Add to" (upload, Add from Files) and "Move to another
+ * Knowledge bases: the target picker of "Add to" (upload, Add from Files) and "Move to another
  * knowledge base" (PRD §4.6, §4.7; mockups ⑦ and ⑧).
  *
  * One radio group, grouped My / the current Space / Team, each option with its name, the Default badge and its audience.
@@ -18,6 +18,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
+import { EmptyState } from "@/components/ui/state-block";
 import type { KbScope } from "@/lib/kb-api";
 import { audienceLabelKey, homeLabel } from "@/lib/knowledge-base-display";
 import {
@@ -125,9 +126,7 @@ export function KnowledgeBaseTargetPicker({
   const selectable = groups.some((group) => group.options.some((kb) => canAddToKnowledgeBase(kb) && kb.id !== excludeId));
 
   const empty = selectable ? null : (
-    <p className="kb-target-empty" role="status" data-testid="kb-target-empty">
-      {t(purpose === "move" ? "empty_move" : "empty_add")}
-    </p>
+    <EmptyState layout="inline" title={t(purpose === "move" ? "empty_move" : "empty_add")} data-testid="kb-target-empty" />
   );
   if (groups.length === 0) return empty;
 

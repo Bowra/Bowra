@@ -3293,7 +3293,7 @@ async def get_agent_knowledge_base_sources(
 ) -> dict[str, Any]:
     """The selected-knowledge-base picker of the Agent editor (knowledge base organization phase 1, slice 5).
 
-    Editors only, like the file catalog. With ``FEATURE_KNOWLEDGE_BASES`` off it answers
+    Editors only, like the file catalog. With Agent knowledge sources off it answers
     ``state: disabled`` and lists nothing; before the Team's chunk key backfill it answers
     ``preparing`` (and starts the backfill). Selected IDs the editor cannot use are left out.
     """

@@ -163,13 +163,6 @@ describe("步骤列表（一种行、一列图标、最多一层缩进）", () =
 });
 
 describe("消息操作与引用角标", () => {
-  it("消息操作是 28 见方图标按钮（触屏 44），文字只给读屏与 Tooltip", () => {
-    expect(rule(".bh-msg-actions__btn")).toMatchObject({ width: "28px", height: "28px", padding: "0" });
-    expect(rule(".bh-msg-actions__btn", /pointer: coarse/)).toEqual({ width: "44px", height: "44px" });
-    expect(rule(".bh-msg-actions__btn > span")).toMatchObject({ position: "absolute", width: "1px", height: "1px", clip: "rect(0 0 0 0)" });
-    expect(rule('.bh-msg-actions__btn[data-state="copied"] > span')).toMatchObject({ position: "static", clip: "auto" });
-  });
-
   it("最新一条回答的操作条在指针设备上常显", () => {
     expect(rule('.bh-msg-actions[data-latest="1"]', /hover: hover/)).toEqual({ opacity: "1", "pointer-events": "auto" });
   });

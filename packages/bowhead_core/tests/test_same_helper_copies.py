@@ -58,3 +58,11 @@ def test_a_context_without_a_turn_gets_no_hooks() -> None:
     ctx = SimpleNamespace(turn_id=None)
     skill_bridge._install_helper_copy_hooks(ctx)
     assert not hasattr(ctx, "same_helper_previous_copy")
+
+
+def test_run_key_names_the_calling_helper_in_its_turn() -> None:
+    """The sandbox work state is per agent and Turn (sandbox-workdir-repeat-loops-2026-12-03 §3.1)."""
+    ctx = SimpleNamespace(turn_id="t_deck")
+    skill_bridge._install_helper_copy_hooks(ctx)
+    assert _as("sub_consultant", ctx.sandbox_work_state_key) == "t_deck:sub_consultant"
+    assert _as(None, ctx.sandbox_work_state_key) == "t_deck:", "Lead is its own agent"

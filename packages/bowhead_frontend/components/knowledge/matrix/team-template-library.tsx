@@ -3,19 +3,20 @@
 /**
  * kb-matrix-sharing M5 — presentational team-template library (matrix-m5.jsx verbatim translation).
  *
- * Discovery surface (TeamLibraryView + TeamTplCard), publish/withdraw/name-conflict dialogs, copy-success Toast,
- * published badge/changed flag, read-only mobile list. Stateful host (tab switching + fetching + workflows)
+ * Discovery surface (TeamLibraryView + TeamTplCard), publish/withdraw/name-conflict dialogs,
+ * published badge/changed flag, read-only mobile list (the copy-success notice is a global toast in the host). Stateful host (tab switching + fetching + workflows)
  * is template-manager.tsx; this file provides only stateless UI + a11y hooks.
  */
 
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { DialogShell } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/state-block";
 import type { TeamTemplateDTO } from "@/lib/kb-matrix/team-template-api";
 
 import { TYPE_GLYPH } from "./matrix-grid";
-import { IcCheck, IcGrid, IcRefresh, IcShare, IcSpin, IcWarn, IcX } from "./matrix-icons";
+import { IcCheck, IcGrid, IcShare, IcSpin, IcX } from "./matrix-icons";
 
 /* ─── field preview chips (+N hover/focus tooltip) ─── */
 export function FieldChips({ fields, max = 4 }: { fields: Array<{ name: string; type: string }>; max?: number }) {
@@ -209,27 +210,16 @@ export function TeamLibraryView({
           ))}
         </div>
       ) : error ? (
-        <div className="kb-otpl-error" data-testid="kb-otpl-error">
-          <div className="eic">
-            <IcWarn s={22} />
-          </div>
-          <div className="msg">{t("otpl_error")}</div>
-          <button type="button" className="kb-btn kb-btn-ghost" onClick={onRetry}>
-            <IcRefresh s={13} />
-            {t("otpl_retry")}
-          </button>
+        <div data-testid="kb-otpl-error">
+          <EmptyState kind="error" title={t("otpl_error")} primaryAction={{ label: t("otpl_retry"), onClick: onRetry }} />
         </div>
       ) : entries.length === 0 && inline ? (
-        <div className="emptyline" data-testid="kb-otpl-empty">
-          {inlineEmpty}
+        <div data-testid="kb-otpl-empty">
+          <EmptyState layout="inline" announce="off" title={inlineEmpty} />
         </div>
       ) : entries.length === 0 ? (
-        <div className="kb-tpl-empty" data-testid="kb-otpl-empty">
-          <div className="illus">
-            <IcGrid s={34} />
-          </div>
-          <h3>{t("otpl_empty_title")}</h3>
-          <div className="p">{t("otpl_empty_body")}</div>
+        <div data-testid="kb-otpl-empty">
+          <EmptyState announce="off" icon={<IcGrid />} title={t("otpl_empty_title")} body={t("otpl_empty_body")} />
         </div>
       ) : (
         <div className="kb-otpl-grid">
@@ -432,23 +422,6 @@ export function CopyCollisionDialog({
         </button>
       </div>
     </DialogShell>
-  );
-}
-
-/* ─── copy-success toast (with Apply deep-link CTA) ─── */
-export function CopyToast({ message, cta, onCta }: { message: ReactNode; cta: string; onCta: () => void }) {
-  return (
-    <div className="mx-toastwrap">
-      <div className="mx-toast" role="status" data-testid="kb-otpl-copy-toast">
-        <span className="ic">
-          <IcCheck s={15} />
-        </span>
-        <span className="msg">{message}</span>
-        <button type="button" className="cta" onClick={onCta}>
-          {cta}
-        </button>
-      </div>
-    </div>
   );
 }
 

@@ -415,13 +415,11 @@ PARITY_FILES = {
 
 @pytest.mark.parametrize("personal_owner", [False, True], ids=["space_matrix", "own_private_matrix"])
 @pytest.mark.parametrize("enforce", ["1", "0"], ids=["grants_enforced", "grants_shadow"])
-@pytest.mark.parametrize("knowledge_bases", ["1", "0"], ids=["knowledge_bases_on", "knowledge_bases_off"])
 async def test_the_batched_row_check_hides_exactly_what_the_single_file_check_refuses(
-    files_at_head, tmp_path, monkeypatch, enforce, knowledge_bases, personal_owner
+    files_at_head, tmp_path, monkeypatch, enforce, personal_owner
 ) -> None:
     """``personal_owner`` is the creator's own private matrix (S8): both checks then accept the caller's own
     personal files, and only those."""
-    monkeypatch.setenv("FEATURE_KNOWLEDGE_BASES", knowledge_bases)
     monkeypatch.setenv("BOWHEAD_RESOURCE_GRANTS_ENFORCE", enforce)
     path = tmp_path / "kb_files.db"
     with closing(sqlite3.connect(files_at_head)) as source, closing(sqlite3.connect(path)) as destination:
@@ -469,7 +467,7 @@ async def test_the_batched_row_check_hides_exactly_what_the_single_file_check_re
     batched = await kb_matrix._readable_sources(request, ctx, ids, personal_owner=personal_owner)
 
     assert {k: (v.filename, v.version) for k, v in batched.items()} == {k: (v.filename, v.version) for k, v in single.items()}
-    expected = {"kbf_space", "kbf_legacy_space", "kbf_team"} | ({"kbf_named_shared"} if knowledge_bases == "1" else set())
+    expected = {"kbf_space", "kbf_legacy_space", "kbf_team", "kbf_named_shared"}
     expected |= {"kbf_personal_own"} if personal_owner else set()
     assert set(batched) == expected | ({"kbf_denied"} if enforce == "0" else set())
 

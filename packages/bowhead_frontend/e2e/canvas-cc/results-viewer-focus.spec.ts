@@ -23,6 +23,8 @@ for (const fullscreen of [false, true]) {
     const composer = page.locator("textarea").first();
     await composer.fill("resultsworkspace");
     await composer.press("Enter");
+    // Results stays closed after a Turn until the reader opens it from its strip.
+    await page.locator(".v2-ws-edge--canvas").click();
     await expect(page.locator('[data-presentation="results-reading"]')).toBeVisible();
     await page.getByRole("button", { name: "成果", exact: true }).click();
     await page.getByRole("dialog", { name: "成果导航", exact: true })

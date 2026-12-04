@@ -38,7 +38,18 @@ vi.mock("@/lib/use-error-diagnostics-capability", () => ({
   useErrorDiagnosticsCapability: () => true,
 }));
 
+import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { SettingsHeaderHost } from "./settings-shell";
 import { SettingsDatarcConnections } from "./datarc-connections";
+
+/** The page as its route draws it: the route's head carries the page's Add action. */
+function HeadedPage() {
+  return (
+    <SettingsHeaderHost header={<SettingsPageHeader title="Datarc" />}>
+      <SettingsDatarcConnections />
+    </SettingsHeaderHost>
+  );
+}
 
 const _CONN = {
   id: "dc_1",
@@ -87,7 +98,7 @@ afterEach(() => {
 describe("SettingsDatarcConnections", () => {
   it("does not blame the connection for a programming exception while loading", async () => {
     listConnectionsMock.mockRejectedValueOnce(new TypeError("Cannot read private configuration"));
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     expect(await screen.findByText(zhMessages.settings.datarc.errors.load_failed)).toBeTruthy();
     expect(screen.queryByText(zhMessages.settings.datarc.errors.service_unreachable)).toBeNull();
     expect(screen.queryByText(/private configuration/)).toBeNull();
@@ -95,7 +106,7 @@ describe("SettingsDatarcConnections", () => {
 
   it("renders the empty state when there are no connections", async () => {
     listConnectionsMock.mockResolvedValue([]);
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     expect(
       await screen.findByText(
         "暂无连接。添加一个以启用本团队的 BI / 数据查询。",
@@ -108,7 +119,7 @@ describe("SettingsDatarcConnections", () => {
 
   it("renders a connection card with a MASKED key hint (never the secret)", async () => {
     listConnectionsMock.mockResolvedValue([_CONN]);
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     expect(await screen.findByText("prod")).toBeTruthy();
     expect(
       screen.getByText(/北极九章数据源同一时间只能启用一个/),
@@ -119,7 +130,7 @@ describe("SettingsDatarcConnections", () => {
 
   it("chooses the source type before opening its configuration", async () => {
     listConnectionsMock.mockResolvedValue([]);
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     await screen.findByText(
       "暂无连接。添加一个以启用本团队的 BI / 数据查询。",
     );
@@ -135,7 +146,7 @@ describe("SettingsDatarcConnections", () => {
   it("requires an explicit activation choice when the same source type is active", async () => {
     listConnectionsMock.mockResolvedValue([_CONN]);
     createConnectionMock.mockResolvedValue({ ..._CONN, id: "dc_2", status: "archived" });
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     await screen.findByText("prod");
 
     fireEvent.click(screen.getByText("+ 添加数据源"));
@@ -148,7 +159,7 @@ describe("SettingsDatarcConnections", () => {
     expect(await screen.findByText("请选择保存后的状态。")).toBeTruthy();
     expect(createConnectionMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("radio", { name: /仅保留新配置/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /先存为归档，保持当前连接启用/ }));
     expect(screen.queryByText("请选择保存后的状态。")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
@@ -167,7 +178,7 @@ describe("SettingsDatarcConnections", () => {
     listConnectionsMock.mockResolvedValue([_CONN]);
     rotateConnectionKeyMock.mockResolvedValue(_CONN);
     validateConnectionMock.mockResolvedValue({ ok: true, workspace_count: 3 });
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     await screen.findByText("prod");
 
     fireEvent.click(screen.getByRole("button", { name: "prod 的更多操作" }));
@@ -198,7 +209,7 @@ describe("SettingsDatarcConnections", () => {
 
   it("asks before discarding a typed key and keeps the saved key on 取消更换", async () => {
     listConnectionsMock.mockResolvedValue([_CONN]);
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
     await screen.findByText("prod");
     fireEvent.click(screen.getByRole("button", { name: "prod 的更多操作" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "更换密钥" }));
@@ -230,7 +241,7 @@ describe("SettingsDatarcConnections", () => {
       value: { writeText },
     });
 
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
 
     expect(
       await screen.findByText(
@@ -268,7 +279,7 @@ describe("SettingsDatarcConnections", () => {
       new ApiError(403, "seat limit", { code: "seat_exceeded" }),
     );
 
-    renderIntl(<SettingsDatarcConnections />, { locale: "de-DE" });
+    renderIntl(<HeadedPage />, { locale: "de-DE" });
 
     expect(
       await screen.findByText(deMessages.entitlement_error.codes.seat_exceeded),
@@ -283,7 +294,7 @@ describe("SettingsDatarcConnections", () => {
       }),
     );
 
-    renderIntl(<SettingsDatarcConnections />);
+    renderIntl(<HeadedPage />);
 
     expect(
       await screen.findByText(
@@ -304,7 +315,7 @@ describe("SettingsDatarcConnections", () => {
         "Authorization: Bearer upstream-secret",
       ),
     );
-    renderIntl(<SettingsDatarcConnections />, {
+    renderIntl(<HeadedPage />, {
       locale: "en-US",
     });
     await screen.findByText(
