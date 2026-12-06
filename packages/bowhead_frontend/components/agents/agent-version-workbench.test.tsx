@@ -338,8 +338,8 @@ describe("AgentVersionWorkbenchPanel · release check", () => {
       renderPanel({}, "en-US");
       const card = (await screen.findByRole("heading", { name: "The test couldn't finish" })).closest("section")!;
       expect(card.textContent).toContain("The Team has no Datarc connection");
-      const link = within(card).getByRole("link", { name: "Open Data Sources settings" }) as HTMLAnchorElement;
-      expect(link.getAttribute("href")).toMatch(/\/team\/settings\/datasource\/$/);
+      const link = within(card).getByRole("link", { name: "Open team data source" }) as HTMLAnchorElement;
+      expect(link.getAttribute("href")).toMatch(/\/connections\/team\/\?focus=datarc-data-source$/);
       expect(within(card).queryByRole("button", { name: "Test again" })).toBeNull();
     } finally {
       modelAccess.canConfigure = false;
@@ -358,7 +358,7 @@ describe("AgentVersionWorkbenchPanel · release check", () => {
     const card = (await screen.findByRole("heading", { name: "The test couldn't finish" })).closest("section")!;
     expect(card.textContent).toContain("Datarc was too busy to answer");
     expect((within(card).getByRole("button", { name: "Test again" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(within(card).queryByRole("link", { name: "Open Data Sources settings" })).toBeNull();
+    expect(within(card).queryByRole("link", { name: "Open team data source" })).toBeNull();
   });
 
   it("names an expired test case when the plan refresh can't include it", async () => {

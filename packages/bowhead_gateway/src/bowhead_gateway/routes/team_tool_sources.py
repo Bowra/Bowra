@@ -2797,7 +2797,7 @@ async def oauth_callback(
             params["source"] = source_id
         if reason:
             params["reason"] = reason
-        return RedirectResponse(url=oauth_return_path(f"/settings/tools?{urlencode(params)}", callback_path=_OAUTH_CALLBACK_PATH), status_code=303)
+        return RedirectResponse(url=oauth_return_path(f"/connections/team/?{urlencode(params)}", callback_path=_OAUTH_CALLBACK_PATH), status_code=303)
 
     if not state:
         return _back("error", reason="expired")

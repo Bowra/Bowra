@@ -80,19 +80,6 @@ describe("SettingsAccessBoundary", () => {
     expect(screen.getByRole("heading", { level: 2 })).toBeTruthy();
   });
 
-  it("keeps the system Agent configuration page team-admin only", async () => {
-    vi.mocked(fetchMe).mockResolvedValue(baseMe);
-
-    renderIntl(
-      <SettingsAccessBoundary tab="subagents">
-        <div>protected sentinel</div>
-      </SettingsAccessBoundary>,
-    );
-
-    await screen.findByText("你没有访问此设置页的权限");
-    expect(screen.queryByText("protected sentinel")).toBeNull();
-  });
-
   it("shows retry and sign-in recovery when permissions cannot be verified", async () => {
     vi.mocked(fetchMe).mockRejectedValue(new Error("network down"));
 

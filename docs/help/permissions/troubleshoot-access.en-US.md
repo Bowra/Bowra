@@ -14,7 +14,7 @@ Open **My hired Agents**. Re-enable an Agent marked disabled. If access was revo
 
 ## An Agent runs but cannot query Datarc data
 
-1. A team owner or administrator confirms an enabled Datarc connection in **Team settings → Data sources**.
+1. A team owner or administrator confirms an enabled **Team data source** in **Capability Center → Connections → Team Connections**, in the **Datarc** block of the **Built-in services** group.
 2. The Datarc integration owner confirms that your Bowra user has a valid data identity. Never use another person's account as proof of access.
 3. If prompted, choose a Datarc workspace from the list available to your identity. If it is absent, the data-permission owner must update that identity's access.
 4. Retry the original query in the correct space and verify the data scope. An empty result can still be a filter, time-range, or data-quality issue.

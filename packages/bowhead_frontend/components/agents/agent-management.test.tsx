@@ -25,6 +25,12 @@ import {
 import { AgentManagement } from "./agent-management";
 import { listManualSubagentDrafts, listSubagentDrafts, SubagentDraftApiError } from "@/lib/subagent-drafts-api";
 
+// The built-in cards read their own catalog; here only where they appear matters.
+vi.mock("./builtin-agents-list", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./builtin-agents-list")>(),
+  BuiltinAgentsList: () => <div data-testid="builtin-agents-list-stub" />,
+}));
+
 const push = vi.fn();
 const directUse = vi.hoisted(() => ({ enabled: false, drafting: false, manualDrafting: false, teamAdmin: false, creator: false, handoff: vi.fn() }));
 const spaceState = vi.hoisted(() => ({ activeId: "ws_current" as string | null, loading: false, error: null as string | null }));
@@ -348,6 +354,56 @@ describe("AgentManagement", () => {
     expect(push).toHaveBeenCalledWith("/agents/manage/team/");
     expect(await screen.findByRole("button", { name: "设为团队默认" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "待审批的智能体版本" })).toBeNull();
+  });
+
+  it("opens 内置智能体 on its own route for a team admin, after 团队智能体, without reading a My Agents list", async () => {
+    directUse.teamAdmin = true;
+    directUse.creator = true;
+    window.history.replaceState({}, "", "/agents/manage/builtin/");
+    renderIntl(<AgentManagement />);
+
+    expect(screen.getByTestId("builtin-agents-list-stub")).toBeTruthy();
+    const tabs = screen.getAllByRole("link").filter((link) => link.getAttribute("href")?.startsWith("/agents/manage/"));
+    expect(tabs.map((link) => link.textContent?.replace(/\d+$/, ""))).toEqual(
+      expect.arrayContaining(["待审批", "团队智能体", "内置智能体"]),
+    );
+    const builtin = screen.getByRole("link", { name: "内置智能体" });
+    expect(builtin.getAttribute("href")).toBe("/agents/manage/builtin/");
+    expect(builtin.getAttribute("aria-current")).toBe("page");
+    expect(tabs.indexOf(builtin)).toBe(tabs.indexOf(screen.getByRole("link", { name: "团队智能体" })) + 1);
+    expect(screen.getByText("管理团队里的智能体：审批发布、设团队默认、整理标签。这里的修改对整个团队生效。")).toBeTruthy();
+    await act(async () => {});
+    expect(listManagedAgents).not.toHaveBeenCalled();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it.each([
+    ["a member", false, true],
+    ["a team admin without Agent authoring", true, false],
+  ])("explains 内置智能体 to %s who opens it directly, and loads nothing", async (_who, teamAdmin, creator) => {
+    directUse.teamAdmin = teamAdmin;
+    directUse.creator = creator;
+    window.history.replaceState({}, "", "/agents/manage/builtin/");
+    renderIntl(<AgentManagement />);
+
+    const denied = screen.getByTestId("builtin-agents-denied");
+    expect(within(denied).getByText("只有负责人和管理员能配置内置智能体")).toBeTruthy();
+    expect(within(denied).getByText("内置智能体在市场里可以直接使用。")).toBeTruthy();
+    expect(within(denied).getByRole("link", { name: "打开我的智能体" }).getAttribute("href")).toBe("/agents/manage/hired/");
+    expect(screen.queryByTestId("builtin-agents-list-stub")).toBeNull();
+    expect(screen.queryByRole("link", { name: "内置智能体" })).toBeNull();
+    await act(async () => {});
+    expect(listManagedAgents).not.toHaveBeenCalled();
+  });
+
+  it("hides 内置智能体 with the Team group when the list says the user no longer administers the Team", async () => {
+    directUse.teamAdmin = true;
+    directUse.creator = true;
+    window.history.replaceState({}, "", "/agents/manage/hired/");
+    renderIntl(<AgentManagement />);
+    expect(screen.getByRole("link", { name: "内置智能体" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("link", { name: "团队智能体" })).toBeNull());
+    expect(screen.queryByRole("link", { name: "内置智能体" })).toBeNull();
   });
 
   it("shows the team tab and Create Agent from the session, then follows the list answer", async () => {

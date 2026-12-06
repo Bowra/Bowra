@@ -174,12 +174,11 @@ describe("逐页验收 A 未覆盖项", () => {
 });
 
 describe("回合重放（Page Layout Spec 列表页）", () => {
-  it("三块内容都是内容面发丝线卡片；选中的轮次填充底加粗；表头 32；轮次 ID 与事件数据仍是等宽", () => {
+  it("uses the existing panel frame and emphasizes the selected Turn ID", () => {
     expect(on(".legacy-turns-events")).toMatchObject({ border: "0", "box-shadow": "0 0 0 var(--hairline) var(--c-separator)" });
     expect(on(".legacy-turns-id.is-selected")).toEqual({ background: "var(--c-fill-2)", color: "var(--c-ink)", "font-weight": "600" });
-    expect(on(".legacy-turns-th")).toMatchObject({ height: "max(var(--table-head-h), 2.4em)" });
     expect(on(".legacy-turns-id")).toMatchObject({ "font-family": "var(--font-mono)" });
-    expect(on(".legacy-turns-payload")).toMatchObject({ "font-family": "var(--font-mono)" });
+    expect(on(".legacy-turns-content")).toMatchObject({ "font-family": "var(--font-mono)" });
   });
 
   it("不重设窄屏上下排列段已定的布局（grid 列与最大高度）", () => {

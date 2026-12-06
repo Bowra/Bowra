@@ -84,6 +84,8 @@ export interface SubagentDraftDefinition {
   capability_ids?: string[];
   /** Built-in Plugins (`builtin:<name>`), omitted when none are selected. */
   builtin_plugin_ids?: string[];
+  /** Team connections picked as a whole (their Tools are in `tool_refs`), omitted when none; v1 keeps them as connections. */
+  team_tool_connections?: string[];
   name: string;
   display_name: string;
   description: string;

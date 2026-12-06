@@ -220,7 +220,7 @@ test("a refused settings pointer opens when the current Space becomes its author
 test("home capability refresh preserves a competing draft until explicit merge and one Send", async ({ page, context }) => {
   const fixture = await mockEditingTargets(page, "legacy_v0", true);
   await page.goto("/?agent_draft=sad_browser");
-  await expect(page.getByRole("textbox", { name: "名称", exact: true })).toHaveValue("Sales helper");
+  await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Sales helper");
   await page.getByRole("combobox", { name: "任务输入", exact: true }).fill("Original local task");
   await expect.poll(() => inputDraftMessages(page)).toEqual(["Original local task"]);
   const other = await context.newPage();
@@ -252,7 +252,7 @@ for (const referenceInput of [false, true]) {
   test(`passive Agent Canvas reopen retains the home draft revision with references ${referenceInput}`, async ({ page, context }) => {
     const fixture = await mockEditingTargets(page, "legacy_v0", referenceInput);
     await page.goto("/?agent_draft=sad_browser");
-    await expect(page.getByRole("textbox", { name: "名称", exact: true })).toHaveValue("Sales helper");
+    await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Sales helper");
     const input = referenceInput ? page.getByRole("combobox", { name: "任务输入", exact: true }) : page.getByRole("textbox", { name: "问点什么…", exact: true });
     await input.fill("Synthetic home draft handoff");
     await expect.poll(() => inputDraftMessages(page)).toEqual(["Synthetic home draft handoff"]);
@@ -298,7 +298,7 @@ for (const { startsOnAgent, protocol } of [
     const objectTab = (name: string) => page.getByRole("tab", { name: new RegExp(`^${name}( · .+)?$`) });
     await expect(objectTab("Sales helper")).toBeVisible();
     await objectTab("Sales helper").click();
-    await expect(page.getByRole("textbox", { name: "名称", exact: true })).toHaveValue("Sales helper");
+    await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Sales helper");
     if (!startsOnAgent) await objectTab("空间偏好").click();
     const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
     await input.fill("Shorten the instructions");
@@ -321,7 +321,7 @@ test("Terminal saves the exact draft target and recovers it after a lost POST re
   const fixture = await mockEditingTargets(page, "terminal_v1");
   fixture.losePostResponse();
   await page.goto("/?session=s_browser&agent_draft=sad_browser");
-  await expect(page.getByRole("textbox", { name: "名称", exact: true })).toHaveValue("Sales helper");
+  await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Sales helper");
   const input = page.getByRole("textbox", { name: "问点什么…", exact: true });
   await input.fill("Shorten the instructions");
   await input.press("Enter");

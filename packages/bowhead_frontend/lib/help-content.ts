@@ -811,7 +811,7 @@ export const HELP_ARTICLE_DEFINITIONS: readonly HelpArticleDefinition[] = [
   },
   {
     id: "team-mcp-tools",
-    title: { "zh-CN": "添加团队 MCP 工具", "en-US": "Add a team MCP tool", "fr-FR": "Ajouter un outil MCP d’équipe", },
+    title: { "zh-CN": "接入团队 MCP 服务", "en-US": "Connect a team MCP server", "fr-FR": "Connecter un serveur MCP d’équipe", },
     description: {
       "zh-CN": "为团队智能体接入外部 MCP 服务",
       "en-US": "Connect an external MCP service for team Agents",
@@ -993,7 +993,7 @@ const GERMAN_HELP_METADATA: Record<
     description: "Schnell prüfen, wer welche Aktionen ausführen darf",
   },
   "team-mcp-tools": {
-    title: "MCP-Tool für das Team hinzufügen",
+    title: "MCP-Server für das Team verbinden",
     description: "Einen externen MCP-Dienst für das Team konfigurieren",
   },
   "agent-evaluation-with-coach": {

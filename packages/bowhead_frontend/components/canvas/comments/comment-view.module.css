@@ -33,6 +33,23 @@
   cursor: crosshair;
 }
 
+.overlay[data-mode="review"] {
+  cursor: default;
+}
+
+/* Review: the commented elements are outlined, not clickable. */
+.mark {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1.5px rgba(23, 84, 219, 0.55);
+  pointer-events: none;
+}
+
+.mark[data-active] {
+  box-shadow: 0 0 0 2px #1754db, 0 0 0 3px #ffffff;
+}
+
 .hit {
   position: absolute;
   box-sizing: border-box;
@@ -225,6 +242,24 @@
   overflow-wrap: anywhere;
 }
 
+.row[data-unplaced] .rowPlace {
+  color: var(--c-warn-ink);
+  white-space: normal;
+}
+
+.rowOutcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.rowFact {
+  font-size: var(--fs-sm);
+  color: var(--c-ink-3);
+}
+
 .rowTools {
   display: flex;
   gap: 2px;
@@ -264,4 +299,207 @@
   flex: 1;
   font-size: var(--fs-sm);
   color: var(--c-ink-4);
+}
+
+/* Word (office comments §11.2): the pages in a column, each with its foot line. */
+.pageSlot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wordPage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.stage[data-kind="document"] {
+  gap: var(--space-5);
+}
+
+/* On desktops the text layer takes the pointer, so a phrase can be selected; the boxes stay for keyboards. */
+.hit[data-under-text] {
+  pointer-events: none;
+}
+
+.hit[data-hover] {
+  background: rgba(23, 84, 219, 0.04);
+  box-shadow: 0 0 0 1.5px rgba(23, 84, 219, 0.6);
+}
+
+.overlay[data-text] {
+  cursor: text;
+}
+
+.pinLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pinLayer .pin {
+  pointer-events: auto;
+}
+
+/* The pdf.js text layer (its stylesheet's rules for selection only): transparent text over the canvas. */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.textLayer > :not(:global(.markedContent)),
+.textLayer :global(.markedContent) span:not(:global(.markedContent)) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer :global(.markedContent) {
+  display: contents;
+}
+
+.textLayer ::selection {
+  background: rgba(23, 84, 219, 0.25);
+}
+
+.textLayer :global(.endOfContent) {
+  position: absolute;
+  inset: 100% 0 0;
+  display: block;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.selectionPopover {
+  width: auto;
+}
+
+/* The note box: for a Word paragraph, its text to pick a phrase from (decision D8). */
+.noteEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.phrase {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.phraseHint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--c-ink-3);
+}
+
+.phraseText {
+  max-height: 8.5em;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-2);
+  background: var(--c-surface-2);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--c-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.phraseText:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
+.phraseChosen {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--c-ink-2);
+}
+
+/* Phones (canvas M1–M3): the pages as a list, the bar at the bottom, notes in a sheet. */
+.phone {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--c-bg);
+}
+
+.phoneBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-4) var(--space-6);
+}
+
+.phoneBar {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  border-top: var(--hairline) solid var(--c-separator);
+  background: var(--c-surface);
+}
+
+.phoneBar > * {
+  flex: 1 1 0;
+}
+
+.touch {
+  min-height: 44px;
+}
+
+.phoneNote {
+  font-size: 16px;
+}
+
+.phone .pin {
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+}
+
+.phone .pin::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
 }

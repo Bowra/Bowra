@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/lib/use-app-router";
-import { agentManagementReturnHref } from "@/lib/agent-navigation";
+import { agentManagementReturnHref, builtinAgentNameForPath } from "@/lib/agent-navigation";
 import { useTranslations } from "next-intl";
 
 import { CreateSubagentCard } from "@/components/canvas/sections/create-subagent-card";
@@ -12,9 +12,11 @@ import { getAgentWorkingCopy } from "@/lib/agents-api";
 import { ApiError } from "@/lib/api-client";
 import { httpFailureKind, withHttpFailureReason } from "@/lib/user-facing-error";
 import { getSubagentManager, type TeamSubagentOwnerManagerDetail } from "@/lib/team-subagents-api";
+import { BuiltinAgentPage } from "@/components/settings/builtin-subagent-page";
 import { AgentManagement } from "./agent-management";
 import { AgentReleaseManager } from "./agent-release-manager";
 import { AgentReleaseReview } from "./agent-release-review";
+import { BuiltinAgentsDenied, canManageBuiltinAgents } from "./builtin-agents-list";
 import { BackLink } from "@/components/ui/back-link";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -122,6 +124,14 @@ export function AgentManagementRoute() {
       router.replace("/agents/manage/hired/");
     }
   }, [agentId, pathname, router]);
+  const session = useAuthSession();
+  // A built-in Agent's page (`/agents/manage/builtin/<name>/`) replaces the list like `?agent_id=` does.
+  const builtinName = builtinAgentNameForPath(pathname ?? (typeof window === "undefined" ? "" : window.location.pathname));
+  if (builtinName) {
+    return canManageBuiltinAgents(session.me)
+      ? <BuiltinAgentPage key={builtinName} name={builtinName} />
+      : <div className="am-page am-release-page"><BuiltinAgentsDenied withHead /></div>;
+  }
   if (candidateId && agentId) return <AgentReleaseReview key={`${agentId}:${candidateId}`} agentId={agentId} candidateId={candidateId} />;
   if (agentId) return <AgentOwnerManager key={agentId} agentId={agentId} returnHref={agentManagementReturnHref(search)} />;
   return <AgentManagement />;

@@ -99,8 +99,10 @@ export async function listConnections(
   includeArchived = false,
 ): Promise<DatarcConnection[]> {
   const q = includeArchived ? "?include_archived=true" : "";
-  const body = await apiJson<{ items: DatarcConnection[] }>(`${BASE}${q}`);
-  return body.items;
+  const body = await apiJson<{ items?: DatarcConnection[] }>(`${BASE}${q}`);
+  // Like the team tool source list: a body without items reads as an empty list rather than breaking the page that
+  // hosts it (the 团队连接 tab hosts this list beside the other connections).
+  return body.items ?? [];
 }
 
 export async function createConnection(

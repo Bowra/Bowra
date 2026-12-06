@@ -14,6 +14,7 @@ import type { ChatInlineImageData } from "./ChatInlineImage";
 import { ChatInlineKpi } from "./ChatInlineKpi";
 import { ChatInlineReport } from "./ChatInlineReport";
 import { TurnWorkFiles } from "./TurnWorkFiles";
+import { ChatCommentResults } from "./ChatCommentResults";
 import type { AnswerExtras } from "@/lib/answer-extras";
 import type { KpiRowSectionData } from "./ChatInlineKpi";
 // Consolidation (2026-09-08): chat tables no longer have a separate renderer. `ChatInlineTable` merely
@@ -139,6 +140,7 @@ export const ChatBubbleNew = memo(function ChatBubbleNew({
             <ArtifactSlot key={a.id} artifact={a} />
           ))}
           {extras?.report ? <ChatInlineReport changes={extras.report} /> : null}
+          {extras?.comments?.map((entry) => <ChatCommentResults key={entry.file} entry={entry} />)}
           {extras ? (
             <TurnWorkFiles
               count={extras.workFiles}

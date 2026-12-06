@@ -89,7 +89,6 @@ from bowhead_gateway.source_access_projection import (
     ViewerSourceProjectionError,
     project_event_payloads_for_viewer,
     project_live_event_payload_for_viewer,
-    with_trace_event_time,
 )
 from bowhead_gateway.terminal_protocol_rollout import (
     ChatExecutionWriteProtocol,
@@ -5438,7 +5437,7 @@ async def _terminal_v1_stream_response(
             replay_payloads = await project_event_payloads_for_viewer(
                 request,
                 turn_id,
-                [(row.event_type, with_trace_event_time(row.event_type, row.payload, row.occurred_at)) for row in replay_rows],
+                [(row.event_type, row.payload) for row in replay_rows],
                 event_ordinals=[row.event_seq for row in replay_rows],
                 _live_cache=_live_proj_cache,
             )
@@ -5492,7 +5491,7 @@ async def _terminal_v1_stream_response(
                     request,
                     turn_id,
                     ticket.event_type,
-                    with_trace_event_time(ticket.event_type, raw_payload, ticket.occurred_at),
+                    raw_payload,
                     event_ordinal=ticket.event_seq,
                     cache=_live_proj_cache,
                 )
@@ -5583,7 +5582,7 @@ async def _terminal_v1_stream_response(
                     request,
                     turn_id,
                     ticket.event_type,
-                    with_trace_event_time(ticket.event_type, raw_payload, ticket.occurred_at),
+                    raw_payload,
                     event_ordinal=ticket.event_seq,
                     cache=_live_proj_cache,
                 )
@@ -5994,7 +5993,7 @@ async def stream(
                 replay_payloads = await project_event_payloads_for_viewer(
                     request,
                     turn_id,
-                    [(row.event_type, with_trace_event_time(row.event_type, row.payload, row.occurred_at)) for row in replay_rows],
+                    [(row.event_type, row.payload) for row in replay_rows],
                     _live_cache=_live_proj_cache,
                 )
             except ViewerSourceProjectionError:
@@ -6203,7 +6202,7 @@ async def stream(
                                 request,
                                 turn_id,
                                 event.event_type,
-                                with_trace_event_time(event.event_type, event.payload, event.occurred_at),
+                                event.payload,
                                 cache=_live_proj_cache,
                             )
                         except ViewerSourceProjectionError:

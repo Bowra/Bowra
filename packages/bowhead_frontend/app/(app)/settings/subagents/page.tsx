@@ -1,7 +1,8 @@
 "use client";
 
-// Agent Marketplace M1: legacy bookmarks of the team Agent list land on My Agents › 团队智能体
-// only while its short-lived rollout gate is active.
+// Agent Marketplace M1: legacy bookmarks of the team Agent list land on My Agents › 团队智能体. Custom-Agent share
+// notifications link here too (gateway routes/shares.py), so members land on their own list. Every deployment runs the
+// marketplace cutover at start, so there is no fallback to the former Team settings page (IA P3 decision 5).
 import { useEffect } from "react";
 
 import { agentManagementHref } from "@/lib/agent-navigation";
@@ -16,10 +17,6 @@ export default function LegacyRedirect() {
     const query = new URLSearchParams(window.location.search);
     if (query.get("agent_id")) {
       router.replace(`/agents/manage/?${query}`);
-      return;
-    }
-    if (!session.me.capabilities?.subagent_management_v2) {
-      router.replace("/team/settings/subagents/");
       return;
     }
     const canGovernTeam = session.me.is_team_admin

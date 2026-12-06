@@ -79,6 +79,21 @@ Pour que l’IA ne lise ou ne modifie qu’une partie d’un fichier, référenc
 - Une référence porte sur la version que vous regardiez. L’IA lit le texte de ces pages ou de ce paragraphe dans cette version (les en-têtes et pieds de page font partie du texte d’une page), et non le fichier entier. Les numéros de page sont ceux des pages que vous avez vues ; Word peut répartir les pages un peu différemment.
 - Si un paragraphe ou une page référencé n’existe plus au moment de l’envoi (par exemple parce que le fichier a une version plus récente), le message n’est pas envoyé et le brouillon est conservé ; ouvrez le fichier, référencez à nouveau la partie voulue sur ses pages, puis envoyez.
 
+## Commenter et confier les modifications à l’IA
+
+Pour que l’IA modifie plusieurs endroits en une seule fois, choisissez **Commenter** au-dessus de l’aperçu, écrivez des commentaires sur les pages et confiez-les ensemble à l’IA. Le déroulement complet (comment les commentaires arrivent dans la zone de saisie, **Résultat des commentaires** sous la réponse et que faire quand le fichier reçoit une version plus récente) est décrit dans « Commenter et confier les modifications à l’IA » de [Présentation de la page de conversation](conversation-workbench.fr-FR.md). Dans un fichier Word, choisissez l’endroit ainsi :
+
+- **Un paragraphe** : cliquez dessus.
+- **Une phrase** : sélectionnez-la dans le texte de la page, puis choisissez **Commenter cette expression** à côté de la sélection ; le commentaire ne porte que sur cette phrase. Si la sélection couvre plusieurs paragraphes ou ne correspond au texte d’aucun paragraphe (cela peut arriver sur les lignes qui mêlent texte chinois et latin), le bouton devient **Commenter ce paragraphe** et le commentaire porte sur le paragraphe, et la zone de commentaire affiche son texte pour que vous y choisissiez la phrase.
+- **Un tableau** : cliquez n’importe où dans le tableau ; le commentaire porte sur tout le tableau.
+- **Un endroit d’une page** : cliquez sur une partie vide de la page ; le commentaire retient la page et l’endroit, ce qui convient à des remarques comme « cette page paraît vide ».
+
+À savoir :
+
+- Les commentaires portent sur les pages mises en page de la version que vous regardiez. Les numéros de page sont ceux de ces pages ; Word peut paginer légèrement autrement.
+- Sur téléphone, toucher un paragraphe ou un tableau ouvre en bas un panneau pour le commentaire ; pour une phrase, sélectionnez-la dans le texte du paragraphe affiché dans le panneau.
+- Les commentaires ne sont pas écrits dans le fichier et ne deviennent pas des commentaires de révision Word.
+
 ## Modifier sur téléphone
 
 Sur téléphone, **Modifier** affiche les pages les unes sous les autres :

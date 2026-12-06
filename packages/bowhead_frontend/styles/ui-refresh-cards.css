@@ -824,6 +824,61 @@
 :root:root .ui-card.chat-report-card {
   container: chat-report-card / inline-size;
 }
+/* Office comments §11.4: 「批注处理结果」, one row per comment: number, status, note, the model's reason, the file's fact. */
+:root:root .chat-comment-results__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+:root:root .chat-comment-results__row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+}
+:root:root .chat-comment-results__pin {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+  font: 700 var(--fs-xs) / 1 var(--font-control);
+}
+:root:root .chat-comment-results__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+:root:root .chat-comment-results__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:root:root .chat-comment-results__note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--card-body);
+  color: var(--c-ink);
+}
+:root:root .chat-comment-results__explanation {
+  font: var(--card-body);
+  color: var(--c-ink-2);
+  overflow-wrap: anywhere;
+}
+:root:root .chat-comment-results__fact,
+:root:root .chat-comment-results__hint {
+  font: var(--card-meta);
+  color: var(--c-ink-3);
+}
 /* Chat running state R2.3: the quiet work-file line under a Turn's outputs. */
 :root:root .chat-work-files {
   display: flex;

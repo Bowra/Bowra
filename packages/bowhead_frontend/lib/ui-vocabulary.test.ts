@@ -21,6 +21,13 @@ const RETIRED = {
     平台与工具: "平台辅助",
     "team 共享": "团队共享",
     "个人 skill": "个人技能",
+    // Connections (IA P2 C4): one page with 我的连接 and 团队连接, one 添加连接.
+    团队工具连接: "团队连接",
+    工具源: "团队连接",
+    工具来源: "连接",
+    "添加 MCP 工具": "添加连接",
+    "添加 MCP 连接": "添加连接",
+    添加内置服务: "添加连接",
   },
   "en-US": {
     "Skills and Workflows": "Skills",
@@ -30,6 +37,15 @@ const RETIRED = {
     "Disabled by admin": "Off for the team",
     "Turned off by you": "Off for me",
     "Disabled by you": "Off for me",
+    "team Tool connection": "team connection",
+    "Team Tool connection": "Team connection",
+    "Team Tool Connection": "Team Connection",
+    "tool source": "team connection",
+    "Tool source": "Team connection",
+    "Tool Source": "Team Connection",
+    "Add MCP tool": "Add connection",
+    "Add an MCP connection": "Add connection",
+    "Add built-in service": "Add connection",
   },
 } as const;
 

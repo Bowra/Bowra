@@ -54,3 +54,30 @@ async def test_chart_of_an_earlier_turn_result_uses_its_recorded_workspace():
     assert canvas.appended_payload["data_source"] == _B
     # Unit lookups stay limited to this Turn's untransformed results.
     assert source.calls == []
+
+
+@pytest.mark.asyncio
+async def test_pinned_run_chart_names_the_selected_workspace_from_the_run_memo():
+    # 116 t_sched_be93fd12d2: a scheduled run starts with the selected ID but no name. bi_query filled the name
+    # on its own copy of the context, and the chart of a derived file stored context_name "".
+    from bowhead_core.datarc_selection import ensure_datarc_run
+
+    source = _FakeSource(_META)
+    ctx, canvas = _ctx_with_source(source)  # Workspace "1" is selected.
+    ctx.active_datarc_project, ctx.active_datarc_workspace_name = "1", ""
+    ctx.datarc_artifact_sources = {}
+    ensure_datarc_run(ctx).selected_names["1"] = "商超零售场景"
+    out = await _run(ctx)
+    assert "error" not in out, out
+    assert canvas.appended_payload["data_source"] == {"tool": "datarc", "context_id": "1", "context_name": "商超零售场景"}
+
+
+@pytest.mark.asyncio
+async def test_pinned_run_chart_without_a_readable_name_still_records_the_workspace():
+    source = _FakeSource(_META)
+    ctx, canvas = _ctx_with_source(source)
+    ctx.active_datarc_project, ctx.active_datarc_workspace_name = "1", ""
+    ctx.datarc_artifact_sources = {}
+    out = await _run(ctx)
+    assert "error" not in out, out
+    assert canvas.appended_payload["data_source"] == {"tool": "datarc", "context_id": "1", "context_name": ""}

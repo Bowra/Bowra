@@ -2,7 +2,7 @@
 
 A person marks places on a file version's pages and writes a note for each; the batch rides one
 chat message as version 3 of ``presentationSelection`` or ``documentSelection``. This module holds
-what both kinds share: the switch, the note and point rules, the refusal that names comments, and
+what both kinds share: the note and point rules, the refusal that names comments, and
 the comparison of the commented version with the version a Turn wrote (section 9).
 """
 
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import difflib
 import json
-import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -25,13 +24,6 @@ MAX_COMMENTS_BYTES = 16_384
 #: The anchors of one batch share this many UTF-8 bytes of facts; one anchor takes at most ``ANCHOR_FACT_BYTES``.
 ANCHORS_BUDGET_BYTES = 24_576
 ANCHOR_FACT_BYTES = 4_096
-
-FLAG = "FEATURE_OFFICE_COMMENTS"
-
-
-def comments_enabled() -> bool:
-    """``FEATURE_OFFICE_COMMENTS=1`` admits comment batches (default off; docs/灰度功能清单.md)."""
-    return os.environ.get(FLAG, "0") == "1"
 
 
 class SelectionUnavailable(ValueError):
@@ -181,6 +173,56 @@ def deck_change(comment: Mapping[str, Any], old_inventory: Mapping[str, Any], ne
     if slide is None:
         return {"fact": "removed"}
     return {"fact": "unchanged" if _slide_signature(slide) == _slide_signature(old_slide) else "changed", "newPage": slide.get("index")}
+
+
+def remap_deck_comments(
+    comments: Sequence[Mapping[str, Any]], old_inventory: Mapping[str, Any], new_inventory: Mapping[str, Any]
+) -> tuple[list[dict[str, Any]], list[int]]:
+    """Where each comment's place is in a newer version of the deck (tech design §11.5), by the rules of the
+    card's change fact. Returns the places found and the numbers of the comments whose place is gone."""
+    moved: list[dict[str, Any]] = []
+    unmatched: list[int] = []
+    slides = old_inventory.get("slides") or []
+    for comment in comments:
+        old_slide = next((slide for slide in slides if slide.get("slide_id") == comment.get("slideId")), None)
+        place: dict[str, Any] | None = None
+        if old_slide is not None and comment.get("anchor") == "element":
+            old = next((element for element in old_slide.get("elements") or [] if element.get("key") == comment.get("elementKey")), None)
+            found = match_deck_element(old, old_slide, new_inventory) if old is not None else None
+            if found is not None:
+                slide, element = found
+                place = {"slideIndex": slide.get("index"), "slideId": slide.get("slide_id"), "elementKey": element.get("key")}
+        elif old_slide is not None:
+            slide = match_deck_slide(old_slide, new_inventory)
+            if slide is not None:
+                place = {"slideIndex": slide.get("index"), "slideId": slide.get("slide_id")}
+        if place is None:
+            unmatched.append(int(comment["n"]))
+        else:
+            moved.append({"n": int(comment["n"]), **place})
+    return moved, unmatched
+
+
+def remap_document_comments(
+    comments: Sequence[Mapping[str, Any]], old_paragraphs: Sequence[Mapping[str, Any]], new_paragraphs: Sequence[Mapping[str, Any]]
+) -> tuple[list[dict[str, Any]], list[int]]:
+    """Where each Word comment's place is in a newer version (tech design §11.5), by the rules of the card's change
+    fact: the paragraph or table it maps to, a phrase only while it is still in its paragraph. A page stays a page."""
+    moved: list[dict[str, Any]] = []
+    unmatched: list[int] = []
+    for comment in comments:
+        number = int(comment["n"])
+        if comment.get("anchor") == "page":
+            moved.append({"n": number})
+            continue
+        change = document_change(comment, old_paragraphs, new_paragraphs)
+        new_key = change.get("newKey")
+        kept = comment.get("anchor") != "quote" or change.get("quoteKept") is True
+        if change.get("fact") in {"changed", "unchanged"} and new_key and kept:
+            moved.append({"n": number, "tableKey" if comment.get("anchor") == "table" else "paragraphKey": new_key})
+        else:
+            unmatched.append(number)
+    return moved, unmatched
 
 
 #: Two paragraph texts count as the same paragraph rewritten when at least this share of characters agrees.
@@ -343,6 +385,8 @@ def _anchor_view(kind: str, comment: Mapping[str, Any]) -> dict[str, Any]:
             view["name"] = element.get("name")
         elif comment.get("slideTitle"):
             view["name"] = comment.get("slideTitle")
+        if isinstance(comment.get("point"), Mapping):
+            view["point"] = dict(comment["point"])
     else:
         paragraph = comment.get("paragraph")
         if isinstance(paragraph, Mapping):
@@ -363,7 +407,13 @@ async def comment_results(store: Any, turn_id: str, facts: Sequence[Mapping[str,
     results: list[dict[str, Any]] = []
     for kind, batch in batches:
         file_id = str(batch.get("artifactId") or "")
-        entry: dict[str, Any] = {"file": file_id, "filename": batch.get("file"), "version": batch.get("version"), "items": []}
+        entry: dict[str, Any] = {
+            "file": file_id,
+            "kind": "deck" if kind == "presentation" else "document",
+            "filename": batch.get("file"),
+            "version": batch.get("version"),
+            "items": [],
+        }
         changes: dict[int, dict[str, Any]] = {}
         try:
             commented = await store.get(file_id)

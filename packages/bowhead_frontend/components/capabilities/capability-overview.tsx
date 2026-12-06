@@ -15,9 +15,8 @@ import type { MeUser } from "@/lib/auth-api";
 import { fetchBuiltinPlugins, fetchBuiltinTools, type BuiltinPluginsView, type BuiltinToolState } from "@/lib/builtin-resources-api";
 import { fetchCapabilityDiscoveryCatalog, type CapabilityDiscoveryCatalog } from "@/lib/capability-catalog-api";
 import type { Locale } from "@/lib/locale";
-import { withCapabilityReturn } from "@/lib/navigation-centers";
+import { MY_CONNECTIONS_PATH, TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
 import { personalMcpApi, type PersonalMcpConnection } from "@/lib/personal-mcp-api";
-import { settingsTabHref } from "@/lib/settings-destinations";
 import { teamRoleForUser } from "@/lib/settings-navigation";
 import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
 import { TEAM_SKILLS_PATH } from "@/lib/skills-paths";
@@ -95,7 +94,6 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
   const googleWorkspace = Boolean(capabilities?.google_workspace);
   const data = useOverviewData({ admin, personalMcp });
   const skills = useSkills();
-  const fromTeam = (route: string) => withCapabilityReturn(route, "team");
 
   const attention: AttentionItem[] = [];
   for (const connection of data.connections ?? []) {
@@ -116,7 +114,7 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
       badge: h("badge_authorize"),
       title: h("attention_source_auth", { name: source.name }),
       detail: h("attention_source_auth_detail"),
-      action: { label: h("action_authorize"), href: "/team/settings/tools/" },
+      action: { label: h("action_authorize"), href: TEAM_CONNECTIONS_PATH },
     });
   }
   for (const tool of visibleBuiltinToolStates(data.tools ?? [], googleWorkspace)) {
@@ -170,10 +168,7 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
           : visibleTools === undefined || external === undefined
             ? undefined
             : null,
-      links: [
-        { label: t("open", { name: t("tools_catalog") }), href: "/capabilities/tools/" },
-        ...(admin ? [{ label: t("manage_tools_button"), href: fromTeam(settingsTabHref("tools")) }] : []),
-      ],
+      links: [{ label: t("open", { name: t("tools_catalog") }), href: "/capabilities/tools/" }],
     },
     {
       id: "plugins",
@@ -199,25 +194,19 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
         ...(admin ? [{ label: t("manage_capabilities_button"), href: TEAM_PLUGINS_PATH }] : []),
       ],
     },
-    ...(showConnections
+    // 连接: the team's connections for owners and team administrators, the account's own when the team offers them.
+    ...(showConnections || admin
       ? [
           {
             id: "connections",
             icon: Plug,
             title: t("connections"),
-            description: h("desc_connections"),
-            stats: !personalMcp
-              ? []
-              : data.connections
-                ? [
-                    stat(h, "stat_connections", data.connections.length),
-                    stat(h, "stat_connected", data.connections.filter((item) => item.status === "ready").length),
-                    ...(data.connections.some((item) => item.status === "authorizing" || item.status === "needs_reauth")
-                      ? [stat(h, "stat_needs_sign_in", data.connections.filter((item) => item.status === "authorizing" || item.status === "needs_reauth").length)]
-                      : []),
-                  ]
-                : data.connections,
-            links: [{ label: t("open", { name: t("connections") }), href: "/connections/" }],
+            description: h(admin ? "desc_connections_team" : "desc_connections"),
+            stats: connectionStats(h, { admin, personalMcp, sources: data.sources, connections: data.connections }),
+            links: [
+              ...(showConnections ? [{ label: t("open", { name: t("connections") }), href: MY_CONNECTIONS_PATH }] : []),
+              ...(admin ? [{ label: t("manage_tools_button"), href: TEAM_CONNECTIONS_PATH }] : []),
+            ],
           } satisfies TileProps,
         ]
       : []),
@@ -282,6 +271,36 @@ function stat(h: ReturnType<typeof useTranslations>, key: string, count: number,
       {h.rich(key, { count, ...values, b: (chunks) => <b>{chunks}</b> })}
     </li>
   );
+}
+
+/**
+ * The 连接 tile's counts: team connections (MCP and OpenAPI) for owners and team administrators, then the account's own
+ * personal connections; `undefined` while either is loading, `null` when nothing could be read.
+ */
+function connectionStats(
+  h: ReturnType<typeof useTranslations>,
+  { admin, personalMcp, sources, connections }: {
+    admin: boolean;
+    personalMcp: boolean;
+    sources: Loaded<TeamToolSourcePublic[]>;
+    connections: Loaded<PersonalMcpConnection[]>;
+  },
+): ReactNode[] | null | undefined {
+  const team = admin ? sources : [];
+  const mine = personalMcp ? connections : [];
+  if (team === undefined || mine === undefined) return undefined;
+  if (team === null && mine === null) return null;
+  const signIn = (mine ?? []).filter((item) => item.status === "authorizing" || item.status === "needs_reauth").length;
+  return [
+    ...(admin && team ? [stat(h, "stat_team", team.length)] : []),
+    ...(personalMcp && mine
+      ? [
+          admin ? stat(h, "stat_mine", mine.length) : stat(h, "stat_connections", mine.length),
+          stat(h, "stat_connected", mine.filter((item) => item.status === "ready").length),
+          ...(signIn ? [stat(h, "stat_needs_sign_in", signIn)] : []),
+        ]
+      : []),
+  ];
 }
 
 function Tile({ id, icon, title, description, stats, links }: TileProps) {

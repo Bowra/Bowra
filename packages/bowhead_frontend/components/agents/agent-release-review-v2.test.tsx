@@ -119,7 +119,10 @@ describe("AgentReleaseReview with the release bar switch on", () => {
     renderIntl(<AgentReleaseReview agentId="osa_1" candidateId="arc_1" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "审批：门店周报" })).toBeTruthy();
-    expect(screen.getByRole("note").textContent).toContain("第一次共享：请审全部配置。");
+    const note = screen.getByRole("note").textContent;
+    expect(note).toContain("第一次共享：请按整个智能体来审。");
+    // The review page never serves instructions or knowledge details, so the banner says so instead of promising them.
+    expect(note).toContain("工作说明原文和知识来源明细不在审批页上");
     expect(screen.getByRole("link", { name: "待审批" }).getAttribute("href")).toBe("/agents/manage/governance/");
     const what = screen.getByRole("region", { name: "这次改了什么" });
     expect(within(what).getByText("提交说明：「共享给 dogfood 测试账号」")).toBeTruthy();
@@ -128,7 +131,9 @@ describe("AgentReleaseReview with the release bar switch on", () => {
     expect(within(what).getByText(/和 v2 一样（名称、一句话介绍、工作说明、模型、主职责、能用什么、知识来源、结构化输出都没改）/)).toBeTruthy();
     const full = screen.getByText("完整配置（v3）").closest("details")!;
     expect(full.open).toBe(true);
-    expect(within(full).getByText("和 v2 一样 · 审批页不显示原文")).toBeTruthy();
+    // v2 was private and never reviewed, so 和 v2 一样 would tell the reviewer nothing.
+    expect(within(full).getByText("工作说明").nextElementSibling?.textContent).toBe("审批页不显示原文");
+    expect(within(full).getByText("知识来源").nextElementSibling?.textContent).toBe("审批页不显示明细");
     expect(within(full).getByText("4 个工具 · 0 个技能")).toBeTruthy();
     expect(screen.queryByText(/system_prompt/)).toBeNull();
   });
@@ -175,6 +180,34 @@ describe("AgentReleaseReview with the release bar switch on", () => {
     // The button itself says it worked (controls standard 复制按钮), instead of a toast.
     expect(await screen.findByRole("button", { name: "已复制链接" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "返回待审批" }).getAttribute("href")).toBe("/agents/manage/governance/");
+  });
+
+  it("says when only the safety check ran and names the default model, an unset duty and a risk change plainly", async () => {
+    // 116 submit walk: 回答质量 said 可以发布 with no Owner cases, and the full configuration showed raw values.
+    const evaluation = {
+      schema_version: 2 as const, actor_overlap: false, candidate_hash: "sha256:c", candidate_id: "arc_1", candidate_label: "拟发布 v3",
+      decision_availability: { approve: true, reject: true, disabled_reason_codes: [] }, override: null, owner_case_count: 0,
+      plan_hash: "sha256:p", plan_id: "aep_1", readiness: "ready", reviewer_evidence: {}, snapshot_created_at: "2026-12-04T05:41:00Z",
+      snapshot_hash: "sha256:s", snapshot_id: "aevs_1", submitted_at: "2026-12-04T05:42:00Z",
+    };
+    const base = candidate({}, { risk_changed: true, audience: { before: ONE_MEMBER, after: ONE_MEMBER, changed: false, expanded: false } });
+    vi.mocked(getAgentReleaseCandidate).mockResolvedValue({
+      ...base,
+      evaluation,
+      candidate: { ...base.candidate, behavior: { ...base.candidate.behavior, model: "analyst", verification_state: "shadow" } },
+    } as AgentReleaseCandidateDetail);
+    renderIntl(<AgentReleaseReview agentId="osa_1" candidateId="arc_1" />);
+
+    const panel = await screen.findByRole("region", { name: "你的决定" });
+    expect(within(panel).getByText("回答质量").nextElementSibling?.textContent).toBe("只跑了基础安全检查，回答质量没测");
+    expect(screen.getByText(/发布就绪状态：可以发布/)).toBeTruthy();
+    expect(screen.getByText(/只有基础安全检查。它能说明智能体不越界，不能说明回答质量。/)).toBeTruthy();
+    const what = screen.getByRole("region", { name: "这次改了什么" });
+    expect(within(what).getByText("风险判断和 v2 不同，见「风险判断」")).toBeTruthy();
+    expect(screen.queryByText("服务端风险判断已变化")).toBeNull();
+    const full = screen.getByText("完整配置（v3）").closest("details")!;
+    expect(within(full).getByText("模型").nextElementSibling?.textContent).toBe("按团队给这类任务选的模型");
+    expect(within(full).getByText("主职责").nextElementSibling?.textContent?.trim()).toBe("暂不指定");
   });
 
   it("folds the full configuration for a later shared release and states what changed", async () => {

@@ -26,7 +26,7 @@ from bowhead_core._email_utils import mask_email
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.entitlements import EntitlementDenied
 from bowhead_core.new_user_defaults import seed_new_user_settings
-from bowhead_core.space_governance import SpaceGovernanceError, member_import_space_check
+from bowhead_core.space_governance import SpaceGovernanceError, member_import_space_check, normalize_space_role
 from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.user_store import (
     TeamOwnerTransferError,
@@ -543,9 +543,15 @@ async def import_team_members(
     caller: User = Depends(_REQUIRE_TEAM_ADMIN_OR_CREATOR),
     store: UserStore = Depends(_store),
     space_checks: list[str] | None = Query(default=None, max_length=MAX_ROWS),
+    space_role: str | None = Query(default=None),
 ) -> dict:
     from bowhead_gateway.space_assignment_notifications import resolve_space_assignment_if_ready
 
+    # The role of every new Space membership in the file. Omitted (or empty) keeps the original read-only grant; a
+    # historical alias is normalized; an unknown value is refused before anything is read or written.
+    role = normalize_space_role(space_role) if space_role and space_role.strip() else "viewer"
+    if role is None:
+        raise HTTPException(422, {"code": "invalid_space_role"})
     if team_id != caller.team_id:
         raise HTTPException(409, {"code": "team_changed"})
     team = await store.get_team(team_id)
@@ -624,13 +630,14 @@ async def import_team_members(
                 nickname_error=nickname_error,
                 space_alternatives=space_alternatives,
                 expected_space_check=space_checks[group_index] if not preview and space_checks is not None else None,
+                space_role=role,
             )
             if preview and method in {"created", "joined", "invited"} and max_seats is not None:
                 if initial_seats + counts["created"] + counts["joined"] >= max_seats:
                     method = "seat_full"
             if method == "invited":
                 grants = [
-                    WorkspaceGrantBody(workspace_id=workspace_id, role="viewer")
+                    WorkspaceGrantBody(workspace_id=workspace_id, role=role)
                     for status, workspace_id in spaces.values()
                     if status == "space_invited" and workspace_id is not None
                 ]
@@ -675,7 +682,7 @@ async def import_team_members(
 
         successful = method in {"created", "existing", "joined", "invited"}
         if preview:
-            preview_checks.append(member_import_space_check(spaces))
+            preview_checks.append(member_import_space_check(spaces, role))
         counts[method if successful else "errors"] += 1
         if successful:
             counts["spaces"] += sum(status in {"space_added", "space_invited"} for status, _ in spaces.values())
@@ -1231,12 +1238,6 @@ async def deactivate_member(
             detail["enabled_shared"] = int(
                 result.error_details.get("enabled_shared", 0),
             )
-            detail["governance_path"] = str(
-                result.error_details.get(
-                    "governance_path",
-                    "/team/settings/subagents/",
-                ),
-            )
             logger.warning(
                 "subagent_member_deactivation_blocked team_id=%s actor_id=%s target_user_id=%s enabled_shared=%d",
                 caller.team_id,
@@ -1310,11 +1311,23 @@ async def list_admin_members(
         ) as cur:
             non_owner_team_admin_count = (await cur.fetchone())[0]
         paging = " LIMIT ? OFFSET ?" if page is not None else ""
-        row_args = [*args, size, (page - 1) * size] if page is not None else args
+        # Active Spaces of this Team the person is an active member of, and how many of those as administrator.
+        # Archived Spaces are not counted: they have no work and no member changes until restored.
+        row_args = [caller.team_id, *args, *([size, (page - 1) * size] if page is not None else [])]
         async with db.execute(
             "SELECT u.id, u.email, u.display_name, u.tier, u.status, u.created_at, "
-            "       u.last_active_at, tm.role AS team_role, tm.promoted_at "
+            "       u.last_active_at, tm.role AS team_role, tm.promoted_at, "
+            "       COALESCE(sc.space_count, 0) AS space_count, "
+            "       COALESCE(sc.admin_space_count, 0) AS admin_space_count "
             "FROM team_members tm JOIN users u ON u.id=tm.user_id "
+            "LEFT JOIN ("
+            "  SELECT wm.user_id, COUNT(*) AS space_count, "
+            "         SUM(CASE WHEN LOWER(wm.role) IN ('admin','ws_admin','owner','workspace_admin') "
+            "             THEN 1 ELSE 0 END) AS admin_space_count "
+            "  FROM workspace_members wm JOIN workspaces w ON w.id=wm.workspace_id "
+            "  WHERE w.team_id=? AND w.status='active' AND wm.status='active' "
+            "  GROUP BY wm.user_id"
+            ") sc ON sc.user_id=u.id "
             "WHERE " + filters + " ORDER BY u.created_at, u.id" + paging,
             row_args,
         ) as cur:
@@ -1335,6 +1348,8 @@ async def list_admin_members(
                 "promoted_at": r["promoted_at"],
                 "created_at": r["created_at"],
                 "last_active_at": r["last_active_at"],
+                "space_count": r["space_count"],
+                "admin_space_count": r["admin_space_count"],
             }
         )
 

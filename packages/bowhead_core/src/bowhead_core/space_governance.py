@@ -55,10 +55,14 @@ def normalize_space_name(value: str) -> tuple[str, str]:
     return display_name, display_name.casefold()
 
 
-def member_import_space_check(spaces: dict[str, tuple[str, str | None]]) -> str:
-    """Identify the names and Space IDs reviewed for one member."""
+def member_import_space_check(spaces: dict[str, tuple[str, str | None]], role: str = "viewer") -> str:
+    """Identify the names, Space IDs and Space role reviewed for one member.
+
+    The role is part of the check, so an apply that sends another role than its preview is refused like a changed
+    Space target.
+    """
     targets = sorted((key, workspace_id) for key, (_, workspace_id) in spaces.items())
-    return hashlib.sha256(json.dumps(targets).encode()).hexdigest()[:32]
+    return hashlib.sha256(json.dumps({"role": role, "targets": targets}).encode()).hexdigest()[:32]
 
 
 def normalize_space_role(value: str | None) -> str | None:

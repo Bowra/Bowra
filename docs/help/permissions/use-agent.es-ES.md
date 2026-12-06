@@ -2,9 +2,9 @@
 
 Use desde el directorio un Agent publicado y compartido con usted. Contratarlo lo añade a su conjunto de trabajo personal; no le convierte en autor ni concede acceso adicional a datos.
 
-En la barra lateral, elija **Agents → Mercado** para encontrarlos y **Agents → Mis Agents** para gestionarlos. Sus pestañas son **Contratados por mí**, **Creados por mí**, **Compartidos conmigo** y **Archivados**; los propietarios y administradores del equipo ven además, tras un separador, el grupo **Equipo** con **Aprobaciones pendientes** y **Agents del equipo**. Cada pestaña tiene una dirección que puede guardar o volver a abrir; los botones Atrás y Adelante del navegador vuelven entre vistas. Al seleccionar **Agents** se abre **Contratados por mí**.
+En la barra lateral, elija **Agents → Mercado** para encontrarlos y **Agents → Mis Agents** para gestionarlos. Sus pestañas son **Contratados por mí**, **Creados por mí**, **Compartidos conmigo** y **Archivados**; los propietarios y administradores del equipo ven además, tras un separador, el grupo **Equipo** con **Aprobaciones pendientes**, **Agents del equipo** y **Agents integrados** (configuran los Agents incluidos en el producto). Cada pestaña tiene una dirección que puede guardar o volver a abrir; los botones Atrás y Adelante del navegador vuelven entre vistas. Al seleccionar **Agents** se abre **Contratados por mí**.
 
-En el catálogo, cambie entre **Mosaico** y **Lista** en el extremo derecho de la barra de herramientas; el navegador recuerda su elección. En Mosaico, los Agents compartidos por su equipo aparecen primero y los Agents integrados se muestran aparte, en **Integrados en Bowhead**. Un Agent del equipo solo muestra su riesgo cuando requiere su atención: crea o modifica informes y archivos, modifica sistemas externos o su riesgo está pendiente de confirmar. **Filtros** y **Categoría** solo muestran las condiciones que pueden acotar los resultados actuales; una condición con una sola opción no aparece, y una condición que haya seleccionado se mantiene para que pueda quitarla.
+En el catálogo, cambie entre **Mosaico** y **Lista** en el extremo derecho de la barra de herramientas; el navegador recuerda su elección. En Mosaico, los Agents compartidos por su equipo aparecen primero y los Agents integrados se muestran aparte, en **Integrados en Bowra**. Un Agent del equipo solo muestra su riesgo cuando requiere su atención: crea o modifica informes y archivos, modifica sistemas externos o su riesgo está pendiente de confirmar. **Filtros** y **Categoría** solo muestran las condiciones que pueden acotar los resultados actuales; una condición con una sola opción no aparece, y una condición que haya seleccionado se mantiene para que pueda quitarla.
 
 ## Contratar un Agent
 
@@ -13,7 +13,7 @@ En el catálogo, cambie entre **Mosaico** y **Lista** en el extremo derecho de l
 3. Elija **Contratar** y confirme que aparece en **Mis Agents contratados**.
 4. En una tarea nueva o existente, seleccione el Agent y proporcione el objetivo y el material pertinente.
 
-Para que funcione un Agent creado por un miembro, debe tener una versión publicada actual, estar activado, incluirle en su audiencia y tener su contratación personal activa. Si cambia alguna condición, no podrá usarlo hasta que se restablezca. Contratar no concede permisos adicionales de equipo, espacio, recursos ni datos. Los Agents integrados, que aparecen en **Integrados en Bowhead**, no requieren contratación personal.
+Para que funcione un Agent creado por un miembro, debe tener una versión publicada actual, estar activado, incluirle en su audiencia y tener su contratación personal activa. Si cambia alguna condición, no podrá usarlo hasta que se restablezca. Contratar no concede permisos adicionales de equipo, espacio, recursos ni datos. Los Agents integrados, que aparecen en **Integrados en Bowra**, no requieren contratación personal.
 
 ## Desactivar o retirar un Agent
 
@@ -49,7 +49,7 @@ Estos estados reflejan su situación y sus compañeros pueden ver otro. Siempre 
 
 ## Valores predeterminados del equipo
 
-Los propietarios y administradores pueden configurar Agents predeterminados admitidos para el equipo: en **Mis Agents → Agents del equipo**, elija **Establecer como predeterminado del equipo…** en el menú **⋯** del Agent y confirme el impacto mostrado. Para un miembro elegible, esto crea un registro de contratación personal que puede desactivar o retirar; no anula la audiencia ni la autorización de datos actuales. Los Agents integrados, que aparecen en **Integrados en Bowhead**, no requieren contratación. Si un Agent es visible pero no puede ejecutarse, consulte [Resolver problemas de acceso](troubleshoot-access.en-US.md).
+Los propietarios y administradores pueden configurar Agents predeterminados admitidos para el equipo: en **Mis Agents → Agents del equipo**, elija **Establecer como predeterminado del equipo…** en el menú **⋯** del Agent y confirme el impacto mostrado. Para un miembro elegible, esto crea un registro de contratación personal que puede desactivar o retirar; no anula la audiencia ni la autorización de datos actuales. Los Agents integrados, que aparecen en **Integrados en Bowra**, no requieren contratación. Si un Agent es visible pero no puede ejecutarse, consulte [Resolver problemas de acceso](troubleshoot-access.en-US.md).
 
 Para los Agents integrados de análisis, indique si quiere un dato concreto o un análisis completo. Una pregunta factual puede recibir una respuesta breve con su fuente; pida expresamente una tabla, gráfico, archivo o informe cuando necesite esa entrega. Las revisiones de riesgos y evaluaciones de inversión siguen requiriendo sus pruebas; la evidencia ausente se comunica como limitación.
 

@@ -188,19 +188,19 @@ async def datarc_workspace_call_context(raw: Any, ctx: Any) -> tuple[Any, dict[s
     Omitted, blank or the selected workspace return ``ctx`` itself. Another accessible
     workspace returns a shallow copy projected onto that workspace and its member; the run's
     selection is never modified. The only change to ``ctx`` is a missing display name of the
-    selected workspace (see ``_fill_selected_name``).
+    selected workspace (see ``fill_selected_workspace_name``).
     """
     query, refusal = _requested(raw)
     if refusal is not None:
         return ctx, refusal
     if query is None:
-        await _fill_selected_name(ctx)
+        await fill_selected_workspace_name(ctx)
         return ctx, None
     state = ensure_datarc_run(ctx)
     current = accepted_datarc_selection(ctx)
     selected_id = str(current.datarc_workspace_id or "")
     if selected_id and _norm(query) in {_norm(selected_id), _norm(current.name or selected_id)}:
-        await _fill_selected_name(ctx)
+        await fill_selected_workspace_name(ctx)
         return ctx, None
     access = _read_access(ctx, current)
     if access is None or current.client is None:
@@ -244,13 +244,15 @@ async def datarc_workspace_call_context(raw: Any, ctx: Any) -> tuple[Any, dict[s
     return call_ctx, None
 
 
-async def _fill_selected_name(ctx: Any) -> None:
+async def fill_selected_workspace_name(ctx: Any) -> None:
     """Set the selected workspace's display name when the run was started without it.
 
     Pinned runs (scheduled, approvals, Slack, workflow solidify) carry the selected ID but no
     name, so results would record ``context_name: ""``. One roster read, which the connection's
     reader caches, supplies it. It sets ``ctx.active_datarc_workspace_name`` only: the selection,
     its revision and its snapshot are unchanged. A failed read or no match leaves it empty.
+    Each Tool call runs on its own copy of the context, so a caller that records the selected
+    workspace (``add_chart``) fills its own copy; the per-run memo spares a second read.
     """
     if str(getattr(ctx, "active_datarc_workspace_name", "") or ""):
         return

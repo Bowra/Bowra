@@ -98,7 +98,7 @@ for (const width of [390, 1440]) test(`Coach opens the requested second original
   }
 });
 
-async function mockDrafts(page: Page, management = false) {
+async function mockDrafts(page: Page, management = false, extraCapabilities: Record<string, unknown> = {}) {
   await mockAuthedApp(page);
   await page.route("**/api/v1/chat/sessions/*/reference-queue?*", (route) => route.fulfill({ json: { items: [] } }));
   const definitions: Record<string, Record<string, unknown>> = {
@@ -208,6 +208,7 @@ async function mockDrafts(page: Page, management = false) {
             unified_draft: true,
             draft_chat_edit: true,
           },
+          ...extraCapabilities,
         },
       },
     }),
@@ -428,15 +429,15 @@ for (const width of [390, 1440]) test(`a saved case receipt keeps the original r
   expect(writes).toEqual([]);
 });
 
-// Canvas object fields (D9: the identifier lives under the collapsed “高级” section).
+// Canvas object fields (D9: the identifier lives under the collapsed “更多设置” section, IA P3 F1).
 // Optional fields carry 「可选」 after the label (config-form D1), which is part of the accessible name.
-const displayName = (page: Page) => page.getByRole("textbox", { name: "名称 可选", exact: true });
+const displayName = (page: Page) => page.getByRole("textbox", { name: "展示名称", exact: true });
 const instructions = (page: Page) => page.getByRole("textbox", { name: "工作说明", exact: true });
 // While a Turn runs the composer takes steering input under another name (mid-run steering, 1.7.49).
 const composerInput = (page: Page) => page.getByRole("textbox", { name: /^问点什么…$|^输入补充指令/ });
 
 async function identifier(page: Page) {
-  const toggle = page.getByRole("button", { name: /^高级/ });
+  const toggle = page.getByRole("button", { name: /^更多设置/ });
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   return page.getByRole("textbox", { name: /^标识名/ });
 }
@@ -651,7 +652,7 @@ test("generating and adopting a suggestion keep the continuous editor and existi
   await page.getByRole("button", { name: "生成建议", exact: true }).click();
   // D8: suggestions are one section above the fields, adopted per field or all at once.
   await page.getByRole("button", { name: "全部采用", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: /^用途说明/ })).toHaveValue("Proposed task");
+  await expect(page.getByRole("textbox", { name: /^一句话介绍/ })).toHaveValue("Proposed task");
   await expect(displayName(page)).toHaveValue("Agent A");
   expect(fixture.writes).toHaveLength(0);
 });
@@ -1204,8 +1205,8 @@ for (const width of [412, 1440]) for (const locale of ["zh-CN", "en-US"]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.context().addCookies([{ name: "NEXT_LOCALE", value: locale, url: String(testInfo.project.use.baseURL) }]);
     const fixture = await mockDrafts(page);
-    const copy = locale === "zh-CN" ? { name: "名称 可选", create: "创建私有智能体", receipt: "智能体已创建", access: "可见范围", close: "关闭「Agent A」", manage: "管理智能体" }
-      : { name: "Name Optional", create: "Create private Agent", receipt: "Agent created", access: "Access", close: "Close “Agent A”", manage: "Manage Agent" };
+    const copy = locale === "zh-CN" ? { name: "展示名称", create: "创建私有智能体", receipt: "智能体已创建", access: "可见范围", close: "关闭「Agent A」", manage: "管理智能体" }
+      : { name: "Display name", create: "Create private Agent", receipt: "Agent created", access: "Access", close: "Close “Agent A”", manage: "Manage Agent" };
     const compact = width < 480;
     const objectName = (label: string) => compact
       ? page.getByRole("button", { name: new RegExp(`^${label} · `) })
@@ -1278,4 +1279,55 @@ test("created Agent management preserves another draft's failed-save input", asy
   expect(new URL(page.url()).pathname).toBe("/");
   expect(fixture.writes.filter((write) => write.id === "sad_b").length).toBeGreaterThanOrEqual(1);
   expect(fixture.creations).toEqual(["sad_a"]);
+});
+
+test("with the Configure form switch on, an Agent is created in the form and 打开配置 opens it on 配置", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const fixture = await mockDrafts(page, true, { agent_create_config_form: true, agent_release_bar: true });
+  const hash = `sha256:${"a".repeat(64)}`;
+  const live = { release_id: "arl_created", release_sequence: 1, revision_id: "arv_created", revision_kind: "initial",
+    definition: { system_prompt: "Use evidence", max_iterations: 12, tool_refs: ["bi_query"], skill_grants: [] },
+    listing: { display_name: "Agent A", description: "Analyze evidence" },
+    audience: { schema_version: 1, effective_mode: "private", user_ids: [], group_ids: [] }, activated_at: "2026-12-04T00:00:00Z" };
+  await page.route("**/api/v1/agents/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/authoring-catalog")) return route.fulfill({ json: {
+      kind: "agent_authoring_catalog", schema_version: 2, fingerprint: hash, behavior_catalog_fingerprint: hash, risk_registry_version: "risk-v1",
+      model_policy: { allowed_roles: ["analyst"], effective_role: "analyst", locked: true, policy_version: "v1" }, primary_capabilities: [], skills: [],
+      tools: [{ stable_ref: "bi_query", display_name: "查询数据", description: "查询当前可用数据", source_kind: "native", source_display_name: "Bowhead",
+        capability_classes: ["data_query"], risk: "read", selectable: true, locked_reason: null, approval_required: false, confirmation_summary: null }],
+    } });
+    if (path.endsWith("/osa_sad_a/working-copy")) return route.fulfill({ json: { kind: "agent_working_copy_detail", schema_version: 1, agent_id: "osa_sad_a",
+      aggregate_row_version: 1, aggregate: { name: "agent-a", status: "enabled", lifecycle_state: "active" }, live, working_copy: null, pending_candidate: null,
+      actions: { edit: true, publish: false, enable: false, disable: true, archive: true, restore: false } } });
+    if (path.endsWith("/osa_sad_a/releases")) return route.fulfill({ json: { kind: "agent_release_history", schema_version: 1, agent_id: "osa_sad_a", items: [] } });
+    return route.fulfill({ status: 404, json: { detail: "unavailable" } });
+  });
+  // The created Agent is revisioned, so My Agents opens its workbench.
+  await page.route("**/api/v1/team-subagents/osa_sad_a?detail=manager", (route) => route.fulfill({ json: {
+    kind: "team_owner_manager_detail", schema_version: 1, id: "osa_sad_a", team_id: "team_smoke", name: "agent-a", display_name: "Agent A",
+    description: "Analyze evidence", tool_refs: ["bi_query"], tool_count: 1, skills: [], visibility: "creator_only", definition_mode: "revisioned",
+    actions: { bring_to_web_chat: true },
+  } }));
+  await page.route("**/api/v1/team-capabilities", (route) => route.fulfill({ json: [] }));
+  await page.goto("/?session=s_browser&agent_draft=sad_a");
+  // The creation section is the Configure form's new mode: its sections, with 更多设置 folded.
+  await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Agent A", { timeout: 30_000 });
+  const pane = page.locator(".configuration-canvas-pane");
+  await expect(pane.locator(".am-config-disclosure-toggle strong")).toHaveText(["它做什么", "它能用什么", "谁能用", "更多设置"]);
+  await pane.getByRole("textbox", { name: "一句话介绍", exact: true }).fill("Analyze weekly evidence");
+  await expect.poll(() => fixture.writes.filter((write) => write.id === "sad_a").length).toBeGreaterThanOrEqual(1);
+  expect(fixture.writes.at(-1)!.body.definition).toEqual(expect.objectContaining({ description: "Analyze weekly evidence", visibility: "creator_only" }));
+  await page.getByRole("button", { name: "创建私有智能体", exact: true }).click();
+  const receipt = page.getByTestId("agent-creation-receipt");
+  await expect(receipt).toContainText("智能体已创建");
+  expect(fixture.creations).toEqual(["sad_a"]);
+  await expect(receipt.getByRole("button").first()).toHaveText("打开配置");
+  await expect(receipt.getByRole("button", { name: "管理智能体", exact: true })).toHaveCount(0);
+  await receipt.getByRole("button", { name: "打开配置", exact: true }).click();
+  await expect(page).toHaveURL(/\/agents\/manage\/?\?agent_id=osa_sad_a&section=config$/);
+  // The same form in edit mode, on the 配置 tab.
+  await expect(page.getByRole("tab", { name: /^配置/ })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
+  await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Agent A");
+  await expect(page.locator(".am-config-disclosure-toggle strong").first()).toHaveText("它做什么");
 });

@@ -3079,6 +3079,23 @@
 :root:root .team-members-table .team-members-table__activity-column {
   width: 128px;
 }
+/* Spaces: "N 个空间 · 管理 M" on one line; a link to the person's Spaces that reads as text until hovered */
+:root:root .team-members-table .team-members-table__spaces-column {
+  width: 150px;
+}
+:root:root .team-members-table .team-members-table__spaces {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+:root:root .team-members-table .team-members-table__spaces.is-muted {
+  color: var(--c-ink-4);
+}
+:root:root .team-members-table a.team-members-table__spaces:hover {
+  text-decoration: underline;
+}
 :root:root .team-members-table .team-members-table__tier,
 :root:root .team-members-table .team-members-table__activity {
   color: var(--c-ink-3);

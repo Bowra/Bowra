@@ -49,7 +49,7 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
     expect(outline(groups)).toEqual({
       personal: ["profile", "security", "appearance", "memory", "export", "access-requests"],
       team_people: ["people", "workspaces"],
-      team_ai: ["llm", "datasource"],
+      team_ai: ["llm", "run-limits"],
       team_access: BUILD_EDITION === "business" ? ["integrations", "email-service", "public-entries", "oidc", "license", "openapi"] : ["integrations", "email-service", "public-entries", "openapi"],
       team_appearance: ["team-appearance", "reference-retention"],
       team_operations: ["feedback-inbox", "team-operations"],
@@ -98,7 +98,7 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
 
 
   it.each(["member", "audit_admin", null] as const)("never advertises Team settings for %s, including the current deep link", (teamRole) => {
-    for (const tab of ["people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "reference-retention", "feedback-inbox", "team-operations"] as const) {
+    for (const tab of ["people", "workspaces", "llm", "run-limits", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "reference-retention", "feedback-inbox", "team-operations"] as const) {
       const groups = visibleSettingsNavigation(access({ teamRole, isLocalDeployment: true, teamOpenapiServed: true, capabilities: { feedback_loop: true } }), { tab, admin: null });
       expect(groups.some((group) => group.key.startsWith("team_"))).toBe(false);
     }
@@ -144,6 +144,13 @@ describe("visibleSettingsNavigation: Personal, current Space and Team settings",
   it("shares the tab role table with SettingsShell", () => {
     expect(SETTINGS_TAB_REQUIRED_TEAM_ROLES.oidc).toEqual(["owner"]);
     expect(SETTINGS_TAB_REQUIRED_TEAM_ROLES.people).toEqual(["owner", "team_admin"]);
+    // Run limits keep the roles that could open them as a tab of the former built-in Agents page.
+    expect(SETTINGS_TAB_REQUIRED_TEAM_ROLES["run-limits"]).toEqual(["owner", "team_admin"]);
+  });
+
+  it("lists Run limits after Models for a team administrator only", () => {
+    expect(outline(visibleSettingsNavigation(access({ teamRole: "team_admin" }), NONE)).team_ai).toEqual(["llm", "run-limits"]);
+    expect(outline(visibleSettingsNavigation(access({ teamRole: "member" }), NONE)).team_ai).toBeUndefined();
   });
 });
 
@@ -154,6 +161,7 @@ describe("settings routes", () => {
     expect(settingsTabHref("llm")).toBe("/team/settings/models/");
     expect(settingsTabHref("workspaces")).toBe("/team/settings/spaces/");
     expect(settingsTabHref("tools")).toBe("/team/settings/tools/");
+    expect(settingsTabHref("run-limits")).toBe("/team/settings/run-limits/");
     // Canonical directory URL with the trailing slash (the account menu links the same form).
     expect(settingsTabHref("members")).toBe("/space/settings/members/");
   });
@@ -170,6 +178,7 @@ describe("settings routes", () => {
     expect(settingsActiveForRoute("/settings/")).toEqual({ tab: "profile", admin: null });
     expect(settingsActiveForRoute("/bowhead/settings/memory/", "", "/bowhead")).toEqual({ tab: "memory", admin: null });
     expect(settingsActiveForRoute("/team/settings/models/connections/new/")).toEqual({ tab: "llm", admin: null });
+    expect(settingsActiveForRoute("/bowhead/team/settings/run-limits/", "", "/bowhead")).toEqual({ tab: "run-limits", admin: null });
     expect(settingsActiveForRoute("/team/settings/brand-appearance/chart-styles/")).toEqual({
       tab: "team-appearance",
       admin: null,

@@ -673,10 +673,26 @@ def test_digests_are_keyed_and_deterministic() -> None:
     assert result_digest(key, columns=["b", "a"], rows=rows) == result_digest(key, columns=["a", "b"], rows=reordered)
     assert result_digest(key, columns=["a", "b"], rows=rows) != result_digest(other, columns=["a", "b"], rows=rows)
     assert result_digest(key, columns=["a", "b"], rows=rows) != result_digest(key, columns=["a", "b"], rows=rows[:1])
+
+    # Numbers count as an answer shows them (4 significant digits): Datarc's parallel sums differ in the last
+    # digits between two reads of the same data (116, 2026-12-04), and no answer shows that difference.
+    def digest(value: object) -> str:
+        return result_digest(key, columns=["v"], rows=[{"v": value}])
+
+    assert digest(16342407456.352201) == digest(16342407456.352207)
+    assert digest(0.1 + 0.2) == digest(0.3)
+    assert digest(16259689) == digest(16259690)
+    # A change an answer can show still gives another digest: 13.83亿 → 13.99亿, one more member out of 2461.
+    assert digest(1382810367.54) != digest(1399432860.71)
+    assert digest(2461) != digest(2462)
+    assert digest(True) != digest(1)
     explain = {"measures": ["营业额"]}
-    assert semantics_digest(key, workspace_id="1", explain_json=explain) == semantics_digest(key, workspace_id="1", explain_json=dict(explain))
-    assert semantics_digest(key, workspace_id="1", explain_json=explain) != semantics_digest(key, workspace_id="2", explain_json=explain)
-    assert semantics_digest(key, workspace_id="1", explain_json={}) is None
+    same = semantics_digest(key, workspace_id="1", explain_json=explain, query_key="q1")
+    assert same == semantics_digest(key, workspace_id="1", explain_json=dict(explain), query_key="q1")
+    assert same != semantics_digest(key, workspace_id="2", explain_json=explain, query_key="q1")
+    # Datarc's applied semantics leave some conditions out: another question with the same report is another query.
+    assert same != semantics_digest(key, workspace_id="1", explain_json=explain, query_key="q2")
+    assert semantics_digest(key, workspace_id="1", explain_json={}, query_key="q1") is None
     # A plain hash of a small result could be confirmed by guessing; the digest never equals one.
     import hashlib
 
@@ -694,6 +710,16 @@ async def test_the_same_row_query_twice_gives_equal_digests() -> None:
         digests.append((query["semantics_digest"], query["result_digest"]))
         route.close()
     assert digests[0] == digests[1]
+
+
+async def test_two_questions_reporting_the_same_applied_semantics_are_different_queries() -> None:
+    # The fake reports the same applied semantics for every question, as Datarc does when it leaves a condition out.
+    route = _run_scope(Resolver(_identity(FakeDatarc()))).open_attempt(reference="aej_q", remaining_ms=lambda: 600_000)
+    router, _ = _router(route)
+    await _call(router, "bi_query", {"queries": [QUERY_TEXT, QUERY_TEXT + "，只看耐克"]})
+    first, second = (entry for entry in route.evidence()["datarc"] if entry["op"] == "query")
+    assert first["semantics_digest"] != second["semantics_digest"]
+    route.close()
 
 
 def _attempt(digests: tuple[tuple[str, str], ...], status: str = "passed") -> AttemptEvidence:
@@ -736,6 +762,7 @@ def test_same_semantics_with_a_different_result_is_not_comparable(verdict_rule: 
         ((("s1", "r1"),), (("s2", "r2"),)),  # different questions: the Agent's behaviour
         ((), (("s1", "r2"),)),  # no applied semantics on one side
         ((("s1", "r1"),), (("s1", "r1"),)),  # same data
+        ((("s1", "r1"), ("s1", "r3")), (("s1", "r2"),)),  # the query already read two results on one side
     ],
 )
 @pytest.mark.parametrize("verdict_rule", ["threshold", "majority"])

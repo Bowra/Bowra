@@ -85,7 +85,7 @@ _ACTIONS = {
     "space_ready": "/team/settings/spaces/?from=setup",
     "first_turn_succeeded": "/",
     "knowledge_base_ready": "/team/settings/llm/?from=setup",
-    "datarc_connection_configured": "/team/settings/datasource/?from=setup",
+    "datarc_connection_configured": "/connections/team/?focus=datarc-data-source&from=setup",
     "llm_fallback_configured": "/team/settings/llm/?from=setup",
     "email_delivery_configured": "/team/settings/integrations/?from=setup",
     "secondary_admin_present": "/team/settings/people/?from=setup",

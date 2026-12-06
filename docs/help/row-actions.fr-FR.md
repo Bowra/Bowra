@@ -12,7 +12,10 @@ Les interrupteurs d’état et actions principales, comme ouvrir un rapport, peu
 
 ## Exemples courants
 
-- Paramètres d’équipe : membres, invitations, espaces, connexions de modèles et de données, outils, Agents intégrés, workflows et tâches planifiées.
+- Paramètres d’équipe : personnes, invitations, espaces, connexions de modèles et limites d’exécution.
+- Centre des capacités : connexions, Skills et Plugins d’équipe.
+- Mes Agents : configuration des Agents intégrés pour les responsables et administrateurs.
+- Travail : tâches planifiées.
 - Paramètres d’espace : membres et consignes de travail de l’IA.
 - Paramètres personnels : appareils connectés, mémoires et éléments récemment effacés.
 - Bibliothèque et rapports : fichiers, tables d’extraction, liens de rapports et suppression.

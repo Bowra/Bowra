@@ -17,7 +17,7 @@ import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capabi
  * (docs/design/agent-release-beginner-experience.md, Item 2). The status line shows even when the saved
  * configuration can't be read, because creation itself succeeded.
  */
-export function AgentCreationReceipt({ name, visibility, created = true, summary, readFailed, onRetry, onManage, onUse, evaluateHref, whoHref }: {
+export function AgentCreationReceipt({ name, visibility, created = true, summary, readFailed, onRetry, onManage, onOpenConfig, onUse, evaluateHref, whoHref }: {
   name: string;
   /** The audience the Agent was created with: `creator_only`, `team_wide`, or anything else for selected people. */
   visibility: string;
@@ -31,6 +31,11 @@ export function AgentCreationReceipt({ name, visibility, created = true, summary
   readFailed: boolean;
   onRetry: () => void;
   onManage: () => void;
+  /**
+   * Creating in the Configure form (IA P3 F4): the first action, 打开配置, opens the same form in edit mode on the
+   * Agent's 配置 tab. It replaces 管理智能体, which opens the same page.
+   */
+  onOpenConfig?: () => void;
   onUse?: () => void;
   /** The Agent's Evaluate tab (an app route). */
   evaluateHref?: string;
@@ -53,7 +58,10 @@ export function AgentCreationReceipt({ name, visibility, created = true, summary
       eyebrow={t("canvas_receipt_title")}
       title={name || t("canvas_created_agent")}
       data-testid="agent-creation-receipt"
-      secondary={[
+      secondary={onOpenConfig ? [
+        { label: t("open_config"), onSelect: onOpenConfig, variant: "secondary" as const },
+        ...(readFailed ? [{ label: t("canvas_receipt_retry"), onSelect: onRetry, variant: "secondary" as const }] : []),
+      ] : [
         ...(readFailed ? [{ label: t("canvas_receipt_retry"), onSelect: onRetry, variant: "secondary" as const }] : []),
         { label: t("manage_agent"), onSelect: onManage, variant: "secondary" as const },
       ]}

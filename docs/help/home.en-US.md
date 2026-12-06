@@ -24,4 +24,4 @@ If a page says you do not have access, confirm the account, team, and space firs
 - [Team roles and permissions](permissions/team-roles.en-US.md)
 - [Space roles and collaboration access](permissions/space-roles.en-US.md)
 - [Connect a personal MCP service](personal-mcp.en-US.md)
-- [Add a team MCP tool](team-mcp-tools.en-US.md)
+- [Connect a team MCP server](team-mcp-tools.en-US.md)

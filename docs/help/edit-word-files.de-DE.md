@@ -79,6 +79,21 @@ Soll die KI nur einen Teil einer Datei lesen oder ändern, referenzieren Sie die
 - Eine Referenz gilt für die Version, die Sie gerade angesehen haben. Die KI liest den Text dieser Seiten oder dieses Absatzes in dieser Version (Kopf- und Fußzeilen gehören zum Text einer Seite), nicht die ganze Datei. Die Seitenzahlen sind die der Seiten, die Sie gesehen haben; Word kann die Seiten etwas anders umbrechen.
 - Gibt es einen referenzierten Absatz oder eine referenzierte Seite beim Senden nicht mehr (etwa weil die Datei eine neuere Version hat), wird die Nachricht nicht gesendet und der Entwurf bleibt erhalten; öffnen Sie die Datei, referenzieren Sie die Stelle erneut auf ihren Seiten und senden Sie dann.
 
+## Kommentieren und von der KI umsetzen lassen
+
+Soll die KI mehrere Stellen in einem Durchgang ändern, wählen Sie über der Vorschau **Kommentieren**, schreiben Kommentare auf die Seiten und geben sie gemeinsam an die KI. Den ganzen Ablauf (wie die Kommentare ins Eingabefeld kommen, **Ergebnis der Kommentare** unter der Antwort und was bei einer neueren Version der Datei zu tun ist) beschreibt „Kommentieren und von der KI umsetzen lassen“ unter [Aufbau der Unterhaltungsseite](conversation-workbench.de-DE.md). In einer Word-Datei wählen Sie die Stelle so:
+
+- **Ein Absatz**: Klicken Sie darauf.
+- **Ein Satz**: Markieren Sie ihn im Seitentext und wählen Sie dann **Diese Wendung kommentieren** neben der Markierung; der Kommentar gilt nur für diesen Satz. Reicht die Markierung über mehrere Absätze oder lässt sie sich keinem Absatztext zuordnen (das kann bei Zeilen mit gemischt chinesischem und lateinischem Text vorkommen), heißt die Schaltfläche **Diesen Absatz kommentieren** und der Kommentar gilt dem Absatz; das Kommentarfeld zeigt dann den Absatztext, aus dem Sie den Satz wählen.
+- **Eine Tabelle**: Klicken Sie irgendwo in die Tabelle; der Kommentar gilt der ganzen Tabelle.
+- **Eine Stelle auf einer Seite**: Klicken Sie auf einen leeren Bereich der Seite; der Kommentar merkt sich die Seite und die Stelle, passend für Hinweise wie „diese Seite wirkt leer“.
+
+Beachten Sie:
+
+- Kommentare beziehen sich auf die gesetzten Seiten der Version, die Sie angesehen haben. Seitenzahlen sind die dieser Seiten; Word kann etwas anders umbrechen.
+- Auf dem Telefon öffnet ein Tippen auf einen Absatz oder eine Tabelle unten einen Bereich für den Kommentar; für einen Satz markieren Sie ihn im dort gezeigten Absatztext.
+- Kommentare werden nicht in die Datei geschrieben und werden keine Word-Kommentare.
+
 ## Auf dem Telefon bearbeiten
 
 Auf dem Telefon zeigt **Bearbeiten** die Seiten untereinander:

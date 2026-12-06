@@ -309,7 +309,7 @@ export function PersonalMcpSettings() {
         ))}
       </TabList>
       <TabPanel value="connections" className="personal-mcp-tab-panel">
-          {/* The same row, ⋯ menu and Choose Tools dialog as the team 「管理团队工具连接」 page. */}
+          {/* The same row, ⋯ menu and Choose Tools dialog as the 团队连接 tab. */}
           <div className="personal-mcp-toolbar">
             <p className="personal-mcp-toolbar-summary">
               {connectionsLoaded ? t("connectionsSummary", { count: connections.length, selected: selectedCount }) : null}

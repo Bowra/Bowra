@@ -14,7 +14,7 @@ Ouvrez **Recrutés par moi** et réactivez un Agent désactivé. En cas de retra
 
 ## Agent opérationnel sans accès aux données Datarc
 
-1. Le propriétaire ou un administrateur confirme une connexion Datarc active dans **Paramètres de l’équipe → Sources de données**.
+1. Le propriétaire ou un administrateur confirme une **Source de données d’équipe** active dans **Centre des capacités → Connexions → Connexions d’équipe**, bloc **Datarc** du groupe **Services intégrés**.
 2. Le responsable de l’intégration vérifie votre identité de données. N’utilisez jamais le compte d’autrui comme preuve d’accès.
 3. Si demandé, choisissez un espace de travail parmi ceux accessibles à votre identité. S’il manque, le responsable des autorisations de données doit actualiser votre accès.
 4. Relancez la requête dans le bon espace et vérifiez le périmètre. Un résultat vide peut aussi venir des filtres, de la période ou de la qualité des données.

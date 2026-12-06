@@ -9,6 +9,7 @@ const { push: routerPush, replace: routerReplace } = appRouter;
 const getAgentWorkingCopyMock = vi.fn();
 const getSubagentManagerMock = vi.fn();
 const managementReadyMock = vi.fn(() => true);
+const sessionRoleMock = vi.fn((): { team_role?: string; subagent_creator?: boolean } => ({}));
 vi.mock("@/lib/agents-api", () => ({ getAgentWorkingCopy: (...args: unknown[]) => getAgentWorkingCopyMock(...args) }));
 vi.mock("@/lib/team-subagents-api", () => ({ getSubagentManager: (...args: unknown[]) => getSubagentManagerMock(...args) }));
 vi.mock("@/components/canvas/sections/create-subagent-card", () => ({
@@ -19,6 +20,9 @@ vi.mock("./agent-release-manager", () => ({
 }));
 vi.mock("./agent-management", () => ({ AgentManagement: () => <div>hub</div> }));
 vi.mock("./agent-release-review", () => ({ AgentReleaseReview: () => <div>review</div> }));
+vi.mock("@/components/settings/builtin-subagent-page", () => ({
+  BuiltinAgentPage: ({ name }: { name: string }) => <div data-testid="builtin-agent-page">{name}</div>,
+}));
 vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => appRouter }));
 // The manage layout keeps the route mounted; its path changes on each navigation, as Next reports it.
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -26,7 +30,10 @@ vi.mock("next/navigation", async (importOriginal) => ({
   usePathname: () => window.location.pathname,
 }));
 vi.mock("@/lib/auth/auth-session-context", () => ({
-  useAuthSession: () => ({ me: { capabilities: { subagent_management_v2: managementReadyMock() } } }),
+  useAuthSession: () => {
+    const { team_role, subagent_creator } = sessionRoleMock();
+    return { me: { team_role, capabilities: { subagent_management_v2: managementReadyMock(), subagent_creator } } };
+  },
 }));
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -36,6 +43,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   managementReadyMock.mockReturnValue(true);
+  sessionRoleMock.mockReturnValue({});
   window.history.replaceState(null, "", "/");
 });
 
@@ -163,4 +171,33 @@ it("sends the bare management path to Hired again after a navigation inside the 
   window.history.pushState(null, "", "/agents/manage/");
   rendered.rerender(surface());
   await waitFor(() => expect(routerReplace).toHaveBeenCalledWith("/agents/manage/hired/"));
+});
+
+describe("AgentManagementRoute: a built-in Agent's page (IA P3 B1)", () => {
+  it.each(["owner", "team_admin"])("opens the page in place of the list for a %s", async (role) => {
+    sessionRoleMock.mockReturnValue({ team_role: role, subagent_creator: true });
+    window.history.replaceState(null, "", "/bowhead/agents/manage/builtin/compute/");
+    renderIntl(<AgentManagementRoute />);
+
+    expect(screen.getByTestId("builtin-agent-page").textContent).toBe("compute");
+    expect(screen.queryByText("hub")).toBeNull();
+    expect(getSubagentManagerMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["member", true],
+    ["audit_admin", true],
+    ["owner", false],
+  ] as const)("explains to a %s (Agent authoring %s) who may configure built-in Agents, and loads nothing", (role, creator) => {
+    sessionRoleMock.mockReturnValue({ team_role: role, subagent_creator: creator });
+    window.history.replaceState(null, "", "/agents/manage/builtin/compute/");
+    renderIntl(<AgentManagementRoute />);
+
+    const denied = screen.getByTestId("builtin-agents-denied");
+    expect(within(denied).getByText("只有负责人和管理员能配置内置智能体")).toBeTruthy();
+    expect(within(denied).getByText("内置智能体在市场里可以直接使用。")).toBeTruthy();
+    expect(within(denied).getByRole("link", { name: "打开我的智能体" }).getAttribute("href")).toBe("/agents/manage/hired/");
+    expect(screen.getByRole("heading", { level: 1, name: "内置智能体" })).toBeTruthy();
+    expect(screen.queryByTestId("builtin-agent-page")).toBeNull();
+  });
 });

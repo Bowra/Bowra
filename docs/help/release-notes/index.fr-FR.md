@@ -2,6 +2,7 @@
 
 Les instantanés Community ont leur propre historique. Une version de l’application ne signifie pas que des images ou un service hébergé ont été publiés.
 
+- [v1.8.31](releases/v1.8.31.fr-FR.md) — Commenter les fichiers Office pour les faire réviser par l’IA et mieux gérer les connexions, personnes et Agents intégrés.
 - [v1.8.29](releases/v1.8.29.fr-FR.md) — Gérez les ressources d’équipe et les Espaces, consultez les durées et les commentaires de présentation optionnels.
 - [v1.8.27](releases/v1.8.27.fr-FR.md) — Réutilisez des résultats antérieurs, modifiez des fichiers Office et recevez des réponses Feishu enrichies.
 - [v1.8.5](releases/v1.8.5.fr-FR.md) — Parcourez une liste de résultats, organisez des bases nommées et utilisez Bowra en espagnol.

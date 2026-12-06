@@ -3,7 +3,7 @@ from __future__ import annotations
 from bowhead_core.session_store import SessionStore
 
 
-async def test_list_recent_turn_ids_scopes_and_orders_canonical_turns(tmp_path) -> None:
+async def test_list_recent_turn_ids_scopes_and_orders_canonical_turns(tmp_path, monkeypatch) -> None:
     store = SessionStore(tmp_path / "recent-turns.db")
     await store.initialize()
 
@@ -22,20 +22,21 @@ async def test_list_recent_turn_ids_scopes_and_orders_canonical_turns(tmp_path) 
         workspace_id="ws_other",
         user_id="u_one",
     )
-    await store.record_turn(turn_id="t_first", session_id=first.id, user_text="first")
-    await store.record_turn(turn_id="t_second", session_id=second.id, user_text="second")
+    monkeypatch.setattr("bowhead_core.session_store._now", lambda: "2026-12-04T10:00:00+00:00")
+    await store.record_turn(turn_id="t_older_z", session_id=first.id, user_text="first")
+    await store.record_turn(turn_id="t_newer_a", session_id=second.id, user_text="second")
     await store.record_turn(turn_id="t_outside", session_id=outside.id, user_text="outside")
 
     assert await store.list_recent_turn_ids(
         workspace_ids=["ws_allowed"],
         user_id=None,
         limit=10,
-    ) == ["t_second", "t_first"]
+    ) == ["t_newer_a", "t_older_z"]
     assert await store.list_recent_turn_ids(
         workspace_ids=["ws_allowed"],
         user_id="u_one",
         limit=10,
-    ) == ["t_first"]
+    ) == ["t_older_z"]
     assert (
         await store.list_recent_turn_ids(
             workspace_ids=[],
@@ -44,6 +45,10 @@ async def test_list_recent_turn_ids_scopes_and_orders_canonical_turns(tmp_path) 
         )
         == []
     )
+
+    assert await store.list_recent_turn_ids(workspace_ids=["ws_allowed"], user_id=None, limit=1, offset=1) == ["t_older_z"]
+    assert await store.soft_delete_session(second.id)
+    assert await store.list_recent_turn_ids(workspace_ids=["ws_allowed"], user_id=None, limit=1) == ["t_older_z"]
 
 
 async def test_list_turns_limit_returns_the_newest_n_in_seq_order(tmp_path) -> None:

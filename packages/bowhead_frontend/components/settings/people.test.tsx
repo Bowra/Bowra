@@ -23,7 +23,6 @@ import {
   deactivateTeamMember,
   fetchMemberWorkspaceGrants,
   resendTeamInvite,
-  revokeMemberWorkspaceGrant,
   revokeTeamInvite,
   transferTeamOwnership,
   upsertMemberWorkspaceGrant,
@@ -31,12 +30,11 @@ import {
   type TeamInviteRow,
 } from "@/lib/admin-members-api";
 import { getAuthCapabilities } from "@/lib/invite-api";
-import { fetchTeamSpaces } from "@/lib/admin-spaces-api";
+import { fetchTeamSpaces, type TeamSpaceRow } from "@/lib/admin-spaces-api";
 
-const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
-vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ replace }) }));
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 
 vi.mock("@/lib/auth-api", () => ({ fetchMe: vi.fn() }));
 vi.mock("@/lib/invite-api", () => ({ getAuthCapabilities: vi.fn() }));
@@ -64,7 +62,8 @@ vi.mock("@/lib/admin-members-api", () => ({
   revokeMemberWorkspaceGrant: vi.fn(),
   revokeCredentialRecovery: vi.fn(),
 }));
-vi.mock("@/lib/admin-spaces-api", () => ({
+vi.mock("@/lib/admin-spaces-api", async (original) => ({
+  ...await original<typeof import("@/lib/admin-spaces-api")>(),
   fetchTeamSpaces: vi.fn(),
 }));
 
@@ -164,6 +163,18 @@ function openMemberMoreMenu(memberName: string, label = `${memberName} 的更多
   fireEvent.click(screen.getByRole("button", { name: label }));
 }
 
+/** Opens a person's drawer from their row menu (管理空间) and switches to its account tab. */
+async function openPersonAccount(memberName: string, locale: "zh-CN" | "en-US" = "zh-CN") {
+  if (!vi.mocked(fetchMemberWorkspaceGrants).getMockImplementation()) {
+    vi.mocked(fetchMemberWorkspaceGrants).mockImplementation(async (id: string) => ({ user_id: id, items: [] }));
+  }
+  const zh = locale === "zh-CN";
+  await chooseRowAction(zh ? `${memberName} 的更多操作` : `More actions for ${memberName}`, zh ? "管理空间" : "Manage Spaces");
+  const drawer = await screen.findByRole("dialog", { name: memberName });
+  fireEvent.click(within(drawer).getByRole("tab", { name: zh ? "资料与账号" : "Profile and account" }));
+  return drawer;
+}
+
 describe("SettingsPeople", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
@@ -204,7 +215,7 @@ describe("SettingsPeople", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("只有团队负责人或团队管理员");
     expect(screen.getByRole("heading", { level: 1, name: "成员" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "添加成员" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "批量导入" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "批量添加" })).toBeNull();
     expect(fetchAdminMembers).not.toHaveBeenCalled();
   });
 
@@ -221,33 +232,76 @@ describe("SettingsPeople", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
-  it("previews a member import and submits it only when the admin starts it", async () => {
+  it("previews a spreadsheet with the chosen Space role and imports only when the admin starts it", async () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     const report = {
-      space_checks: ["a".repeat(32)],
-      counts: { created: 1, joined: 0, invited: 0, existing: 0, spaces: 1, skipped_spaces: 1, errors: 0 },
-      rows: [{ line: 2, email: "new@example.com", space: "Marketing；Missing", member_status: "created", spaces: [
-        { name: "Marketing", status: "space_added" }, { name: "Missing", status: "space_missing" },
-      ] }],
+      space_checks: ["a".repeat(32), "b".repeat(32)],
+      counts: { created: 1, joined: 0, invited: 0, existing: 0, spaces: 1, skipped_spaces: 1, errors: 1 },
+      rows: [
+        { line: 2, email: "new@example.com", space: "Marketing；Missing", member_status: "created", spaces: [
+          { name: "Marketing", status: "space_added" }, { name: "Missing", status: "space_missing" },
+        ] },
+        { line: 3, email: "broken", space: "", member_status: "invalid_email" },
+      ],
     };
     vi.mocked(importTeamMembers).mockResolvedValue(report);
     renderIntl(<TeamPeopleSettingsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "批量导入" }));
-    expect(screen.getByText(/市场部；客户支持/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
+    const drawer = screen.getByRole("dialog", { name: "批量添加" });
+    // Local deployments have no invitations: only the spreadsheet, with no mode choice.
+    expect(within(drawer).queryByRole("radiogroup", { name: "添加方式" })).toBeNull();
+    expect(within(drawer).getByText(/市场部；客户支持/)).toBeTruthy();
+    expect(within(drawer).getByText("第 1 步，共 3 步")).toBeTruthy();
     const file = new File(["邮箱,空间\nnew@example.com,Marketing；Missing"], "members.csv", { type: "text/csv" });
     fireEvent.change(screen.getByTestId("team-member-import-file"), { target: { files: [file] } });
+    // Picking a file does not preview by itself.
+    expect(importTeamMembers).not.toHaveBeenCalled();
+    const role = within(drawer).getByRole("combobox", { name: "表格里空间的角色" }) as HTMLSelectElement;
+    expect(role.value).toBe("member");
+    fireEvent.change(role, { target: { value: "admin" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "预览" }));
     await screen.findByRole("list", { name: "导入预览" });
-    expect(importTeamMembers).toHaveBeenCalledTimes(1);
-    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "preview", file);
-    expect(screen.getByText(/Marketing · 授予只读成员权限/)).toBeTruthy();
-    expect(screen.getByText(/Missing · 找不到空间/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
+    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "preview", file, undefined, "admin");
+    expect(within(drawer).getByText("第 2 步，共 3 步 · 还没有改动任何数据")).toBeTruthy();
+    const tiles = within(drawer).getByLabelText("预览汇总");
+    expect(tiles.textContent).toContain("新账号");
+    expect(tiles.textContent).toContain("加入团队");
+    expect(within(drawer).getByText(/Marketing · 授予空间权限 · 管理员/)).toBeTruthy();
+    expect(within(drawer).getByText(/Missing · 找不到空间/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("radio", { name: "有问题 2" }));
+    expect(within(drawer).getByText("broken")).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: "导入 1 行" }));
     await screen.findByRole("list", { name: "导入结果" });
-    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "apply", file, report.space_checks);
+    expect(importTeamMembers).toHaveBeenLastCalledWith(baseMe.team_id, "apply", file, report.space_checks, "admin");
+    expect(within(drawer).getByText("已导入 1 行。")).toBeTruthy();
     expect(screen.getByText(/通过邮箱自行设置密码/)).toBeTruthy();
     await waitFor(() => expect(fetchAdminMembers).toHaveBeenCalledTimes(2));
+    fireEvent.click(within(drawer).getByRole("button", { name: "再导入一批" }));
+    expect(within(drawer).getByText("第 1 步，共 3 步")).toBeTruthy();
+  });
+
+  it("keeps the import closed while the Team is short of seats and says why", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    vi.mocked(importTeamMembers).mockResolvedValue({
+      space_checks: ["a".repeat(32), "b".repeat(32)],
+      counts: { created: 1, joined: 0, invited: 0, existing: 0, spaces: 0, skipped_spaces: 0, errors: 1 },
+      rows: [
+        { line: 2, email: "first@example.com", space: "", member_status: "created" },
+        { line: 3, email: "second@example.com", space: "", member_status: "seat_full" },
+      ],
+    });
+    renderIntl(<TeamPeopleSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
+    fireEvent.change(screen.getByTestId("team-member-import-file"), { target: { files: [new File(["x"], "members.csv")] } });
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+    const apply = await screen.findByRole("button", { name: "导入 1 行" });
+    expect(apply).toHaveProperty("disabled", true);
+    const reason = document.getElementById(apply.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toContain("还差 1 个席位");
   });
 
   it("explains when the space column expands beyond the import limit", async () => {
@@ -256,9 +310,10 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     vi.mocked(importTeamMembers).mockRejectedValue(new AdminMembersError(422, "space_data_size", ""));
     renderIntl(<TeamPeopleSettingsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "批量导入" }));
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
     const file = new File(["workbook fixture"], "members.xlsx");
     fireEvent.change(screen.getByTestId("team-member-import-file"), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
     expect(await screen.findByText(/空间列的文本超过 2 MiB.*拆成更小的文件/)).toBeTruthy();
   });
 
@@ -268,13 +323,13 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     vi.mocked(downloadTeamMemberTemplate).mockRejectedValue(new AdminMembersError(503, "template_unavailable", ""));
     renderIntl(<TeamPeopleSettingsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "批量导入" }));
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
     fireEvent.click(screen.getByRole("button", { name: "下载 Excel 模板（推荐）" }));
     expect(await screen.findByText(/无法下载模板。模板暂时无法生成。请重新下载，或联系管理员。/)).toBeTruthy();
     expect(downloadTeamMemberTemplate).toHaveBeenCalledWith(baseMe.team_id, "zh-CN", "xlsx");
   });
 
-  it("opens the Team organization profile from a member row when local directory management is enabled", async () => {
+  it("opens the Team organization profile from a person's account tab when local directory management is enabled", async () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue({ ...baseMe, capabilities: { ...baseMe.capabilities, local_directory: true } } as MeUser);
@@ -283,8 +338,9 @@ describe("SettingsPeople", () => {
     });
     renderIntl(<PeopleWithHead />);
     await screen.findByRole("button", { name: "Member 的更多操作" });
-    openMemberMoreMenu("Member");
-    fireEvent.click(await screen.findByRole("menuitem", { name: /任职资料/ }));
+    const drawer = await openPersonAccount("Member");
+    expect(within(drawer).getByRole("heading", { name: "任职资料" })).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: "编辑" }));
     const field = await screen.findByDisplayValue("Sales");
     expect(field.tagName).toBe("INPUT");
     expect(read).toHaveBeenCalledWith(baseMe.team_id, "u_member");
@@ -298,14 +354,41 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
       user_id: "u_other", display_name: "Alice", email: "alice@example.com", items: [],
     });
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
     renderIntl(<PeopleWithHead />);
-    await screen.findByRole("dialog", { name: "Alice 的空间授权" });
+    const drawer = await screen.findByRole("dialog", { name: "Alice" });
     expect(fetchMemberWorkspaceGrants).toHaveBeenCalledWith("u_other");
+    expect(await within(drawer).findByText("Alice 还没有加入任何空间。")).toBeTruthy();
+    // Outside the current page, the account tab finds the person's row by their email.
+    await waitFor(() => expect(fetchAdminMembers).toHaveBeenCalledWith(expect.objectContaining({ q: "alice@example.com" })));
     expect(upsertMemberWorkspaceGrant).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(replace).toHaveBeenCalledWith(expect.stringContaining("/team/settings/people/?page=2"));
-    expect(replace.mock.calls[0][0]).not.toContain("member=");
+    fireEvent.click(within(drawer).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The link opened the page: closing replaces its address instead of going Back out of the page.
+    expect(back).not.toHaveBeenCalled();
+    const url = new URL(window.location.href);
+    expect(url.pathname).toBe("/team/settings/people/");
+    expect(url.searchParams.get("page")).toBe("2");
+    for (const key of ["member", "team", "tab"]) expect(url.searchParams.has(key), key).toBe(false);
+  });
+
+  it("opens a person's drawer from their row, keeps the tab in the address, and closes with Back's entry", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({ user_id: "u_member", items: [] });
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    renderIntl(<PeopleWithHead />);
+    fireEvent.click(await screen.findByText("member@example.com"));
+    const drawer = await screen.findByRole("dialog", { name: "Member" });
+    expect(new URL(window.location.href).searchParams.get("member")).toBe("u_member");
+    expect(within(drawer).getByText(/member@example\.com · 成员 · PRO · 从未登录/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("tab", { name: "资料与账号" }));
+    expect(new URL(window.location.href).searchParams.get("tab")).toBe("account");
+    expect(within(drawer).getByRole("button", { name: "生成密码重置链接" })).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Member" })).toBeNull());
+    expect(back).toHaveBeenCalledTimes(1);
   });
 
   it("does not open member grants from a link without governance access", async () => {
@@ -511,8 +594,8 @@ describe("SettingsPeople", () => {
     }));
     renderIntl(<PeopleWithHead />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
-    fireEvent.click(screen.getByRole("radio", { name: "批量邀请" }));
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
+    fireEvent.click(screen.getByRole("radio", { name: "粘贴邮箱" }));
     fireEvent.change(screen.getByRole("textbox", { name: "邮箱列表" }), {
       target: { value: "alice@t.com\nbob@t.com\nalice@t.com" },
     });
@@ -523,14 +606,40 @@ describe("SettingsPeople", () => {
     expect(screen.getByRole("button", { name: "本批已处理" })).toHaveProperty("disabled", true);
   });
 
+  it("offers both ways in a SaaS bulk drawer and asks before closing with invitation links not yet copied", async () => {
+    arrangeInviteAvailable();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    vi.mocked(inviteTeamMember).mockResolvedValue({
+      ok: true, method: "email_invite", email_sent: false, invite_url: "https://example.test/invite/a",
+    });
+    renderIntl(<PeopleWithHead />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
+    const drawer = screen.getByRole("dialog", { name: "批量添加" });
+    expect(within(drawer).getByRole("radio", { name: "上传表格" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(drawer).getByText(/已在其他团队的账号会收到邀请/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("radio", { name: "粘贴邮箱" }));
+    expect(within(drawer).getByText(/每个邮箱收到一封团队邀请/)).toBeTruthy();
+    fireEvent.change(within(drawer).getByRole("textbox", { name: "邮箱列表" }), { target: { value: "alice@t.com" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "发送批量邀请" }));
+    await within(drawer).findByText("处理结果（1）");
+    // A sent batch keeps its mode until the drawer closes.
+    expect(within(drawer).getByRole("radio", { name: "上传表格" })).toHaveProperty("disabled", true);
+    fireEvent.click(within(drawer).getByRole("button", { name: "关闭" }));
+    expect(await screen.findByText("邀请链接还没有全部复制")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "返回复制" }));
+    expect(screen.getByRole("dialog", { name: "批量添加" })).toBeTruthy();
+  });
+
   it("excludes invalid addresses from the batch invitation preview", async () => {
     arrangeInviteAvailable();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     renderIntl(<PeopleWithHead />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
-    fireEvent.click(screen.getByRole("radio", { name: "批量邀请" }));
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
+    fireEvent.click(screen.getByRole("radio", { name: "粘贴邮箱" }));
     fireEvent.change(screen.getByRole("textbox", { name: "邮箱列表" }), {
       target: { value: "alice@t.com\nbob@t.com\nalice@t.com\nbroken" },
     });
@@ -553,6 +662,8 @@ describe("SettingsPeople", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
     expect(screen.getByRole("button", { name: "关闭" })).toBeTruthy();
+    // Several addresses at once live in 批量添加; this drawer takes one.
+    expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "发送邀请" }));
     expect(inviteTeamMember).not.toHaveBeenCalled();
@@ -566,8 +677,8 @@ describe("SettingsPeople", () => {
     vi.mocked(fetchMe).mockResolvedValue(baseMe);
     renderIntl(<PeopleWithHead />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
-    fireEvent.click(screen.getByRole("radio", { name: "批量邀请" }));
+    fireEvent.click(await screen.findByRole("button", { name: "批量添加" }));
+    fireEvent.click(screen.getByRole("radio", { name: "粘贴邮箱" }));
     const file = new File(["alice@t.com\nbob@t.com"], "members.csv", { type: "text/csv" });
     Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue("alice@t.com\nbob@t.com") });
     fireEvent.change(screen.getByLabelText("导入单列邮箱 CSV"), { target: { files: [file] } });
@@ -596,9 +707,6 @@ describe("SettingsPeople", () => {
     renderIntl(<PeopleWithHead />);
 
     await screen.findByText("Member");
-    openMemberMoreMenu("Member");
-    expect(screen.getByRole("menuitem", { name: "查看额度" }).getAttribute("href")).toContain("user_id=u_member");
-    fireEvent.keyDown(screen.getByRole("menu", { name: "Member 的更多操作" }), { key: "Escape" });
     fireEvent.click(screen.getByRole("checkbox", { name: "选择 Member" }));
     fireEvent.click(screen.getByRole("button", { name: "批量移出" }));
     const confirm = screen.getByRole("button", { name: "确认移出" });
@@ -607,6 +715,8 @@ describe("SettingsPeople", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(deactivateTeamMember).toHaveBeenCalledWith("u_member"));
     expect(await screen.findByText("已移出 1 人，失败 0 人。")).toBeTruthy();
+    const drawer = await openPersonAccount("Member");
+    expect(within(drawer).getByRole("link", { name: "查看额度" }).getAttribute("href")).toContain("user_id=u_member");
   });
 
   it("reports each failed member while continuing a bulk removal", async () => {
@@ -667,8 +777,8 @@ describe("SettingsPeople", () => {
     renderIntl(<PeopleWithHead />);
 
     await screen.findByText("member@example.com");
-    openMemberMoreMenu("Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: "转让负责人…" }));
+    const drawer = await openPersonAccount("Member");
+    fireEvent.click(within(drawer).getByRole("button", { name: "转让负责人…" }));
     expect(screen.getByText(/确认将团队负责人转让给 Member/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "确认转让" }));
     await waitFor(() => expect(transferTeamOwnership).toHaveBeenCalledWith("u_member"));
@@ -740,9 +850,56 @@ describe("SettingsPeople", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(
       new URL("/reset-password?flow=admin&token=setup-token", window.location.origin).toString(),
     ));
-    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({ user_id: "u_new", items: [] });
-    fireEvent.click(screen.getByRole("button", { name: "Configure Space Access" }));
+    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({ user_id: "u_new", email: "new@example.com", items: [] });
+    expect(screen.getByRole("button", { name: "Add another" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(fetchMemberWorkspaceGrants).toHaveBeenCalledWith("u_new"));
+    expect(new URL(window.location.href).searchParams.get("member")).toBe("u_new");
+  });
+
+  it("adds a local account to each chosen Space and names a Space it could not join", async () => {
+    arrangeCommon();
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue({ ...baseMe, capabilities: { space_admin_v2: true } });
+    const space = (workspace_id: string, name: string): TeamSpaceRow => ({
+      workspace_id, name, description: null, status: "active", member_count: 1, admin_count: 1,
+      caller_membership: null, created_at: "2026-07-01T00:00:00Z", updated_at: "2026-07-01T00:00:00Z", revision: 1,
+    });
+    vi.mocked(fetchTeamSpaces).mockResolvedValue([space("ws_sales", "Sales"), space("ws_ops", "Ops")]);
+    vi.mocked(createLocalMember).mockResolvedValue({
+      id: "u_new",
+      email: "new@example.com",
+      display_name: "New Member",
+      method: "created",
+      recovery_path: "/reset-password?flow=admin&token=setup-token",
+      recovery_expires_at: "2026-06-30T02:15:00Z",
+    });
+    vi.mocked(upsertMemberWorkspaceGrant)
+      .mockResolvedValueOnce({ ok: true })
+      .mockRejectedValueOnce(new AdminMembersError(404, "workspace_not_found", "workspace_not_found"));
+
+    renderIntl(<PeopleWithHead />);
+    fireEvent.change(await openLocalNameField("姓名"), { target: { value: "New Member" } });
+    fireEvent.change(screen.getByLabelText("邮箱"), { target: { value: "new@example.com" } });
+    expect(await screen.findByRole("radio", { name: "加入所选空间" })).toBeTruthy();
+    // A Space choice is still required: none chosen stops before the account is created.
+    fireEvent.click(screen.getByRole("button", { name: "添加成员" }));
+    expect(screen.getByRole("alert").textContent).toBe("请至少选择一个空间，或明确选择「仅加入团队」。");
+    expect(createLocalMember).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Sales"));
+    fireEvent.click(screen.getByLabelText("Ops"));
+    fireEvent.click(screen.getByRole("button", { name: "添加成员" }));
+
+    await waitFor(() => expect(upsertMemberWorkspaceGrant).toHaveBeenCalledTimes(2));
+    expect(upsertMemberWorkspaceGrant).toHaveBeenNthCalledWith(1, "u_new", "ws_sales", "member");
+    expect(upsertMemberWorkspaceGrant).toHaveBeenNthCalledWith(2, "u_new", "ws_ops", "member");
+    const results = await screen.findByRole("list", { name: "空间" });
+    const [sales, ops] = within(results).getAllByRole("listitem");
+    expect(sales.textContent).toBe("Sales成员 · 已加入");
+    expect(ops.textContent).toBe("Ops这个空间已不存在或已不属于当前团队，列表已刷新。");
+    expect(screen.getByText("没加入的空间可以在人员详情里再添加：点「完成」打开。")).toBeTruthy();
+    // The account stays created: nothing is undone because one Space failed.
+    expect(createLocalMember).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -884,239 +1041,6 @@ describe("SettingsPeople", () => {
   );
 
 
-  it("does not auto-grant a workspace when choosing a role for an empty grant", async () => {
-    arrangeCommon();
-    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
-    vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
-      user_id: "u_member",
-      items: [
-        {
-          workspace_id: "ws_people",
-          name: "People Space",
-          description: null,
-          status: "active",
-          role: null,
-          joined_at: null,
-        },
-      ],
-    });
-    vi.mocked(upsertMemberWorkspaceGrant).mockResolvedValue({ ok: true });
-
-    renderIntl(<PeopleWithHead />);
-
-    await screen.findAllByText("Member");
-    openMemberMoreMenu("Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: "管理空间权限" }));
-
-    fireEvent.click(await screen.findByRole("button", { name: "添加空间" }));
-    await screen.findByText("People Space");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "admin" } });
-    expect(upsertMemberWorkspaceGrant).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /授权/ }));
-    await waitFor(() => expect(upsertMemberWorkspaceGrant).toHaveBeenCalledWith("u_member", "ws_people", "admin"));
-    expect((await screen.findByRole("status")).textContent).toContain("已保存 People Space 的空间角色：管理员");
-  });
-
-  it("warns before closing a changed but unsaved space role", async () => {
-    arrangeCommon();
-    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
-    vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
-      user_id: "u_member",
-      items: [{
-        workspace_id: "ws_people",
-        name: "People Space",
-        description: null,
-        status: "active",
-        role: "member",
-        joined_at: "2026-06-03T00:00:00Z",
-      }],
-    });
-    renderIntl(<PeopleWithHead />);
-
-    await screen.findAllByText("Member");
-    openMemberMoreMenu("Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: "管理空间权限" }));
-    fireEvent.change(await screen.findByRole("combobox", { name: "People Space 的空间角色" }), {
-      target: { value: "admin" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
-    expect(screen.getByRole("dialog", { name: "放弃角色修改" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "取消" }));
-    expect(screen.getByRole("dialog", { name: "Member 的空间授权" })).toBeTruthy();
-    expect(upsertMemberWorkspaceGrant).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    {
-      code: "last_workspace_admin",
-      locale: "zh-CN",
-      operation: "upsert",
-      workspaceButton: "管理空间权限",
-      actionLabel: "只读",
-      expected: "空间授权更新失败：该成员是某个空间的唯一管理员，请先授予另一位成员管理员权限。",
-    },
-    {
-      code: "last_workspace_admin",
-      locale: "en-US",
-      operation: "upsert",
-      workspaceButton: "Manage Space Access",
-      actionLabel: "Viewer",
-      expected:
-        "Space grant update failed: This member is the only admin in a space. Grant another member admin access first.",
-    },
-    {
-      code: "workspace_not_found",
-      locale: "zh-CN",
-      operation: "upsert",
-      workspaceButton: "管理空间权限",
-      actionLabel: "只读",
-      expected: "空间授权更新失败：找不到该空间，可能已被归档或不属于当前团队。",
-    },
-    {
-      code: "workspace_not_found",
-      locale: "en-US",
-      operation: "upsert",
-      workspaceButton: "Manage Space Access",
-      actionLabel: "Viewer",
-      expected: "Space grant update failed: Space not found. It may be archived or outside this team.",
-    },
-    {
-      code: "workspace_team_mismatch",
-      locale: "zh-CN",
-      operation: "upsert",
-      workspaceButton: "管理空间权限",
-      actionLabel: "只读",
-      expected: "空间授权更新失败：该成员或空间已不属于当前团队，请刷新成员和空间列表后重试。",
-    },
-    {
-      code: "workspace_team_mismatch",
-      locale: "en-US",
-      operation: "upsert",
-      workspaceButton: "Manage Space Access",
-      actionLabel: "Viewer",
-      expected:
-        "Space grant update failed: This member or space no longer belongs to the current team. Refresh the member and space lists and try again.",
-    },
-    {
-      code: "grant_not_found",
-      locale: "zh-CN",
-      operation: "revoke",
-      workspaceButton: "管理空间权限",
-      actionLabel: "移除",
-      expected: "空间授权更新失败：该空间授权已不存在，请刷新成员的空间授权列表。",
-    },
-    {
-      code: "grant_not_found",
-      locale: "en-US",
-      operation: "revoke",
-      workspaceButton: "Manage Space Access",
-      actionLabel: "Revoke",
-      expected: "Space grant update failed: This space grant no longer exists. Refresh the member's space grants.",
-    },
-  ] as const)("maps $code to a localized $locale workspace-grant error", async ({
-    code,
-    locale,
-    operation,
-    workspaceButton,
-    actionLabel,
-    expected,
-  }) => {
-    arrangeCommon();
-    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
-    vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
-      user_id: "u_member",
-      items: [
-        {
-          workspace_id: "ws_people",
-          name: "People Space",
-          description: null,
-          status: "active",
-          role: "admin",
-          joined_at: "2026-06-03T00:00:00Z",
-        },
-      ],
-    });
-    const actionError = new AdminMembersError(409, code, code);
-    if (operation === "revoke") {
-      vi.mocked(revokeMemberWorkspaceGrant).mockRejectedValue(actionError);
-    } else {
-      vi.mocked(upsertMemberWorkspaceGrant).mockRejectedValue(actionError);
-    }
-
-    renderIntl(<PeopleWithHead />, { locale });
-
-    await screen.findAllByText("Member");
-    openMemberMoreMenu("Member", locale === "zh-CN" ? "Member 的更多操作" : "More actions for Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: workspaceButton }));
-
-    await screen.findByText("People Space");
-    if (operation === "revoke") {
-      fireEvent.click(screen.getByRole("button", { name: actionLabel }));
-      const confirmDialog = await screen.findByRole("dialog", { name: /People Space/ });
-      fireEvent.click(within(confirmDialog).getByRole("button", { name: actionLabel }));
-    } else {
-      fireEvent.change(screen.getByRole("combobox"), { target: { value: "viewer" } });
-      fireEvent.click(screen.getByRole("button", { name: locale === "zh-CN" ? "保存角色" : "Save Role" }));
-    }
-
-    expect(await screen.findByText(expected)).toBeTruthy();
-    expect(screen.queryByText(code)).toBeNull();
-  });
-
-  it.each([
-    {
-      locale: "zh-CN",
-      workspaceButton: "管理空间权限",
-      expected: "空间授权更新失败：空间或角色格式无效，请刷新空间授权列表后重试。",
-    },
-    {
-      locale: "en-US",
-      workspaceButton: "Manage Space Access",
-      expected: "Space grant update failed: The space or role is invalid. Refresh the space grants and try again.",
-    },
-  ] as const)("localizes unexpected $locale workspace-grant validation details", async ({
-    locale,
-    workspaceButton,
-    expected,
-  }) => {
-    arrangeCommon();
-    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
-    vi.mocked(fetchMe).mockResolvedValue(baseMe);
-    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
-      user_id: "u_member",
-      items: [
-        {
-          workspace_id: "ws_people",
-          name: "People Space",
-          description: null,
-          status: "active",
-          role: "admin",
-          joined_at: "2026-06-03T00:00:00Z",
-        },
-      ],
-    });
-    vi.mocked(upsertMemberWorkspaceGrant).mockRejectedValue(
-      new AdminMembersError(422, "error", "role: Input should match pattern"),
-    );
-
-    renderIntl(<PeopleWithHead />, { locale });
-
-    await screen.findAllByText("Member");
-    openMemberMoreMenu("Member", locale === "zh-CN" ? "Member 的更多操作" : "More actions for Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: workspaceButton }));
-
-    await screen.findByText("People Space");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "viewer" } });
-    fireEvent.click(screen.getByRole("button", { name: locale === "zh-CN" ? "保存角色" : "Save Role" }));
-
-    expect(await screen.findByText(expected)).toBeTruthy();
-    expect(screen.queryByText(/Input should match pattern/)).toBeNull();
-  });
-
   it("explains shared-identity recovery failures in English without exposing the code", async () => {
     arrangeCommon();
     vi.mocked(fetchAdminMembers).mockResolvedValue(members);
@@ -1132,8 +1056,8 @@ describe("SettingsPeople", () => {
     renderIntl(<PeopleWithHead />, { locale: "en-US" });
 
     await screen.findAllByText("Member");
-    openMemberMoreMenu("Member", "More actions for Member");
-    fireEvent.click(screen.getByRole("menuitem", { name: "Generate Password Reset Link" }));
+    const drawer = await openPersonAccount("Member", "en-US");
+    fireEvent.click(within(drawer).getByRole("button", { name: "Generate Password Reset Link" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate password link" }),
     );
@@ -1161,8 +1085,8 @@ describe("SettingsPeople", () => {
     renderIntl(<PeopleWithHead />);
 
     await screen.findByText("Owner");
-    openMemberMoreMenu("Owner");
-    fireEvent.click(screen.getByRole("menuitem", { name: "生成密码重置链接" }));
+    const drawer = await openPersonAccount("Owner");
+    fireEvent.click(within(drawer).getByRole("button", { name: "生成密码重置链接" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "生成设置密码链接" }),
     );

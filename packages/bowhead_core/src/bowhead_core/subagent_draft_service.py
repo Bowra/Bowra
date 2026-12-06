@@ -1187,7 +1187,8 @@ class SubagentDraftService:
             **({"builtin_plugin_ids": plugin_ids} if plugin_ids else {}),
             "max_iterations": 12,
             "skills": [],
-            "model": "analyst",
+            # Unset follows the Team default role; a draft does not pin one (IA P3 F1).
+            "model": None,
             "output_schema": None,
             "visibility": "creator_only",
         }

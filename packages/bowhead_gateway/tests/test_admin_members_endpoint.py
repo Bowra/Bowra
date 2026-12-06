@@ -833,6 +833,44 @@ async def test_list_members_search_role_and_pagination(client, store):
 
 
 @pytest.mark.asyncio
+async def test_list_members_counts_active_spaces_of_this_team_only(client, store):
+    await _seed_team(store)
+    await _seed_team(store, "team_other")
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_alice", "alice@t.com")
+    await _seed_user(store, "u_bob", "bob@t.com")
+    await _seed_workspace(store, "ws_a", name="A")
+    await _seed_workspace(store, "ws_b", name="B")
+    await _seed_workspace(store, "ws_archived", name="Archived")
+    await _seed_workspace(store, "ws_foreign", team_id="team_other", name="Foreign")
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE workspaces SET status='archived' WHERE id='ws_archived'")
+        # Alice also belongs to another Team, whose Spaces this Team's list does not count.
+        await db.execute(
+            "INSERT INTO team_members(id, user_id, team_id, role, status, created_at) "
+            "VALUES ('om_alice_other', 'u_alice', 'team_other', 'member', 'active', ?)",
+            (_now(),),
+        )
+        await db.executemany(
+            "INSERT INTO workspace_members(workspace_id,user_id,role,status,joined_at) VALUES (?,?,?,?,?)",
+            [
+                ("ws_a", "u_alice", "admin", "active", _now()),
+                ("ws_b", "u_alice", "viewer", "active", _now()),
+                ("ws_archived", "u_alice", "admin", "active", _now()),
+                ("ws_foreign", "u_alice", "admin", "active", _now()),
+                ("ws_a", "u_bob", "member", "removed", _now()),
+            ],
+        )
+        await db.commit()
+    r = client.get("/api/v1/admin/members", params={"page": 1, "size": 25}, cookies={"bowhead_jwt": _jwt("u_creator", SECRET)})
+    assert r.status_code == 200, r.text
+    counts = {it["user_id"]: (it["space_count"], it["admin_space_count"]) for it in r.json()["items"]}
+    assert counts == {"u_creator": (0, 0), "u_alice": (2, 1), "u_bob": (0, 0)}
+    searched = client.get("/api/v1/admin/members", params={"page": 1, "q": "alice"}, cookies={"bowhead_jwt": _jwt("u_creator", SECRET)})
+    assert [(it["user_id"], it["space_count"]) for it in searched.json()["items"]] == [("u_alice", 2)]
+
+
+@pytest.mark.asyncio
 async def test_invites_search_and_pagination(client, store):
     await _seed_team(store)
     await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
@@ -1226,6 +1264,8 @@ async def test_workspace_grants_drawer_api_upserts_and_revokes(client, store):
     )
     assert before.status_code == 200
     assert before.json()["items"][0]["role"] is None
+    # Each Space carries its number of active administrators, so the only one can be told apart.
+    assert before.json()["items"][0]["admin_count"] == 1
 
     upsert = client.put(
         "/api/v1/admin/members/u_member/workspace-grants",
@@ -1234,6 +1274,8 @@ async def test_workspace_grants_drawer_api_upserts_and_revokes(client, store):
     )
     assert upsert.status_code == 200, upsert.text
     assert await store.get_member_role("ws_people", "u_member") == "viewer"
+    after = client.get("/api/v1/admin/members/u_member/workspace-grants", cookies={"bowhead_jwt": jwt})
+    assert [(it["role"], it["admin_count"]) for it in after.json()["items"]] == [("viewer", 1)]
 
     revoke = client.delete(
         "/api/v1/admin/members/u_member/workspace-grants/ws_people",
@@ -1602,7 +1644,6 @@ async def test_deactivate_member_returns_safe_subagent_lifecycle_blocker(
             "subagent_lifecycle_action_required",
             {
                 "enabled_shared": 2,
-                "governance_path": "/team/settings/subagents/",
                 "unsafe_agent_name": "must-not-leak",
             },
         )
@@ -1625,7 +1666,6 @@ async def test_deactivate_member_returns_safe_subagent_lifecycle_blocker(
     assert response.json()["detail"] == {
         "code": "subagent_lifecycle_action_required",
         "enabled_shared": 2,
-        "governance_path": "/team/settings/subagents/",
     }
     assert "must-not-leak" not in response.text
     assert "subagent_member_deactivation_blocked" in caplog.text
@@ -1906,6 +1946,95 @@ async def test_team_member_import_cannot_switch_space_targets_after_preview(clie
     result = submit("apply", updated["space_checks"])
     assert result.status_code == 200, result.text
     assert result.json()["counts"]["spaces"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("space_role", ["admin", "member", "viewer"])
+async def test_team_member_import_grants_the_chosen_space_role(client, store, space_role) -> None:
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store)
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    source = b"Email,Space\nnew@t.com,People Space\n"
+
+    def submit(phase: str, checks: list[str] | None = None):
+        params: dict[str, str | list[str]] = {"team_id": "team_g5", "file_format": "csv", "space_role": space_role}
+        if checks is not None:
+            params["space_checks"] = checks
+        return client.post(f"/api/v1/admin/members/import/{phase}", params=params, headers=headers, content=source)
+
+    preview = submit("preview").json()
+    result = submit("apply", preview["space_checks"])
+    assert result.status_code == 200, result.text
+    assert result.json()["rows"][0]["spaces"] == [{"name": "People Space", "status": "space_added"}]
+    user = await store.get_user_by_email("new@t.com")
+    assert user is not None
+    assert await store.get_member_role("ws_people", user.id) == space_role
+
+
+@pytest.mark.asyncio
+async def test_team_member_import_refuses_an_unknown_or_changed_space_role(client, store) -> None:
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store)
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    source = b"Email,Space\nnew@t.com,People Space\n"
+
+    def submit(phase: str, space_role: str | None, checks: list[str] | None = None):
+        params: dict[str, str | list[str]] = {"team_id": "team_g5", "file_format": "csv"}
+        if space_role is not None:
+            params["space_role"] = space_role
+        if checks is not None:
+            params["space_checks"] = checks
+        return client.post(f"/api/v1/admin/members/import/{phase}", params=params, headers=headers, content=source)
+
+    unknown = submit("preview", "editor")
+    assert unknown.status_code == 422
+    assert unknown.json()["detail"]["code"] == "invalid_space_role"
+
+    # The preview reviewed Member; an apply that sends another role changes nothing.
+    preview = submit("preview", "member").json()
+    changed = submit("apply", "admin", preview["space_checks"])
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["rows"][0]["member_status"] == "import_spaces_changed"
+    assert await store.get_user_by_email("new@t.com") is None
+
+    # Omitted or empty keeps the original read-only grant.
+    preview = submit("preview", "").json()
+    applied = submit("apply", None, preview["space_checks"])
+    assert applied.json()["rows"][0]["member_status"] == "created"
+    user = await store.get_user_by_email("new@t.com")
+    assert user is not None
+    assert await store.get_member_role("ws_people", user.id) == "viewer"
+
+
+@pytest.mark.asyncio
+async def test_team_member_import_invites_with_the_chosen_space_role(client, store, monkeypatch) -> None:
+    monkeypatch.setenv("FEATURE_MULTI_TEAM_AUTHZ", "1")
+    client.app.state.deployment_mode = "saas"
+    await _seed_team(store)
+    await _seed_team(store, "team_other")
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_external", "external@t.com", team_id="team_other")
+    await _seed_public_entry(store)
+    await _seed_workspace(store)
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+
+    def submit(phase: str, checks: list[str] | None = None):
+        params: dict[str, str | list[str]] = {"team_id": "team_g5", "file_format": "csv", "space_role": "member"}
+        if checks is not None:
+            params["space_checks"] = checks
+        return client.post(
+            f"/api/v1/admin/members/import/{phase}", params=params, headers=headers, content=b"Email,Space\nexternal@t.com,People Space\n"
+        )
+
+    preview = submit("preview").json()
+    result = submit("apply", preview["space_checks"])
+    assert result.status_code == 200, result.text
+    assert result.json()["rows"][0]["member_status"] == "invited"
+    invites = await store.list_team_invites("team_g5")
+    grants = await store.list_team_invite_workspace_grants(invites[0]["id"])
+    assert [(grant["workspace_id"], grant["role"]) for grant in grants] == [("ws_people", "member")]
 
 
 @pytest.mark.asyncio

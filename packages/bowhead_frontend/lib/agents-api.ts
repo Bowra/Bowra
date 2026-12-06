@@ -476,6 +476,8 @@ export interface AgentAuthoringCatalog {
   skills: AgentAuthoringSkill[];
   /** Built-in Plugin selection follows Capability Center permissions. */
   plugins?: AgentAuthoringPluginSection;
+  /** The Team allows Agents with no Plugin, Tool or Skill, after a confirmation (FEATURE_SUBAGENT_TEXT_ONLY). */
+  text_only_allowed?: boolean;
 }
 
 export type AgentAuthoringPluginLockedReason =
@@ -1229,6 +1231,8 @@ export interface AgentVersionReviewerProjection {
     reason_overrides: Array<{ reason_code: string; reason_note: string }>;
     team_evidence: Record<string, unknown>;
   };
+  /** Compared cases the Owner wrote; 0 = only the basic safety check ran. Absent on older servers. */
+  owner_case_count?: number;
   plan_hash: string;
   plan_id: string;
   readiness: string;

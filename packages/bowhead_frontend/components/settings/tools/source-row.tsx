@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One tool-source row, shared by the team 「管理团队工具连接」 page and My Connections: name and badges, a meta line,
+ * One tool-source row, shared by 团队连接 and 我的连接 on the Connections page: name and badges, a meta line,
  * an optional primary action and the ⋯ menu, the availability switch, and an expand button that shows the
  * selected Tools below. Callers own every label, menu item and handler; this file only lays them out, so both
  * pages look and behave the same.

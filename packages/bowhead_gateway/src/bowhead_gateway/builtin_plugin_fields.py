@@ -37,14 +37,21 @@ def has_resource_selection(definition: Any) -> bool:
     return any((definition or {}).get(key) for key in RESOURCE_SELECTION_KEYS)
 
 
+# Optional draft definition fields that are left out of dumps when absent, so drafts and definitions that never
+# set them keep their stored shape and hashes.
+OPTIONAL_ABSENT_KEYS = ("builtin_plugin_ids", "team_tool_connections")
+
+
 class OmitAbsentBuiltinPlugins(BaseModel):
-    """Drop ``builtin_plugin_ids`` from dumps when it was not given."""
+    """Drop ``builtin_plugin_ids`` and ``team_tool_connections`` from dumps when they were not given."""
 
     @model_serializer(mode="wrap")
     def _omit_absent_builtin_plugins(self, handler: Any) -> dict[str, Any]:
         data = handler(self)
-        if isinstance(data, dict) and data.get("builtin_plugin_ids") is None:
-            data.pop("builtin_plugin_ids", None)
+        if isinstance(data, dict):
+            for key in OPTIONAL_ABSENT_KEYS:
+                if key in data and data[key] is None:
+                    data.pop(key)
         return data
 
 

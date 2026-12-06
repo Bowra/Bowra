@@ -1,13 +1,15 @@
-# Añadir una herramienta MCP del equipo
+# Conectar un servidor MCP del equipo
 
-Los propietarios y administradores pueden añadir una herramienta MCP en **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo** para que los Agents del equipo usen capacidades seleccionadas de un servicio externo. Se añade un servicio MCP y herramientas elegidas de él; esto no concede automáticamente a los miembros acceso a una cuenta en ese servicio.
+Los propietarios y administradores pueden añadir un servidor MCP como conexión del equipo en **Centro de capacidades → Conexiones → Conexiones del equipo** para que los Agents del equipo usen capacidades seleccionadas de un servicio externo. Se añade un servicio MCP y herramientas elegidas de él; esto no concede automáticamente a los miembros acceso a una cuenta en ese servicio.
 
-Si cada miembro debe usar su propia cuenta en vez de una compartida, puede iniciar sesión en **Mis conexiones**; consulte [Conectar un servicio MCP personal](personal-mcp.en-US.md).
+**Conexiones del equipo** es una sola lista: primero los servidores MCP y documentos OpenAPI, cada fila con su tipo, y después los servicios integrados. Busque por nombre o herramienta, o use **Tipo** para ver solo un tipo.
+
+Si cada miembro debe usar su propia cuenta en vez de una compartida, puede iniciar sesión en **Conexiones → Mis conexiones**; consulte [Conectar un servicio MCP personal](personal-mcp.en-US.md).
 
 ## Añadir un servicio MCP y elegir herramientas
 
-1. Abra **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo** y, en la pestaña **Fuentes externas de herramientas**, elija **Añadir herramienta MCP**.
-2. Seleccione **Servidor MCP** e introduzca la dirección. Si requiere autenticación, introduzca las credenciales o complete la autorización cuando se le solicite.
+1. Abra **Centro de capacidades → Conexiones → Conexiones del equipo**, elija **Añadir conexión** arriba a la derecha y, después, **Servidor MCP** en **Conectar por su cuenta**.
+2. El asistente se abre con **Servidor MCP** ya seleccionado. Introduzca la dirección. Si requiere autenticación, introduzca las credenciales o complete la autorización cuando se le solicite.
 3. Seleccione **Leer herramientas**, espere a que Bowra cargue las herramientas ofrecidas y seleccione las que necesitan los Agents del equipo.
 4. Introduzca un nombre para la fuente y confirme. Después puede verla, probar su conexión, desactivarla o editarla desde la lista. Si cierra el asistente después de escribir una dirección o leer las herramientas, primero pregunta **¿Descartar estos cambios?**
 
@@ -50,7 +52,7 @@ Si la fuente la usan Agents del equipo, tareas en curso o programaciones, revise
 
 ## Confirmar cada llamada que pueda cambiar datos
 
-Cuando la instalación activa la confirmación de llamadas, Bowra pregunta a quien inició la tarea antes de llamar a una herramienta MCP que pueda cambiar datos. La confirmación aparece bajo el paso pendiente y muestra la fuente, herramienta, descripción, si escribe, elimina o no tiene categoría conocida, y todos los argumentos que se enviarán:
+Cuando la instalación activa la confirmación de llamadas, Bowra pregunta a quien inició la tarea antes de llamar a una herramienta MCP que pueda cambiar datos. La confirmación aparece bajo el paso pendiente y muestra la conexión del equipo, herramienta, descripción, si escribe, elimina o no tiene categoría conocida, y todos los argumentos que se enviarán:
 
 - **Permitir esta llamada** la ejecuta una vez con los argumentos mostrados.
 - **Permitir siempre en esta sesión** también permite llamadas posteriores a la misma herramienta en la sesión actual. Termina cuando termina la sesión o cambia la definición de la herramienta.

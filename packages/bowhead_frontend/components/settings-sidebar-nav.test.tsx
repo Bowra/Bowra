@@ -200,7 +200,8 @@ describe("SettingsSidebarNav", () => {
     const search = screen.getByRole("searchbox", { name: "搜索设置" });
     fireEvent.change(search, { target: { value: "模型" } });
     const nav = screen.getByRole("navigation", { name: "设置导航" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["模型"]);
+    // Run limits match through their alias (每轮模型调用上限 lives there).
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["模型", "运行上限"]);
     fireEvent.change(search, { target: { value: "  ｓｍｔｐ   发件人  " } });
     expect(within(nav).getByRole("link", { name: "邮件服务" }).getAttribute("href")).toBe("/team/settings/email-service/");
     fireEvent.change(search, { target: { value: "周起始日" } });

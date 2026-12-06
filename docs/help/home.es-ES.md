@@ -24,4 +24,4 @@ Si una página indica que no tiene acceso, compruebe primero la cuenta, el equip
 - [Roles y permisos del equipo](permissions/team-roles.en-US.md)
 - [Roles del espacio y acceso a la colaboración](permissions/space-roles.en-US.md)
 - [Conectar un servicio MCP personal](personal-mcp.en-US.md)
-- [Añadir una Tool MCP del equipo](team-mcp-tools.en-US.md)
+- [Conectar un servidor MCP del equipo](team-mcp-tools.en-US.md)

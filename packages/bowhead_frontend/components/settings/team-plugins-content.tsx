@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
 import { codedErrorMessage, withHttpFailureReason } from "@/lib/user-facing-error";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -16,7 +17,6 @@ import { getAgentAuthoringCatalog, type AgentAuthoringCatalog, type AgentAuthori
 import { groupToolConnections } from "@/lib/agent-tool-connections";
 import { authoringToolMatches, keptOnlyToolRefs, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
-import { settingsTabHref } from "@/lib/settings-destinations";
 import {
   createTeamPlugin,
   deleteTeamPlugin,
@@ -404,7 +404,7 @@ export function TeamPluginsContent({
       description: copy.description,
       selectable: tool.selectable,
       lockedLabel: tool.selectable ? null : toolT(toolSelectionLockedReasonKey(tool.locked_reason ?? "")),
-      lockedAction: !tool.selectable && settable ? <CapabilityLink href={settingsTabHref("tools")}>{t("locked_set_category")}</CapabilityLink> : null,
+      lockedAction: !tool.selectable && settable ? <CapabilityLink href={TEAM_CONNECTIONS_PATH}>{t("locked_set_category")}</CapabilityLink> : null,
     };
   };
   // Selectable first, then locked, each by name: what people can act on comes first.
@@ -494,7 +494,7 @@ export function TeamPluginsContent({
           {creatingOnPage && templateResult?.notion_setup_required ? (
             <p className={styles.noMatch}>
               {t("notion_setup_required")}{" "}
-              <CapabilityLink href={settingsTabHref("tools")}>{t("notion_setup_action")}</CapabilityLink>
+              <CapabilityLink href={TEAM_CONNECTIONS_PATH}>{t("notion_setup_action")}</CapabilityLink>
             </p>
           ) : null}
           {creatingOnPage && templateError ? <p className={styles.noMatch} role="status">{templateError} <Button size="sm" onClick={() => setTemplateError("")}>{common("retry")}</Button></p> : null}

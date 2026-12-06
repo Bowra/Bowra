@@ -13,27 +13,6 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.chip {
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 0 0 8px;
-  border-radius: var(--r-1);
-  background: var(--c-fill-2);
-  color: var(--c-ink);
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-.chip[data-tone="warning"] {
-  background: var(--c-warn-soft);
-  color: var(--c-warn);
-}
 .hint {
   margin: 0;
   font-size: 0.75rem;
@@ -162,10 +141,6 @@
 }
 .alignStart {
   justify-self: start;
-}
-.readValue {
-  font-size: 0.8125rem;
-  color: var(--c-ink-2);
 }
 .fieldsetContents {
   display: contents;

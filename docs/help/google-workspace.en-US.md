@@ -7,7 +7,7 @@ With Google Workspace connected, Agents can read the Google Docs, Sheets and Sli
 Only team owners and team admins can configure the connection. It uses your company's own Google Cloud app; Bowra does not provide a shared one.
 
 1. In the Google Cloud console, create an OAuth client of type "Web application" with user type "Internal" (your organization only).
-2. Open **Capability Center → Tools → Manage team Tool connections → Built-in services**, choose **Add built-in service** and then Google Workspace. Copy the **Authorized redirect URI** shown there into the client's Authorized redirect URIs, and the **Authorized JavaScript origin** into Authorized JavaScript origins. Use a stable HTTPS address accepted by Google. A verified Team public entry is preferred; otherwise the page uses your current access address. Register the complete displayed callback URI with Google.
+2. Open **Capability Center → Connections → Team Connections**, choose **Add connection** at the top right, and then Google Workspace under **Built-in services**. Copy the **Authorized redirect URI** shown there into the client's Authorized redirect URIs, and the **Authorized JavaScript origin** into Authorized JavaScript origins. Use a stable HTTPS address accepted by Google. A verified Team public entry is preferred; otherwise the page uses your current access address. Register the complete displayed callback URI with Google.
 3. Declare the listed scopes on the OAuth consent screen.
 4. Back in Bowra, enter the Client ID, Client Secret and your Google Workspace domain, and turn on the capabilities you need:
    - Basic (required): read and write files members pick in Bowra; create new Docs, Slides and Sheets;
@@ -23,7 +23,7 @@ If your own reverse proxy or security gateway sets a Content Security Policy, al
 
 ## Members: connect your Google account
 
-Once your team enables Google, click **Connect Google** in **My Connections** and authorize with the company Google account that matches your Bowra sign-in email. Authorization is refused if the emails differ or the account is outside your company domain.
+Once your team enables Google, click **Connect Google** in **Capability Center → Connections → My Connections** and authorize with the company Google account that matches your Bowra sign-in email. Authorization is refused if the emails differ or the account is outside your company domain.
 
 You can disconnect at any time in My Connections. When your authorization expires, or an admin turns on a new capability, the card asks you to reconnect or update your authorization.
 

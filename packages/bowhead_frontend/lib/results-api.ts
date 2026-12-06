@@ -37,7 +37,7 @@ export type ResultCapabilityDTO =
   | "edit_presentation"
   /** A Word file the owner may edit in place (docx inline edit design §7.1; the editor comes in batch 2). */
   | "edit_document"
-  /** A deck or Word file a person can comment on for the AI (office-comments design §10); off unless FEATURE_OFFICE_COMMENTS. */
+  /** A deck or Word file a person can comment on for the AI (office-comments design §10), wherever it can be referenced in chat. */
   | "comment_in_chat";
 
 export type ResultArtifactMetadataDTO = {

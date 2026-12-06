@@ -62,8 +62,8 @@ async def test_evaluation_reads_the_owners_other_workspace_within_budget() -> No
     assert route._query_operations == 2
     # The evidence digest names the workspace each query ran in.
     queries = [entry for entry in route._ledger if entry.op == "query"]
-    assert queries[0].semantics_digest == semantics_digest(key, workspace_id=ONLINE, explain_json=EXPLAIN)
-    assert queries[1].semantics_digest == semantics_digest(key, workspace_id=WORKSPACE, explain_json=EXPLAIN)
+    assert queries[0].semantics_digest == semantics_digest(key, workspace_id=ONLINE, explain_json=EXPLAIN, query_key=queries[0].query_key or "")
+    assert queries[1].semantics_digest == semantics_digest(key, workspace_id=WORKSPACE, explain_json=EXPLAIN, query_key=queries[1].query_key or "")
     assert all(call["denial_code"] is None for call in trace.tool_calls)
 
 

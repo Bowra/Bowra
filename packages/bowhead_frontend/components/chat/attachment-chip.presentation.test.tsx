@@ -93,6 +93,14 @@ describe("comments on a chip (office-comments design §11.3)", () => {
     expect(onRemoveComment).toHaveBeenCalledWith("a1", 2);
   });
 
+  it("opens the comment mode from its list", async () => {
+    const onOpenComments = vi.fn();
+    renderIntl(<AttachmentChip item={commented} onRemove={() => {}} onRemoveComment={() => {}} onOpenComments={onOpenComments} />, { locale: "zh-CN" });
+    fireEvent.click(screen.getByRole("button", { name: "查看批注" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "打开批注" }));
+    expect(onOpenComments).toHaveBeenCalledWith("a1");
+  });
+
   it("reads in English", () => {
     const { container } = renderIntl(<AttachmentChip item={commented} onRemove={() => {}} />, { locale: "en-US" });
     expect(container.querySelector(".v2-chip")).toHaveTextContent("2 comments");

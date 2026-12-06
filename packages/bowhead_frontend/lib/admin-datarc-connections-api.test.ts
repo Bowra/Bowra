@@ -54,6 +54,11 @@ describe("admin-datarc-connections-api", () => {
     expect(out[0].key_hint).toBe("wxyz");
   });
 
+  it("listConnections reads a body without items as an empty list", async () => {
+    globalThis.fetch = vi.fn(async () => _resp(200, {})) as typeof fetch;
+    expect(await listConnections()).toEqual([]);
+  });
+
   it("listConnections(true) adds ?include_archived=true", async () => {
     const spy = vi.fn(async () => _resp(200, { items: [] }));
     globalThis.fetch = spy as typeof fetch;

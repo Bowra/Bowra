@@ -58,6 +58,17 @@ describe("AgentPageFrame", () => {
     });
   });
 
+  it("no longer sends owners to the former built-in Agents page when the Agent catalog is unavailable", async () => {
+    useAuthSession.mockReturnValue({
+      me: { team_role: "owner", capabilities: { subagent_management_v2: false, subagent_creator: true } },
+    });
+
+    render(<AgentPageFrame><p>marketplace</p></AgentPageFrame>);
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/capabilities/"));
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps an Owner deep link available when the marketplace rollout is off", async () => {
     window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
     useAuthSession.mockReturnValue({ me: { capabilities: { subagent_management_v2: false } } });
@@ -143,9 +154,9 @@ describe("AgentPageFrame", () => {
     expect(screen.queryByRole("button", { name: "more_actions" })).toBeNull();
   });
 
-  it("moves Agent overview and built-in configuration into the header ⋯ for owners", async () => {
+  it.each(["marketplace", "charts"] as const)("moves Agent overview and built-in configuration into the %s header ⋯ for owners", async (page) => {
     useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true, subagent_creator: true } } });
-    render(<AgentPageFrame><AgentPageHeader page="marketplace" canCreate={false} description="d" /></AgentPageFrame>);
+    render(<AgentPageFrame page={page}><AgentPageHeader page={page} canCreate={false} description="d" /></AgentPageFrame>);
 
     expect(screen.queryByRole("link", { name: "create_agent" })).toBeNull();
     const triggers = screen.getAllByRole("button", { name: "more_actions" });
@@ -155,10 +166,25 @@ describe("AgentPageFrame", () => {
     const builtins = within(menu).getByRole("menuitem", { name: "manage_builtins" });
     // Real links: modified clicks and "open in new tab" keep working.
     expect(builtins.tagName).toBe("A");
-    expect(builtins.getAttribute("href")).toBe("/team/settings/subagents/");
+    // It opens My Agents › 内置智能体 (IA P3 B1).
+    expect(builtins.getAttribute("href")).toBe("/agents/manage/builtin/");
     expect(within(menu).getByRole("menuitem", { name: "menu_overview" }).getAttribute("href")).toBe("/agents/dashboard/");
     fireEvent.click(builtins);
-    expect(push).toHaveBeenCalledWith("/team/settings/subagents/");
+    expect(push).toHaveBeenCalledWith("/agents/manage/builtin/");
+  });
+
+  it("leaves built-in configuration out of My Agents' ⋯, where 内置智能体 is a tab", async () => {
+    window.history.replaceState(null, "", "/agents/manage/team/");
+    useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "owner", capabilities: { subagent_management_v2: true, subagent_creator: true } } });
+    render(<AgentPageFrame page="manage"><AgentPageHeader page="manage" canCreate={false} description="d" /></AgentPageFrame>);
+
+    for (const trigger of screen.getAllByRole("button", { name: "more_actions" })) {
+      fireEvent.click(trigger);
+      const menu = await screen.findByRole("menu", { name: "more_actions" });
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["menu_overview"]);
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "more_actions" })).toBeNull());
+    }
   });
 
   it.each([

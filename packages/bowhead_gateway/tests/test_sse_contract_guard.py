@@ -133,6 +133,8 @@ def _fe_router_cases() -> set[str]:
 
 # ── Explicit ignore/extra lists (each needs a reason; read chat-pipeline.md before adding) ──
 _BE_INTERNAL = {
+    "llm.call_started": "Administrative Turn Replay reads the persisted call start.",
+    "llm.call_timing": "Administrative Turn Replay reads the persisted call timing.",
     "peer.iter": "subagent 迭代遥测, FE 不渲染",
     "notice": "subagent 内部提示, 暂无 FE 消费者(接 UI 前先过 §6 契约一)",
     "trace.step": "canvas_streaming 时间线遥测(2026-07-03 从 FE 白名单摘除)",

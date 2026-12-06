@@ -216,12 +216,12 @@ Abre de nuevo **Compartir** para quitar una persona o grupo. Cambiar de **Todo e
 
 ### Usar archivos de conversaciones anteriores
 
-Puedes preguntar a Bowhead por un archivo que hiciste en una conversación anterior del Space actual, por ejemplo «¿Dónde está la presentación de ventas por categoría de la semana pasada?» o «Con los datos de ventas por tienda de la última vez, haz una tabla mensual». Bowhead encuentra el archivo, lo muestra como tarjeta en esta conversación y puede leerlo o partir de él.
+Puedes preguntar a Bowra por un archivo que hiciste en una conversación anterior del Space actual, por ejemplo «¿Dónde está la presentación de ventas por categoría de la semana pasada?» o «Con los datos de ventas por tienda de la última vez, haz una tabla mensual». Bowra encuentra el archivo, lo muestra como tarjeta en esta conversación y puede leerlo o partir de él.
 
 - Solo se buscan tus propias conversaciones del Space actual. Nunca se encuentran conversaciones de otras personas, archivos compartidos contigo, otros Spaces, conversaciones eliminadas ni archivos de la papelera.
 - El archivo original se queda en su conversación y nunca se modifica. Un cambio o un trabajo nuevo basado en él se guarda como archivo nuevo en esta conversación; una copia modificada lleva «(editado)» en el nombre y registra el original como su fuente.
-- También puedes preguntar qué dice el informe de una conversación anterior, por ejemplo «¿Cuál era la conclusión del informe del top 10 de tiendas?». Bowhead solo lee ese informe y nunca lo cambia.
-- Si no encuentra nada, Bowhead indica dónde buscó. Vuelve a preguntar con otra parte del nombre del archivo o busca antes esa conversación en la barra lateral.
+- También puedes preguntar qué dice el informe de una conversación anterior, por ejemplo «¿Cuál era la conclusión del informe del top 10 de tiendas?». Bowra solo lee ese informe y nunca lo cambia.
+- Si no encuentra nada, Bowra indica dónde buscó. Vuelve a preguntar con otra parte del nombre del archivo o busca antes esa conversación en la barra lateral.
 
 ### Buscar o descargar una versión de archivo
 
@@ -266,6 +266,41 @@ Ten en cuenta:
 - El primer guardado de un archivo subido crea un archivo nuevo «(editado)» y deja intacto el original; los posteriores añaden versiones al nuevo.
 - Si pides a la IA cambiar un archivo subido, normalmente el resultado también se guarda como otro archivo «(editado)» y el original permanece. Al abrir el original en el editor se ofrece ese archivo editado y los cambios posteriores, de IA o editor, añaden versiones a él.
 - Si la IA guarda una versión más reciente mientras editas, se rechaza tu guardado y se conservan tus cambios. El editor muestra cuáles pueden **volver a aplicarse** a la versión nueva. Si esta cambió el mismo texto, elige **Usar el mío** o **Conservar versión N** (descartar tu cambio). Los cambios reaplicados aún deben guardarse.
+
+### Comentar y pasar los cambios a la IA
+
+Para que la IA cambie varios lugares de un archivo PowerPoint o Word de una vez, escribe comentarios directamente sobre sus páginas y pásaselos juntos.
+
+1. Abre el archivo en **Resultados** y selecciona **Comentar** encima de la vista previa (junto a **Editar**). Las páginas se abren en pantalla completa solo para leer; aquí el archivo no cambia.
+2. Haz clic en el lugar que debe cambiar, escribe cómo y selecciona **Añadir** (o pulsa ⌘↵, Ctrl+Intro en Windows):
+   - En una presentación, haz clic en un cuadro de texto, una tabla, un gráfico o una imagen, o en una zona vacía de una diapositiva para comentar ese punto; **Comentar esta diapositiva** se refiere a toda la diapositiva.
+   - En un archivo Word, haz clic en un párrafo o una tabla, selecciona una frase en el texto de la página para comentar solo esa frase, o haz clic en una parte vacía de una página. Consulta «Comentar y pasar los cambios a la IA» en [Editar archivos Word en Resultados](edit-word-files.es-ES.md).
+
+   Cada comentario lleva un número en la página, las miniaturas indican cuántos comentarios tiene cada página y la lista de la derecha los agrupa por página; allí puedes editarlos o eliminarlos. Un archivo admite hasta 20 comentarios.
+
+3. Tus comentarios pasan enseguida al cuadro de mensaje como un único elemento del archivo, por ejemplo «5 comentarios». Su menú quita comentarios de uno en uno, y **Abrir los comentarios** te devuelve al modo de comentarios. Un archivo lleva páginas referenciadas o comentarios, no ambos: añadir comentarios sustituye las páginas referenciadas del archivo, y referenciar una página sustituye sus comentarios; el aviso ofrece **Deshacer**.
+4. Selecciona **Pasar N a la IA** para volver al cuadro de mensaje; si está vacío, empieza con «Aplica los comentarios», que puedes completar. Envía el mensaje. La IA guarda sus cambios como una versión nueva del archivo.
+
+Debajo de la respuesta, **Resultado de los comentarios** muestra dos cosas de cada comentario:
+
+- lo que dice la IA: **Cambiado**, **En parte**, **Sin cambiar** o **Sin indicar**, con su explicación;
+- lo que muestra el archivo en ese lugar: **Este lugar cambió**, **Este lugar no cambió** o **Este lugar ya no está en la versión nueva**.
+
+Si no coinciden (la IA dice que cambió algo, pero el lugar no cambió, por ejemplo), selecciona **Ver** en esa fila para ver el comentario en la versión nueva. **Devolver los N comentarios pendientes al cuadro de mensaje** coloca los comentarios hechos en parte o sin cambiar sobre la versión nueva, para que los reformules y los envíes otra vez; los que ya no tienen lugar en la versión nueva se nombran en un aviso.
+
+Selecciona el elemento de comentarios de un mensaje enviado para ver esos comentarios en la versión sobre la que se escribieron. Ahí no se pueden cambiar; si esa versión ya no se conserva, solo se listan los comentarios.
+
+Si el archivo recibe una versión más reciente mientras comentas, un aviso arriba ofrece:
+
+- **Pasar a la versión N**: los comentarios cuyo lugar sigue existiendo pasan con ella. Los demás aparecen primero en la lista, marcados con «Necesita un lugar nuevo»; selecciona **Volver a señalar** y haz clic en el lugar nuevo de la página. Hasta que lo tengan, los comentarios no se pueden pasar a la IA.
+- **Dejarlos aquí**: los comentarios se quedan en la versión sobre la que los escribiste, y aun así puedes enviarlos; la IA cambia la versión más reciente y encuentra los lugares comparándola con la tuya.
+
+Ten en cuenta:
+
+- Los comentarios son instrucciones para la IA. No son comentarios de revisión de Word ni de PowerPoint y no se escriben en el archivo.
+- Si al enviar el lugar de un comentario ya no existe en su versión, el mensaje no se envía y el borrador se conserva; el aviso nombra los comentarios. Abre los comentarios, vuelve a señalarlos en la página y envía.
+- En un teléfono, toca el lugar que quieres comentar y escribe el comentario en el panel que se abre desde abajo. En un archivo Word, elige la frase en el texto del párrafo que muestra el panel.
+- Si no ves **Comentar**, no puedes referenciar este archivo en la conversación (las mismas condiciones que **Referenciar en el chat**).
 
 ## Revisar y encontrar documentos
 

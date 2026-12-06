@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useAppRouter } from "@/lib/use-app-router";
-import { teamSettingsPath } from "@/lib/team-settings-paths";
 import { useTranslations } from "next-intl";
 
 import { useEditionMemberDetails } from "@/edition/member-details";
@@ -25,9 +23,12 @@ import { Notice } from "@/components/ui/notice";
 import { Banner } from "@/components/ui/banner";
 import { EmptyState } from "@/components/ui/state-block";
 import { Pagination } from "@/components/ui/pagination";
-import { PeopleImportDialog } from "@/components/settings/people-import-dialog";
+import { usePeopleImport } from "@/components/settings/people-import";
+import { PersonAccountPanel } from "@/components/settings/people/person-account-panel";
+import { PersonDrawer, type PersonDrawerTab } from "@/components/settings/people/person-drawer";
+import { spaceErrorReason } from "@/components/settings/team-spaces-errors";
 import { SettingsHeaderSlot } from "@/components/settings/settings-shell";
-import { Folder, Plus, RefreshCw, Trash, Upload, Users, X } from "@/components/icons";
+import { Plus, RefreshCw, Trash, Upload, X } from "@/components/icons";
 import { fetchMe } from "@/lib/auth-api";
 import { getAuthCapabilities, type AuthCapabilities } from "@/lib/invite-api";
 import {
@@ -37,17 +38,14 @@ import {
   type TeamRole,
   type TeamInviteRow,
   type InitialWorkspaceGrant,
-  type WorkspaceGrantRow,
   deactivateTeamMember,
   createLocalMember,
   createCredentialRecovery,
-  fetchMemberWorkspaceGrants,
   fetchAdminMembers,
   fetchTeamInvitesPage,
   inviteTeamMember,
   resendTeamInvite,
   revokeCredentialRecovery,
-  revokeMemberWorkspaceGrant,
   revokeTeamInvite,
   upsertMemberWorkspaceGrant,
 } from "@/lib/admin-members-api";
@@ -57,7 +55,7 @@ import {
 } from "@/lib/admin-spaces-api";
 import { appPath } from "@/lib/base-path";
 import { copyTextWithFallback } from "@/lib/clipboard";
-import { DEFAULT_SPACE_ROLE, SPACE_ROLES, type SpaceRole, useSpaceRoleLabel } from "@/lib/space-roles";
+import { DEFAULT_SPACE_ROLE, SPACE_ROLES, useSpaceRoleLabel } from "@/lib/space-roles";
 import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
@@ -66,6 +64,9 @@ const DEFAULT_PAGE_SIZE = 25;
 const MOBILE_PAGE_SIZE = 10;
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 const MAX_BATCH_INVITES = 25;
+
+/** One chosen Space of a person added in a local deployment: joined, or the reason it was not. */
+type CreatedSpaceResult = { workspaceId: string; name: string; joined: boolean; reason?: string };
 
 function parseBatchEmails(raw: string) {
   const entries = raw.split(/[\s,;]+/).map((value) => value.replace(/^"|"$/g, "").trim().toLowerCase())
@@ -82,13 +83,15 @@ export function SettingsPeople() {
   const t = useTranslations("settings.people");
   const spaceRoleLabel = useSpaceRoleLabel();
   const tCommon = useTranslations("common");
-  const directoryText = useTranslations("localDirectory");
+  const tSpaces = useTranslations("settings.workspaces");
   const [localDirectory, setLocalDirectory] = useState(false);
   const [organization, setOrganization] = useState<{ teamId: string; member: AdminMemberRow } | null>(null);
-  const router = useAppRouter();
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams?.get("member") ?? null;
   const requestedTeamId = searchParams?.get("team") ?? null;
+  const requestedTab: PersonDrawerTab = searchParams?.get("tab") === "account" ? "account" : "spaces";
+  // Whether this page pushed the history entry of the open person drawer, so closing it goes Back instead of adding one.
+  const memberDrawerPushed = useRef(false);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [data, setData] = useState<AdminMembersListResp | null>(null);
   const [invites, setInvites] = useState<TeamInviteRow[]>([]);
@@ -117,18 +120,18 @@ export function SettingsPeople() {
   const [bulkRemovalResult, setBulkRemovalResult] = useState<{ removed: number; failed: string[] } | null>(null);
   const [canViewCredits, setCanViewCredits] = useState(false);
   const [activeView, setActiveView] = useState<"members" | "invites">("members");
-  const [importTeamId, setImportTeamId] = useState<string | null>(null);
+  // 批量添加: the Team it was opened for (a Team switch closes it), and how people are added.
+  const [bulkTeamId, setBulkTeamId] = useState<string | null>(null);
+  const [bulkMode, setBulkMode] = useState<"paste" | "upload">("upload");
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingDiscardOpen, setOnboardingDiscardOpen] = useState(false);
   const [inviteSpaceSearch, setInviteSpaceSearch] = useState("");
   const inviteSpaceSearchRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<AdminMemberRow | null>(null);
   const [ownershipTarget, setOwnershipTarget] = useState<AdminMemberRow | null>(null);
-  const [workspaceTarget, setWorkspaceTarget] = useState<Pick<AdminMemberRow, "user_id" | "display_name" | "email"> | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<AdminMemberRow | null>(null);
   const [recoveryTarget, setRecoveryTarget] = useState<AdminMemberRow | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [batchInviteMode, setBatchInviteMode] = useState(false);
   const [batchInviteText, setBatchInviteText] = useState("");
   const [batchInviteProgress, setBatchInviteProgress] = useState(0);
   const [batchInviteResults, setBatchInviteResults] = useState<{
@@ -161,6 +164,7 @@ export function SettingsPeople() {
     username: string;
     recoveryUrl: string;
     expiresAt: string;
+    spaces: CreatedSpaceResult[];
   } | null>(null);
   const [authCapabilities, setAuthCapabilities] = useState<AuthCapabilities | null>(null);
 
@@ -230,31 +234,44 @@ export function SettingsPeople() {
 
   async function closeOnboarding() {
     if (inviteBusy || createBusy) return;
-    if (batchInviteResults.some((item) => item.requiresCopy && !copiedBatchInviteEmails.includes(item.email))) {
-      const ok = await confirm({
-        title: t("batch_invite_uncopied_title"),
-        description: t("batch_invite_uncopied_warning"),
-        confirmLabel: t("close_anyway"),
-        cancelLabel: t("back_to_copy"),
-      });
-      if (!ok) return;
-    }
-    const hasDraft = inviteEmail.trim() || batchInviteText.trim() || createEmail.trim() || createName.trim() || inviteWorkspaceIds.length;
-    if (hasDraft && !inviteMessage && !batchInviteResults.length && !createMessage) {
+    const hasDraft = inviteEmail.trim() || createEmail.trim() || createName.trim() || inviteWorkspaceIds.length;
+    if (hasDraft && !inviteMessage && !createMessage) {
       setOnboardingDiscardOpen(true);
       return;
     }
     discardOnboarding();
   }
 
+  async function closeBulk() {
+    if (inviteBusy || importer.busy) return;
+    if (bulkMode === "paste") {
+      if (batchInviteResults.some((item) => item.requiresCopy && !copiedBatchInviteEmails.includes(item.email))) {
+        const ok = await confirm({
+          title: t("batch_invite_uncopied_title"),
+          description: t("batch_invite_uncopied_warning"),
+          confirmLabel: t("close_anyway"),
+          cancelLabel: t("back_to_copy"),
+        });
+        if (!ok) return;
+      } else if ((batchInviteText.trim() || inviteWorkspaceIds.length) && !batchInviteResults.length) {
+        setOnboardingDiscardOpen(true);
+        return;
+      }
+    }
+    discardOnboarding();
+  }
+
+  /** Closes whichever add drawer is open (one at a time) and drops its draft. */
   function discardOnboarding() {
     setOnboardingDiscardOpen(false);
     setOnboardingOpen(false);
+    setBulkTeamId(null);
+    importer.reset();
     setInviteEmail("");
     setBatchInviteText("");
     setBatchInviteResults([]);
     setCopiedBatchInviteEmails([]);
-    setBatchInviteMode(false);
+    setBatchInviteError(null);
     setInviteWorkspaceIds([]);
     setInviteSpaceSearch("");
     setCreateEmail("");
@@ -339,7 +356,6 @@ export function SettingsPeople() {
   const userRoleCanDeactivate = userRoleCanManageMembers;
   const canEditRoles =
     Boolean(data) && !error && identityVerified && userRoleCanEdit;
-  const canTransferOwnership = canEditRoles;
   const canManageMembers =
     Boolean(data) && !error && identityVerified && userRoleCanManageMembers;
   const memberDetails = useEditionMemberDetails(currentTeamId, canManageMembers);
@@ -350,25 +366,60 @@ export function SettingsPeople() {
 
   const requestedTeamMismatch = Boolean(requestedTeamId && currentTeamId && requestedTeamId !== currentTeamId);
 
+  // The drawer follows the link: a notification's link (?member=&team=), a shared link, or Back/Forward to one opens
+  // that person; Back past it closes it. Only Team governance reaches it.
+  const [shownMember, setShownMember] = useState<{ id: string; tab: PersonDrawerTab } | null>(null);
   useEffect(() => {
-    if (requestedTeamMismatch) {
-      setWorkspaceTarget(null);
-    } else if (canManageWorkspaceGrants && requestedMemberId) {
-      setWorkspaceTarget({ user_id: requestedMemberId, display_name: "", email: "" });
+    if (!requestedMemberId) {
+      memberDrawerPushed.current = false;
+      setShownMember(null);
+      return;
     }
-  }, [canManageWorkspaceGrants, requestedMemberId, requestedTeamMismatch]);
+    setShownMember({ id: requestedMemberId, tab: requestedTab });
+  }, [requestedMemberId, requestedTab]);
+  const memberDrawerOpen = canManageWorkspaceGrants && Boolean(shownMember) && !requestedTeamMismatch;
 
-  function closeWorkspaceGrants() {
-    setWorkspaceTarget(null);
-    if (requestedMemberId) {
-      const params = new URLSearchParams(window.location.search);
-      params.delete("member");
-      params.delete("team");
-      router.replace(`${teamSettingsPath("people")}${params.size ? `?${params}` : ""}`);
+  /** The page address with `member` (and `tab` for the account tab), without the notification's `team`. */
+  function memberUrl(memberId: string | null, tab: PersonDrawerTab = "spaces"): URL {
+    const url = new URL(window.location.href);
+    for (const key of ["member", "team", "tab"]) url.searchParams.delete(key);
+    if (memberId) {
+      url.searchParams.set("member", memberId);
+      if (tab === "account") url.searchParams.set("tab", "account");
     }
+    return url;
+  }
+  function memberHref(member: AdminMemberRow): string {
+    return memberUrl(member.user_id).href;
+  }
+  function openMember(memberId: string, tab: PersonDrawerTab = "spaces") {
+    const url = memberUrl(memberId, tab);
+    if (shownMember) {
+      // Another person (or tab) while one is open: the drawer follows without a second history entry.
+      window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", url);
+    } else {
+      memberDrawerPushed.current = true;
+      window.history.pushState(withoutNextRouterHistoryMarkers(window.history.state), "", url);
+    }
+    setShownMember({ id: memberId, tab });
+  }
+  function closeMember() {
+    setShownMember(null);
+    if (memberDrawerPushed.current) {
+      memberDrawerPushed.current = false;
+      window.history.back();
+      return;
+    }
+    window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", memberUrl(null));
   }
   const directCreateAvailable = authCapabilities?.deployment_mode === "local";
   const invitationCreationAvailable = authCapabilities?.deployment_mode === "saas";
+  const importer = usePeopleImport({
+    teamId: bulkTeamId ?? currentTeamId,
+    local: directCreateAvailable,
+    onApplied: reload,
+    onClose: () => void closeBulk(),
+  });
   const showInvites = invitationCreationAvailable || invites.length > 0 || invitesError
     || activeView === "invites" || Boolean(inviteSearch || debouncedInviteSearch);
 
@@ -633,6 +684,12 @@ export function SettingsPeople() {
       setCreateError(t("err_create_invalid_name"));
       return;
     }
+    const chosenSpaces = spaceAdminV2 && inviteAssignmentMode === "spaces" ? [...inviteWorkspaceIds] : [];
+    if (spaceAdminV2 && inviteAssignmentMode === "spaces" && chosenSpaces.length === 0) {
+      setInviteSpaceChoiceError(t("err_invite_space_required"));
+      focusFirstInvalid();
+      return;
+    }
     setCreateBusy(true);
     setCreateError(null);
     setCreateMessage(null);
@@ -646,12 +703,27 @@ export function SettingsPeople() {
       if (member.method === "already_member") {
         setCreateMessage(t("invite_already_member"));
       } else if (member.recovery_path && member.recovery_expires_at) {
+        // The account exists now: each chosen Space is granted on its own, and a Space that fails is named with its
+        // reason. The account is kept either way, so trying again never creates it twice.
+        const spaces: CreatedSpaceResult[] = [];
+        for (const workspaceId of chosenSpaces) {
+          const name = inviteSpaces.find((space) => space.workspace_id === workspaceId)?.name ?? workspaceId;
+          try {
+            await upsertMemberWorkspaceGrant(member.id, workspaceId, inviteWorkspaceRole);
+            spaces.push({ workspaceId, name, joined: true });
+          } catch (caught) {
+            spaces.push({ workspaceId, name, joined: false, reason: spaceErrorReason(tSpaces, caught) ?? formatActionError(caught) });
+          }
+        }
         setCreatedCredentials({
           memberId: member.id,
           username: member.email,
           recoveryUrl: new URL(appPath(member.recovery_path), window.location.origin).toString(),
           expiresAt: member.recovery_expires_at,
+          spaces,
         });
+        setInviteWorkspaceIds([]);
+        setInviteSpaceSearch("");
       }
       reload();
       setOnboardingOpen(false);
@@ -703,6 +775,155 @@ export function SettingsPeople() {
     }
   }
 
+  // The initial Spaces of a new person, the same field for an invitation (SaaS) and a direct account (local).
+  const spacesFieldset = spaceAdminV2 ? (
+                <fieldset className="people-assignment-fieldset">
+                  <legend>{t("invite_assignment_title")}</legend>
+                  <label className="people-assignment-choice">
+                    <input type="radio" name="invite_assignment_mode" checked={inviteAssignmentMode === "spaces"}
+                      disabled={inviteSpacesLoading || inviteSpaces.length === 0}
+                      onChange={() => setInviteAssignmentMode("spaces")} />
+                    {t(directCreateAvailable ? "create_assignment_spaces" : "invite_assignment_spaces")}
+                  </label>
+                  <label className="people-assignment-choice">
+                    <input type="radio" name="invite_assignment_mode" checked={inviteAssignmentMode === "team_only"}
+                      onChange={() => { setInviteAssignmentMode("team_only"); setInviteSpaceChoiceError(null); }} />
+                    {t("invite_assignment_team_only")}
+                  </label>
+                  {inviteAssignmentMode === "spaces" ? (
+                    <>
+                      <Field id="settings-people-invite-space-role" label={t("invite_assignment_role")}>
+                        <select id="settings-people-invite-space-role" className="settings-input" value={inviteWorkspaceRole}
+                          onChange={(event) => setInviteWorkspaceRole(event.target.value as InitialWorkspaceGrant["role"])}>
+                          {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
+                        </select>
+                      </Field>
+                      <Field id="settings-people-space-search" label={t("space_search_label")}>
+                        <input id="settings-people-space-search" className="settings-input" type="search"
+                          ref={inviteSpaceSearchRef}
+                          aria-invalid={inviteSpaceChoiceError ? true : undefined}
+                          aria-describedby={inviteSpaceChoiceError ? "settings-people-space-error" : undefined}
+                          value={inviteSpaceSearch} onChange={(event) => setInviteSpaceSearch(event.target.value)} />
+                      </Field>
+                      <div className="people-space-selection-meta">
+                        <span>{t("space_selected_count", { count: inviteWorkspaceIds.length })}</span>
+                        {!inviteSpacesLoading && !inviteSpacesError
+                          ? <span>{t("space_options_count", { count: filteredInviteSpaces.length })}</span> : null}
+                      </div>
+                      {inviteWorkspaceIds.length ? (
+                        <div className="people-selected-spaces" role="group" aria-label={t("space_selected_label")}>
+                          {inviteWorkspaceIds.map((id) => {
+                            const name = inviteSpaces.find((space) => space.workspace_id === id)?.name ?? id;
+                            return <button key={id} type="button" aria-label={t("space_remove_selected", { name })}
+                              onClick={() => {
+                                setInviteWorkspaceIds((current) => current.filter((item) => item !== id));
+                                inviteSpaceSearchRef.current?.focus();
+                              }}>
+                              <span>{name}</span><X size={12} aria-hidden="true" />
+                            </button>;
+                          })}
+                        </div>
+                      ) : null}
+                      <div className="people-space-options">
+                        {filteredInviteSpaces.map((space) => (
+                          <label key={space.workspace_id}>
+                            <input type="checkbox" checked={inviteWorkspaceIds.includes(space.workspace_id)}
+                              disabled={inviteWorkspaceIds.length >= 20 && !inviteWorkspaceIds.includes(space.workspace_id)}
+                              onChange={(event) => {
+                                setInviteSpaceChoiceError(null);
+                                setInviteWorkspaceIds((current) => event.target.checked
+                                  ? [...current, space.workspace_id] : current.filter((id) => id !== space.workspace_id));
+                              }} />
+                            <span>{space.name}</span>
+                          </label>
+                        ))}
+                        {inviteSpaceSearch.trim() && !inviteSpacesLoading && !inviteSpacesError
+                          && !filteredInviteSpaces.length ? <div className="people-space-options__empty" role="status">
+                          {t("space_search_empty")}
+                        </div> : null}
+                      </div>
+                      {inviteSpaceChoiceError
+                        ? <p id="settings-people-space-error" className="people-form-error" role="alert">{inviteSpaceChoiceError}</p>
+                        : !inviteWorkspaceIds.length ? <p className="people-form-hint">{t("err_invite_space_required")}</p> : null}
+                    </>
+                  ) : null}
+                  {inviteAssignmentMode === "team_only" ? <p className="people-form-hint">{t("invite_assignment_team_only_warning")}</p> : null}
+                  {inviteSpacesLoading ? <p className="people-form-hint">{t("workspace_loading")}</p> : null}
+                  {inviteSpacesError ? <Notice tone="error">{t("invite_space_load_failed")}</Notice> : null}
+                </fieldset>
+              ) : null;
+
+  const inviteSpacesSummary = (
+    <span>{spaceAdminV2 && inviteAssignmentMode === "spaces"
+      ? t("invite_summary_spaces", { count: inviteWorkspaceIds.length, role: spaceRoleLabel(inviteWorkspaceRole) })
+      : t("invite_summary_team_only")}</span>
+  );
+  // 批量添加 › 粘贴邮箱 (SaaS): the batch invitation, one invitation per address with the same initial Spaces.
+  const pasteBody = (
+    <>
+      <Field id="settings-people-batch-invite" label={t("batch_invite_label")} error={batchInviteError}>
+        <textarea id="settings-people-batch-invite" className="settings-input" rows={6} maxLength={8192}
+          value={batchInviteText} readOnly={batchInviteResults.length > 0}
+          aria-invalid={batchInviteError || batchEmails.invalid.length > 0 || batchEmails.emails.length > MAX_BATCH_INVITES ? true : undefined}
+          aria-describedby={batchInviteError ? "settings-people-batch-invite-error" : undefined}
+          onChange={(event) => { setBatchInviteText(event.target.value); setBatchInviteResults([]); setBatchInviteError(null); }}
+          placeholder={t("batch_invite_placeholder")} />
+      </Field>
+      <label className={`people-batch-file${batchInviteResults.length ? " is-disabled" : ""}`}>
+        <Upload size={14} aria-hidden="true" />{t("batch_invite_csv")}
+        <input className="people-batch-file__input" type="file" accept=".csv,text/csv,text/plain"
+          disabled={batchInviteResults.length > 0}
+          onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          if (file.size > 8192) { setInviteError(t("batch_invite_file_too_large")); return; }
+          void file.text().then((value) => { setBatchInviteText(value); setInviteError(null); setBatchInviteResults([]); });
+          event.target.value = "";
+        }} />
+      </label>
+      {batchEmails.invalid.length ? <Notice tone="error">
+        {t("batch_invite_invalid", { emails: batchEmails.invalid.slice(0, 3).join(", ") })}
+      </Notice> : null}
+      {batchEmails.emails.length > MAX_BATCH_INVITES ? <Notice tone="error">
+        {t("batch_invite_limit", { max: MAX_BATCH_INVITES })}
+      </Notice> : null}
+      <div className="people-onboarding-team-role">{t("invite_team_role_member")}</div>
+      {spacesFieldset}
+      {inviteError ? <Notice tone="error">{t("invite_failed", { err: inviteError })}</Notice> : null}
+      {batchInviteResults.length ? <div className="people-batch-results" role="status">
+        <strong>{t("batch_invite_results", { count: batchInviteResults.length })}</strong>
+        {batchInviteResults.map((item) => <div key={item.email}>
+          <span>{item.email}</span><span>{item.result}</span>
+          {item.url ? <Button size="sm" onClick={() => {
+            void copyTextWithFallback(item.url!, t("invite_link_copy_prompt")).then((copied) => {
+              if (copied) setCopiedBatchInviteEmails((current) => [...current, item.email]);
+            });
+          }}>
+            {copiedBatchInviteEmails.includes(item.email) ? t("invite_link_copied") : t("invite_link_copy")}
+          </Button> : null}
+        </div>)}
+      </div> : null}
+    </>
+  );
+  const pasteFooter = (
+    <div className="people-invite-footer">
+      {!batchInviteResults.length ? (
+        <div className="people-invite-summary" aria-live="polite">
+          <strong>{t("invite_summary_title")}</strong>
+          <span>{t("batch_invite_preview", { count: batchEmails.emails.length - batchEmails.invalid.length, duplicates: batchEmails.duplicateCount })}</span>
+          {inviteSpacesSummary}
+        </div>
+      ) : null}
+      <div className="people-invite-footer__actions">
+        <Button onClick={() => void closeBulk()} disabled={inviteBusy}>{t("cancel")}</Button>
+        <Button variant="primary" onClick={() => void sendBatchInvites()} disabled={inviteBusy || batchInviteResults.length > 0}>
+          {inviteBusy ? t("batch_invite_progress", { done: batchInviteProgress, total: batchEmails.emails.length })
+            : t(batchInviteResults.length ? "batch_invite_done" : "batch_invite_send")}
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="settings-people-page">
       {/* The route draws the head (title, eyebrow, description) through the role check; the page adds what depends on
@@ -712,7 +933,12 @@ export function SettingsPeople() {
         meta={data ? <span className="people-role-note">{t("your_role")} <strong>{roleLabel}</strong></span> : null}
         actions={canManageMembers && (directCreateAvailable || invitationCreationAvailable) ? (
           <>
-            <Button icon={Upload} onClick={() => setImportTeamId(currentTeamId)}>{t("member_import.title")}</Button>
+            <Button icon={Upload} onClick={() => {
+              // A fresh start: nothing left over from a drawer a Team switch hid.
+              discardOnboarding();
+              setBulkMode("upload");
+              setBulkTeamId(currentTeamId);
+            }}>{t("bulk_add_title")}</Button>
             <Button variant="primary" onClick={() => {
               setCreateMessage(null);
               setInviteMessage(null);
@@ -739,9 +965,9 @@ export function SettingsPeople() {
         <Banner announce="off">{t("onboarding_mode_unavailable")}</Banner>
       ) : null}
       {createMessage ? <Notice tone="success">{createMessage}</Notice> : null}
-      {inviteMessage && !onboardingOpen ? <Notice tone="success">{inviteMessage}</Notice> : null}
-      {inviteError && !onboardingOpen ? <Notice tone="error">{t("invite_failed", { err: inviteError })}</Notice> : null}
-      {inviteLink && !onboardingOpen ? <InviteLinkBlock link={inviteLink} onDismiss={() => setInviteLink(null)} /> : null}
+      {inviteMessage && !onboardingOpen && !bulkTeamId ? <Notice tone="success">{inviteMessage}</Notice> : null}
+      {inviteError && !onboardingOpen && !bulkTeamId ? <Notice tone="error">{t("invite_failed", { err: inviteError })}</Notice> : null}
+      {inviteLink && !onboardingOpen && !bulkTeamId ? <InviteLinkBlock link={inviteLink} onDismiss={() => setInviteLink(null)} /> : null}
       {bulkRemovalResult ? <Notice tone={bulkRemovalResult.failed.length ? "error" : "success"}>
         <div>{t("bulk_remove_result", { removed: bulkRemovalResult.removed, failed: bulkRemovalResult.failed.length })}</div>
         {bulkRemovalResult.failed.map((message, index) => <div key={`${index}:${message}`}>{message}</div>)}
@@ -815,31 +1041,18 @@ export function SettingsPeople() {
                 <MembersTable
                   items={data.items}
                   canEditRoles={canEditRoles}
-                  canTransferOwnership={canTransferOwnership}
-                  canViewWorkspaceGrants={canManageWorkspaceGrants}
+                  canManageSpaces={canManageWorkspaceGrants}
                   canDeactivateMembers={canDeactivateMembers}
-                  canRecoverCredentials={canManageMembers}
-                  extraActions={(member) => [
-                    ...(localDirectory && canManageMembers ? [{
-                      id: "organization-profile",
-                      label: directoryText("profile"),
-                      icon: <Users size={12} />,
-                      opensDialog: true,
-                      onSelect: () => setOrganization({ teamId: currentTeamId, member }),
-                    }] : []),
-                    ...memberDetails.actions(member, canManageMembers && directCreateAvailable),
-                  ]}
-                  canViewCredits={canViewCredits}
                   currentUserId={currentUserId}
                   selectedIds={selectedMemberIds}
+                  openMemberId={memberDrawerOpen ? shownMember?.id ?? null : null}
                   onToggleSelected={(id) => setSelectedMemberIds((current) => current.includes(id)
                     ? current.filter((item) => item !== id) : [...current, id])}
                   onSelectPage={(ids) => setSelectedMemberIds(ids)}
+                  memberHref={memberHref}
+                  onOpen={(member) => openMember(member.user_id)}
                   onClickPromote={(member) => setTarget(member)}
-                  onClickTransferOwnership={(member) => setOwnershipTarget(member)}
-                  onClickWorkspaces={(member) => setWorkspaceTarget(member)}
                   onClickDeactivate={(member) => setDeactivateTarget(member)}
-                  onClickRecovery={(member) => setRecoveryTarget(member)}
                 />
               )}
               <PeoplePagination position="bottom" page={memberPage} total={memberTotal} size={pageSize} loading={memberResultsPending}
@@ -868,21 +1081,33 @@ export function SettingsPeople() {
         </section>
       ) : null}
 
-      {importTeamId && importTeamId === currentTeamId ? (
-        <PeopleImportDialog teamId={importTeamId} onClose={() => setImportTeamId(null)} onApplied={reload} />
+      {bulkTeamId && bulkTeamId === currentTeamId ? (
+        <Dialog variant="drawer" width={560} title={t("bulk_add_title")} closeLabel={tCommon("close")}
+          busy={inviteBusy || importer.busy} onClose={() => void closeBulk()}
+          footer={bulkMode === "paste" ? pasteFooter : importer.footer}>
+          {invitationCreationAvailable ? (
+            // Both ways stay as they were (Q4): pasting invites each address; a spreadsheet creates accounts.
+            <SegmentedControl className="people-invite-mode" aria-label={t("bulk_add_mode")} value={bulkMode}
+              onValueChange={(mode) => setBulkMode(mode)}>
+              <Segment value="paste" disabled={inviteBusy || importer.busy || importer.step !== "choose"}>{t("bulk_mode_paste")}</Segment>
+              <Segment value="upload" disabled={inviteBusy || batchInviteResults.length > 0}>{t("bulk_mode_upload")}</Segment>
+            </SegmentedControl>
+          ) : null}
+          <p className="people-dialog-copy">
+            {t(bulkMode === "paste" ? "bulk_paste_hint" : directCreateAvailable ? "bulk_upload_hint_local" : "bulk_upload_hint_saas")}
+          </p>
+          {bulkMode === "paste" ? pasteBody : importer.body}
+        </Dialog>
       ) : null}
       {onboardingOpen && (directCreateAvailable || invitationCreationAvailable) ? (
         <Dialog variant="drawer" width={560} title={t(directCreateAvailable ? "add_member_title" : "invite_title")}
           onClose={() => void closeOnboarding()} closeLabel={tCommon("close")} busy={createBusy || inviteBusy}
           footer={<div className="people-invite-footer">
-            {!directCreateAvailable && !inviteMessage && !batchInviteResults.length ? (
+            {!directCreateAvailable && !inviteMessage ? (
               <div className="people-invite-summary" aria-live="polite">
                 <strong>{t("invite_summary_title")}</strong>
-                <span>{batchInviteMode ? t("batch_invite_preview", { count: batchEmails.emails.length - batchEmails.invalid.length, duplicates: batchEmails.duplicateCount })
-                  : t("invite_summary_email", { email: inviteEmail.trim() || t("invite_summary_email_empty") })}</span>
-                <span>{spaceAdminV2 && inviteAssignmentMode === "spaces"
-                  ? t("invite_summary_spaces", { count: inviteWorkspaceIds.length, role: spaceRoleLabel(inviteWorkspaceRole) })
-                  : t("invite_summary_team_only")}</span>
+                <span>{t("invite_summary_email", { email: inviteEmail.trim() || t("invite_summary_email_empty") })}</span>
+                {inviteSpacesSummary}
               </div>
             ) : null}
             <div className="people-invite-footer__actions">
@@ -892,12 +1117,8 @@ export function SettingsPeople() {
                 {createBusy ? t("create_busy") : t("add_member_submit")}
               </Button>
             ) : (
-              <Button variant="primary" onClick={() => void (batchInviteMode ? sendBatchInvites() : sendInvite())}
-                disabled={inviteBusy || (batchInviteMode && batchInviteResults.length > 0)}>
-                {inviteBusy ? (batchInviteMode
-                  ? t("batch_invite_progress", { done: batchInviteProgress, total: batchEmails.emails.length })
-                  : t("invite_sending")) : t(batchInviteMode
-                  ? batchInviteResults.length ? "batch_invite_done" : "batch_invite_send" : "invite_send")}
+              <Button variant="primary" onClick={() => void sendInvite()} disabled={inviteBusy}>
+                {inviteBusy ? t("invite_sending") : t("invite_send")}
               </Button>
             )}
             </div>
@@ -917,143 +1138,24 @@ export function SettingsPeople() {
                   aria-describedby={createFieldErrors.email ? "settings-people-create-email-error" : undefined}
                   onChange={(event) => { setCreateEmail(event.target.value); setCreateFieldErrors((current) => ({ ...current, email: undefined })); }} />
               </Field>
+              {spacesFieldset}
               {createError ? <Notice tone="error">{createError}</Notice> : null}
             </>
           ) : (
             <>
               <p className="people-dialog-copy">{t(spaceAdminV2 ? "invite_subtitle_v2" : "invite_subtitle")}</p>
-              <SegmentedControl className="people-invite-mode" aria-label={t("invite_input_mode")}
-                value={batchInviteMode ? "batch" : "single"} onValueChange={(mode) => setBatchInviteMode(mode === "batch")}>
-                <Segment value="single" disabled={batchInviteResults.length > 0}>{t("invite_single")}</Segment>
-                <Segment value="batch" disabled={batchInviteResults.length > 0}>{t("invite_batch")}</Segment>
-              </SegmentedControl>
-              {batchInviteMode ? <>
-                <Field id="settings-people-batch-invite" label={t("batch_invite_label")} error={batchInviteError}>
-                  <textarea id="settings-people-batch-invite" className="settings-input" rows={6} maxLength={8192}
-                    value={batchInviteText} readOnly={batchInviteResults.length > 0}
-                    aria-invalid={batchInviteError || batchEmails.invalid.length > 0 || batchEmails.emails.length > MAX_BATCH_INVITES ? true : undefined}
-                    aria-describedby={batchInviteError ? "settings-people-batch-invite-error" : undefined}
-                    onChange={(event) => { setBatchInviteText(event.target.value); setBatchInviteResults([]); setBatchInviteError(null); }}
-                    placeholder={t("batch_invite_placeholder")} />
-                </Field>
-                <label className={`people-batch-file${batchInviteResults.length ? " is-disabled" : ""}`}>
-                  <Upload size={14} aria-hidden="true" />{t("batch_invite_csv")}
-                  <input className="people-batch-file__input" type="file" accept=".csv,text/csv,text/plain"
-                    disabled={batchInviteResults.length > 0}
-                    onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 8192) { setInviteError(t("batch_invite_file_too_large")); return; }
-                    void file.text().then((value) => { setBatchInviteText(value); setInviteError(null); setBatchInviteResults([]); });
-                    event.target.value = "";
-                  }} />
-                </label>
-                {batchEmails.invalid.length ? <Notice tone="error">
-                  {t("batch_invite_invalid", { emails: batchEmails.invalid.slice(0, 3).join(", ") })}
-                </Notice> : null}
-                {batchEmails.emails.length > MAX_BATCH_INVITES ? <Notice tone="error">
-                  {t("batch_invite_limit", { max: MAX_BATCH_INVITES })}
-                </Notice> : null}
-              </> : <Field id="settings-people-team-invite" label={t("invite_email_label")} error={inviteEmailError}>
+              <Field id="settings-people-team-invite" label={t("invite_email_label")} error={inviteEmailError}>
                 <input id="settings-people-team-invite" className="settings-input" type="email"
                   autoComplete="email" value={inviteEmail} aria-invalid={Boolean(inviteEmailError)}
                   aria-describedby={inviteEmailError ? "settings-people-team-invite-error" : undefined}
                   onChange={(event) => { setInviteEmail(event.target.value); setInviteEmailError(null); }}
                   placeholder={t("invite_email_placeholder")} />
-              </Field>}
+              </Field>
               <div className="people-onboarding-team-role">{t("invite_team_role_member")}</div>
-              {spaceAdminV2 ? (
-                <fieldset className="people-assignment-fieldset">
-                  <legend>{t("invite_assignment_title")}</legend>
-                  <label className="people-assignment-choice">
-                    <input type="radio" name="invite_assignment_mode" checked={inviteAssignmentMode === "spaces"}
-                      disabled={inviteSpacesLoading || inviteSpaces.length === 0}
-                      onChange={() => setInviteAssignmentMode("spaces")} />
-                    {t("invite_assignment_spaces")}
-                  </label>
-                  <label className="people-assignment-choice">
-                    <input type="radio" name="invite_assignment_mode" checked={inviteAssignmentMode === "team_only"}
-                      onChange={() => { setInviteAssignmentMode("team_only"); setInviteSpaceChoiceError(null); }} />
-                    {t("invite_assignment_team_only")}
-                  </label>
-                  {inviteAssignmentMode === "spaces" ? (
-                    <>
-                      <Field id="settings-people-invite-space-role" label={t("invite_assignment_role")}>
-                        <select id="settings-people-invite-space-role" className="settings-input" value={inviteWorkspaceRole}
-                          onChange={(event) => setInviteWorkspaceRole(event.target.value as InitialWorkspaceGrant["role"])}>
-                          {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
-                        </select>
-                      </Field>
-                      <Field id="settings-people-space-search" label={t("space_search_label")}>
-                        <input id="settings-people-space-search" className="settings-input" type="search"
-                          ref={inviteSpaceSearchRef}
-                          aria-invalid={inviteSpaceChoiceError ? true : undefined}
-                          aria-describedby={inviteSpaceChoiceError ? "settings-people-space-error" : undefined}
-                          value={inviteSpaceSearch} onChange={(event) => setInviteSpaceSearch(event.target.value)} />
-                      </Field>
-                      <div className="people-space-selection-meta">
-                        <span>{t("space_selected_count", { count: inviteWorkspaceIds.length })}</span>
-                        {!inviteSpacesLoading && !inviteSpacesError
-                          ? <span>{t("space_options_count", { count: filteredInviteSpaces.length })}</span> : null}
-                      </div>
-                      {inviteWorkspaceIds.length ? (
-                        <div className="people-selected-spaces" role="group" aria-label={t("space_selected_label")}>
-                          {inviteWorkspaceIds.map((id) => {
-                            const name = inviteSpaces.find((space) => space.workspace_id === id)?.name ?? id;
-                            return <button key={id} type="button" aria-label={t("space_remove_selected", { name })}
-                              onClick={() => {
-                                setInviteWorkspaceIds((current) => current.filter((item) => item !== id));
-                                inviteSpaceSearchRef.current?.focus();
-                              }}>
-                              <span>{name}</span><X size={12} aria-hidden="true" />
-                            </button>;
-                          })}
-                        </div>
-                      ) : null}
-                      <div className="people-space-options">
-                        {filteredInviteSpaces.map((space) => (
-                          <label key={space.workspace_id}>
-                            <input type="checkbox" checked={inviteWorkspaceIds.includes(space.workspace_id)}
-                              disabled={inviteWorkspaceIds.length >= 20 && !inviteWorkspaceIds.includes(space.workspace_id)}
-                              onChange={(event) => {
-                                setInviteSpaceChoiceError(null);
-                                setInviteWorkspaceIds((current) => event.target.checked
-                                  ? [...current, space.workspace_id] : current.filter((id) => id !== space.workspace_id));
-                              }} />
-                            <span>{space.name}</span>
-                          </label>
-                        ))}
-                        {inviteSpaceSearch.trim() && !inviteSpacesLoading && !inviteSpacesError
-                          && !filteredInviteSpaces.length ? <div className="people-space-options__empty" role="status">
-                          {t("space_search_empty")}
-                        </div> : null}
-                      </div>
-                      {inviteSpaceChoiceError
-                        ? <p id="settings-people-space-error" className="people-form-error" role="alert">{inviteSpaceChoiceError}</p>
-                        : !inviteWorkspaceIds.length ? <p className="people-form-hint">{t("err_invite_space_required")}</p> : null}
-                    </>
-                  ) : null}
-                  {inviteAssignmentMode === "team_only" ? <p className="people-form-hint">{t("invite_assignment_team_only_warning")}</p> : null}
-                  {inviteSpacesLoading ? <p className="people-form-hint">{t("workspace_loading")}</p> : null}
-                  {inviteSpacesError ? <Notice tone="error">{t("invite_space_load_failed")}</Notice> : null}
-                </fieldset>
-              ) : null}
+              {spacesFieldset}
               {inviteError ? <Notice tone="error">{t("invite_failed", { err: inviteError })}</Notice> : null}
               {inviteMessage ? <Notice tone="success">{inviteMessage}</Notice> : null}
               {inviteLink ? <InviteLinkBlock link={inviteLink} onDismiss={() => setInviteLink(null)} /> : null}
-              {batchInviteResults.length ? <div className="people-batch-results" role="status">
-                <strong>{t("batch_invite_results", { count: batchInviteResults.length })}</strong>
-                {batchInviteResults.map((item) => <div key={item.email}>
-                  <span>{item.email}</span><span>{item.result}</span>
-                  {item.url ? <Button size="sm" onClick={() => {
-                    void copyTextWithFallback(item.url!, t("invite_link_copy_prompt")).then((copied) => {
-                      if (copied) setCopiedBatchInviteEmails((current) => [...current, item.email]);
-                    });
-                  }}>
-                    {copiedBatchInviteEmails.includes(item.email) ? t("invite_link_copied") : t("invite_link_copy")}
-                  </Button> : null}
-                </div>)}
-              </div> : null}
             </>
           )}
         </Dialog>
@@ -1096,12 +1198,33 @@ export function SettingsPeople() {
         />
       ) : null}
 
-      {workspaceTarget ? (
-        <WorkspaceGrantsDialog
-          key={workspaceTarget.user_id}
-          member={workspaceTarget}
-          formatActionError={formatActionError}
-          onClose={closeWorkspaceGrants}
+      {memberDrawerOpen && shownMember ? (
+        <PersonDrawer
+          key={shownMember.id}
+          memberId={shownMember.id}
+          row={data?.items.find((member) => member.user_id === shownMember.id) ?? null}
+          tab={shownMember.tab}
+          refreshKey={refreshTick}
+          onTabChange={(tab) => openMember(shownMember.id, tab)}
+          onClose={closeMember}
+          onChanged={reload}
+          formatError={formatActionError}
+          account={(member) => (
+            <PersonAccountPanel
+              member={member}
+              currentUserId={currentUserId}
+              callerIsOwner={canEditRoles}
+              deploymentMode={canDeactivateMembers ? authCapabilities?.deployment_mode ?? null : null}
+              canViewCredits={canViewCredits}
+              localDirectory={localDirectory && canManageMembers}
+              editionActions={memberDetails.actions(member, canManageMembers && directCreateAvailable)}
+              onChangeRole={() => setTarget(member)}
+              onRecovery={() => setRecoveryTarget(member)}
+              onOrganization={() => setOrganization({ teamId: currentTeamId, member })}
+              onTransfer={() => setOwnershipTarget(member)}
+              onDeactivate={() => setDeactivateTarget(member)}
+            />
+          )}
         />
       ) : null}
 
@@ -1112,6 +1235,7 @@ export function SettingsPeople() {
           formatActionError={formatActionError}
           onClose={() => setDeactivateTarget(null)}
           onSuccess={() => {
+            if (deactivateTarget.user_id === shownMember?.id) closeMember();
             setDeactivateTarget(null);
             reload();
           }}
@@ -1163,10 +1287,16 @@ export function SettingsPeople() {
       {createdCredentials ? (
         <CreatedCredentialsDialog
           credentials={createdCredentials}
+          spaceRole={spaceRoleLabel(inviteWorkspaceRole)}
           onClose={() => setCreatedCredentials(null)}
-          onManageSpaces={() => {
-            setWorkspaceTarget({ user_id: createdCredentials.memberId, email: createdCredentials.username, display_name: null });
+          onAddAnother={() => {
             setCreatedCredentials(null);
+            setCreateMessage(null);
+            setOnboardingOpen(true);
+          }}
+          onDone={() => {
+            setCreatedCredentials(null);
+            if (canManageWorkspaceGrants) openMember(createdCredentials.memberId);
           }}
         />
       ) : null}
@@ -1212,12 +1342,18 @@ function PeoplePagination({
 
 function CreatedCredentialsDialog({
   credentials,
+  spaceRole,
   onClose,
-  onManageSpaces,
+  onAddAnother,
+  onDone,
 }: {
-  credentials: { memberId: string; username: string; recoveryUrl: string; expiresAt: string };
+  credentials: { memberId: string; username: string; recoveryUrl: string; expiresAt: string; spaces: CreatedSpaceResult[] };
+  /** The role the chosen Spaces were granted with, as the result names it. */
+  spaceRole: string;
   onClose: () => void;
-  onManageSpaces: () => void;
+  onAddAnother: () => void;
+  /** Done: the new person's drawer opens, where Spaces that failed can be added. */
+  onDone: () => void;
 }) {
   const t = useTranslations("settings.people");
   const [copied, setCopied] = useState<"username" | "recovery" | null>(null);
@@ -1238,9 +1374,9 @@ function CreatedCredentialsDialog({
     onClose();
   }
 
-  async function manageSpaces() {
+  async function leave(next: () => void) {
     if (!(await leaveWithoutCopy())) return;
-    onManageSpaces();
+    next();
   }
 
   function copyCredential(kind: "username" | "recovery", value: string) {
@@ -1257,8 +1393,8 @@ function CreatedCredentialsDialog({
       title={t("invite_local_credentials_title")}
       onClose={() => void close()}
       footer={<>
-        <Button onClick={() => void close()}>{t("create_credentials_close")}</Button>
-        <Button variant="primary" onClick={() => void manageSpaces()}>{t("manage_created_spaces")}</Button>
+        <Button onClick={() => void leave(onAddAnother)}>{t("created_add_another")}</Button>
+        <Button variant="primary" onClick={() => void leave(onDone)}>{t("created_done")}</Button>
       </>}
     >
       {confirmDialog}
@@ -1289,6 +1425,20 @@ function CreatedCredentialsDialog({
           </Button>
         </div>
       </div>
+      {credentials.spaces.length ? (
+        <div className="people-created-spaces">
+          <strong>{t("created_spaces_title")}</strong>
+          <ul aria-label={t("created_spaces_title")}>
+            {credentials.spaces.map((space) => (
+              <li key={space.workspaceId} className={space.joined ? undefined : "is-failed"}>
+                <span>{space.name}</span>
+                <span>{space.joined ? t("created_space_joined", { role: spaceRole }) : space.reason}</span>
+              </li>
+            ))}
+          </ul>
+          {credentials.spaces.some((space) => !space.joined) ? <p className="people-form-hint">{t("created_spaces_retry_hint")}</p> : null}
+        </div>
+      ) : null}
     </Dialog>
   );
 }
@@ -1385,198 +1535,6 @@ function PendingInvites({
         </div>
       ))}
     </div>
-  );
-}
-
-function WorkspaceGrantsDialog({
-  member,
-  formatActionError,
-  onClose,
-}: {
-  member: Pick<AdminMemberRow, "user_id" | "display_name" | "email">;
-  formatActionError: (e: unknown) => string;
-  onClose: () => void;
-}) {
-  const t = useTranslations("settings.people");
-  const spaceRoleLabel = useSpaceRoleLabel();
-  const { confirm, dialog: confirmDialog } = useConfirmDialog();
-  const [items, setItems] = useState<WorkspaceGrantRow[]>([]);
-  const [memberLabel, setMemberLabel] = useState(member.display_name || member.email || member.user_id);
-  const [grantDrafts, setGrantDrafts] = useState<Record<string, SpaceRole>>({});
-  const [grantedSearch, setGrantedSearch] = useState("");
-  const [availableSearch, setAvailableSearch] = useState("");
-  const [showAvailable, setShowAvailable] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const body = await fetchMemberWorkspaceGrants(member.user_id);
-      setItems(body.items);
-      setMemberLabel(body.display_name || body.email || member.display_name || member.email || member.user_id);
-    } catch (e) {
-      setError(formatActionError(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [formatActionError, member.user_id, member.display_name, member.email]);
-
-  useEffect(() => { void reload(); }, [reload]);
-
-  function formatWorkspaceError(e: unknown): string {
-    if (e instanceof AdminMembersError && e.status === 422 && e.code === "error") {
-      return t("err_workspace_invalid_fields");
-    }
-    return formatActionError(e);
-  }
-
-  async function setGrant(item: WorkspaceGrantRow, role: SpaceRole) {
-    setBusyKey(item.workspace_id);
-    setError(null);
-    setSuccess(null);
-    try {
-      await upsertMemberWorkspaceGrant(member.user_id, item.workspace_id, role);
-      setGrantDrafts((prev) => {
-        const next = { ...prev };
-        delete next[item.workspace_id];
-        return next;
-      });
-      await reload();
-      setSuccess(t("workspace_saved", { name: item.name, role: spaceRoleLabel(role) }));
-    } catch (e) {
-      setError(formatWorkspaceError(e));
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  async function revokeGrant(item: WorkspaceGrantRow) {
-    const ok = await confirm({
-      title: t("workspace_revoke_title", { name: item.name }),
-      description: t("workspace_revoke_confirm"),
-      confirmLabel: t("workspace_revoke"),
-    });
-    if (!ok) return;
-    setBusyKey(item.workspace_id);
-    setError(null);
-    setSuccess(null);
-    try {
-      await revokeMemberWorkspaceGrant(member.user_id, item.workspace_id);
-      await reload();
-      setSuccess(t("workspace_revoked", { name: item.name }));
-    } catch (e) {
-      setError(formatWorkspaceError(e));
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  const granted = items.filter((item) => item.role);
-  const available = items.filter((item) => !item.role);
-  const shownGranted = granted.filter((item) => item.name.toLowerCase().includes(grantedSearch.trim().toLowerCase()));
-  const shownAvailable = available.filter((item) => item.name.toLowerCase().includes(availableSearch.trim().toLowerCase()));
-  const hasUnsavedRole = Object.entries(grantDrafts).some(([workspaceId, role]) =>
-    role !== (items.find((item) => item.workspace_id === workspaceId)?.role ?? DEFAULT_SPACE_ROLE),
-  );
-  const closeWithGuard = () => {
-    if (busyKey) return;
-    if (hasUnsavedRole) setConfirmDiscard(true);
-    else onClose();
-  };
-
-  return (
-    <>
-    <Dialog title={t("workspace_dialog_title", { name: memberLabel })} onClose={closeWithGuard}
-      width={720} busy={Boolean(busyKey)} footer={<Button onClick={closeWithGuard} disabled={Boolean(busyKey)}>{t("workspace_close")}</Button>}>
-      {error ? <Notice tone="error">{t("workspace_action_failed", { err: error })}</Notice> : null}
-      {success ? <Notice tone="success">{success}</Notice> : null}
-      {loading && items.length === 0 ? <Notice tone="muted">{t("workspace_loading")}</Notice> : null}
-      {!loading && items.length === 0 ? <div className="people-pending-empty">{t("workspace_empty")}</div> : null}
-      {items.length > 0 ? (
-        <>
-          <div className="people-workspace-section-head">
-            <strong>{t("workspace_granted_title", { count: granted.length })}</strong>
-            <Button size="sm" onClick={() => setShowAvailable((value) => !value)}>
-              {t(showAvailable ? "workspace_add_close" : "workspace_add_open")}
-            </Button>
-          </div>
-          <Field id="people-granted-search" label={t("workspace_search_granted")}>
-            <input id="people-granted-search" className="settings-input" type="search" value={grantedSearch}
-              onChange={(event) => setGrantedSearch(event.target.value)} />
-          </Field>
-          <div className="people-workspace-list">
-            {shownGranted.length === 0 ? <div className="people-pending-empty">{t(granted.length ? "workspace_search_empty" : "workspace_no_grants")}</div> : null}
-            {shownGranted.map((item) => {
-              const busy = busyKey === item.workspace_id;
-              const role = grantDrafts[item.workspace_id] ?? item.role ?? DEFAULT_SPACE_ROLE;
-              return <div className="people-workspace-row" key={item.workspace_id}>
-                <div>
-                  <strong>{item.name}</strong>
-                  <details className="people-workspace-id"><summary>{t("workspace_id_label")}</summary><code>{item.workspace_id}</code></details>
-                </div>
-                <div className="people-workspace-row__actions">
-                  <select className="settings-select" value={role} disabled={busy}
-                    aria-label={t("workspace_role_for", { name: item.name })}
-                    onChange={(event) => setGrantDrafts((prev) => ({ ...prev,
-                      [item.workspace_id]: event.target.value as SpaceRole }))}>
-                    {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
-                  </select>
-                  {role !== item.role ? <Button size="sm" onClick={() => void setGrant(item, role)} disabled={busy}>
-                    {t("workspace_save_role")}
-                  </Button> : null}
-                  <Button size="sm" variant="ghost" onClick={() => void revokeGrant(item)} disabled={busy}>
-                    {t("workspace_revoke")}
-                  </Button>
-                </div>
-              </div>;
-            })}
-          </div>
-          {showAvailable ? <div className="people-available-spaces">
-            <div className="people-workspace-section-head"><strong>{t("workspace_available_title", { count: available.length })}</strong></div>
-            <Field id="people-available-search" label={t("workspace_search_available")}>
-              <input id="people-available-search" className="settings-input" type="search" value={availableSearch}
-                onChange={(event) => setAvailableSearch(event.target.value)} />
-            </Field>
-            <div className="people-workspace-list">
-              {shownAvailable.length === 0 ? <div className="people-pending-empty">{t("workspace_search_empty")}</div> : null}
-              {shownAvailable.map((item) => {
-                const busy = busyKey === item.workspace_id;
-                const role = grantDrafts[item.workspace_id] ?? DEFAULT_SPACE_ROLE;
-                return <div className="people-workspace-row" key={item.workspace_id}>
-                  <div><strong>{item.name}</strong></div>
-                  <div className="people-workspace-row__actions">
-                    <select className="settings-select" value={role} disabled={busy}
-                      aria-label={t("workspace_role_for", { name: item.name })}
-                      onChange={(event) => setGrantDrafts((prev) => ({ ...prev,
-                        [item.workspace_id]: event.target.value as SpaceRole }))}>
-                      {SPACE_ROLES.map((option) => <option key={option} value={option}>{spaceRoleLabel(option)}</option>)}
-                    </select>
-                    <Button size="sm" onClick={() => void setGrant(item, role)} disabled={busy}>
-                      <Folder size={12} />{t("workspace_grant")}
-                    </Button>
-                  </div>
-                </div>;
-              })}
-            </div>
-          </div> : null}
-        </>
-      ) : null}
-    </Dialog>
-    {confirmDiscard ? <ConfirmDialog
-      title={t("workspace_discard_title")}
-      description={t("workspace_discard_description")}
-      confirmLabel={t("workspace_discard_confirm")}
-      cancelLabel={t("cancel")}
-      onCancel={() => setConfirmDiscard(false)}
-      onConfirm={() => { setConfirmDiscard(false); onClose(); }}
-    /> : null}
-    {confirmDialog}
-    </>
   );
 }
 

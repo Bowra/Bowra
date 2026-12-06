@@ -104,7 +104,7 @@ import {
 import { LucideGlyph } from "@/components/icon-refresh";
 import { referencedSlides, toggleSlide, type PresentationSelection } from "@/lib/presentation-selection";
 import { referencedDocumentPages, toggleDocumentPage, type DocumentSelection } from "@/lib/document-selection";
-import { removeComment, type DocumentComments, type PresentationComments } from "@/lib/office-comments";
+import { openCommentView, removeComment, type DocumentComments, type PresentationComments } from "@/lib/office-comments";
 import { ComposerNotices, orderComposerNotices, type ComposerNoticeItem } from "./composer-notices";
 import { useAgentTrialChat, useTrialClosedHint, useTrialSendHint } from "./agent-trial-chat";
 import { trialInputDocument, type TrialReference } from "@/lib/agent-trial";
@@ -2414,6 +2414,11 @@ function V2ComposerScope({
   };
 
   // One comment taken out of a chip's batch; the last comment takes the chip with it (office-comments design §11.3).
+  // 「打开批注」 on a comment chip: the comment mode on that version, in Results.
+  const openChipComments = (localId: string) => {
+    const item = items.find((candidate) => candidate.localId === localId);
+    if (item?.fileId && (item.presentationSelection?.version === 3 || item.documentSelection?.version === 3)) openCommentView({ mode: "write", artifactId: item.fileId });
+  };
   const removeChipComment = (localId: string, n: number) => {
     if (mutationIsBlocked()) return;
     setItems((prev) => {
@@ -3547,6 +3552,7 @@ function V2ComposerScope({
                 onRetry={retryItem}
                 onRemoveSlide={removeSlide}
                 onRemoveComment={removeChipComment}
+                onOpenComments={it.presentationSelection?.version === 3 || it.documentSelection?.version === 3 ? openChipComments : undefined}
                 flash={duplicateFlashId === it.localId}
               />
             ))}

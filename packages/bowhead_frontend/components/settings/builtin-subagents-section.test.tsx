@@ -526,9 +526,9 @@ describe("BuiltinSubagentCards with the Agent release bar (each Agent has its ow
     ]);
     const row = screen.getByTestId("builtin-row-consultant");
     const link = within(row).getByRole("link", { name: zh.agents_marketplace.system_consultant_name });
-    expect(link).toHaveAttribute("href", "/team/settings/subagents/consultant/");
+    expect(link).toHaveAttribute("href", "/agents/manage/builtin/consultant/");
     fireEvent.click(link);
-    expect(pushMock).toHaveBeenCalledWith("/team/settings/subagents/consultant/");
+    expect(pushMock).toHaveBeenCalledWith("/agents/manage/builtin/consultant/");
     expect(within(row).getByText("工具 3 · 技能 1")).toBeInTheDocument();
     // Configuration and details moved to the page, so no dialog opens from the row.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -557,7 +557,7 @@ describe("BuiltinSubagentCards with the Agent release bar (each Agent has its ow
     const row = screen.getByTestId("builtin-row-consultant");
     expect(within(row).getByText("技能 0")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: MENU })).toBeNull();
-    expect(within(row).getByRole("link")).toHaveAttribute("href", "/team/settings/subagents/consultant/");
+    expect(within(row).getByRole("link")).toHaveAttribute("href", "/agents/manage/builtin/consultant/");
     cleanup();
     // Coach uses only system parts and its Skills are product policy, so the row has no count at all.
     renderCards([item({ name: "agent-coach", tools: ["agent_resource_open", "skill_read"], team_overrides: ["enabled", "display_name", "description"] })]);

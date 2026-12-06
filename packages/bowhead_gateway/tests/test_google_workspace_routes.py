@@ -180,7 +180,7 @@ async def test_admin_authorizes_then_enables_and_member_connects_with_own_grant(
     assert query["login_hint"] == [f"admin@{_DOMAIN}"] and query["code_challenge_method"] == ["S256"]
     env.google.token_responses.append((200, _tokens(f"admin@{_DOMAIN}")))
     response = await routes.oauth_callback(env.request, code="code-1", state=query["state"][0])
-    assert response.headers["location"] == "/team/settings/tools/?google=connected"
+    assert response.headers["location"] == "/connections/team/?google=connected"
     exchange = env.google.token_requests[-1]
     assert exchange["redirect_uri"] == ["https://bowhead.example/api/v1/google/oauth/callback"]
     assert exchange["code_verifier"][0]

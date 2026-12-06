@@ -46,9 +46,11 @@ class RequestRecordEntry:
     subagent_id: str | None
     created_at: datetime
     changes: tuple[RequestChange, ...] = field(default_factory=tuple)
+    trace_call_id: str | None = None
 
 
 RequestRecorder = Callable[[RequestRecordEntry], None]
+request_trace_call: ContextVar[tuple[str, str, str] | None] = ContextVar("bowhead_request_trace_call", default=None)
 
 _RECORDER: RequestRecorder | None = None
 # One mutable list per run; tasks started inside the run copy the context and share it.
@@ -108,6 +110,8 @@ def record_request(
         changes = tuple(pending) if pending else ()
         if pending:
             pending.clear()
+        trace = request_trace_call.get()
+        trace_call_id = trace[2] if trace is not None and trace[:2] == (usage.turn_id, subagent_id) else None
         recorder(
             RequestRecordEntry(
                 usage=usage,
@@ -121,6 +125,7 @@ def record_request(
                 subagent_id=subagent_id,
                 created_at=datetime.now(UTC),
                 changes=changes,
+                trace_call_id=trace_call_id,
             )
         )
     except Exception:  # noqa: BLE001 — diagnostics must never break a model call.

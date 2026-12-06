@@ -58,6 +58,7 @@ import { ReportView, type ReportViewHandle } from "./canvas/report-view";
 import { SteerMessage, formatSteerTime } from "./chat/step-list/SteerMessage";
 import { TurnStream } from "./chat/turn-stream";
 import { AnswerCardQuoteContext } from "./chat/BreakEvenCard";
+import { CommentResultsContext } from "./chat/step-list/ChatCommentResults";
 import { V2Composer } from "./chat/v2-composer";
 import { AgentTrialBand } from "./chat/agent-trial-chat";
 import { ComposerRecoveryNotice } from "./chat/composer-recovery-notice";
@@ -2438,6 +2439,15 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     setChartFollowupReveal((count) => count + 1);
     if (isDesktop) setPanelMode((mode) => (mode === "canvas" ? "split" : mode));
   }, [commentsT, isDesktop]);
+  // 「把没改的放回输入框」 on a result card (office comments §11.4): the comments go on the file's chip, then the Composer.
+  const commentSessionId = !readOnly && !reportOnly && resultsWorkspaceEnabled ? runner.sessionId : null;
+  const commentResultsHost = useMemo(() => (commentSessionId ? {
+    sessionId: commentSessionId,
+    putBack: (file: AttachmentRef, batch: PresentationComments | DocumentComments) => {
+      changeFileComments(file, batch);
+      setChartFollowupReveal((count) => count + 1);
+    },
+  } : null), [changeFileComments, commentSessionId]);
   const togglePresentationSlide = useCallback((file: AttachmentRef, page: number, options?: { stay?: boolean }): SlideToggleOutcome => {
     const pages = referencedSlidesRef.current[file.fileId] ?? [];
     const present = pages.includes(page);
@@ -3331,6 +3341,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                   renders inline; SteerMessage now mounts in this shell above
                   the composer, OUTSIDE the BotTurn scroll body. */}
               <AnswerCardQuoteContext.Provider value={quoteAnswerCard}>
+              <CommentResultsContext.Provider value={commentResultsHost}>
                 <TurnStream
                   runner={runner}
                   clarificationDraftScope={readOnly || reportOnly ? null : draftPersistenceScope}
@@ -3355,6 +3366,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                      resume turn rendered nothing live. */
                   onAttachStream={(_turnId, streamUrl) => runner.attachStream?.(streamUrl)}
                 />
+              </CommentResultsContext.Provider>
               </AnswerCardQuoteContext.Provider>
             </div>
           </div>

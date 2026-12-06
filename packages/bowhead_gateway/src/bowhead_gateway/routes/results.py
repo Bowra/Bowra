@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, Literal
 
 from bowhead_core.space_governance import SpaceOperation
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -366,6 +367,47 @@ class CommentAnchorsRequestV1(BaseModel):
     artifact_id: str = Field(min_length=1, max_length=128)
 
 
+class CommentPlaceV1(BaseModel):
+    """A comment's place as the batch names it: a deck element or slide, or a Word paragraph, phrase, table or page."""
+
+    model_config = ConfigDict(extra="forbid")
+    n: int = Field(ge=1, le=20)
+    anchor: Literal["element", "slide", "paragraph", "quote", "table", "page"]
+    slide_id: int | None = None
+    element_key: str | None = Field(default=None, min_length=1, max_length=64)
+    paragraph_key: str | None = Field(default=None, min_length=1, max_length=160)
+    table_key: str | None = Field(default=None, min_length=1, max_length=160)
+    quote: str | None = Field(default=None, min_length=1, max_length=200)
+    page: int | None = Field(default=None, ge=1, le=300)
+
+
+class CommentRemapRequestV1(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: str = Field(min_length=1, max_length=128)
+    to_artifact_id: str = Field(min_length=1, max_length=128)
+    comments: list[CommentPlaceV1] = Field(max_length=20)
+
+
+def _version_head(artifact: Any) -> dict[str, Any]:
+    """A version as a chat reference names it: Send checks filename, MIME type and size exactly."""
+    return {
+        "artifact_id": artifact.id,
+        "version_no": artifact.version_no or 1,
+        "filename": artifact.filename,
+        "mime": artifact.mime,
+        "size": artifact.size,
+    }
+
+
+def _latest_version(versions: Sequence[Any]) -> dict[str, Any]:
+    """The newest live version of the lineage, so the comment mode can offer to move comments to it."""
+    newest = max(versions, key=lambda item: item.version_no or 1)
+    created = getattr(newest, "created_at", None)
+    # The store keeps an ISO string; a datetime is accepted too.
+    stamp = created if isinstance(created, str) and created else created.isoformat() if hasattr(created, "isoformat") else None
+    return {**_version_head(newest), "created_at": stamp}
+
+
 def _anchor_excerpt(element: Any) -> str:
     """The start of an element's text, so the comment mode can name it by what it says rather than its shape name."""
     if element.get("kind") == "text":
@@ -389,21 +431,18 @@ async def owner_comment_anchors(
     (office-comments design §10): slides and their element boxes, or the paragraphs the browser locates."""
     from bowhead_core.document_edit import is_word_document
     from bowhead_core.document_store_inventory import DocumentUnavailable, document_inventory
-    from bowhead_core.office_comments import comments_enabled
     from bowhead_core.presentation_deck import DeckUnavailable, deck_inventory
     from bowhead_core.presentation_edit import is_presentation
 
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Vary"] = "Cookie"
-    if not comments_enabled():
-        raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
     session = await _presentation_edit_session(request, session_id, user, SpaceOperation.READ_HISTORY)
     store = request.app.state.artifact_store
     versions = await store.list_result_versions(session_id=session.id, user_id=user.id, artifact_id=body.artifact_id)
     artifact = next((item for item in versions if item.id == body.artifact_id), None)
     if artifact is None:
         raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
-    head = {"artifact_id": artifact.id, "version_no": artifact.version_no or 1, "filename": artifact.filename}
+    head = {**_version_head(artifact), "latest": _latest_version(versions)}
     try:
         if is_presentation(artifact.mime, artifact.filename):
             deck = await deck_inventory(store, artifact)
@@ -430,6 +469,81 @@ async def owner_comment_anchors(
     except (DeckUnavailable, DocumentUnavailable) as exc:
         raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable") from exc
     raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
+
+
+@owner_router.post("/sessions/{session_id}/results/comment-anchors/remap")
+async def owner_comment_anchors_remap(
+    session_id: str,
+    body: CommentRemapRequestV1,
+    request: Request,
+    response: Response,
+    user: User = Depends(_current_user),
+) -> dict[str, Any]:
+    """Where a deck's or Word file's comments are in another live version of the same file (office-comments design
+    §11.5): the places found, by the same rules as the result card, and the numbers of the comments whose place is
+    gone. A place of the other kind of file is never found."""
+    from bowhead_core.document_edit import is_word_document
+    from bowhead_core.document_store_inventory import DocumentUnavailable, document_inventory
+    from bowhead_core.office_comments import remap_deck_comments, remap_document_comments
+    from bowhead_core.presentation_deck import DeckUnavailable, deck_inventory
+    from bowhead_core.presentation_edit import is_presentation
+
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie"
+    session = await _presentation_edit_session(request, session_id, user, SpaceOperation.READ_HISTORY)
+    store = request.app.state.artifact_store
+    versions = await store.list_result_versions(session_id=session.id, user_id=user.id, artifact_id=body.to_artifact_id)
+    source = next((item for item in versions if item.id == body.artifact_id), None)
+    target = next((item for item in versions if item.id == body.to_artifact_id), None)
+    deck = target is not None and is_presentation(target.mime, target.filename)
+    word = target is not None and not deck and is_word_document(target.mime, target.filename)
+    if source is None or target is None or not (deck or word):
+        raise coded_results_error(status.HTTP_404_NOT_FOUND, "results_scope_unavailable")
+    head = {"artifact_id": target.id, "version_no": target.version_no or 1}
+    kinds = {"element", "slide"} if deck else {"paragraph", "quote", "table", "page"}
+    places = [item for item in body.comments if item.anchor in kinds and (not deck or item.slide_id is not None)]
+    elsewhere = [item.n for item in body.comments if item not in places]
+    if deck:
+        try:
+            old_inventory, new_inventory = await deck_inventory(store, source), await deck_inventory(store, target)
+        except DeckUnavailable as exc:
+            raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable") from exc
+        comments = [{"n": item.n, "anchor": item.anchor, "slideId": item.slide_id, "elementKey": item.element_key} for item in places]
+        moved, unmatched = remap_deck_comments(comments, old_inventory, new_inventory)
+        return {
+            **head,
+            "moved": [
+                {
+                    "n": item["n"],
+                    "slide_index": item["slideIndex"],
+                    "slide_id": item["slideId"],
+                    **({"element_key": item["elementKey"]} if "elementKey" in item else {}),
+                }
+                for item in moved
+            ],
+            "unmatched": sorted([*unmatched, *elsewhere]),
+        }
+    try:
+        old_document, new_document = await document_inventory(store, source), await document_inventory(store, target)
+    except DocumentUnavailable as exc:
+        raise coded_results_error(status.HTTP_503_SERVICE_UNAVAILABLE, "results_read_model_unavailable") from exc
+    wire = [
+        {"n": item.n, "anchor": item.anchor, "paragraphKey": item.paragraph_key, "tableKey": item.table_key, "quote": item.quote, "page": item.page}
+        for item in places
+    ]
+    moved, unmatched = remap_document_comments(wire, list(old_document.get("paragraphs") or []), list(new_document.get("paragraphs") or []))
+    return {
+        **head,
+        "moved": [
+            {
+                "n": item["n"],
+                **({"paragraph_key": item["paragraphKey"]} if "paragraphKey" in item else {}),
+                **({"table_key": item["tableKey"]} if "tableKey" in item else {}),
+            }
+            for item in moved
+        ],
+        "unmatched": sorted([*unmatched, *elsewhere]),
+    }
 
 
 @owner_router.post("/sessions/{session_id}/results/presentation-edit/inventory")

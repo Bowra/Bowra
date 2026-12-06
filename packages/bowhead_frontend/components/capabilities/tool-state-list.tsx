@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { MY_CONNECTIONS_PATH, TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
 import { fetchDisableImpact, setBuiltinPluginToolStates, setBuiltinToolTeamState, type BuiltinToolState } from "@/lib/builtin-resources-api";
 import type { Locale } from "@/lib/locale";
 import { TOOL_DISPLAY_TABLE, toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
@@ -191,12 +192,12 @@ export function useBuiltinGroupToggle(onChanged: () => void) {
 const READINESS_LINKS: Record<string, { href: string; mine?: boolean }> = {
   search_not_configured: { href: "/team/settings/models/external/" },
   image_model_not_configured: { href: "/team/settings/models/external/" },
-  tavily_not_configured: { href: "/team/settings/tools/" },
-  google_connection_off: { href: "/team/settings/tools/" },
+  tavily_not_configured: { href: TEAM_CONNECTIONS_PATH },
+  google_connection_off: { href: TEAM_CONNECTIONS_PATH },
   email_service_not_configured: { href: "/team/settings/email-service/" },
   wecom_not_ready: { href: "/team/settings/integrations/wecom/" },
-  google_not_connected: { href: "/connections/", mine: true },
-  google_reauth_required: { href: "/connections/", mine: true },
+  google_not_connected: { href: MY_CONNECTIONS_PATH, mine: true },
+  google_reauth_required: { href: MY_CONNECTIONS_PATH, mine: true },
 };
 const READINESS_REASONS = new Set([...Object.keys(READINESS_LINKS), "team_service_not_configured", "readiness_lookup_failed"]);
 

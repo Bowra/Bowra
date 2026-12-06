@@ -57,10 +57,12 @@ describe("styles/ui-refresh-pages-settings.css: every rule starts with the :root
 describe("共用：分区标题、卡片列表", () => {
   it("页头是共享的 SettingsPageHeader，这一组不再自写页头", () => {
     // The routes draw the head; the pages add their actions and meta through the settings head slot.
-    for (const route of ["team/settings/datasource", "scheduled", "team/settings/tools"]) {
+    for (const route of ["scheduled"]) {
       const src = read(`app/(app)/${route}/page.tsx`);
       expect(src, route).toMatch(/header=\{<(SettingsPageHeader|ToolsSettingsHeader) /);
     }
+    // Team connections are the Connections page's 团队连接 tab; its page hosts the head.
+    expect(read("components/capabilities/team-connections-page.tsx")).toMatch(/header=\{<ToolsSettingsHeader /);
     expect(read("components/settings/tools/tools-manager.tsx")).toContain("<SettingsPageHeader");
     for (const file of ["components/settings/datarc-connections.tsx", "components/settings/scheduled.tsx", "components/settings/tools/tools-manager.tsx"]) {
       expect(read(file), file).not.toContain("ai-page-head");

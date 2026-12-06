@@ -1012,6 +1012,14 @@ async def _draw_chart(
     if _recorded_source is not None:
         payload["data_source"] = dict(_recorded_source)
     elif _dws and not _turn_read_other_workspace(ctx, _dws):
+        # Pinned runs (scheduled, approvals, Slack) start without the selected workspace's name, and the name a
+        # bi_* call filled in sits on that call's copy of the context (an observed scheduled run recorded an empty name).
+        from bowhead_core.datarc_workspace_reads import fill_selected_workspace_name
+
+        try:
+            await fill_selected_workspace_name(ctx)
+        except Exception:  # noqa: BLE001 — a missing name never blocks the chart
+            logger.debug("add_chart.selected_workspace_name_failed", exc_info=True)
         payload["data_source"] = {
             "tool": "datarc",
             "context_id": _dws,
@@ -2514,7 +2522,7 @@ async def _add_html_artifact(args: dict[str, Any], ctx: ToolExecutionContext) ->
     max_bytes = html_preview_limit_bytes()
     if art.size > max_bytes:
         return {
-            "error": f"HTML artifact is too large ({art.size} bytes); the current Team limit is {max_bytes} bytes. Reduce the file or ask a Team administrator to change Agents > Run limits > HTML reports.",
+            "error": f"HTML artifact is too large ({art.size} bytes); the current Team limit is {max_bytes} bytes. Reduce the file or ask a Team administrator to change Team settings > Run limits > HTML reports.",
             "code": "html_artifact_too_large",
             "maximum_bytes": max_bytes,
         }

@@ -5,20 +5,20 @@ import type { MeUser } from "@/lib/auth-api";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
 import { withCapabilityReturn, type CapabilityReturnOrigin } from "@/lib/navigation-centers";
+import { TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
 import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
 import { CapabilityLink } from "./capability-link";
 
 const DESTINATIONS = {
-  agents: { route: "/team/settings/subagents/", label: "manage_builtins", button: "manage_builtins_button", gate: "subagent_creator" },
-  tools: { route: "/team/settings/tools/", label: "manage_tools", button: "manage_tools_button" },
+  tools: { route: TEAM_CONNECTIONS_PATH, label: "manage_tools", button: "manage_tools_button" },
   plugins: { route: TEAM_PLUGINS_PATH, label: "manage_capabilities", button: "manage_capabilities_button" },
 } as const;
 
 type ManagedResource = keyof typeof DESTINATIONS;
 
 /**
- * The team-maintenance destination of a resource page, or null when the account may not manage it
- * (owners and team admins, plus the resource's capability gate).
+ * The team-maintenance destination of a resource page, or null when the account may not manage it (owners and team
+ * admins). Built-in Agents are managed in My Agents › 内置智能体, reached from the Agent pages' header ⋯.
  */
 export function useCapabilityManagementDestination({ resource, me: suppliedMe, origin }: {
   resource: ManagedResource;
@@ -31,7 +31,6 @@ export function useCapabilityManagementDestination({ resource, me: suppliedMe, o
   const role = teamRoleForUser(me);
   const destination = DESTINATIONS[resource];
   if (role !== "owner" && role !== "team_admin") return null;
-  if ("gate" in destination && !me?.capabilities?.[destination.gate]) return null;
   return {
     href: origin ? withCapabilityReturn(destination.route, origin) : destination.route,
     // Menus contract: "⋯" menu items use Title Case, buttons use sentence case — separate keys per role.

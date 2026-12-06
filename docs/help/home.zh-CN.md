@@ -27,4 +27,4 @@
 - [空间角色与协作权限](permissions/space-roles.zh-CN.md)：了解空间角色、内容分享，以及归档或退出协作后的访问边界。
 
 - [连接个人 MCP 服务](personal-mcp.zh-CN.md)：添加自己的外部服务、选择工具并确认智能体调用。
-- [添加团队 MCP 工具](team-mcp-tools.zh-CN.md)：由团队管理员接入可供团队智能体使用的 MCP 服务。
+- [接入团队 MCP 服务](team-mcp-tools.zh-CN.md)：由团队管理员接入可供团队智能体使用的 MCP 服务。

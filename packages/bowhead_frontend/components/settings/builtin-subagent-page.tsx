@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * One built-in Agent's configuration page, `/team/settings/subagents/<name>/` (capability picker design §4 S5,
- * shipped with the Agent release bar switch). It replaces the configuration dialog of the built-in Agent list.
+ * One built-in Agent's configuration page, `/agents/manage/builtin/<name>/` in My Agents (IA P3 B1; first shipped in
+ * Team settings with the Agent release bar switch, capability picker design §4 S5). It replaces the configuration
+ * dialog of the built-in Agent list.
  *
  * The page edits the same team override as the dialog, with the same rules:
  *   - the draft starts from the RAW `override`, never the effective values (the effective description is sanitized);
@@ -12,8 +13,7 @@
  * catalog's team-wide Skills, added through the shared capability picker with only its 技能 tab.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 
@@ -34,7 +34,7 @@ import {
   type DraftState,
 } from "@/components/settings/builtin-subagents-section";
 import { builtinToolGroups, teamWideSkills, visibleBuiltinTools } from "@/components/settings/builtin-subagent-tools";
-import { SettingsShell, useSettingsHeaderSlot } from "@/components/settings/settings-shell";
+import { SettingsHeaderHost, useSettingsHeaderSlot } from "@/components/shell/settings-header-slot";
 import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { BackLink } from "@/components/ui/back-link";
 import { Badge } from "@/components/ui/badge";
@@ -50,8 +50,8 @@ import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { SaveBar } from "@/components/ui/save-bar";
 import { EmptyState } from "@/components/ui/state-block";
 import { usePageLeaveGuard } from "@/components/ui/use-dirty-close";
+import { agentManagementHref } from "@/lib/agent-navigation";
 import { getAgentAuthoringCatalog, type AgentAuthoringCatalog, type AgentAuthoringSkill } from "@/lib/agents-api";
-import { BUILTIN_SUBAGENTS_SETTINGS_PATH } from "@/lib/team-settings-paths";
 import {
   knownTeamSubagentErrorMessage,
   listBuiltinSubagents,
@@ -117,22 +117,11 @@ function failedField(error: unknown): PageField | null {
   return code ? CODE_FIELDS[code] ?? null : null;
 }
 
-function decodeSegment(value: string | string[] | undefined): string {
-  const raw = Array.isArray(value) ? value[0] ?? "" : value ?? "";
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
-
 /**
- * The route: loads the team's built-in Agents, keeps the page title in every state (loading, failed, unknown name)
- * and returns to the built-in Agent list from the head.
+ * Loads the team's built-in Agents and finds one by name. Returns the page title, kept in every state (loading,
+ * failed, unknown name), and the body for that state; `listHref` is the list an unknown name returns to.
  */
-export function BuiltinSubagentSettingsRoute() {
-  const params = useParams<{ name: string }>();
-  const name = decodeSegment(params?.name);
+function useBuiltinSubagentPage(name: string, listHref: string): { title: string; body: ReactNode } {
   const t = useTranslations("settings.subagents");
   const tp = useTranslations("settings.subagents.builtin_page");
   const common = useTranslations("common");
@@ -168,7 +157,7 @@ export function BuiltinSubagentSettingsRoute() {
     ? builtinName(state.item, agentLabels)
     : key === "generic" ? t("tab_builtin") : agentLabels(key);
 
-  let body;
+  let body: ReactNode;
   if (state.kind === "loading") {
     body = <LoadingSkeleton variant="form" label={t("loading")} />;
   } else if (state.kind === "error") {
@@ -187,7 +176,7 @@ export function BuiltinSubagentSettingsRoute() {
         kind="empty"
         title={tp("not_found_title")}
         body={tp("not_found_body")}
-        primaryAction={{ label: tp("back_to_list"), href: BUILTIN_SUBAGENTS_SETTINGS_PATH }}
+        primaryAction={{ label: tp("back_to_list"), href: listHref }}
         data-testid="builtin-page-not-found"
       />
     );
@@ -201,16 +190,24 @@ export function BuiltinSubagentSettingsRoute() {
       />
     );
   }
+  return { title, body };
+}
 
+/**
+ * One built-in Agent's page in My Agents › 内置智能体, `/agents/manage/builtin/<name>/` (IA P3 B1). It replaces the
+ * tab's list the way `?agent_id=` replaces it with a custom Agent's page; the head's crumb returns to the list, and
+ * the save bar sits at the bottom of the page (there is no settings shell slot here).
+ */
+export function BuiltinAgentPage({ name }: { name: string }) {
+  const t = useTranslations("settings.subagents");
+  const listHref = agentManagementHref("builtin");
+  const { title, body } = useBuiltinSubagentPage(name, listHref);
   return (
-    <SettingsShell
-      active="subagents"
-      title={title}
-      returnLink={<BackLink href={BUILTIN_SUBAGENTS_SETTINGS_PATH} label={t("tab_builtin")} />}
-      header={<SettingsPageHeader title={title} />}
-    >
-      {body}
-    </SettingsShell>
+    <div className="am-page am-release-page" data-testid="builtin-agent-page">
+      <SettingsHeaderHost header={<SettingsPageHeader title={title} />} crumb={<BackLink href={listHref} label={t("tab_builtin")} />}>
+        {body}
+      </SettingsHeaderHost>
+    </div>
   );
 }
 

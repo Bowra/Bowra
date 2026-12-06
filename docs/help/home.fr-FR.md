@@ -24,4 +24,4 @@ En cas d’accès refusé, vérifiez d’abord compte, équipe et espace. Notez 
 - [Rôles et autorisations de l’équipe](permissions/team-roles.fr-FR.md)
 - [Rôles et collaboration dans l’espace](permissions/space-roles.fr-FR.md)
 - [Connecter un service MCP personnel](personal-mcp.fr-FR.md)
-- [Ajouter un outil MCP d’équipe](team-mcp-tools.fr-FR.md)
+- [Connecter un serveur MCP d’équipe](team-mcp-tools.fr-FR.md)

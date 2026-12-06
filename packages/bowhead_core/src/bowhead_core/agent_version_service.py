@@ -583,6 +583,7 @@ class AgentVersionService:
             )
             disabled = [] if identity_current else ["review_identity_stale"]
             reviewer = _object(row["reviewer_projection_json"], code="agent_eval_snapshot_malformed")
+            owner_cases = await _owner_case_count(db, reviewer)
             override = None
             if row["override_id"] is not None:
                 override = {
@@ -602,6 +603,9 @@ class AgentVersionService:
                     "reject": identity_current,
                 },
                 "override": override,
+                # The reviewed cases the Owner wrote; 0 means only the platform's basic safety check ran, which
+                # says nothing about answer quality.
+                "owner_case_count": owner_cases,
                 "plan_hash": str(row["review_plan_hash"]),
                 "plan_id": str(row["review_plan_id"]),
                 "readiness": str(row["readiness"]),
@@ -1327,6 +1331,28 @@ async def _insert_release_evidence(
             timestamp,
         ),
     )
+
+
+async def _owner_case_count(db: aiosqlite.Connection, reviewer: Mapping[str, Any]) -> int:
+    """How many of the snapshot's compared cases come from the Owner's own quality suites."""
+
+    summaries = reviewer.get("case_summaries")
+    if not isinstance(summaries, list):
+        return 0
+    revisions = [str(item["suite_revision_id"]) for item in summaries if isinstance(item, Mapping) and item.get("suite_revision_id")]
+    if not revisions:
+        return 0
+    unique = sorted(set(revisions))
+    async with db.execute(
+        f"""
+        SELECT revision.id FROM agent_eval_suite_revision revision
+        JOIN agent_eval_suite suite ON suite.id=revision.suite_id
+        WHERE suite.suite_kind='owner_quality' AND revision.id IN ({",".join("?" for _ in unique)})
+        """,
+        unique,
+    ) as cursor:
+        owner = {str(found[0]) for found in await cursor.fetchall()}
+    return sum(1 for revision in revisions if revision in owner)
 
 
 async def _review_context(db: aiosqlite.Connection, *, team_id: str, candidate_id: str) -> aiosqlite.Row:

@@ -270,25 +270,40 @@ def _digest(key: bytes, value: object) -> str:
     return "hmac-sha256:" + hmac.new(key, encoded.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def semantics_digest(key: bytes, *, workspace_id: str, explain_json: Mapping[str, Any] | None) -> str | None:
-    """Keyed digest of Datarc's applied semantics with the workspace; None when Datarc reported none."""
+def semantics_digest(key: bytes, *, workspace_id: str, explain_json: Mapping[str, Any] | None, query_key: str) -> str | None:
+    """Keyed digest of the query identity: the question as asked, Datarc's applied semantics and the workspace.
+
+    None when Datarc reported no applied semantics. The question is part of the identity because Datarc's
+    applied semantics leave some conditions out, so two different questions can report the same semantics.
+    """
 
     if not isinstance(explain_json, Mapping) or not explain_json:
         return None
-    return _digest(key, {"explain": explain_json, "workspace": str(workspace_id)})
+    return _digest(key, {"explain": explain_json, "query": query_key, "workspace": str(workspace_id)})
 
 
 def result_digest(key: bytes, *, columns: Iterable[Any], rows: Iterable[Mapping[str, Any]]) -> str:
-    """Keyed digest of the canonical full result: sorted columns and every row, in a canonical order."""
+    """Keyed digest of the canonical full result: sorted columns and every row, in a canonical order.
+
+    Numbers count to RESULT_SIGNIFICANT_DIGITS: a difference no answer could show is not a different result.
+    """
 
     ordered = sorted(str(column) for column in columns)
     canonical_rows = sorted(json.dumps([_canonical_cell(row.get(column)) for column in ordered], ensure_ascii=False, default=str) for row in rows)
     return _digest(key, {"columns": ordered, "rows": canonical_rows})
 
 
+# Numbers count as an answer shows them. Datarc sums decimals in parallel, so the same query can return
+# 16342407456.352201 one time and 16342407456.352207 the next (116, 2026-12-04), and answers restate figures
+# at a few significant digits (13.83亿, 12.5). A difference no answer can show is not a data change; one it
+# can show (13.83亿 → 13.99亿) still is.
+RESULT_SIGNIFICANT_DIGITS = 4
+
+
 def _canonical_cell(value: Any) -> Any:
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        rounded = float(f"{value:.{RESULT_SIGNIFICANT_DIGITS}g}")
+        return int(rounded) if rounded.is_integer() else rounded
     return value
 
 
@@ -331,7 +346,8 @@ class _LedgerEntry:
     requested_at: str
     completed_at: str | None = None
     outcome: str = "pending"
-    # Memory only: which query of a batch this is (a digest of its text, never stored) and the exception.
+    # Memory only: which query of a batch this is (a digest of its text, stored only inside the keyed
+    # semantics digest) and the exception.
     query_key: str | None = None
     error_class: str | None = None
     row_count: int | None = None
@@ -776,7 +792,10 @@ class EvalDatarcLiveRoute:
             explain = getattr(result, "explain_json", None)
             # The workspace this query ran in: a per-call `workspace` read differs from the identity's.
             entry.semantics_digest = semantics_digest(
-                key, workspace_id=workspace_id or self._identity.workspace_id, explain_json=explain if isinstance(explain, Mapping) else None
+                key,
+                workspace_id=workspace_id or self._identity.workspace_id,
+                explain_json=explain if isinstance(explain, Mapping) else None,
+                query_key=entry.query_key or "",
             )
             entry.result_digest = result_digest(key, columns=columns, rows=[row for row in rows if isinstance(row, Mapping)])
 
@@ -956,16 +975,21 @@ def datarc_query_digests(deterministic: Mapping[str, Any] | None) -> tuple[tuple
 
 
 def data_changed_during_test(baseline: Iterable[tuple[str, str]], candidate: Iterable[tuple[str, str]]) -> bool:
-    """§6.3: a baseline and a candidate row query with the same semantics but a different result."""
+    """§6.3: a row query that read one result on each side, and a different one on the other side.
 
-    baseline_results: dict[str, set[str]] = {}
-    for semantics, result in baseline:
-        baseline_results.setdefault(semantics, set()).add(result)
-    for semantics, result in candidate:
-        seen = baseline_results.get(semantics)
-        if seen and result not in seen:
-            return True
-    return False
+    A query that already read two results on one side is no evidence that the data changed between the
+    sides: within one side its reads did not identify a single result, so it is scored normally.
+    """
+
+    before, after = _stable_results(baseline), _stable_results(candidate)
+    return any(semantics in before and before[semantics] != result for semantics, result in after.items())
+
+
+def _stable_results(pairs: Iterable[tuple[str, str]]) -> dict[str, str]:
+    results: dict[str, set[str]] = {}
+    for semantics, result in pairs:
+        results.setdefault(semantics, set()).add(result)
+    return {semantics: next(iter(found)) for semantics, found in results.items() if len(found) == 1}
 
 
 __all__ = [

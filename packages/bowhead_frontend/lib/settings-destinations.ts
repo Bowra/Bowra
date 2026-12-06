@@ -17,10 +17,10 @@ import {
 /** Settings tab ids (same values as `Tab` in components/settings/settings-shell.tsx). */
 export type SettingsTabId =
   | "overview" | "profile" | "appearance" | "memory" | "people" | "members" | "workspaces" | "llm"
-  | "datasource" | "tools" | "capabilities" | "workflows" | "subagents" | "access-requests" | "instructions"
+  | "datasource" | "tools" | "capabilities" | "workflows" | "access-requests" | "instructions"
   | "mcp" | "integrations" | "email-service" | "public-entries" | "oidc" | "license"
   | "openapi" | "security" | "export" | "team-appearance" | "general" | "feedback-inbox"
-  | "file-retention" | "reference-retention" | "team-operations";
+  | "file-retention" | "reference-retention" | "team-operations" | "run-limits";
 
 export type SettingsScope = "personal" | "feature" | "team" | "space";
 export type SettingsGateKey = "access_requests" | "feedback_loop" | "file_library";
@@ -80,7 +80,7 @@ export const SETTINGS_TAB_ROLES: Partial<Record<SettingsTabId, readonly Settings
   "team-appearance": TEAM_ADMIN_ROLES,
   "file-retention": TEAM_ADMIN_ROLES,
   "reference-retention": TEAM_ADMIN_ROLES,
-  subagents: TEAM_ADMIN_ROLES,
+  "run-limits": TEAM_ADMIN_ROLES,
   "team-operations": TEAM_ADMIN_ROLES,
 };
 
@@ -115,9 +115,11 @@ const TAB_GROUPS: { key: SettingsGroupKey; tabs: SettingsTabSpec[] }[] = [
   },
   {
     key: "team_ai",
+    // The team data source moved to Capability Center › 连接 › 团队连接 under 北极九章 (IA P2 C3). Run limits
+    // govern every Agent's Turn, so they are a Team settings page of their own after Models (IA P3 R1).
     tabs: [
       { id: "llm", roles: SETTINGS_TAB_ROLES.llm },
-      { id: "datasource", roles: SETTINGS_TAB_ROLES.datasource },
+      { id: "run-limits", roles: SETTINGS_TAB_ROLES["run-limits"] },
     ],
   },
   {
@@ -151,8 +153,8 @@ const PERSONAL_TABS: ReadonlySet<SettingsTabId> = new Set(["profile", "security"
 const SPACE_TABS: ReadonlySet<SettingsTabId> = new Set(["general", "instructions", "members"]);
 const TEAM_TABS: ReadonlySet<SettingsTabId> = new Set([
   "people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc",
-  "license", "openapi", "team-appearance", "tools", "capabilities", "subagents", "workflows",
-  "feedback-inbox", "team-operations", "file-retention", "reference-retention",
+  "license", "openapi", "team-appearance", "tools", "capabilities", "workflows",
+  "feedback-inbox", "team-operations", "file-retention", "reference-retention", "run-limits",
 ]);
 /**
  * Team tabs that have their own route rather than a `teamSettingsPath` segment, mapped to that route's segment.
@@ -162,7 +164,6 @@ const TEAM_OWN_ROUTE_SEGMENTS: Partial<Record<SettingsTabId, string>> = {
   tools: "tools",
   capabilities: "plugins",
   workflows: "workflows",
-  subagents: "subagents",
 };
 
 export function settingsTabScope(tab: SettingsTabId): SettingsScope {
@@ -238,6 +239,7 @@ const TEAM_SEGMENT_TABS: Record<string, SettingsTabId> = {
   spaces: "workspaces",
   models: "llm",
   llm: "llm",
+  "run-limits": "run-limits",
   datasource: "datasource",
   integrations: "integrations",
   "email-service": "email-service",
@@ -252,7 +254,6 @@ const TEAM_SEGMENT_TABS: Record<string, SettingsTabId> = {
   tools: "tools",
   plugins: "capabilities",
   workflows: "workflows",
-  subagents: "subagents",
 };
 
 const ADMIN_SEGMENTS: Record<string, AdministrationDestinationId> = {

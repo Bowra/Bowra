@@ -14,17 +14,19 @@ Pour des requêtes, fichiers ou scripts sans outil adapté, configurez les resso
 
 ## Créer manuellement un assistant limité au texte fourni
 
-Si la page autorise outils et Skills vides, vous pouvez créer un assistant de résumé, traduction ou révision :
+Si votre équipe autorise les Agents limités au texte, la section vide **Ce qu’il peut utiliser** indique « Aucun plugin, outil ou skill pour l’instant. Vous pouvez ne rien choisir s’il ne traite que le texte que vous lui fournissez. » Vous pouvez alors créer un assistant de résumé, traduction ou révision :
 
-1. Indiquez nom, description d’orientation et instructions limitant l’usage à votre contenu.
-2. Laissez les outils vides et continuez. Les Skills peuvent aussi rester vides.
-3. Vérifiez puis choisissez **Créer un Agent**. Les nouveaux Agents sont privés par défaut.
+1. Indiquez le nom affiché, la description en une ligne et des instructions limitant l’usage à votre contenu.
+2. Ne choisissez aucun plugin, outil ni skill, et cochez « Je confirme que cet Agent traite uniquement le texte que je fournis et ne lit aucune source externe. »
+3. Choisissez **Créer un Agent privé**. Vous seul pouvez utiliser le nouvel Agent.
 
-Sans cette indication, suivez les exigences de la page. Sans outils, l’assistant ne peut ni interroger les données, ni accéder aux services externes, ni exécuter des scripts. Ajoutez les ressources autorisées nécessaires. Les Agents existants suivent leur propre parcours d’enregistrement et de publication.
+Les modifications ultérieures dans **Configurer** suivent la même règle : enregistrer un Agent sans plugin, outil ni skill demande la même confirmation. Un Agent déjà publié ainsi est considéré comme confirmé, et les autres changements, comme son nom, s’enregistrent directement ; si vous ajoutez une ressource puis retirez tout, la confirmation est redemandée.
+
+Si votre équipe ne l’autorise pas, l’état vide indique seulement d’en choisir au moins un, et la création comme l’enregistrement demandent au moins un plugin, outil ou skill. Sans ressources, l’assistant ne peut ni interroger les données, ni accéder aux services externes, ni exécuter des scripts ; ajoutez les ressources autorisées nécessaires.
 
 ## Activer ou désactiver un Agent intégré
 
-Propriétaires et administrateurs ouvrent **Agents → Gérer les Agents intégrés** et utilisent l’interrupteur de la ligne souhaitée. Lisez les conséquences si une confirmation apparaît. Attendez la mise à jour de l’état affiché. **Paramètres système** et **Personnalisé** permettent de repérer les adaptations de l’équipe.
+Propriétaires et administrateurs ouvrent **Agents → Mes agents → Agents intégrés** (un onglet du groupe **Équipe** ; **⋯ → Gérer les agents intégrés** dans l’en-tête du Marché et des Classements l’ouvre aussi) et utilisent l’interrupteur de la ligne souhaitée. Lisez les conséquences si une confirmation apparaît. Attendez la mise à jour de l’état affiché. **Paramètres système** et **Personnalisé** permettent de repérer les adaptations de l’équipe.
 
 La page contient uniquement les Agents fournis avec le produit. Les Agents créés, partagés ou obtenus ailleurs se gèrent sur leurs propres pages. Certains portent des capacités essentielles, comme l’unique Agent rédigeant les rapports du canevas : leur désactivation explique d’abord les conséquences. Elle concerne seulement l’équipe actuelle et reste réversible. Lorsque le **Consultant en présentations stratégiques** est désactivé, l’**Analyste de données et calculs** crée les nouvelles présentations.
 
@@ -36,7 +38,7 @@ Si la configuration a changé entre-temps, la page recharge la dernière et réa
 
 La création et la configuration des Agents utilisent ces limites d’équipe, sans nombre d’étapes distinct par Agent.
 
-Les propriétaires et administrateurs de l’équipe définissent les limites de tous les agents de l’équipe, intégrés et personnalisés, dans **Paramètres de l’équipe › Agents › Limites d’exécution** :
+Les propriétaires et administrateurs de l’équipe définissent les limites de tous les agents de l’équipe, intégrés et personnalisés, dans **Paramètres de l’équipe › Limites d’exécution** (groupe « IA et données », après « Modèles ») :
 
 - **Durée maximale d’un tour** : durée maximale d’un tour de conversation. La valeur par défaut est de 30 minutes ; vous pouvez choisir de 10 minutes à 10 heures. Les agents s’arrêtent 5 minutes avant pour laisser le temps d’écrire la réponse.
 - **Durée d’un appel au modèle** : suit par défaut le temps restant de l’Agent. Choisissez **Au plus** pour fixer une limite plus courte de 30 à 36 000 secondes. Cela ne prolonge pas le tour ; le délai de la connexion au modèle reste applicable.
@@ -44,7 +46,7 @@ Les propriétaires et administrateurs de l’équipe définissent les limites de
 - **Appels d’outils par tour** : nombre total d’appels d’outils de tous les agents dans un tour. La valeur par défaut est 300 ; chaque outil compte de la même façon.
 - **Appels au modèle par tour** : nombre total d’appels au modèle de Lead et de tous les assistants dans un tour, y compris leur coordination et la rédaction de documents. La valeur par défaut est **Au plus 200** ; vous pouvez choisir **Illimité** ou 1–10 000. Les assistants s’arrêtent 2 appels avant la limite pour que Lead puisse encore rédiger la réponse à partir de leurs résultats ; avec 1 ou 2, les assistants ne peuvent pas s’exécuter. Cette limite diffère de la limite d’étapes par tâche, qui borne chaque agent séparément.
 
-1. Ouvrez **Paramètres de l’équipe › Agents** et choisissez l’onglet **Limites d’exécution**.
+1. Ouvrez **Paramètres de l’équipe › Limites d’exécution**.
 2. Modifiez les valeurs voulues. Une valeur hors limites affiche la plage autorisée sous le champ, et Enregistrer reste indisponible.
 3. Choisissez **Enregistrer**. Les limites s’appliquent dès le tour suivant ; les tours en cours ne sont pas concernés. Pour revenir aux valeurs par défaut, choisissez **Rétablir les valeurs par défaut**.
 
@@ -52,7 +54,7 @@ Lorsqu’une limite est atteinte, l’agent s’arrête et indique ce qui est te
 
 ## Définir les limites du bac à sable et du HTML
 
-Dans **Paramètres de l’équipe › Agents › Limites d’exécution**, les propriétaires et administrateurs peuvent aussi régler :
+Sur la même page, **Paramètres de l’équipe › Limites d’exécution**, les propriétaires et administrateurs peuvent aussi régler :
 
 - **Calculs dans le bac à sable** : durée par défaut (initialement 120 secondes) et durée maximale (initialement 600 secondes). La valeur par défaut ne peut pas dépasser le maximum. Seul le responsable du déploiement peut augmenter le plafond affiché.
 - **Rapports HTML** : taille maximale de chaque fichier HTML intégré, images et données incluses. La valeur initiale est 25 MiB, le maximum 50 MiB. Les fichiers volumineux et les tableaux complexes nécessitent plus de mémoire et de temps de traitement dans le navigateur. Les valeurs d’équipe enregistrées et les valeurs du déploiement restent applicables. Augmentez ce champ et enregistrez-le si une ancienne limite bloque l’aperçu. Ce réglage limite le fichier, pas les tokens produits par le modèle.
@@ -66,7 +68,7 @@ Les changements du bac à sable s’appliquent aux nouvelles tâches. Les tâche
 1. Choisissez **Configurer** sur l’Agent intégré. Le formulaire regroupe **Nom et objectif**, **Exécution** et **Consignes de l’équipe** ; les actions restent visibles pendant le défilement.
 2. Modifiez nom affiché, description d’orientation ou consignes d’équipe lorsque c’est proposé.
 3. Choisissez sa responsabilité principale et les Skills à lire automatiquement.
-4. Si nécessaire, ajustez **Niveau du modèle**, propre à cet Agent. Les étapes, la durée et les appels d’outils se règlent pour tous les agents dans l’onglet **Limites d’exécution** ; voir la section suivante.
+4. Si nécessaire, ajustez **Niveau du modèle**, propre à cet Agent. Les étapes, la durée et les appels d’outils se règlent pour tous les agents dans **Paramètres de l’équipe › Limites d’exécution** ; voir « Définir les limites d’exécution ».
 5. Enregistrez, rouvrez et vérifiez.
 6. Testez une tâche du périmètre avec un compte autorisé pour l’espace et les données.
 
@@ -82,7 +84,7 @@ Dans les détails de l’exécution, **Créer une nouvelle présentation** crée
 
 Si un clic sur une ligne de la liste ouvre la page de l’Agent au lieu d’une fenêtre de configuration, procédez ainsi :
 
-1. Dans **Agents → Agents intégrés**, choisissez la ligne de l’Agent. L’en-tête de la page affiche son nom, avec **Personnalisé** ou **Désactivé** en dessous si votre équipe l’a modifié ou désactivé.
+1. Dans **Mes agents → Agents intégrés**, choisissez la ligne de l’Agent pour ouvrir sa propre page ; **‹ Agents intégrés** en haut à gauche ramène à la liste. L’en-tête de la page affiche son nom, avec **Personnalisé** ou **Désactivé** en dessous si votre équipe l’a modifié ou désactivé.
 2. Sous **Nom et objectif**, modifiez **Nom affiché** et **Quand faire appel à lui**. L’assistant principal s’appuie sur ce texte pour décider s’il lui demande de l’aide ; 200 caractères maximum.
 3. Sous **Ce qu’il peut utiliser**, consultez ses outils, regroupés par plugin d’origine. Ils ne peuvent pas être modifiés ; pour utiliser d’autres outils, créez un agent dans **Mes agents**.
 4. À côté de **Skills**, choisissez **Ajouter des skills**, recherchez ou filtrez par **Skill intégré** ou **Skill d’équipe**, cochez les skills puis choisissez **Terminé**. Seuls les skills disponibles pour toute l’équipe sont proposés ; **Annuler** ne change pas la sélection. Choisissez **Retirer** pour un skill dont l’Agent n’a plus besoin.
@@ -94,13 +96,14 @@ Les champs laissés vides suivent la valeur par défaut du système, y compris l
 
 ## Trouver le responsable d’une activation
 
-| Besoin                                               | Responsable                                                                                                                     |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Modèle, recherche ou génération d’images             | Propriétaire ou administrateur, **Paramètres de l’équipe → Modèles**                                                            |
-| Source d’outils ou connexion externe                 | Propriétaire ou administrateur, **Paramètres de l’équipe → Sources d’outils**                                                   |
-| Connexion Datarc                                     | Propriétaire ou administrateur, **Paramètres de l’équipe → Sources de données** ; chaque membre garde ses propres autorisations |
-| Instructions ou Skills d’un Agent créé par un membre | Auteur de l’Agent                                                                                                               |
-| Capacité absente du produit                          | Responsable du produit                                                                                                          |
+| Besoin                                                                                            | Responsable                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Modèle, recherche ou génération d’images                                                          | Propriétaire ou administrateur, **Paramètres de l’équipe → Modèles**                                                                                                                                               |
+| Connexion d’équipe                                                                                | Propriétaire ou administrateur, **Centre des capacités → Connexions → Connexions d’équipe**                                                                                                                        |
+| Source de données Datarc (choisir et interroger un espace de travail Datarc dans la conversation) | Propriétaire ou administrateur, **Centre des capacités → Connexions → Connexions d’équipe → Services intégrés**, **Source de données d’équipe** du bloc **Datarc** ; chaque membre garde ses propres autorisations |
+| Connexion d’outil Datarc affectée à un Agent                                                      | Propriétaire ou administrateur, **Centre des capacités → Connexions → Connexions d’équipe → Services intégrés** ; puis la sélectionner dans **Ce qu’il peut utiliser** de l’Agent                                  |
+| Instructions ou Skills d’un Agent créé par un membre                                              | Auteur de l’Agent                                                                                                                                                                                                  |
+| Capacité absente du produit                                                                       | Responsable du produit                                                                                                                                                                                             |
 
 La page de détails d’un Agent indique d’abord ce qu’il peut faire pour vous, les questions que vous pouvez lui poser, qui le fournit, avec quels droits il travaille et ce qu’il peut modifier. L’état de vérification, les preuves d’implémentation et la disponibilité de chaque responsabilité (Outcome) se trouvent en bas de page dans **Détails techniques**, replié par défaut, pour les administrateurs et les créateurs. Un plugin d’équipe regroupe Tools et Skills sélectionnables par les auteurs. Ni une responsabilité ni un plugin ne remplace les autorisations des fonctionnalités, outils ou données.
 

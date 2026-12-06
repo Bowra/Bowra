@@ -122,7 +122,7 @@ const status = {
       group: "recommended",
       state: "missing",
       reasonCode: "datarc_connection_missing",
-      href: "/team/settings/datasource/?from=setup",
+      href: "/connections/team/?focus=datarc-data-source&from=setup",
     }),
     readinessItem({
       id: "llm_fallback_configured",

@@ -510,7 +510,7 @@ describe("Capability Center resource state", () => {
       });
       authenticate("member");
       renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-      const pet = await screen.findByRole("rowgroup", { name: "External · pet" });
+      const pet = await screen.findByRole("rowgroup", { name: "Team connection · pet" });
       expect(within(pet).getAllByRole("row")).toHaveLength(3);
       const addPet = rowOf("addPet");
       expect(within(addPet).getByText("Writes externally")).toBeTruthy();
@@ -534,9 +534,9 @@ describe("Capability Center resource state", () => {
       authenticate("owner");
       renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
       const note = await screen.findByRole("note");
-      expect(note.textContent).toContain("2 more external Tool sources are not turned on, so their Tools are not listed here.");
-      expect(within(note).getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/");
-      expect(screen.getByRole("rowgroup", { name: "External · pet" }).textContent).toContain("The whole source is turned on or off together in Manage team Tool connections");
+      expect(note.textContent).toContain("2 more team connections are not turned on, so their Tools are not listed here.");
+      expect(within(note).getByRole("link", { name: "Manage team connections" }).getAttribute("href")).toBe("/connections/team/");
+      expect(screen.getByRole("rowgroup", { name: "Team connection · pet" }).textContent).toContain("The whole connection is turned on or off together under Connections › Team Connections");
     });
 
     it("shows members a state only for Tools the team turned off, and the system capabilities as always on", async () => {

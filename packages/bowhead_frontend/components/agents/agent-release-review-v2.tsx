@@ -118,10 +118,19 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
   const lines = reviewChangeLines(detail.diff);
   const changed = lines.filter((line) => line.changed);
   const unchanged = lines.filter((line) => !line.changed);
-  const otherFlags = (["dependency_changed", "capability_changed", "risk_changed"] as const).filter((key) => detail.diff[key]);
+  // Without an earlier release every flag is set, and the first release is reviewed from its full configuration.
+  const otherFlags = detail.base === null ? [] : (["dependency_changed", "capability_changed", "risk_changed"] as const).filter((key) => detail.diff[key]);
+  const otherFlagText = (key: (typeof otherFlags)[number]) => key === "risk_changed"
+    ? tList("review_risk_changed", { version: baseVersion ?? 0 })
+    : t(`release_diff_${key}` as never);
 
+  const readinessText = versionEvaluation
+    ? t(`version_timeline_check_${["ready", "ready_with_risks", "blocked"].includes(versionEvaluation.readiness) ? versionEvaluation.readiness : "unknown"}` as never)
+    : null;
+  // The basic safety check shows the Agent stays within limits, not how well it answers (116 submit walk).
+  const safetyOnly = versionEvaluation?.owner_case_count === 0;
   const quality = (() => {
-    if (versionEvaluation) return t(`version_timeline_check_${["ready", "ready_with_risks", "blocked"].includes(versionEvaluation.readiness) ? versionEvaluation.readiness : "unknown"}` as never);
+    if (readinessText !== null) return safetyOnly ? tList("review_quality_safety_only") : readinessText;
     if (!legacyEvaluation) return tList("review_quality_none");
     const evidence = releaseEvidence(legacyEvaluation.release_gate, legacyEvaluation.suites);
     if (evidence.kind === "safety_only") return tList("review_quality_no_cases");
@@ -216,7 +225,7 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
                 </div> : null}
               </dl>
             )}
-            {otherFlags.length ? <ul className="am-review-v2-other">{otherFlags.map((key) => <li key={key}>{t(`release_diff_${key}` as never)}</li>)}</ul> : null}
+            {otherFlags.length ? <ul className="am-review-v2-other">{otherFlags.map((key) => <li key={key}>{otherFlagText(key)}</li>)}</ul> : null}
             <ResourceDiff input={{ plugins: detail.diff.plugin_items, tools: detail.diff.tool_changes, skills: detail.diff.skill_changes }} />
           </section>
 
@@ -225,15 +234,20 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
             <dl className="am-review-v2-facts">
               <div><dt>{tList("review_field_name")}</dt><dd>{listingName}</dd></div>
               <div><dt>{tList("review_field_description")}</dt><dd>{listingDescription || t("release_review_listing_empty")}</dd></div>
-              <div><dt>{tList("review_field_instructions")}</dt><dd>{detail.base === null ? tList("review_full_instructions") : `${detail.diff.instructions_changed ? tList("review_changed") : tList("review_same_short", { version: baseVersion ?? 0 })} · ${tList("review_full_instructions")}`}</dd></div>
+              {/* A first share compares with a version nobody reviewed, so 和 vN 一样 tells the reviewer nothing. */}
+              <div><dt>{tList("review_field_instructions")}</dt><dd>{detail.base === null || firstShare ? tList("review_full_instructions") : `${detail.diff.instructions_changed ? tList("review_changed") : tList("review_same_short", { version: baseVersion ?? 0 })} · ${tList("review_full_instructions")}`}</dd></div>
               <div><dt>{tList("review_field_uses")}</dt><dd>{tList("review_full_uses", { tools: candidate.behavior.tool_count, skills: candidate.behavior.skill_count })}</dd></div>
-              <div><dt>{tList("review_field_model")}</dt><dd translate="no">{candidate.behavior.model || tList("review_full_model_default")}</dd></div>
+              {/* "analyst" is the default model role (no model of its own): the Team's model for this kind of task. */}
+              <div><dt>{tList("review_field_model")}</dt>{candidate.behavior.model && candidate.behavior.model !== "analyst"
+                ? <dd translate="no">{candidate.behavior.model}</dd>
+                : <dd>{tList("review_full_model_default")}</dd>}</div>
               <div>
                 <dt>{tList("review_field_primary")}</dt>
+                {/* Verification describes a chosen main duty; without one there is nothing to verify. */}
                 <dd>{primaryName || t("release_primary_none")} {candidate.behavior.requested_primary_capability_ref ? <small translate="no">{candidate.behavior.requested_primary_capability_ref}</small> : null}
-                  {" · "}{t(`release_primary_${candidate.behavior.verification_state}` as never)}</dd>
+                  {primaryName || candidate.behavior.requested_primary_capability_ref ? <>{" · "}{t(`release_primary_${candidate.behavior.verification_state}` as never)}</> : null}</dd>
               </div>
-              <div><dt>{tList("review_field_knowledge")}</dt><dd>{detail.base === null ? tList("review_full_knowledge_first") : detail.diff.knowledge_access_changed ? tList("review_changed") : tList("review_same_short", { version: baseVersion ?? 0 })}</dd></div>
+              <div><dt>{tList("review_field_knowledge")}</dt><dd>{detail.base === null ? tList("review_full_knowledge_first") : firstShare ? tList("review_full_knowledge_not_shown") : detail.diff.knowledge_access_changed ? tList("review_changed") : tList("review_same_short", { version: baseVersion ?? 0 })}</dd></div>
               <div><dt>{tList("review_field_output")}</dt><dd>{candidate.behavior.has_output_contract ? tList("review_full_output_yes", { count: candidate.behavior.output_contract_refs.length }) : tList("review_full_output_no")}</dd></div>
               <div><dt>{tList("review_field_audience")}</dt><dd>{audienceText(candidate.audience)}</dd></div>
               <div><dt>{tList("review_field_data")}</dt><dd>{t("release_review_audience_boundary")}</dd></div>
@@ -244,7 +258,7 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
           {versionEvaluation || legacyEvaluation ? <section className="am-review-card am-review-v2-card" aria-labelledby="am-review-v2-tests">
             <h2 id="am-review-v2-tests">{tList("review_tests_heading")}</h2>
             {versionEvaluation ? <>
-              <p>{t("version_review_readiness", { readiness: quality })} · {t("version_review_snapshot", { date: formatDateTime(versionEvaluation.snapshot_created_at, locale, { dateStyle: "medium" }) || versionEvaluation.snapshot_created_at })}</p>
+              <p>{t("version_review_readiness", { readiness: readinessText ?? quality })} · {t("version_review_snapshot", { date: formatDateTime(versionEvaluation.snapshot_created_at, locale, { dateStyle: "medium" }) || versionEvaluation.snapshot_created_at })}</p>
               {versionEvaluation.override ? <p><strong>{t("version_review_override_title")}</strong> {versionEvaluation.override.reason_overrides.map((item) => `${item.reason_code}: ${item.reason_note}`).join(" · ")}</p> : null}
             </> : null}
             {legacyEvaluation ? <ul className="am-review-v2-suites">
@@ -254,7 +268,7 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
                 <small>{t("release_review_eval_cases", { count: suite.evidence.run?.summary?.case_count ?? suite.revision?.case_count ?? 0, passed: suite.evidence.run?.summary?.["pass@k_cases"] ?? 0 })}</small>
               </li>)}
             </ul> : null}
-            <p className="am-review-v2-hint">{tList("review_tests_hint", { reason: t("release_reject_evidence") })}</p>
+            <p className="am-review-v2-hint">{safetyOnly ? t("release_review_owner_no_cases_body_unrun") : tList("review_tests_hint", { reason: t("release_reject_evidence") })}</p>
           </section> : null}
         </div>
 
@@ -266,7 +280,11 @@ export function AgentReleaseReviewV2({ agentId, detail, busy, error, completed, 
               <div><dt>{tList("review_quality")}</dt><dd>{quality}</dd></div>
               <div>
                 <dt>{tList("review_risk")}</dt>
-                <dd>{firstShare ? tList("review_risk_first_share") : <>
+                {/* A first share is judged by its full configuration, but the level and reasons still apply. */}
+                <dd>{firstShare ? <>
+                  {tList("review_risk_first_share")}
+                  <small>{[t("risk_label", { level: t(`risk_${candidate.risk.level ?? "unknown"}` as never) }), ...riskReasons].join(" · ")}</small>
+                </> : <>
                   {t("risk_label", { level: t(`risk_${candidate.risk.level ?? "unknown"}` as never) })}
                   {riskReasons.length ? <small>{riskReasons.join(" · ")}</small> : null}
                 </>}</dd>

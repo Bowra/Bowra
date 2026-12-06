@@ -23,10 +23,11 @@ import { CreateSubagentCard, type AgentDraftEditorPort, type AgentDraftCanvasSta
 import type { AgentDraftSuggestionsModel } from "./agent-draft-suggestions";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
 
-// Reading order of a suggestion: what the owner names and describes first; the internal identifier last.
+// Reading order of a suggestion: what the owner names and describes first; the internal identifier last. The model is
+// not a field of the creation form (unset means the Team default), so a suggested model is not offered.
 const SUGGESTED_FIELDS: Array<keyof ManualSubagentDraftDefinition> = [
   "display_name", "description", "system_prompt", "builtin_plugin_ids", "tool_refs", "skill_grants", "capability_ids",
-  "model", "output_schema_text", "name",
+  "output_schema_text", "name",
 ];
 
 export function SubagentCanvasDraftEditor({

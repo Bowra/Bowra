@@ -532,6 +532,57 @@ describe("AgentReleaseManager", () => {
     expect(screen.getByText("修改还没保存。保存后进入草稿，v1 不变。")).toBeTruthy();
   });
 
+  it("asks an older Agent without a one-line description for one before its next save (IA P3 decision 2)", async () => {
+    const base = detail();
+    vi.mocked(getAgentWorkingCopy).mockResolvedValue(detail({ live: { ...base.live, listing: { display_name: "Finance Helper", description: "" } } }));
+    renderIntl(<AgentReleaseManager agentId="osa_1" />);
+    const description = await screen.findByRole("textbox", { name: "一句话介绍" });
+    // Under the field, and as the section's problem.
+    expect(screen.getAllByText("保存前请填写一句话介绍。").length).toBeGreaterThan(0);
+    expect(description.getAttribute("aria-invalid")).toBe("true");
+    const save = screen.getByRole("button", { name: "保存草稿" });
+    expect(save.matches(":disabled")).toBe(true);
+    fireEvent.change(description, { target: { value: "Explains monthly performance." } });
+    expect(screen.queryAllByText("保存前请填写一句话介绍。")).toEqual([]);
+    expect(save.matches(":disabled")).toBe(false);
+  });
+
+  it("saves an Agent without resources after the text-only confirmation where the Team allows it (IA P3 F3)", async () => {
+    vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({ ...CATALOG, text_only_allowed: true });
+    const empty = detail();
+    empty.live.definition.tool_refs_json = JSON.stringify([]);
+    empty.live.definition.skills_json = JSON.stringify([]);
+    vi.mocked(getAgentWorkingCopy).mockResolvedValue(empty);
+    vi.mocked(saveAgentWorkingCopy).mockResolvedValue(undefined as never);
+    renderIntl(<AgentReleaseManager agentId="osa_1" />);
+    const confirm = await screen.findByRole("checkbox", { name: "我确认此智能体只处理提供的文字，不读取外部资料。" });
+    const save = screen.getByRole("button", { name: "保存草稿" });
+    // A text-only Agent can save a name change: it was confirmed when it was saved without resources.
+    fireEvent.change(screen.getByRole("textbox", { name: "展示名称" }), { target: { value: "Text helper" } });
+    expect(save.matches(":disabled")).toBe(false);
+    fireEvent.click(confirm);
+    expect(screen.getAllByText("保存前请确认它只处理你提供的文字。").length).toBeGreaterThan(0);
+    expect(save.matches(":disabled")).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.click(save);
+    await waitFor(() => expect(saveAgentWorkingCopy).toHaveBeenCalledWith("osa_1", expect.objectContaining({
+      definition: expect.objectContaining({ tool_refs: [], skill_grants: [] }),
+      listing: expect.objectContaining({ display_name: "Text helper" }),
+    })));
+  });
+
+  it("still needs a resource where the Team does not allow text-only Agents", async () => {
+    const empty = detail();
+    empty.live.definition.tool_refs_json = JSON.stringify([]);
+    empty.live.definition.skills_json = JSON.stringify([]);
+    vi.mocked(getAgentWorkingCopy).mockResolvedValue(empty);
+    renderIntl(<AgentReleaseManager agentId="osa_1" />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "展示名称" }), { target: { value: "Text helper" } });
+    expect(screen.getByRole("button", { name: "保存草稿" }).matches(":disabled")).toBe(true);
+    expect(screen.getAllByText("至少选一个工具或技能，智能体才有能做的事。").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("checkbox", { name: /只处理提供的文字/ })).toBeNull();
+  });
+
   it("heads an archived Agent as read-only history instead of the draft editor", async () => {
     vi.mocked(getAgentWorkingCopy).mockResolvedValue(detail({
       aggregate: { name: "finance-helper", status: "disabled", lifecycle_state: "archived" },
@@ -700,7 +751,7 @@ describe("AgentReleaseManager", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Presentations/ }));
     closeResourceCatalog();
 
-    expect(screen.getByText("当前已添加 0 个插件、1 个技能、0 个团队工具连接和 1 个内置工具（含插件带来的）。连接内的具体能力会在保存时固化。")).toBeTruthy();
+    expect(screen.getByText("当前已添加 0 个插件、1 个技能、0 个团队连接和 1 个内置工具（含插件带来的）。连接内的具体能力会在保存时固化。")).toBeTruthy();
     expect(screen.getByRole("button", { name: "保存草稿" }).hasAttribute("disabled")).toBe(false);
   });
 
@@ -732,7 +783,7 @@ describe("AgentReleaseManager", () => {
     });
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
 
-    expect(await screen.findByText("当前已添加 1 个插件、0 个技能、0 个团队工具连接和 2 个内置工具（含插件带来的）。连接内的具体能力会在保存时固化。")).toBeTruthy();
+    expect(await screen.findByText("当前已添加 1 个插件、0 个技能、0 个团队连接和 2 个内置工具（含插件带来的）。连接内的具体能力会在保存时固化。")).toBeTruthy();
     expect(screen.getByText("这个智能体能用的资源都来自上方已选的插件：代码计算。在上方取消勾选插件即可移除它带来的资源。")).toBeTruthy();
     expect(screen.queryByText("还没有添加执行资源")).toBeNull();
     // The section summary and the save card state the same counts, with the creation receipt's rule: the Plugin
@@ -804,7 +855,7 @@ describe("AgentReleaseManager", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /ROE 杜邦归因/ }));
     closeResourceCatalog();
 
-    expect(screen.getByText("当前已添加 0 个插件、2 个技能、0 个团队工具连接和 1 个内置工具（含插件带来的）。连接内的具体能力会在保存时固化。")).toBeTruthy();
+    expect(screen.getByText("当前已添加 0 个插件、2 个技能、0 个团队连接和 1 个内置工具（含插件带来的）。连接内的具体能力会在保存时固化。")).toBeTruthy();
     const frameworkCheckbox = screen.getAllByRole("checkbox").find((element) => (
       element.closest("label")?.querySelector("strong")?.textContent === "分析师框架"
     )) as HTMLInputElement;
@@ -1842,8 +1893,24 @@ describe("AgentReleaseManager", () => {
       empty.live.definition.skills_json = JSON.stringify([]);
       vi.mocked(getAgentWorkingCopy).mockResolvedValue(empty);
       renderIntl(<AgentReleaseManager agentId="osa_1" />);
-      expect(await screen.findByText("还没选插件、工具或技能")).toBeTruthy();
+      expect(await screen.findByText("还没有选插件、工具或技能")).toBeTruthy();
       expect(screen.getAllByRole("button", { name: "添加插件、工具或技能" })).toHaveLength(2);
+      // This Team does not allow text-only Agents: no promise of text-only answers, and no way to confirm one (IA P3 F3).
+      expect(screen.getByText("至少选一项，它才有能做的事。先选插件，缺什么再单独加工具或技能。")).toBeTruthy();
+      expect(screen.queryByText("只处理你提供的文字时可以不选。")).toBeNull();
+      expect(screen.queryByRole("checkbox", { name: /只处理提供的文字/ })).toBeNull();
+    });
+
+    it("offers the text-only confirmation and its empty state only where the Team allows text-only Agents", async () => {
+      vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({ ...CATALOG, text_only_allowed: true });
+      const empty = detail();
+      empty.live.definition.tool_refs_json = JSON.stringify([]);
+      empty.live.definition.skills_json = JSON.stringify([]);
+      vi.mocked(getAgentWorkingCopy).mockResolvedValue(empty);
+      renderIntl(<AgentReleaseManager agentId="osa_1" />);
+      expect(await screen.findByText("只处理你提供的文字时可以不选。")).toBeTruthy();
+      // Released without resources, so it was confirmed before.
+      expect((screen.getByRole("checkbox", { name: "我确认此智能体只处理提供的文字，不读取外部资料。" }) as HTMLInputElement).checked).toBe(true);
     });
 
     it("lists what the Agent uses as rows that remove through the same toggles; the picker adds them back", async () => {

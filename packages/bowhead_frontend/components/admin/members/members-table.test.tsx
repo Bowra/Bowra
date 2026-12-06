@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { chooseRowAction, menuItemNames, openRowMenu } from "@/__tests__/row-actions";
+import type { AdminMemberRow } from "@/lib/admin-members-api";
 import { MembersTable } from "./members-table";
 
 const member = {
@@ -61,9 +62,7 @@ describe("MembersTable", () => {
       <MembersTable
         items={[member]}
         canEditRoles
-        canTransferOwnership
         onClickPromote={vi.fn()}
-        onClickTransferOwnership={vi.fn()}
       />,
       { locale: "en-US" },
     );
@@ -173,56 +172,60 @@ describe("MembersTable", () => {
   });
 });
 
-describe("MembersTable row “⋯” menu", () => {
+describe("MembersTable Spaces column and row menu", () => {
   afterEach(cleanup);
 
-  const renderAll = (overrides: Partial<typeof member> = {}) => {
-    const handlers = {
-      onClickPromote: vi.fn(),
-      onClickTransferOwnership: vi.fn(),
-      onClickWorkspaces: vi.fn(),
-      onClickDeactivate: vi.fn(),
-      onClickRecovery: vi.fn(),
-      onClickExtra: vi.fn(),
-    };
+  const renderAll = (overrides: Partial<AdminMemberRow> = {}, more: { canManageSpaces?: boolean } = {}) => {
+    const handlers = { onClickPromote: vi.fn(), onClickDeactivate: vi.fn(), onOpen: vi.fn() };
     renderIntl(
       <MembersTable
-        items={[{ ...member, ...overrides }]}
+        items={[{ ...member, space_count: 3, admin_space_count: 1, ...overrides }]}
         canEditRoles
-        canViewCredits
-        canTransferOwnership
-        canViewWorkspaceGrants
+        canManageSpaces={more.canManageSpaces ?? true}
         canDeactivateMembers
-        canRecoverCredentials
-        extraActions={(member) => [{ id: "details", label: "Member details", icon: null, onSelect: () => handlers.onClickExtra(member) }]}
+        memberHref={(m) => `/team/settings/people/?member=${m.user_id}`}
         {...handlers}
       />,
     );
     return handlers;
   };
 
-  it("rows keep only content; role, credits and the other actions share one menu with danger items last", async () => {
-    renderAll();
-    expect(screen.queryByRole("button", { name: "修改 Member 的角色" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "查看额度" })).toBeNull();
-    const menu = await openRowMenu("Member 的更多操作");
-    expect(menuItemNames(menu)).toEqual([
-      "修改角色", "查看额度", "管理空间权限", "生成密码重置链接", "Member details", "转让负责人…", "移出团队…",
-    ]);
-    expect(menu.querySelector(".ui-row-menu-sep")).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "查看额度" }).getAttribute("href")).toContain("/admin/credits/users?user_id=u_member");
+  it("counts the person's Spaces with the ones they administer, as a link to their drawer", () => {
+    const handlers = renderAll();
+    expect(screen.getByRole("columnheader", { name: "空间" })).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Member：3 个空间 · 管理 1，打开空间详情" });
+    expect(link.getAttribute("href")).toBe("/team/settings/people/?member=u_member");
+    fireEvent.click(link);
+    expect(handlers.onOpen).toHaveBeenCalledTimes(1);
+    expect(handlers.onOpen).toHaveBeenCalledWith(expect.objectContaining({ user_id: "u_member" }));
   });
 
-  it("each item calls its own handler", async () => {
+  it("says when a person is in no Space, and opens their drawer from a click anywhere on the row", () => {
+    const handlers = renderAll({ space_count: 0, admin_space_count: 0 });
+    const none = screen.getByRole("link", { name: "Member：未加入空间，打开空间详情" });
+    expect(none.classList.contains("is-muted")).toBe(true);
+    fireEvent.click(screen.getByText("member@example.com"));
+    expect(handlers.onOpen).toHaveBeenCalledWith(expect.objectContaining({ user_id: "u_member" }));
+  });
+
+  it("shows the count as text, with no drawer, to a viewer who cannot manage Spaces", () => {
+    const handlers = renderAll({}, { canManageSpaces: false });
+    expect(screen.queryByRole("link", { name: /打开空间详情/ })).toBeNull();
+    expect(screen.getByText("3 个空间 · 管理 1")).toBeTruthy();
+    fireEvent.click(screen.getByText("member@example.com"));
+    expect(handlers.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("keeps three actions in the menu: team role, Spaces, and removal last", async () => {
     const handlers = renderAll();
+    const menu = await openRowMenu("Member 的更多操作");
+    expect(menuItemNames(menu)).toEqual(["修改团队角色", "管理空间", "移出团队…"]);
     const cases: [string, keyof typeof handlers][] = [
-      ["修改角色", "onClickPromote"],
-      ["管理空间权限", "onClickWorkspaces"],
-      ["生成密码重置链接", "onClickRecovery"],
-      ["Member details", "onClickExtra"],
-      ["转让负责人…", "onClickTransferOwnership"],
+      ["修改团队角色", "onClickPromote"],
+      ["管理空间", "onOpen"],
       ["移出团队…", "onClickDeactivate"],
     ];
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     for (const [label, handler] of cases) {
       await chooseRowAction("Member 的更多操作", label);
       expect(handlers[handler], label).toHaveBeenCalledWith(expect.objectContaining({ user_id: "u_member" }));
@@ -231,10 +234,10 @@ describe("MembersTable row “⋯” menu", () => {
     }
   });
 
-  it("disables Change role for the owner and always shows the reason", async () => {
-    const handlers = renderAll({ is_owner: true, team_role: "owner" as never });
+  it("disables Change team role for the owner and always shows the reason", async () => {
+    const handlers = renderAll({ is_owner: true, team_role: "owner" });
     const menu = await openRowMenu("Member 的更多操作");
-    const item = within(menu).getByRole("menuitem", { name: "修改角色" });
+    const item = within(menu).getByRole("menuitem", { name: "修改团队角色" });
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(document.getElementById(item.getAttribute("aria-describedby") ?? "")?.textContent).toBe("负责人可通过转让操作变更");
     fireEvent.click(item);

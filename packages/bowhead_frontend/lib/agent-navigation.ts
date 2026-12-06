@@ -12,36 +12,69 @@ export function isAgentNavigationRoute(pathname: string, _search = "", prefix = 
 }
 
 /**
- * The tabs of My Agents, each on its own route. The Team group, for owners and team admins, has two tabs that both
- * read the server's "team" view (which also decides whether they show): 待审批 ("pending", on the older
- * `/agents/manage/governance/` route so review back links keep working) shows the approval queue, and 团队智能体
- * ("team", `/agents/manage/team/`) shows the table of the Team's Agents.
+ * The tabs of My Agents, each on its own route. The Team group, for owners and team admins, has three tabs. 待审批
+ * ("pending", on the older `/agents/manage/governance/` route so review back links keep working) shows the approval
+ * queue and 团队智能体 ("team", `/agents/manage/team/`) the table of the Team's Agents; both read the server's "team"
+ * view, which also decides whether they show. 内置智能体 ("builtin", `/agents/manage/builtin/`, IA P3 B1) lists the
+ * product's built-in Agents from the built-in catalog and reads no My Agents list; each one's page is
+ * `/agents/manage/builtin/<name>/`.
  */
-export type AgentManagementTab = AgentManagementView | "pending";
+export type AgentManagementTab = AgentManagementView | "pending" | "builtin";
 
-export const AGENT_MANAGEMENT_TABS: readonly AgentManagementTab[] = ["hired", "created", "shared", "archived", "pending", "team"];
+export const AGENT_MANAGEMENT_TABS: readonly AgentManagementTab[] = ["hired", "created", "shared", "archived", "pending", "team", "builtin"];
 
 export function agentManagementTab(value: string | null): AgentManagementTab | null {
   return AGENT_MANAGEMENT_TABS.includes(value as AgentManagementTab) ? value as AgentManagementTab : null;
 }
 
-/** The Team group: 待审批 and 团队智能体. */
+/** The Team group: 待审批, 团队智能体 and 内置智能体. */
 export function isAgentTeamTab(tab: AgentManagementTab): boolean {
-  return tab === "pending" || tab === "team";
+  return tab === "pending" || tab === "team" || tab === "builtin";
 }
 
-/** The server view a tab reads (`GET /api/v1/agents/manage?view=`). */
+/** Whether a tab shows rows of the My Agents list (`GET /api/v1/agents/manage`); 内置智能体 has its own catalog. */
+export function agentManagementTabReadsList(tab: AgentManagementTab): boolean {
+  return tab !== "builtin";
+}
+
+/**
+ * The server view a tab reads (`GET /api/v1/agents/manage?view=`). 内置智能体 reads none (see
+ * `agentManagementTabReadsList`); it maps to the Team view only so every tab has one.
+ */
 export function agentManagementServerView(tab: AgentManagementTab): AgentManagementView {
-  return tab === "pending" ? "team" : tab;
+  return tab === "pending" || tab === "builtin" ? "team" : tab;
 }
 
 export function agentManagementHref(tab: AgentManagementTab = "hired"): string {
   return `/agents/manage/${tab === "pending" ? "governance" : tab}/`;
 }
 
+/** The segments after `manage` in a My Agents path, whatever deployment prefix comes before it. */
+function manageSegments(pathname: string): string[] {
+  const segments = pathname.split(/[?#]/, 1)[0].split("/").filter(Boolean);
+  const manage = segments.findIndex((segment, index) => segment === "manage" && segments[index - 1] === "agents");
+  return manage >= 0 ? segments.slice(manage + 1) : segments.slice(-1);
+}
+
 export function agentManagementTabForPath(pathname: string): AgentManagementTab {
-  const segment = pathname.split("/").filter(Boolean).at(-1);
+  const [segment] = manageSegments(pathname);
   return segment === "governance" ? "pending" : agentManagementTab(segment ?? null) ?? "hired";
+}
+
+/** One built-in Agent's page in My Agents' 内置智能体 tab. */
+export function builtinAgentHref(name: string): string {
+  return `${agentManagementHref("builtin")}${encodeURIComponent(name)}/`;
+}
+
+/** The built-in Agent a `/agents/manage/builtin/<name>/` path opens, or null for any other path. */
+export function builtinAgentNameForPath(pathname: string): string | null {
+  const [tab, name] = manageSegments(pathname);
+  if (tab !== "builtin" || !name) return null;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 }
 
 export function withAgentReturnView(href: string, tab: AgentManagementTab): string {

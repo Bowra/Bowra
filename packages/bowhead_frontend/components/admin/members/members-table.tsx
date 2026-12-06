@@ -12,18 +12,13 @@
 import { useId } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { Folder, Shield, Trash } from "@/components/icons";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableRow } from "@/components/ui/table";
-import {
-  type SessionMenuAction,
-} from "@/components/sidebar/session-action-menu";
 import type { AdminMemberRow, TeamRole } from "@/lib/admin-members-api";
-import { appPath } from "@/lib/base-path";
 import { formatDateTime } from "@/lib/locale";
 
 
@@ -64,42 +59,38 @@ function formatTime(iso: string | null, locale: string): string {
 interface Props {
   items: AdminMemberRow[];
   canEditRoles: boolean;
-  canTransferOwnership?: boolean;
-  canViewWorkspaceGrants?: boolean;
+  /** Team owners and administrators: the person drawer, its Spaces count and 管理空间. */
+  canManageSpaces?: boolean;
   canDeactivateMembers?: boolean;
-  canRecoverCredentials?: boolean;
-  canViewCredits?: boolean;
   currentUserId?: string;
   selectedIds?: string[];
+  /** The person whose drawer is open; their row is marked. */
+  openMemberId?: string | null;
   onToggleSelected?: (id: string) => void;
   onSelectPage?: (ids: string[]) => void;
+  /** The address of a person's drawer, for the Spaces count link (new tabs, keyboards). */
+  memberHref?: (m: AdminMemberRow) => string;
+  /** Opens the person drawer: a row click, the Spaces count and 管理空间 (on its Spaces tab). */
+  onOpen?: (m: AdminMemberRow) => void;
   onClickPromote: (m: AdminMemberRow) => void;
-  onClickTransferOwnership?: (m: AdminMemberRow) => void;
-  onClickWorkspaces?: (m: AdminMemberRow) => void;
   onClickDeactivate?: (m: AdminMemberRow) => void;
-  onClickRecovery?: (m: AdminMemberRow) => void;
-  extraActions?: (member: AdminMemberRow) => SessionMenuAction[];
 }
 
 
 export function MembersTable({
   items,
   canEditRoles,
-  canTransferOwnership = false,
-  canViewWorkspaceGrants = false,
+  canManageSpaces = false,
   canDeactivateMembers = false,
-  canRecoverCredentials = false,
-  canViewCredits = false,
   currentUserId = "",
   selectedIds = [],
+  openMemberId = null,
   onToggleSelected,
   onSelectPage,
+  memberHref,
+  onOpen,
   onClickPromote,
-  onClickTransferOwnership,
-  onClickWorkspaces,
   onClickDeactivate,
-  onClickRecovery,
-  extraActions,
 }: Props) {
   const t = useTranslations("admin.members_table");
   const tCredits = useTranslations("admin.credits");
@@ -114,6 +105,35 @@ export function MembersTable({
   if (items.length === 0) {
     return <EmptyState layout="list" title={t("empty")} />;
   }
+  const opens = canManageSpaces && onOpen;
+
+  /** "N 个空间 · 管理 M", or 未加入空间; a link to the person's Spaces when their drawer can open. */
+  const spacesCell = (m: AdminMemberRow, label: string) => {
+    if (m.space_count === undefined) return <span className="team-members-table__spaces is-muted">—</span>;
+    const text = m.space_count === 0
+      ? t("spaces_none")
+      : m.admin_space_count
+        ? t("spaces_with_admin", { count: m.space_count, admins: m.admin_space_count })
+        : t("spaces_count", { count: m.space_count });
+    if (!opens || !memberHref) {
+      return <span className={`team-members-table__spaces${m.space_count === 0 ? " is-muted" : ""}`}>{text}</span>;
+    }
+    return (
+      <a
+        className={`team-members-table__spaces${m.space_count === 0 ? " is-muted" : ""}`}
+        href={memberHref(m)}
+        aria-label={t("spaces_open", { name: label, spaces: text })}
+        onClick={(event) => {
+          // Plain clicks open the drawer in place; modified clicks keep the link (a new tab).
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onOpen(m);
+        }}
+      >
+        {text}
+      </a>
+    );
+  };
 
   return (
     <div className="team-members-table-wrap">
@@ -132,6 +152,7 @@ export function MembersTable({
         <colgroup>
           <col />
           <col className="team-members-table__role-column" />
+          <col className="team-members-table__spaces-column" />
           <col className="team-members-table__tier-column" />
           <col className="team-members-table__activity-column" />
           <col className="team-members-table__actions-column" />
@@ -150,6 +171,7 @@ export function MembersTable({
               <span>{t("col_user")}</span>
             </div></th>
             <th scope="col">{t("col_role")}</th>
+            <th scope="col">{t("col_spaces")}</th>
             <th scope="col">{t("col_tier")}</th>
             <th scope="col">{t("col_last_active")}</th>
             <th scope="col" className="text-right">{t("col_actions")}</th>
@@ -166,53 +188,38 @@ export function MembersTable({
               ? t(isOwner ? "owner_deactivate_title" : "self_deactivate_title")
               : null;
             const selectReasonId = `${idBase}-${m.user_id}-select-reason`;
-            const moreActions: SessionMenuAction[] = [];
-            if (canTransferOwnership && !isOwner && onClickTransferOwnership) {
-              moreActions.push({
-                id: "transfer-ownership",
-                label: t("transfer_ownership"),
-                icon: <Shield size={12} />,
-                danger: true,
-                onSelect: () => onClickTransferOwnership(m),
+            const actions: RowAction[] = [];
+            if (canEditRoles) {
+              actions.push({
+                id: "change-role",
+                label: t("change_role"),
+                disabled: isOwner,
+                disabledReason: isOwner ? t("owner_immutable_title") : undefined,
+                onSelect: () => onClickPromote(m),
               });
             }
-            if (canViewWorkspaceGrants && onClickWorkspaces) {
-              moreActions.push({
-                id: "workspace-grants",
-                label: t("workspace_grants"),
-                icon: <Folder size={12} />,
-                onSelect: () => onClickWorkspaces(m),
-              });
+            if (opens) {
+              actions.push({ id: "manage-spaces", label: t("workspace_grants"), onSelect: () => onOpen(m) });
             }
             if (canDeactivateMembers && onClickDeactivate) {
-              moreActions.push({
+              const reason = isOwner ? t("owner_deactivate_title") : isSelf ? t("self_deactivate_title") : undefined;
+              actions.push({
                 id: "deactivate",
                 label: t("deactivate"),
-                icon: <Trash size={12} />,
                 danger: true,
-                disabled: isOwner || isSelf,
-                title: isOwner
-                  ? t("owner_deactivate_title")
-                  : isSelf
-                    ? t("self_deactivate_title")
-                    : t("deactivate"),
+                disabled: Boolean(reason),
+                disabledReason: reason,
                 onSelect: () => onClickDeactivate(m),
               });
             }
-            if (canRecoverCredentials && onClickRecovery) {
-              moreActions.push({
-                id: "credential-recovery",
-                label: t("credential_recovery"),
-                icon: <Shield size={12} />,
-                disabled: isSelf,
-                title: isSelf ? t("self_recovery_title") : t("credential_recovery"),
-                onSelect: () => onClickRecovery(m),
-              });
-            }
-            if (extraActions) moreActions.push(...extraActions(m));
 
             return (
-              <TableRow key={m.user_id} className={isOwner ? "row--creator" : undefined}>
+              <TableRow
+                key={m.user_id}
+                className={isOwner ? "row--creator" : undefined}
+                selected={openMemberId === m.user_id}
+                onOpen={opens ? () => onOpen(m) : undefined}
+              >
                 <td data-label={t("col_user")}>
                   <div className="member-cell">
                     {canDeactivateMembers && onToggleSelected ? (
@@ -243,6 +250,7 @@ export function MembersTable({
                     {roleLabel}
                   </Badge>
                 </td>
+                <td data-label={t("col_spaces")}>{spacesCell(m, label)}</td>
                 <td data-label={t("col_tier")} className="team-members-table__tier">
                   {TIER_LABEL_KEY[m.tier] ? tCredits(TIER_LABEL_KEY[m.tier]) : m.tier}
                 </td>
@@ -250,35 +258,7 @@ export function MembersTable({
                   {formatTime(m.last_active_at, locale)}
                 </td>
                 <td data-label={t("col_actions")} className="text-right">
-                  <RowActionsMenu
-                    label={t("more_actions_for", { name: label })}
-                    actions={[
-                      ...(canEditRoles
-                        ? [{
-                            id: "change-role",
-                            label: t("change_role"),
-                            disabled: isOwner,
-                            disabledReason: isOwner ? t("owner_immutable_title") : undefined,
-                            onSelect: () => onClickPromote(m),
-                          }]
-                        : []),
-                      ...(canViewCredits
-                        ? [{
-                            id: "view-credit",
-                            label: t("view_credit"),
-                            href: appPath(`/admin/credits/users?user_id=${encodeURIComponent(m.user_id)}`),
-                          }]
-                        : []),
-                      ...moreActions.map((action) => ({
-                        id: action.id,
-                        label: action.label,
-                        danger: action.danger,
-                        disabled: action.disabled,
-                        disabledReason: action.disabled ? action.title : undefined,
-                        onSelect: action.onSelect,
-                      })),
-                    ]}
-                  />
+                  {actions.length ? <RowActionsMenu label={t("more_actions_for", { name: label })} actions={actions} /> : null}
                 </td>
               </TableRow>
             );

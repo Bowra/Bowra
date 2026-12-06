@@ -1,18 +1,15 @@
 import "@testing-library/jest-dom/vitest";
-import type { ReactNode } from "react";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { menuItemNames, openRowMenu } from "@/__tests__/row-actions";
 import { ApiError } from "@/lib/api-client";
-import { fetchMe, type MeUser } from "@/lib/auth-api";
 import type { AgentAuthoringCatalog } from "@/lib/agents-api";
 import { TeamSubagentApiError, type BuiltinSubagent } from "@/lib/team-subagents-api";
 import zh from "@/messages/zh-CN.json";
 
 const state = vi.hoisted(() => ({
-  params: { name: "consultant" } as { name: string },
   push: vi.fn(),
   list: vi.fn(),
   put: vi.fn(),
@@ -21,12 +18,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useParams: () => state.params,
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: state.push, replace: vi.fn() }),
 }));
-vi.mock("@/components/admin-shell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
-vi.mock("@/lib/auth-api", () => ({ fetchMe: vi.fn() }));
 vi.mock("@/lib/team-subagents-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/team-subagents-api")>()),
   listBuiltinSubagents: () => state.list(),
@@ -38,7 +32,7 @@ vi.mock("@/lib/agents-api", async (importOriginal) => ({
   getAgentAuthoringCatalog: () => state.catalog(),
 }));
 
-import BuiltinSubagentSettingsPage from "@/app/(app)/team/settings/subagents/[name]/page";
+import { BuiltinAgentPage } from "./builtin-subagent-page";
 
 const page = zh.settings.subagents.builtin_page;
 const NAME = zh.agents_marketplace.system_consultant_name;
@@ -118,15 +112,14 @@ const CATALOG = {
   },
 } as unknown as AgentAuthoringCatalog;
 
+/** The page as My Agents › 内置智能体 hosts it at `/agents/manage/builtin/<name>/` (IA P3 B1). */
 function renderPage(name = "consultant") {
-  state.params = { name };
-  return renderIntl(<BuiltinSubagentSettingsPage />);
+  return renderIntl(<BuiltinAgentPage name={name} />);
 }
 
 const saveBar = () => screen.getByRole("region", { name: "有未保存的更改" });
 
 beforeEach(() => {
-  vi.mocked(fetchMe).mockResolvedValue({ id: "u1", team_role: "owner", is_team_admin: true } as MeUser);
   state.list.mockResolvedValue({ items: [item()], manageable: true });
   state.catalog.mockResolvedValue(CATALOG);
   state.put.mockImplementation(async (_name: string, body: Record<string, unknown>) =>
@@ -143,7 +136,7 @@ describe("built-in Agent page", () => {
     renderPage();
     const head = screen.getByRole("banner");
     expect(within(head).getByRole("heading", { level: 1, name: NAME })).toBeInTheDocument();
-    expect(within(head).getByRole("link", { name: zh.settings.subagents.tab_builtin })).toHaveAttribute("href", "/team/settings/subagents/");
+    expect(within(head).getByRole("link", { name: zh.settings.subagents.tab_builtin })).toHaveAttribute("href", "/agents/manage/builtin/");
     expect(await screen.findByText(page.intro)).toBeInTheDocument();
     expect(within(head).getByText("已改动")).toBeInTheDocument();
 
@@ -229,7 +222,7 @@ describe("built-in Agent page", () => {
 
     fireEvent.click(back);
     fireEvent.click(await screen.findByRole("button", { name: "放弃修改" }));
-    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/team/settings/subagents/"));
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith("/agents/manage/builtin/"));
   });
 
   it("explains a rejected description under that field in the person's words", async () => {
@@ -315,7 +308,7 @@ describe("built-in Agent page", () => {
     renderPage("no-such-agent");
     const empty = await screen.findByTestId("builtin-page-not-found");
     expect(within(empty).getByText(page.not_found_title)).toBeInTheDocument();
-    expect(within(empty).getByRole("link", { name: page.back_to_list })).toHaveAttribute("href", "/team/settings/subagents/");
+    expect(within(empty).getByRole("link", { name: page.back_to_list })).toHaveAttribute("href", "/agents/manage/builtin/");
     expect(within(screen.getByRole("banner")).getByRole("heading", { level: 1, name: zh.settings.subagents.tab_builtin })).toBeInTheDocument();
     expect(state.catalog).not.toHaveBeenCalled();
   });

@@ -78,7 +78,7 @@ describe("dark theme semantic color contracts", () => {
       "components/canvas/sections/create-workflow-card.tsx",
       "components/workflow-solidify/solidify-card.tsx",
       "components/workflow-solidify/wf-shared.tsx",
-      "app/(app)/team/settings/subagents/page.tsx",
+      "components/agents/builtin-agents-list.tsx",
     ]) {
       expect(source(relativePath)).not.toMatch(
         /#fffdf8|#eaf1ef|#cdd8d6/i,

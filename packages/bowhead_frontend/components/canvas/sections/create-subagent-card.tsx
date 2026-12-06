@@ -51,7 +51,7 @@ import { renderRefreshSvg } from "@/components/icon-refresh";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { listTeamPlugins, type TeamPlugin } from "@/lib/team-plugins-api";
-import { agentResourceCounts, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, type AgentResourceCounts } from "@/lib/agent-tool-selection";
+import { agentResourceCounts, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, withoutSkillOperationTools, type AgentResourceCounts } from "@/lib/agent-tool-selection";
 import { groupToolsByConnection, type NamedToolConnection } from "@/lib/agent-tool-connections";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -70,6 +70,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
 import { SearchField } from "@/components/ui/search-field";
 import { Banner } from "@/components/ui/banner";
+import { EmptyState } from "@/components/ui/state-block";
 import { Badge } from "@/components/ui/badge";
 import { SegmentedControl, Segment } from "@/components/ui/segmented-control";
 import { CanvasSection, FieldRow, SectionHeading } from "@/components/ui/section-heading";
@@ -88,7 +89,7 @@ import {
 } from "@/components/canvas/object";
 import { formatChangeValue, formatListChange, type ChangeValue } from "@/lib/canvas-change-value";
 import { AgentCreationReceipt } from "./agent-creation-receipt";
-import { AgentDraftSuggestions, suggestionRowId, type AgentDraftSuggestionsModel } from "./agent-draft-suggestions";
+import { AgentDraftSuggestionFieldRows, AgentDraftSuggestions, suggestionRowId, useDraftSuggestionDecisions, type AgentDraftSuggestionsModel } from "./agent-draft-suggestions";
 import canvasStyles from "./agent-draft-canvas.module.css";
 import { createAgentErrorKey, CreateAgentNotice } from "./create-subagent-errors";
 import { blockedItemLines, dependencyIssueItems, type AgentBlockedItem } from "@/lib/agent-blocked-items";
@@ -106,12 +107,20 @@ import {
 import {
   getAgentAuthoringCatalog,
   getAgentWorkingCopy,
+  type AgentAuthoringCatalog,
   type AgentAuthoringPluginSection,
+  type AgentAuthoringSkill,
   type AgentAuthoringTool,
 } from "@/lib/agents-api";
 import { ResourcePluginPicker, ResourceToolPicker, pluginsFromCatalog, visiblePlugins } from "@/components/ui/resource-picker";
-import { CapabilityPicker, type CapabilityPickerStaged, type PickerConnectionItem } from "@/components/agents/capability-picker";
+import { CapabilityPicker, pickerSkillFromAuthoring, type CapabilityPickerStaged, type PickerConnectionItem } from "@/components/agents/capability-picker";
+import { AgentUsesGroups, ConfigRow, RemoveButton, UsesContents, UsesPluginContents, builtinToolSections } from "@/components/agents/agent-config-v2";
+import { PromptBudgetHint } from "@/components/agents/prompt-budget-hint";
+import { MAX_PROMPT_CHARS_TEAM } from "@/lib/agent-prompt-budget";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
+import { useAgentCreateConfigFormCapability } from "@/lib/use-agent-create-config-form-capability";
+import { AgentConfigForm, agentConfigHasResources, type AgentConfigFieldKey, type AgentConfigFormValue, type AgentConfigSection } from "@/components/agents/agent-config-form";
+import { agentConfigValueFromDraft, draftDefinitionFromAgentConfigValue } from "@/lib/agent-config-draft-adapter";
 
 import {
   createSubagent,
@@ -185,19 +194,20 @@ export interface AgentDraftEditorPort {
 }
 
 type Step = "describe" | "tools" | "configure" | "success";
+// The model has no field on this form (unset means the Team default, as in Configure), so it is never a conflict
+// choice: resolving a conflict keeps the latest saved value.
 type ManualConflictField = "name" | "display_name" | "description" | "system_prompt"
-  | "tool_refs" | "skill_grants" | "capability_ids" | "model" | "max_iterations" | "output_schema_text" | "text_only_confirmed";
-const MANUAL_CONFLICT_FIELDS: { key: ManualConflictField; label: string }[] = [
-  { key: "name", label: "slug_label" },
-  { key: "display_name", label: "display_label" },
-  { key: "description", label: "desc_label" },
-  { key: "system_prompt", label: "persona_label" },
-  { key: "tool_refs", label: "conflict_tools" },
-  { key: "skill_grants", label: "suggestion_field_skill_grants" },
-  { key: "capability_ids", label: "suggestion_field_capability_ids" },
-  { key: "model", label: "model_label" },
-  { key: "output_schema_text", label: "schema_label" },
-  { key: "text_only_confirmed", label: "draft_text_only_confirm" },
+  | "tool_refs" | "skill_grants" | "capability_ids" | "max_iterations" | "output_schema_text" | "text_only_confirmed";
+const MANUAL_CONFLICT_FIELDS: { key: ManualConflictField }[] = [
+  { key: "name" },
+  { key: "display_name" },
+  { key: "description" },
+  { key: "system_prompt" },
+  { key: "tool_refs" },
+  { key: "skill_grants" },
+  { key: "capability_ids" },
+  { key: "output_schema_text" },
+  { key: "text_only_confirmed" },
 ];
 
 function manualConflictValues(
@@ -213,7 +223,6 @@ function manualConflictValues(
     skill_grants: JSON.stringify(definition.skill_grants ?? []),
     // Built-in Plugin selections share the Plugin conflict field, so a change made elsewhere is never overwritten silently.
     capability_ids: JSON.stringify([...[...(definition.capability_ids ?? [])].sort(), ...[...(definition.builtin_plugin_ids ?? [])].sort()]),
-    model: definition.model ?? "analyst",
     max_iterations: String(definition.max_iterations ?? 12),
     output_schema_text: definition.output_schema_text ?? (definition.output_schema ? JSON.stringify(definition.output_schema, null, 2) : ""),
     text_only_confirmed: String(textOnlyConfirmed),
@@ -225,7 +234,8 @@ function manualConflictValues(
  * hook themselves). */
 type T = (key: string, values?: Record<string, string | number>) => string;
 
-const MAX_PROMPT = 15000;
+// The same limit Configure applies (and the server checks for both): characters here, tokens in the budget hint.
+const MAX_PROMPT = MAX_PROMPT_CHARS_TEAM;
 const MAX_DESC = 200;
 const MAX_DISPLAY = 40; // server caps display_name at 40 (team_subagents._validate_common).
 const MIN_ITER = 1;
@@ -520,6 +530,8 @@ export function CreateSubagentCard({
   // Team Tool risk labels live with the Tool lock reasons in settings.subagents.
   const riskT = useTranslations("settings.subagents");
   const tMarket = useTranslations("agents_marketplace");
+  // Field names, section titles and hints shared with the Configure form (IA P3 F1).
+  const v2t = useTranslations("agent_config_v2");
   const locale = useLocale();
   const router = useAppRouter();
   const canDirectUse = useOptionalAuthSession()?.me?.capabilities?.composer?.agent_start_use === true;
@@ -528,7 +540,6 @@ export function CreateSubagentCard({
   const displayId = `${fieldId}-display`;
   const descId = `${fieldId}-desc`;
   const personaId = `${fieldId}-persona`;
-  const modelId = `${fieldId}-model`;
   const visibilityId = `${fieldId}-visibility`;
   const schemaHintId = `${fieldId}-schema-hint`;
   const toolsRequiredId = `${fieldId}-tools-required`;
@@ -638,13 +649,26 @@ export function CreateSubagentCard({
   const [pluginSection, setPluginSection] = useState<AgentAuthoringPluginSection | undefined>(undefined);
   // The authoring catalog names Team Tool connections; the card's own Tool catalog only has flat Tool names.
   const [authoringTools, setAuthoringTools] = useState<AgentAuthoringTool[]>([]);
+  // The Skills Configure's picker offers (IA P3 F2); null until the authoring catalog has been read.
+  const [authoringSkills, setAuthoringSkills] = useState<AgentAuthoringSkill[] | null>(null);
+  // The whole catalog for the Configure form (IA P3 F4): "loading", the catalog, or "failed" (the card's own form then).
+  const [authoringCatalog, setAuthoringCatalog] = useState<AgentAuthoringCatalog | "loading" | "failed">("loading");
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => getAgentAuthoringCatalog()).then((value) => {
       if (!active) return;
       setAuthoringTools(Array.isArray(value?.tools) ? value.tools : []);
+      setAuthoringSkills(Array.isArray(value?.skills) ? value.skills : []);
       if (unifiedDraftEnabled && !isEditing) setPluginSection(value?.plugins);
-    }).catch(() => { if (active) setPluginSection(undefined); });
+      setAuthoringCatalog(value ? {
+        ...value,
+        // Stored Skill operation Tools are granted by the selected Skills; the form never offers them.
+        tools: withoutSkillOperationTools(Array.isArray(value.tools) ? value.tools : []),
+        skills: Array.isArray(value.skills) ? value.skills : [],
+        primary_capabilities: Array.isArray(value.primary_capabilities) ? value.primary_capabilities : [],
+        model_policy: value.model_policy ?? { allowed_roles: [], effective_role: "", locked: true },
+      } as AgentAuthoringCatalog : "failed");
+    }).catch(() => { if (active) { setPluginSection(undefined); setAuthoringCatalog("failed"); } });
     return () => { active = false; };
   }, [unifiedDraftEnabled, isEditing]);
   const [pluginCatalog, setPluginCatalog] = useState<TeamPlugin[]>([]);
@@ -677,7 +701,9 @@ export function CreateSubagentCard({
   const [filter, setFilter] = useState("");
 
   // configure
-  const [model, setModel] = useState<string>(() => editing?.model ?? initialManualDraft?.definition.model ?? "analyst");
+  // Not shown and never pinned here: an unset model follows the Team default, as in Configure. A model the draft
+  // already carries (an older draft, or one Coach set) is kept as it is.
+  const [model, setModel] = useState<string | null>(() => editing?.model ?? initialManualDraft?.definition.model ?? null);
   const [iters, setIters] = useState(() => editing?.max_iterations ?? initialManualDraft?.definition.max_iterations ?? 12);
   const [schemaOpen, setSchemaOpen] = useState(() => !!(editing?.output_schema ?? initialManualDraft?.definition.output_schema ?? initialManualDraft?.definition.output_schema_text));
   const [schemaText, setSchemaText] = useState(() => {
@@ -694,6 +720,11 @@ export function CreateSubagentCard({
   const [skillsCatErr, setSkillsCatErr] = useState<ShownError | null>(null);
   // Canvas presentation (Canvas Objects Spec part 2, screens 5–7).
   const canvasMode = presentation === "canvas" && !isEditing;
+  // FEATURE_AGENT_CREATE_CONFIG_FORM (IA P3 F4): the Canvas draft renders the Configure form in its new mode. Its draft,
+  // autosave, conflicts, suggestions and creation stay this card's.
+  const configFormOn = useAgentCreateConfigFormCapability() && canvasMode && unifiedDraftEnabled;
+  const [closedConfigSections, setClosedConfigSections] = useState<ReadonlySet<AgentConfigSection>>(() => new Set(["more"]));
+  const suggestionDecisions = useDraftSuggestionDecisions(configFormOn ? aiSuggestions : null);
   const canvasIdBase = useId().replace(/[^A-Za-z0-9_-]/g, "_");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolPickerOpen, setToolPickerOpen] = useState(false);
@@ -797,6 +828,9 @@ export function CreateSubagentCard({
   );
 
   const nameValid = NAME_RE.test(slug.trim());
+  // 展示名称 and 一句话介绍 are required when creating and when editing (IA P3 decision 2); the name no longer falls back
+  // to the identifier.
+  const displayValid = Boolean(displayName.trim());
   const schemaValid = useMemo(() => {
     const txt = schemaText.trim();
     if (!txt) return true;
@@ -810,7 +844,7 @@ export function CreateSubagentCard({
   // Both texts become part of the subagent definition: the routing description tells
   // Bowhead when to call it, while the work instructions tell it how to work. The API
   // requires both, so keep an incomplete definition out of the later submit step.
-  const canNextDescribe = nameValid && !!desc.trim() && !!persona.trim();
+  const canNextDescribe = nameValid && displayValid && !!desc.trim() && !!persona.trim();
   // staleSel.length===0 must also gate the configure-step submit (not just the tools-step Next button):
   // a fast describe→tools→configure before the catalog loads could otherwise submit a removed team tool
   // and 422 on _validate_tool_refs. In create mode sel only holds catalog entries → staleSel is always [].
@@ -820,16 +854,22 @@ export function CreateSubagentCard({
   // callout); the rule itself comes from the server's text_only_allowed capability.
   const toolRequiredBlocking = catalog !== null && sel.size === 0 && !hasBoundResources && !emptyToolsAllowed;
   const canSubmit =
-    nameValid && !!desc.trim() && !!persona.trim() && toolSelectionValid &&
+    nameValid && displayValid && !!desc.trim() && !!persona.trim() && toolSelectionValid &&
     (!unifiedDraftEnabled || isEditing || catalog !== null && Boolean(manualDraft?.actions.edit)) &&
     iters >= MIN_ITER && iters <= MAX_ITER && schemaValid &&
     (!unifiedDraftEnabled || isEditing || skillSel.size === 0) &&
     (!unifiedDraftEnabled || isEditing || sel.size > 0 || hasBoundResources || textOnlyConfirmed);
 
+  // Team connections are picked as a whole, so each one with a selected Tool (`teammcp.<connection>.<operation>`) is
+  // saved as a connection too and stays one in v1 (IA P3 F2). Derived from the Tools, it is not an edit of its own.
+  const teamToolConnections = [...new Set([...sel]
+    .filter((ref) => ref.startsWith("teammcp.") && ref.split(".").length >= 3)
+    .map((ref) => ref.split(".")[1]))].sort();
   const manualDefinition: ManualSubagentDraftDefinition = {
     name: slug.trim(), display_name: displayName.trim(), description: desc.trim(),
     system_prompt: persona.trim(), tool_refs: [...sel].sort(), skill_grants: boundSkills, capability_ids: boundPlugins, max_iterations: iters,
     ...(builtinPlugins.length ? { builtin_plugin_ids: builtinPlugins } : {}),
+    ...(teamToolConnections.length ? { team_tool_connections: teamToolConnections } : {}),
     model, output_schema: schemaValid && schemaText.trim()
       ? JSON.parse(schemaText) as Record<string, unknown> : null,
     output_schema_text: schemaText, visibility: "creator_only",
@@ -860,7 +900,7 @@ export function CreateSubagentCard({
     || JSON.stringify(manualDraft.definition.capability_ids ?? []) !== JSON.stringify(boundPlugins)
     || JSON.stringify(manualDraft.definition.builtin_plugin_ids ?? []) !== JSON.stringify(builtinPlugins)
     || (manualDraft.definition.max_iterations ?? 12) !== manualDefinition.max_iterations
-    || (manualDraft.definition.model ?? "analyst") !== manualDefinition.model
+    || (manualDraft.definition.model ?? null) !== manualDefinition.model
     || (manualDraft.definition.output_schema_text ?? "") !== schemaText
     || Boolean(manualDraft.warnings.some((warning) => warning.code === "subagent_text_only_confirmation")) !== (textOnlyConfirmed && sel.size === 0)
   );
@@ -897,7 +937,7 @@ export function CreateSubagentCard({
     setBoundSkills(latest.definition.skill_grants ?? []);
     setBoundPlugins(latest.definition.capability_ids ?? []);
     setBuiltinPlugins(latest.definition.builtin_plugin_ids ?? []);
-    setModel(latest.definition.model ?? "analyst");
+    setModel(latest.definition.model ?? null);
     setIters(latest.definition.max_iterations ?? 12);
     setSchemaText(latest.definition.output_schema_text ?? (latest.definition.output_schema ? JSON.stringify(latest.definition.output_schema, null, 2) : ""));
     setManualPurposeOverride(latest.purpose);
@@ -1067,7 +1107,8 @@ export function CreateSubagentCard({
       setBoundPlugins(server.capability_ids ?? []);
       setBuiltinPlugins(server.builtin_plugin_ids ?? []);
     }
-    if (choices.model === "latest") setModel(server.model ?? "analyst");
+    // No field shows the model, so the latest saved one is kept.
+    setModel(server.model ?? null);
     if (choices.max_iterations === "latest") setIters(server.max_iterations ?? 12);
     if (choices.output_schema_text === "latest") setSchemaText(latestConflictValues?.output_schema_text ?? "");
     if (choices.text_only_confirmed === "latest") {
@@ -1243,9 +1284,17 @@ export function CreateSubagentCard({
     if (next !== slug) setSlug(next);
   }, [canvasMode, slugEdited, displayName, manualDraft?.draft_id, canvasIdBase, slug, step]);
   useEffect(() => {
-    // D9: the Advanced section opens only when the identifier needs attention.
-    if (canvasMode && !nameValid && (slugEdited || triedCreate)) setAdvancedOpen(true);
-  }, [canvasMode, nameValid, slugEdited, triedCreate]);
+    // D9: 更多设置 opens only when the identifier or the structured output needs attention.
+    if (canvasMode && ((!nameValid && (slugEdited || triedCreate)) || (!schemaValid && triedCreate))) {
+      setAdvancedOpen(true);
+      setClosedConfigSections((current) => current.has("more") ? new Set([...current].filter((section) => section !== "more")) : current);
+    }
+  }, [canvasMode, nameValid, schemaValid, slugEdited, triedCreate]);
+  // A pending suggestion for the identifier or the structured output is shown under its field, so 更多设置 opens for it.
+  const moreSuggested = Boolean(configFormOn && aiSuggestions?.items.some((item) => aiSuggestions.fieldsOf(item).some((field) => field === "name" || field === "output_schema_text")));
+  useEffect(() => {
+    if (moreSuggested) setClosedConfigSections((current) => current.has("more") ? new Set([...current].filter((section) => section !== "more")) : current);
+  }, [moreSuggested]);
 
   const doSubmit = async () => {
     if (finalizingRef.current) return;
@@ -1275,7 +1324,7 @@ export function CreateSubagentCard({
         onSaved?.(sa.name, sa.tool_count, sa.display_name);
       } else {
         if (unifiedDraftEnabled) {
-          if (sel.size === 0 && !hasBoundResources && !textOnlyConfirmed) throw new CreateAgentNotice(t("draft_text_only_confirm"));
+          if (sel.size === 0 && !hasBoundResources && !textOnlyConfirmed) throw new CreateAgentNotice(v2t("text_only_confirm"));
           const saved = await persistManual();
           if (!mountedRef.current) return;
           const reviewed = await validateManualSubagentDraft(saved);
@@ -1391,24 +1440,20 @@ export function CreateSubagentCard({
               onValueChange={(value) => setSlug(value.replace(/\s+/g, "-").toLowerCase())} />
           </Field>
         )}
-        <Field id={displayId} label={t("display_label")} marker="optional" hint={t("display_hint")}>
+        <Field id={displayId} label={tMarket("release_display_name")}
+          error={triedDescribeNext && !displayValid ? t("display_required") : undefined}>
           <Input value={displayName} maxLength={MAX_DISPLAY} placeholder={t("display_placeholder")} onValueChange={setDisplayName} />
         </Field>
-        <div>
-          <Field id={descId} label={t("desc_label")} hint={t("desc_hint")}
-            error={triedDescribeNext && !desc.trim() ? t("desc_required") : undefined}>
-            <Input value={desc} maxLength={MAX_DESC} placeholder={t("desc_placeholder")} onValueChange={setDesc} />
-          </Field>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 6, fontSize: "0.71875rem", color: "var(--c-ink-4)" }}>
-            <Icon name="route" s={13} style={{ color: "var(--c-info)" }} />
-            {t("desc_router_hint")}
-          </div>
-        </div>
-        <Field id={personaId} label={t("persona_label")} hint={t("persona_hint")}
+        <Field id={descId} label={tMarket("release_description")} hint={v2t("description_helper_shared")}
+          error={triedDescribeNext && !desc.trim() ? t("desc_required") : undefined}>
+          <Input value={desc} maxLength={MAX_DESC} placeholder={t("desc_placeholder")} onValueChange={setDesc} />
+        </Field>
+        <Field id={personaId} label={v2t("field_instructions")} hint={t("persona_hint")}
           error={!persona.trim() && (personaTouched || triedDescribeNext) ? t("persona_required") : undefined}>
           <Textarea className="bh-scroll" value={persona} rows={5} maxLength={MAX_PROMPT} placeholder={t("persona_placeholder")}
             onValueChange={setPersona} onBlur={() => setPersonaTouched(true)} />
         </Field>
+        <PromptBudgetHint text={persona} t={tMarket} />
         {!continuous ? <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
           {/* Missing input keeps the button enabled (config-form D1): a click names each missing field under it and
               moves focus to the first one. */}
@@ -1462,7 +1507,40 @@ export function CreateSubagentCard({
       })),
     };
   });
+  const skillsByName = new Map((authoringSkills ?? []).map((skill) => [skill.name, skill]));
+  const selectedSkillNames = boundSkills.map((grant) => grant.skill_ref.name);
+  // The Skills tab offers what Configure offers; a creation is private, so Skills limited to 仅自己 can be added too.
+  const cardPickerSkills = (authoringSkills ?? []).map((skill) => pickerSkillFromAuthoring(skill, locale, {
+    toolName: (ref) => toolLabel(ref),
+    unavailableLabel: !skill.allowed_audiences.includes("private")
+      ? tMarket("release_skill_audience_reason", { audience: tMarket("release_audience_private") })
+      : (skill.required_skills ?? []).every((name) => skillsByName.has(name)) ? null : tMarket("release_skill_dependency_unavailable_short"),
+  }));
   const applyCardPicks = (staged: CapabilityPickerStaged) => {
+    // A Skill brings the Skills it requires, with their exact grants, as in Configure.
+    const namesToAdd = new Set<string>();
+    let dependencyMissing = false;
+    for (const name of staged.skillNames) {
+      const pending = new Set<string>();
+      const visit = (skillName: string): boolean => {
+        if (selectedSkillNames.includes(skillName) || namesToAdd.has(skillName) || pending.has(skillName)) return true;
+        const skill = skillsByName.get(skillName);
+        if (!skill?.grant) return false;
+        pending.add(skillName);
+        return (skill.required_skills ?? []).every(visit);
+      };
+      if (visit(name)) for (const skillName of pending) namesToAdd.add(skillName);
+      else dependencyMissing = true;
+    }
+    if (namesToAdd.size) {
+      setBoundSkills((items) => {
+        const next = new Map(items.map((grant) => [grant.skill_ref.name, grant]));
+        for (const skillName of namesToAdd) next.set(skillName, skillsByName.get(skillName)!.grant);
+        return [...next.values()].sort((left, right) => left.skill_ref.name.localeCompare(right.skill_ref.name));
+      });
+      setTextOnlyConfirmed(false);
+    }
+    if (dependencyMissing) setError(shownError(tMarket("release_skill_dependency_unavailable")));
     const kinds = new Map(cardPickerPlugins.map((plugin) => [plugin.id, plugin.kind]));
     setBuiltinPlugins((items) => [...new Set([...items, ...staged.pluginIds.filter((id) => kinds.get(id) === "builtin")])].sort());
     setBoundPlugins((items) => [...new Set([...items, ...staged.pluginIds.filter((id) => kinds.get(id) === "team")])]);
@@ -1520,7 +1598,7 @@ export function CreateSubagentCard({
         ) : null}
         {builtinPluginPicker}
         {unifiedDraftEnabled && !isEditing && sel.size === 0 && !hasBoundResources && emptyToolsAllowed ? (
-          <Checkbox checked={textOnlyConfirmed} onCheckedChange={setTextOnlyConfirmed} label={t("draft_text_only_confirm")} />
+          <Checkbox checked={textOnlyConfirmed} onCheckedChange={setTextOnlyConfirmed} label={v2t("text_only_confirm")} />
         ) : null}
         {unifiedDraftEnabled && !isEditing && hasBoundResources ? (
           <div style={{ display: "grid", gap: 8 }}>
@@ -1608,11 +1686,7 @@ export function CreateSubagentCard({
   function renderConfigure() {
     return (
       <div className="bh-scroll" style={{ padding: "16px 18px 16px", display: "flex", flexDirection: "column", gap: 16 }}>
-        {/* Neither can be changed here: each is shown as a value with the reason. */}
-        <Field id={modelId} label={t("model_label")} readOnly={{ reason: t("model_only_tier") }}>
-          {t("model_analyst_option")}
-        </Field>
-
+        {/* Cannot be changed here: shown as a value with the reason. */}
         <Field id={visibilityId} label={t("visibility_label")}
           readOnly={{ reason: isEditing ? t("hint_immutable") : t("create_private_hint") }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 9, color: "var(--c-ink-2)" }}>
@@ -1640,10 +1714,10 @@ export function CreateSubagentCard({
         </section>
 
         <Disclosure appearance="card" open={schemaOpen} onOpenChange={setSchemaOpen}
-          summary={<><span>{t("schema_label")}</span> <span className="settings-field__marker">{t("optional")}</span></>}
+          summary={<><span>{v2t("advanced_output")}</span> <span className="settings-field__marker">{t("optional")}</span></>}
           meta={!schemaOpen ? t("schema_default") : undefined}>
           {/* Named by the disclosure's own label. */}
-          <Textarea mono className="bh-scroll" rows={6} value={schemaText} aria-label={t("schema_label")}
+          <Textarea mono className="bh-scroll" rows={6} value={schemaText} aria-label={v2t("advanced_output")}
             invalid={!schemaValid} aria-describedby={schemaHintId} onValueChange={setSchemaText}
             placeholder={'{\n  "type": "object",\n  "properties": {\n    "summary": { "type": "string" }\n  },\n  "required": ["summary"]\n}'} />
           <div id={schemaHintId} style={{ fontSize: "0.6875rem", color: schemaValid ? "var(--c-ink-4)" : "var(--c-err)", marginTop: 7 }}>
@@ -1750,26 +1824,22 @@ export function CreateSubagentCard({
     return pluginCatalog.find((item) => item.id === id)?.name ?? null;
   }
   const fieldLabel = (field: string): string => ({
-    name: t("slug_label"), display_name: t("display_label"), description: t("desc_label"), system_prompt: t("persona_label"),
+    name: t("slug_label"), display_name: tMarket("release_display_name"), description: tMarket("release_description"), system_prompt: v2t("field_instructions"),
     tool_refs: t("conflict_tools"), skill_grants: t("suggestion_field_skill_grants"), capability_ids: t("suggestion_field_capability_ids"),
-    builtin_plugin_ids: t("suggestion_field_builtin_plugin_ids"), model: t("model_label"), max_iterations: t("max_iters_label"), output_schema_text: t("schema_label"), output_schema: t("schema_label"),
-    text_only_confirmed: t("draft_text_only_confirm"),
+    builtin_plugin_ids: t("suggestion_field_builtin_plugin_ids"), max_iterations: t("max_iters_label"), output_schema_text: v2t("advanced_output"), output_schema: v2t("advanced_output"),
+    text_only_confirmed: v2t("text_only_confirm"),
   } as Record<string, string>)[field] ?? t("field_other");
   const formatField = (field: string, before: unknown, after: unknown): { before: ChangeValue; after: ChangeValue } => {
     if (field === "tool_refs") return formatListChange(before, after, { label: toolLabel, unavailableLabel: t("tool_unavailable") });
     if (field === "skill_grants") return formatListChange(before, after, { unavailableLabel: t("bound_resource_unavailable") });
     if (field === "capability_ids" || field === "builtin_plugin_ids") return formatListChange(before, after, { label: pluginLabel, unavailableLabel: t("bound_resource_unavailable") });
-    if (field === "model") {
-      const label = (value: string) => (value === "analyst" ? t("model_analyst_option") : value);
-      return { before: formatChangeValue("enum", before, { label }), after: formatChangeValue("enum", after, { label }) };
-    }
     if (field === "max_iterations") return { before: formatChangeValue("number", before, { locale }), after: formatChangeValue("number", after, { locale }) };
     if (field === "text_only_confirmed") return { before: formatChangeValue("toggle", before), after: formatChangeValue("toggle", after) };
     return { before: formatChangeValue("text", before), after: formatChangeValue("text", after) };
   };
   const currentField = (field: string): unknown => ({
     name: slug.trim(), display_name: displayName.trim(), description: desc.trim(), system_prompt: persona.trim(),
-    tool_refs: [...sel].sort(), skill_grants: boundSkills, capability_ids: boundPlugins, builtin_plugin_ids: builtinPlugins, model, max_iterations: iters,
+    tool_refs: [...sel].sort(), skill_grants: boundSkills, capability_ids: boundPlugins, builtin_plugin_ids: builtinPlugins, max_iterations: iters,
     output_schema_text: schemaText, text_only_confirmed: textOnlyConfirmed,
   } as Record<string, unknown>)[field];
   const suggestionFor = (fields: string[]) => {
@@ -1789,7 +1859,6 @@ export function CreateSubagentCard({
   function conflictValue(key: ManualConflictField, definition: Partial<ManualSubagentDraftDefinition>, textOnly: boolean): unknown {
     if (key === "text_only_confirmed") return textOnly;
     if (key === "output_schema_text") return definition.output_schema_text ?? (definition.output_schema ? JSON.stringify(definition.output_schema, null, 2) : "");
-    if (key === "model") return definition.model ?? "analyst";
     if (key === "max_iterations") return definition.max_iterations ?? 12;
     return definition[key as keyof ManualSubagentDraftDefinition];
   }
@@ -1828,6 +1897,8 @@ export function CreateSubagentCard({
               visibility: savedAgent.visibility,
             }} readFailed={receiptReadFailed} onRetry={() => setReceiptReadEpoch((value) => value + 1)}
             onManage={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}`)}
+            // With the Configure form (IA P3 F4), the next step is the same form in edit mode: My Agents › 配置.
+            onOpenConfig={configFormOn ? () => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config`) : undefined}
             evaluateHref={`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=evaluate`}
             whoHref={`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config&config_section=who`}
             onUse={canDirectUse && (!recoveredAgent || recoveredAgent.actions.bring_to_web_chat) ? () => { void confirmCanvasNavigation().then((allowed) => {
@@ -1837,22 +1908,28 @@ export function CreateSubagentCard({
       );
     }
 
+    // In the form's order: 它做什么, 它能用什么, 更多设置.
     const missing = [
-      !desc.trim() ? t("desc_label") : null,
-      !persona.trim() ? t("persona_label") : null,
-      !nameValid ? t("slug_label") : null,
+      !displayValid ? tMarket("release_display_name") : null,
+      !desc.trim() ? tMarket("release_description") : null,
+      !persona.trim() ? v2t("field_instructions") : null,
       toolRequiredBlocking ? t("missing_resources") : null,
-      !schemaValid ? t("schema_label") : null,
+      !nameValid ? t("slug_label") : null,
+      !schemaValid ? v2t("advanced_output") : null,
     ].filter((item): item is string => Boolean(item));
     const confirmationNeeded = !missing.length && unifiedDraftEnabled && (
       sel.size === 0 && !hasBoundResources && !textOnlyConfirmed && emptyToolsAllowed ? t("create_missing_text_only") : null);
+    // Missing input keeps 创建私有智能体 enabled (config-form D1): a click names each missing field under it and moves
+    // focus to the first one, instead of a greyed button.
+    const needsInput = missing.length > 0 || confirmationNeeded !== null;
     const creating = busy && finalizingRef.current;
     const footerMessage = creating ? t("creating_detail")
       : manualConflict ? t("conflict_footer")
         : missing.length ? t("create_missing", { fields: missing.join(t("list_separator")) })
           : confirmationNeeded ?? t("create_private_footer");
-    const footerTone = creating || (!missing.length && !confirmationNeeded) ? "neutral" : missing.length && triedCreate ? "danger" : "warning";
-    const blocked = busy || externalBusy || !canSubmit || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || readOnly;
+    const footerTone = creating || !needsInput ? "neutral" : triedCreate ? "danger" : "warning";
+    const blocked = busy || externalBusy || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || readOnly
+      || (!needsInput && !canSubmit);
     const footer = readOnly ? null : (
       <CanvasObjectFooter
         message={footerMessage}
@@ -1863,16 +1940,165 @@ export function CreateSubagentCard({
           label: t("canvas_private_create"),
           busy: creating,
           disabled: blocked && !creating,
-          disabledReason: missing.length || confirmationNeeded ? footerMessage : undefined,
-          onClick: () => { setTriedCreate(true); setTriedDescribeNext(true); void doSubmit(); },
+          onClick: () => {
+            setTriedCreate(true);
+            setTriedDescribeNext(true);
+            if (needsInput) { focusFirstInvalid(); return; }
+            void doSubmit();
+          },
         }}
       />
     );
-    const selectedRefs = [...sel].sort();
     const selectedConnections = teamConnections
       .map((connection) => ({ connection, picked: connection.tools.filter((tool) => sel.has(tool.tool_name)).length }))
       .filter(({ picked }) => picked > 0);
-    const connectionRefs = new Set(selectedConnections.flatMap(({ connection }) => connection.tools.map((tool) => tool.tool_name)));
+    // 它能用什么 as Configure shows it (IA P3 F2): the same groups, rows and words, built from this draft.
+    const allPlugins = pluginsFromCatalog(pluginSection, locale);
+    const selectedPluginIds = new Set([...builtinPlugins, ...boundPlugins]);
+    const pickedPlugins = allPlugins.filter((plugin) => selectedPluginIds.has(plugin.id));
+    const unknownPluginIds = [...builtinPlugins, ...boundPlugins].filter((id) => !allPlugins.some((plugin) => plugin.id === id));
+    const removePlugin = (id: string) => (id.startsWith("builtin:")
+      ? setBuiltinPlugins((items) => items.filter((item) => item !== id))
+      : setBoundPlugins((items) => items.filter((item) => item !== id)));
+    const pluginBroughtBy = new Map<string, string>();
+    for (const plugin of pickedPlugins) for (const ref of plugin.tools) if (!pluginBroughtBy.has(ref)) pluginBroughtBy.set(ref, plugin.name);
+    const riskLabel = (risk: string | undefined) => (risk && risk !== "read" ? tMarket(`release_risk_${risk}` as never) : null);
+    const nativeSelected = [...sel].filter((ref) => nativeTools.includes(ref)).sort();
+    const usableToolCount = new Set([...[...sel].filter((ref) => !staleSel.includes(ref)), ...pluginBroughtBy.keys()]).size;
+    const skillRows = boundSkills.map((grant) => {
+      const name = grant.skill_ref.name;
+      const skill = skillsByName.get(name);
+      const title = skill ? authoringSkillTitle(skill, locale) : name;
+      const requiredBy = boundSkills.map((item) => skillsByName.get(item.skill_ref.name))
+        .filter((candidate): candidate is AgentAuthoringSkill => Boolean(candidate && (candidate.required_skills ?? []).includes(name)))
+        .map((candidate) => authoringSkillTitle(candidate, locale));
+      // A Skill the catalog no longer offers is marked once the catalog has been read, as Configure marks it.
+      const missing = !skill && authoringSkills !== null;
+      return <ConfigRow key={`skill:${grant.skill_ref.kind}:${grant.skill_ref.id}`} title={title} tone={missing ? "warning" : undefined}
+        meta={skill ? authoringSkillDescription(skill, locale) || tMarket("release_skill_fallback") : missing ? tMarket("release_remove_to_publish") : undefined}
+        action={<RemoveButton name={title} disabled={requiredBy.length > 0}
+          reason={requiredBy.length ? tMarket("release_required_by_skills", { skills: requiredBy.join(t("list_separator")) }) : undefined}
+          onRemove={() => setBoundSkills((items) => items.filter((item) => item !== grant))} />} />;
+    });
+    const usesGroups = {
+      plugins: { count: pickedPlugins.length + unknownPluginIds.length, rows: [
+        ...pickedPlugins.map((plugin) => (
+          <ConfigRow key={`plugin:${plugin.id}`} title={plugin.name} meta={v2t(plugin.guidance ? "plugin_meta_guidance" : "plugin_meta", { count: plugin.tools.length })}
+            action={<RemoveButton name={plugin.name} onRemove={() => removePlugin(plugin.id)} />}>
+            <UsesPluginContents plugin={plugin} tools={plugin.tools.map((ref) => ({ ref, name: toolLabel(ref), risk: riskByRef.get(ref) }))} />
+          </ConfigRow>
+        )),
+        ...unknownPluginIds.map((id) => {
+          const name = pluginLabel(id) ?? t("bound_resource_unavailable");
+          return <ConfigRow key={`plugin:${id}`} title={name} action={<RemoveButton name={name} onRemove={() => removePlugin(id)} />} />;
+        }),
+      ] },
+      tools: {
+        count: nativeSelected.length + staleSel.length + selectedConnections.length,
+        countLabel: v2t("tools_usable", { count: usableToolCount }),
+        builtin: builtinToolSections(allPlugins, nativeSelected, (ref) => ref).map((section) => ({ key: section.key, name: section.name, rows: section.tools.map((ref) => {
+          const plugin = pluginBroughtBy.get(ref);
+          const meta = [riskLabel(riskByRef.get(ref)), plugin ? v2t("tool_also_in_plugin", { name: plugin }) : null].filter(Boolean).join(" · ") || undefined;
+          return <ConfigRow key={`tool:${ref}`} title={toolLabel(ref)} meta={meta} action={<RemoveButton name={toolLabel(ref)} onRemove={() => toggle(ref)} />} />;
+        }) })),
+        missing: staleSel.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={tMarket("release_remove_to_publish")} action={<RemoveButton name={ref} onRemove={() => toggle(ref)} />} />),
+        connections: selectedConnections.map(({ connection, picked }) => {
+          const name = connection.name ?? t("connection_unnamed");
+          const locked = connection.tools.find((tool) => !isSelectableTeamTool(tool));
+          const meta = [
+            tMarket("version_config_connection_capabilities", { count: connection.tools.length }),
+            picked < connection.tools.length ? t("connection_partial", { k: picked }) : null,
+            locked ? riskT(toolSelectionLockedReasonKey(locked.locked_reason ?? "")) : null,
+          ].filter(Boolean).join(" · ");
+          return <ConfigRow key={`connection:${connection.id}`} title={name} meta={meta} action={<RemoveButton name={name} onRemove={() => setConnection(connection, false)} />}>
+            <UsesContents summary={v2t("connection_contents")} tools={connection.tools.map((tool) => ({ ref: tool.tool_name, name: teamToolLabel(tool), risk: tool.risk ?? riskByRef.get(tool.tool_name) }))} />
+          </ConfigRow>;
+        }),
+      },
+      skills: { count: boundSkills.length, rows: skillRows },
+    };
+    const anyResource = sel.size > 0 || hasBoundResources;
+    // The Configure form in its new mode (IA P3 F4), editing this draft through the adapter.
+    const configForm = (catalogValue: AgentAuthoringCatalog) => {
+      const formValue = agentConfigValueFromDraft({
+        name: slug, display_name: displayName, description: desc, system_prompt: persona, tool_refs: [...sel],
+        skill_grants: boundSkills, capability_ids: boundPlugins, builtin_plugin_ids: builtinPlugins,
+        model, max_iterations: iters, output_schema_text: schemaText,
+      }, { locale });
+      const changeForm = (patch: Partial<AgentConfigFormValue>) => {
+        let nextValue: AgentConfigFormValue = { ...formValue, ...patch };
+        // A connection removed on its own (one the catalog no longer has) takes its Tools with it: the draft stores Tools.
+        if ("toolConnectionIds" in patch && !("toolRefs" in patch)) {
+          const removed = formValue.toolConnectionIds.filter((id) => !nextValue.toolConnectionIds.includes(id));
+          nextValue = { ...nextValue, toolRefs: nextValue.toolRefs.filter((ref) => !removed.some((id) => ref.startsWith(`teammcp.${id}.`))) };
+        }
+        const next = draftDefinitionFromAgentConfigValue(nextValue);
+        if ("identifier" in patch) { setSlugEdited(true); setSlug(next.name); }
+        if ("displayName" in patch) setDisplayName(next.display_name);
+        if ("description" in patch) setDesc(next.description);
+        if ("systemPrompt" in patch) setPersona(next.system_prompt);
+        if ("outputSchema" in patch) setSchemaText(next.output_schema_text ?? "");
+        if ("toolRefs" in patch || "toolConnectionIds" in patch) setSel(new Set(next.tool_refs ?? []));
+        if ("skillGrants" in patch) setBoundSkills(next.skill_grants ?? []);
+        if ("pluginIds" in patch) setBoundPlugins(next.capability_ids ?? []);
+        if ("builtinPluginIds" in patch) setBuiltinPlugins(next.builtin_plugin_ids ?? []);
+        // Adding a resource ends the text-only choice; removing everything again asks for it again (IA P3 F3).
+        if (agentConfigHasResources(nextValue) && !agentConfigHasResources(formValue)) setTextOnlyConfirmed(false);
+      };
+      const usesProblem = !triedCreate ? null : toolRequiredBlocking ? tMarket("release_capability_required")
+        : sel.size === 0 && !hasBoundResources && emptyToolsAllowed && !textOnlyConfirmed ? t("create_missing_text_only") : null;
+      const errors = {
+        displayName: triedDescribeNext && !displayValid ? t("display_required") : null,
+        description: triedDescribeNext && !desc.trim() ? t("desc_required") : null,
+        systemPrompt: !persona.trim() && (personaTouched || triedDescribeNext) ? t("persona_required") : null,
+        identifier: (slugEdited || triedCreate) && !nameValid ? t("slug_invalid") : null,
+        uses: usesProblem,
+      };
+      const suggestionRows = (fields: string[]) => aiSuggestions ? (
+        <AgentDraftSuggestionFieldRows model={aiSuggestions} decisions={suggestionDecisions} fields={fields} idBase={canvasIdBase}
+          label={fieldLabel} current={currentField} format={formatField} />
+      ) : null;
+      const annotations: Partial<Record<AgentConfigFieldKey, { detail: React.ReactNode }>> = {
+        displayName: { detail: suggestionRows(["display_name"]) },
+        description: { detail: suggestionRows(["description"]) },
+        systemPrompt: { detail: suggestionRows(["system_prompt"]) },
+        uses: { detail: suggestionRows(["builtin_plugin_ids", "tool_refs", "skill_grants", "capability_ids"]) },
+        identifier: { detail: suggestionRows(["name"]) },
+        outputSchema: { detail: suggestionRows(["output_schema_text"]) },
+      };
+      return (
+        <AgentConfigForm
+          mode="new"
+          idBase={canvasIdBase}
+          value={formValue}
+          onChange={changeForm}
+          catalog={catalogValue}
+          errors={errors}
+          annotations={annotations}
+          sections={{
+            closed: closedConfigSections,
+            onToggle: (section) => setClosedConfigSections((current) => {
+              const next = new Set(current);
+              if (next.has(section)) next.delete(section); else next.add(section);
+              return next;
+            }),
+            onOpen: (section) => {
+              setClosedConfigSections((current) => new Set([...current].filter((item) => item !== section)));
+              window.requestAnimationFrame(() => document.getElementById(`${canvasIdBase}-config-${section}`)?.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+            },
+            problems: triedCreate ? {
+              does: !displayValid ? tMarket("release_display_name_required") : !desc.trim() ? tMarket("release_description_required") : !persona.trim() ? t("persona_required") : null,
+              uses: usesProblem,
+              more: !nameValid ? t("slug_invalid") : !schemaValid ? t("schema_invalid_hint") : null,
+            } : undefined,
+          }}
+          textOnly={{ confirmed: textOnlyConfirmed, onChange: setTextOnlyConfirmed }}
+          picker={{ open: capabilityPickerOpen, onOpenChange: setCapabilityPickerOpen }}
+          onSkillDependencyMissing={() => setError(shownError(tMarket("release_skill_dependency_unavailable")))}
+          onFieldBlur={(field) => { if (field === "systemPrompt") setPersonaTouched(true); }}
+        />
+      );
+    };
     return (
       <CanvasObjectSurface labelledBy={titleId} toolbar={toolbar} footer={footer} busy={busy || externalBusy}>
         <CanvasObjectHeader
@@ -1883,7 +2109,8 @@ export function CreateSubagentCard({
           subtitle={t(chatDraftEditEnabled ? "canvas_edit_connected" : "canvas_edit_manual")}
         />
         {aiSuggestions ? (
-          <AgentDraftSuggestions model={aiSuggestions} idBase={canvasIdBase} label={fieldLabel} current={currentField} format={formatField} />
+          <AgentDraftSuggestions model={aiSuggestions} idBase={canvasIdBase} label={fieldLabel} current={currentField} format={formatField}
+            decisions={configFormOn ? suggestionDecisions : undefined} fieldRows={!configFormOn} />
         ) : null}
         {unknownSave ? (
           <StateBlock
@@ -1920,159 +2147,127 @@ export function CreateSubagentCard({
             })}
           </CanvasSection>
         ) : null}
-        <fieldset disabled={busy || externalBusy || readOnly} className={canvasStyles.fieldsetContents}>
-          <CanvasSection labelledBy={`${canvasIdBase}-basic`}>
-            <SectionHeading id={`${canvasIdBase}-basic`} title={t("section_basic")} />
-            <div className={canvasStyles.fields}>
-              <Field id={displayId} label={t("display_label")} marker="optional" hint={t("display_hint")} suggestion={suggestionFor(["display_name"])}>
-                <Input value={displayName} maxLength={MAX_DISPLAY} placeholder={t("display_placeholder")} onValueChange={setDisplayName} />
-              </Field>
-              <Field id={descId} label={t("desc_label")} hint={t("desc_hint")} suggestion={suggestionFor(["description"])}
-                error={triedDescribeNext && !desc.trim() ? t("desc_required") : undefined}>
-                <Textarea rows={2} value={desc} maxLength={MAX_DESC} placeholder={t("desc_placeholder")} onValueChange={setDesc} />
-              </Field>
-              <Field id={personaId} label={t("persona_label")} suggestion={suggestionFor(["system_prompt"])}
-                error={!persona.trim() && (personaTouched || triedDescribeNext) ? t("persona_required") : undefined}>
-                <Textarea rows={5} value={persona} maxLength={MAX_PROMPT} placeholder={t("persona_placeholder")}
-                  onBlur={() => setPersonaTouched(true)} onValueChange={setPersona} />
-              </Field>
-            </div>
-          </CanvasSection>
-
-          <CanvasSection labelledBy={`${canvasIdBase}-tools`}>
-            <SectionHeading
-              id={`${canvasIdBase}-tools`}
-              title={t("section_tools")}
-              count={resourceSummary(localResourceCounts)}
-              action={sharedPickerOn ? (
-                <Button size="sm" variant="secondary" onClick={() => setCapabilityPickerOpen(true)}>
-                  <PlusIcon size={14} aria-hidden />{t("tools_add")}
-                </Button>
-              ) : (
-                <Button size="sm" variant="ghost" aria-expanded={toolPickerOpen} aria-controls={`${canvasIdBase}-picker`} onClick={() => setToolPickerOpen((value) => !value)}>
-                  {toolPickerOpen ? t("tools_done") : <><PlusIcon size={14} aria-hidden />{t("tools_add")}</>}
-                </Button>
-              )}
-            />
-            {(() => {
-              const badge = suggestionFor(["tool_refs", "skill_grants", "capability_ids"]);
-              return badge ? <span className={canvasStyles.alignStart}><SuggestionBadge label={badge.label} onReveal={badge.onReveal} /></span> : null;
-            })()}
-            {selectedRefs.length || boundSkills.length || boundPlugins.length || builtinPlugins.length ? (
-              <div className={canvasStyles.chips}>
-                {selectedConnections.map(({ connection, picked }) => {
-                  const name = connection.name ?? t("connection_unnamed");
-                  const label = picked === connection.tools.length
-                    ? t("connection_chip", { name, n: picked })
-                    : t("connection_chip_partial", { name, k: picked, n: connection.tools.length });
-                  return (
-                    <span key={`connection:${connection.id}`} className={canvasStyles.chip}>
-                      {label}
-                      <IconButton size="sm" label={t("tool_remove", { name })} icon={<XIcon />} onClick={() => setConnection(connection, false)} />
-                    </span>
-                  );
-                })}
-                {selectedRefs.filter((ref) => !connectionRefs.has(ref)).map((ref) => (
-                  <span key={ref} className={canvasStyles.chip} data-tone={staleSel.includes(ref) ? "warning" : undefined}>
-                    {toolLabel(ref)}
-                    <IconButton size="sm" label={t("tool_remove", { name: toolLabel(ref) })} icon={<XIcon />} onClick={() => toggle(ref)} />
-                  </span>
-                ))}
-                {boundSkills.map((grant) => (
-                  <span key={`${grant.skill_ref.kind}:${grant.skill_ref.id}`} className={canvasStyles.chip}>
-                    {grant.skill_ref.name}
-                    <IconButton size="sm" label={t("tool_remove", { name: grant.skill_ref.name })} icon={<XIcon />}
-                      onClick={() => setBoundSkills((items) => items.filter((item) => item !== grant))} />
-                  </span>
-                ))}
-                {builtinPlugins.map((id) => (
-                  <span key={id} className={canvasStyles.chip}>
-                    {pluginLabel(id) ?? t("bound_resource_unavailable")}
-                    <IconButton size="sm" label={t("tool_remove", { name: pluginLabel(id) ?? t("bound_resource_unavailable") })} icon={<XIcon />}
-                      onClick={() => setBuiltinPlugins((items) => items.filter((item) => item !== id))} />
-                  </span>
-                ))}
-                {boundPlugins.map((id) => (
-                  <span key={id} className={canvasStyles.chip}>
-                    {pluginLabel(id) ?? t("bound_resource_unavailable")}
-                    <IconButton size="sm" label={t("tool_remove", { name: pluginLabel(id) ?? t("bound_resource_unavailable") })} icon={<XIcon />}
-                      onClick={() => setBoundPlugins((items) => items.filter((item) => item !== id))} />
-                  </span>
-                ))}
+        {configFormOn && authoringCatalog !== "failed" ? (
+          <fieldset disabled={busy || externalBusy || readOnly} className={canvasStyles.fieldsetContents}>
+            {authoringCatalog === "loading" ? <p className={canvasStyles.hint}>{t("loading")}</p> : configForm(authoringCatalog)}
+          </fieldset>
+        ) : <>
+          <fieldset disabled={busy || externalBusy || readOnly} className={canvasStyles.fieldsetContents}>
+            {/* Configure's sections and field names (IA P3 F1): creating is the first draft of that form. */}
+            <CanvasSection labelledBy={`${canvasIdBase}-does`}>
+              <SectionHeading id={`${canvasIdBase}-does`} title={v2t("section_does")} />
+              <div className={canvasStyles.fields}>
+                <Field id={displayId} label={tMarket("release_display_name")} suggestion={suggestionFor(["display_name"])}
+                  error={triedDescribeNext && !displayValid ? t("display_required") : undefined}>
+                  <Input value={displayName} maxLength={MAX_DISPLAY} placeholder={t("display_placeholder")} onValueChange={setDisplayName} />
+                </Field>
+                <Field id={descId} label={tMarket("release_description")} hint={v2t("description_helper_shared")} suggestion={suggestionFor(["description"])}
+                  error={triedDescribeNext && !desc.trim() ? t("desc_required") : undefined}>
+                  <Textarea rows={2} value={desc} maxLength={MAX_DESC} placeholder={t("desc_placeholder")} onValueChange={setDesc} />
+                </Field>
+                <Field id={personaId} label={v2t("field_instructions")} suggestion={suggestionFor(["system_prompt"])}
+                  error={!persona.trim() && (personaTouched || triedDescribeNext) ? t("persona_required") : undefined}>
+                  <Textarea rows={5} value={persona} maxLength={MAX_PROMPT} placeholder={t("persona_placeholder")}
+                    onBlur={() => setPersonaTouched(true)} onValueChange={setPersona} />
+                </Field>
+                <PromptBudgetHint text={persona} t={tMarket} />
               </div>
-            ) : hasBoundResources ? null : (
-              <p className={canvasStyles.hint}>{emptyToolsAllowed ? t("text_only_hint") : catalog ? t("tool_required_hint") : t("loading")}</p>
-            )}
-            {sharedPickerOn ? null : builtinPluginPicker}
-            {capabilityPickerOpen ? (
-              <CapabilityPicker
-                tabs={cardPickerPlugins.length ? ["plugins", "tools"] : ["tools"]}
-                plugins={cardPickerPlugins}
-                builtinTools={nativeTools.map((name) => ({ ref: name, name: nativeMeta(name).title, description: nativeMeta(name).desc, risk: riskByRef.get(name) ?? "read", selectable: true }))}
-                connections={cardPickerConnections}
-                skills={[]}
-                selected={{
-                  pluginIds: new Set([...builtinPlugins, ...boundPlugins]),
-                  toolRefs: sel,
-                  connectionIds: new Set(teamConnections.filter((connection) => connection.tools.some((tool) => sel.has(tool.tool_name))).map((connection) => connection.id)),
-                  skillNames: new Set(),
-                }}
-                manageLinks={{ plugins: "/capabilities/plugins/", connections: "/capabilities/tools/" }}
-                onConfirm={applyCardPicks}
-                onClose={() => setCapabilityPickerOpen(false)}
+            </CanvasSection>
+            <CanvasSection labelledBy={`${canvasIdBase}-tools`}>
+              <SectionHeading
+                id={`${canvasIdBase}-tools`}
+                title={v2t("section_uses")}
+                count={resourceSummary(localResourceCounts)}
+                action={sharedPickerOn ? (
+                  <Button size="sm" variant="secondary" onClick={() => setCapabilityPickerOpen(true)}>
+                    <PlusIcon size={14} aria-hidden />{v2t("uses_add")}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="ghost" aria-expanded={toolPickerOpen} aria-controls={`${canvasIdBase}-picker`} onClick={() => setToolPickerOpen((value) => !value)}>
+                    {toolPickerOpen ? t("tools_done") : <><PlusIcon size={14} aria-hidden />{v2t("uses_add")}</>}
+                  </Button>
+                )}
               />
-            ) : null}
-            {unifiedDraftEnabled && sel.size === 0 && !hasBoundResources && emptyToolsAllowed ? (
-              <Checkbox checked={textOnlyConfirmed} onCheckedChange={setTextOnlyConfirmed} label={t("draft_text_only_confirm")} />
-            ) : null}
-            {approvalLockedSelected ? <Banner layout="inline">{t("retained_approval_warning")}</Banner> : null}
-            {writeSelected ? <p className={canvasStyles.consequence}>{writeConsequence}</p> : null}
-            {catalogErr ? <Banner tone="error" layout="inline" actions={<ErrorDiagnosticsInline error={catalogErr.error} surface="settings" />}>{catalogErr.message}</Banner> : null}
-            {toolPickerOpen && !sharedPickerOn ? (
-              <div id={`${canvasIdBase}-picker`} className={canvasStyles.picker}>
-                <SearchField label={t("search_tools")} value={filter} onChange={setFilter} />
-                <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_team_connections")}>
-                  <span className={canvasStyles.pickerGroupTitle}>{t("group_team_connections")}</span>
-                  {teamConnectionsF.length ? teamConnectionsF.map((connection) => (
-                    <TeamConnectionRow key={connection.id} className={canvasStyles.connectionRow} connection={connection} selected={sel} onChange={setConnection} />
-                  )) : <span className={canvasStyles.hint}><SearchIcon size={14} aria-hidden /> {catalog ? t("no_match") : t("loading")}</span>}
+              {(() => {
+                const badge = suggestionFor(["tool_refs", "skill_grants", "capability_ids"]);
+                return badge ? <span className={canvasStyles.alignStart}><SuggestionBadge label={badge.label} onReveal={badge.onReveal} /></span> : null;
+              })()}
+              {anyResource ? (
+                <AgentUsesGroups idBase={`${canvasIdBase}-uses`} label={v2t("uses_selected")} {...usesGroups} />
+              ) : catalog || catalogErr ? (
+                // One text-only rule with Configure (IA P3 F3): the empty state promises text-only answers only where the
+                // Team allows an Agent without resources. The section heading carries the add button, so this has none.
+                <EmptyState layout="list" title={v2t("empty_title")} body={v2t(emptyToolsAllowed ? "empty_body" : "empty_body_required")} announce="off" />
+              ) : (
+                <p className={canvasStyles.hint}>{t("loading")}</p>
+              )}
+              {sharedPickerOn ? null : builtinPluginPicker}
+              {capabilityPickerOpen ? (
+                <CapabilityPicker
+                  tabs={cardPickerPlugins.length ? ["plugins", "tools", "skills"] : ["tools", "skills"]}
+                  plugins={cardPickerPlugins}
+                  builtinTools={nativeTools.map((name) => ({ ref: name, name: nativeMeta(name).title, description: nativeMeta(name).desc, risk: riskByRef.get(name) ?? "read", selectable: true }))}
+                  connections={cardPickerConnections}
+                  skills={cardPickerSkills}
+                  selected={{
+                    pluginIds: new Set([...builtinPlugins, ...boundPlugins]),
+                    toolRefs: sel,
+                    connectionIds: new Set(teamConnections.filter((connection) => connection.tools.some((tool) => sel.has(tool.tool_name))).map((connection) => connection.id)),
+                    skillNames: new Set(selectedSkillNames),
+                  }}
+                  manageLinks={{ plugins: "/capabilities/plugins/", connections: "/capabilities/tools/", skills: "/skills/" }}
+                  onConfirm={applyCardPicks}
+                  onClose={() => setCapabilityPickerOpen(false)}
+                />
+              ) : null}
+              {unifiedDraftEnabled && sel.size === 0 && !hasBoundResources && emptyToolsAllowed ? (
+                <Checkbox checked={textOnlyConfirmed} onCheckedChange={setTextOnlyConfirmed} label={v2t("text_only_confirm")} />
+              ) : null}
+              {approvalLockedSelected ? <Banner layout="inline">{t("retained_approval_warning")}</Banner> : null}
+              {writeSelected ? <p className={canvasStyles.consequence}>{writeConsequence}</p> : null}
+              {catalogErr ? <Banner tone="error" layout="inline" actions={<ErrorDiagnosticsInline error={catalogErr.error} surface="settings" />}>{catalogErr.message}</Banner> : null}
+              {toolPickerOpen && !sharedPickerOn ? (
+                <div id={`${canvasIdBase}-picker`} className={canvasStyles.picker}>
+                  <SearchField label={t("search_tools")} value={filter} onChange={setFilter} />
+                  <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_team_connections")}>
+                    <span className={canvasStyles.pickerGroupTitle}>{t("group_team_connections")}</span>
+                    {teamConnectionsF.length ? teamConnectionsF.map((connection) => (
+                      <TeamConnectionRow key={connection.id} className={canvasStyles.connectionRow} connection={connection} selected={sel} onChange={setConnection} />
+                    )) : <span className={canvasStyles.hint}><SearchIcon size={14} aria-hidden /> {catalog ? t("no_match") : t("loading")}</span>}
+                  </div>
+                  <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_native_tools")}>
+                    <span className={canvasStyles.pickerGroupTitle}>{t("group_native_tools")}</span>
+                    {nativeToolPicker ?? <span className={canvasStyles.hint}>{catalog ? t("no_match") : t("loading")}</span>}
+                  </div>
                 </div>
-                <div className={canvasStyles.pickerGroup} role="group" aria-label={t("group_native_tools")}>
-                  <span className={canvasStyles.pickerGroupTitle}>{t("group_native_tools")}</span>
-                  {nativeToolPicker ?? <span className={canvasStyles.hint}>{catalog ? t("no_match") : t("loading")}</span>}
+              ) : null}
+            </CanvasSection>
+  
+            <CanvasSection labelledBy={`${canvasIdBase}-who`}>
+              <SectionHeading id={`${canvasIdBase}-who`} title={v2t("section_who")} />
+              {/* Creation releases a private v1; sharing is a Configure change that is tested and approved (FR4). */}
+              <FieldRow title={tMarket("release_audience_private")} description={t("create_who_note")} control={null} />
+            </CanvasSection>
+  
+            <CanvasSection labelledBy={`${canvasIdBase}-more`}>
+              <SectionHeading id={`${canvasIdBase}-more`} title={v2t("section_more")} count={t("section_more_count")}
+                collapsible open={advancedOpen} controls={`${canvasIdBase}-more-body`} onToggle={() => setAdvancedOpen((value) => !value)} />
+              {advancedOpen ? (
+                <div id={`${canvasIdBase}-more-body`} className={canvasStyles.fields}>
+                  <Field id={slugId} label={t("slug_label")} hint={t("slug_hint")} suggestion={suggestionFor(["name"])}
+                    error={(slugEdited || triedCreate) && !nameValid ? t("slug_invalid") : undefined}>
+                    <Input mono value={slug}
+                      onValueChange={(value) => { setSlugEdited(true); setSlug(value.replace(/\s+/g, "-").toLowerCase()); }} />
+                  </Field>
+                  <Field id={`${canvasIdBase}-schema`} label={v2t("advanced_output")} marker="optional" suggestion={suggestionFor(["output_schema_text"])}
+                    hint={schemaValid ? t("schema_valid_hint") : undefined} error={schemaValid ? undefined : t("schema_invalid_hint")}>
+                    <Textarea mono rows={6} value={schemaText} onValueChange={setSchemaText} />
+                  </Field>
                 </div>
-              </div>
-            ) : null}
-          </CanvasSection>
-
-          <CanvasSection labelledBy={`${canvasIdBase}-run`}>
-            <SectionHeading id={`${canvasIdBase}-run`} title={t("section_run")} />
-            <div>
-              <FieldRow title={t("model_label")} description={t("model_only_tier")}
-                control={<span className={canvasStyles.readValue}>{t("model_analyst_option")}</span>} />
-              <FieldRow title={t("visibility_label")} description={t("create_private_hint")}
-                control={<span className={canvasStyles.readValue}>{t("vis_me")}</span>} />
-            </div>
-          </CanvasSection>
-
-          <CanvasSection labelledBy={`${canvasIdBase}-advanced`}>
-            <SectionHeading id={`${canvasIdBase}-advanced`} title={t("section_advanced")} count={t("section_advanced_count")}
-              collapsible open={advancedOpen} controls={`${canvasIdBase}-advanced-body`} onToggle={() => setAdvancedOpen((value) => !value)} />
-            {advancedOpen ? (
-              <div id={`${canvasIdBase}-advanced-body`} className={canvasStyles.fields}>
-                <Field id={slugId} label={t("slug_label")} hint={t("slug_hint")} suggestion={suggestionFor(["name"])}
-                  error={(slugEdited || triedCreate) && !nameValid ? t("slug_invalid") : undefined}>
-                  <Input mono value={slug}
-                    onValueChange={(value) => { setSlugEdited(true); setSlug(value.replace(/\s+/g, "-").toLowerCase()); }} />
-                </Field>
-                <Field id={`${canvasIdBase}-schema`} label={t("schema_label")} marker="optional" suggestion={suggestionFor(["output_schema_text"])}
-                  hint={schemaValid ? t("schema_valid_hint") : undefined} error={schemaValid ? undefined : t("schema_invalid_hint")}>
-                  <Textarea mono rows={6} value={schemaText} onValueChange={setSchemaText} />
-                </Field>
-              </div>
-            ) : null}
-          </CanvasSection>
-        </fieldset>
+              ) : null}
+            </CanvasSection>
+          </fieldset>
+        </>}
         {guardDialog}
       </CanvasObjectSurface>
     );
@@ -2086,7 +2281,6 @@ export function CreateSubagentCard({
         ["layers", resourceSummary(receiptResources ?? (recoveredAgent
           ? agentResourceCounts({ tool_refs: recoveredAgent.tool_refs })
           : { ...localResourceCounts, skills: localResourceCounts.skills + skillSel.size }))],
-        ["brain", t("chip_model")],
       ] as [string, string][]) : []),
       [teamVisible ? "globe" : "user", teamVisible ? t("chip_vis_team") : t("chip_vis_me")],
     ];
@@ -2184,9 +2378,9 @@ export function CreateSubagentCard({
         <div role="group" aria-label={t("conflict_title")} style={{ margin: "8px 18px", padding: 12, border: "1px solid var(--c-warn-line)", borderRadius: 8, background: "var(--c-warn-soft)" }}>
           <strong>{t("conflict_title")}</strong>
           <p style={{ margin: "6px 0 12px", fontSize: "0.75rem" }}>{t("conflict_description")}</p>
-          {conflictFields.map(({ key, label }) => (
+          {conflictFields.map(({ key }) => (
             <fieldset key={key} style={{ border: "1px solid var(--c-line)", borderRadius: 6, marginBottom: 8, padding: 8 }}>
-              <legend id={`${fieldId}-manual-conflict-${key}`}>{t(label as never)}</legend>
+              <legend id={`${fieldId}-manual-conflict-${key}`}>{fieldLabel(key)}</legend>
               {baselineConflictValues ? <div style={{ fontSize: "0.6875rem", color: "var(--c-ink-3)", marginBottom: 6 }}>
                 {t("conflict_baseline")}
                 <pre style={{ maxHeight: 100, overflow: "auto", whiteSpace: "pre-wrap", margin: "4px 0" }}>{baselineConflictValues[key]}</pre>

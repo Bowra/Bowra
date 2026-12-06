@@ -8,20 +8,31 @@ import { ErrorDiagnosticsInline, type ShownError, shownError } from "@/component
 import { AdminRouteState } from "@/components/shell/AdminRouteState";
 import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { AccessWhoCanHelpWhenEnabled } from "@/components/access/access-request-panel";
-import { ListRow, ListRows, useListRowsLayout } from "@/components/ui/list-rows";
 import { Disclosure } from "@/components/ui/disclosure";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { EmptyState } from "@/components/ui/state-block";
 import { useAuthRedirect } from "@/lib/auth/use-auth-redirect";
 import {
+  adminTurnTraceUrl,
   fetchAdminTurnSnapshot,
-  fetchTurnEvents,
+  fetchAdminTurnTrace,
   fetchTurnIds,
+  type AdminTurnTraceDTO,
   type MemoryPackSnapshotDTO,
-  type TurnEventDTO,
 } from "@/lib/api";
+import { appPath } from "@/lib/base-path";
+import { shouldPollTurnTrace, traceTime } from "@/lib/turn-execution-trace";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { useFileDownload } from "@/lib/use-file-download";
+import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
+
+import { TurnTrace } from "./turn-trace";
+
+const TRACE_POLL_MS = 2500;
+const PROMPT_SETTLE_MS = 15_000;
 
 export default function TurnsPage() {
   const tT = useTranslations("admin_turns");
@@ -29,7 +40,8 @@ export default function TurnsPage() {
   const [ids, setIds] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [events, setEvents] = useState<TurnEventDTO[]>([]);
+  const [trace, setTrace] = useState<AdminTurnTraceDTO | null>(null);
+  const [observedAt, setObservedAt] = useState(0);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [snapshot, setSnapshot] = useState<MemoryPackSnapshotDTO | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
@@ -37,9 +49,9 @@ export default function TurnsPage() {
   const [err, setErr] = useState<ShownError | null>(null);
   const initialTurnIdRef = useRef<string | null>(null);
   const initialTurnLoadedRef = useRef(false);
-  const loadRequestRef = useRef(0);
-  // At mobile widths (< 640), replace the event table with list rows (decision 12)
-  const listLayout = useListRowsLayout();
+  const activeLoadRef = useRef<AbortController | null>(null);
+  const latestLoadRef = useRef<AbortController | null>(null);
+  const [latestLoading, setLatestLoading] = useState(false);
 
   useEffect(() => {
     // Read initial id from the query string; defer actual loading until authentication succeeds.
@@ -54,51 +66,98 @@ export default function TurnsPage() {
 
   useEffect(() => {
     if (auth.status !== "authed") return;
-    fetchTurnIds(200).then(setIds).catch((e) => setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), e, { read: true }), e)));
-    // tT changes with language; fetch the list here only once when authentication becomes ready.
+    const controller = new AbortController();
+    void fetchTurnIds(200, controller.signal).then(
+      (recent) => {
+        if (!controller.signal.aborted) setIds((current) => [...new Set([...current, ...recent])].slice(0, 200));
+      },
+      (reason: unknown) => {
+        if (!controller.signal.aborted) setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), reason, { read: true }), reason));
+      },
+    );
+    return () => controller.abort();
+    // A locale change does not restart the recent list request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.status]);
 
-  const load = useCallback(async (tid: string) => {
-    const requestId = ++loadRequestRef.current;
+  useEffect(() => {
+    if (auth.status !== "authed") return;
+    return () => {
+      activeLoadRef.current?.abort();
+      latestLoadRef.current?.abort();
+      initialTurnLoadedRef.current = false;
+    };
+  }, [auth.status]);
+
+  const load = useCallback((tid: string) => {
+    activeLoadRef.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    activeLoadRef.current = controller;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("id") !== tid) {
+      url.searchParams.set("id", tid);
+      window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", url);
+    }
+
     setErr(null);
     setSelected(tid);
-    setEvents([]);
+    setTrace(null);
     setEventsLoading(true);
     setSnapshot(null);
     setSnapshotLoading(true);
     setSnapshotErr(null);
 
-    // Events and the optional memory snapshot are independent.  Each can
-    // render as soon as it resolves, but only while this remains the newest
-    // selection, so a slow previous turn cannot overwrite the highlighted row.
-    const eventsRequest = fetchTurnEvents(tid).then(
-      (value) => {
-        if (requestId !== loadRequestRef.current) return;
-        setEvents(value);
-        setEventsLoading(false);
-      },
-      (reason: unknown) => {
-        if (requestId !== loadRequestRef.current) return;
-        setErr(shownError(tT("events_failed_notice"), reason));
-        setEventsLoading(false);
-      },
-    );
-    // An accessible turn with no recorded snapshot returns an empty result.
-    const snapshotRequest = fetchAdminTurnSnapshot(tid).then(
-      (value) => {
-        if (requestId !== loadRequestRef.current) return;
-        setSnapshot(value);
-        setSnapshotLoading(false);
-      },
-      (reason: unknown) => {
-        if (requestId !== loadRequestRef.current) return;
-        setSnapshotErr(shownError(tT("snapshot_failed_notice"), reason));
-        setSnapshotLoading(false);
-      },
-    );
-    await Promise.all([eventsRequest, snapshotRequest]);
+    let pollTimer: number | undefined;
+    signal.addEventListener("abort", () => window.clearTimeout(pollTimer), { once: true });
+    async function readTrace() {
+      try {
+        const value = await fetchAdminTurnTrace(tid, signal);
+        if (signal.aborted) return;
+        setObservedAt(performance.now());
+        setTrace(value);
+        const lastEvent = traceTime(value.events.at(-1)?.occurred_at);
+        const serverNow = traceTime(value.server_now);
+        const recorderSettling = value.prompt_status === "available" && lastEvent !== undefined
+          && serverNow !== undefined && serverNow - lastEvent < PROMPT_SETTLE_MS;
+        if (shouldPollTurnTrace(value.events) || recorderSettling) pollTimer = window.setTimeout(readTrace, TRACE_POLL_MS);
+      } catch (reason) {
+        if (signal.aborted) return;
+        setTrace(null);
+        setErr(shownError(withHttpFailureReason(tT("events_failed_notice"), reason, { read: true }), reason));
+      } finally {
+        if (!signal.aborted) setEventsLoading(false);
+      }
+    }
+
+    void readTrace();
+    // The memory snapshot has its own access and can complete independently.
+    void fetchAdminTurnSnapshot(tid).then(
+      (value) => { if (!signal.aborted) setSnapshot(value); },
+      (reason: unknown) => { if (!signal.aborted) setSnapshotErr(shownError(tT("snapshot_failed_notice"), reason)); },
+    ).finally(() => { if (!signal.aborted) setSnapshotLoading(false); });
   }, [tT]);
+
+  async function viewLatest() {
+    setLatestLoading(true);
+    const request = new AbortController();
+    latestLoadRef.current = request;
+    const { signal } = request;
+    const previousLoad = activeLoadRef.current;
+    try {
+      const [latest] = await fetchTurnIds(1, signal);
+      if (signal.aborted || activeLoadRef.current !== previousLoad) return;
+      if (latest) {
+        setIds((current) => [latest, ...current.filter((id) => id !== latest)].slice(0, 200));
+        setQ(latest);
+        load(latest);
+      }
+    } catch (reason) {
+      if (!signal.aborted) setErr(shownError(withHttpFailureReason(tT("list_failed_notice"), reason, { read: true }), reason));
+    } finally {
+      if (!signal.aborted) setLatestLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (auth.status !== "authed") return;
@@ -151,36 +210,21 @@ export default function TurnsPage() {
           <SettingsPageHeader title={tT("title")} description={tT("lead")} />
 
           <div className="legacy-turns-toolbar">
-            <input
+            <Input
               type="text"
+              aria-label={tT("filter_placeholder")}
               placeholder={tT("filter_placeholder")}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="ui-input legacy-turns-filter"
+              onChange={(event) => setQ(event.target.value)}
+              className="legacy-turns-filter"
             />
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!q}
-              onClick={() => q && load(q)}
-            >
+            <Button variant="primary" disabled={!q.trim()} onClick={() => load(q.trim())}>
               {tT("load_btn")}
-            </button>
-            {/* C15: one-click "View latest" — picks the freshest turn from the
-                fetched ids so first-time visitors aren't stuck on a blank panel. */}
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={ids.length === 0}
-              onClick={() => {
-                if (ids.length > 0) {
-                  setQ(ids[0]);
-                  void load(ids[0]);
-                }
-              }}
-            >
+            </Button>
+            <Button loading={latestLoading} disabled={latestLoading} onClick={viewLatest}>
               {tT("view_latest_btn")}
-            </button>
+            </Button>
+            {selected && trace?.events.length ? <DownloadTrace key={selected} turnId={selected} /> : null}
           </div>
 
           {err ? (
@@ -195,18 +239,15 @@ export default function TurnsPage() {
                 {tT("recent", { n: ids.length })}
               </div>
               {filtered.map((tid) => (
-                <div
+                <Button
                   key={tid}
-                  role="button"
-                  tabIndex={0}
+                  variant="plain"
+                  aria-current={selected === tid ? "true" : undefined}
                   onClick={() => load(tid)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") load(tid);
-                  }}
                   className={`legacy-turns-id${selected === tid ? " is-selected" : ""}`}
                 >
                   {tid}
-                </div>
+                </Button>
               ))}
               {filtered.length === 0 ? (
                 <EmptyState kind="no-match" layout="inline" title={tT("no_match")} />
@@ -216,85 +257,17 @@ export default function TurnsPage() {
             <div className="legacy-turns-events">
               {!selected ? (
                 <EmptyState layout="list" announce="off" title={tT("select_hint")} />
-              ) : listLayout ? (
-                <>
-                  {eventsLoading ? (
-                    <LoadingSkeleton rows={4} label={tT("events_loading")} />
-                  ) : events.length === 0 && !err ? (
-                    <div data-testid="admin-replay-events-empty">
-                      <EmptyState layout="list" title={tT("events_empty")} />
-                    </div>
-                  ) : null}
-                  <ListRows label={tT("events_list_aria")} className="turns-event-rows">
-                    {events.map((e) => (
-                      <ListRow
-                        key={e.seq}
-                        title={
-                          <span className={`intent-badge ${badgeFor(e.event_type)}`}>
-                            <span className="ib-dot" />
-                            {e.event_type}
-                          </span>
-                        }
-                        subtitle={<span className="ui-tabular">#{e.seq} · {e.occurred_at.slice(11, 19)}</span>}
-                        detail={
-                          <pre className="legacy-turns-payload">
-                            {truncate(JSON.stringify(e.payload, null, 2), 400)}
-                          </pre>
-                        }
-                      />
-                    ))}
-                  </ListRows>
-                </>
-              ) : (
-                <table className="legacy-turns-table">
-                  <thead>
-                    <tr className="legacy-turns-head">
-                      <th className="legacy-turns-th">#</th>
-                      <th className="legacy-turns-th">{tT("col_event")}</th>
-                      <th className="legacy-turns-th">{tT("col_time")}</th>
-                      <th className="legacy-turns-th">{tT("col_payload")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {eventsLoading ? (
-                      <tr>
-                        <td
-                          colSpan={4}
-                          data-testid="admin-replay-events-loading"
-                          className="legacy-turns-state"
-                        >
-                          <LoadingSkeleton rows={4} label={tT("events_loading")} />
-                        </td>
-                      </tr>
-                    ) : events.length === 0 && !err ? (
-                      <tr>
-                        <td colSpan={4} data-testid="admin-replay-events-empty">
-                          <EmptyState layout="list" title={tT("events_empty")} />
-                        </td>
-                      </tr>
-                    ) : null}
-                    {events.map((e) => (
-                      <tr key={e.seq} className="legacy-turns-row">
-                        <td className="legacy-turns-td ui-tabular">{e.seq}</td>
-                        <td className="legacy-turns-td">
-                          <span className={`intent-badge ${badgeFor(e.event_type)}`}>
-                            <span className="ib-dot" />
-                            {e.event_type}
-                          </span>
-                        </td>
-                        <td className="legacy-turns-td legacy-turns-td--time ui-tabular">
-                          {e.occurred_at.slice(11, 19)}
-                        </td>
-                        <td className="legacy-turns-td">
-                          <pre className="legacy-turns-payload">
-                            {truncate(JSON.stringify(e.payload, null, 2), 400)}
-                          </pre>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+              ) : eventsLoading ? (
+                <div data-testid="admin-replay-events-loading">
+                  <LoadingSkeleton rows={4} label={tT("events_loading")} />
+                </div>
+              ) : trace?.events.length ? (
+                <TurnTrace events={trace.events} prompts={trace.prompts} promptStatus={trace.prompt_status} serverNow={trace.server_now} observedAt={observedAt} />
+              ) : !err ? (
+                <div data-testid="admin-replay-events-empty">
+                  <EmptyState layout="list" title={tT("events_empty")} />
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -312,6 +285,23 @@ export default function TurnsPage() {
   );
 }
 
+
+function DownloadTrace({ turnId }: { turnId: string }) {
+  const t = useTranslations("admin_turns");
+  const download = useFileDownload({
+    downloadUrl: appPath(adminTurnTraceUrl(turnId) + "/download"),
+    filename: `bowhead-turn-${turnId}.jsonl`,
+    mime: "application/x-ndjson",
+  });
+  return (
+    <>
+      <Button onClick={download.download} loading={download.status === "downloading"} disabled={download.status === "downloading"}>
+        {t("download_trace")}
+      </Button>
+      {download.status === "error" ? <Banner tone="error">{t("download_trace_failed")}</Banner> : null}
+    </>
+  );
+}
 
 function MemoryPackSnapshotPanel({
   snapshot,
@@ -382,17 +372,4 @@ function MemoryPackSnapshotPanel({
       )}
     </section>
   );
-}
-
-function badgeFor(event: string): string {
-  if (event.startsWith("canvas.")) return "compute";
-  if (event.startsWith("pycell.")) return "compute";
-  if (event.startsWith("approval.")) return "modeling";
-  if (event === "error" || event === "execution_failed") return "causal";
-  if (event === "tool_call" || event === "tool_result") return "comparison";
-  return "trend";
-}
-
-function truncate(s: string, n: number): string {
-  return s.length <= n ? s : `${s.slice(0, n)}…`;
 }

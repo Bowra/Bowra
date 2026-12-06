@@ -1400,13 +1400,10 @@
 .legacy-turns-filter {
   flex: 1 1 120px;
   min-width: 0;
-  padding: 6px 10px;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--radius-md);
 }
 .legacy-turns-layout {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: 12px;
 }
 .legacy-turns-ids {
@@ -1425,24 +1422,6 @@
   overflow: auto;
   border: var(--border-w, 1px) solid var(--c-line);
   border-radius: var(--radius-md);
-}
-.legacy-turns-table {
-  width: 100%;
-}
-.legacy-turns-th {
-  text-align: left;
-}
-.legacy-turns-state {
-  padding: 20px;
-  color: var(--text-muted);
-}
-.legacy-turns-td {
-  vertical-align: top;
-}
-.legacy-turns-payload {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-all;
 }
 .legacy-turns-snapshot {
   border: var(--border-w, 1px) solid var(--c-line);
@@ -5491,23 +5470,11 @@
 .ui-help-popover__body p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .ui-help-popover__body p:last-child { margin-bottom: 0; }
 
-/* Team settings · tools: the two task tabs (External tool sources / Built-in services). */
-.legacy-tools-tabs {
-  display: flex;
-  margin-bottom: 16px;
-}
+/* Team connections: the group count and the built-in services description. */
 .legacy-tools-tab-count {
   margin-left: 6px;
   color: var(--c-ink-3);
   font-weight: 400;
-}
-.legacy-tools-panel-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
 }
 .legacy-tools-panel-desc {
   flex: 1 1 280px;

@@ -32,7 +32,7 @@ from bowhead_gateway.dtos import TurnDTO
 from bowhead_gateway.main import create_app
 from bowhead_gateway.routes import turns as turns_routes
 from bowhead_gateway.settings import Settings
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 from bowhead_core import TurnLogStore
 from bowhead_core import metrics as core_metrics
@@ -185,8 +185,10 @@ async def test_v1_history_keeps_reader_reserved_marker_sequence_contiguous(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("requested_limit", [1, 200])
 async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
     monkeypatch: pytest.MonkeyPatch,
+    requested_limit: int,
 ) -> None:
     user = User(
         id="u_admin",
@@ -200,9 +202,10 @@ async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
             assert kwargs == {
                 "workspace_ids": ["ws_a"],
                 "user_id": None,
-                "limit": 200,
+                "limit": max(requested_limit, 25),
+                "offset": 0,
             }
-            return ["t_new", "t_hidden"]
+            return ["t_hidden", "t_new"]
 
     class Users:
         async def get_team_role(self, user_id: str, team_id: str):
@@ -237,7 +240,7 @@ async def test_list_turns_uses_canonical_team_scope_in_authenticated_mode(
         ),
     )
 
-    result = await turns_routes.list_turns(request, LegacyLog(), 200)
+    result = await turns_routes.list_turns(request, Response(), LegacyLog(), requested_limit)
 
     assert result.turn_ids == ["t_new"]
 

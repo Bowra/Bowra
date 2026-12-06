@@ -23,4 +23,4 @@ Wenn eine Seite meldet, dass Sie keinen Zugriff haben, prüfen Sie zuerst Konto,
 - [Teamrollen und Berechtigungen](permissions/team-roles.de-DE.md)
 - [Bereichsrollen und Zusammenarbeit](permissions/space-roles.de-DE.md)
 - [Persönlichen MCP-Dienst verbinden](personal-mcp.de-DE.md)
-- [MCP-Tool für das Team hinzufügen](team-mcp-tools.de-DE.md)
+- [MCP-Server für das Team verbinden](team-mcp-tools.de-DE.md)

@@ -1232,6 +1232,9 @@ async def test_owner_workbench_and_shared_submit_freeze_exact_review_evidence(tm
     )
     assert review["decision_availability"]["approve"] is True
     assert review["actor_overlap"] is True
+    # The reviewer sees how many compared cases the Owner wrote; the platform's safety check isn't one of them.
+    summaries = review["reviewer_evidence"]["case_summaries"]
+    assert len(summaries) == 2 and review["owner_case_count"] == 1
     assert review["plan_hash"] == plan.plan_hash
     assert review["snapshot_hash"] == snapshot.snapshot_hash
     with sqlite3.connect(db_path) as db:

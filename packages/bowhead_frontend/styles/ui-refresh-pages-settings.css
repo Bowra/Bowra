@@ -1241,6 +1241,75 @@
 :root:root .space-drawer-muted {
   color: var(--c-ink-3);
 }
+/* Drawer rosters fit the drawer: the settings table frame's 680 px minimum would hide the date and ⋯ columns behind a
+   horizontal scroll; the colgroup's fixed columns leave the name column the rest */
+:root:root .settings-table-frame .space-drawer-table {
+  min-width: 0;
+}
+:root:root .space-drawer-table td.space-drawer-muted {
+  white-space: nowrap;
+}
+/* Why a row's role is locked (the only administrator), under the name, so it reads on touch screens too */
+:root:root .space-drawer-lock {
+  display: block;
+  margin-top: 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
+  white-space: normal;
+}
+/* The person drawer (people/person-drawer.tsx) shares the Space drawer's layout; Space names link to the Space's drawer */
+:root:root .person-spaces__name {
+  display: block;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-weight: 500;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:root .person-spaces__name:hover {
+  text-decoration: underline;
+}
+/* Account tab: one group per kind of change, rows label-left and button-right; a disabled button's reason under it */
+:root:root .person-account {
+  display: grid;
+  gap: 16px;
+}
+:root:root .person-account__group {
+  display: grid;
+  gap: 4px;
+}
+:root:root .person-account__reason {
+  display: block;
+  color: var(--c-ink-3);
+}
+/* Local add: the result per chosen Space under the one-time link */
+:root:root .people-created-spaces {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+:root:root .people-created-spaces ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root:root .people-created-spaces li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-sm);
+}
+:root:root .people-created-spaces li > span:last-child {
+  color: var(--c-ink-3);
+  text-align: right;
+}
+:root:root .people-created-spaces li.is-failed > span:last-child {
+  color: var(--c-err-ink);
+}
 @media (max-width: 640px) {
   :root:root .team-spaces-toolbar > .reports-search {
     flex: 1 1 100%;

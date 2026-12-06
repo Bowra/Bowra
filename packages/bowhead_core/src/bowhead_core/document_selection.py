@@ -35,7 +35,6 @@ from bowhead_core.office_comments import (
     check_numbers,
     clean_note,
     comments_block,
-    comments_enabled,
     flat,
 )
 
@@ -205,8 +204,6 @@ def document_selection(ref: Mapping[str, Any]) -> DocumentParagraphSelection | D
     selection = _ANY_SELECTION.validate_python(value)
     if selection.artifact_id != ref.get("fileId"):
         raise ValueError(_UNAVAILABLE)
-    if isinstance(selection, DocumentComments) and not comments_enabled():
-        raise SelectionUnavailable(_UNAVAILABLE, {"artifact_id": selection.artifact_id, "reason": "comments_unavailable"})
     return selection
 
 

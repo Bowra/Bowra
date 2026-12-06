@@ -1,6 +1,6 @@
 # Configurar las capacidades de los agentes
 
-En el **Centro de capacidades**, abre **Tools** o **Plugins** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Administrar conexiones de Tools del equipo** en la página Tools o la pestaña **Plugins del equipo** en la página Plugins. Usa el enlace de regreso de la página de conexiones para volver al catálogo; el mismo recurso permanecerá seleccionado en la barra lateral. Si abres la administración desde el **Resumen**, regresarás al resumen. Consultar el catálogo no concede acceso de ejecución.
+En el **Centro de capacidades**, abre **Tools** o **Plugins** para consultar sus catálogos. Los administradores del equipo autorizados pueden seleccionar **Gestionar conexiones del equipo** en la página Tools, que abre **Centro de capacidades → Conexiones → Conexiones del equipo** con **Conexiones** seleccionado en la barra lateral, o la pestaña **Plugins del equipo** en la página Plugins. Consultar el catálogo no concede acceso de ejecución.
 
 Usa esta guía cuando un equipo necesite activar un subagente integrado o configurar sus opciones admitidas. Los agentes creados por miembros son mantenidos y publicados por sus autores.
 
@@ -16,17 +16,19 @@ Si la tarea necesita consultas de datos, archivos o scripts y no hay una herrami
 
 ## Crear un asistente que trabaje solo con el texto proporcionado
 
-Si la creación manual indica que puedes dejar vacías las herramientas y Skills, puedes crear un asistente para resumir, traducir o editar texto:
+Si tu equipo permite agentes solo de texto, la sección vacía **Qué puede usar** indica «Aún no hay Plugins, Tools ni Skills. Puede no elegir nada si solo trabaja con el texto que usted le da.» Entonces puedes crear un asistente para resumir, traducir o editar texto:
 
-1. Introduce un nombre, una descripción de enrutamiento e instrucciones de trabajo que lo limiten al contenido que proporciones.
-2. Deja vacía la selección de herramientas y continúa a la configuración. Las Skills también pueden permanecer vacías.
-3. Revisa la configuración y selecciona **Crear agente**. Los agentes nuevos son privados de forma predeterminada.
+1. Introduce el nombre visible, la descripción en una línea y las instrucciones, limitándolo al contenido que proporciones.
+2. No elijas ningún Plugin, Tool ni Skill, y marca «Confirmo que este Agent solo procesa texto que proporciono y no lee fuentes externas.»
+3. Selecciona **Crear Agent privado**. Solo tú puedes usar el agente nuevo.
 
-Si no aparece esa indicación, sigue los requisitos mostrados en la página. Sin herramientas configuradas, el asistente no puede consultar datos, acceder a servicios externos ni ejecutar scripts. Añade recursos que estés autorizado a utilizar cuando necesites esas capacidades. Para actualizar agentes existentes, sigue el proceso de guardado y publicación de su página de administración.
+Al editarlo después en **Configurar** se aplica la misma regla: guardar un agente sin Plugins, Tools ni Skills requiere la misma confirmación. Un agente ya publicado así empieza confirmado, de modo que otros cambios, como el nombre, se guardan directamente; si añades un recurso y luego quitas todo, se vuelve a pedir la confirmación.
+
+Si tu equipo no lo permite, el estado vacío solo indica que elijas al menos uno, y tanto crear como guardar requieren al menos un Plugin, Tool o Skill. Sin recursos, el asistente no puede consultar datos, acceder a servicios externos ni ejecutar scripts; añade recursos que estés autorizado a usar cuando necesites esas capacidades.
 
 ## Activar o desactivar un subagente integrado
 
-Los propietarios y administradores del equipo abren **Agentes → Administrar agentes integrados**, buscan la fila correspondiente y usan su interruptor. Lee cualquier confirmación de impacto antes de continuar. Espera a que se actualice la fila y comprueba la etiqueta **Activado** o **Desactivado**. La lista también muestra qué agentes siguen los **Valores predeterminados del sistema** y cuáles están **Personalizados**.
+Los propietarios y administradores del equipo abren **Agents → Mis agentes → Agents integrados** (una pestaña del grupo **Equipo**; **⋯ → Administrar Agents integrados** en la cabecera del Catálogo y de Destacados también la abre), buscan la fila correspondiente y usan su interruptor. Lee cualquier confirmación de impacto antes de continuar. Espera a que se actualice la fila y comprueba la etiqueta **Activado** o **Desactivado**. La lista también muestra qué agentes siguen los **Valores predeterminados del sistema** y cuáles están **Personalizados**.
 
 Esta página solo enumera los agentes incluidos con el producto; administra los agentes que creaste, que se compartieron contigo o que proceden de otros lugares en sus propias páginas. Algunos agentes proporcionan capacidades clave del equipo (por ejemplo, el único agente que puede escribir informes en Canvas), por lo que se explica el impacto antes de desactivarlos. La desactivación solo afecta al equipo actual y puedes volver a activar el agente en cualquier momento. Cuando el **Consultor de presentaciones estratégicas** está desactivado, el **Analista de datos y cálculo** crea las presentaciones nuevas.
 
@@ -38,7 +40,7 @@ Si la versión de la configuración ha cambiado mientras tanto, la página lee l
 
 La creación y configuración de agentes utilizan estos límites del equipo; no tienen una configuración de pasos independiente.
 
-Los propietarios y administradores del equipo establecen límites para todos sus agentes, integrados y personalizados, en **Configuración del equipo › Agentes › Límites de ejecución**:
+Los propietarios y administradores del equipo establecen límites para todos sus agentes, integrados y personalizados, en **Configuración del equipo › Límites de ejecución** (grupo «IA y datos», después de «Modelos»):
 
 - **Tiempo límite del turno**: duración máxima de un turno de conversación. El valor predeterminado es 30 minutos; puedes establecer entre 10 minutos y 10 horas. Los ayudantes se detienen 5 minutos antes para que Lead pueda redactar la respuesta.
 - **Tiempo de una llamada al modelo**: de forma predeterminada **Sigue el tiempo del turno**, usando el tiempo restante del agente. Selecciona **Como máximo** para un límite menor de entre 30 y 36.000 segundos. No puede prolongar el turno y el tiempo de espera propio de la conexión al modelo sigue aplicándose.
@@ -46,7 +48,7 @@ Los propietarios y administradores del equipo establecen límites para todos sus
 - **Llamadas a herramientas por turno**: total de llamadas a herramientas de todos los agentes en un turno. El valor predeterminado es 300; todas las herramientas cuentan igual.
 - **Llamadas al modelo por turno**: total de llamadas de Lead y todos los ayudantes en un turno, incluidas su coordinación y la redacción de documentos. El valor predeterminado es **Como máximo 200**; puedes elegir **Ilimitado** o entre 1 y 10.000. Los ayudantes se detienen 2 llamadas antes del límite para que Lead pueda redactar la respuesta con sus resultados; con 1 o 2 llamadas, los ayudantes no pueden ejecutarse. Es distinto del **Límite de pasos por tarea**, que limita cada agente por separado.
 
-1. Abre **Configuración del equipo › Agentes** y selecciona la pestaña **Límites de ejecución**.
+1. Abre **Configuración del equipo › Límites de ejecución**.
 2. Cambia los valores necesarios. Si un valor está fuera de rango, se muestra el rango permitido debajo del campo y no se puede guardar.
 3. Selecciona **Guardar**. Los límites se aplican a partir del siguiente turno; los turnos en curso no se ven afectados. Para volver a los valores predeterminados, selecciona **Restaurar valores predeterminados**.
 
@@ -56,7 +58,7 @@ Si un agente envía repetidamente la misma solicitud a una herramienta y obtiene
 
 ## Establecer límites del sandbox y de HTML
 
-En **Configuración del equipo › Agentes › Límites de ejecución**, los propietarios y administradores también pueden configurar:
+En la misma página, **Configuración del equipo › Límites de ejecución**, los propietarios y administradores también pueden configurar:
 
 - **Cálculo en sandbox**: tiempo de ejecución predeterminado (120 segundos inicialmente) y máximo (600 segundos inicialmente). El predeterminado no puede superar el máximo. El límite del despliegue mostrado es estricto; aumentarlo requiere al responsable del despliegue. El tamaño máximo de cada archivo generado es de 100 MiB por defecto y puede configurarse hasta 2 GiB.
 - **Almacenamiento personal de archivos**. Introduzca la cuota total por miembro para cada plan, Pro y Ultra, en GiB enteros. Deje el campo vacío para heredar el valor predeterminado del despliegue, inicialmente 10 GiB para Pro y 50 GiB para Ultra. Los cambios se aplican a los archivos que se guarden después.
@@ -71,7 +73,7 @@ Los cambios del sandbox se aplican a tareas nuevas; las tareas en curso conserva
 1. Selecciona **Configurar** para el subagente integrado correspondiente. El formulario agrupa los ajustes en **Nombre y propósito**, **Ejecución** y **Directrices del equipo**; **Cancelar** y **Guardar** permanecen visibles al desplazarte.
 2. Actualiza el nombre mostrado, la descripción de enrutamiento o las directrices del equipo cuando se admita.
 3. Elige una responsabilidad principal disponible y las Skills que el agente debe leer automáticamente.
-4. Si es necesario, ajusta el **Nivel de modelo** (Análisis, Escritura, Modelado de datos o Tareas ligeras; solo afecta a este agente integrado). Los pasos, el tiempo y las llamadas a herramientas se establecen para todos los agentes en la pestaña **Límites de ejecución**.
+4. Si es necesario, ajusta el **Nivel de modelo** (Análisis, Escritura, Modelado de datos o Tareas ligeras; solo afecta a este agente integrado). Los pasos, el tiempo y las llamadas a herramientas se establecen para todos los agentes en **Configuración del equipo › Límites de ejecución**.
 5. Guarda, vuelve a abrir la configuración y confirma los valores.
 6. Prueba una tarea dentro de su alcance con una cuenta que tenga acceso al espacio y a los datos correspondientes.
 
@@ -85,7 +87,7 @@ Las opciones de responsabilidad y Skill ayudan al sistema a seleccionar un agent
 
 Si al elegir una fila de la lista se abre la página del agente en lugar de una ventana de configuración, sigue estos pasos:
 
-1. En **Agents → Agents integrados**, elige la fila del agente. La cabecera de la página muestra su nombre y, debajo, **Personalizado** o **Desactivado** si tu equipo lo ha cambiado o desactivado.
+1. En **Mis agentes → Agents integrados**, elige la fila del agente para abrir su propia página; **‹ Agents integrados** arriba a la izquierda vuelve a la lista. La cabecera de la página muestra su nombre y, debajo, **Personalizado** o **Desactivado** si tu equipo lo ha cambiado o desactivado.
 2. En **Nombre y propósito**, cambia **Nombre visible** y **Cuándo recurrir a él**. El asistente principal usa este texto para decidir si le pide ayuda; admite hasta 200 caracteres.
 3. En **Qué puede usar**, revisa sus Tools, agrupadas por el Plugin del que proceden. No se pueden cambiar; para usar otras Tools, crea un agente nuevo en **Mis Agents**.
 4. Junto a **Skills**, elige **Añadir Skills**, busca o filtra por **Skill integrada** o **Skill del equipo**, marca las Skills y elige **Listo**. Solo aparecen las Skills disponibles para todo el equipo; **Cancelar** no cambia la selección. Elige **Quitar** para una Skill que el agente ya no necesite.
@@ -115,15 +117,15 @@ En la traza, **Crear nueva presentación** significa que se está creando un PPT
 
 ## Encontrar al responsable de otras activaciones
 
-| Necesidad                                                                              | Responsable                                                                                                                                                                                 |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modelo, búsqueda o servicio de imágenes del equipo                                     | Propietario o administrador en **Configuración del equipo → Modelos**                                                                                                                       |
-| Fuente de herramientas o conexión externa                                              | Propietario o administrador en **Centro de capacidades → Herramientas → Administrar conexiones de Tools del equipo**                                                                        |
-| Fuente de datos Datarc (elegir y consultar un espacio de trabajo de Datarc en el chat) | Propietario o administrador en **Configuración del equipo → Fuentes de datos**; los miembros siguen necesitando su propia autorización de datos                                             |
-| Conexión de Tool de Datarc asignada a un agente                                        | Propietario o administrador en **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo → Servicios integrados**; después selecciónala en **Qué puede usar** del agente |
-| Capacidad de licencia                                                                  | Responsable autorizado de licencias                                                                                                                                                         |
-| Instrucciones o Skills de un agente creado por un miembro                              | Autor del agente                                                                                                                                                                            |
-| Capacidad de plataforma no ofrecida por el producto                                    | Responsable del producto                                                                                                                                                                    |
+| Necesidad                                                                              | Responsable                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelo, búsqueda o servicio de imágenes del equipo                                     | Propietario o administrador en **Configuración del equipo → Modelos**                                                                                                                                                                       |
+| Conexión del equipo                                                                    | Propietario o administrador en **Centro de capacidades → Conexiones → Conexiones del equipo**                                                                                                                                               |
+| Fuente de datos Datarc (elegir y consultar un espacio de trabajo de Datarc en el chat) | Propietario o administrador en **Centro de capacidades → Conexiones → Conexiones del equipo → Servicios integrados**, **Fuente de datos del equipo** del bloque **Datarc**; los miembros siguen necesitando su propia autorización de datos |
+| Conexión de Tool de Datarc asignada a un agente                                        | Propietario o administrador en **Centro de capacidades → Conexiones → Conexiones del equipo → Servicios integrados**; después selecciónala en **Qué puede usar** del agente                                                                 |
+| Capacidad de licencia                                                                  | Responsable autorizado de licencias                                                                                                                                                                                                         |
+| Instrucciones o Skills de un agente creado por un miembro                              | Autor del agente                                                                                                                                                                                                                            |
+| Capacidad de plataforma no ofrecida por el producto                                    | Responsable del producto                                                                                                                                                                                                                    |
 
 La página de detalles de un agente muestra primero qué puede hacer, qué se le puede preguntar, quién lo proporciona, con qué permisos trabaja y qué puede cambiar. El estado de verificación, la evidencia de implementación y la disponibilidad de cada responsabilidad (Resultado) están al final de la página en **Detalles técnicos**, contraídos de forma predeterminada, para administradores y creadores. Un Plugin del equipo agrupa herramientas y Skills para que los autores de agentes las seleccionen. Ni una responsabilidad ni un Plugin sustituyen la autorización de funciones, herramientas o datos.
 

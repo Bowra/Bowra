@@ -150,7 +150,7 @@ class SubagentDraftChatEditor:
                     "display_name": "",
                     "description": "",
                     "system_prompt": "",
-                    "model": "analyst",
+                    "model": None,
                     "max_iterations": 12,
                     "output_schema": None,
                     "output_schema_text": "",

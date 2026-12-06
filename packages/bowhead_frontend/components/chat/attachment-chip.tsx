@@ -168,6 +168,8 @@ interface Props {
   onRemoveSlide?: (localId: string, page: number) => void;
   /** A chip holding comments lists them, each removable on its own (office-comments design §11.3). */
   onRemoveComment?: (localId: string, n: number) => void;
+  /** 「打开批注」: the comment mode on this file's version (office comments §11.3). */
+  onOpenComments?: (localId: string) => void;
 }
 
 /** More than this many indexed bundle files collapse into "N more indexed". */
@@ -186,6 +188,7 @@ export function AttachmentChip({
   flash = false,
   onRemoveSlide,
   onRemoveComment,
+  onOpenComments,
 }: Props) {
   const t = useTranslations("attachment");
   const locale = useLocale();
@@ -442,6 +445,7 @@ export function AttachmentChip({
               <b>{t("comments_title")}</b>
               <span>{t("comment_count", { count: comments.length })}</span>
             </div>
+            {onOpenComments ? <MenuActionItem label={t("open_comments")} onSelect={() => onOpenComments(item.localId)} /> : null}
             {comments.map((comment) => (
               <SlideRemoveItem key={comment.n}
                 label={comment.page !== undefined ? t("comment_item", { n: comment.n, page: comment.page, note: comment.note }) : t("comment_item_no_page", { n: comment.n, note: comment.note })}
@@ -532,6 +536,15 @@ function SlideRemoveItem({ label, removeLabel, onSelect }: { label: string; remo
     <button type="button" className="app-floating-menu-item ui-card-bundle-menu__item" aria-label={removeLabel} {...itemProps}>
       <span className="ui-card-bundle-menu__name">{label}</span>
       <LucideGlyph icon={X} size={14} aria-hidden="true" />
+    </button>
+  );
+}
+
+function MenuActionItem({ label, onSelect }: { label: string; onSelect: () => void }) {
+  const itemProps = useMenuItem({ label, onSelect });
+  return (
+    <button type="button" className="app-floating-menu-item ui-card-bundle-menu__item" {...itemProps}>
+      <span className="ui-card-bundle-menu__name">{label}</span>
     </button>
   );
 }

@@ -79,7 +79,7 @@ afterEach(() => {
 describe("CreateToolCard on My Connections", () => {
   it("shows one MCP step in personal words, without the team source tabs", () => {
     renderIntl(<CreateToolCard backend={personalCreateToolBackend} onClose={() => {}} />);
-    expect(screen.getByRole("heading", { name: "添加 MCP 连接" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "添加连接" })).toBeTruthy();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("tabpanel")).toBeNull();
     expect(screen.getByLabelText(/^访问令牌/)).toBeTruthy();

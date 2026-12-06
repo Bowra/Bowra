@@ -1,39 +1,28 @@
-/** Read-only timing and published previews for the Timeline view. */
-export type ExecutionTraceKind = "model" | "wait" | "response" | "resume";
+import type { TurnEventDTO, TurnPromptPreviewDTO } from "@/lib/api";
 
-export interface ExecutionTraceEntry {
+export type TraceKind = "input" | "prompt" | "model" | "tool" | "wait" | "answer" | "resume" | "output" | "event";
+
+export interface TraceRow {
   id: string;
-  kind: ExecutionTraceKind;
-  seq: number | undefined;
+  kind: TraceKind;
+  seq: number;
   start?: number;
   end?: number;
-  endSeq?: number;
   durationMs?: number;
-  agentId?: string;
+  label?: string;
   text?: string;
-  question?: string;
-  outcome?: "answered" | "dismissed" | "resumed" | "ended";
+  result?: string;
+  active?: boolean;
   toolOnly?: boolean;
   failed?: boolean;
 }
 
-export interface ExecutionTrace {
-  entries: Record<string, ExecutionTraceEntry>;
-  seq?: number;
-  ended?: true;
-  openResponse?: string;
-  lastOutputByActor?: Record<string, string>;
-}
-
 const PREVIEW_LIMIT = 600;
-const TIMED_EVENTS = new Set([
-  "llm.call_started", "llm.call_timing", "llm.stream_restarted", "partial_answer", "narrative.delta", "final_answer",
-  "clarification_required", "clarification.required", "clarification.resolved", "clarification.dismissed",
-  "confirmation_requested", "confirmation_resolved", "turn.resumed", "done", "step_started",
-]);
+const PAUSED = new Set(["clarification_pending", "approval_pending", "paused", "awaiting_clarification"]);
 
-function text(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.slice(0, PREVIEW_LIMIT) : undefined;
+function preview(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return value.length <= PREVIEW_LIMIT ? value : value.slice(0, PREVIEW_LIMIT - 1) + "…";
 }
 
 export function traceTime(value: unknown): number | undefined {
@@ -42,137 +31,244 @@ export function traceTime(value: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-function waitIdentity(event: string, payload: Record<string, unknown>): string | undefined {
+function measuredDuration(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function waitId(event: string, payload: Record<string, unknown>): string | undefined {
   if (event.startsWith("confirmation")) {
-    const id = text(payload.confirmation_id);
-    return id ? "confirm:" + id : undefined;
+    return typeof payload.confirmation_id === "string" ? "confirmation:" + payload.confirmation_id : undefined;
   }
-  const id = text(payload.clarification_id) ?? text(payload.request_id);
-  return id ? "clarify:" + id : undefined;
+  const id = payload.clarification_id ?? payload.request_id;
+  return typeof id === "string" ? "clarification:" + id : undefined;
 }
 
-function question(payload: Record<string, unknown>): string | undefined {
+function waitQuestion(payload: Record<string, unknown>): string | undefined {
   const first = Array.isArray(payload.questions) ? payload.questions[0] as { question?: unknown } | undefined : undefined;
-  return text(first?.question) ?? text(payload.title) ?? text(payload.fallback_text) ?? text(payload.rationale);
+  return preview(first?.question) ?? preview(payload.title) ?? preview(payload.fallback_text) ?? preview(payload.prompt);
 }
 
-function answer(payload: Record<string, unknown>): string | undefined {
-  return Array.isArray(payload.chosen_values)
-    ? text(payload.chosen_values.filter((value): value is string => typeof value === "string").join(" · "))
-    : text(payload.chosen_value);
-}
-
-export function applyExecutionTraceEvent(
-  trace: ExecutionTrace | undefined,
-  event: string,
-  payload: Record<string, unknown>,
-  seq: number | undefined,
-): ExecutionTrace | undefined {
-  if (!TIMED_EVENTS.has(event) || (seq && trace?.seq !== undefined && seq <= trace.seq)) return trace;
-  const current: ExecutionTrace = trace ?? { entries: {} };
-  const entries = current.entries;
-  const at = traceTime(payload.trace_at);
-  const callId = text(payload.trace_call_id);
-  const modelId = callId ? "model:" + callId : undefined;
-  const agentId = text(payload.parent_agent_id);
-  const actor = agentId ? "agent:" + agentId : "lead";
-  const model = modelId ? entries[modelId] : undefined;
-  const commit = (entry: ExecutionTraceEntry): ExecutionTrace => ({
-    ...current, entries: { ...entries, [entry.id]: entry }, seq: seq || current.seq,
-  });
-
-  switch (event) {
-    case "step_started":
-      return current.openResponse ? { ...current, openResponse: undefined } : trace;
-    case "llm.call_started": {
-      const start = traceTime(payload.started_at);
-      if (!modelId || model || start === undefined) return trace;
-      return { ...commit({ id: modelId, kind: "model", seq, start, agentId }), openResponse: undefined };
+function waitAnswer(payload: Record<string, unknown>, options: unknown): string | undefined {
+  const labels = new Map<string, string>();
+  if (Array.isArray(options)) {
+    for (const option of options) {
+      if (typeof option?.value === "string" && typeof option.label === "string") labels.set(option.value, option.label);
     }
-    case "llm.call_timing": {
-      const start = traceTime(payload.started_at);
-      const end = traceTime(payload.ended_at);
-      if (start === undefined || end === undefined || end < start) return trace;
-      const id = modelId ?? ["model", agentId ?? "lead", seq ?? start].join(":");
-      return commit({
-        ...model, id, kind: "model", seq: model?.seq ?? seq, start, end, agentId: model?.agentId ?? agentId,
-        durationMs: typeof payload.duration_ms === "number" && Number.isFinite(payload.duration_ms) && payload.duration_ms >= 0
-          ? payload.duration_ms : undefined,
-        failed: payload.ok === false,
-        toolOnly: typeof payload.tool_call_count === "number" && payload.tool_call_count > 0 && payload.text_chars === 0,
-      });
-    }
-    case "narrative.delta":
-    case "partial_answer": {
-      const fragment = typeof payload.delta === "string" ? payload.delta : "";
-      // Stream deltas associated with a logical call already went through the existing publication path.
-      if (!fragment || (modelId && !model)) return trace;
-      const open = current.openResponse ? entries[current.openResponse] : undefined;
-      const target = model ?? (open?.agentId === agentId ? open : undefined);
-      if ((target?.text?.length ?? 0) >= PREVIEW_LIMIT) return trace;
-      if (!target && !seq) return trace;
-      const id = target?.id ?? "response:" + seq;
-      const next = commit({
-        ...(target ?? { id, kind: "response", seq, agentId, start: at }),
-        text: ((target?.text ?? "") + fragment).slice(0, PREVIEW_LIMIT),
-      });
-      return {
-        ...next,
-        openResponse: model ? undefined : id,
-        lastOutputByActor: { ...current.lastOutputByActor, [actor]: id },
-      };
-    }
-    case "llm.stream_restarted": {
-      // Answer review can withdraw the last public reply after the model call closed.
-      const discarded = payload[agentId ? "discarded_partial_answer_chars" : "discarded_narrative_chars"];
-      const previous = current.lastOutputByActor?.[actor];
-      const target = model ?? (!modelId && previous && typeof discarded === "number" && discarded > 0
-        ? entries[previous] : undefined);
-      if (!target?.text) return trace;
-      return commit({ ...target, text: undefined });
-    }
-    case "clarification_required":
-    case "clarification.required":
-    case "confirmation_requested": {
-      const id = waitIdentity(event, payload);
-      if (!id || entries[id]) return trace;
-      return { ...commit({ id, kind: "wait", seq, start: at, question: question(payload) }), openResponse: undefined };
-    }
-    case "clarification.resolved":
-    case "clarification.dismissed":
-    case "confirmation_resolved":
-    case "turn.resumed": {
-      const id = waitIdentity(event, payload);
-      const wait = id ? entries[id] : undefined;
-      if (!wait) return trace;
-      if (event === "turn.resumed") {
-        const next = wait.outcome ? current : commit({ ...wait, end: at, endSeq: seq, outcome: "resumed", text: answer(payload) });
-        const resumeId = "resume:" + wait.id;
-        const resume: ExecutionTraceEntry = { id: resumeId, kind: "resume", seq, start: at };
-        return { ...next, ended: undefined, seq: seq || next.seq, entries: { ...next.entries, [resumeId]: resume } };
-      }
-      if (wait.outcome && wait.outcome !== "resumed") return trace;
-      const dismissed = event === "clarification.dismissed" || payload.skipped === true;
-      const decision = payload.outcome;
-      const ended = event === "confirmation_resolved" && decision !== "approved" && decision !== "approved_session" && decision !== "rejected";
-      const end = traceTime(payload.decided_at) ?? at;
-      return commit({ ...wait, end, endSeq: seq, outcome: dismissed ? "dismissed" : ended ? "ended" : "answered", text: answer(payload) });
-    }
-    case "final_answer": {
-      const finalText = text(payload.text);
-      return finalText ? commit({ id: "answer", kind: "response", seq, start: at, text: finalText }) : trace;
-    }
-    case "done": {
-      if (!trace || agentId || payload.status === "clarification_pending" || payload.terminal_current === false) return trace;
-      if (payload.status === "paused" || payload.status === "awaiting_clarification") return trace;
-      const end = traceTime(payload.ended_at) ?? at;
-      const settled = Object.fromEntries(Object.entries(entries).map(([id, entry]) => {
-        if (entry.kind === "wait" && !entry.outcome) return [id, { ...entry, end, outcome: "ended" as const }];
-        return [id, entry];
-      }));
-      return { entries: settled, ended: true, seq: seq || current.seq };
-    }
-    default:
-      return trace;
   }
+  const answers = Array.isArray(payload.answers)
+    ? payload.answers.flatMap((value: { answer?: unknown } | null) => typeof value?.answer === "string" ? [value.answer] : [])
+    : [];
+  const values = answers.length ? answers : Array.isArray(payload.chosen_values) && payload.chosen_values.length
+    ? payload.chosen_values : [payload.chosen_value ?? payload.outcome];
+  return preview(values.filter((value): value is string => typeof value === "string").map((value) => labels.get(value) ?? value).join(" · "));
+}
+
+function currentRootDone(event: TurnEventDTO): boolean {
+  return event.event_type === "done" && !event.payload.parent_agent_id
+    && event.terminal_current !== false && event.payload.terminal_current !== false;
+}
+
+export function shouldPollTurnTrace(events: readonly TurnEventDTO[]): boolean {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]!;
+    if (event.event_type === "turn.resumed") return true;
+    if (currentRootDone(event)) return PAUSED.has(String(event.payload.status));
+  }
+  return true;
+}
+
+export function buildTurnExecutionTrace(events: readonly TurnEventDTO[]) {
+  const rows: TraceRow[] = [];
+  const calls = new Map<string, TraceRow>();
+  const steps = new Map<string, TraceRow>();
+  const waits = new Map<string, { row: TraceRow; options: unknown }>();
+  const lastOutputByActor = new Map<string, TraceRow>();
+  const generationNarrative = new Set<TraceRow>();
+  let openOutput: TraceRow | undefined;
+  let firstTime: number | undefined;
+  let start: number | undefined;
+  let started = false;
+  let finalAnswer: TraceRow | undefined;
+
+  for (const event of events) {
+    const { seq, event_type: type, payload } = event;
+    const at = traceTime(event.occurred_at);
+    firstTime ??= at;
+    const row = (kind: TraceKind, values: Partial<TraceRow> = {}): TraceRow => {
+      const entry = { id: String(seq), kind, seq, start: at, ...values };
+      rows.push(entry);
+      return entry;
+    };
+
+    if (type === "turn_started") {
+      if (!started) {
+        started = true;
+        start = traceTime(payload.started_at) ?? at;
+        row("input", { start, text: preview(payload.user_text) });
+      }
+      continue;
+    }
+    if (type === "llm.call_started" || type === "llm.call_timing") {
+      const id = typeof payload.trace_call_id === "string" ? payload.trace_call_id : String(seq);
+      const call = calls.get(id) ?? row("model", {
+        start: traceTime(payload.started_at) ?? at,
+        label: preview(payload.profile),
+        active: true,
+      });
+      calls.set(id, call);
+      openOutput = undefined;
+      if (type === "llm.call_timing") {
+        call.end = traceTime(payload.ended_at) ?? at;
+        call.durationMs = measuredDuration(payload.duration_ms);
+        call.label = preview(payload.model) ?? preview(payload.profile) ?? call.label;
+        call.active = false;
+        call.failed = payload.ok === false;
+        call.toolOnly = payload.text_chars === 0 && (measuredDuration(payload.tool_call_count) ?? 0) > 0;
+      }
+      continue;
+    }
+    if (type === "narrative.delta" || type === "partial_answer") {
+      if (typeof payload.delta !== "string" || !payload.delta) continue;
+      const actor = type === "narrative.delta" ? "lead" : String(payload.parent_agent_id ?? "peer");
+      const call = typeof payload.trace_call_id === "string" ? calls.get(payload.trace_call_id) : undefined;
+      const output = call ?? (openOutput && lastOutputByActor.get(actor) === openOutput ? openOutput : row("output"));
+      openOutput = call ? undefined : output;
+      lastOutputByActor.set(actor, output);
+      if (type === "narrative.delta") generationNarrative.add(output);
+      if ((output.text?.length ?? 0) < PREVIEW_LIMIT) {
+        const text = (output.text ?? "") + payload.delta;
+        output.text = text.length <= PREVIEW_LIMIT ? text : text.slice(0, PREVIEW_LIMIT - 1) + "…";
+      }
+      continue;
+    }
+    if (type === "llm.stream_restarted") {
+      const call = typeof payload.trace_call_id === "string" ? calls.get(payload.trace_call_id) : undefined;
+      const discardNarrative = (measuredDuration(payload.discarded_narrative_chars) ?? 0) > 0;
+      const discardPartial = (measuredDuration(payload.discarded_partial_answer_chars) ?? 0) > 0;
+      const actor = discardNarrative ? "lead" : String(payload.parent_agent_id ?? "peer");
+      const output = call ?? (discardNarrative || discardPartial ? lastOutputByActor.get(actor) : undefined);
+      if (output) output.text = undefined;
+      openOutput = undefined;
+      continue;
+    }
+    if ((type === "step_started" || type === "step_done") && typeof payload.step_id === "string") {
+      openOutput = undefined;
+      if (payload.tool_name === "clarification_ask" || payload.step_type === "lead_thinking_writing") continue;
+      const step = steps.get(payload.step_id) ?? row("tool", { start: traceTime(payload.started_at) ?? at });
+      steps.set(payload.step_id, step);
+      step.label ??= preview(payload.tool_name) ?? preview(payload.step_type) ?? preview(payload.header_zh);
+      if (type === "step_started") {
+        step.text = preview(payload.input_preview);
+        step.active = true;
+      } else {
+        step.durationMs = measuredDuration(payload.duration_ms);
+        if (step.durationMs !== undefined && step.seq === seq && at !== undefined) step.start = at - step.durationMs;
+        step.end = at;
+        step.result = preview(payload.output_preview);
+        step.active = false;
+        step.failed = payload.state === "failure" || payload.state === "failed" || payload.ok === false;
+      }
+      continue;
+    }
+    if (payload.narrative_superseded === true &&
+      (currentRootDone(event) || type === "clarification_required" || type === "clarification.required")) {
+      for (const output of generationNarrative) output.text = undefined;
+      generationNarrative.clear();
+    }
+    if (type === "clarification_required" || type === "clarification.required" || type === "confirmation_requested") {
+      openOutput = undefined;
+      const id = waitId(type, payload);
+      if (!id || !waits.has(id)) {
+        const wait = row("wait", { text: waitQuestion(payload), active: true });
+        if (id) waits.set(id, { row: wait, options: payload.options });
+      }
+      continue;
+    }
+    if (type === "clarification.resolved" || type === "clarification.dismissed" || type === "confirmation_resolved" || type === "turn.resumed") {
+      const id = waitId(type, payload);
+      const requested = id ? waits.get(id) : undefined;
+      const wait = requested?.row;
+      const resumed = type === "turn.resumed";
+      const closedOnResume = resumed && wait?.active === true;
+      if (wait?.active) {
+        wait.end = traceTime(payload.decided_at) ?? at;
+        wait.active = false;
+      }
+      const skipped = type === "clarification.dismissed" || payload.skipped === true;
+      const answer = skipped ? undefined : waitAnswer(payload, requested?.options);
+      if (!resumed || (closedOnResume && (answer || skipped))) {
+        row("answer", { text: answer, label: skipped ? "dismissed" : undefined });
+      }
+      if (resumed) {
+        openOutput = undefined;
+        generationNarrative.clear();
+        lastOutputByActor.clear();
+        row("resume", { id: "resume:" + seq });
+      }
+      continue;
+    }
+    if (type === "final_answer") {
+      finalAnswer = row("output", { text: preview(payload.text), label: "final_answer" });
+      openOutput = undefined;
+      continue;
+    }
+    if (currentRootDone(event) && !PAUSED.has(String(payload.status))) {
+      const end = traceTime(payload.ended_at) ?? at;
+      for (const entry of rows) {
+        if (entry.active) {
+          entry.end = end;
+          entry.active = false;
+        }
+      }
+      openOutput = undefined;
+    }
+    // Keep the existing administrative audit events available in chronological order.
+    if (!type.startsWith("llm.") && type !== "step_progress") {
+      row("event", { label: type, text: preview(JSON.stringify(payload)) });
+    }
+  }
+
+  const visibleRows = rows.filter((row) => row.kind !== "output" || row.text);
+  if (finalAnswer?.text && visibleRows.some((row) =>
+    row !== finalAnswer && (row.kind === "model" || row.kind === "output") && row.text === finalAnswer?.text)) {
+    visibleRows.splice(visibleRows.indexOf(finalAnswer), 1);
+  }
+  return { rows: visibleRows, origin: start ?? firstTime };
+}
+
+
+export function withTracePromptRows(
+  rows: readonly TraceRow[],
+  prompts: readonly TurnPromptPreviewDTO[],
+): TraceRow[] {
+  const byCall = new Map<number, TurnPromptPreviewDTO[]>();
+  for (const prompt of prompts) {
+    const existing = byCall.get(prompt.call_seq) ?? [];
+    if (!existing.some((entry) => entry.fingerprint === prompt.fingerprint)) existing.push(prompt);
+    byCall.set(prompt.call_seq, existing);
+  }
+
+  return rows.flatMap((row): TraceRow[] => {
+    if (row.kind !== "model") return [row];
+    const attempts = byCall.get(row.seq);
+    if (!attempts?.length) {
+      return [{ id: "prompt:" + row.id, kind: "prompt", seq: row.seq, start: row.start, label: row.label }, row];
+    }
+    return [
+      ...attempts.map((attempt): TraceRow => ({
+        id: "prompt:" + attempt.request_id,
+        kind: "prompt",
+        seq: row.seq,
+        start: row.start ?? traceTime(attempt.sent_at),
+        label: row.label ?? attempt.model,
+        text: attempt.preview ?? undefined,
+      })),
+      row,
+    ];
+  });
+}
+
+export function replayClockNow(serverNow: string, observedAt: number, monotonicNow: number): number | undefined {
+  const observation = traceTime(serverNow);
+  return observation === undefined ? undefined : observation + Math.max(0, monotonicNow - observedAt);
 }

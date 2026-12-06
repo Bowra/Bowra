@@ -487,13 +487,12 @@ def _position_artifacts(
 
 
 def _commentable(artifact: object) -> bool:
-    """A deck or Word file a person can comment on for the AI (office-comments tech design §10), while the switch is on."""
+    """A deck or Word file a person can comment on for the AI (office-comments tech design §10)."""
     from bowhead_core.document_edit import is_word_document
-    from bowhead_core.office_comments import comments_enabled
     from bowhead_core.presentation_edit import is_presentation
 
     mime, filename = getattr(artifact, "mime", None), getattr(artifact, "filename", None)
-    return comments_enabled() and (is_presentation(mime, filename) or is_word_document(mime, filename))
+    return is_presentation(mime, filename) or is_word_document(mime, filename)
 
 
 def _document_editable(artifact: object) -> bool:

@@ -1,10 +1,10 @@
 # Services intégrés
 
-Les propriétaires et administrateurs d’équipe peuvent connecter les services pris en charge dans **Centre des capacités → Outils → Gérer les connexions d’outils d’équipe → Services intégrés**. Tavily, Datarc et Power BI sont disponibles. Shopify et Google Workspace apparaissent lorsque votre déploiement les active ; chacun a son propre article d’aide. Leur icône apparaît dans le sélecteur et la liste des outils configurés pour les distinguer.
+Les propriétaires et administrateurs d’équipe peuvent connecter les services pris en charge dans **Centre des capacités → Connexions → Connexions d’équipe** : choisissez **Ajouter une connexion** en haut à droite, puis le service sous **Services intégrés**. Les services connectés figurent dans la même liste que les serveurs MCP et les documents OpenAPI, dans le groupe **Services intégrés** ; choisissez **Type : Services intégrés** pour n’afficher qu’eux. Tavily, Datarc et Power BI sont disponibles. Shopify et Google Workspace apparaissent lorsque votre déploiement les active ; chacun a son propre article d’aide. Leur icône apparaît dans le sélecteur et la liste des outils configurés pour les distinguer.
 
 ## Tavily
 
-Choisissez **＋ Ajouter un service intégré**, sélectionnez Tavily, collez la clé API, puis **Tester et enregistrer**. Bowra teste la clé avant de la conserver chiffrée. Vous pouvez ensuite la modifier ou activer et désactiver l’outil.
+Choisissez **＋ Ajouter une connexion**, sélectionnez Tavily sous **Services intégrés**, collez la clé API, puis **Tester et enregistrer**. Bowra teste la clé avant de la conserver chiffrée. Vous pouvez ensuite la modifier ou activer et désactiver l’outil.
 
 Les Agents d’équipe disposant de la recherche web peuvent utiliser Tavily lorsqu’il est activé. Sa désactivation empêche les nouvelles recherches de l’utiliser. La clé API n’est jamais affichée aux membres ni aux Agents.
 
@@ -32,7 +32,9 @@ Chaque recherche, lecture, exploration ou recherche approfondie consomme les cr�
 
 ## Datarc
 
-Choisissez **＋ Ajouter un service intégré → Datarc** et saisissez un nom de configuration, l’adresse du service et la clé de connexion. L’adresse doit être la racine du service, par exemple `https://openapi.datarc.cn`, sans chemin d’API particulier. Après vérification, la clé est conservée chiffrée et la liste affiche « Datarc - nom de configuration ».
+Le bloc **Datarc** du groupe **Services intégrés** regroupe deux types de connexions aux usages différents. La **Source de données d’équipe** est la connexion de données par laquelle l’équipe interroge ses données : une par équipe, utilisée par toutes les conversations et tâches planifiées ; pour l’ajouter ou la remplacer, voir [Connecter et utiliser une source Datarc](datarc-data-sources.fr-FR.md). Les **Connexions d’outils Datarc** sont les connexions que vous choisissez dans les Agents : vous pouvez en ajouter autant que nécessaire, et chacune peut utiliser sa propre clé au périmètre plus restreint. La suite de cette section concerne les connexions d’outils Datarc.
+
+Choisissez **＋ Ajouter une connexion**, sélectionnez **Connexions d’outils Datarc** sous **Services intégrés** et saisissez un nom de configuration, l’adresse du service et la clé de connexion. L’adresse doit être la racine du service, par exemple `https://openapi.datarc.cn`, sans chemin d’API particulier. Après vérification, la clé est conservée chiffrée et la liste affiche « Datarc - nom de configuration ».
 
 Une équipe peut avoir plusieurs connexions attribuées séparément aux Agents, par exemple « Datarc - Finance » et « Datarc - Sales ». Renommer une connexion conserve les affectations. Désactiver ou supprimer une connexion ne fait pas basculer automatiquement les Agents vers une autre.
 
@@ -44,7 +46,7 @@ Selon les autorisations, la connexion fournit **Lister les espaces de travail**,
 
 ## Power BI
 
-Choisissez **＋ Ajouter un service intégré → Power BI**, nommez la connexion et renseignez l’identifiant du locataire Microsoft Entra, l’identifiant client et son secret. Vous pouvez indiquer l’espace de travail et le modèle sémantique ou laisser ces champs vides pour une sélection automatique parmi les modèles accessibles. Bowra vérifie l’accès aux requêtes avant l’enregistrement. Le secret est conservé chiffré et n’est jamais réaffiché. Plusieurs connexions sont possibles, notamment pour séparer finance et ventes.
+Choisissez **＋ Ajouter une connexion**, sélectionnez **Power BI** sous **Services intégrés**, nommez la connexion et renseignez l’identifiant du locataire Microsoft Entra, l’identifiant client et son secret. Vous pouvez indiquer l’espace de travail et le modèle sémantique ou laisser ces champs vides pour une sélection automatique parmi les modèles accessibles. Bowra vérifie l’accès aux requêtes avant l’enregistrement. Le secret est conservé chiffré et n’est jamais réaffiché. Plusieurs connexions sont possibles, notamment pour séparer finance et ventes.
 
 Un administrateur de l’organisation doit enregistrer l’application dans Microsoft Entra, créer le secret, autoriser le groupe de sécurité du principal de service à utiliser l’API Power BI, ajouter ce principal à l’espace de travail et accorder l’autorisation de création (Build) sur le modèle sémantique. Si la vérification échoue, contrôlez locataire, espace, modèle et autorisation Build.
 
@@ -54,13 +56,13 @@ Dans **Configurer → Ce qu’il peut utiliser** de l’Agent, sélectionnez sa 
 
 ## Affecter les connexions aux Agents
 
-Ouvrez **Agents → Mes agents → Créés par moi**, puis **Configurer → Ce qu’il peut utiliser** de l’Agent, et choisissez **Ajouter…**. Les connexions d’outils d’équipe apparaissent sous forme de cartes (sous **Outils** lorsque la liste est séparée en Plugins, Outils et Skills) :
+Ouvrez **Agents → Mes agents → Créés par moi**, puis **Configurer → Ce qu’il peut utiliser** de l’Agent, et choisissez **Ajouter…**. Les connexions d’équipe apparaissent sous forme de cartes (sous **Outils** lorsque la liste est séparée en Plugins, Outils et Skills) :
 
 - Le nom reprend celui de la configuration, par exemple « Datarc - Finance ».
 - Une sélection ajoute toute la connexion.
 - Déployez une carte pour voir les outils fournis.
 - La recherche porte sur les noms de connexions et d’outils.
-- Le lien **Outils** ou **Gérer les connexions d’outils d’équipe** ouvre **Centre des capacités → Outils**.
+- Les propriétaires et administrateurs voient à côté le lien **Gérer les connexions d’équipe** ; il ouvre **Centre des capacités → Connexions → Connexions d’équipe**.
 
 À l’enregistrement de l’Agent, Bowra conserve les outils précis d’après la dernière vérification enregistrée de la connexion. Le périmètre n’est ni revérifié ni élargi à chaque appel ; il est actualisé uniquement lorsque vous enregistrez de nouveau l’Agent. Des autorisations ajoutées ultérieurement à une clé externe ne s’ajoutent pas automatiquement aux Agents existants. Une API devenue indisponible renvoie une erreur lors de son appel.
 

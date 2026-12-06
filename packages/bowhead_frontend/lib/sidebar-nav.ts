@@ -154,7 +154,7 @@ export const UNIFIED_SIDEBAR_NAV: readonly SidebarPrimaryItem[] = [
 export function visibleSidebarNavigation(access: SidebarAccessContext): SidebarPrimaryItem[] {
   return UNIFIED_SIDEBAR_NAV.flatMap<SidebarPrimaryItem>((item) => {
     if (item.kind === "group" && item.id === "capabilities") {
-      return [{ ...item, children: capabilityResourceNavigation(access.capabilities).map((resource) => ({
+      return [{ ...item, children: capabilityResourceNavigation(access.capabilities, access.teamRole).map((resource) => ({
         id: resource.destination.id as CenterDestinationId,
         labelKey: `centers.${resource.destination.id}`,
         route: resource.route,
@@ -163,9 +163,8 @@ export function visibleSidebarNavigation(access: SidebarAccessContext): SidebarP
     if (item.kind === "direct" && item.id === "scheduled" && !(access.authenticated ?? Boolean(access.teamRole))) return [];
     if (item.kind === "group" && item.id === "agents") {
       if (access.capabilities?.subagent_management_v2) return [item];
-      const canManageBuiltins = (access.teamRole === "owner" || access.teamRole === "team_admin")
-        && access.capabilities?.subagent_creator;
-      if (canManageBuiltins) return [{ kind: "direct", id: "agents", labelKey: item.labelKey, route: "/team/settings/subagents/" }];
+      // Every deployment runs the marketplace cutover at start (IA P3 decision 5); without it only an Owner deep link
+      // keeps the entry.
       return access.activeAgentId
         ? [{ kind: "direct", id: "agents", labelKey: item.labelKey, route: `/agents/manage/?agent_id=${encodeURIComponent(access.activeAgentId)}` }]
         : [];

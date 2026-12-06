@@ -14,7 +14,7 @@ Wenn ein Einstieg fehlt, ein übernommener Agent nicht ausgeführt werden kann o
 
 ## Agent läuft, kann aber keine Datarc-Daten abfragen
 
-1. Eine teamverantwortliche oder administrierende Person prüft unter **Team-Einstellungen → Datenquellen**, ob eine Datarc-Verbindung aktiviert ist.
+1. Eine teamverantwortliche oder administrierende Person prüft unter **Fähigkeitszentrum → Verbindungen → Team-Verbindungen** im Block **Datarc** der Gruppe **Integrierte Dienste**, ob eine **Team-Datenquelle** aktiviert ist.
 2. Die zuständige Datarc-Administration bestätigt, dass Ihr Bowra-Benutzer eine gültige Datenidentität hat. Verwenden Sie niemals das Konto einer anderen Person als Zugriffsnachweis.
 3. Wählen Sie bei entsprechender Aufforderung einen Datarc-Arbeitsbereich aus der Liste, die Ihrer Identität zur Verfügung steht. Fehlt er, muss die zuständige Datenadministration den Zugriff dieser Identität anpassen.
 4. Wiederholen Sie die ursprüngliche Abfrage im richtigen Bereich und prüfen Sie den Datenumfang. Ein leeres Ergebnis kann auch durch Filter, Zeitraum oder Datenqualität verursacht werden.

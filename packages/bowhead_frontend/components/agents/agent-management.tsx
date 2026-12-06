@@ -14,6 +14,7 @@ import {
   agentManagementHref,
   agentManagementServerView,
   agentManagementTabForPath,
+  agentManagementTabReadsList,
   isAgentTeamTab,
   withAgentReturnView,
   type AgentManagementTab,
@@ -72,6 +73,7 @@ import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capabi
 import { agentArtworkStyle } from "./agent-artwork";
 import { agentMark } from "./agent-mark";
 import { AgentReleaseInbox } from "./agent-release-inbox";
+import { BuiltinAgentsDenied, BuiltinAgentsList, canManageBuiltinAgents } from "./builtin-agents-list";
 import {
   AgentManagementTable,
   CreatedDraftStrip,
@@ -204,8 +206,11 @@ export function AgentManagement() {
   const capabilityLabel = useCapabilityLabel();
   const { displayName, summary } = useAgentListingText();
   const [tab, setTab] = useState<AgentManagementTab>(requestedTab);
-  // The server view the tab reads: 待审批 and 团队智能体 both read "team".
+  // The server view the tab reads: 待审批 and 团队智能体 both read "team"; 内置智能体 reads none.
   const view = agentManagementServerView(tab);
+  const readsList = agentManagementTabReadsList(tab);
+  // 内置智能体 is for owners and team admins with Agent authoring (the old Team settings page's gate).
+  const builtinAccess = canManageBuiltinAgents(sessionMe);
   const [items, setItems] = useState<AgentManagementItem[]>([]);
   // The list answers views.team with the same Team-admin check /me reports as is_team_admin, and actions.create
   // with the authoring capability /me reports as subagent_creator. Start from them so the Team tabs and Create
@@ -362,6 +367,8 @@ export function AgentManagement() {
   // A view shown from its last rows revalidates quietly; one never loaded here shows the loading rows. Each tab
   // revalidates when opened, also when the other Team tab already loaded the same server view.
   useEffect(() => {
+    // 内置智能体 lists the built-in catalog, not a My Agents view; nothing is read for it here.
+    if (!agentManagementTabReadsList(tab)) return;
     const nextView = agentManagementServerView(tab);
     void refresh(nextView, { preserve: rowCacheRef.current.has(rowCacheKey(rowCacheOwnerRef.current, nextView)) });
   }, [refresh, tab]);
@@ -412,7 +419,7 @@ export function AgentManagement() {
   // Decision SD2: the tables load the remaining pages through the cursor in the background, at most 500 rows, and
   // search, filter and sort them in the browser. 待审批 shows no table, so it leaves them to 团队智能体.
   useEffect(() => {
-    if (!listV2 || tab === "pending" || !nextCursor || loading || validating || loadingMore) return;
+    if (!listV2 || tab === "pending" || !agentManagementTabReadsList(tab) || !nextCursor || loading || validating || loadingMore) return;
     if (searchLoadRef.current || searchLoadFailedRef.current || items.length >= CREATED_SEARCH_ROW_CAP) return;
     searchLoadRef.current = true;
     const sequence = refreshSequence.current;
@@ -831,6 +838,12 @@ export function AgentManagement() {
     />
   );
 
+  // 内置智能体 follows the Team group's visibility (from the session, then each list answer) and Agent authoring.
+  const visibleTabs = TABS.filter((value) => value === "builtin"
+    ? builtinAccess && visibleViews.team
+    : visibleViews[agentManagementServerView(value)]);
+  const firstTeamTab = visibleTabs.find(isAgentTeamTab);
+
   return (
     <div className="am-page am-manage-page">
       <div className="am-page-content" inert={activeDialog !== null ? true : undefined}>
@@ -839,14 +852,15 @@ export function AgentManagement() {
       <div inert={pendingId !== null ? true : undefined} aria-disabled={pendingId !== null || undefined}>
         <PageTabs
           label={t("manage_views")}
-          items={TABS.filter((value) => visibleViews[agentManagementServerView(value)]).map((value) => ({
+          items={visibleTabs.map((value) => ({
             key: value,
-            // Personal tabs, then the Team group (owners and team admins): 待审批 with its count, and 团队智能体.
+            // Personal tabs, then the Team group (owners and team admins): 待审批 with its count, 团队智能体 and
+            // 内置智能体. The group label sits on its first visible tab.
             label: value === "pending" ? tList("view_team") : t(`view_${value}`),
             href: agentManagementHref(value),
             current: value === tab,
             count: value === "pending" && reviewCount ? reviewCount : undefined,
-            groupLabel: value === "pending" ? tList("tab_group_team") : undefined,
+            groupLabel: value === firstTeamTab ? tList("tab_group_team") : undefined,
           }))}
           onNavigate={(item) => changeTab(item.key as AgentManagementTab)}
         />
@@ -878,12 +892,14 @@ export function AgentManagement() {
         </section>
       ) : null}
       {/* 待审批 shows only the approval queue, which reports its own failures; the list read there only decides the tabs. */}
-      {error && tab !== "pending" ? <Banner tone="error" actions={<Button size="sm" onClick={() => void refresh(view)}>{t("retry")}</Button>}>{error}</Banner> : null}
+      {error && tab !== "pending" && readsList ? <Banner tone="error" actions={<Button size="sm" onClick={() => void refresh(view)}>{t("retry")}</Button>}>{error}</Banner> : null}
       <p className="sr-only" role="status" aria-live="polite">{statusMessage}</p>
       {tab === "pending" ? <AgentReleaseInbox totalCount={reviewCount} /> : null}
+      {/* 内置智能体: the built-in catalog's cards; anyone else who opens the route directly gets the reason. */}
+      {tab === "builtin" ? builtinAccess ? <BuiltinAgentsList /> : <BuiltinAgentsDenied /> : null}
       {/* With the switch on, 团队智能体 opens the vocabulary from 管理标签 in its toolbar. */}
       {tab === "team" && !listV2 ? <AgentTeamTagGovernance /> : null}
-      {listV2 || tab === "pending" ? null : <section className="am-management-context" aria-labelledby="am-management-context-title">
+      {listV2 || tab === "pending" || !readsList ? null : <section className="am-management-context" aria-labelledby="am-management-context-title">
         <div>
           <span>{t(`view_${view}_eyebrow` as never)}</span>
           <h2 id="am-management-context-title">{t(`view_${view}_title` as never)}</h2>
@@ -897,7 +913,7 @@ export function AgentManagement() {
               : t("view_result_count", { count: totalCount })}
         </strong>
       </section>}
-      {tab === "pending" ? null : listV2 ? renderTable() : <section className="am-management-list" aria-busy={loading || validating || loadingMore}>
+      {tab === "pending" || !readsList ? null : listV2 ? renderTable() : <section className="am-management-list" aria-busy={loading || validating || loadingMore}>
         <h2 ref={listHeadingRef} className="sr-only" tabIndex={-1}>{t(`view_${view}`)}</h2>
         {loading ? [0, 1, 2].map((value) => <div key={value} className="am-management-row am-skeleton" />) : items.length ? items.map((item) => !isCatalogItem(item) ? (
           <article className="am-management-row" key={item.agent_id}>
@@ -983,7 +999,7 @@ export function AgentManagement() {
           </article>
         )) : loaded && !error ? emptyState : null}
       </section>}
-      {nextCursor && !loading && !listV2 && tab !== "pending" ? (
+      {nextCursor && !loading && !listV2 && tab !== "pending" && readsList ? (
         // A row action in flight keeps the list as it is until it settles.
         <LoadMore className="am-load-more" hasMore loading={loadingMore} labels={{ more: t("load_more"), loading: t("loading_more") }}
           onLoadMore={async () => { if (pendingId === null) await refresh(viewRef.current, { append: true, cursor: nextCursor }); }} />

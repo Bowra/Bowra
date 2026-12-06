@@ -25,13 +25,16 @@ describe("navigation ownership and authorization", () => {
     ["/agents/new/", "draft_id=draft_1", "work"],
     ["/team/settings/subagents/", "", "work"],
     ["/team/settings/subagents/compute/", "", "work"],
+    ["/agents/manage/builtin/compute/", "", "work"],
     ["/team/settings/tools/", "", "capabilities"],
+    ["/team/settings/datasource/", "from=setup", "capabilities"],
     ["/team/settings/scheduled/", "bind=sa_1", "work"],
     ["/scheduled/", "bind=sa_1", "work"],
     ["/team/settings/models/connections/edit/", "connection_id=c_1", "settings"],
     ["/space/settings/members/", "", "settings"],
     ["/settings/subagents/", "agent_id=sa_1", "work"],
     ["/connections/", "", "capabilities"],
+    ["/connections/team/", "", "capabilities"],
     ["/skills/", "skill=skill_1", "capabilities"],
     ["/reports/", "", "work"],
   ])("assigns %s to its owning context under both entry modes", (path, search, context) => {
@@ -47,8 +50,18 @@ describe("navigation ownership and authorization", () => {
     expect(groups.map((group) => group.key)).toEqual(["capability_resources"]);
     expect(groups[0].items.map((item) => item.route)).toEqual(["/capabilities/", "/skills/", "/capabilities/tools/", "/capabilities/plugins/", "/connections/"]);
     expect(
-      groups.flatMap((group) => group.items).some((item) => item.route === "/team/settings/tools/"),
+      groups.flatMap((group) => group.items).some((item) => item.route === "/connections/team/"),
     ).toBe(false);
+  });
+
+  it("shows 连接 to owners and administrators, opening 团队连接 when the team offers no personal connection", () => {
+    const routes = (role: "owner" | "team_admin" | "member", capabilities: NonNullable<MeUser["capabilities"]>) =>
+      centerNavigationGroups("capabilities", user(role, capabilities))[0].items
+        .filter((item) => item.destination.kind === "center" && item.destination.id === "connections")
+        .map((item) => item.route);
+    expect(routes("team_admin", {})).toEqual(["/connections/team/"]);
+    expect(routes("owner", { personal_mcp: true })).toEqual(["/connections/"]);
+    expect(routes("member", {})).toEqual([]);
   });
 
   it("offers only the existing audit destination to an audit administrator", () => {
@@ -83,7 +96,7 @@ describe("navigation ownership and authorization", () => {
     expect(centerActiveForRoute("/capabilities/", "type=plugins")).toBe("capabilities_catalog");
     expect(centerActiveForRoute("/capabilities/tools/", "")).toBe("tools_catalog");
     expect(centerActiveForRoute("/bowhead/capabilities/plugins/", "", "/bowhead")).toBe("capabilities_catalog");
-    for (const [path, expected] of [["/team/settings/tools/", "tools_catalog"], ["/team/settings/plugins/", "capabilities_catalog"], ["/capabilities/plugins/team/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"]]) {
+    for (const [path, expected] of [["/team/settings/tools/", "connections"], ["/team/settings/datasource/", "connections"], ["/connections/team/", "connections"], ["/team/settings/plugins/", "capabilities_catalog"], ["/capabilities/plugins/team/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"]]) {
       expect(centerActiveForRoute(`/bowhead${path}`, "", "/bowhead")).toBe(expected);
     }
   });

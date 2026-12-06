@@ -198,7 +198,8 @@ def test_list_and_writes_carry_the_manifest_tools(tmp_path):
 
 
 def test_every_listed_builtin_has_a_statically_exported_settings_page():
-    """The settings page `/team/settings/subagents/<name>/` is pre-rendered per name in the static export.
+    """Each built-in Agent's page `/agents/manage/builtin/<name>/` (and the redirect from its former
+    `/team/settings/subagents/<name>/`) is pre-rendered per name in the static export.
 
     A listed Agent missing from the frontend list would open a 404 in packaged deployments.
     """

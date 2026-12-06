@@ -152,6 +152,7 @@ for (const width of [412, 1440]) {
       phases.push(phase ?? "");
       expect(url.searchParams.get("file_format")).toBe("csv");
       expect(url.searchParams.getAll("space_checks")).toEqual(phase === "apply" ? ["a".repeat(32)] : []);
+      expect(url.searchParams.get("space_role")).toBe("member");
       expect(route.request().postData()).toBe(source);
       return route.fulfill({ json: {
         space_checks: ["a".repeat(32)],
@@ -164,8 +165,8 @@ for (const width of [412, 1440]) {
 
     await page.goto(routePath("/team/settings/people/?size=25"));
     await expect(page.getByRole("button", { name: "邀请成员" })).toBeVisible();
-    await page.getByRole("button", { name: "批量导入" }).click();
-    const dialog = page.getByRole("dialog", { name: "批量导入" });
+    await page.getByRole("button", { name: "批量添加" }).click();
+    const dialog = page.getByRole("dialog", { name: "批量添加" });
     const templates = dialog.getByRole("button", { name: /下载 (Excel|CSV) 模板/ });
     await expect(templates).toHaveText(["下载 Excel 模板（推荐）", "下载 CSV 模板"]);
     const download = page.waitForEvent("download");
@@ -177,10 +178,11 @@ for (const width of [412, 1440]) {
     await dialog.getByTestId("team-member-import-file").setInputFiles({
       name: "members.csv", mimeType: "text/csv", buffer: Buffer.from(source),
     });
-    await expect(dialog.getByRole("list", { name: "导入预览" })).toContainText("Example Space · 授予只读成员权限");
+    await dialog.getByRole("button", { name: "预览", exact: true }).click();
+    await expect(dialog.getByRole("list", { name: "导入预览" })).toContainText("Example Space · 授予空间权限 · 成员");
     await expect(dialog.getByRole("list", { name: "导入预览" })).toContainText("Missing Space · 找不到空间");
     expect(phases).toEqual(["preview"]);
-    await dialog.getByRole("button", { name: "开始导入" }).click();
+    await dialog.getByRole("button", { name: "导入 1 行" }).click();
     await expect(dialog.getByRole("list", { name: "导入结果" })).toContainText("new@example.com");
     await expect(dialog.getByText(/通过邮箱自行设置密码/)).toBeVisible();
     expect(phases).toEqual(["preview", "apply"]);
@@ -217,8 +219,8 @@ for (const width of [412, 1440]) {
   });
 }
 
-test("a built-in Agent opens its own page from the list, survives a reload and returns to the list", async ({ page }) => {
-  await mockAuthedApp(page, { subagentManagement: true, agentReleaseBar: true });
+test("a built-in Agent opens its own page from My Agents › 内置智能体, survives a reload and returns to the tab", async ({ page }) => {
+  await mockAuthedApp(page, { subagentManagement: true, agentReleaseBar: true, subagentCreator: true });
   const builtin = {
     name: "consultant", enabled: true, model: "analyst", description: "Internal routing text", display_name: "",
     max_iterations: 100, primary_capability: "cap_presentation", primary_capability_options: ["cap_presentation"],
@@ -234,23 +236,126 @@ test("a built-in Agent opens its own page from the list, survives a reload and r
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
-  await page.goto(routePath("/team/settings/subagents/"));
+  await page.goto(routePath("/agents/manage/builtin/"));
+  const tab = page.getByRole("link", { name: "内置智能体", exact: true });
+  await expect(tab).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
   const row = page.getByTestId("builtin-row-consultant");
   await expect(row).toContainText("工具 2 · 技能 0");
   await row.getByRole("link").click();
-  await expectSettingsPath(page, "/team/settings/subagents/consultant/");
+  // `next dev` compiles the per-Agent route on its first visit.
+  await page.waitForURL((url) => url.pathname.replace(/\/$/, "") === routePath("/agents/manage/builtin/consultant"), { timeout: 30_000 });
   const uses = page.getByRole("heading", { name: "它能用什么", level: 2, exact: true });
-  await expect(uses).toBeVisible();
+  await expect(uses).toBeVisible({ timeout: 30_000 });
   const title = (await page.getByRole("heading", { level: 1 }).textContent())?.trim() ?? "";
   expect(title).toContain("顾问");
+  await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
 
   await page.reload();
-  await expect(uses).toBeVisible();
+  await expect(uses).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "内置智能体", exact: true }).click();
-  await expectSettingsPath(page, "/team/settings/subagents/");
+  await expectSettingsPath(page, "/agents/manage/builtin/");
   await expect(page.getByTestId("builtin-row-consultant")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the former built-in Agent pages open My Agents › 内置智能体 with their query and hash", async ({ page }) => {
+  await mockAuthedApp(page, { subagentManagement: true, subagentCreator: true });
+  await page.route("**/api/v1/team-subagents/builtins", (route) => route.fulfill({ json: { items: [], manageable: true } }));
+  for (const [from, to] of [
+    ["/team/settings/subagents/?capability_return=team#list", "/agents/manage/builtin/?capability_return=team#list"],
+    ["/team/settings/subagents/compute/?from=help#skills", "/agents/manage/builtin/compute/?from=help#skills"],
+    // An old Owner deep link still opens that Agent.
+    ["/team/settings/subagents/?agent_id=osa_1&section=history", "/agents/manage/?agent_id=osa_1&section=history"],
+  ] as const) {
+    await page.goto(routePath(from));
+    // The dev server may drop the trailing slash; the query and hash must arrive unchanged.
+    const target = new URL(routePath(to), "http://localhost");
+    await page.waitForURL((url) => url.pathname.replace(/\/$/, "") === target.pathname.replace(/\/$/, "")
+      && url.search === target.search && url.hash === target.hash, { timeout: 30_000 });
+  }
+  // /settings/subagents/ keeps its role split (custom-Agent share notifications link there).
+  await page.goto(routePath("/settings/subagents/"));
+  await page.waitForURL((url) => url.pathname.replace(/\/$/, "") === routePath("/agents/manage/team"), { timeout: 30_000 });
+});
+
+test("a member who opens 内置智能体 directly learns who configures it and nothing is loaded", async ({ page }) => {
+  await mockAuthedApp(page);
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: {
+    id: "u_member", email: "member@example.com", name: "Member", tier: "pro", team_id: "team_smoke",
+    team_role: "member", is_team_admin: false, credit_balance: 1_000, credit_quota: 10_000,
+    capabilities: { subagent_management_v2: true, subagent_creator: true, agent_release_bar: true },
+  } }));
+  const builtinReads: string[] = [];
+  await page.route("**/api/v1/team-subagents/builtins", (route) => {
+    builtinReads.push(route.request().url());
+    return route.fulfill({ json: { items: [], manageable: false } });
+  });
+  for (const path of ["/agents/manage/builtin/", "/agents/manage/builtin/compute/"]) {
+    await page.goto(routePath(path));
+    const denied = page.getByTestId("builtin-agents-denied");
+    await expect(denied).toContainText("只有负责人和管理员能配置内置智能体", { timeout: 30_000 });
+    await expect(denied).toContainText("内置智能体在市场里可以直接使用。");
+    await expect(denied.getByRole("link", { name: "打开我的智能体" })).toHaveAttribute("href", routePath("/agents/manage/hired/"));
+    await expect(page.getByRole("link", { name: "内置智能体", exact: true })).toHaveCount(0);
+  }
+  expect(builtinReads).toEqual([]);
+});
+
+test("run limits are their own Team settings page and the built-in Agents page loads no limits", async ({ page }) => {
+  await mockAuthedApp(page, { subagentManagement: true, subagentCreator: true });
+  const builtin = {
+    name: "consultant", enabled: true, model: "analyst", description: "Internal routing text", display_name: "",
+    max_iterations: 100, primary_capability: "cap_presentation", primary_capability_options: ["cap_presentation"],
+    skills: [], prompt_append: "", overridden_fields: [], override: null, row_version: 0, etag: '"builtin:consultant:0"',
+    defaults: { model: "analyst", description: "Internal routing text", max_iterations: 100, primary_capability: "cap_presentation" },
+    disable_warning: null,
+  };
+  await page.route("**/api/v1/team-subagents/builtins", (route) => route.fulfill({ json: { items: [builtin], manageable: true } }));
+  const limitReads: string[] = [];
+  const runDefaults = { turn_time_limit_s: 1800, step_limit: null, tool_call_limit: 300, model_call_limit: 200, model_call_time_limit_s: null };
+  await page.route("**/api/v1/team-settings/agent-run-limits", (route) => {
+    limitReads.push("run");
+    return route.fulfill({ json: { ...runDefaults, defaults: runDefaults, wrap_up_reserve_s: 300, is_default: true, version: "default", ranges: {
+      turn_time_limit_s: { min: 600, max: 36000 }, step_limit: { min: 1, max: 10000 }, tool_call_limit: { min: 1, max: 10000 },
+      model_call_limit: { min: 1, max: 10000 }, model_call_time_limit_s: { min: 30, max: 36000 },
+    } } });
+  });
+  const executionDefaults = { sandbox_default_timeout_s: 120, sandbox_max_timeout_s: 600, sandbox_output_max_bytes: 104857600, html_max_bytes: 26214400,
+    member_storage_pro_gib: null, member_storage_ultra_gib: null };
+  await page.route("**/api/v1/team-settings/execution-limits", (route) => {
+    limitReads.push("execution");
+    return route.fulfill({ json: { ...executionDefaults, defaults: executionDefaults, is_default: true, version: "default",
+      member_storage_defaults_gib: { member_storage_pro_gib: 10, member_storage_ultra_gib: 50 }, ranges: {
+        sandbox_default_timeout_s: { min: 5, max: 600 }, sandbox_max_timeout_s: { min: 5, max: 600 }, html_max_bytes: { min: 1, max: 52428800 },
+        sandbox_output_max_bytes: { min: 1048576, max: 2147483648 },
+        member_storage_pro_gib: { min: 1, max: 1048576 }, member_storage_ultra_gib: { min: 1, max: 1048576 },
+      } } });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await page.goto(routePath("/agents/manage/builtin/"));
+  await expect(page.getByTestId("builtin-row-consultant")).toBeVisible({ timeout: 30_000 });
+  expect(limitReads).toEqual([]);
+
+  // The settings directory lists Run limits in AI & Data after Models.
+  await page.goto(routePath("/team/settings/models/"));
+  const runLimitsLink = page.locator('nav a[href$="/team/settings/run-limits/"]').first();
+  await expect(page.locator('nav a[href$="/team/settings/models/"], nav a[href$="/team/settings/run-limits/"]')).toHaveText(["模型", "运行上限"], {
+    timeout: 30_000,
+  });
+  await runLimitsLink.click();
+  await expectSettingsPath(page, "/team/settings/run-limits/");
+  await expect(page.getByRole("heading", { name: "运行上限", exact: true, level: 1 })).toBeVisible();
+  await expect(runLimitsLink).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#arl-model-call")).toBeVisible();
+  await expect(page.locator("#execution-html_max_bytes")).toHaveValue("25");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "运行上限", exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator("#execution-html_max_bytes")).toHaveValue("25");
   expect(errors).toEqual([]);
 });
 

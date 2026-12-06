@@ -603,7 +603,7 @@ def test_mcp_return_restores_saved_prefix_and_consumes_denied_state(
     params = {"state": "prefix-state", "error": "access_denied"} if denied else {"state": "prefix-state", "code": "code"}
     response = client.get(_CB, params=params, follow_redirects=False)
     assert response.status_code == 303
-    assert response.headers["location"].startswith(f"{prefix}/settings/tools?oauth={'error' if denied else 'success'}")
+    assert response.headers["location"].startswith(f"{prefix}/connections/team/?oauth={'error' if denied else 'success'}")
     assert _run(store.take_mcp_oauth_pending("prefix-state")) is None
 
 

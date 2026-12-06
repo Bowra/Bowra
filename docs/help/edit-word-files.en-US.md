@@ -83,6 +83,21 @@ To have the AI read or change only part of a file, reference that part in the ch
 - A reference points to the version you were looking at. The AI reads the text of those pages or that paragraph in that version (headers and footers are part of a page's text), not the whole file. Page numbers are those of the pages you saw; Word may break pages slightly differently.
 - If a referenced paragraph or page no longer exists when you send (for example because the file has a newer version), the message is not sent and the draft is kept; open the file, reference it again on its pages, and send.
 
+## Comment and let the AI apply the changes
+
+To have the AI change several places in one go, select **Comment** above the preview, write comments on the pages, and hand them to the AI together. The whole flow (how comments reach the message box, **Comment results** under the answer, and what to do when the file gets a newer version) is in “Comment and let the AI apply the changes” in [Conversation page layout](conversation-workbench.en-US.md). In a Word file you choose the place like this:
+
+- **A paragraph**: click it.
+- **A phrase**: select it in the page text, then select **Comment on this phrase** beside the selection; the comment is about that phrase only. If the selection spans several paragraphs or can't be matched to one paragraph's text (this can happen on lines that mix Chinese and Latin text), the button reads **Comment on this paragraph** and the comment goes on the paragraph instead, and the comment box shows the paragraph's text so you can pick the phrase there.
+- **A table**: click anywhere in the table; the comment is about the whole table.
+- **A spot on a page**: click an empty part of the page; the comment records the page and the spot, which suits remarks such as “this page looks empty”.
+
+Keep in mind:
+
+- Comments refer to the laid-out pages of the version you were looking at. Page numbers are those of these pages; Word may break pages slightly differently.
+- On a phone, tapping a paragraph or table opens a panel from the bottom for the comment; to comment on a phrase, select it in the paragraph text shown in the panel.
+- Comments are not written into the file and do not become Word review comments.
+
 ## Edit on a phone
 
 On a phone, **Edit** shows the pages one under another:

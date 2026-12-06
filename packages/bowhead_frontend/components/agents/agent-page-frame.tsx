@@ -9,7 +9,7 @@ import { PageActionLink, PageFrame, PageHeader, PageMobileAction } from "@/compo
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { useAuthSession, useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
-import { agentDetailOrigin, type AgentDetailOrigin } from "@/lib/agent-navigation";
+import { agentDetailOrigin, agentManagementHref, type AgentDetailOrigin } from "@/lib/agent-navigation";
 import { agentDashboardHref } from "@/lib/agent-dashboard";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
@@ -72,11 +72,10 @@ export function AgentPageFrame({
   );
   const role = teamRoleForUser(session.me);
   const adminAllowed = !adminOnly || (session.status === "authenticated" && (role === "owner" || role === "team_admin"));
-  const canManageBuiltins = (role === "owner" || role === "team_admin") && Boolean(session.me?.capabilities?.subagent_creator);
   const [ownerDeepLink, setOwnerDeepLink] = useState(false);
   const [headerCanCreate, setHeaderCanCreate] = useState(false);
   const [detailOrigin, setDetailOrigin] = useState<AgentDetailOrigin>("marketplace");
-  const menuActions = useAgentHeaderMenuActions();
+  const menuActions = useAgentHeaderMenuActions(page);
   // A layout keeps this frame mounted across the My Agents routes; read the owner deep link again per route.
   const pathname = usePathname();
 
@@ -89,10 +88,12 @@ export function AgentPageFrame({
     const params = new URLSearchParams(window.location.search);
     const hasAgentId = allowOwnerDeepLink && Boolean(params.get("agent_id")) && !params.has("release_candidate");
     setOwnerDeepLink(hasAgentId);
+    // Every deployment runs the marketplace cutover at start (IA P3 decision 5); without it the Agent pages are not
+    // there, whatever the role.
     if (!marketplaceEnabled && !hasAgentId) {
-      router.replace(canManageBuiltins ? "/team/settings/subagents/" : "/capabilities/");
+      router.replace("/capabilities/");
     }
-  }, [adminOnly, adminAllowed, session.status, allowOwnerDeepLink, marketplaceEnabled, canManageBuiltins, router, pathname]);
+  }, [adminOnly, adminAllowed, session.status, allowOwnerDeepLink, marketplaceEnabled, router, pathname]);
 
   // Every independent page names itself in the top bar. A details page is titled by the page it was opened
   // from, the same one its "‹ Parent" link and the sidebar name (My agents, Top Charts, overview or Marketplace).
@@ -135,8 +136,11 @@ export function useAgentDashboardAccess(): boolean {
     && (role === "owner" || role === "team_admin");
 }
 
-/** Header ⋯ items (D2): Agent overview and built-in configuration, each with its existing visibility. */
-export function useAgentHeaderMenuActions(): RowAction[] {
+/**
+ * Header ⋯ items (D2): Agent overview and built-in configuration, each with its existing visibility. 管理内置智能体
+ * opens My Agents › 内置智能体; on My Agents itself the tab is there, so the item is not repeated (IA P3 B1).
+ */
+export function useAgentHeaderMenuActions(page?: AgentPageName): RowAction[] {
   const pageT = useTranslations("agents_page");
   const centers = useTranslations("sidebar.centers");
   const router = useAppRouter();
@@ -144,7 +148,7 @@ export function useAgentHeaderMenuActions(): RowAction[] {
   const role = teamRoleForUser(session?.me);
   const admin = role === "owner" || role === "team_admin";
   const dashboardVisible = useAgentDashboardAccess();
-  const builtinsVisible = admin && Boolean(session?.me?.capabilities?.subagent_creator);
+  const builtinsVisible = page !== "manage" && admin && Boolean(session?.me?.capabilities?.subagent_creator);
   // The overview's back link returns to the page it was opened from (a My Agents tab, the marketplace or the charts).
   const dashboardPath = agentDashboardHref(usePathname() ?? "");
   // Navigation items are real links (menu contract): a plain click navigates in-app, modified clicks open new tabs.
@@ -159,7 +163,7 @@ export function useAgentHeaderMenuActions(): RowAction[] {
   });
   return useMemo(() => [
     ...(dashboardVisible ? [{ id: "dashboard", label: pageT("menu_overview"), ...link(dashboardPath) }] : []),
-    ...(builtinsVisible ? [{ id: "builtins", label: centers("manage_builtins"), ...link("/team/settings/subagents/") }] : []),
+    ...(builtinsVisible ? [{ id: "builtins", label: centers("manage_builtins"), ...link(agentManagementHref("builtin")) }] : []),
   ], [builtinsVisible, centers, dashboardPath, dashboardVisible, pageT, router]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -176,7 +180,7 @@ export function AgentPageHeader({
   const t = useTranslations("agents_marketplace");
   const pageT = useTranslations("agents_page");
   const setHeaderCanCreate = useContext(AgentHeaderContext);
-  const menuActions = useAgentHeaderMenuActions();
+  const menuActions = useAgentHeaderMenuActions(page);
 
   useEffect(() => {
     setHeaderCanCreate?.(canCreate);

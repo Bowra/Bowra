@@ -12,7 +12,10 @@ Statusschalter und Hauptaktionen wie das Öffnen eines Berichts können direkt i
 
 ## Häufige Beispiele
 
-- Teameinstellungen: Mitglieder, Einladungen, Bereiche, Modell- und Datenverbindungen, Tools, integrierte Agents, Workflows und geplante Aufgaben.
+- Teameinstellungen: Personen, Einladungen, Bereiche, Modellverbindungen und Laufzeitlimits.
+- Fähigkeitszentrum: Team-Verbindungen, Team-Skills und Team-Plugins.
+- Meine Agents: integrierte Agents für Teamverantwortliche und Administratoren.
+- Arbeit: geplante Aufgaben.
 - Bereichseinstellungen: Mitglieder und KI-Arbeitsanweisungen.
 - Persönliche Einstellungen: angemeldete Geräte, Erinnerungen und kürzlich geleerte Elemente.
 - Bibliothek und Berichte: Dateien, Extraktionstabellen, Berichtslinks und Löschen.

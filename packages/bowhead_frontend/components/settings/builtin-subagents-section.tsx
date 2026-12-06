@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Built-in subagent rows/configuration dialogs at /team/settings/subagents.
+ * Built-in subagent rows/configuration dialogs, listed in My Agents › 内置智能体 (`components/agents/builtin-agents-list.tsx`).
  *
  * Built-in administration sprint (docs/sprints/builtin-subagent-admin/).
  *
@@ -17,8 +17,8 @@
  * Shared UI components provide controls and dialogs; scoped styles arrange the list and form.
  *
  * With the Agent release bar switch on (capability picker design §4 S5) each row opens the Agent's own page,
- * `/team/settings/subagents/<name>/` (`builtin-subagent-page.tsx`), and the ⋯ keeps only enablement and Restore
- * defaults; the configuration and details dialogs stay for the switch-off path.
+ * `/agents/manage/builtin/<name>/` (`builtin-subagent-page.tsx`, IA P3 B1), and the ⋯ keeps only enablement and
+ * Restore defaults; the configuration and details dialogs stay for the switch-off path.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -36,7 +36,7 @@ import { PlanIcon, type PlanIconName } from "@/components/chat/plan-card/icons";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { agentKeyFor, agentMetaFor, useBuiltinAgentLabel, type AgentKey } from "@/components/chat/step-list/agent-meta";
 import { toast } from "@/lib/use-toast";
-import { builtinSubagentSettingsPath } from "@/lib/team-settings-paths";
+import { builtinAgentHref } from "@/lib/agent-navigation";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
 import { visibleBuiltinTools } from "@/components/settings/builtin-subagent-tools";
 import {
@@ -618,7 +618,7 @@ function BuiltinAgentRow({
       ];
   let title: ReactNode = name;
   if (pageRows) {
-    title = <AppLink href={builtinSubagentSettingsPath(item.name)} className="builtin-agent-row-link">{name}</AppLink>;
+    title = <AppLink href={builtinAgentHref(item.name)} className="builtin-agent-row-link">{name}</AppLink>;
   } else if (!manageable) {
     // Viewers open read-only details from the name; managers use Configure in the row menu.
     title = (

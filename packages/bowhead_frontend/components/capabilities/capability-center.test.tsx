@@ -125,13 +125,13 @@ describe("Capability Center overview", () => {
       "Skills",
       "Tools",
       "Plugins",
-      "My Connections",
+      "Connections",
     ]);
     // Scheduled tasks are a Work item and Agents have their own sidebar group, so neither has a tile.
     expect(fetchScheduledJobs).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /Open Tools/ }).getAttribute("href")).toBe("/bowhead/capabilities/tools/");
     expect(screen.getByRole("link", { name: /Open Plugins/ }).getAttribute("href")).toBe("/bowhead/capabilities/plugins/");
-    expect(screen.queryByRole("link", { name: "Manage team Tool connections" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Manage team connections" })).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
     // Personal counts live in the tile instead of an "Only mine" switch.
     await waitFor(() => expect(within(screen.getByTestId("capability-tile-skills")).getByText(/mine/).textContent).toBe("1 mine"));
@@ -142,7 +142,10 @@ describe("Capability Center overview", () => {
     authenticate(owner);
     renderIntl(<CapabilityCenter />, { locale: "en-US" });
     await screen.findAllByRole("article");
-    expect(screen.getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/?capability_return=team");
+    // Team connections are managed from the 连接 tile, not the Tools tile.
+    const connections = screen.getByTestId("capability-tile-connections");
+    expect(within(connections).getByRole("link", { name: "Manage team connections" }).getAttribute("href")).toBe("/connections/team/");
+    expect(within(screen.getByTestId("capability-tile-tools")).queryByRole("link", { name: "Manage team connections" })).toBeNull();
     expect(screen.getByRole("link", { name: "Manage team Plugins" })).toBeTruthy();
   });
 
@@ -170,7 +173,7 @@ describe("Capability Center overview", () => {
     await waitFor(() => expect(within(attention).getAllByRole("listitem")).toHaveLength(3));
     expect(within(attention).getByText('Sign-in to your connection "n8n test" isn\'t finished')).toBeTruthy();
     expect(within(attention).getByRole("link", { name: "Continue sign-in" }).getAttribute("href")).toBe("/connections/");
-    expect(within(attention).getByText('The tool source "GitHub" isn\'t authorized')).toBeTruthy();
+    expect(within(attention).getByText('The team connection "GitHub" isn\'t authorized')).toBeTruthy();
     expect(within(attention).getByText(/can't run yet/)).toBeTruthy();
     // A paused task, a switched-off source or connection and a Tool the team turned off are choices, not problems.
     expect(within(attention).queryByText(/Weekly|Switched off|Paused by me|Send email/)).toBeNull();
@@ -224,7 +227,7 @@ describe("Capability Center overview", () => {
     state.query = "view=team";
     renderIntl(<CapabilityCenter />, { locale: "en-US" });
     expect(screen.getByRole("alert").textContent).toContain("do not have access");
-    expect(document.querySelector('a[href="/team/settings/tools/"]')).toBeNull();
+    expect(document.querySelector('a[href="/connections/team/"]')).toBeNull();
     expect(fetchCapabilityDiscoveryCatalog).not.toHaveBeenCalled();
   });
 
@@ -336,7 +339,7 @@ describe("Tools and Plugins pages", () => {
     });
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
     await waitFor(() => expect(screen.getByText("Query Power BI")).toBeTruthy());
-    expect(screen.getByRole("rowgroup", { name: "External · Power BI - Finance" })).toBeTruthy();
+    expect(screen.getByRole("rowgroup", { name: "Team connection · Power BI - Finance" })).toBeTruthy();
     expect(screen.getByText("Read Google Docs, Sheets and Slides")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Power BI - Finance" } });
     expect(screen.getByText("Query Power BI")).toBeTruthy();
@@ -370,10 +373,10 @@ describe("Tools and Plugins pages", () => {
   it("puts team management in the page header for administrators only", async () => {
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({ tools: [], capabilities: [], builtin_plugins: [] });
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-    expect(screen.queryByRole("link", { name: "Manage team Tool connections" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Manage team connections" })).toBeNull();
     cleanup();
     authenticate(owner);
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-    expect(screen.getByRole("link", { name: "Manage team Tool connections" }).getAttribute("href")).toBe("/team/settings/tools/");
+    expect(screen.getByRole("link", { name: "Manage team connections" }).getAttribute("href")).toBe("/connections/team/");
   });
 });

@@ -102,7 +102,7 @@ describe("resource usage visibility", () => {
     cleanup();
 
     renderIntl(<ResourceUsageDetails data={{ ...USAGE, summary, completeness: "complete", groups: { current: [], running: [], draft: [], history: [] } }} loading={false} error={null} />);
-    expect(screen.getByText(/内置助手在对话中可以直接调用这个工具源的工具/)).toBeTruthy();
+    expect(screen.getByText(/内置助手在对话中可以直接调用这个连接的工具/)).toBeTruthy();
   });
 
   it("discloses partial and restricted results and deep-links only visible items", () => {

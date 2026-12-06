@@ -131,11 +131,12 @@ describe("UnifiedSidebar settings mode and docking (P2 batch 4)", () => {
   it.each([
     ["/capabilities/tools/", "", "tools_catalog", "工具"],
     ["/capabilities/plugins/", "", "capabilities_catalog", "插件"],
-    ["/team/settings/tools/", "capability_return=team", "tools_catalog", "工具"],
+    ["/team/settings/tools/", "capability_return=team", "connections", "连接"],
     ["/team/settings/plugins/", "", "capabilities_catalog", "插件"],
     ["/skills/", "scope=mine", "skills", "技能"],
     ["/team/settings/workflows/", "", "skills", "技能"],
-    ["/connections/", "", "connections", "我的连接"],
+    ["/connections/", "", "connections", "连接"],
+    ["/connections/team/", "", "connections", "连接"],
   ])("keeps primary navigation and selects the resource for %s", (path, search, resource, label) => {
     me.current = { ...owner, capabilities: { subagent_management_v2: true, personal_mcp: true } };
     nav.pathname = `/bowhead${path}`;

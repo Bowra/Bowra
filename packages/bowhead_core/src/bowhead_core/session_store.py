@@ -8403,6 +8403,7 @@ class SessionStore:
         workspace_ids: list[str],
         user_id: str | None,
         limit: int,
+        offset: int = 0,
     ) -> list[str]:
         """List recent canonical Turns within an already-authorized scope."""
 
@@ -8410,19 +8411,19 @@ class SessionStore:
         if not scoped_workspace_ids or limit <= 0:
             return []
         placeholders = ",".join("?" for _ in scoped_workspace_ids)
-        where = [f"s.workspace_id IN ({placeholders})", "s.origin='normal'"]
+        where = [f"s.workspace_id IN ({placeholders})", "s.origin='normal'", "s.deleted_at IS NULL"]
         params: list[Any] = [*scoped_workspace_ids]
         if user_id is not None:
             where.append("s.user_id=?")
             params.append(user_id)
-        params.append(limit)
+        params.extend((limit, offset))
         async with (
             open_shared_ctx(self._db_path) as db,
             db.execute(
                 "SELECT t.id FROM turns t "
                 "JOIN sessions s ON s.id=t.session_id "
                 f"WHERE {' AND '.join(where)} "
-                "ORDER BY t.started_at DESC,t.id DESC LIMIT ?",
+                "ORDER BY julianday(t.started_at) DESC,t.rowid DESC LIMIT ? OFFSET ?",
                 params,
             ) as cur,
         ):

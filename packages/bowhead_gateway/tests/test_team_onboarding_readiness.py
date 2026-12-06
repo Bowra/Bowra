@@ -204,6 +204,9 @@ async def test_core_ready_does_not_require_datarc_or_recommendations() -> None:
     by_id = {item.id: item for item in result.items}
     assert by_id["datarc_connection_configured"].state == "missing"
     assert by_id["datarc_connection_configured"].blocking is False
+    # The team data source lives on the Connections page's team tab (IA P2 C3).
+    assert by_id["datarc_connection_configured"].action
+    assert by_id["datarc_connection_configured"].action.href == "/connections/team/?focus=datarc-data-source&from=setup"
     assert by_id["knowledge_base_ready"].state == "ready"
     assert by_id["knowledge_base_ready"].action
     assert by_id["knowledge_base_ready"].action.href == "/knowledge?from=setup"

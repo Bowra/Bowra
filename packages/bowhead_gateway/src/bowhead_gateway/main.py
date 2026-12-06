@@ -3945,9 +3945,10 @@ def create_app() -> FastAPI:
     )
     # V4 PRD-D-4-4: memory pack replay (user + admin scopes; routes carry their
     # own absolute paths /api/v1/memory/turns/... and /api/v1/admin/turns/...)
-    from bowhead_gateway.routes import memory_replay as memory_replay_routes
+    from bowhead_gateway.routes import admin_turn_trace, memory_replay
 
-    app.include_router(memory_replay_routes.router, tags=["memory_replay"])
+    app.include_router(memory_replay.router, tags=["memory_replay"])
+    app.include_router(admin_turn_trace.router, tags=["turns"])
     app.include_router(
         clarifications_routes.router,
         prefix="/api/v1/clarifications",

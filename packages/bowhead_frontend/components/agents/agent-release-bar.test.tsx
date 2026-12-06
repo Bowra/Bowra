@@ -430,6 +430,65 @@ describe("AgentVersionWorkbenchPanel with the release bar", () => {
     expect(document.querySelector(".am-ci-test")).toBeNull();
   });
 
+  // 116 submit walk: a first share whose Datarc case read different data on the two sides.
+  const SHARED_FIRST_TEST: AgentVersionWorkbench = {
+    ...PRIVATE_DRAFT,
+    candidate_identity: { audience_mode: "teamwide", candidate_hash: `sha256:${"1".repeat(64)}`, candidate_id: "arc_1", revision_id: "arv_c", row_version: 1, state: "prepared", base_release_id: "arl_3" },
+    active_snapshot_identity: { id: "asn_1", hash: `sha256:${"2".repeat(64)}`, created_at: "2026-12-04T05:33:00Z", execution_id: "aex_1" },
+    private_release: null,
+  };
+  const NOT_COMPARED_CHANGES = {
+    kind: "agent_version_case_changes", schema_version: 1, execution_id: "aex_1",
+    snapshot: { id: "asn_1", hash: "h", created_at: "2026-12-04T05:33:00Z" },
+    baseline: { release_id: "arl_3", release_sequence: 3 }, candidate: { candidate_id: "arc_1", release_sequence: 4 },
+    summary: { case_count: 2, worse: 0, unstable: 0, better: 0, not_comparable: 1, unchanged_required_failures: 0 },
+    items: [],
+    unfinished: [{ suite_revision_id: "aev_1", suite_name: "门店周报", case_revision_id: "c1", case_key: "q1", case_label: "各门店沉睡会员", reason_codes: ["data_changed_during_test"], tools: [] }],
+    next_offset: null,
+  } as never;
+
+  it("names why a shared test has no result in the bar and keeps that case out of 持平", async () => {
+    vi.mocked(getAgentVersionWorkbench).mockResolvedValue({
+      ...SHARED_FIRST_TEST,
+      primary_action: { kind: "retry_after_environment_fix", enabled: true, disabled_reason_codes: [] },
+      readiness: "unknown",
+      reason_codes: ["data_changed_during_test"],
+    });
+    vi.mocked(getAgentEvalManager).mockResolvedValue(suites(1));
+    vi.mocked(getAgentVersionCaseChanges).mockResolvedValue(NOT_COMPARED_CHANGES);
+    renderPanel({ view: "evaluate", releaseBar: host({ shared: true }) });
+    await waitFor(() => expect(bar().getByText("数据在测试期间变化 · 处理办法见「版本」")).toBeTruthy());
+    const card = await screen.findByRole("region", { name: "最近一次测试" });
+    expect(await within(card).findByText("没有结论 1")).toBeTruthy();
+    expect(within(card).getByText("持平 0")).toBeTruthy();
+  });
+
+  it("speaks only for the compared cases when some weren't compared", async () => {
+    vi.mocked(getAgentVersionWorkbench).mockResolvedValue({
+      ...SHARED_FIRST_TEST,
+      primary_action: { kind: "retry_after_environment_fix", enabled: true, disabled_reason_codes: [] },
+      readiness: "unknown",
+      reason_codes: ["data_changed_during_test"],
+    });
+    vi.mocked(getAgentVersionCaseChanges).mockResolvedValue(NOT_COMPARED_CHANGES);
+    renderPanel({ releaseBar: host({ shared: true }) });
+    expect(await screen.findByText("其余 1 条用例在两个版本里的结果一样。")).toBeTruthy();
+    expect(screen.queryByText("两个版本的结果没有变化。")).toBeNull();
+  });
+
+  it("tells the Owner of a private release that only they use it until the review", async () => {
+    vi.mocked(getAgentVersionWorkbench).mockResolvedValue({
+      ...SHARED_FIRST_TEST,
+      primary_action: { kind: "submit_for_review", enabled: true, disabled_reason_codes: [] },
+      readiness: "ready",
+    });
+    renderPanel({ releaseBar: host({ shared: true }) });
+    fireEvent.click(await waitFor(() => bar().getByRole("button", { name: "提交审批…" })));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/批准前只有你能用 v3/)).toBeTruthy();
+    expect(within(dialog).queryByText(/审批前大家用的仍是/)).toBeNull();
+  });
+
   it("points at the version history once the tested draft was released", async () => {
     vi.mocked(getAgentVersionWorkbench).mockResolvedValue({ ...PRIVATE_DRAFT, next_draft_identity: null, private_release: null });
     const onOpenHistory = vi.fn();

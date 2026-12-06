@@ -126,6 +126,7 @@ describe("CreateSubagentCard edit mode", () => {
     renderIntl(<CreateSubagentCard onClose={() => {}} />);
 
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "sales-bot" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "分析销售" } });
 
     const next = screen.getByText(/下一步 · 选择工具/).closest("button") as HTMLButtonElement;
@@ -153,9 +154,9 @@ describe("CreateSubagentCard edit mode", () => {
 
     const cases: [string, string | RegExp][] = [
       ["标识名", "sales-analysis"],
-      // Optional fields carry 「可选」 after the label (config-form D1), so it is part of the name.
-      ["名称 可选", "例如：销售数据分析师"],
-      ["用途说明", /分析销售数据并生成图表/],
+      // The same field names as the Configure form (IA P3 F1); both are required.
+      ["展示名称", "例如：销售数据分析师"],
+      ["一句话介绍", /分析销售数据并生成图表/],
       ["工作说明", /你是一名严谨的销售数据分析师/],
     ];
     for (const [label, placeholder] of cases) {
@@ -178,10 +179,9 @@ describe("CreateSubagentCard edit mode", () => {
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
     await screen.findByText(toolDisplay("bi_query").label);
     fireEvent.click(screen.getByText(/下一步 · 配置/));
-    // Neither can be changed here: each is a value with its reason, not a disabled control.
-    const model = screen.getByRole("group", { name: "模型" });
-    expect(model.textContent).toContain("分析");
-    expect(model.textContent).toContain("目前仅此一个模型档位");
+    // Visibility cannot be changed here: a value with its reason, not a disabled control. There is no model row
+    // (IA P3 F1): an unset model follows the Team default.
+    expect(screen.queryByRole("group", { name: "模型" })).toBeNull();
     expect(screen.getByRole("group", { name: "可见范围" }).textContent).toContain("创建后不可更改");
     expect(screen.queryByRole("combobox")).toBeNull();
   });
@@ -204,7 +204,7 @@ describe("CreateSubagentCard edit mode", () => {
     renderIntl(<CreateSubagentCard purposeHint={goal} onClose={() => {}} />);
 
     expect((screen.getByRole("textbox", { name: /工作说明/ }) as HTMLTextAreaElement).value).toBe(goal);
-    expect((screen.getByRole("textbox", { name: /用途说明/ }) as HTMLInputElement).value).toBe(goal.slice(0, 200));
+    expect((screen.getByRole("textbox", { name: /一句话介绍/ }) as HTMLInputElement).value).toBe(goal.slice(0, 200));
   });
 
   it("explains an invalid name in words the user can act on", () => {
@@ -219,7 +219,7 @@ describe("CreateSubagentCard edit mode", () => {
     renderIntl(<CreateSubagentCard onClose={() => {}} />);
 
     expect(screen.queryByText("请填写工作说明。")).toBeNull();
-    expect(screen.queryByText("请填写用途说明。")).toBeNull();
+    expect(screen.queryByText("请填写一句话介绍。")).toBeNull();
 
     // leaving the empty work-instructions field reports it
     fireEvent.blur(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/));
@@ -232,7 +232,8 @@ describe("CreateSubagentCard edit mode", () => {
 
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
     expect(screen.getByText(/以小写字母开头，只用小写字母、数字/)).toBeTruthy();
-    expect(screen.getByText("请填写用途说明。")).toBeTruthy();
+    expect(screen.getByText("请填写展示名称。")).toBeTruthy();
+    expect(screen.getByText("请填写一句话介绍。")).toBeTruthy();
     expect(screen.getByText("请填写工作说明。")).toBeTruthy();
     expect(screen.queryByText(/下一步 · 配置/)).toBeNull();
   });
@@ -328,8 +329,9 @@ describe("CreateSubagentCard edit mode", () => {
     const slug = screen.getByPlaceholderText("sales-analysis") as HTMLInputElement;
     expect(slug).toHaveProperty("disabled", false);
 
-    // fill the required routing description and work instructions, then advance
+    // fill the required name, one-line description and work instructions, then advance
     fireEvent.change(slug, { target: { value: "sales-bot" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "分析销售" } });
     fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "分析销售数据并说明结论" } });
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
@@ -354,6 +356,7 @@ describe("CreateSubagentCard edit mode", () => {
     renderIntl(<CreateSubagentCard onClose={() => {}} onCreated={() => {}} />);
 
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "sales-bot" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "分析销售" } });
     fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "分析销售数据并说明结论" } });
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
@@ -364,6 +367,7 @@ describe("CreateSubagentCard edit mode", () => {
 
     fireEvent.click(screen.getByText("再建一个"));
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "sales-bot-2" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "继续分析销售" } });
     fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "继续分析销售数据并说明结论" } });
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
@@ -404,6 +408,7 @@ describe("CreateSubagentCard edit mode", () => {
     });
     renderIntl(<CreateSubagentCard onClose={() => {}} onCreated={() => {}} />);
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "skilled-bot" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "x" } });
     fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "分析数据并说明结论" } });
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
@@ -526,7 +531,7 @@ describe("CreateSubagentCard edit mode", () => {
 // or a promise that an existing selected tool can execute.
 const PICKER_COPY = [
   {
-    locale: "zh-CN", team: "团队工具连接", native: "内置分析工具",
+    locale: "zh-CN", team: "团队连接", native: "内置分析工具",
     count: (n: number) => `共 ${n} 项`,
     connections: (n: number) => `共 ${n} 条`,
     lockReason: "当前部署无法执行此工具所需的审批流程",
@@ -535,7 +540,7 @@ const PICKER_COPY = [
     guarded: "修改外部系统中的内容。",
   },
   {
-    locale: "en-US", team: "Team Tool connections", native: "Built-in analysis tools",
+    locale: "en-US", team: "Team connections", native: "Built-in analysis tools",
     count: (n: number) => `${n} ${n === 1 ? "tool" : "tools"}`,
     connections: (n: number) => `${n} ${n === 1 ? "connection" : "connections"}`,
     lockReason: "",
@@ -651,6 +656,7 @@ describe.each(PICKER_COPY)("authoring picker user-facing facts ($locale)", (copy
 describe("text-only manual creation", () => {
   function fillDescription() {
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "text-editor" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "整理提供的文字" } });
     fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "仅整理用户提供的文字。" } });
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
@@ -926,18 +932,28 @@ describe("unified manual draft", () => {
       };
       saveManualDraftMock.mockImplementation(async (_draft, purpose, definition) => ({ ...started, etag: 'W/"sad_picker:2"', version: 2, purpose, definition }));
       renderIntl(<CreateSubagentCard unifiedDraftEnabled presentation="canvas" manualDraft={started} onClose={vi.fn()} />);
-      const heading = await screen.findByText("插件、工具和技能");
+      const heading = await screen.findByText("它能用什么");
       const section = heading.closest("section")!;
-      // The card's own inline list is gone; 添加 opens the picker.
-      fireEvent.click(within(section).getByRole("button", { name: "添加" }));
+      // The card's own inline list is gone; 添加插件、工具或技能 opens the picker, as in Configure.
+      fireEvent.click(within(section).getByRole("button", { name: "添加插件、工具或技能" }));
       const picker = await screen.findByRole("dialog", { name: "添加插件、工具或技能" });
-      expect(within(picker).queryByRole("tab", { name: /^技能/ })).toBeNull();
+      // The same tabs as Configure's picker (IA P3 F2).
+      expect(within(picker).getByRole("tab", { name: /^技能/ })).toBeTruthy();
       fireEvent.click(within(picker).getByRole("button", { name: /^CRM/ }));
       fireEvent.click(within(within(picker).getByRole("region", { name: "详情" })).getByRole("button", { name: "加入整条连接" }));
       fireEvent.click(within(picker).getByRole("button", { name: "加入 1 项" }));
-      expect(await within(section).findByText("CRM · 2 个工具")).toBeTruthy();
+      // One connection row under 工具 › 团队连接, as Configure lists it.
+      const tools = await within(section).findByRole("region", { name: /^工具/ });
+      expect(within(tools).getByText("团队连接")).toBeTruthy();
+      expect(within(tools).getByText("CRM")).toBeTruthy();
+      expect(within(tools).getByText(/包含 2 项可调用能力/)).toBeTruthy();
+      // The connection is saved as a connection, next to its Tools, so v1 keeps it as one.
       await waitFor(() => expect(saveManualDraftMock).toHaveBeenCalledWith(
-        expect.anything(), "", expect.objectContaining({ tool_refs: ["teammcp.crm.lookup", "teammcp.crm.update"] }), false,
+        expect.anything(), "", expect.objectContaining({ tool_refs: ["teammcp.crm.lookup", "teammcp.crm.update"], team_tool_connections: ["crm"] }), false,
+      ), { timeout: 2500 });
+      fireEvent.click(within(tools).getByRole("button", { name: "移除 CRM" }));
+      await waitFor(() => expect(saveManualDraftMock).toHaveBeenLastCalledWith(
+        expect.anything(), "", expect.not.objectContaining({ team_tool_connections: expect.anything() }), false,
       ), { timeout: 2500 });
     } finally {
       setAgentReleaseBarCapabilityForTest(null);
@@ -971,6 +987,7 @@ describe("unified manual draft", () => {
     renderIntl(<CreateSubagentCard unifiedDraftEnabled manualDraft={initial} onClose={vi.fn()} />);
 
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "design-helper" } });
+    fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "设计助手" } });
     fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "做设计稿" } });
     fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "按要求创建设计稿" } });
     fireEvent.click(screen.getByText(/下一步 · 选择工具/));
@@ -1014,10 +1031,12 @@ describe("unified manual draft", () => {
     renderIntl(<CreateSubagentCard unifiedDraftEnabled presentation="canvas" manualDraft={initial} onClose={vi.fn()} />);
 
     const plugin = await screen.findByRole("button", { name: "+ 数据分析" });
-    // This team requires a resource, so the summary does not claim "text answers only".
+    // This team requires a resource, so neither the summary nor the empty state claims "text answers only" (IA P3 F3).
     expect(screen.getByText("还没有选")).toBeTruthy();
     expect(screen.queryByText("只用文字回答")).toBeNull();
-    expect(screen.getByText(/这个团队的智能体至少要选一个插件或工具/)).toBeTruthy();
+    expect(screen.getByText("还没有选插件、工具或技能")).toBeTruthy();
+    expect(screen.getByText(/至少选一项，它才有能做的事/)).toBeTruthy();
+    expect(screen.queryByText("只处理你提供的文字时可以不选。")).toBeNull();
     // Settings Plugins are never offered to custom Agents.
     expect(screen.queryByRole("button", { name: /空间信息/ })).toBeNull();
     expect(screen.queryByText("settings-space-metadata")).toBeNull();
@@ -1026,7 +1045,24 @@ describe("unified manual draft", () => {
     expect(await screen.findByText("1 个插件")).toBeTruthy();
     // A selected built-in Plugin appears in the selected row and can be removed there.
     expect(screen.getByRole("button", { name: /移除.*数据分析|数据分析.*移除/ })).toBeTruthy();
-    expect(screen.queryByText(/这个团队的智能体至少要选一个插件或工具/)).toBeNull();
+    expect(screen.queryByText(/至少选一项，它才有能做的事/)).toBeNull();
+  });
+
+  it("promises text-only answers only where the Team allows them, with the same confirmation as Configure", async () => {
+    getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: true });
+    const initial = {
+      schema_version: 2 as const, kind: "team_subagent_manual_draft_detail" as const,
+      draft_id: "sad_text_only", draft_status: "editing" as const,
+      source_mode: "manual" as const, entry_mode: "canvas" as const, workspace_id: "ws_a",
+      etag: 'W/"sad_text_only:1"', version: 1, purpose: "", definition: {}, warnings: [],
+      validation: { status: "unknown", issues: [] }, mutation_id: "11111111-1111-4111-8111-111111111111",
+      expires_at: "2026-10-01T00:00:00Z", result: null,
+      actions: { edit: true, validate: true, create: false, discard: true },
+    };
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled presentation="canvas" manualDraft={initial} onClose={vi.fn()} />);
+    expect(await screen.findByText("只处理你提供的文字时可以不选。")).toBeTruthy();
+    expect(screen.getByText("还没有选插件、工具或技能")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "我确认此智能体只处理提供的文字，不读取外部资料。" })).toBeTruthy();
   });
 
   it("does not autosave changes while the user is deciding whether to discard them", async () => {
@@ -1168,12 +1204,12 @@ describe("unified manual draft", () => {
     renderIntl(<Harness />);
     await waitFor(() => expect(onDraftChange).toHaveBeenCalledWith({ draftId: "sad_manual", version: 1, dirty: false }));
     fireEvent.click(screen.getByText("刷新版本"));
-    await waitFor(() => expect(screen.getByRole("textbox", { name: /用途说明/ })).toHaveProperty("value", "只分析本周销售"));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: /一句话介绍/ })).toHaveProperty("value", "只分析本周销售"));
     expect(onDraftChange).toHaveBeenCalledWith({ draftId: "sad_manual", version: 2, dirty: false });
-    fireEvent.change(screen.getByRole("textbox", { name: /用途说明/ }), { target: { value: "保留我的未保存修改" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /一句话介绍/ }), { target: { value: "保留我的未保存修改" } });
     await waitFor(() => expect(onDraftChange).toHaveBeenCalledWith({ draftId: "sad_manual", version: 2, dirty: true }));
     fireEvent.click(screen.getByText("刷新版本"));
-    expect(screen.getByRole("textbox", { name: /用途说明/ })).toHaveProperty("value", "保留我的未保存修改");
+    expect(screen.getByRole("textbox", { name: /一句话介绍/ })).toHaveProperty("value", "保留我的未保存修改");
     expect(getManualDraftMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1346,7 +1382,7 @@ it("creates privately through the saved draft and hands off the exact receipt on
   fireEvent.click(screen.getByRole("button", { name: "创建私有智能体" }));
   await waitFor(() => expect(createSubagentFromManualDraft).toHaveBeenCalledOnce());
   expect(createSubagentFromManualDraft).toHaveBeenCalledWith(reviewed, []);
-  expect(screen.getByRole("textbox", { name: "名称 可选" }).matches(":disabled")).toBe(true);
+  expect(screen.getByRole("textbox", { name: "展示名称" }).matches(":disabled")).toBe(true);
   await expect(confirmCanvasNavigation()).resolves.toBe(false);
   expect(close).not.toHaveBeenCalled();
   expect(handoffMock).not.toHaveBeenCalled();
@@ -1523,4 +1559,142 @@ it("says in the toolbar that the chat is connected while the next send edits thi
   view.unmount();
   renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={SAVE_DRAFT} onClose={vi.fn()} />);
   expect(within(await screen.findByRole("toolbar")).queryByText("对话已连接")).toBeNull();
+});
+
+describe("creation form follows Configure (IA P3 F1)", () => {
+  const EMPTY_DRAFT = {
+    ...SAVE_DRAFT,
+    draft_id: "sad_f1", etag: 'W/"sad_f1:1"', purpose: "",
+    definition: {},
+  };
+
+  it("uses Configure's sections and field names, without a model row", async () => {
+    getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: false });
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={EMPTY_DRAFT} onClose={vi.fn()} />);
+    for (const title of ["它做什么", "它能用什么", "谁能用", "更多设置"]) expect(await screen.findByRole("heading", { name: new RegExp(title) })).toBeTruthy();
+    expect(screen.queryByText("基本信息")).toBeNull();
+    expect(screen.queryByText("运行设置")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "展示名称" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "一句话介绍" })).toBeTruthy();
+    expect(screen.getByText("主助手据此判断何时请它帮忙；共享后同事也会看到。")).toBeTruthy();
+    // 24,000 characters as when editing, with the same token budget hint.
+    expect(screen.getByRole("textbox", { name: "工作说明" }).getAttribute("maxlength")).toBe("24000");
+    expect(screen.getByText(/必填：没有指令的智能体/)).toBeTruthy();
+    expect(screen.queryByText("模型")).toBeNull();
+    expect(screen.queryByText(/目前仅此一个模型档位/)).toBeNull();
+    // 谁能用 is a read-only 仅自己 with how sharing works later.
+    expect(screen.getByText("仅自己")).toBeTruthy();
+    expect(screen.getByText("创建后可以在「谁能用」里分享给同事；共享前要先测试并经负责人或管理员审批。")).toBeTruthy();
+    // 更多设置 holds the identifier and the structured output.
+    fireEvent.click(screen.getByRole("button", { name: /更多设置/ }));
+    expect(screen.getByRole("textbox", { name: "标识名" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /结构化输出/ })).toBeTruthy();
+  });
+
+  it("keeps 创建私有智能体 enabled and names each missing field under it on click", async () => {
+    getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: false });
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={EMPTY_DRAFT} onClose={vi.fn()} />);
+    const create = await screen.findByRole("button", { name: "创建私有智能体" });
+    await screen.findByText(/还缺：/);
+    expect(create.getAttribute("aria-disabled")).toBeNull();
+    expect(screen.queryByText("请填写展示名称。")).toBeNull();
+    fireEvent.click(create);
+    expect(screen.getByText("请填写展示名称。")).toBeTruthy();
+    expect(screen.getByText("请填写一句话介绍。")).toBeTruthy();
+    expect(screen.getByText("请填写工作说明。")).toBeTruthy();
+    expect(screen.getByText(/还缺：展示名称、一句话介绍、工作说明/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "展示名称" }).getAttribute("aria-invalid")).toBe("true");
+    expect(validateManualSubagentDraft).not.toHaveBeenCalled();
+  });
+
+  it("says a complete draft is released as v1 for its creator only", async () => {
+    getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: false });
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={SAVE_DRAFT} onClose={vi.fn()} />);
+    expect(await screen.findByText("创建后发布为 v1，只有你能用。")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "创建私有智能体" })).toBeTruthy();
+  });
+
+  it("does not pin a model: an unset model stays unset when the draft saves", async () => {
+    getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: false });
+    const { model: _pinned, ...definition } = SAVE_DRAFT.definition;
+    const initial = { ...SAVE_DRAFT, definition };
+    saveManualDraftMock.mockImplementation(async (_draft, purpose, saved) => ({ ...initial, version: 2, etag: 'W/"sad_serial:2"', purpose, definition: saved }));
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={initial} onClose={vi.fn()} />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "展示名称" }), { target: { value: "Sales helper 2" } });
+    await waitFor(() => expect(saveManualDraftMock).toHaveBeenCalled(), { timeout: 2500 });
+    expect(saveManualDraftMock.mock.calls.at(-1)![2]).toEqual(expect.objectContaining({ display_name: "Sales helper 2", model: null }));
+  });
+});
+
+describe("creation picks and groups like Configure (IA P3 F2)", () => {
+  const grant = (name: string) => ({
+    skill_ref: { kind: "builtin" as const, id: `builtin:${name}`, name },
+    revision: `sha256:${"1".repeat(64)}`, permissions: ["read" as const], distribution: "reference" as const,
+  });
+  const skill = (name: string, title: string, required: string[] = []) => ({
+    name, display_name: title, description: `${title} 的方法`, source_kind: "builtin" as const, linked_tools: [],
+    required_skills: required, allowed_audiences: ["private" as const, "custom" as const, "teamwide" as const], grant: grant(name),
+  });
+  const PLUGIN = {
+    id: "builtin:data-analysis", name: "data-analysis", version: 1, family: "general",
+    listing: { "zh-CN": { name: "数据分析", description: "查询数据" } }, tools: ["bi_query", "bi_schema"], prompt_modules: [],
+    ready: true, unavailable_tools: [], selectable: true, locked_reason: null, team_disabled: false, my_disabled: false,
+  };
+
+  it("adds a Skill with the Skills it requires from the picker's 技能 tab", async () => {
+    setAgentReleaseBarCapabilityForTest(true);
+    try {
+      getToolsCatalogMock.mockResolvedValue({ team_tools: [], native_tools: ["bi_query"], text_only_allowed: false });
+      getAgentAuthoringCatalogMock.mockResolvedValue({
+        plugins: undefined, tools: [],
+        skills: [skill("report-writer", "报告写作", ["chart-style"]), skill("chart-style", "图表样式")],
+      } as never);
+      const initial = { ...SAVE_DRAFT, definition: { ...SAVE_DRAFT.definition, tool_refs: [] } };
+      saveManualDraftMock.mockImplementation(async (_draft, purpose, definition) => ({ ...initial, version: 2, etag: 'W/"sad_serial:2"', purpose, definition }));
+      renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={initial} onClose={vi.fn()} />);
+      const section = (await screen.findByText("它能用什么")).closest("section")!;
+      fireEvent.click(within(section).getByRole("button", { name: "添加插件、工具或技能" }));
+      const picker = await screen.findByRole("dialog", { name: "添加插件、工具或技能" });
+      fireEvent.click(within(picker).getByRole("tab", { name: /^技能/ }));
+      fireEvent.click(within(picker).getByRole("button", { name: /^报告写作/ }));
+      fireEvent.click(within(within(picker).getByRole("region", { name: "详情" })).getByRole("button", { name: "加入" }));
+      fireEvent.click(within(picker).getByRole("button", { name: "加入 2 项" }));
+      const skills = await within(section).findByRole("region", { name: /^技能/ });
+      expect(within(skills).getByText("报告写作")).toBeTruthy();
+      expect(within(skills).getByText("图表样式")).toBeTruthy();
+      // A Skill another selected Skill needs cannot be removed on its own, as in Configure.
+      expect(within(skills).getByRole("button", { name: "移除 图表样式" }).matches(":disabled")).toBe(true);
+      await waitFor(() => expect(saveManualDraftMock).toHaveBeenCalledWith(
+        expect.anything(), expect.anything(), expect.objectContaining({ skill_grants: [grant("chart-style"), grant("report-writer")] }), false,
+      ), { timeout: 2500 });
+    } finally {
+      setAgentReleaseBarCapabilityForTest(null);
+    }
+  });
+
+  it("lists what it can use in Configure's groups: 插件, then 工具 by source, then 技能", async () => {
+    getToolsCatalogMock.mockResolvedValue({
+      team_tools: [{ tool_name: "teammcp.crm.lookup", operation_id: "lookup", description: "Read records", method: "GET", path: "/crm", is_write: false, risk: "read", selectable: true, locked_reason: null }],
+      native_tools: ["bi_query", "web_search"],
+      text_only_allowed: false,
+    });
+    getAgentAuthoringCatalogMock.mockResolvedValue({
+      plugins: { builtin: [PLUGIN], team: [] },
+      tools: [{ stable_ref: "teammcp.crm.lookup", source_kind: "team_mcp", connection_id: "crm", source_display_name: "CRM", risk: "read" }],
+      skills: [skill("chart-style", "图表样式")],
+    } as never);
+    const initial = { ...SAVE_DRAFT, definition: {
+      ...SAVE_DRAFT.definition,
+      tool_refs: ["bi_query", "teammcp.crm.lookup", "web_search"], builtin_plugin_ids: ["builtin:data-analysis"], skill_grants: [grant("chart-style")],
+    } };
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={initial} onClose={vi.fn()} />);
+    const section = (await screen.findByText("它能用什么")).closest("section")!;
+    const groups = within(section).getByRole("group", { name: "它能用的插件、工具和技能" });
+    await waitFor(() => expect(within(groups).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["插件1", "工具能用 4 个", "技能1"]));
+    const tools = within(groups).getByRole("region", { name: /^工具/ });
+    const lines = [...tools.querySelectorAll(".am-cfg2-subhead, .am-cfg2-row strong")].map((node) => node.textContent);
+    expect(lines).toEqual(["内置 · 数据分析", toolDisplay("bi_query").label, "内置 · 其他", toolDisplay("web_search").label, "团队连接", "CRM"]);
+    // A Tool a selected Plugin also brings says the row can go.
+    expect(within(tools).getByText("插件「数据分析」也带了它，这一行可以移除")).toBeTruthy();
+  });
 });

@@ -54,16 +54,16 @@ describe("legacy subagent settings redirect", () => {
     });
   });
 
-  it("preserves the legacy manager while the rollout gate is off", async () => {
+  it("never falls back to the former built-in Agents page (IA P3 decision 5)", async () => {
     useAuthSession.mockReturnValue({
       status: "authenticated",
-      me: { capabilities: { subagent_management_v2: false } },
+      me: { team_role: "owner", is_team_admin: true, capabilities: { subagent_management_v2: false, subagent_creator: true } },
     });
 
     render(<LegacyRedirect />);
 
     await waitFor(() => {
-      expect(replace).toHaveBeenCalledWith("/team/settings/subagents/");
+      expect(replace).toHaveBeenCalledWith("/agents/manage/team/");
     });
   });
 

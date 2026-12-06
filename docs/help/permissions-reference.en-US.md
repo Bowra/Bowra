@@ -27,7 +27,7 @@ When a member submits a team Skill for review, it waits as a to-do in the team o
 
 ## Configure built-in Agents
 
-Team owners and administrators can open **Agents → Built-in Agents**. Each row shows a localized purpose summary; choose **Configure** for that Agent to review its full routing description and team overrides. Changing the list language does not rewrite your saved configuration.
+Team owners and administrators can open **Agents → My Agents → Built-in agents**. Each row shows a localized purpose summary; choose **Configure** for that Agent to review its full routing description and team overrides. Changing the list language does not rewrite your saved configuration.
 
 If the skill choices fail to load, choose **Retry Skills** in the dialog. Selected skills and other unsaved fields are kept. An empty catalog has its own message, and existing selections remain visible. Review the selections before saving; **Cancel** leaves the team configuration unchanged.
 

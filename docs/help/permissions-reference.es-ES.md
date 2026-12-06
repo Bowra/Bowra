@@ -27,7 +27,7 @@ Cuando un miembro envía un Skill del equipo a revisión, queda como pendiente e
 
 ## Configurar Agents integrados
 
-Los propietarios y administradores pueden abrir **Agents → Agents integrados**. Cada fila muestra un resumen localizado de su propósito; elija **Configurar** para revisar la descripción completa de enrutamiento y los ajustes del equipo. Cambiar el idioma de la lista no reescribe la configuración guardada.
+Los propietarios y administradores pueden abrir **Agents → Mis agentes → Agents integrados**. Cada fila muestra un resumen localizado de su propósito; elija **Configurar** para revisar la descripción completa de enrutamiento y los ajustes del equipo. Cambiar el idioma de la lista no reescribe la configuración guardada.
 
 Si falla la carga de Skills, elija **Reintentar Skills** en el diálogo. Se conservan los Skills seleccionados y los demás campos sin guardar. Un catálogo vacío tiene su propio mensaje y las selecciones existentes siguen visibles. Revise antes de guardar; **Cancelar** deja la configuración del equipo sin cambios.
 

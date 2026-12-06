@@ -4062,8 +4062,12 @@ class UserStore:
         nickname_error: str | None,
         space_alternatives: dict[str, set[str]] | None = None,
         expected_space_check: str | None = None,
+        space_role: str = "viewer",
     ) -> tuple[str, str | None, dict[str, tuple[str, str | None]]]:
-        """Resolve and optionally apply one email and its Space assignments atomically."""
+        """Resolve and optionally apply one email and its Space assignments atomically.
+
+        New Space memberships get `space_role` (a canonical role); Spaces the person is already in keep their role.
+        """
         async with diagnostic_connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN" if preview else "BEGIN IMMEDIATE")
@@ -4121,7 +4125,7 @@ class UserStore:
                         else:
                             spaces[key] = ("space_invited" if method == "invited" else "space_added", workspace_id)
 
-            if expected_space_check is not None and member_import_space_check(spaces) != expected_space_check:
+            if expected_space_check is not None and member_import_space_check(spaces, space_role) != expected_space_check:
                 return "import_spaces_changed", None, spaces
             if preview or method == "invited":
                 return method, None, spaces
@@ -4154,10 +4158,10 @@ class UserStore:
                     continue
                 cursor = await db.execute(
                     "INSERT INTO workspace_members(workspace_id,user_id,role,invited_by,joined_at,status) "
-                    "VALUES (?,?,'viewer',?,?,'active') ON CONFLICT(workspace_id,user_id) DO UPDATE SET "
+                    "VALUES (?,?,?,?,?,'active') ON CONFLICT(workspace_id,user_id) DO UPDATE SET "
                     "role=excluded.role,invited_by=excluded.invited_by,joined_at=excluded.joined_at,status='active' "
                     "WHERE workspace_members.status <> 'active'",
-                    (workspace_id, user_id, actor_id, _now()),
+                    (workspace_id, user_id, space_role, actor_id, _now()),
                 )
                 if cursor.rowcount:
                     added.append(workspace_id)
@@ -4169,7 +4173,7 @@ class UserStore:
                     target_kind="user",
                     target_id=user_id,
                     scope="team",
-                    payload={"workspace_ids": added, "role": "viewer"},
+                    payload={"workspace_ids": added, "role": space_role},
                     conn=db,
                 )
             if added or method != "existing":
@@ -8660,18 +8664,28 @@ class UserStore:
         team_id: str,
         user_id: str,
     ) -> list[dict[str, Any]]:
-        """List all Team Spaces with the target user's active membership role, if any."""
+        """List all Team Spaces with the target user's active membership role, if any.
+
+        ``admin_count`` is each Space's number of active administrators, so a caller can tell the person is its only one.
+        """
         async with diagnostic_connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT w.id AS workspace_id, w.name, w.description, w.status, "
-                "       wm.role, wm.joined_at "
+                "       wm.role, wm.joined_at, COALESCE(ac.admin_count, 0) AS admin_count "
                 "FROM workspaces w "
                 "LEFT JOIN workspace_members wm ON wm.workspace_id = w.id "
                 "  AND wm.user_id = ? AND wm.status = 'active' "
+                "LEFT JOIN ("
+                "  SELECT a.workspace_id, COUNT(*) AS admin_count FROM workspace_members a "
+                "  JOIN workspaces aw ON aw.id = a.workspace_id "
+                "  WHERE aw.team_id = ? AND a.status = 'active' "
+                "    AND LOWER(a.role) IN ('admin','ws_admin','owner','workspace_admin') "
+                "  GROUP BY a.workspace_id"
+                ") ac ON ac.workspace_id = w.id "
                 "WHERE w.team_id = ? "
                 "ORDER BY w.name COLLATE NOCASE, w.created_at",
-                (user_id, team_id),
+                (user_id, team_id, team_id),
             ) as cur:
                 rows = await cur.fetchall()
         out: list[dict[str, Any]] = []
@@ -8914,10 +8928,7 @@ class UserStore:
                     return MemberDeactivationResult(
                         False,
                         "subagent_lifecycle_action_required",
-                        {
-                            "enabled_shared": (subagent_result.enabled_shared),
-                            "governance_path": ("/team/settings/subagents/"),
-                        },
+                        {"enabled_shared": (subagent_result.enabled_shared)},
                     )
                 now = _now()
                 await db.execute(

@@ -9,6 +9,7 @@
  */
 
 import { appFetch } from "@/lib/base-path";
+import { requestCanvasDataFocus } from "@/lib/canvas-workspace-focus";
 
 /** At most this many comments per file (design §2). */
 export const MAX_COMMENTS = 20;
@@ -182,6 +183,71 @@ export function removeDeckComment(current: PresentationComments, n: number): { b
   return { batch: canonicalizePresentationComments({ ...current, comments: renumbered(rest) }), outcome: "removed" };
 }
 
+/** Gives comment `n` a new place on the batch's version, keeping its number and note. */
+export function repointDeckComment(
+  current: PresentationComments,
+  n: number,
+  place: Omit<DeckComment, "n" | "note">,
+): { batch: PresentationComments; outcome: CommentChange } {
+  const batch = canonicalizePresentationComments({
+    ...current,
+    comments: current.comments.map((comment) => (comment.n === n ? { ...place, n, note: comment.note } : comment)),
+  });
+  return batch ? { batch, outcome: "updated" } : { batch: current, outcome: "invalid" };
+}
+
+/** Adds a Word comment at the end; `limit` at 20, `invalid` when the note or place does not fit the wire. */
+export function addWordComment(
+  current: DocumentComments | null | undefined,
+  artifactId: string,
+  comment: Omit<WordComment, "n">,
+): { batch: DocumentComments | null; outcome: CommentChange } {
+  const existing = current?.artifactId === artifactId ? current.comments : [];
+  if (existing.length >= MAX_COMMENTS) return { batch: current ?? null, outcome: "limit" };
+  const batch = canonicalizeDocumentComments({ version: 3, artifactId, comments: renumbered([...existing, { ...comment, n: 0 }]) });
+  return batch ? { batch, outcome: "added" } : { batch: current ?? null, outcome: "invalid" };
+}
+
+/** Rewrites comment `n`'s note in either kind of batch; an empty note removes it. */
+export function updateComment<T extends PresentationComments | DocumentComments>(current: T, n: number, note: string): T | null {
+  if (!note.trim()) return removeComment(current, n);
+  const next = { ...current, comments: (current.comments as Array<{ n: number; note: string }>).map((comment) => (comment.n === n ? { ...comment, note } : comment)) };
+  const canonical = isDeckBatch(current) ? canonicalizePresentationComments(next) : canonicalizeDocumentComments(next);
+  return (canonical as T | null) ?? current;
+}
+
+/** Gives Word comment `n` a new place on the batch's version, keeping its number and note. */
+export function repointWordComment(current: DocumentComments, n: number, place: Omit<WordComment, "n" | "note">): { batch: DocumentComments; outcome: CommentChange } {
+  const batch = canonicalizeDocumentComments({
+    ...current,
+    comments: current.comments.map((comment) => (comment.n === n ? { ...place, n, note: comment.note } : comment)),
+  });
+  return batch ? { batch, outcome: "updated" } : { batch: current, outcome: "invalid" };
+}
+
+/** Whether a Word comment's place exists in this version: its paragraph (with the phrase), table or page. */
+export function isWordPlaced(comment: WordComment, anchors: DocumentAnchors | null, pageCount: number | null): boolean {
+  if (comment.anchor === "page") return !pageCount || (comment.page ?? 0) <= pageCount;
+  if (!anchors) return true;
+  if (comment.anchor === "table") return anchors.paragraphs.some((paragraph) => paragraph.table?.key === comment.tableKey);
+  const paragraph = anchors.paragraphs.find((value) => value.key === comment.paragraphKey);
+  if (!paragraph) return false;
+  return comment.anchor !== "quote" || flatText(paragraph.text).includes(flatText(comment.quote ?? ""));
+}
+
+/** Text compared with whitespace removed, as the server checks a quote against its paragraph. */
+export function flatText(text: string): string {
+  return text.normalize("NFKC").replace(/\s+/gu, "");
+}
+
+/** Whether a comment's place exists in these anchors (a comment moved from an older version may have lost it). */
+export function isPlaced(comment: DeckComment, anchors: DeckAnchors | null): boolean {
+  if (!anchors) return true;
+  const slide = anchors.slides[comment.slideIndex - 1];
+  if (!slide || slide.slide_id !== comment.slideId) return false;
+  return comment.anchor !== "element" || slide.elements.some((element) => element.key === comment.elementKey);
+}
+
 /** Removes comment `n` from either kind of batch and closes up the numbers; null when none is left. */
 export function removeComment<T extends PresentationComments | DocumentComments>(batch: T, n: number): T | null {
   const rest = (batch.comments as Array<{ n: number }>).filter((comment) => comment.n !== n);
@@ -198,19 +264,21 @@ export function commentedPages(batch: PresentationComments | null | undefined): 
 // ── Anchors of a version (design §10) ────────────────────────────────────────────────
 
 export type DeckAnchorElement = { key: string; shape_id: number; name: string; kind: string; box: [number, number, number, number] | null; excerpt: string };
-export type DeckAnchors = {
+/** A version as a chat reference names it (Send checks filename, MIME type and size exactly). */
+export type VersionHead = { artifact_id: string; version_no: number; filename: string; mime: string; size: number };
+/** The newest live version of the file's lineage (it is the version itself when nothing newer exists). */
+export type LatestVersion = VersionHead & { created_at: string | null };
+export type DeckAnchors = VersionHead & {
   kind: "deck";
-  artifact_id: string;
-  version_no: number;
+  latest?: LatestVersion;
   /** The slide's size in EMU, for its aspect. */
   slide_width: number;
   slide_height: number;
   slides: Array<{ slide_id: number; index: number; title: string | null; elements: DeckAnchorElement[] }>;
 };
-export type DocumentAnchors = {
+export type DocumentAnchors = VersionHead & {
   kind: "document";
-  artifact_id: string;
-  version_no: number;
+  latest?: LatestVersion;
   paragraphs: Array<{ key: string; kind: string; text: string; heading_level?: number; table?: { key: string; row: number; col: number } }>;
 };
 
@@ -224,13 +292,31 @@ export class CommentAnchorsError extends Error {
 const isBox = (value: unknown): value is [number, number, number, number] =>
   Array.isArray(value) && value.length === 4 && value.every((item) => typeof item === "number" && Number.isFinite(item));
 
+function parseHead(value: Record<string, unknown>): VersionHead | null {
+  if (typeof value.artifact_id !== "string" || !isInt(value.version_no, 1, 1_000_000)) return null;
+  return {
+    artifact_id: value.artifact_id,
+    version_no: value.version_no as number,
+    filename: typeof value.filename === "string" ? value.filename : "",
+    mime: typeof value.mime === "string" ? value.mime : "",
+    size: isInt(value.size, 0, Number.MAX_SAFE_INTEGER) ? value.size as number : 0,
+  };
+}
+
+function parseLatest(value: unknown): { latest?: LatestVersion } {
+  const head = isRecord(value) ? parseHead(value) : null;
+  if (!head || !isRecord(value)) return {};
+  return { latest: { ...head, created_at: typeof value.created_at === "string" ? value.created_at : null } };
+}
+
 export function parseCommentAnchors(value: unknown): DeckAnchors | DocumentAnchors {
-  if (!isRecord(value) || typeof value.artifact_id !== "string" || typeof value.version_no !== "number") throw new CommentAnchorsError("response_invalid");
+  const head = isRecord(value) ? parseHead(value) : null;
+  if (!isRecord(value) || !head) throw new CommentAnchorsError("response_invalid");
   if (value.kind === "deck" && Array.isArray(value.slides)) {
     return {
       kind: "deck",
-      artifact_id: value.artifact_id,
-      version_no: value.version_no,
+      ...head,
+      ...parseLatest(value.latest),
       slide_width: typeof value.slide_width === "number" && value.slide_width > 0 ? value.slide_width : 12192000,
       slide_height: typeof value.slide_height === "number" && value.slide_height > 0 ? value.slide_height : 6858000,
       slides: value.slides.filter(isRecord).map((slide) => ({
@@ -250,8 +336,8 @@ export function parseCommentAnchors(value: unknown): DeckAnchors | DocumentAncho
   if (value.kind === "document" && Array.isArray(value.paragraphs)) {
     return {
       kind: "document",
-      artifact_id: value.artifact_id,
-      version_no: value.version_no,
+      ...head,
+      ...parseLatest(value.latest),
       paragraphs: value.paragraphs.filter(isRecord).flatMap((paragraph) =>
         typeof paragraph.key === "string" && typeof paragraph.text === "string"
           ? [{
@@ -269,14 +355,14 @@ export function parseCommentAnchors(value: unknown): DeckAnchors | DocumentAncho
   throw new CommentAnchorsError("response_invalid");
 }
 
-export async function fetchCommentAnchors({ sessionId, artifactId, signal }: { sessionId: string; artifactId: string; signal?: AbortSignal }): Promise<DeckAnchors | DocumentAnchors> {
+async function postComments(sessionId: string, path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
-    response = await appFetch(`/api/v1/sessions/${encodeURIComponent(sessionId)}/results/comment-anchors`, {
+    response = await appFetch(`/api/v1/sessions/${encodeURIComponent(sessionId)}/results/${path}`, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artifact_id: artifactId }),
+      body: JSON.stringify(body),
       signal,
     });
   } catch (error) {
@@ -293,5 +379,338 @@ export async function fetchCommentAnchors({ sessionId, artifactId, signal }: { s
     }
     throw new CommentAnchorsError(code, response.status);
   }
-  return parseCommentAnchors(await response.json() as unknown);
+  return await response.json() as unknown;
+}
+
+export async function fetchCommentAnchors({ sessionId, artifactId, signal }: { sessionId: string; artifactId: string; signal?: AbortSignal }): Promise<DeckAnchors | DocumentAnchors> {
+  return parseCommentAnchors(await postComments(sessionId, "comment-anchors", { artifact_id: artifactId }, signal));
+}
+
+export type CommentBatch = PresentationComments | DocumentComments;
+
+/** A deck batch, told apart from a Word batch by its comments' shape. */
+export function isDeckBatch(batch: CommentBatch): batch is PresentationComments {
+  return batch.comments.every((comment) => "slideIndex" in comment);
+}
+
+function remapWire(batch: CommentBatch): Array<Record<string, unknown>> {
+  if (isDeckBatch(batch)) {
+    return batch.comments.map((comment) => ({
+      n: comment.n,
+      anchor: comment.anchor,
+      slide_id: comment.slideId,
+      ...(comment.anchor === "element" && comment.elementKey ? { element_key: comment.elementKey } : {}),
+    }));
+  }
+  return batch.comments.map((comment) => ({
+    n: comment.n,
+    anchor: comment.anchor,
+    ...(comment.paragraphKey ? { paragraph_key: comment.paragraphKey } : {}),
+    ...(comment.tableKey ? { table_key: comment.tableKey } : {}),
+    ...(comment.quote ? { quote: comment.quote } : {}),
+    ...(comment.anchor === "page" && comment.page ? { page: comment.page } : {}),
+  }));
+}
+
+/**
+ * Moves a batch to another live version of the file (design §11.5) by the server's matching rules. Comments whose
+ * place is gone keep their old place and are listed in `unmatched`: the view asks for a new place, and Send refuses
+ * them by number until they have one. A moved Word comment drops the page and point it was seen at; its paragraph
+ * or table places it.
+ */
+export async function remapComments<T extends CommentBatch>({ sessionId, batch, toArtifactId, signal }: {
+  sessionId: string;
+  batch: T;
+  toArtifactId: string;
+  signal?: AbortSignal;
+}): Promise<{ batch: T; unmatched: number[] }> {
+  const body = await postComments(sessionId, "comment-anchors/remap", {
+    artifact_id: batch.artifactId,
+    to_artifact_id: toArtifactId,
+    comments: remapWire(batch),
+  }, signal);
+  if (!isRecord(body) || body.artifact_id !== toArtifactId || !Array.isArray(body.moved) || !Array.isArray(body.unmatched)) {
+    throw new CommentAnchorsError("response_invalid");
+  }
+  const moved = new Map(body.moved.filter(isRecord).map((item) => [Number(item.n), item]));
+  const unmatched = body.unmatched.filter((n): n is number => Number.isInteger(n));
+  let next: CommentBatch | null;
+  if (isDeckBatch(batch)) {
+    const comments = batch.comments.map((comment): DeckComment => {
+      const place = moved.get(comment.n);
+      if (!place || !isInt(place.slide_index, 1, 10_000) || !isInt(place.slide_id, 0, 2 ** 32)) return comment;
+      const slide = { slideIndex: place.slide_index as number, slideId: place.slide_id as number };
+      return comment.anchor === "element" && typeof place.element_key === "string"
+        ? { ...comment, ...slide, elementKey: place.element_key }
+        : { ...comment, ...slide };
+    });
+    next = canonicalizePresentationComments({ version: 3, artifactId: toArtifactId, comments });
+  } else {
+    const comments = batch.comments.map((comment): WordComment => {
+      const place = moved.get(comment.n);
+      if (!place || comment.anchor === "page") return comment;
+      const { page: _page, point: _point, ...rest } = comment;
+      if (comment.anchor === "table" && typeof place.table_key === "string") return { ...rest, tableKey: place.table_key };
+      if (typeof place.paragraph_key === "string") return { ...rest, paragraphKey: place.paragraph_key };
+      return comment;
+    });
+    next = canonicalizeDocumentComments({ version: 3, artifactId: toArtifactId, comments });
+  }
+  if (!next) throw new CommentAnchorsError("response_invalid");
+  return { batch: next as T, unmatched };
+}
+
+// ── What became of each comment, from the answer (design §9, §11.4) ───────────────────
+
+export type CommentStatus = "done" | "partial" | "not_done" | "unreported";
+export type CommentFact = "changed" | "unchanged" | "removed" | "not_compared";
+export type CommentResultItem = {
+  n: number;
+  anchor: string;
+  note: string;
+  page?: number;
+  name?: string;
+  quote?: string;
+  point?: CommentPoint;
+  status: CommentStatus;
+  explanation?: string;
+  fact: CommentFact;
+  newKey?: string;
+  newPage?: number;
+  quoteKept?: boolean;
+};
+export type CommentResultFile = {
+  file: string;
+  kind: "deck" | "document";
+  filename: string;
+  version: number;
+  newArtifactId?: string;
+  newVersion?: number;
+  newFilename?: string;
+  items: CommentResultItem[];
+};
+
+const STATUSES = new Set<CommentStatus>(["done", "partial", "not_done", "unreported"]);
+const ANCHORS = new Set(["element", "slide", "paragraph", "quote", "table", "page"]);
+const FACTS = new Set<CommentFact>(["changed", "unchanged", "removed", "not_compared"]);
+const optionalString = (value: unknown, key: string) => (typeof value === "string" && value ? { [key]: value } : {});
+const optionalInt = (value: unknown, key: string) => (isInt(value, 1, 100_000) ? { [key]: value as number } : {});
+
+/** `lead.final.payload.comment_results`, kept to the fields the card reads; anything malformed is left out. */
+export function commentResultsOf(finalPayload: unknown): CommentResultFile[] {
+  const raw = isRecord(finalPayload) ? finalPayload.comment_results : undefined;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isRecord).flatMap((entry): CommentResultFile[] => {
+    if (typeof entry.file !== "string" || !entry.file || !Array.isArray(entry.items)) return [];
+    const items = entry.items.filter(isRecord).flatMap((item): CommentResultItem[] => {
+      if (!isInt(item.n, 1, MAX_COMMENTS) || typeof item.note !== "string") return [];
+      const point = cleanPoint(item.point);
+      return [{
+        n: item.n as number,
+        anchor: typeof item.anchor === "string" ? item.anchor : "",
+        note: item.note,
+        ...optionalInt(item.page, "page"),
+        ...optionalString(item.name, "name"),
+        ...optionalString(item.quote, "quote"),
+        ...(point ? { point } : {}),
+        status: STATUSES.has(item.status as CommentStatus) ? item.status as CommentStatus : "unreported",
+        ...optionalString(item.explanation, "explanation"),
+        fact: FACTS.has(item.fact as CommentFact) ? item.fact as CommentFact : "not_compared",
+        ...optionalString(item.newKey, "newKey"),
+        ...optionalInt(item.newPage, "newPage"),
+        ...(typeof item.quoteKept === "boolean" ? { quoteKept: item.quoteKept } : {}),
+      }];
+    });
+    if (!items.length) return [];
+    return [{
+      file: entry.file,
+      kind: entry.kind === "document" ? "document" : "deck",
+      filename: typeof entry.filename === "string" ? entry.filename : "",
+      version: isInt(entry.version, 1, 100_000) ? entry.version as number : 1,
+      ...optionalString(entry.newArtifactId, "newArtifactId"),
+      ...optionalInt(entry.newVersion, "newVersion"),
+      ...optionalString(entry.newFilename, "newFilename"),
+      items,
+    }];
+  });
+}
+
+/** The comments the model did not finish: partly done or not done (design §11.4). */
+export const unfinished = (entry: CommentResultFile) => entry.items.filter((item) => item.status === "partial" || item.status === "not_done");
+
+/**
+ * A batch on the new version from the unfinished comments whose place the new version still has; the others are
+ * returned by number so the card can name them. `label` names an element the way the comment mode does.
+ */
+export function putBackBatch(
+  entry: CommentResultFile,
+  anchors: DeckAnchors,
+  label: (element: DeckAnchorElement) => string,
+): { batch: PresentationComments | null; missing: number[] } {
+  const comments: DeckComment[] = [];
+  const placed: number[] = [];
+  const missing: number[] = [];
+  for (const item of unfinished(entry)) {
+    const slide = item.newPage ? anchors.slides[item.newPage - 1] : undefined;
+    const element = slide && item.anchor === "element" && item.newKey ? slide.elements.find((value) => value.key === item.newKey) : undefined;
+    if (!slide || item.fact === "removed" || (item.anchor === "element" && !element)) {
+      missing.push(item.n);
+    } else if (element) {
+      placed.push(item.n);
+      comments.push({
+        n: comments.length + 1, slideIndex: slide.index, slideId: slide.slide_id, anchor: "element",
+        elementKey: element.key, elementName: label(element).slice(0, 200), elementKind: toElementKind(element.kind), note: item.note,
+      });
+    } else {
+      placed.push(item.n);
+      comments.push({ n: comments.length + 1, slideIndex: slide.index, slideId: slide.slide_id, anchor: "slide", point: item.point ?? { x: 0.5, y: 0.5 }, note: item.note });
+    }
+  }
+  const batch = comments.length ? canonicalizePresentationComments({ version: 3, artifactId: anchors.artifact_id, comments }) : null;
+  return { batch, missing: batch || !comments.length ? missing : [...missing, ...placed].sort((a, b) => a - b) };
+}
+
+/** The Word counterpart of `putBackBatch`: paragraphs, phrases still in their paragraph, tables and pages. */
+export function putBackDocumentBatch(
+  entry: CommentResultFile,
+  anchors: DocumentAnchors,
+  label: (comment: Pick<WordComment, "anchor" | "paragraphKey" | "tableKey" | "quote">) => string,
+): { batch: DocumentComments | null; missing: number[] } {
+  const comments: WordComment[] = [];
+  const placed: number[] = [];
+  const missing: number[] = [];
+  for (const item of unfinished(entry)) {
+    let place: Omit<WordComment, "n" | "note"> | null = null;
+    if (item.fact !== "removed") {
+      if (item.anchor === "page" && item.newPage) {
+        place = { anchor: "page", page: item.newPage, ...(item.point ? { point: item.point } : {}) };
+      } else if (item.anchor === "table" && item.newKey) {
+        place = { anchor: "table", tableKey: item.newKey };
+      } else if ((item.anchor === "paragraph" || item.anchor === "quote") && item.newKey) {
+        place = item.anchor === "quote" && item.quote && item.quoteKept !== false
+          ? { anchor: "quote", paragraphKey: item.newKey, quote: item.quote }
+          : item.anchor === "paragraph" ? { anchor: "paragraph", paragraphKey: item.newKey } : null;
+      }
+    }
+    const candidate = place ? { ...place, n: comments.length + 1, note: item.note } as WordComment : null;
+    if (!candidate || !isWordPlaced(candidate, anchors, null)) {
+      missing.push(item.n);
+      continue;
+    }
+    const name = label(candidate).slice(0, 200);
+    placed.push(item.n);
+    comments.push(name && candidate.anchor !== "page" ? { ...candidate, paragraphName: name } : candidate);
+  }
+  const batch = comments.length ? canonicalizeDocumentComments({ version: 3, artifactId: anchors.artifact_id, comments }) : null;
+  return { batch, missing: batch || !comments.length ? missing : [...missing, ...placed].sort((a, b) => a - b) };
+}
+
+export function toElementKind(kind: string): DeckComment["elementKind"] {
+  return ELEMENT_KINDS.has(kind) ? kind as DeckComment["elementKind"] : "other";
+}
+
+/** How the comment mode names an element: its kind and the start of its text (文本框「一季度总体表现」), in the reader's wording. */
+export function elementLabelOf(element: DeckAnchorElement, format: (kind: string, text: string) => string): string {
+  return format(element.kind, element.excerpt || element.name).slice(0, 200);
+}
+
+// ── Opening the comment view from elsewhere (design §11.3, §11.4) ─────────────────────
+
+/** What the view shows of a comment in review: a place on the shown version, or none when it is gone. */
+export type ReviewComment = {
+  n: number;
+  note: string;
+  anchor: DeckComment["anchor"] | WordComment["anchor"];
+  /** The slide of a deck comment, or the page of a Word page comment (other Word comments are found by `key`). */
+  page?: number;
+  /** The element, paragraph or table. */
+  key?: string;
+  point?: CommentPoint;
+  quote?: string;
+  /** The place as written, for the list ("第 1 页 · 文本框「…」"). */
+  place?: string;
+  status?: CommentStatus;
+  fact?: CommentFact;
+};
+
+/**
+ * `write`: the comment mode on this version (the Composer chip's 「打开批注」). `review`: read-only, showing given
+ * comments (a sent message's chip, the result card's 「查看」).
+ */
+export type CommentViewRequest =
+  | { mode: "write"; artifactId: string; page?: number }
+  | { mode: "review"; artifactId: string; comments: ReviewComment[]; page?: number; active?: number; origin: "sent" | "result" };
+
+let pendingRequest: (CommentViewRequest & { at: number }) | null = null;
+const listeners = new Set<() => void>();
+/** A request no preview picked up (Results closed, another file) is dropped after this long. */
+const REQUEST_TTL_MS = 15_000;
+
+export function requestCommentView(request: CommentViewRequest, now = Date.now()): void {
+  pendingRequest = { ...request, at: now };
+  for (const listener of listeners) listener();
+}
+
+export function subscribeCommentView(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The pending request for this version, taken once by the preview that shows it. */
+export function takeCommentViewRequest(artifactId: string, now = Date.now()): CommentViewRequest | null {
+  if (!pendingRequest || pendingRequest.artifactId !== artifactId) return null;
+  const { at, ...request } = pendingRequest;
+  pendingRequest = null;
+  return now - at <= REQUEST_TTL_MS ? request : null;
+}
+
+/** Opens the version in Results and asks its preview to show the comment view; false when nothing listens. */
+export function openCommentView(request: CommentViewRequest): boolean {
+  requestCommentView(request);
+  return requestCanvasDataFocus(request.artifactId, { entryPoint: "chat" });
+}
+
+/** The review comments of a sent batch, on the version it was written on. */
+export function reviewOfBatch(batch: CommentBatch): ReviewComment[] {
+  if (isDeckBatch(batch)) {
+    return batch.comments.map((comment) => ({
+      n: comment.n,
+      note: comment.note,
+      anchor: comment.anchor,
+      page: comment.slideIndex,
+      ...(comment.anchor === "element" ? { key: comment.elementKey } : { point: comment.point }),
+      ...(comment.elementName ? { place: comment.elementName } : {}),
+    }));
+  }
+  return batch.comments.map((comment) => ({
+    n: comment.n,
+    note: comment.note,
+    anchor: comment.anchor,
+    ...(comment.anchor === "page" ? { page: comment.page } : {}),
+    ...(comment.paragraphKey ?? comment.tableKey ? { key: comment.paragraphKey ?? comment.tableKey } : {}),
+    ...(comment.point ? { point: comment.point } : {}),
+    ...(comment.quote ? { quote: comment.quote } : {}),
+    ...(comment.paragraphName ? { place: comment.paragraphName } : {}),
+  }));
+}
+
+/** The review comments of a result card on the new version: where each comment's place is now, if anywhere. */
+export function reviewOfResults(entry: CommentResultFile): ReviewComment[] {
+  const gone = (item: CommentResultItem) => item.fact === "removed";
+  return entry.items.map((item) => ({
+    n: item.n,
+    note: item.note,
+    anchor: (ANCHORS.has(item.anchor) ? item.anchor : entry.kind === "deck" ? "slide" : "page") as ReviewComment["anchor"],
+    // A Word page the server could not compare (no page count of the new render) is still that page number.
+    ...((item.newPage ?? (entry.kind === "document" && item.anchor === "page" ? item.page : undefined)) && !gone(item)
+      && (entry.kind === "deck" || item.anchor === "page")
+      ? { page: item.newPage ?? item.page }
+      : {}),
+    ...(item.newKey && !gone(item) ? { key: item.newKey } : {}),
+    ...(item.point && item.anchor !== "element" ? { point: item.point } : {}),
+    ...(item.quote ? { quote: item.quote } : {}),
+    ...(item.name ? { place: item.name } : {}),
+    status: item.status,
+    fact: item.fact,
+  }));
 }

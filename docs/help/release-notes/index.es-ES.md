@@ -2,6 +2,7 @@
 
 Las versiones del código tienen un historial independiente; no implican la publicación de imágenes ni de un servicio alojado.
 
+- [v1.8.31](releases/v1.8.31.es-ES.md) — Comentar archivos Office para revisarlos con IA y administrar conexiones, personas y Agents integrados con más facilidad.
 - [v1.8.29](releases/v1.8.29.es-ES.md) — Gestiona recursos y espacios del equipo, revisa tiempos y usa comentarios de presentación opcionales.
 - [v1.8.27](releases/v1.8.27.es-ES.md) — Reutiliza resultados anteriores, edita archivos Office y recibe respuestas Feishu más completas.
 - [v1.8.5](releases/v1.8.5.es-ES.md) — Explora una lista de resultados, organiza bases con nombre y usa Bowra en español.

@@ -179,7 +179,7 @@ it("groups Team tools by connection with operation names, counts and locked reas
   expect(petstore.tagName).toBe("DETAILS");
   expect((petstore as HTMLDetailsElement).open).toBe(true);
   expect(within(petstore).getByText("已选 1/2")).toBeTruthy();
-  expect(within(petstore).getByText("团队工具连接")).toBeTruthy();
+  expect(within(petstore).getByText("团队连接")).toBeTruthy();
   expect(within(petstore).getByText("getPetById")).toBeTruthy();
   expect(screen.queryByText("teammcp.ots_pet.getPetById")).toBeNull();
   const addPet = within(petstore).getByText("addPet").closest("label")!;
@@ -228,7 +228,7 @@ it("links an uncategorized Team tool to Tools settings only when categories can 
   renderIntl(<TeamPluginsContent hosted={host()} />);
   await waitFor(() => expect(screen.getByText("Petstore")).toBeTruthy());
   fireEvent.click(screen.getByText("Petstore"));
-  expect(screen.getByRole("link", { name: "去工具设置确认类别" }).getAttribute("href")).toBe("/team/settings/tools/");
+  expect(screen.getByRole("link", { name: "去工具设置确认类别" }).getAttribute("href")).toBe("/connections/team/");
 });
 
 it("names a selection that is no longer available and lets it be removed", async () => {
@@ -291,7 +291,7 @@ async function openCreateForm() {
 it("shows the Notion setup link when the team lacks a reviewed source", async () => {
   vi.mocked(listTeamPluginTemplates).mockResolvedValue({ templates: [], notion_setup_required: true });
   await openCreateForm();
-  expect((await screen.findByRole("link", { name: "打开团队工具连接" })).getAttribute("href")).toBe("/team/settings/tools/");
+  expect((await screen.findByRole("link", { name: "打开团队连接" })).getAttribute("href")).toBe("/connections/team/");
 });
 
 it("fills a new Plugin from a template, asks before replacing edits and saves through the ordinary create", async () => {

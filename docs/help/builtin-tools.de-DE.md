@@ -1,10 +1,10 @@
 # Integrierte Dienste
 
-Teamverantwortliche und Teamadministratoren können die von Bowra unterstützten Tools von Drittanbietern unter **Fähigkeitszentrum → Tools → Team-Tool-Verbindungen verwalten → Integrierte Dienste** verbinden. Derzeit werden Tavily, Datarc und Power BI unterstützt. Shopify und Google Workspace erscheinen, wenn Ihre Bereitstellung sie aktiviert; beide haben einen eigenen Hilfeartikel. Im Auswahlfeld und in der Liste der konfigurierten Tools ist jedes Angebot mit einem eigenen Symbol gekennzeichnet.
+Teamverantwortliche und Teamadministratoren können die von Bowra unterstützten Tools von Drittanbietern unter **Fähigkeitszentrum → Verbindungen → Team-Verbindungen** verbinden: Wählen Sie oben rechts **Verbindung hinzufügen** und den Dienst unter **Integrierte Dienste**. Verbundene Dienste stehen in derselben Liste wie MCP-Server und OpenAPI-Dokumente, in der Gruppe **Integrierte Dienste**; mit **Art: Integrierte Dienste** sehen Sie nur sie. Derzeit werden Tavily, Datarc und Power BI unterstützt. Shopify und Google Workspace erscheinen, wenn Ihre Bereitstellung sie aktiviert; beide haben einen eigenen Hilfeartikel. Im Auswahlfeld und in der Liste der konfigurierten Tools ist jedes Angebot mit einem eigenen Symbol gekennzeichnet.
 
 ## Tavily
 
-Wählen Sie **＋ Integrierten Dienst hinzufügen**, dann Tavily. Fügen Sie den API-Schlüssel ein und wählen Sie **Testen und speichern**. Bowra testet den Schlüssel und speichert ihn anschließend verschlüsselt. Nach dem Speichern können Sie den Schlüssel jederzeit bearbeiten und das Tool ein- oder ausschalten.
+Wählen Sie **＋ Verbindung hinzufügen**, dann Tavily unter **Integrierte Dienste**. Fügen Sie den API-Schlüssel ein und wählen Sie **Testen und speichern**. Bowra testet den Schlüssel und speichert ihn anschließend verschlüsselt. Nach dem Speichern können Sie den Schlüssel jederzeit bearbeiten und das Tool ein- oder ausschalten.
 
 Ist Tavily aktiviert, können Team-Agents mit Websuche das Tool verwenden. Ist es deaktiviert, verwenden neue Suchanfragen Tavily nicht mehr. Der API-Schlüssel wird Teammitgliedern und Agents niemals angezeigt.
 
@@ -32,7 +32,9 @@ Jede Suche, jeder Lesevorgang, jeder Crawl und jede Recherche verbraucht Credits
 
 ## Datarc
 
-Wählen Sie **＋ Integrierten Dienst hinzufügen → Datarc**. Geben Sie einen Konfigurationsnamen, die Adresse und den Verbindungsschlüssel ein. Die Adresse ist die Stammadresse des Datarc-Dienstes, zum Beispiel `https://openapi.datarc.cn`; geben Sie keinen bestimmten API-Pfad ein. Nach erfolgreicher Prüfung wird der Schlüssel verschlüsselt gespeichert. In der Liste erscheint die Verbindung als „Datarc – Konfigurationsname“.
+Der Block **Datarc** in der Gruppe **Integrierte Dienste** enthält zwei Arten von Verbindungen mit unterschiedlichem Zweck. Die **Team-Datenquelle** ist die Datenverbindung, über die das Team Daten abfragt: eine pro Team, genutzt von allen Unterhaltungen und geplanten Aufgaben; wie Sie sie hinzufügen oder ersetzen, steht unter [Datarc-Datenquelle verbinden und verwenden](datarc-data-sources.de-DE.md). **Datarc-Tool-Verbindungen** sind die Verbindungen, die Sie in Agents auswählen: Sie können beliebig viele hinzufügen, und jede kann einen eigenen Schlüssel mit engerem Umfang verwenden. Der Rest dieses Abschnitts betrifft Datarc-Tool-Verbindungen.
+
+Wählen Sie **＋ Verbindung hinzufügen**, dann **Datarc-Tool-Verbindungen** unter **Integrierte Dienste**. Geben Sie einen Konfigurationsnamen, die Adresse und den Verbindungsschlüssel ein. Die Adresse ist die Stammadresse des Datarc-Dienstes, zum Beispiel `https://openapi.datarc.cn`; geben Sie keinen bestimmten API-Pfad ein. Nach erfolgreicher Prüfung wird der Schlüssel verschlüsselt gespeichert. In der Liste erscheint die Verbindung als „Datarc – Konfigurationsname“.
 
 Ein Team kann mehrere Datarc-Verbindungen hinzufügen und sie in den Tool-Einstellungen von Agents getrennt zuweisen. Weisen Sie beispielsweise „Datarc – Finanzen“ einem Finanz-Agent und „Datarc – Vertrieb“ einem Vertriebs-Agent zu. Wenn Sie eine Verbindung umbenennen, bleiben bestehende Zuweisungen erhalten. Wird eine Verbindung deaktiviert oder gelöscht, wechseln Agents nicht automatisch zu einer anderen Verbindung.
 
@@ -44,7 +46,7 @@ Je nach Berechtigungen des Schlüssels stellt Bowra **Arbeitsbereiche auflisten*
 
 ## Power BI
 
-Wählen Sie **＋ Integrierten Dienst hinzufügen → Power BI**, benennen Sie die Verbindung und geben Sie die Microsoft-Entra-Mandanten-ID, die Client-ID und das Client-Geheimnis ein. Sie können eine Arbeitsbereich-ID und eine semantische Modell-ID angeben oder beide Felder leer lassen, damit automatisch ein zugängliches Modell ausgewählt wird. Bowra prüft den Abfragezugriff vor dem Speichern. Das Geheimnis wird verschlüsselt gespeichert und danach nicht mehr angezeigt. Ein Team kann mehrere Verbindungen hinzufügen, beispielsweise getrennte Finanz- und Vertriebsmodelle.
+Wählen Sie **＋ Verbindung hinzufügen**, dann **Power BI** unter **Integrierte Dienste**, benennen Sie die Verbindung und geben Sie die Microsoft-Entra-Mandanten-ID, die Client-ID und das Client-Geheimnis ein. Sie können eine Arbeitsbereich-ID und eine semantische Modell-ID angeben oder beide Felder leer lassen, damit automatisch ein zugängliches Modell ausgewählt wird. Bowra prüft den Abfragezugriff vor dem Speichern. Das Geheimnis wird verschlüsselt gespeichert und danach nicht mehr angezeigt. Ein Team kann mehrere Verbindungen hinzufügen, beispielsweise getrennte Finanz- und Vertriebsmodelle.
 
 Eine Organisationsadministration muss die Anwendung in Microsoft Entra registrieren, das Client-Geheimnis erstellen, der Sicherheitsgruppe des Dienstprinzipals die Nutzung der Power-BI-API erlauben, den Dienstprinzipal zum Zielarbeitsbereich hinzufügen und ihm die Build-Berechtigung für das semantische Modell erteilen. Schlägt die Prüfung fehl, kontrollieren Sie Mandant, Arbeitsbereich, Modell und Build-Berechtigung.
 
@@ -54,13 +56,13 @@ Wählen Sie im Abschnitt **Konfigurieren → Was er nutzen kann** des Agents die
 
 ## Agents zuweisen
 
-Öffnen Sie **Agenten → Meine Agenten → Von mir erstellt**, dann beim Agent **Konfigurieren → Was er nutzen kann**, und wählen Sie **Hinzufügen…**. Team-Tool-Verbindungen erscheinen als Karten (unter **Werkzeuge**, wenn die Liste in Plugins, Werkzeuge und Skills aufgeteilt ist):
+Öffnen Sie **Agenten → Meine Agenten → Von mir erstellt**, dann beim Agent **Konfigurieren → Was er nutzen kann**, und wählen Sie **Hinzufügen…**. Team-Verbindungen erscheinen als Karten (unter **Werkzeuge**, wenn die Liste in Plugins, Werkzeuge und Skills aufgeteilt ist):
 
 - Die Karte zeigt den Konfigurationsnamen, zum Beispiel „Datarc – Finanzen“.
 - Mit einem Klick auf eine Karte fügen Sie die gesamte Verbindung hinzu.
 - Klappen Sie eine Karte auf, um die Tools der Verbindung zu sehen.
 - Die Suche berücksichtigt sowohl Verbindungsnamen als auch Tool-Namen.
-- Der Link **Tools** bzw. **Team-Werkzeugverbindungen verwalten** daneben öffnet **Fähigkeitszentrum → Tools**.
+- Verantwortliche und Administratoren sehen daneben den Link **Team-Verbindungen verwalten**; er öffnet **Fähigkeitszentrum → Verbindungen → Team-Verbindungen**.
 
 Beim Speichern des Agents übernimmt Bowra die konkreten Tools aus der zuletzt gespeicherten Prüfung der Verbindung. Bowra prüft den Umfang nicht bei jedem Aufruf erneut und erweitert ihn auch nicht. Der Umfang wird erst aktualisiert, wenn Sie den Agent erneut speichern. Später hinzugefügte Berechtigungen des externen Schlüssels werden nicht automatisch zu bestehenden Agents hinzugefügt. Ist eine API auf der externen Seite nicht verfügbar, schlagen Aufrufe an sie fehl.
 

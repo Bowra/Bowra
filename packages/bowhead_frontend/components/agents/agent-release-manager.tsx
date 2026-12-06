@@ -20,10 +20,8 @@ import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { PersonalMcpAgentBindings, usePersonalConnectionsForAgent } from "@/components/settings/personal-mcp-settings";
-import { CapabilityPicker, pickerConnectionFromGroup, pickerSkillFromAuthoring, pickerToolFromAuthoring, type CapabilityPickerStaged } from "./capability-picker";
 import { personalMcpApi, type PersonalMcpAgent } from "@/lib/personal-mcp-api";
 import { DatarcMark } from "@/components/settings/data-source-icons";
-import { Plus } from "lucide-react";
 import { Bot } from "@/components/icons";
 import { COACH_AGENT_ID } from "@/lib/coach-alignment-continue";
 import { handoffAgentToNewChat } from "@/lib/composer-handoff";
@@ -53,10 +51,8 @@ import {
   saveAgentWorkingCopy,
   setManagedAgentResourceStatus,
   updateAgentForkPolicy,
-  type AgentAudienceSnapshot,
   type AgentAuthoringCatalog,
   type AgentAuthoringPrimaryCapability,
-  type AgentAuthoringTool,
   type AgentExactSkillGrant,
   type AgentForkSettings,
   type AgentReleaseHistoryItem,
@@ -70,7 +66,7 @@ import { groupToolConnections, toolConnectionId, type ToolConnectionGroup } from
 import { appPath } from "@/lib/base-path";
 import { readReleaseSeen, releaseResultUnseen, writeReleaseSeen } from "@/lib/agent-release-seen";
 import { fetchTeamDirectory, fetchTeamGroups, type DirectoryGroup, type DirectoryUser } from "@/lib/content-share-api";
-import { localizedToolText, toolDisplay } from "@/lib/tool-display";
+import { localizedToolText } from "@/lib/tool-display";
 import { toolLabel } from "@/lib/tool-labels";
 import { authoringSkillDescription, authoringSkillMatches, authoringSkillTitle } from "@/lib/skills-meta";
 import { BackLink } from "@/components/ui/back-link";
@@ -81,7 +77,7 @@ import type { TestChangeState } from "./agent-version-validation";
 import { PluginUpdateNotice } from "./plugin-update-notice";
 import { AgentLocalizationPanel } from "./agent-localization-panel";
 import { AgentKnowledgeSourcesPanel } from "./agent-knowledge-sources-panel";
-import { KNOWLEDGE_PLUGIN_ID, KNOWLEDGE_SEARCH_TOOL, KNOWLEDGE_TOOLS } from "@/lib/agent-knowledge-sources";
+import { KNOWLEDGE_SEARCH_TOOL, KNOWLEDGE_TOOLS } from "@/lib/agent-knowledge-sources";
 import { AgentOptionalSkillsPanel } from "./agent-optional-skills-panel";
 import { optionalSkillsNeedPrivateAudience } from "@/lib/agent-runtime-extensions";
 import { agentReleaseBlockedText, agentReleaseErrorKey, agentReleaseReasonKey } from "./agent-release-reason";
@@ -97,24 +93,34 @@ import type { ReleaseBarTrialHost } from "./agent-version-validation";
 import { useAgentTrialLayout } from "./agent-trial-layout";
 import { toast } from "@/lib/use-toast";
 import { copyTextWithFallback } from "@/lib/clipboard";
-import { OTHER_TOOL_GROUP, type PickerPlugin, ResourcePluginPicker, ResourceSummary, ResourceToolPicker, pluginMatches, pluginToolOwners, pluginsFromCatalog, toolGroupOrder, toolGroups, visiblePlugins } from "@/components/ui/resource-picker";
+import { type PickerPlugin, ResourcePluginPicker, ResourceSummary, ResourceToolPicker, pluginMatches, pluginToolOwners, pluginsFromCatalog, visiblePlugins } from "@/components/ui/resource-picker";
 import { randomUuid } from "@/lib/random-id";
 import { releaseNoteText } from "@/lib/agent-release-notes";
 import { type HttpFailureReasonOptions, withHttpFailureReason } from "@/lib/user-facing-error";
-import { HelpPopover } from "@/components/ui/help-popover";
 import { draftFieldChip, pendingFieldProposals, pendingSuggestedCaseCount, type AgentConfigLayout } from "@/lib/agent-draft-changes";
 import { AGENT_PENDING_CASES_ANCHOR } from "@/lib/agent-case-proposal-path";
 import { newestOpenAiOptimizeProposal } from "@/lib/agent-optimize";
 import { readRuntimeExtensions } from "@/lib/agent-runtime-extensions";
 import { coachProposalIds, useAiOptimizedProposalIds } from "@/lib/use-ai-optimized-proposals";
 import type { AgentVersionWorkbench } from "@/lib/agents-api";
-import { ConfigGroup, ConfigRow, ConfigSubhead, FieldChip, MoreRow, RemoveButton, ShareConsequences, useKnowledgeSummary } from "./agent-config-v2";
+import { ConfigRow, ConfigSubhead, FieldChip, MoreRow, useKnowledgeSummary } from "./agent-config-v2";
+import {
+  AgentConfigForm,
+  ConfigSectionDisclosure,
+  agentConfigHasResources,
+  withListToggled,
+  withPluginToggled,
+  withSkillToggled,
+  withToolConnectionToggled,
+  type AgentConfigFormValue,
+  type AgentConfigSection,
+  type AudienceMode,
+} from "./agent-config-form";
 import { useInstructionsOptimize } from "./agent-instructions-optimize";
 import { Banner } from "@/components/ui/banner";
 import { EmptyState } from "@/components/ui/state-block";
-import { Disclosure, DisclosureChevron } from "@/components/ui/disclosure";
+import { Disclosure } from "@/components/ui/disclosure";
 
-type AudienceMode = AgentAudienceSnapshot["effective_mode"];
 /** The radio value of 暂不指定主职责: a Radio value is a string, the draft keeps null. */
 const NO_PRIMARY_CAPABILITY = "";
 function HostedStage({ value: _value, ...props }: HTMLAttributes<HTMLDivElement> & { value: string }) {
@@ -123,7 +129,7 @@ function HostedStage({ value: _value, ...props }: HTMLAttributes<HTMLDivElement>
 
 export type AgentManagerTask = "config" | "evaluate" | "release";
 /** `more` (更多设置) exists only in the redesigned Configure (FEATURE_AGENT_RELEASE_BAR, design §4). */
-export type AgentConfigSection = "does" | "uses" | "who" | "more";
+export type { AgentConfigSection };
 
 const AGENT_MANAGER_TASKS = new Set<AgentManagerTask>(["config", "evaluate", "release"]);
 const AGENT_CONFIG_SECTIONS = new Set<AgentConfigSection>(["does", "uses", "who"]);
@@ -188,40 +194,8 @@ function managerTaskUrl(task: AgentManagerTask, section: AgentConfigSection | nu
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-interface EditorDraft {
-  displayName: string;
-  description: string;
-  sourceLocale: string;
-  listingExtras: Record<string, unknown>;
-  systemPrompt: string;
-  maxIterations: number;
-  capabilityProtocolBlock: boolean;
-  model: string;
-  outputSchema: string;
-  primaryCapabilityRef: string | null;
-  pluginIds: string[];
-  /** Built-in Plugins (`builtin:<name>`); written only when non-empty so untouched Agents keep their version. */
-  builtinPluginIds: string[];
-  toolConnectionIds: string[];
-  toolRefs: string[];
-  skillNames: string[];
-  skillGrants: AgentExactSkillGrant[];
-  extensionFields: { runtime_extensions?: unknown };
-  knowledgeAccess: unknown;
-  audienceMode: AudienceMode;
-  userIds: string[];
-  groupIds: string[];
-}
-
-/** One kind of audience principal (groups, members) under its title with the count (config-form R3). */
-function AudienceGroup({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
-  return (
-    <section className="am-release-directory-group" aria-labelledby={id}>
-      <h4 id={id} className="am-release-directory-title">{title}<span>{count}</span></h4>
-      <div className="am-release-directory-grid" role="group" aria-labelledby={id}>{children}</div>
-    </section>
-  );
-}
+/** The working copy as the Configure form edits it (the form's value, without a 标识名). */
+type EditorDraft = AgentConfigFormValue;
 
 function PersonalToolAudienceNotice({ agentId }: { agentId: string }) {
   const t = useTranslations("agents_marketplace");
@@ -425,6 +399,8 @@ const DRAFT_FIELD_GROUPS: Record<keyof EditorDraft, DraftFieldKey> = {
   maxIterations: "advanced",
   capabilityProtocolBlock: "advanced",
   outputSchema: "advanced",
+  // Creation only: an existing Agent's identifier cannot change.
+  identifier: "name",
 };
 
 /** The unsaved field groups between two `fingerprint`s of the editor draft. */
@@ -473,6 +449,9 @@ type HostedAgentEditor = {
   onClose: () => void;
   onSaved: (title: string) => void;
 };
+
+/** Whether the draft has anything the Agent can use (a Plugin, connection, Tool, Skill or main responsibility). */
+const editorDraftHasResources = agentConfigHasResources;
 
 export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/created/", hosted }: {
   agentId: string; returnHref?: string; hosted?: HostedAgentEditor;
@@ -564,9 +543,13 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
   const [casesDirty, setCasesDirty] = useState(0);
   const casesRef = useRef<{ save: () => Promise<boolean> } | null>(null);
   const [evalReloadRequest, setEvalReloadRequest] = useState(0);
-  // "Advanced" under What it does (Item 4): the Owner's own toggle wins; until then it follows the Agent.
+  // "Advanced" under What it does in the original layout (Item 4): the Owner's own toggle wins; until then it follows
+  // the Agent. The redesigned form keeps its own.
   const [advancedOpen, setAdvancedOpen] = useState<boolean | null>(null);
   const [addResourcesOpen, setAddResourcesOpen] = useState(false);
+  // "Only works with the text I give it" (IA P3 F3), asked as at creation when the Team allows text-only Agents. An Agent
+  // saved without resources was confirmed before, so it starts confirmed.
+  const [textOnlyConfirmed, setTextOnlyConfirmed] = useState(false);
   // My Connections for the picker's 我的连接 group: loaded only while the picker is open on the full page.
   const personalForPicker = usePersonalConnectionsForAgent(agentId, configV2 && !hostedMode && addResourcesOpen);
   const [pendingCount, setPendingCount] = useState(0);
@@ -647,6 +630,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
       setForkSettings(nextForkSettings);
       setDraft(nextDraft);
       setSavedFingerprint(fingerprint(nextDraft));
+      setTextOnlyConfirmed(!editorDraftHasResources(nextDraft));
       setSafety(null);
       setError(null);
     } catch (cause) {
@@ -816,14 +800,14 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
     return () => reportTrialEditorDirtyFields(agentId, []);
   }, [agentId, draftDirtyFields, hostedMode]);
   const needsSave = dirty || !detail?.working_copy;
-  const hasCapability = Boolean(
-    draft?.primaryCapabilityRef
-    || draft?.pluginIds.length
-    || draft?.builtinPluginIds.length
-    || draft?.toolConnectionIds.length
-    || draft?.toolRefs.length
-    || draft?.skillNames.length,
-  );
+  const hasCapability = editorDraftHasResources(draft);
+  // One text-only rule with creation (IA P3 F3): where the Team allows Agents without resources, one saves after the
+  // same confirmation; otherwise it needs at least one resource.
+  const textOnlyAllowed = catalog?.text_only_allowed === true;
+  const capabilityOk = hasCapability || (textOnlyAllowed && textOnlyConfirmed);
+  const capabilityProblem = textOnlyAllowed ? t("release_text_only_confirm_required") : t("release_capability_required");
+  // Adding a resource ends the text-only choice; removing everything again asks for the confirmation again.
+  useEffect(() => { if (hasCapability) setTextOnlyConfirmed(false); }, [hasCapability]);
   const selectedPrimaryCapability = catalog?.primary_capabilities.find(
     (capability) => capability.exact_ref === draft?.primaryCapabilityRef,
   );
@@ -833,6 +817,9 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
   const customAudienceInvalid = draft?.audienceMode === "custom" && audienceCount(draft) === 0;
   const optionalAudienceInvalid = draft ? optionalSkillsNeedPrivateAudience(draft.extensionFields.runtime_extensions, draft.audienceMode) : false;
   const displayNameInvalid = !draft?.displayName.trim();
+  // 一句话介绍 is required as at creation (IA P3 decision 2): Lead reads it to decide when to ask this Agent. An older
+  // Agent without one runs as before and is asked for it at its next save.
+  const descriptionInvalid = !draft?.description.trim();
   const outputSchemaInvalid = useMemo(() => {
     if (!draft?.outputSchema.trim()) return false;
     try {
@@ -989,11 +976,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
 
   const togglePlugin = (plugin: PickerPlugin) => {
     if (!draft) return;
-    if (plugin.kind === "builtin") {
-      update({ builtinPluginIds: draft.builtinPluginIds.includes(plugin.id) ? draft.builtinPluginIds.filter((id) => id !== plugin.id) : [...draft.builtinPluginIds, plugin.id].sort() });
-    } else {
-      update({ pluginIds: draft.pluginIds.includes(plugin.id) ? draft.pluginIds.filter((id) => id !== plugin.id) : [...draft.pluginIds, plugin.id] });
-    }
+    update(withPluginToggled(draft, plugin));
   };
   const update = (values: Partial<EditorDraft>) => {
     setDraft((current) => current ? { ...current, ...values } : current);
@@ -1004,96 +987,22 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
 
   const toggleToolConnection = (connection: ToolConnectionGroup) => {
     if (!draft) return;
-    const selected = draft.toolConnectionIds.includes(connection.id);
-    const connectionRefs = new Set(connection.tools.map((tool) => tool.stable_ref));
-    const selectableConnectionRefs = connection.tools.filter((tool) => tool.selectable).map((tool) => tool.stable_ref);
-    update({
-      toolConnectionIds: selected
-        ? draft.toolConnectionIds.filter((id) => id !== connection.id)
-        : [...draft.toolConnectionIds, connection.id].sort(),
-      toolRefs: selected
-        ? draft.toolRefs.filter((ref) => !connectionRefs.has(ref))
-        : [...new Set([...draft.toolRefs, ...selectableConnectionRefs])].sort(),
-    });
+    update(withToolConnectionToggled(draft, connection));
   };
 
   const toggle = (field: "toolRefs" | "userIds" | "groupIds", value: string) => {
     if (!draft) return;
-    const current = draft[field];
-    update({ [field]: current.includes(value) ? current.filter((item) => item !== value) : [...current, value].sort() });
+    update(withListToggled(draft, field, value));
   };
 
   const toggleSkill = (name: string) => {
     if (!draft || !catalog) return;
-    if (draft.skillNames.includes(name)) {
-      update({
-        skillNames: draft.skillNames.filter((item) => item !== name),
-        skillGrants: draft.skillGrants.filter((grant) => grant.skill_ref.name !== name),
-      });
-      return;
-    }
-    const namesToAdd = new Set<string>();
-    const visit = (skillName: string): boolean => {
-      if (draft.skillNames.includes(skillName) || namesToAdd.has(skillName)) return true;
-      const skill = skillsByName.get(skillName);
-      if (!skill) return false;
-      namesToAdd.add(skillName);
-      return (skill.required_skills ?? []).every(visit);
-    };
-    if (!visit(name)) {
+    const patch = withSkillToggled(draft, name, skillsByName);
+    if (patch === null) {
       setError(t("release_skill_dependency_unavailable"));
       return;
     }
-    const nextGrants = new Map(draft.skillGrants.map((grant) => [grant.skill_ref.name, grant]));
-    for (const skillName of namesToAdd) {
-      const grant = skillsByName.get(skillName)?.grant;
-      if (!grant) return;
-      nextGrants.set(skillName, grant);
-    }
-    update({
-      skillNames: [...new Set([...draft.skillNames, ...namesToAdd])].sort(),
-      skillGrants: [...nextGrants.values()].sort((left, right) => (
-        left.skill_ref.name.localeCompare(right.skill_ref.name)
-      )),
-    });
-  };
-
-  /**
-   * The capability picker's 加入 N 项 (capability design rule 5): every staged Plugin, Team Tool connection, built-in
-   * Tool and Skill lands in the draft in one update, with the same expansion the single toggles apply (a connection
-   * adds its selectable Tools; a Skill adds the Skills it requires and their grants).
-   */
-  const applyStagedCapabilities = (staged: CapabilityPickerStaged) => {
-    if (!draft || !catalog) return;
-    const kindOf = new Map(pickerPlugins.map((plugin) => [plugin.id, plugin.kind]));
-    const builtinIds = staged.pluginIds.filter((id) => kindOf.get(id) === "builtin");
-    const teamIds = staged.pluginIds.filter((id) => kindOf.get(id) === "team");
-    const connectionRefs = staged.connectionIds.flatMap((id) => toolConnectionsById.get(id)?.tools.filter((tool) => tool.selectable).map((tool) => tool.stable_ref) ?? []);
-    const namesToAdd = new Set<string>();
-    let dependencyMissing = false;
-    for (const name of staged.skillNames) {
-      const pending = new Set<string>();
-      const visit = (skillName: string): boolean => {
-        if (draft.skillNames.includes(skillName) || namesToAdd.has(skillName) || pending.has(skillName)) return true;
-        const skill = skillsByName.get(skillName);
-        if (!skill?.grant) return false;
-        pending.add(skillName);
-        return (skill.required_skills ?? []).every(visit);
-      };
-      if (visit(name)) for (const skillName of pending) namesToAdd.add(skillName);
-      else dependencyMissing = true;
-    }
-    const nextGrants = new Map(draft.skillGrants.map((grant) => [grant.skill_ref.name, grant]));
-    for (const skillName of namesToAdd) nextGrants.set(skillName, skillsByName.get(skillName)!.grant);
-    update({
-      builtinPluginIds: [...new Set([...draft.builtinPluginIds, ...builtinIds])].sort(),
-      pluginIds: [...new Set([...draft.pluginIds, ...teamIds])],
-      toolConnectionIds: [...new Set([...draft.toolConnectionIds, ...staged.connectionIds])].sort(),
-      toolRefs: [...new Set([...draft.toolRefs, ...staged.toolRefs, ...connectionRefs])].sort(),
-      skillNames: [...new Set([...draft.skillNames, ...namesToAdd])].sort(),
-      skillGrants: [...nextGrants.values()].sort((left, right) => left.skill_ref.name.localeCompare(right.skill_ref.name)),
-    });
-    if (dependencyMissing) setError(t("release_skill_dependency_unavailable"));
+    if (Object.keys(patch).length) update(patch);
   };
 
   const buildPayload = () => {
@@ -1164,7 +1073,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
   };
 
   const save = async (): Promise<boolean> => {
-    if (hosted?.readOnly || !detail || !draft || busy || !hasCapability || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || outputSchemaInvalid) return false;
+    if (hosted?.readOnly || !detail || !draft || busy || !capabilityOk || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || descriptionInvalid || outputSchemaInvalid) return false;
     setBusy("save");
     setStatusMessage("");
     try {
@@ -1424,15 +1333,16 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
   // under 它做什么 › 高级 (S10).
   const missingDependency = Boolean(missingTools.length || missingSkills.length || missingToolConnections.length);
   const sectionProblems: Record<AgentConfigSection, string | null> = {
-    does: displayNameInvalid ? t("release_display_name_required") : missingPrimaryCapability ? t("release_primary_unavailable")
+    does: displayNameInvalid ? t("release_display_name_required") : descriptionInvalid ? t("release_description_required")
+      : missingPrimaryCapability ? t("release_primary_unavailable")
       : configV2 && outputSchemaInvalid ? t("release_output_schema_invalid") : null,
-    uses: !hasCapability ? t("release_capability_required")
+    uses: !capabilityOk ? capabilityProblem
       : missingDependency ? t("release_dependency_stale")
         : audienceBlockedSkills.length ? t("release_personal_skill_private_only") : null,
     who: customAudienceInvalid ? t("release_custom_required") : !configV2 && outputSchemaInvalid ? t("release_output_schema_invalid") : null,
     more: null,
   };
-  const saveBlockedNow = !hasCapability || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || outputSchemaInvalid
+  const saveBlockedNow = !capabilityOk || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || descriptionInvalid || outputSchemaInvalid
     || missingDependency || audienceBlockedSkills.length > 0;
   const firstProblemSection = (["does", "uses", "who"] as const).find((section) => sectionProblems[section]) ?? null;
   const saveBlockedInfo = saveBlockedNow
@@ -1549,7 +1459,6 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
     ...selectedToolConnections.flatMap((connection) => connection.tools.map((tool) => tool.stable_ref)),
     ...pluginBroughtBy.keys(),
   ]).size;
-  const refName = (ref: string) => { const tool = toolsByRef.get(ref); return tool ? localizedToolText(tool).name : toolDisplay(ref).label; };
   const sectionSummary: Record<AgentConfigSection, string> = {
     does: [
       t(draft.systemPrompt.trim() ? "version_config_section_prompt_ready" : "version_config_section_prompt_empty"),
@@ -1564,24 +1473,11 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
     who: t(`release_audience_${draft.audienceMode}` as never),
     more: v2t("more_summary"),
   };
-  const configSection = (section: AgentConfigSection, title: string, body: ReactNode, action?: ReactNode) => {
-    const open = !closedSections.has(section);
-    const problem = sectionProblem[section];
-    const bodyId = `agent-config-${section}-body`;
-    return (
-      <section id={`agent-config-${section}`} className="am-config-disclosure" data-open={open} data-problem={problem ? "true" : undefined}>
-        <header>
-          {/* Only the toggle is drawn as the section title; a header action keeps its own button look. */}
-          <button type="button" className="am-config-disclosure-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => toggleSection(section)}>
-            <DisclosureChevron open={open} />
-            <span><strong>{title}</strong><small className={problem ? "am-release-inline-error" : undefined}>{problem ?? sectionSummary[section]}</small></span>
-          </button>
-          {action}
-        </header>
-        <div id={bodyId} hidden={!open}>{body}</div>
-      </section>
-    );
-  };
+  // The original layout's sections; the redesigned form draws the same disclosure (ConfigSectionDisclosure).
+  const configSection = (section: AgentConfigSection, title: string, body: ReactNode, action?: ReactNode) => (
+    <ConfigSectionDisclosure id={`agent-config-${section}`} title={title} open={!closedSections.has(section)} problem={sectionProblem[section]}
+      summary={sectionSummary[section]} onToggle={() => toggleSection(section)} action={action}>{body}</ConfigSectionDisclosure>
+  );
 
   const TaskStage = hostedMode ? HostedStage : TabPanel;
   // Coach works in Chat: open a new conversation with @Coach and the request staged in the composer, sent only by the user.
@@ -1757,263 +1653,132 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
   ) : null;
 
   // Redesigned Configure (FEATURE_AGENT_RELEASE_BAR, design §4): Coach's changes, then 它做什么 → 它能用什么 → 谁能用
-  // → 更多设置. Every control of today's layout is kept: catalogs and panels open on demand instead of inline.
+  // → 更多设置, drawn by the Configure form in edit mode (IA P3 F4). Every control of today's layout is kept: catalogs
+  // and panels open on demand instead of inline.
   const chipFor = (path: string) => draftFieldChip(workbenchFacts?.draft_changes, path, aiProposalIds);
   const toggleMore = (row: string) => setMoreOpen((current) => {
     const next = new Set(current);
     if (next.has(row)) next.delete(row); else next.add(row);
     return next;
   });
-  const advancedParts: Array<[string, string | null]> = [
-    [t("release_capability_protocol_block"), draft.capabilityProtocolBlock ? v2t("advanced_value_on") : null],
-    [v2t("advanced_primary"), selectedPrimaryCapability ? localizedCapabilityText(selectedPrimaryCapability, locale).name : missingPrimaryCapability ? t("release_advanced_needs_attention") : null],
-    [v2t("advanced_output"), draft.outputSchema.trim() ? v2t("advanced_value_set") : null],
-  ];
-  const advancedSummary = advancedParts.every(([, value]) => !value)
-    ? v2t("advanced_none")
-    : advancedParts.map(([name, value]) => value ? v2t("advanced_value", { name, value }) : v2t("advanced_unset", { name })).join(v2t("separator"));
-  const writeToolNames = [...new Set([...draft.toolRefs, ...pluginToolOwner.keys()])]
-    .filter((ref) => ["external_write", "destructive"].includes(toolsByRef.get(ref)?.risk ?? ""))
-    .map((ref) => { const tool = toolsByRef.get(ref); return tool ? localizedToolText(tool).name : toolLabel(ref).name; });
   const optionalMethods = readRuntimeExtensions(draft.extensionFields.runtime_extensions);
   const optionalMethodsLine = optionalMethods === "unsupported" ? v2t("methods_unsupported")
     : optionalMethods && optionalMethods.skill_read.enabled && optionalMethods.skill_read.resource_allowlist.length
       ? v2t("methods_count", { count: optionalMethods.skill_read.resource_allowlist.length })
       : v2t("methods_none");
-  const legacyPickedTeamPlugins = pickerPlugins.length ? [] : teamPlugins.filter((plugin) => draft.pluginIds.includes(plugin.id));
-  // 它能用什么, grouped by kind (config-form R3). A missing item stays in its kind's group, marked to remove before
-  // publishing. A Tool's risk is shown only when it is not 只读 (R2): 只读 is the common case, and the summary under the
-  // list names everything that writes.
-  const toolMeta = (tool: (typeof selectedTools)[number]) => [
-    tool.risk !== "read" ? t(`release_risk_${tool.risk}` as never) : null,
-    !tool.selectable ? toolT(toolSelectionLockedReasonKey(tool.locked_reason ?? "")) : null,
-  ].filter(Boolean).join(" · ") || undefined;
-  const riskBadge = (risk: AgentAuthoringTool["risk"] | undefined) => risk && risk !== "read"
-    ? <Badge size="sm" tone={risk === "external_write" || risk === "destructive" ? "warning" : "neutral"}>{t(`release_risk_${risk}` as never)}</Badge>
-    : null;
-  const pluginContents = (plugin: PickerPlugin) => plugin.tools.length || plugin.skillCount || plugin.guidance ? (
-    <Disclosure summary={v2t("plugin_contents")}>
-      <ul className="am-cfg2-contents">
-        {plugin.tools.map((ref) => <li key={ref}><span>{refName(ref)}</span>{riskBadge(toolsByRef.get(ref)?.risk)}</li>)}
-        {plugin.skillCount ? <li>{v2t("plugin_contents_skills", { count: plugin.skillCount })}</li> : null}
-        {plugin.guidance ? <li>{v2t("plugin_contents_guidance")}</li> : null}
-      </ul>
-    </Disclosure>
-  ) : null;
-  // Built-in Tools sit in their built-in Plugin's group, like the Tools page (IA P1 tech design §8); a Plugin's own Tools
-  // are listed in its row's 包含, so they get no rows of their own here.
-  const toolGroupOf = toolGroups(pickerPlugins);
-  const toolGroupTitles = new Map(pickerPlugins.filter((plugin) => plugin.kind === "builtin").map((plugin) => [plugin.id.replace(/^builtin:/, ""), plugin.name]));
-  const builtinToolGroups = toolGroupOrder(pickerPlugins)
-    .map((key) => ({ key, tools: selectedTools.filter((tool) => toolGroupOf(tool.stable_ref) === key) }))
-    .filter((group) => group.tools.length > 0);
-  // Knowledge sources narrow the knowledge Tools, so they sit with them: under the Knowledge base Plugin's row when it is
-  // picked, else under the knowledge Tool group; with neither they stay in the settings list below, with the warning.
-  const knowledgeGroupKey = KNOWLEDGE_PLUGIN_ID.replace(/^builtin:/, "");
-  const knowledgeHome: "plugin" | "tools" | null = pickedPlugins.some((plugin) => plugin.id === KNOWLEDGE_PLUGIN_ID) ? "plugin"
-    : builtinToolGroups.some((group) => group.key === knowledgeGroupKey) ? "tools" : null;
   const knowledgeRow = knowledgeSummary.available ? <ConfigRow key="knowledge" title={t("knowledge_sources_title")} meta={knowledgeSummary.line} tone={knowledgeSearchWarning ? "warning" : undefined} action={<Button size="sm" variant="ghost" aria-label={v2t("edit_named", { name: t("knowledge_sources_title") })} onClick={() => setDrawer("knowledge")}>{v2t("edit")}</Button>}>
     {knowledgeSearchWarning ? <small role="note" data-testid="knowledge-search-warning">{knowledgeSearchWarning}</small> : null}
   </ConfigRow> : null;
-  const toolRow = (tool: (typeof selectedTools)[number]) => {
-    const plugin = pluginBroughtBy.get(tool.stable_ref);
-    const meta = [toolMeta(tool), plugin ? v2t("tool_also_in_plugin", { name: plugin }) : null].filter(Boolean).join(" · ") || undefined;
-    return <ConfigRow key={`tool:${tool.stable_ref}`} title={localizedToolText(tool).name} meta={meta} action={!archived ? <RemoveButton name={localizedToolText(tool).name} onRemove={() => toggle("toolRefs", tool.stable_ref)} /> : null} />;
-  };
-  // `count` is what the group holds; subheads and the rows of settings that sit with a group are not counted.
-  const usesGroups: Array<{ key: string; title: string; count: number; countLabel?: string; rows: ReactNode[] }> = [
-    { key: "plugins", title: v2t("kind_plugin"), count: pickedPlugins.length + legacyPickedTeamPlugins.length, rows: [
-      ...pickedPlugins.flatMap((plugin) => [
-        <ConfigRow key={`plugin:${plugin.id}`} title={plugin.name} meta={v2t(plugin.guidance ? "plugin_meta_guidance" : "plugin_meta", { count: plugin.tools.length })} action={!archived ? <RemoveButton name={plugin.name} onRemove={() => togglePlugin(plugin)} /> : null}>{pluginContents(plugin)}</ConfigRow>,
-        ...(plugin.id === KNOWLEDGE_PLUGIN_ID && knowledgeHome === "plugin" && knowledgeRow ? [knowledgeRow] : []),
-      ]),
-      ...legacyPickedTeamPlugins.map((plugin) => <ConfigRow key={`team-plugin:${plugin.id}`} title={plugin.name} meta={plugin.description} action={!archived ? <RemoveButton name={plugin.name} onRemove={() => update({ pluginIds: draft.pluginIds.filter((id) => id !== plugin.id) })} /> : null} />),
-    ] },
-    { key: "tools", title: v2t("kind_tool"), count: selectedTools.length + missingTools.length + selectedToolConnections.length + missingToolConnections.length, countLabel: v2t("tools_usable", { count: usableToolCount }), rows: [
-      ...builtinToolGroups.flatMap((group) => [
-        <ConfigSubhead key={`sub:builtin:${group.key}`}>{group.key === OTHER_TOOL_GROUP ? v2t("tools_group_builtin_other") : v2t("tools_group_builtin", { group: toolGroupTitles.get(group.key) ?? group.key })}</ConfigSubhead>,
-        ...group.tools.map(toolRow),
-        ...(group.key === knowledgeGroupKey && knowledgeHome === "tools" && knowledgeRow ? [knowledgeRow] : []),
-      ]),
-      ...missingTools.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={t("release_remove_to_publish")} action={!archived ? <RemoveButton name={ref} onRemove={() => toggle("toolRefs", ref)} /> : null} />),
-      ...(selectedToolConnections.length || missingToolConnections.length ? [<ConfigSubhead key="sub:connections">{v2t("tools_from_connections")}</ConfigSubhead>] : []),
-      ...selectedToolConnections.map((connection) => <ConfigRow key={`connection:${connection.id}`} title={connection.name} meta={toolConnectionSummary(connection)} action={!archived ? <RemoveButton name={connection.name} onRemove={() => toggleToolConnection(connection)} /> : null}>
-        <Disclosure summary={v2t("connection_contents")}>
-          <ul className="am-cfg2-contents">{connection.tools.map((tool) => <li key={tool.stable_ref}><span>{localizedToolText(tool).name}</span>{riskBadge(tool.risk)}</li>)}</ul>
-        </Disclosure>
-      </ConfigRow>),
-      ...missingToolConnections.map((id) => <ConfigRow key={`missing-connection:${id}`} tone="warning" title={id} meta={t("release_remove_to_publish")} action={!archived ? <RemoveButton name={id} onRemove={() => update({ toolConnectionIds: draft.toolConnectionIds.filter((value) => value !== id) })} /> : null} />),
-      // My connections: only the Owner's own runs assemble them, so they are not counted in 能用 N 个 (rule 10, 11).
-      ...(!hostedMode ? [
-        <ConfigSubhead key="sub:personal">{v2t("tools_from_personal")}</ConfigSubhead>,
-        <ConfigRow key="personal" title={v2t("personal_row_title")} meta={v2t("personal_row_meta")} action={<Button size="sm" variant="ghost" aria-label={v2t("manage_named", { name: v2t("personal_row_title") })} onClick={() => setDrawer("connections")}>{v2t("manage")}</Button>} />,
-      ] : []),
-    ] },
-    { key: "skills", title: v2t("kind_skill"), count: selectedSkills.length + missingSkills.length, rows: [
-      ...selectedSkills.map((skill) => {
-        const requiredByNames = selectedSkills.filter((candidate) => (candidate.required_skills ?? []).includes(skill.name)).map((candidate) => authoringSkillTitle(candidate));
-        const name = authoringSkillTitle(skill, locale);
-        return <ConfigRow key={`skill:${skill.name}`} title={name} meta={authoringSkillDescription(skill, locale) || t("release_skill_fallback")} action={!archived ? <RemoveButton name={name} disabled={requiredByNames.length > 0} reason={requiredByNames.length ? t("release_required_by_skills", { skills: listFormatter.format(requiredByNames) }) : undefined} onRemove={() => toggleSkill(skill.name)} /> : null}>
-          {skill.script_runtime === "disabled" ? <small role="note" data-testid="skill-scripts-disabled">{t("release_skill_scripts_disabled")}</small> : null}
-        </ConfigRow>;
-      }),
-      ...missingSkills.map((name) => <ConfigRow key={`missing-skill:${name}`} tone="warning" title={name} meta={t("release_remove_to_publish")} action={!archived ? <RemoveButton name={name} onRemove={() => toggleSkill(name)} /> : null} />),
-      // Optional read-only methods are Skills loaded only when someone picks one for a single task (owner decision 5,
-      // 2026-12-04): a sub-list of 技能 with its own add and remove in the methods panel, not an option on each Skill.
-      <ConfigSubhead key="sub:optional-methods">{v2t("methods_subhead")}</ConfigSubhead>,
-      <ConfigRow key="optional-methods" title={v2t("methods_title")} meta={optionalMethodsLine} action={<Button size="sm" variant="ghost" aria-label={v2t("configure_named", { name: v2t("methods_title") })} onClick={() => setDrawer("methods")}>{v2t("configure")}</Button>} />,
-    ] },
-  ];
-  const unresolvedPrincipals = draft ? [...draft.groupIds.filter((id) => !groups.some((group) => group.id === id)), ...draft.userIds.filter((id) => !users.some((user) => user.id === id))] : [];
-  const configureV2 = <>
-    {/* Coach 的修改, first and only when non-empty: the workbench portals its strip here (S9). */}
-    {!hostedMode ? <div ref={setCoachSlot} className="am-cfg2-coach-slot" /> : null}
-    {configSection("does", v2t("section_does"), <>
-      <section className="am-release-section">
-        <div className="am-release-form-grid">
-          <Field id={`${agentId}-display-name`} label={<span className="am-cfg2-label">{t("release_display_name")}<FieldChip chip={chipFor("/listing/display_name")} /></span>} error={displayNameInvalid ? t("release_display_name_required") : undefined}>
-            <Input aria-label={t("release_display_name")} name="agent-display-name" maxLength={40} disabled={archived} value={draft.displayName} onValueChange={(displayName) => update({ displayName })} />
-          </Field>
-          <Field id={`${agentId}-description`} className="am-release-field-wide" label={<span className="am-cfg2-label">{t("release_description")}<FieldChip chip={chipFor("/listing/description")} /></span>} hint={v2t(sharedAgent ? "description_helper_shared" : "description_helper")}>
-            <Textarea aria-label={t("release_description")} name="agent-description" maxLength={200} rows={3} disabled={archived} value={draft.description} onValueChange={(description) => update({ description })} />
-            <small className="am-release-counter">{draft.description.length}/200</small>
-          </Field>
-        </div>
-      </section>
-      <section className="am-release-section am-config-prompt-section">
-        {feedbackPrefill && !archived ? (
-          <div className="am-release-field-wide">
-            <FeedbackPrefillPanel
-              handoff={feedbackPrefill}
-              baseline={draft.systemPrompt}
-              stale={feedbackPrefillStale}
-              realigning={realigning}
-              onRealign={() => void realignFeedbackPrefill()}
-              onApply={(edited) => { update({ systemPrompt: edited }); setFeedbackPrefillApplied(true); setFeedbackPrefill(null); clearFeedbackPrefill(); }}
-              onDiscard={() => { setFeedbackPrefill(null); clearFeedbackPrefill(); }}
-            />
-          </div>
-        ) : null}
-        <div className="am-release-field-wide am-cfg2-prompt">
-          <div className="am-cfg2-label-row">
-            <label className="am-cfg2-label" htmlFor={`${agentId}-system-prompt`}>{v2t("field_instructions")}<FieldChip chip={chipFor("/definition/system_prompt")} /></label>
-            {optimize.button}
-          </div>
-          <Textarea id={`${agentId}-system-prompt`} aria-label={v2t("field_instructions")} name="agent-system-prompt" className="am-release-prompt" maxLength={MAX_PROMPT_CHARS_TEAM} rows={14} disabled={archived} busy={optimize.waiting} value={draft.systemPrompt} onValueChange={(value) => update({ systemPrompt: value })} />
-          <PromptBudgetHint text={draft.systemPrompt} t={t} />
-          {optimize.panel}
-        </div>
-        {modelField ? <div className="am-release-form-grid am-release-compact-fields">{modelField}</div> : null}
-      </section>
-      <section className="am-release-section am-config-advanced">
-        <Disclosure
-          appearance="row"
-          open={advancedOpen ?? false}
-          onOpenChange={setAdvancedOpen}
-          summary={v2t("advanced_title")}
-          meta={<>{advancedSummary}{missingPrimaryCapability || outputSchemaInvalid ? <> <Badge size="sm" tone="warning">{t("release_advanced_needs_attention")}</Badge></> : null}</>}
-        >
-        <div className="am-config-advanced-body">
-          <Checkbox className="am-release-field-wide" name="agent-capability-protocol-block" disabled={archived} checked={draft.capabilityProtocolBlock} onCheckedChange={(capabilityProtocolBlock) => update({ capabilityProtocolBlock })} label={t("release_capability_protocol_block")} description={t("release_capability_protocol_block_help")} />
-          {primaryCapabilityFields}
-          <div className="am-cfg2-output">
-            <h3>{t("release_output_contract_title")}</h3>
-            <p>{t("release_output_contract_body")}</p>
-            <Field id={`${agentId}-output-contract`} label={t("release_output_contract_json")} error={outputSchemaInvalid ? t("release_output_schema_invalid") : undefined}>
-              <Textarea name="agent-output-contract" mono className="am-release-prompt" rows={8} disabled={archived} value={draft.outputSchema} onValueChange={(outputSchema) => update({ outputSchema })} placeholder={'{\n  "type": "object"\n}'} />
-            </Field>
-          </div>
-        </div>
-        </Disclosure>
-      </section>
-    </>)}
-    {configSection("uses", v2t("section_uses"), <section className="am-release-section am-cfg2-uses">
-      <div className="am-cfg2-uses-actions">
-        {/* Decision 21: the Tool / Skill / Plugin explanations sit in one popover, on its own line under the title so the
-            add button (in the section header) never reads as part of this sentence. */}
-        <span className="am-cfg2-help">{v2t("uses_help")}<HelpPopover label={v2t("uses_help")} title={pickerT("guide_title")}><ul><li>{pickerT("concept_tool")}</li><li>{pickerT("concept_skill")}</li><li>{pickerT("concept_plugin")}</li></ul></HelpPopover></span>
-      </div>
-      {!hasCapability ? <p className="am-release-inline-error">{t("release_capability_required")}</p> : null}
-      {missingDependency ? <p className="am-release-inline-error">{t("release_dependency_stale")}</p> : null}
-      {audienceBlockedSkills.length ? <p className="am-release-inline-error">{t("release_personal_skill_private_only")}</p> : null}
-      {/* Config-form R3: rows of one kind sit under one title with their count, instead of a kind column on every row. */}
-      <div className="am-cfg2-groups" role="group" aria-label={v2t("uses_selected")}>
-        {usesGroups.map((group) => group.rows.length ? <ConfigGroup key={group.key} id={`agent-uses-${group.key}`} title={group.title} count={group.count} countLabel={group.countLabel}>{group.rows}</ConfigGroup> : null)}
-        {knowledgeHome === null && knowledgeRow ? <ul className="am-cfg2-rows am-cfg2-settings-rows">{knowledgeRow}</ul> : null}
-      </div>
-      {!hasResources && !pickedPlugins.length && !legacyPickedTeamPlugins.length ? (
-        <EmptyState layout="list" title={v2t("empty_title")} body={v2t("empty_body")} announce="off"
-          primaryAction={!archived ? { label: v2t("uses_add"), onClick: () => setAddResourcesOpen(true) } : undefined} />
-      ) : null}
-      <ul className="am-cfg2-summary">
-        <li>{writeToolNames.length ? v2t("summary_writes", { names: listFormatter.format(writeToolNames) }) : v2t("summary_writes_none")}</li>
-        <li>{v2t("summary_scope")}</li>
-      </ul>
-    </section>, !archived ? (
-      // The add action sits in the section header with a plus, like the other sections' actions (capability design rule 3).
-      <Button variant="secondary" size="sm" icon={Plus} onClick={() => { if (closedSections.has("uses")) toggleSection("uses"); setAddResourcesOpen(true); }}>{v2t("uses_add")}</Button>
-    ) : undefined)}
-    {configSection("who", v2t("section_who"), <section className="am-release-section">
-      <SegmentedControl<AudienceMode> className="am-release-segments" aria-label={t("release_audience_title")} value={draft.audienceMode} onValueChange={(audienceMode) => { if (audienceMode !== draft.audienceMode) update({ audienceMode }); }}>{(["private", "custom", "teamwide"] as const).map((mode) => <Segment key={mode} value={mode} disabled={archived}>{t(`release_audience_${mode}` as never)}</Segment>)}</SegmentedControl>
-      {draft.audienceMode !== "private" ? <p className="am-release-audience-explanation">{t(`release_audience_${draft.audienceMode}_body` as never)}</p> : null}
-      {draft.audienceMode === "custom" ? <div className="am-release-directory">
-        <SearchField name="agent-audience-search" label={t("release_find_people")} placeholder={t("release_find_people_placeholder")} disabled={archived} value={directoryQuery} onChange={setDirectoryQuery} />
-        {customAudienceInvalid ? <p className="am-release-inline-error">{t("release_custom_required")}</p> : null}
-        {/* Config-form R3: groups and members each under one title with their count, instead of mixed in one grid. */}
-        <div className="am-release-directory-list">
-          {groups.length ? <AudienceGroup id="agent-audience-groups" title={t("release_audience_groups_title")} count={groups.length}>
-            {groups.map((group) => <Checkbox key={`group:${group.id}`} name="agent-audience-group" checked={selectedAudienceGroups.has(group.id)} disabled={archived} onCheckedChange={() => toggle("groupIds", group.id)} label={<strong>{group.name}</strong>} description={<small>{t("release_group_members", { count: group.member_count })}</small>} />)}
-          </AudienceGroup> : null}
-          {users.length ? <AudienceGroup id="agent-audience-users" title={t("release_audience_users_title")} count={users.length}>
-            {users.map((user) => <Checkbox key={`user:${user.id}`} name="agent-audience-user" checked={selectedAudienceUsers.has(user.id)} disabled={archived} onCheckedChange={() => toggle("userIds", user.id)} label={<strong>{user.display_name}</strong>} description={<small>{user.email_masked}</small>} />)}
-          </AudienceGroup> : null}
-          {unresolvedPrincipals.length ? <AudienceGroup id="agent-audience-other" title={t("release_audience_other_title")} count={unresolvedPrincipals.length}>
-            {unresolvedPrincipals.map((id) => <Checkbox key={`unresolved:${id}`} name="agent-audience-principal" checked disabled={archived} onCheckedChange={() => draft.groupIds.includes(id) ? toggle("groupIds", id) : toggle("userIds", id)} label={<strong>{id}</strong>} description={<small>{t("release_selected_principal")}</small>} />)}
-          </AudienceGroup> : null}
-        </div>
-      </div> : null}
-      <ShareConsequences mode={draft.audienceMode} copyLink={{ label: t("release_bar_action_copy_link"), copiedLabel: t("release_bar_link_copied"), text: agentLink, fallbackPrompt: t("copy_link_prompt") }} />
-      {draft.audienceMode !== "private" ? <PersonalToolAudienceNotice agentId={agentId} /> : null}
-    </section>)}
-    {!hostedMode ? configSection("more", v2t("section_more"), <ul className="am-cfg2-more-list">
-      <MoreRow id="agent-more-market" title={v2t("more_market")} value={detail.working_copy ? null : v2t("more_market_save_first")} open={moreOpen.has("market")} onToggle={() => toggleMore("market")}>
-        <div className="am-config-market-stack">
-          <p role="note">{t("version_config_market_not_listing")}</p>
-          {detail.working_copy ? <AgentLocalizationPanel agentId={agentId} archived={archived} parentDirty={dirty} refreshToken={`${detail.working_copy.id}:${detail.working_copy.row_version}`} onLocalizationChanged={() => setSafety(null)} /> : <EmptyState layout="list" title={t("version_config_market_save_first")} body={t("version_config_market_save_first_body")} />}
-          {detail.working_copy ? <AgentTaxonomyPanel agentId={agentId} archived={archived} parentDirty={dirty} refreshToken={`${detail.working_copy.id}:${detail.working_copy.row_version}`} onTaxonomyChanged={() => { setSafety(null); void load(); }} /> : null}
-        </div>
-      </MoreRow>
-      {forkSettings ? <MoreRow id="agent-more-fork" title={v2t("more_fork")} value={t(`fork_policy_${forkSettings.policy.policy}` as never)} open={moreOpen.has("fork")} onToggle={() => toggleMore("fork")}>{forkManagerSection}</MoreRow> : null}
-      <MoreRow id="agent-more-proposals" title={v2t("more_pending")} value={pendingCount ? v2t("more_pending_count", { count: pendingCount }) : v2t("more_pending_none")} open={moreOpen.has("proposals")} onToggle={() => toggleMore("proposals")}>
-        {/* Field proposals and members' thumbs-downs, portaled here by the workbench. */}
-        <div ref={setProposalsSlot} className="am-cfg2-proposals-slot" />
-        {!pendingCount ? <p className="am-ci-note">{v2t("more_pending_empty")}</p> : null}
-      </MoreRow>
-    </ul>) : null}
-    {drawer === "knowledge" ? (
-      <Dialog variant="drawer" title={t("knowledge_sources_title")} onClose={() => setDrawer(null)} closeLabel={v2t("done")}>
-        <AgentKnowledgeSourcesPanel key={`knowledge:${agentId}`} agentId={agentId} value={draft.knowledgeAccess} disabled={!detail.actions.edit || busy !== null || archived} searchWarning={knowledgeSearchWarning} onChange={(knowledgeAccess) => update({ knowledgeAccess })} />
-      </Dialog>
-    ) : null}
-    {drawer === "methods" ? (
-      <Dialog variant="drawer" title={v2t("methods_title")} onClose={() => setDrawer(null)} closeLabel={v2t("done")}>
-        <section className="am-release-section"><AgentOptionalSkillsPanel key={agentId} agentId={agentId} value={draft.extensionFields.runtime_extensions} audience={draft.audienceMode} disabled={!detail.actions.edit || busy !== null} onChange={(runtime_extensions) => {
-          const baseline = detail.working_copy ?? detail.live;
-          update({
-            extensionFields: runtime_extensions === null && !Object.hasOwn(baseline.definition, "runtime_extensions")
-              ? {}
-              : { runtime_extensions },
-          });
-        }} /></section>
-      </Dialog>
-    ) : null}
-    {drawer === "connections" && !hostedMode ? (
-      <Dialog variant="drawer" title={v2t("personal_row_title")} onClose={() => setDrawer(null)} closeLabel={v2t("done")}>
-        <PersonalMcpAgentBindings agentId={agentId} />
-      </Dialog>
-    ) : null}
-    {optimize.dialogs}
-  </>;
+  // The picker replaces the resource drawer once the server sends the Plugin catalog (or there are no Team Plugins).
+  const capabilityPickerUsable = configV2 && (pickerPlugins.length > 0 || !teamPlugins.length);
+  const configureV2 = (
+    <AgentConfigForm
+      mode="edit"
+      idBase={agentId}
+      value={draft}
+      onChange={update}
+      catalog={catalog}
+      teamPlugins={teamPlugins}
+      disabled={archived}
+      errors={{
+        displayName: displayNameInvalid ? t("release_display_name_required") : null,
+        description: descriptionInvalid && needsSave ? t("release_description_required") : null,
+        uses: !capabilityOk ? capabilityProblem : null,
+      }}
+      annotations={{
+        displayName: { chip: <FieldChip chip={chipFor("/listing/display_name")} /> },
+        description: { chip: <FieldChip chip={chipFor("/listing/description")} /> },
+        systemPrompt: { chip: <FieldChip chip={chipFor("/definition/system_prompt")} /> },
+      }}
+      sections={{ closed: closedSections, onToggle: toggleSection, onOpen: openSection, problems: sectionProblem }}
+      textOnly={{ confirmed: textOnlyConfirmed, onChange: setTextOnlyConfirmed }}
+      picker={{ open: addResourcesOpen && capabilityPickerUsable, onOpenChange: setAddResourcesOpen }}
+      onSkillDependencyMissing={() => setError(t("release_skill_dependency_unavailable"))}
+      edit={{
+        // Coach 的修改, first and only when non-empty: the workbench portals its strip here (S9).
+        leading: !hostedMode ? <div ref={setCoachSlot} className="am-cfg2-coach-slot" /> : null,
+        instructionsPrefill: feedbackPrefill && !archived ? (
+          <FeedbackPrefillPanel
+            handoff={feedbackPrefill}
+            baseline={draft.systemPrompt}
+            stale={feedbackPrefillStale}
+            realigning={realigning}
+            onRealign={() => void realignFeedbackPrefill()}
+            onApply={(edited) => { update({ systemPrompt: edited }); setFeedbackPrefillApplied(true); setFeedbackPrefill(null); clearFeedbackPrefill(); }}
+            onDiscard={() => { setFeedbackPrefill(null); clearFeedbackPrefill(); }}
+          />
+        ) : null,
+        instructionsAction: optimize.button,
+        instructionsBusy: optimize.waiting,
+        instructionsPanel: optimize.panel,
+        knowledgeRow,
+        toolsTrailing: !hostedMode ? [
+          <ConfigSubhead key="sub:personal">{v2t("tools_from_personal")}</ConfigSubhead>,
+          <ConfigRow key="personal" title={v2t("personal_row_title")} meta={v2t("personal_row_meta")} action={<Button size="sm" variant="ghost" aria-label={v2t("manage_named", { name: v2t("personal_row_title") })} onClick={() => setDrawer("connections")}>{v2t("manage")}</Button>} />,
+        ] : [],
+        skillsTrailing: [
+          <ConfigSubhead key="sub:optional-methods">{v2t("methods_subhead")}</ConfigSubhead>,
+          <ConfigRow key="optional-methods" title={v2t("methods_title")} meta={optionalMethodsLine} action={<Button size="sm" variant="ghost" aria-label={v2t("configure_named", { name: v2t("methods_title") })} onClick={() => setDrawer("methods")}>{v2t("configure")}</Button>} />,
+        ],
+        audience: {
+          users, groups, query: directoryQuery, onQueryChange: setDirectoryQuery,
+          copyLink: { label: t("release_bar_action_copy_link"), copiedLabel: t("release_bar_link_copied"), text: agentLink, fallbackPrompt: t("copy_link_prompt") },
+          notice: <PersonalToolAudienceNotice agentId={agentId} />,
+        },
+        more: !hostedMode ? <ul className="am-cfg2-more-list">
+          <MoreRow id="agent-more-market" title={v2t("more_market")} value={detail.working_copy ? null : v2t("more_market_save_first")} open={moreOpen.has("market")} onToggle={() => toggleMore("market")}>
+            <div className="am-config-market-stack">
+              <p role="note">{t("version_config_market_not_listing")}</p>
+              {detail.working_copy ? <AgentLocalizationPanel agentId={agentId} archived={archived} parentDirty={dirty} refreshToken={`${detail.working_copy.id}:${detail.working_copy.row_version}`} onLocalizationChanged={() => setSafety(null)} /> : <EmptyState layout="list" title={t("version_config_market_save_first")} body={t("version_config_market_save_first_body")} />}
+              {detail.working_copy ? <AgentTaxonomyPanel agentId={agentId} archived={archived} parentDirty={dirty} refreshToken={`${detail.working_copy.id}:${detail.working_copy.row_version}`} onTaxonomyChanged={() => { setSafety(null); void load(); }} /> : null}
+            </div>
+          </MoreRow>
+          {forkSettings ? <MoreRow id="agent-more-fork" title={v2t("more_fork")} value={t(`fork_policy_${forkSettings.policy.policy}` as never)} open={moreOpen.has("fork")} onToggle={() => toggleMore("fork")}>{forkManagerSection}</MoreRow> : null}
+          <MoreRow id="agent-more-proposals" title={v2t("more_pending")} value={pendingCount ? v2t("more_pending_count", { count: pendingCount }) : v2t("more_pending_none")} open={moreOpen.has("proposals")} onToggle={() => toggleMore("proposals")}>
+            {/* Field proposals and members' thumbs-downs, portaled here by the workbench. */}
+            <div ref={setProposalsSlot} className="am-cfg2-proposals-slot" />
+            {!pendingCount ? <p className="am-ci-note">{v2t("more_pending_empty")}</p> : null}
+          </MoreRow>
+        </ul> : null,
+        trailing: <>
+          {drawer === "knowledge" ? (
+            <Dialog variant="drawer" title={t("knowledge_sources_title")} onClose={() => setDrawer(null)} closeLabel={v2t("done")}>
+              <AgentKnowledgeSourcesPanel key={`knowledge:${agentId}`} agentId={agentId} value={draft.knowledgeAccess} disabled={!detail.actions.edit || busy !== null || archived} searchWarning={knowledgeSearchWarning} onChange={(knowledgeAccess) => update({ knowledgeAccess })} />
+            </Dialog>
+          ) : null}
+          {drawer === "methods" ? (
+            <Dialog variant="drawer" title={v2t("methods_title")} onClose={() => setDrawer(null)} closeLabel={v2t("done")}>
+              <section className="am-release-section"><AgentOptionalSkillsPanel key={agentId} agentId={agentId} value={draft.extensionFields.runtime_extensions} audience={draft.audienceMode} disabled={!detail.actions.edit || busy !== null} onChange={(runtime_extensions) => {
+                const baseline = detail.working_copy ?? detail.live;
+                update({
+                  extensionFields: runtime_extensions === null && !Object.hasOwn(baseline.definition, "runtime_extensions")
+                    ? {}
+                    : { runtime_extensions },
+                });
+              }} /></section>
+            </Dialog>
+          ) : null}
+          {drawer === "connections" && !hostedMode ? (
+            <Dialog variant="drawer" title={v2t("personal_row_title")} onClose={() => setDrawer(null)} closeLabel={v2t("done")}>
+              <PersonalMcpAgentBindings agentId={agentId} />
+            </Dialog>
+          ) : null}
+          {optimize.dialogs}
+        </>,
+        pickerPersonal: !hostedMode && personalForPicker ? {
+          items: personalForPicker.items.map((connection) => ({
+            id: connection.id,
+            name: connection.name,
+            meta: connection.boundCount
+              ? v2t("personal_bound", { bound: connection.boundCount, total: connection.toolCount })
+              : v2t("personal_unbound", { total: connection.toolCount }),
+          })),
+          renderDetail: (id) => <PersonalMcpAgentBindings agentId={agentId} connectionId={id} />,
+          unavailableNote: personalForPicker.bindable ? null : v2t("personal_unbindable"),
+        } : undefined,
+      }}
+    />
+  );
   const workbenchPanel = (
     <AgentVersionWorkbenchPanel
         // The workbench probes its availability once on mount (an archived Agent answers 404), so
@@ -2188,7 +1953,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
                   <Field id={`${agentId}-display-name`} label={t("release_display_name")} error={displayNameInvalid ? t("release_display_name_required") : undefined}>
                     <Input name="agent-display-name" maxLength={40} disabled={archived} value={draft.displayName} onValueChange={(displayName) => update({ displayName })} />
                   </Field>
-                  <Field id={`${agentId}-description`} className="am-release-field-wide" label={t("release_description")}>
+                  <Field id={`${agentId}-description`} className="am-release-field-wide" label={t("release_description")} error={descriptionInvalid && needsSave ? t("release_description_required") : undefined}>
                     <Textarea aria-label={t("release_description")} name="agent-description" maxLength={200} rows={3} disabled={archived} value={draft.description} onValueChange={(description) => update({ description })} />
                     <small className="am-release-counter">{draft.description.length}/200</small>
                   </Field>
@@ -2233,7 +1998,8 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
                   {pickerPlugins.length ? <ResourceSummary {...resourceSummary} /> : null}
                 </section>
                 {!hostedMode ? <PersonalMcpAgentBindings agentId={agentId} /> : null}
-                {!hasCapability ? <p className="am-release-inline-error">{t("release_capability_required")}</p> : null}
+                {!capabilityOk ? <p className="am-release-inline-error">{capabilityProblem}</p> : null}
+                {!hasCapability && textOnlyAllowed ? <Checkbox name="agent-text-only" checked={textOnlyConfirmed} disabled={archived} onCheckedChange={setTextOnlyConfirmed} label={v2t("text_only_confirm")} /> : null}
                 {missingTools.length || missingSkills.length || missingToolConnections.length ? <p className="am-release-inline-error">{t("release_dependency_stale")}</p> : null}
                 {audienceBlockedSkills.length ? <p className="am-release-inline-error">{t("release_personal_skill_private_only")}</p> : null}
                 <div className="am-config-selected-resources">
@@ -2261,7 +2027,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
                       description={<><small>{localizedToolText(tool).description}</small><em>Tool · {t(`release_risk_${tool.risk}` as never)}{!tool.selectable ? ` · ${toolT(toolSelectionLockedReasonKey(tool.locked_reason ?? ""))}` : ""} · {t("version_config_resource_remove_hint")}</em></>}
                     />)}
                   </div> : pickedPlugins.length ? <p className="am-ci-note">{t("version_config_resources_from_plugins", { names: listFormatter.format(pickedPlugins.map((plugin) => plugin.name)) })}</p>
-                    : !hasResources ? <EmptyState layout="list" title={t("version_config_resources_none")} body={t("version_config_resources_none_body")} /> : null}
+                    : !hasResources ? <EmptyState layout="list" title={t("version_config_resources_none")} body={textOnlyAllowed ? v2t("empty_body") : t("version_config_resources_none_body")} /> : null}
                 </div>
 
               </section>
@@ -2294,46 +2060,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
             </div> : null}
             </>)}
             </>}
-            {addResourcesOpen && configV2 && (pickerPlugins.length || !teamPlugins.length) ? (
-              <CapabilityPicker
-                tabs={["plugins", "tools", "skills"]}
-                plugins={visiblePlugins(pickerPlugins, { canManage: pluginCanManage, selected: selectedPluginIds })}
-                builtinTools={(catalog?.tools ?? []).filter((tool) => tool.source_kind === "native").map((tool) => pickerToolFromAuthoring(tool, locale, toolT(toolSelectionLockedReasonKey(tool.locked_reason ?? ""))))}
-                connections={toolConnections.map((group) => pickerConnectionFromGroup(group, locale, {
-                  lockedLabel: toolConnectionSummary(group),
-                  toolLockedLabel: (tool) => toolT(toolSelectionLockedReasonKey(tool.locked_reason ?? "")),
-                }))}
-                skills={(catalog?.skills ?? []).map((skill) => {
-                  const audienceAllowed = skill.allowed_audiences.includes(draft.audienceMode);
-                  const dependenciesAvailable = (skill.required_skills ?? []).every((name) => skillsByName.has(name));
-                  return pickerSkillFromAuthoring(skill, locale, {
-                    toolName: (ref) => { const hit = toolsByRef.get(ref); return hit ? localizedToolText(hit).name : ref; },
-                    unavailableLabel: !audienceAllowed ? t("release_skill_audience_reason", { audience: t(`release_audience_${draft.audienceMode}`) })
-                      : !dependenciesAvailable ? t("release_skill_dependency_unavailable_short") : null,
-                  });
-                })}
-                selected={{
-                  pluginIds: selectedPluginIds,
-                  toolRefs: new Set(draft.toolRefs),
-                  connectionIds: new Set(draft.toolConnectionIds),
-                  skillNames: new Set(draft.skillNames),
-                }}
-                personal={!hostedMode && personalForPicker ? {
-                  items: personalForPicker.items.map((connection) => ({
-                    id: connection.id,
-                    name: connection.name,
-                    meta: connection.boundCount
-                      ? v2t("personal_bound", { bound: connection.boundCount, total: connection.toolCount })
-                      : v2t("personal_unbound", { total: connection.toolCount }),
-                  })),
-                  renderDetail: (id) => <PersonalMcpAgentBindings agentId={agentId} connectionId={id} />,
-                  unavailableNote: personalForPicker.bindable ? null : v2t("personal_unbindable"),
-                } : undefined}
-                manageLinks={{ plugins: "/capabilities/plugins/", connections: "/capabilities/tools/", skills: "/skills/", personal: "/connections/" }}
-                onConfirm={applyStagedCapabilities}
-                onClose={() => setAddResourcesOpen(false)}
-              />
-            ) : addResourcesOpen ? (
+            {addResourcesOpen && !capabilityPickerUsable ? (
               <Dialog variant="drawer" title={t("version_config_resources_add")} onClose={() => setAddResourcesOpen(false)} closeLabel={t("cancel")}>
                 <div className="am-config-resource-library">
                   <div className="am-release-subsection-heading"><p>{t("version_config_resources_add_body")}</p></div>
@@ -2401,7 +2128,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
               failed={Boolean(error) && dirty}
               guard={false}
               saveVariant={trialLayout ? "secondary" : "primary"}
-              saveDisabled={Boolean(hosted?.readOnly) || archived || !needsSave || !hasCapability || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || outputSchemaInvalid || Boolean(missingTools.length || missingSkills.length || missingToolConnections.length || audienceBlockedSkills.length)}
+              saveDisabled={Boolean(hosted?.readOnly) || archived || !needsSave || !capabilityOk || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || descriptionInvalid || outputSchemaInvalid || Boolean(missingTools.length || missingSkills.length || missingToolConnections.length || audienceBlockedSkills.length)}
               onSave={() => void save()}
               onDiscard={() => {
                 // Nothing is closed here either (116 acceptance pass 2, G11): same copy as discardHosted.
@@ -2414,7 +2141,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
             <section className="am-release-publish-card">
               <span>{t("version_config_save_eyebrow")}</span><h2>{t("version_config_save_title")}</h2>
               <dl className="am-config-summary"><div><dt>{t("version_config_summary_prompt")}</dt><dd>{t(draft.systemPrompt.trim() ? "version_config_summary_ready" : "version_config_summary_empty")}</dd></div>{selectedPrimaryCapability || missingPrimaryCapability ? <div><dt>{t("version_config_summary_outcome")}</dt><dd>{selectedPrimaryCapability ? localizedCapabilityText(selectedPrimaryCapability, locale).name : t("release_advanced_needs_attention")}</dd></div> : null}<div><dt>{t("version_config_summary_uses")}</dt><dd>{resourceCountLine}</dd></div><div><dt>{t("version_config_summary_audience")}</dt><dd>{t(`release_audience_${draft.audienceMode}` as never)}</dd></div></dl>
-              {archived ? <p>{t("release_archived_edit_note")}</p> : <><p>{t(dirty ? "version_config_unsaved" : detail.working_copy ? "version_config_saved" : "version_config_no_draft", { version: detail.live.release_sequence })}</p>{!hasCapability ? <Button variant="danger" size="sm" wrap className="am-config-blocker-link" onClick={() => openSection("uses")}>{t("release_capability_required")}</Button> : null}<Button className="am-release-wide-button" loading={busy === "save"} disabled={busy !== null || !needsSave || !hasCapability || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || outputSchemaInvalid || Boolean(missingTools.length || missingSkills.length || missingToolConnections.length || audienceBlockedSkills.length)} onClick={() => void save()}>{busy === "save" ? t("release_saving") : t("release_save_draft")}</Button></>}
+              {archived ? <p>{t("release_archived_edit_note")}</p> : <><p>{t(dirty ? "version_config_unsaved" : detail.working_copy ? "version_config_saved" : "version_config_no_draft", { version: detail.live.release_sequence })}</p>{!capabilityOk ? <Button variant="danger" size="sm" wrap className="am-config-blocker-link" onClick={() => openSection("uses")}>{capabilityProblem}</Button> : null}<Button className="am-release-wide-button" loading={busy === "save"} disabled={busy !== null || !needsSave || !capabilityOk || missingPrimaryCapability || customAudienceInvalid || optionalAudienceInvalid || displayNameInvalid || descriptionInvalid || outputSchemaInvalid || Boolean(missingTools.length || missingSkills.length || missingToolConnections.length || audienceBlockedSkills.length)} onClick={() => void save()}>{busy === "save" ? t("release_saving") : t("release_save_draft")}</Button></>}
             </section>
           </aside> : null}
         </div>

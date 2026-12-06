@@ -103,6 +103,10 @@ describe("SpaceDetailDrawer · members", () => {
     const select = await screen.findByRole("combobox", { name: "Ada 的空间角色" });
     expect(select.getAttribute("aria-disabled")).toBe("true");
     expect(reasonOf(select)).toContain("这是空间唯一的管理员");
+    // Written on the row itself, not only in a tooltip, so it reads on touch screens.
+    const note = document.getElementById(select.getAttribute("aria-describedby")?.split(" ")[0] ?? "");
+    expect(note?.className).toBe("space-drawer-lock");
+    expect(note?.closest("tr")?.contains(select)).toBe(true);
     const menu = await openRowMenu("Ada 的更多操作");
     const remove = within(menu).getByRole("menuitem", { name: /移出空间/ });
     expect(remove.getAttribute("aria-disabled")).toBe("true");

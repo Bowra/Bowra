@@ -349,7 +349,7 @@ def _callback_redirect(result: Literal["connected", "failed"], reason: str = "",
     query = {"google": result}
     if reason:
         query["google_reason"] = reason
-    path = "/team/settings/tools/" if admin_setup else "/connections/"
+    path = "/connections/team/" if admin_setup else "/connections/"
     from bowhead_gateway.public_url import oauth_return_path
 
     return RedirectResponse(oauth_return_path(f"{path}?{urlencode(query)}", callback_path=CALLBACK_PATH), status_code=303)

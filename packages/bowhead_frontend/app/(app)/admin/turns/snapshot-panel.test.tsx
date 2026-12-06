@@ -37,7 +37,7 @@ vi.mock("@/components/admin-shell", () => ({
 }));
 
 const fetchTurnIdsMock = vi.fn();
-const fetchTurnEventsMock = vi.fn();
+const fetchAdminTurnTraceMock = vi.fn();
 const fetchAdminTurnSnapshotMock = vi.fn();
 const fetchMeMock = vi.fn();
 
@@ -46,7 +46,7 @@ vi.mock("@/lib/api", async () => {
   return {
     ...actual,
     fetchTurnIds: (...args: unknown[]) => fetchTurnIdsMock(...args),
-    fetchTurnEvents: (...args: unknown[]) => fetchTurnEventsMock(...args),
+    fetchAdminTurnTrace: (...args: unknown[]) => fetchAdminTurnTraceMock(...args),
     fetchAdminTurnSnapshot: (...args: unknown[]) =>
       fetchAdminTurnSnapshotMock(...args),
   };
@@ -84,8 +84,9 @@ const authedUser = {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/admin/turns/");
   fetchTurnIdsMock.mockReset();
-  fetchTurnEventsMock.mockReset();
+  fetchAdminTurnTraceMock.mockReset();
   fetchAdminTurnSnapshotMock.mockReset();
   fetchMeMock.mockReset();
   fetchMeMock.mockResolvedValue(authedUser);
@@ -114,7 +115,7 @@ function makeSnapshot(overrides: Partial<MemoryPackSnapshotDTO> = {}): MemoryPac
 describe("Admin replay snapshot panel", () => {
   it("renders empty-state when snapshot is null after select", async () => {
     fetchTurnIdsMock.mockResolvedValue(["t_abc", "t_xyz"]);
-    fetchTurnEventsMock.mockResolvedValue([]);
+    fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockResolvedValue(null);
 
     const { default: TurnsPage } = await import("./page");
@@ -129,7 +130,7 @@ describe("Admin replay snapshot panel", () => {
 
   it("renders snapshot DTO fields + breakdown + content", async () => {
     fetchTurnIdsMock.mockResolvedValue(["t_abc"]);
-    fetchTurnEventsMock.mockResolvedValue([]);
+    fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockResolvedValue(makeSnapshot());
 
     const { default: TurnsPage } = await import("./page");
@@ -157,7 +158,7 @@ describe("Admin replay snapshot panel", () => {
 
   it("renders error state when fetch throws", async () => {
     fetchTurnIdsMock.mockResolvedValue(["t_err"]);
-    fetchTurnEventsMock.mockResolvedValue([]);
+    fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockRejectedValue(new Error("admin replay snapshot: 500"));
 
     const { default: TurnsPage } = await import("./page");
@@ -174,7 +175,7 @@ describe("Admin replay snapshot panel", () => {
 
   it("shows '—' for null team_id / workspace_id (orphan turn rendered with override)", async () => {
     fetchTurnIdsMock.mockResolvedValue(["t_orphan"]);
-    fetchTurnEventsMock.mockResolvedValue([]);
+    fetchAdminTurnTraceMock.mockResolvedValue({ events: [], prompts: [], prompt_status: "unavailable" });
     fetchAdminTurnSnapshotMock.mockResolvedValue(
       makeSnapshot({ team_id: null, workspace_id: null }),
     );

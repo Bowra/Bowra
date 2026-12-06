@@ -2,7 +2,7 @@
 
 L’exécution de code nécessite un bac à sable et un exécuteur compatibles, configurés séparément. L’aperçu du code Community ne constitue pas un déploiement de runtime validé. Les limites ci-dessous décrivent le contrat d’isolation pris en charge ; les exploitants doivent les vérifier sur le runtime réellement installé.
 
-Les propriétaires et administrateurs règlent les durées par défaut et maximale dans **Paramètres de l’équipe › Agents › Limites d’exécution › Calculs dans le bac à sable**. Le maximum ne peut pas dépasser le plafond du déploiement affiché. Les changements enregistrés s’appliquent aux nouvelles tâches. Pour rétablir l’héritage, choisissez **Utiliser les valeurs du déploiement**, vérifiez puis enregistrez. Les tâches en cours gardent leurs limites initiales.
+Les propriétaires et administrateurs règlent les durées par défaut et maximale dans **Paramètres de l’équipe › Limites d’exécution › Calculs dans le bac à sable**. Le maximum ne peut pas dépasser le plafond du déploiement affiché. Les changements enregistrés s’appliquent aux nouvelles tâches. Pour rétablir l’héritage, choisissez **Utiliser les valeurs du déploiement**, vérifiez puis enregistrez. Les tâches en cours gardent leurs limites initiales.
 
 Un calcul isolé demande 120 secondes par défaut ; le plafond par défaut du déploiement est de 600 secondes. Les administrateurs peuvent les ajuster. Un dépassement du temps d’exécution signifie que la durée demandée a été dépassée ; un exécuteur inaccessible indique un échec de connexion. Si la réponse ou le nettoyage n’est pas confirmé, le résultat reste inconnu : vérifiez l’exécution d’origine avant de réessayer. Augmenter le délai ne répare pas un service indisponible.
 

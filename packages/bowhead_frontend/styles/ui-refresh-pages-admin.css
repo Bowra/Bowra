@@ -166,6 +166,24 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* 批量添加 › 上传表格: step line, preview footnote, row filter, and the mark on rows with a problem */
+:root:root .people-import-step,
+:root:root .people-import-footnote {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+:root:root .people-import-filter {
+  width: fit-content;
+}
+/* Three short role names: the select keeps its own width instead of stretching across the drawer */
+:root:root .people-import-role {
+  justify-items: start;
+}
+:root:root .people-import-row.is-problem .ui-list-row-sub,
+:root:root .people-import-spaces .is-problem {
+  color: var(--c-err-ink);
+}
 /* Original audit table had its frame on .admin-audit-page .audit-table; wrap list rows in a content-surface frame too */
 
 /* Credit-user list line two: disabled / admin markers do not shrink; truncate long display names; reasons for unavailable details go below the row */
@@ -229,12 +247,7 @@
   margin-left: auto;
 }
 
-/* @section tail:turns — Page-by-page acceptance cleanup · turn replay (/admin/turns, the actual destination of Turn Tracking in the admin menu): follow Page Layout Spec
- * list-page layout: 24 from header to tools; Recent Turns, event table and memory-pack snapshots use content-surface
- * hairline cards (formerly 1px solid, radius 4);
- * header height 32, 11.5/600 --c-ink-3; hairline row dividers; sequence/time use system-font tabular numbers; Turn
- * IDs/event data remain monospace (identifiers/raw data);
- * selected turns use filled background and bold text (not pale accent); error notices have no frame. Narrow stacking is above. */
+/* @section tail:turns — Turn Replay layout, selection and compact trace rows. */
 :root:root .legacy-turns-toolbar {
   margin: 24px 0 16px;
 }
@@ -257,6 +270,8 @@
 :root:root .legacy-turns-id {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  width: 100%;
   min-height: 32px;
   padding: 0 8px;
   border-radius: var(--r-2);
@@ -275,38 +290,45 @@
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: -2px;
 }
-:root:root .legacy-turns-state {
+:root:root .turn-trace-table {
+  --table-row-h: var(--table-head-h);
+}
+:root:root .turn-trace-table th:last-child,
+:root:root .turn-trace-table td:last-child {
+  text-align: end;
+}
+:root:root .turn-trace-time,
+:root:root .turn-trace-meta,
+:root:root .turn-trace-duration {
   color: var(--c-ink-3);
-  font-family: var(--font-control);
-  font-size: 0.78125rem;
-}
-:root:root .legacy-turns-table {
-  border-collapse: collapse;
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-}
-:root:root .legacy-turns-head {
-  background: var(--c-surface-2);
-}
-:root:root .legacy-turns-th {
-  height: max(var(--table-head-h), 2.4em);
-  padding: 0 10px;
-  color: var(--c-ink-3);
-  font-size: 0.71875rem;
-  font-weight: 600;
-}
-:root:root .legacy-turns-row {
-  border-top: 0;
-  box-shadow: inset 0 var(--hairline) 0 var(--c-separator);
-}
-:root:root .legacy-turns-td {
-  padding: 8px 10px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-:root:root .legacy-turns-td--time {
-  color: var(--c-ink-3);
+:root:root .turn-trace-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
 }
-:root:root :is(.legacy-turns-payload, .legacy-turns-content) {
+:root:root .turn-trace-preview {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+:root:root .turn-trace-preview > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root:root .turn-trace-preview > strong {
+  flex-shrink: 0;
+  max-width: 45%;
+}
+:root:root .turn-trace-result {
+  color: var(--c-ink-2);
+}
+:root:root .legacy-turns-content {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   line-height: 1.55;

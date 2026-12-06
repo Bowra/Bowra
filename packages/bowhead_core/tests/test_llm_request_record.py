@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import aiosqlite
@@ -19,6 +20,7 @@ from bowhead_core.llm_request_record import (
     split_body,
     write_request_records,
 )
+from bowhead_core.turn_prompt_replay import PromptCall, PromptInstruction, read_turn_prompts
 from bowhead_router.invocation import canonical_transport_bytes
 from bowhead_router.request_record import RequestChange, RequestRecordEntry
 from bowhead_router.usage import UsageContext
@@ -234,3 +236,47 @@ async def test_purge_honours_the_batch_limit_oldest_first(core_db):
 
     with sqlite3.connect(core_db) as db:
         assert db.execute("SELECT created_at FROM llm_request_records").fetchall() == [((start + timedelta(days=2)).isoformat(),)]
+
+
+async def test_turn_prompt_reader_projects_effective_instructions_and_checks_owner_and_expiry(core_db):
+    cipher = ReferenceCipher(Fernet.generate_key().decode())
+    now = datetime.now(UTC)
+    owner = ReferenceScope(team_id="team_1", user_id="u_1", workspace_id="ws_1", session_id="s_1", policy_epoch=0)
+    calls = [
+        PromptCall(2, "lead-call", "sub_1", now - timedelta(seconds=2), now + timedelta(seconds=1)),
+        PromptCall(8, None, "sub_peer", now + timedelta(seconds=2), now + timedelta(seconds=6)),
+    ]
+    records = [
+        replace(
+            _entry(
+                {"messages": [{"role": "system", "content": "Lead instructions"}, {"role": "user", "content": "Private transcript"}]}, created_at=now
+            ),
+            trace_call_id="lead-call",
+        ),
+        replace(
+            _entry(
+                {"instructions": "Lead retry", "input": [{"role": "developer", "content": "Exact follow-up instruction"}]},
+                created_at=now + timedelta(seconds=1),
+            ),
+            trace_call_id="lead-call",
+        ),
+        replace(
+            _entry(
+                {"system": [{"type": "text", "text": "Peer instructions"}], "messages": [{"role": "user", "content": "Private peer input"}]},
+                created_at=now + timedelta(seconds=3),
+            ),
+            subagent_id="sub_peer",
+        ),
+        replace(_entry({"system": "Expired"}, created_at=now - timedelta(days=15)), trace_call_id="lead-call"),
+        replace(_entry({"system": "Different Turn"}, turn_id="t_2", created_at=now), trace_call_id="lead-call"),
+    ]
+    assert await _write(core_db, cipher, records) == 5
+    async with aiosqlite.connect(core_db) as db:
+        prompts = await read_turn_prompts(db, cipher, scope=owner, turn_id="t_1", calls=calls)
+        assert [(entry.call_seq, entry.instructions) for entry in prompts] == [
+            (2, (PromptInstruction("system", "Lead instructions"),)),
+            (2, (PromptInstruction("system", "Lead retry"), PromptInstruction("developer", "Exact follow-up instruction"))),
+            (8, (PromptInstruction("system", "Peer instructions"),)),
+        ]
+        other = owner.model_copy(update={"user_id": "another_user"})
+        assert await read_turn_prompts(db, cipher, scope=other, turn_id="t_1", calls=calls) == []

@@ -4,9 +4,9 @@ Un service MCP distant permet à votre Agent privé d’utiliser des outils exte
 
 ## Ajouter une connexion et choisir les outils
 
-1. Ouvrez **Centre des capacités → Mes connexions** (`/connections/`) et choisissez **Ajouter une connexion MCP**. Le même assistant que **Ajouter un outil MCP** dans **Gérer les connexions d’outils d’équipe** s’ouvre.
+1. Ouvrez **Centre des capacités → Connexions → Mes connexions** (`/connections/`) et choisissez **Ajouter une connexion**. Le même assistant que **Ajouter une connexion → Serveur MCP** dans l’onglet **Connexions d’équipe** s’ouvre.
 2. Choisissez un connecteur prédéfini en haut (GitHub, DeepWiki, Context7 ; aussi Notion, Linear et Stripe lorsque l’adresse du déploiement est en HTTPS) ou saisissez une adresse MCP distante. Si le service demande un jeton, saisissez-le dans **Jeton d’accès** et choisissez **Bearer** ou **API Key** ; pour une clé API, indiquez le nom d’en-tête exigé par le service.
-3. Choisissez **Lire les outils**. Bowhead lit la liste des outils du service ; rien n’est enregistré à cette étape.
+3. Choisissez **Lire les outils**. Bowra lit la liste des outils du service ; rien n’est enregistré à cette étape.
 4. Cochez les outils à utiliser (tous sont cochés s’il y en a 12 ou moins), saisissez un nom et choisissez **Ajouter la connexion**. La liste des outils est relue à l’enregistrement ; si un outil coché a disparu du service entre-temps, la dernière étape indique combien n’ont pas été choisis. Si vous fermez l’assistant après avoir saisi une adresse ou lu les outils, il demande d’abord **Abandonner ces modifications ?**
 5. Si la connexion est enregistrée mais pas le choix des outils, la dernière étape en donne la raison. Choisissez alors **Choisir les outils** sur la ligne de la connexion.
 
@@ -17,21 +17,21 @@ Les identifiants enregistrés ne sont pas relisibles. Laissez les champs vides p
 Certains services MCP ne fournissent pas de jeton et demandent de vous authentifier avec votre propre compte, par exemple Notion, Linear, Sentry ou n8n. Lorsque l’assistant constate en lisant les outils que le service demande une authentification, il l’indique et précise où vous vous authentifierez.
 
 1. Saisissez l’adresse MCP distante, choisissez **Lire les outils** puis **Continuer**. Vérifiez le nom et choisissez **Enregistrer et se connecter**.
-2. Authentifiez-vous sur le service et approuvez l’accès demandé. Certains services permettent de restreindre ce que Bowhead peut faire (par exemple en lecture seule) ; les outils disponibles ensuite suivent ce choix.
+2. Authentifiez-vous sur le service et approuvez l’accès demandé. Certains services permettent de restreindre ce que Bowra peut faire (par exemple en lecture seule) ; les outils disponibles ensuite suivent ce choix.
 3. De retour dans **Mes connexions**, choisissez **Choisir les outils** sur la ligne de la connexion et enregistrez. La connexion indique où vous vous êtes authentifié.
 
-Bowhead conserve votre authentification pour cette seule connexion et la renouvelle si nécessaire ; elle survit aux redémarrages et n’est montrée à personne. Si le service met fin à l’authentification (par exemple après une longue inactivité, ou parce que l’accès de Bowhead y a été retiré), la connexion indique que votre authentification a pris fin : choisissez **S’authentifier de nouveau**. Vos sélections d’outils et associations d’Agents sont conservées ; les outils dont la définition a changé doivent être sélectionnés de nouveau. D’ici là, vos Agents continuent avec leurs autres outils, et un appel aux outils de cette connexion n’est pas envoyé : l’Agent vous demande de vous authentifier de nouveau.
+Bowra conserve votre authentification pour cette seule connexion et la renouvelle si nécessaire ; elle survit aux redémarrages et n’est montrée à personne. Si le service met fin à l’authentification (par exemple après une longue inactivité, ou parce que l’accès de Bowra y a été retiré), la connexion indique que votre authentification a pris fin : choisissez **S’authentifier de nouveau**. Vos sélections d’outils et associations d’Agents sont conservées ; les outils dont la définition a changé doivent être sélectionnés de nouveau. D’ici là, vos Agents continuent avec leurs autres outils, et un appel aux outils de cette connexion n’est pas envoyé : l’Agent vous demande de vous authentifier de nouveau.
 
-Une authentification annulée ou inachevée affiche **Authentification non terminée** avec **Reprendre l’authentification**. Pour une connexion authentifiée, seul le nom peut être modifié ; pour une autre adresse, ajoutez une nouvelle connexion. À la suppression, Bowhead oublie votre authentification ; pour retirer aussi l’accès de Bowhead au service, supprimez-le des applications connectées du service.
+Une authentification annulée ou inachevée affiche **Authentification non terminée** avec **Reprendre l’authentification**. Pour une connexion authentifiée, seul le nom peut être modifié ; pour une autre adresse, ajoutez une nouvelle connexion. À la suppression, Bowra oublie votre authentification ; pour retirer aussi l’accès de Bowra au service, supprimez-le des applications connectées du service.
 
-Certains services n’acceptent que les applications enregistrées par leur administrateur (par exemple GitHub, Google et Microsoft). Bowhead ne peut pas encore s’y authentifier ; utilisez un jeton personnel ou une clé d’API si le service en propose.
+Certains services n’acceptent que les applications enregistrées par leur administrateur (par exemple GitHub, Google et Microsoft). Bowra ne peut pas encore s’y authentifier ; utilisez un jeton personnel ou une clé d’API si le service en propose.
 
-| Situation                                                                       | Où se connecter                                                       | Compte vu par le service                                      |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------- |
-| L’équipe partage un compte de service géré par un administrateur                | Centre de capacités → Outils → Gérer les connexions d’outils d’équipe | L’authentification de l’administrateur, partagée par l’équipe |
-| Chaque personne doit agir en son nom et le service propose une authentification | Mes connexions → Se connecter au service                              | Le vôtre                                                      |
-| Le service vous fournit un jeton personnel ou une clé d’API                     | Mes connexions → Bearer Token / API Key                               | Le vôtre                                                      |
-| Slack                                                                           | Mes connexions → Connecter votre Slack                                | Le vôtre, via l’application Slack de l’équipe                 |
+| Situation                                                                       | Où se connecter                                         | Compte vu par le service                                      |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------- |
+| L’équipe partage un compte de service géré par un administrateur                | Centre des capacités → Connexions → Connexions d’équipe | L’authentification de l’administrateur, partagée par l’équipe |
+| Chaque personne doit agir en son nom et le service propose une authentification | Mes connexions → Se connecter au service                | Le vôtre                                                      |
+| Le service vous fournit un jeton personnel ou une clé d’API                     | Mes connexions → Bearer Token / API Key                 | Le vôtre                                                      |
+| Slack                                                                           | Mes connexions → Connecter votre Slack                  | Le vôtre, via l’application Slack de l’équipe                 |
 
 ## Connecter votre Slack
 

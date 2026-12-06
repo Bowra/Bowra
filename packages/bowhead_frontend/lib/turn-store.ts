@@ -1,4 +1,3 @@
-import { applyExecutionTraceEvent, type ExecutionTrace } from "./turn-execution-trace";
 /**
  * turn-store — external store for chat-redesign Step List Card.
  *
@@ -308,7 +307,6 @@ export interface TurnState {
   /** Committed collaboration revision. Private message bodies never enter replay state. */
   collaborationRevision?: number;
   contextActivities?: Record<string, ContextActivity>;
-  executionTrace?: ExecutionTrace;
   coachCanvasTarget?: CoachCanvasBinding | null;
   /** Card id == turnId (single source of truth). */
   cardId: string;
@@ -576,7 +574,6 @@ export function hasPeerDisclosureFacts(
   if (!state) return false;
   return (
     (state.collaborationRevision ?? 0) > 0 ||
-    Boolean(state.executionTrace) ||
     Object.keys(state.contextActivities ?? {}).length > 0 ||
     Object.keys(state.peerNames).length > 0 ||
     Object.keys(state.peerDisplayNames).length > 0 ||
@@ -717,20 +714,6 @@ export function applyCollaborationRevision(turnId: string, revision: number): vo
   const current = _states.get(turnId) ?? _emptyTurnState(turnId);
   if (revision <= (current.collaborationRevision ?? 0)) return;
   _commit(turnId, { ...current, collaborationRevision: revision });
-}
-
-export function observeExecutionTrace(
-  turnId: string,
-  event: string,
-  payload: Record<string, unknown>,
-  seq: number | undefined,
-  frameBatched: boolean,
-): void {
-  const previous = _states.get(turnId);
-  const trace = applyExecutionTraceEvent(previous?.executionTrace, event, payload, seq);
-  if (trace === previous?.executionTrace) return;
-  const state = previous ?? _emptyTurnState(turnId);
-  _commit(turnId, { ...state, executionTrace: trace }, frameBatched ? "frame" : "now");
 }
 
 export function applyContextActivity(turnId: string, activity: ContextActivity): void {

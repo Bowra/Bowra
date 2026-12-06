@@ -2,9 +2,9 @@
 
 Use a published Agent that is shared with you from the Agent directory. Hiring adds it to your personal working set; it does not make you the Agent author or grant extra data access.
 
-In the sidebar, choose **Agents → Marketplace** to find Agents. Choose **Agents → My Agents** to manage them. Its tabs are **Hired by me**, **Created by me**, **Shared with me** and **Archived**; team owners and administrators also see a **Team** group after a divider, with **Pending approvals** and **Team Agents**. Each tab has its own address that you can bookmark or reopen; browser Back and Forward return between views. Clicking **Agents** opens **Hired by me**.
+In the sidebar, choose **Agents → Marketplace** to find Agents. Choose **Agents → My Agents** to manage them. Its tabs are **Hired by me**, **Created by me**, **Shared with me** and **Archived**; team owners and administrators also see a **Team** group after a divider, with **Pending approvals**, **Team Agents** and **Built-in agents** (configure the Agents that come with the product). Each tab has its own address that you can bookmark or reopen; browser Back and Forward return between views. Clicking **Agents** opens **Hired by me**.
 
-In the Marketplace, switch between **Tiles** and **List** at the right end of the toolbar; your browser remembers the choice. In Tiles, Agents shared by your team come first, and built-in Agents are listed separately under **Built into Bowhead**. A team Agent shows its risk only when it needs your attention: it creates or edits reports and files, changes external systems, or its risk is not yet confirmed. **Filters** and **Category** show only the conditions that can narrow the current results; a condition with a single option does not appear, and a condition you have selected stays so that you can clear it.
+In the Marketplace, switch between **Tiles** and **List** at the right end of the toolbar; your browser remembers the choice. In Tiles, Agents shared by your team come first, and built-in Agents are listed separately under **Built into Bowra**. A team Agent shows its risk only when it needs your attention: it creates or edits reports and files, changes external systems, or its risk is not yet confirmed. **Filters** and **Category** show only the conditions that can narrow the current results; a condition with a single option does not appear, and a condition you have selected stays so that you can clear it.
 
 ## Hire an Agent
 
@@ -13,7 +13,7 @@ In the Marketplace, switch between **Tiles** and **List** at the right end of th
 3. Choose **Hire**. Confirm the Agent appears under **My hired Agents**.
 4. In a new or existing task, select the Agent and provide the goal and relevant material.
 
-For a member-created Agent to work, it must have a current released version, the Agent must be enabled, you must be in its current audience, and your own hiring must be active. If any of these changes, you cannot use it until the condition is restored. Hiring does not grant extra team, space, resource, or data permissions. Built-in Agents, listed under **Built into Bowhead**, do not require personal hiring.
+For a member-created Agent to work, it must have a current released version, the Agent must be enabled, you must be in its current audience, and your own hiring must be active. If any of these changes, you cannot use it until the condition is restored. Hiring does not grant extra team, space, resource, or data permissions. Built-in Agents, listed under **Built into Bowra**, do not require personal hiring.
 
 ## Turn off or remove an Agent
 
@@ -49,7 +49,7 @@ These statuses reflect your own situation, so colleagues may see a different sta
 
 ## Team defaults
 
-Team owners and administrators can configure supported default Agents at the team level: in **My Agents → Team Agents**, choose **Set as team default…** in the Agent's **⋯** menu and confirm the impact shown. For an eligible member, a team default creates a personal hiring record that the member can disable or unhire; it does not override current audience or data authorization. Built-in Agents, listed under **Built into Bowhead**, do not require personal hiring. If an Agent is visible but cannot run, use [Troubleshoot access](troubleshoot-access.en-US.md).
+Team owners and administrators can configure supported default Agents at the team level: in **My Agents → Team Agents**, choose **Set as team default…** in the Agent's **⋯** menu and confirm the impact shown. For an eligible member, a team default creates a personal hiring record that the member can disable or unhire; it does not override current audience or data authorization. Built-in Agents, listed under **Built into Bowra**, do not require personal hiring. If an Agent is visible but cannot run, use [Troubleshoot access](troubleshoot-access.en-US.md).
 
 For built-in analysis Agents, state whether you want a specific fact or a full analysis. A factual question can receive a concise answer with its source; request a table, chart, file or report explicitly when you need that deliverable. Risk reviews and investment assessments still require their supporting evidence. Missing evidence is reported as a limitation.
 

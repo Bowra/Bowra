@@ -39,12 +39,12 @@
       "reason": "Uses its dedicated authoring or scheduling workflow; not a generic configuration write."
     },
     "/settings/subagents/": {
-      "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/settings/tools/": {
-      "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/settings/workflows/": {
       "status": "redirect",
@@ -85,8 +85,8 @@
       "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/datasource/": {
-      "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/email-service/": {
       "status": "manual",
@@ -157,7 +157,7 @@
     },
     "/team/settings/people/": {
       "status": "manual",
-      "reason": "Team member administration, including member imports, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. No Configuration Agent adapter is admitted."
+      "reason": "Team member administration, including the person drawer (Spaces and account actions), member imports, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. No Configuration Agent adapter is admitted."
     },
     "/team/settings/plugins/": {
       "status": "redirect",
@@ -183,22 +183,26 @@
       "status": "manual",
       "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
     },
-    "/team/settings/subagents/": {
+    "/team/settings/run-limits/": {
       "status": "partial",
       "forms": ["team_run_limits", "team_execution_limits"],
-      "reason": "Team agent loop limits, sandbox durations and generated file sizes, HTML report size, and member storage by tier are supported. Agent authoring and individual Agent overrides use the Coach workflow."
+      "reason": "Team agent loop limits, sandbox durations and generated file sizes, HTML report size, and member storage by tier are supported."
+    },
+    "/team/settings/subagents/": {
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/subagents/[name]/": {
-      "status": "manual",
-      "reason": "One built-in Agent's team override (name, purpose, Skills, responsibility, model tier, team guidance) uses the original page and its override endpoint; no Configuration Agent adapter is admitted."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/team-operations/": {
       "status": "manual",
       "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
     },
     "/team/settings/tools/": {
-      "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "status": "redirect",
+      "reason": "Navigation entry or legacy alias; configuration belongs to the canonical destination."
     },
     "/team/settings/workflows/": {
       "status": "redirect",

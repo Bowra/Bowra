@@ -12,7 +12,10 @@ State controls, such as enable switches, and primary actions, such as opening a 
 
 ## Common examples
 
-- Team settings: members and invitations, spaces, model and data connections, tools, built-in Agents, workflows and scheduled tasks.
+- Team settings: people and invitations, Spaces, model connections and Run limits.
+- Capability Center: Team Connections, Team Skills and Team Plugins.
+- My Agents: built-in Agent configuration for Team owners and administrators.
+- Work: Scheduled Tasks.
 - Space settings: members and AI Work Instructions.
 - Personal settings: signed-in devices, memories and recently cleared items.
 - Library and reports: files, extraction tables, report links and deletion.

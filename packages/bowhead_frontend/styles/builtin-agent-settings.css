@@ -368,28 +368,8 @@
   }
 }
 
-/* Agent run limits tab (docs/design/agent-run-limits.md §4.1.1). Tabs reuse the
-   underline TabList; rows reuse FieldRow inside ui-group-card. */
-.builtin-agents-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 12px 0 16px;
-  border-bottom: var(--rule-w, 1px) solid var(--c-line);
-}
-.builtin-agents-tabs button {
-  padding: 9px 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--c-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.builtin-agents-tabs button.is-active {
-  color: var(--c-accent);
-  border-bottom-color: var(--c-accent);
-  font-weight: 600;
-}
+/* Team settings › Run limits (docs/design/agent-run-limits.md §4.1.1; its own page since IA P3 R1).
+   Rows reuse FieldRow inside ui-group-card. */
 .agent-run-limits {
   display: grid;
   gap: 12px;

@@ -2184,7 +2184,7 @@ def test_capability_management_repair_links_preserve_agent_context() -> None:
     )
     dependencies = payload["capabilities"][0]["management"]["missing_dependencies"]
 
-    assert dependencies[0]["repair_href"] == ("/team/settings/tools/?from_agent=osa_1&dependency=crm.lookup")
+    assert dependencies[0]["repair_href"] == ("/connections/team/?from_agent=osa_1&dependency=crm.lookup")
     assert dependencies[1]["repair_href"] == ("/skills/?from_agent=osa_1&dependency=python_sandbox")
 
 
@@ -2722,6 +2722,23 @@ async def test_authoring_catalog_includes_only_owner_private_personal_skills(app
     }
     assert skill["grant"]["revision"].startswith("sha256:")
     assert str(skill_path) not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_authoring_catalog_says_whether_the_team_allows_text_only_agents(app_client, monkeypatch, enabled) -> None:
+    """Configure applies the same text-only rule as creation (IA P3 F3), so it reads the Team's setting here."""
+    client, _db_path = app_client
+    if enabled:
+        monkeypatch.setenv("FEATURE_SUBAGENT_TEXT_ONLY", "1")
+        monkeypatch.setenv("FEATURE_SUBAGENT_TEXT_ONLY_PCT", "100")
+    else:
+        monkeypatch.delenv("FEATURE_SUBAGENT_TEXT_ONLY", raising=False)
+
+    response = await client.get("/api/v1/agents/authoring-catalog")
+
+    assert response.status_code == 200
+    assert response.json()["text_only_allowed"] is enabled
 
 
 @pytest.mark.asyncio
@@ -3397,6 +3414,23 @@ async def test_system_catalog_uses_consumer_listings_not_manifest_instructions(a
     assert "typed payload" not in summaries
     assert "tool_refs" not in summaries
     assert "subagent_return" not in summaries
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("team_admin", [True, False])
+async def test_system_catalog_points_a_manager_at_the_built_in_agents_own_page(app_client, monkeypatch, team_admin) -> None:
+    client, _db_path = app_client
+
+    async def is_team_admin(self, user_id: str, team_id: str) -> bool:
+        return team_admin
+
+    monkeypatch.setattr(UserStore, "is_team_admin", is_team_admin)
+    response = await client.get("/api/v1/agents/catalog?source=system")
+    assert response.status_code == 200, response.text
+    item = next(item for item in response.json()["items"] if item["agent_id"] == "system:consultant")
+    assert item["actions"]["manage"] is team_admin
+    # My Agents › 内置智能体 hosts each built-in Agent's page (IA P3 B2).
+    assert item["manager_url"] == ("/agents/manage/builtin/consultant/" if team_admin else None)
 
 
 @pytest.mark.asyncio

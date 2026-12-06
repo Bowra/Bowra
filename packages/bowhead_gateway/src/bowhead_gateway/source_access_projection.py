@@ -1051,28 +1051,6 @@ async def _with_current_inline_files(
     return out
 
 
-_TRACE_LIFECYCLE_EVENTS = frozenset(
-    {
-        "clarification_required",
-        "clarification.required",
-        "clarification.resolved",
-        "clarification.dismissed",
-        "confirmation_requested",
-        "confirmation_resolved",
-        "turn.resumed",
-        "final_answer",
-        "done",
-    }
-)
-
-
-def with_trace_event_time(event_type: str, payload: dict[str, Any], occurred_at: str) -> dict[str, Any]:
-    """Carry the original clock on live and replayed trace lifecycle events."""
-    if event_type in _TRACE_LIFECYCLE_EVENTS or (event_type in {"narrative.delta", "partial_answer"} and "trace_call_id" not in payload):
-        return {**payload, "trace_at": occurred_at.split("#", 1)[0]}
-    return payload
-
-
 async def project_event_payloads_for_viewer(
     request: Any,
     turn_id: str,

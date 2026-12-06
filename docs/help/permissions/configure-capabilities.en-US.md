@@ -1,6 +1,6 @@
 # Configure Agent capabilities
 
-In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team Tool connections** on the Tools page, or the **Team Plugins** tab on the Plugins page. Use the Tool connections page's return link to go back to the catalog; the same resource stays selected in the sidebar. Management opened from the overview returns to the overview. Browsing does not grant execution access.
+In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team connections** on the Tools page, which opens **Capability Center → Connections → Team Connections** with **Connections** selected in the sidebar, or the **Team Plugins** tab on the Plugins page. Browsing does not grant execution access.
 
 Use this guide when a team needs to enable a built-in subagent or configure its supported behavior. Member-created Agents are maintained and published by their authors.
 
@@ -16,17 +16,19 @@ If the task needs data queries, files, or scripts and no suitable tool is availa
 
 ## Create an assistant that works only with supplied text
 
-If manual creation says you can leave tools and skills empty, you can create an assistant for summaries, translation, or text editing:
+When your team allows text-only Agents, an empty **What it can use** section reads "No Plugins, Tools or Skills yet. You can leave this empty when it only works with text you provide." You can then create an assistant for summaries, translation, or text editing:
 
-1. Enter a name, routing description, and work instructions that limit it to content you provide.
-2. Leave the tool selection empty and continue to configuration. Skills can also remain empty.
-3. Review the configuration and choose **Create agent**. New Agents are private by default.
+1. Enter the display name, one-line description and instructions, limiting it to content you provide.
+2. Choose no Plugin, Tool or Skill, and tick "I confirm this agent only processes text I provide and does not read external sources."
+3. Choose **Create private Agent**. Only you can use the new Agent.
 
-If the hint is unavailable, follow the requirements shown on your page. Without configured tools, the assistant cannot query data, access external services, or run scripts. Add resources you are authorized to use when those capabilities are needed. Updates to existing Agents continue through the save and publish flow offered by their management page.
+Editing it later under **Configure** follows the same rule: saving an Agent without Plugins, Tools or Skills needs the same confirmation. An Agent already released that way starts confirmed, so other changes such as its name save directly; adding a resource and then removing everything again asks for the confirmation again.
+
+When your team does not allow them, the empty state only says to choose at least one, and both creating and saving need at least one Plugin, Tool or Skill. Without resources, the assistant cannot query data, access external services, or run scripts; add resources you are authorized to use when those capabilities are needed.
 
 ## Enable or disable a built-in subagent
 
-Team owners and administrators open **Agents → Manage Built-in Agents**, find the target row, and use its enablement switch. Read any impact confirmation before submitting. Wait for the row to update and check its **Enabled** or **Disabled** label. The list also shows which Agents follow **System defaults** and which are **Customized**.
+Team owners and administrators open **Agents → My Agents → Built-in agents** (a tab in the **Team** group; **⋯ → Manage Built-in Agents** in the Marketplace and Top Charts headers opens it too), find the target row, and use its enablement switch. Read any impact confirmation before submitting. Wait for the row to update and check its **Enabled** or **Disabled** label. The list also shows which Agents follow **System defaults** and which are **Customized**.
 
 This page lists only the Agents that ship with the product; manage Agents you created, that were shared with you, or that came from elsewhere on their own management pages. Some Agents provide key team capabilities (for example, the only Agent that can write canvas reports), so disabling them first explains the impact. Disabling affects only the current team, and you can enable the Agent again at any time. When the **Strategy Deck Consultant** is turned off, the **Data & Compute Analyst** makes new presentations.
 
@@ -38,7 +40,7 @@ If the configuration version has changed in the meantime, the page reads the lat
 
 Agent creation and configuration use these Team limits; they do not have a separate step setting.
 
-Team owners and Team admins set limits for every agent in the Team, built-in and custom, under **Team settings › Agents › Run limits**:
+Team owners and Team admins set limits for every agent in the Team, built-in and custom, under **Team settings › Run limits** (in the AI & Data group, after Models):
 
 - **Turn time limit**: how long one conversation turn may run. The default is 30 minutes; you can set 10 minutes to 10 hours. Helpers stop 5 minutes before it so Lead can write the answer.
 - **Single model call time**: defaults to **Follow turn time**, using the Agent's remaining time. Choose **At most** for a shorter ceiling of 30–36,000 seconds. It cannot extend the turn, and the model connection's own timeout still applies.
@@ -46,7 +48,7 @@ Team owners and Team admins set limits for every agent in the Team, built-in and
 - **Tool calls per turn**: total tool calls by all agents in one turn. The default is 300; every tool counts the same.
 - **Model calls per turn**: total model calls by Lead and all helpers in one turn, including their coordination and the drafting of documents. The default is **At most 200**; you can choose **Unlimited** or 1–10,000. Helpers stop 2 calls before the limit so Lead can still write the answer from their results; at 1 or 2, helpers cannot run. This differs from **Step limit per task**, which bounds each agent separately.
 
-1. Open **Team settings › Agents** and choose the **Run limits** tab.
+1. Open **Team settings › Run limits**.
 2. Change the values you need. A value out of range shows the allowed range under the field, and Save stays unavailable.
 3. Choose **Save**. The limits apply from the next turn; turns already running are not affected. To go back to the defaults, choose **Restore defaults**.
 
@@ -56,7 +58,7 @@ An agent that keeps sending exactly the same request to a tool and getting the s
 
 ## Set sandbox and HTML limits
 
-On **Team settings › Agents › Run limits**, Team owners and admins can also configure:
+On the same page, **Team settings › Run limits**, Team owners and admins can also configure:
 
 - **Sandbox computation**: default execution time (120 seconds initially) and maximum execution time (600 seconds initially). The default cannot exceed the maximum. The displayed deployment ceiling is a hard boundary. The maximum generated file size defaults to 100 MiB per file. Set it up to 2 GiB. Word and PowerPoint also have a 32 MiB package limit.
 - **Personal file storage** sets one quota per member for each Team tier. Enter Pro and Ultra limits in GiB. Leave a tier blank to inherit the deployment default, initially 10 GiB for Pro and 50 GiB for Ultra. Changes apply to subsequent saves. Existing files remain available when the new quota is lower.
@@ -71,7 +73,7 @@ Sandbox changes apply to new tasks; running tasks keep their initial limits. HTM
 1. Choose **Configure** for the target built-in subagent. The form groups settings into **Name and Purpose**, **Execution**, and **Team Guidance**; **Cancel** and **Save** remain visible while you scroll.
 2. Update the display name, routing description, or team guidance where supported.
 3. Choose an available primary responsibility and any Skills the Agent should read automatically.
-4. If needed, adjust **Model tier** (Analysis, Writing, Data modeling, or Light tasks; it affects only this built-in Agent). Steps, time and tool calls are set for all agents on the **Run limits** tab; see the next section.
+4. If needed, adjust **Model tier** (Analysis, Writing, Data modeling, or Light tasks; it affects only this built-in Agent). Steps, time and tool calls are set for all agents in **Team settings › Run limits**; see "Set run limits".
 5. Save, reopen the configuration, and confirm the values.
 6. Test an in-scope task with an account that has access to the target space and data.
 
@@ -85,7 +87,7 @@ Responsibility and Skill choices help the system select an Agent. They do not gr
 
 If choosing a row in the list opens that Agent's own page instead of a configuration window, follow these steps:
 
-1. In **Agents → Built-in agents**, choose the row of the Agent to adjust. The page head shows its name, with **Customized** or **Disabled** under it when your team changed or disabled it.
+1. In **My Agents → Built-in agents**, choose the row of the Agent to adjust to open its own page; **‹ Built-in agents** at its top left returns to the list. The page head shows its name, with **Customized** or **Disabled** under it when your team changed or disabled it.
 2. Under **Name and Purpose**, change **Display name** and **When to call on it**. The main assistant uses **When to call on it** to decide whether to ask the Agent for help; it can be up to 200 characters.
 3. Under **What It Can Use**, review its Tools. They are grouped by the Plugin they come from and can't be changed; to use other Tools, create a new Agent in **My Agents**.
 4. Next to **Skills**, choose **Add Skills**, search or filter by **Built-in Skill** or **Team Skill**, select the Skills and choose **Done**. Only Skills available to the whole team are listed, and **Cancel** leaves the selected Skills unchanged. Choose **Remove** for a Skill the Agent no longer needs.
@@ -115,13 +117,14 @@ In the Trace, **Create New Presentation** means a new basic editable PPTX is bei
 
 ## Find the owner for other enablement
 
-| Need                                             | Owner                                                                                                            |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Team model, search, or image service             | Team owner or administrator in **Team settings → Models**                                                        |
-| External tool source or connection               | Team owner or administrator in **Capability Center → Tools → Manage Tool Sources**                               |
-| Datarc connection                                | Team owner or administrator in **Team settings → Data sources**; members still need their own data authorization |
-| A member-created Agent's instructions or Skills  | That Agent's author                                                                                              |
-| A platform capability not offered by the product | Product maintainer                                                                                               |
+| Need                                                                  | Owner                                                                                                                                                                                                    |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Team model, search, or image service                                  | Team owner or administrator in **Team settings → Models**                                                                                                                                                |
+| Team connection                                                       | Team owner or administrator in **Capability Center → Connections → Team Connections**                                                                                                                    |
+| Datarc data source (choosing and querying a Datarc workspace in chat) | Team owner or administrator in **Capability Center → Connections → Team Connections → Built-in services**, **Team data source** in the **Datarc** block; members still need their own data authorization |
+| Datarc Tool connection assigned to an Agent                           | Team owner or administrator in **Capability Center → Connections → Team Connections → Built-in services**, then select it under the Agent's **What it can use**                                          |
+| A member-created Agent's instructions or Skills                       | That Agent's author                                                                                                                                                                                      |
+| A platform capability not offered by the product                      | Product maintainer                                                                                                                                                                                       |
 
 An Agent's details page starts with what it can do for you, questions you can ask it, who provides it, whose permissions it uses and what it can change. The verification state, implementation evidence and availability of each responsibility (Outcome) sit in **Technical details** at the bottom of the page, collapsed by default, for admins and creators. A team Plugin groups Tools and Skills for Agent authors to select. Neither a responsibility nor a Plugin replaces feature, tool, or data authorization.
 

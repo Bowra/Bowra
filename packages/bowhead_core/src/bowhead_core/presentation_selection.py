@@ -29,7 +29,6 @@ from bowhead_core.office_comments import (
     check_numbers,
     clean_note,
     comments_block,
-    comments_enabled,
 )
 
 MAX_SELECTION_BYTES = 1_024
@@ -188,8 +187,6 @@ def presentation_selection(ref: Mapping[str, Any]) -> PresentationSelection | Pr
     selection = _ANY_SELECTION.validate_python(value)
     if selection.artifact_id != ref.get("fileId"):
         raise ValueError("presentation_selection_unavailable")
-    if isinstance(selection, PresentationComments) and not comments_enabled():
-        raise SelectionUnavailable("presentation_selection_unavailable", {"artifact_id": selection.artifact_id, "reason": "comments_unavailable"})
     return selection
 
 

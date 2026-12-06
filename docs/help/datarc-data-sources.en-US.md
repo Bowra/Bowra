@@ -2,7 +2,9 @@
 
 ## Set up the connection
 
-Team owners and administrators open **Team settings → Data Sources**. Add a Datarc source with its name, address, access key and, when needed, account UID. Select **Test connection** before saving; the result appears at the top of the dialog. If you change the address, key or account after a test, test again. If a source is already active, choose explicitly whether to keep it active and archive the new source, or activate the new source in its place.
+Team owners and administrators manage the team data source in **Capability Center → Connections → Team Connections**, in the **Datarc** block of the **Built-in services** group. The block has two parts: **Team data source** is the data connection that conversations and scheduled tasks use to query data, one per team; **Datarc Tool connections** are the connections you pick into Agents, as many as you need (see [built-in services](builtin-tools.en-US.md#datarc)). The former **Team settings → Data Sources** page has moved here, and its old address opens this place.
+
+To add a team data source, select **Add connection** at the top right and choose **Datarc team data source** under **Built-in services**. Enter its name, address, access key and, when needed, account UID. Select **Test connection** before saving; the result appears at the top of the dialog. If you change the address, key or account after a test, test again. If a source is already active, choose explicitly whether to keep it active and archive the new source, or activate the new source in its place.
 
 Only one Datarc source is active for the Team. Use the source’s row actions to replace its key or archive it. Replacing the key uses the same dialog: the name, address and account are read-only and you enter only the new key; the current key keeps working until you save. To use another address, add a new data source and archive the old one. **Show archived** displays saved sources you can activate again. When replacing a source, verify an actual query and any scheduled tasks that relied on it.
 

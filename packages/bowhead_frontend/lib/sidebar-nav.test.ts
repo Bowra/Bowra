@@ -49,7 +49,7 @@ describe("unified sidebar navigation schema", () => {
     ["/capabilities/", "", { primaryId: "capabilities", leafId: "overview" }],
     ["/capabilities/tools/", "", { primaryId: "capabilities", leafId: "tools_catalog" }],
     ["/capabilities/plugins/", "", { primaryId: "capabilities", leafId: "capabilities_catalog" }],
-    ["/settings/tools/", "oauth=success", { primaryId: "capabilities", leafId: "tools_catalog" }],
+    ["/settings/tools/", "oauth=success", { primaryId: "capabilities", leafId: "connections" }],
     ["/team/settings/workflows/", "", { primaryId: "capabilities", leafId: "skills" }],
     ["/scheduled/", "bind=team_skill%3Ask_1", { primaryId: "scheduled", leafId: "scheduled" }],
     ["/agents/", "", { primaryId: "agents", leafId: "my_agents" }],
@@ -58,9 +58,11 @@ describe("unified sidebar navigation schema", () => {
     ["/agents/new/", "draft_id=draft_1", { primaryId: "agents", leafId: "my_agents" }],
     ["/agents/manage/versions/", "agent_id=sa_1", { primaryId: "agents", leafId: "my_agents" }],
     ["/settings/subagents/", "agent_id=sa_1", { primaryId: "agents", leafId: "my_agents" }],
+    // The former built-in Agent pages redirect to My Agents › 内置智能体 and keep the entry while they do.
     ["/team/settings/subagents/", "", { primaryId: "agents", leafId: "my_agents" }],
-    // A built-in Agent's own page keeps the Agents entry selected.
     ["/team/settings/subagents/consultant/", "", { primaryId: "agents", leafId: "my_agents" }],
+    // A built-in Agent's own page keeps My Agents selected.
+    ["/agents/manage/builtin/consultant/", "", { primaryId: "agents", leafId: "my_agents" }],
     ["/settings/", "", null],
   ])("resolves %s%s to its parent and leaf", (pathname, search, expected) => {
     expect(activeSidebarDestination(pathname, search)).toEqual(expected);
@@ -158,7 +160,7 @@ describe("unified sidebar navigation schema", () => {
     expect(center.children[0]).toMatchObject({ id: "overview", route: "/capabilities/" });
   });
 
-  it.each(["hired", "created", "shared", "archived", "governance", "team"])("keeps Agent view %s selected under both entry modes", (view) => {
+  it.each(["hired", "created", "shared", "archived", "governance", "team", "builtin", "builtin/kb-analyst"])("keeps Agent view %s selected under both entry modes", (view) => {
     for (const prefix of ["", "/bowhead"]) {
       expect(activeSidebarDestination(`${prefix}/agents/manage/${view}/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "my_agents" });
       expect(activeSidebarDestination(`${prefix}/team/settings/subagents/`, "", prefix)).toEqual({ primaryId: "agents", leafId: "my_agents" });
@@ -192,10 +194,6 @@ describe("unified sidebar navigation schema", () => {
     ] });
   });
 
-  it.each(["owner", "team_admin"] as const)("retains built-in Agent configuration for %s when the market is unavailable", (teamRole) => {
-    const navigation = visibleSidebarNavigation({ teamRole, capabilities: { subagent_creator: true } });
-    expect(navigation.find((item) => item.id === "agents")).toMatchObject({ kind: "direct", route: "/team/settings/subagents/" });
-  });
 
   it("retains a member's existing Owner editor while the market is unavailable", () => {
     const navigation = visibleSidebarNavigation({ teamRole: "member", capabilities: {}, activeAgentId: "osa_owned" });
@@ -204,9 +202,8 @@ describe("unified sidebar navigation schema", () => {
 
   it.each(["owner", "team_admin", "audit_admin", "member", null] as const)("requires an existing Agent capability for %s", (teamRole) => {
     expect(visibleSidebarNavigation({ teamRole }).some((item) => item.id === "agents")).toBe(false);
-    if (teamRole === "member" || teamRole === "audit_admin" || teamRole === null) {
-      expect(visibleSidebarNavigation({ teamRole, capabilities: { subagent_creator: true } }).some((item) => item.id === "agents")).toBe(false);
-    }
+    // Without the marketplace cutover no role is sent to the former built-in Agents page (IA P3 decision 5).
+    expect(visibleSidebarNavigation({ teamRole, capabilities: { subagent_creator: true } }).some((item) => item.id === "agents")).toBe(false);
   });
 });
 

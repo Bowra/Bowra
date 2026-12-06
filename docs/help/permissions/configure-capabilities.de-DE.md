@@ -14,17 +14,19 @@ Benötigt die Aufgabe Datenabfragen, Dateien oder Skripte und ist kein passendes
 
 ## Assistenten erstellen, der nur bereitgestellten Text verwendet
 
-Wenn die manuelle Erstellung erlaubt, Tools und Skills leer zu lassen, können Sie einen Assistenten für Zusammenfassungen, Übersetzungen oder Textbearbeitung erstellen:
+Erlaubt Ihr Team Agents nur für Text, steht im leeren Abschnitt **Was er nutzen kann** „Noch keine Plugins, Werkzeuge oder Skills. Arbeitet er nur mit Text, den Sie ihm geben, können Sie nichts auswählen.“ Dann können Sie einen Assistenten für Zusammenfassungen, Übersetzungen oder Textbearbeitung erstellen:
 
-1. Geben Sie einen Namen, eine Routing-Beschreibung und Arbeitsanweisungen ein, die den Assistenten auf bereitgestellte Inhalte begrenzen.
-2. Lassen Sie die Toolauswahl leer und fahren Sie mit der Konfiguration fort. Auch Skills können leer bleiben.
-3. Prüfen Sie die Konfiguration und wählen Sie **Agent erstellen**. Neue Agents sind standardmäßig privat.
+1. Geben Sie Anzeigename, einzeilige Beschreibung und Anweisungen ein, die ihn auf bereitgestellte Inhalte begrenzen.
+2. Wählen Sie kein Plugin, Werkzeug und keinen Skill und setzen Sie das Häkchen bei „Ich bestätige, dass dieser Agent nur von mir bereitgestellte Texte verarbeitet und keine externen Quellen liest.“
+3. Wählen Sie **Privaten Agent erstellen**. Nur Sie können den neuen Agent nutzen.
 
-Wenn der Hinweis nicht verfügbar ist, richten Sie sich nach den Anforderungen auf Ihrer Seite. Ohne konfigurierte Tools kann der Assistent keine Daten abfragen, auf externe Dienste zugreifen oder Skripte ausführen. Fügen Sie autorisierte Ressourcen hinzu, wenn solche Funktionen erforderlich sind. Änderungen an bestehenden Agents laufen über den Speichern-und-Veröffentlichen-Ablauf der jeweiligen Verwaltungsseite.
+Für spätere Änderungen unter **Konfigurieren** gilt dieselbe Regel: Ein Agent ohne Plugins, Werkzeuge oder Skills wird nach derselben Bestätigung gespeichert. Ein so veröffentlichter Agent gilt bereits als bestätigt, andere Änderungen wie der Name lassen sich direkt speichern; fügen Sie eine Ressource hinzu und entfernen danach wieder alles, wird erneut nach der Bestätigung gefragt.
+
+Erlaubt Ihr Team das nicht, nennt der leere Zustand nur, dass mindestens eines gewählt werden muss, und Erstellen wie Speichern brauchen mindestens ein Plugin, Werkzeug oder einen Skill. Ohne Ressourcen kann der Assistent keine Daten abfragen, auf externe Dienste zugreifen oder Skripte ausführen; fügen Sie autorisierte Ressourcen hinzu, wenn solche Funktionen nötig sind.
 
 ## Integrierten Subagent aktivieren oder deaktivieren
 
-Teamverantwortliche und Teamadministratoren öffnen **Agents → Integrierte Agents verwalten** und verwenden den Aktivierungsschalter der gewünschten Zeile. Lesen Sie gegebenenfalls die Auswirkungen vor der Bestätigung. Warten Sie, bis die Zeile den gewünschten Status anzeigt. **Systemvorgaben** und **Angepasst** zeigen, ob Teamänderungen vorliegen. Ist der **Berater für Strategiedecks** deaktiviert, erstellt der **Daten- und Berechnungsanalyst** neue Präsentationen.
+Teamverantwortliche und Teamadministratoren öffnen **Agents → Meine Agenten → Integrierte Agents** (ein Tab in der Gruppe **Team**; **⋯ → Integrierte Agenten verwalten** im Kopf von Marktplatz und Ranglisten öffnet ihn ebenfalls) und verwenden den Aktivierungsschalter der gewünschten Zeile. Lesen Sie gegebenenfalls die Auswirkungen vor der Bestätigung. Warten Sie, bis die Zeile den gewünschten Status anzeigt. **Systemvorgaben** und **Angepasst** zeigen, ob Teamänderungen vorliegen. Ist der **Berater für Strategiedecks** deaktiviert, erstellt der **Daten- und Berechnungsanalyst** neue Präsentationen.
 
 Die Liste enthält auch **Coach** und den **Konfigurationsagent**. Bei diesen beiden können Sie nur aktivieren oder deaktivieren sowie Namen und Beschreibung ändern. Die übrigen Felder blendet der Dialog aus, weil Modell, Skills und Anweisungen vom Produkt festgelegt sind. Ein deaktivierter integrierter Agent erscheint nicht mehr im Agent-Marktplatz und in der @-Liste im Chat und erhält keine neuen Aufgaben. Wenn Sie ein Feld ändern, das ein Agent nicht zulässt, schlägt das Speichern fehl und die Meldung nennt das Feld.
 
@@ -32,7 +34,7 @@ Die Liste enthält auch **Coach** und den **Konfigurationsagent**. Bei diesen be
 
 Beim Erstellen und Konfigurieren von Agents gelten diese Teamlimits; es gibt kein separates Schrittlimit pro Agent.
 
-Team-Inhaber und Team-Admins legen unter **Team-Einstellungen › Agents › Laufzeitlimits** Limits für alle Agents des Teams fest, integrierte und eigene:
+Team-Inhaber und Team-Admins legen unter **Team-Einstellungen › Laufzeitlimits** (Gruppe „KI und Daten“, nach „Modelle“) Limits für alle Agents des Teams fest, integrierte und eigene:
 
 - **Zeitlimit pro Runde**: wie lange eine Gesprächsrunde laufen darf. Standard sind 30 Minuten; möglich sind 10 Minuten bis 10 Stunden. Agents halten 5 Minuten früher an, damit die Antwort geschrieben werden kann.
 - **Zeit pro Modellaufruf**: folgt standardmäßig der verbleibenden Agent-Laufzeit. Mit **Höchstens** können Sie eine kürzere Grenze von 30–36.000 Sekunden setzen. Das verlängert die Runde nicht; das Timeout der Modellverbindung gilt weiterhin.
@@ -40,7 +42,7 @@ Team-Inhaber und Team-Admins legen unter **Team-Einstellungen › Agents › Lau
 - **Tool-Aufrufe pro Runde**: Gesamtzahl der Tool-Aufrufe aller Agents in einer Runde. Standard sind 300; jedes Tool zählt gleich.
 - **Modellaufrufe pro Runde**: Gesamtzahl der Modellaufrufe von Lead und allen Helfern in einer Runde, einschließlich ihrer Abstimmung und des Entwerfens von Dokumenten. Standard ist **Höchstens 200**; Sie können **Unbegrenzt** oder 1–10.000 wählen. Helfer stoppen 2 Aufrufe vor dem Limit, damit Lead die Antwort aus ihren Ergebnissen schreiben kann; bei 1 oder 2 können keine Helfer laufen. Das unterscheidet sich vom Schrittlimit pro Aufgabe, das jeden Agent einzeln begrenzt.
 
-1. Öffnen Sie **Team-Einstellungen › Agents** und wählen Sie den Tab **Laufzeitlimits**.
+1. Öffnen Sie **Team-Einstellungen › Laufzeitlimits**.
 2. Ändern Sie die gewünschten Werte. Liegt ein Wert außerhalb des Bereichs, steht der erlaubte Bereich unter dem Feld und Speichern ist nicht verfügbar.
 3. Wählen Sie **Speichern**. Die Limits gelten ab der nächsten Runde; laufende Runden sind nicht betroffen. Mit **Standard wiederherstellen** kehren Sie zu den Standardwerten zurück.
 
@@ -48,7 +50,7 @@ Wird ein Limit erreicht, hält der Agent an und berichtet, was fertig ist und wa
 
 ## Sandbox- und HTML-Grenzen festlegen
 
-Unter **Team-Einstellungen › Agents › Laufzeitlimits** können Team-Eigentümer und Administratoren zusätzlich Folgendes einstellen:
+Auf derselben Seite, **Team-Einstellungen › Laufzeitlimits**, können Team-Eigentümer und Administratoren zusätzlich Folgendes einstellen:
 
 - **Sandbox-Berechnungen**: Standardlaufzeit (anfangs 120 Sekunden) und maximale Laufzeit (anfangs 600 Sekunden). Die Standardlaufzeit darf das Maximum nicht überschreiten. Die angezeigte Bereitstellungsgrenze kann nur die für den Betrieb zuständige Person erhöhen.
 - **HTML-Berichte**: maximale Größe jeder eingebetteten HTML-Datei einschließlich eingebetteter Bilder und Daten. Anfangs 25 MiB, höchstens 50 MiB. Größere Dateien und komplexe Tabellen benötigen mehr Browserspeicher und Verarbeitungszeit. Gespeicherte Teamwerte und Bereitstellungsstandards gelten weiterhin. Erhöhen und speichern Sie dieses Feld, wenn ein älteres Limit die Vorschau verhindert. Diese Einstellung begrenzt die Datei, nicht die Token-Ausgabe des Modells.
@@ -63,7 +65,7 @@ Im Ausführungsverlauf erstellt **Neue Präsentation erstellen** eine neue bearb
 
 1. Wählen Sie beim integrierten Subagent **Konfigurieren**. Die Einstellungen sind in **Name und Zweck**, **Ausführung** und **Teamvorgaben** gegliedert; die Aktionen bleiben beim Scrollen sichtbar.
 2. Ändern Sie Anzeigenamen, Routing-Beschreibung oder Teamhinweise, sofern unterstützt.
-3. Wählen Sie eine verfügbare Hauptzuständigkeit und die Skills, die der Agent automatisch berücksichtigen soll. Schritte, Zeit und Tool-Aufrufe legen Sie für alle Agents im Tab **Laufzeitlimits** fest; siehe den nächsten Abschnitt.
+3. Wählen Sie eine verfügbare Hauptzuständigkeit und die Skills, die der Agent automatisch berücksichtigen soll. Schritte, Zeit und Tool-Aufrufe legen Sie für alle Agents unter **Team-Einstellungen › Laufzeitlimits** fest; siehe „Laufzeitlimits festlegen“.
 4. Speichern Sie, öffnen Sie die Konfiguration erneut und prüfen Sie die Werte.
 5. Testen Sie eine passende Aufgabe mit einem Konto, das Zugriff auf den Zielbereich und die Daten hat.
 
@@ -73,7 +75,7 @@ Zuständigkeit und Skills helfen dem System bei der Auswahl eines Agents. Sie ge
 
 Wenn sich beim Auswählen einer Zeile in der Liste die eigene Seite des Agents öffnet statt eines Konfigurationsfensters, gehen Sie so vor:
 
-1. Wählen Sie unter **Agents → Integrierte Agents** die Zeile des Agents. Der Seitenkopf zeigt seinen Namen; darunter steht **Angepasst** oder **Deaktiviert**, wenn Ihr Team ihn geändert oder deaktiviert hat.
+1. Wählen Sie unter **Meine Agenten → Integrierte Agents** die Zeile des Agents, um seine eigene Seite zu öffnen; **‹ Integrierte Agents** oben links führt zur Liste zurück. Der Seitenkopf zeigt seinen Namen; darunter steht **Angepasst** oder **Deaktiviert**, wenn Ihr Team ihn geändert oder deaktiviert hat.
 2. Ändern Sie unter **Name und Zweck** den **Anzeigenamen** und **Wann er gefragt wird**. Der Hauptassistent entscheidet anhand dieses Textes, ob er den Agent um Hilfe bittet; er darf bis zu 200 Zeichen lang sein.
 3. Unter **Was er nutzen kann** sehen Sie seine Tools, gruppiert nach dem Plugin, aus dem sie stammen. Sie lassen sich nicht ändern; wenn Sie andere Tools brauchen, erstellen Sie unter **Meine Agenten** einen neuen Agent.
 4. Wählen Sie neben **Skills** die Option **Skills hinzufügen**, suchen oder filtern Sie nach **Integrierter Skill** oder **Team-Skill**, markieren Sie die Skills und wählen Sie **Fertig**. Es werden nur Skills angezeigt, die für das ganze Team verfügbar sind; **Abbrechen** ändert die Auswahl nicht. Mit **Entfernen** nehmen Sie einen Skill heraus, den der Agent nicht mehr braucht.
@@ -85,13 +87,14 @@ Leere Felder folgen dem Systemstandard, auch bei künftigen Updates. Wenn das Sp
 
 ## Zuständige Stelle für weitere Freigaben finden
 
-| Bedarf                                                             | Zuständige Stelle                                                                                                                                     |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Teammodell, Such- oder Bilddienst                                  | Teamverantwortliche oder Teamadministration unter **Team-Einstellungen → Modelle**                                                                    |
-| Externe Toolquelle oder Verbindung                                 | Teamverantwortliche oder Teamadministration unter **Team-Einstellungen → Tools**                                                                      |
-| Datarc-Verbindung                                                  | Teamverantwortliche oder Teamadministration unter **Team-Einstellungen → Datenquellen**; Mitglieder benötigen weiterhin eine eigene Datenberechtigung |
-| Anweisungen oder Skills eines von einem Mitglied erstellten Agents | Erstellende Person dieses Agents                                                                                                                      |
-| Eine vom Produkt nicht angebotene Plattformfunktion                | Zuständige Produktpflege                                                                                                                              |
+| Bedarf                                                                 | Zuständige Stelle                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Teammodell, Such- oder Bilddienst                                      | Teamverantwortliche oder Teamadministration unter **Team-Einstellungen → Modelle**                                                                                                                                                       |
+| Team-Verbindung                                                        | Teamverantwortliche oder Teamadministration unter **Fähigkeitszentrum → Verbindungen → Team-Verbindungen**                                                                                                                               |
+| Datarc-Datenquelle (Datarc-Arbeitsbereich im Chat wählen und abfragen) | Teamverantwortliche oder Teamadministration unter **Fähigkeitszentrum → Verbindungen → Team-Verbindungen → Integrierte Dienste**, **Team-Datenquelle** im Block **Datarc**; Mitglieder benötigen weiterhin eine eigene Datenberechtigung |
+| Datarc-Tool-Verbindung für einen Agent                                 | Teamverantwortliche oder Teamadministration unter **Fähigkeitszentrum → Verbindungen → Team-Verbindungen → Integrierte Dienste**; danach im Agent unter **Was er nutzen kann** auswählen                                                 |
+| Anweisungen oder Skills eines von einem Mitglied erstellten Agents     | Erstellende Person dieses Agents                                                                                                                                                                                                         |
+| Eine vom Produkt nicht angebotene Plattformfunktion                    | Zuständige Produktpflege                                                                                                                                                                                                                 |
 
 Die Detailseite eines Agents zeigt zuerst, was er für Sie tun kann, welche Fragen Sie ihm stellen können, wer ihn bereitstellt, mit wessen Berechtigungen er arbeitet und was er ändern kann. Prüfstand, Implementierungsnachweise und Verfügbarkeit jeder Verantwortung (Outcome) stehen unten auf der Seite unter **Technische Details**, standardmäßig eingeklappt, für Administratoren und Erstellende. Ein Team-Plugin bündelt Tools und Skills für die Auswahl durch Agent-Autoren. Weder eine Verantwortung noch ein Plugin ersetzt die Berechtigung für Funktionen, Tools oder Daten.
 

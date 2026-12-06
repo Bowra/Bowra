@@ -23,7 +23,7 @@ test.use({ timezoneId: "UTC" });
 for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 780 }]) {
   test(`Agent audit recovery and theme contracts at ${viewport.width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
-    await mockAuthedApp(page, { subagentManagement: true });
+    await mockAuthedApp(page, { subagentManagement: true, subagentCreator: true });
     await page.route("**/api/v1/agents/catalog**", route => route.fulfill({ json: CHART_CATALOG }));
     await page.route("**/api/v1/agents/manage?**", route => route.fulfill({ json: dashboardCollection([dashboardAgent("one")]) }));
     await page.route("**/api/v1/agents/release-inbox/count", route => route.fulfill({ json: { kind: "agent_release_inbox_count", schema_version: 1, count: 0 } }));
@@ -49,7 +49,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 780 
     await page.waitForURL(/agents\/marketplace\/?$/);
     await page.screenshot({ path: testInfo.outputPath("marketplace.png"), fullPage: true });
 
-    await gotoFromBlank(page, "/team/settings/subagents/");
+    // My Agents › 内置智能体 (IA P3 B1); with the Agent release bar off its cards keep the configuration dialog.
+    await gotoFromBlank(page, "/agents/manage/builtin/");
     const row = page.getByTestId("builtin-row-consultant");
     // The built-in's display name is product copy (now 「战略演示顾问」); match on its role, not the exact name.
     const heading = row.getByRole("heading");

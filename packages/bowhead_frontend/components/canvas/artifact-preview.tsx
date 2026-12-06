@@ -73,8 +73,8 @@ import {
   type PresentationEditorExit,
   type PresentationEditorHandle,
 } from "./presentation-edit/presentation-editor";
-import { CommentView, type CommentViewExit } from "./comments/comment-view";
-import type { PresentationComments } from "@/lib/office-comments";
+import { CommentView, type CommentFileRef, type CommentViewExit } from "./comments/comment-view";
+import { isDeckBatch, subscribeCommentView, takeCommentViewRequest, type CommentBatch, type CommentViewRequest } from "@/lib/office-comments";
 
 /** What the Results viewer gives a deck preview so it can be edited in place (pptx-inline-edit design §7). */
 export interface PresentationEditHost {
@@ -355,10 +355,13 @@ export function ArtifactPreview({
   // Word files: the same host, the edit_document capability (docx inline edit design §7.1, §8.4).
   const canEditDocument = docxPages && !loading && !error && Boolean(presentationEdit) && Boolean(capabilities?.has("edit_document"));
   const editingDocument = docxPages && Boolean(editHost) && editing && expanded;
-  // 「批注」 (office-comments design §11.1): decks now; Word files come with their anchors (batch 3).
+  // 「批注」 (office-comments design §11.1): decks now; Word files come with their anchors (batch 3). `review` shows
+  // comments without editing them: a sent batch, or the result card's comments on the version the AI saved.
   const [commenting, setCommenting] = useState(false);
-  const canComment = pptxPreview && !loading && !error && Boolean(presentationEdit?.comments) && Boolean(capabilities?.has("comment_in_chat"));
-  const commentingPresentation = pptxPreview && Boolean(editHost?.comments) && commenting && expanded;
+  const [commentReview, setCommentReview] = useState<Extract<CommentViewRequest, { mode: "review" }> | null>(null);
+  const commentKind = pptxPreview ? "deck" as const : docxPages ? "document" as const : null;
+  const canComment = Boolean(commentKind) && !loading && !error && Boolean(presentationEdit?.comments) && Boolean(capabilities?.has("comment_in_chat"));
+  const commentingPresentation = Boolean(commentKind) && Boolean(editHost?.comments) && (commenting || Boolean(commentReview)) && expanded;
   const editorOpen = editingPresentation || editingDocument || commentingPresentation;
   const editingChangeRef = useRef(onEditingChange);
   editingChangeRef.current = onEditingChange;
@@ -380,10 +383,44 @@ export function ArtifactPreview({
   };
   const finishCommenting = (exit: CommentViewExit) => {
     // Leaving returns to where commenting started, on the same page; the hand-off also closes the full view.
-    documentPreviewCacheRef.current.focusPage = exit.page;
+    const toPanel = exit.close || editOriginRef.current === "panel";
     setCommenting(false);
-    if (exit.close || editOriginRef.current === "panel") setExpanded(false);
+    setCommentReview(null);
+    if (exit.artifactId === fileId) {
+      documentPreviewCacheRef.current.focusPage = exit.page;
+      if (toPanel) setExpanded(false);
+      return;
+    }
+    // The comments moved to a newer version: Results shows that one now, on the same page.
+    stashPresentationHandoff(exit.artifactId, { expanded: !toPanel, origin: editOriginRef.current, page: exit.page });
+    setExpanded(false);
+    editHost?.onOpenVersion(exit.artifactId);
   };
+  // A sent chip, the result card or the Composer chip asked for the comment view on this version.
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const takeRequestRef = useRef<() => void>(() => undefined);
+  takeRequestRef.current = () => {
+    if (!commentKind || loading || error || !editHost?.comments) return;
+    const request = takeCommentViewRequest(fileId);
+    if (!request) return;
+    if (request.mode === "write" && !canComment) return;
+    editOriginRef.current = expandedRef.current ? "full" : "panel";
+    setEditStartPage(request.page ?? documentPreviewCacheRef.current.visiblePage);
+    setEditing(false);
+    if (request.mode === "write") {
+      setCommentReview(null);
+      setCommenting(true);
+    } else {
+      setCommenting(false);
+      setCommentReview(request);
+    }
+    setExpanded(true);
+  };
+  useEffect(() => {
+    takeRequestRef.current();
+    return subscribeCommentView(() => takeRequestRef.current());
+  }, [fileId, commentKind, loading, error]);
   const finishEditing = (exit: PresentationEditorExit | null) => {
     if (!exit) {
       setEditing(false);
@@ -416,6 +453,10 @@ export function ArtifactPreview({
   // 「引用这一页」 under each page of a deck the person can reference in chat: a toggle whose pages
   // gather in one Composer chip (design §13.2, §13.6). The full view stays open, so several pages
   // can be picked there.
+  const commentPagesHref = useCallback(
+    (artifactId: string) => appPath(`/api/v1/files/${encodeURIComponent(artifactId)}/representations/${commentKind === "document" ? "docx-pdf" : "pptx-pdf"}`),
+    [commentKind],
+  );
   const deckFile: AttachmentRef = {
     fileId, filename, mime: mime ?? "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     size: sizeBytes ?? 0, referenceKind: "result",
@@ -487,25 +528,34 @@ export function ArtifactPreview({
         onClose={() => {
           if (editingPresentation) editorRef.current?.requestExit(true);
           else if (editingDocument) documentEditorRef.current?.requestExit(true);
-          else if (commentingPresentation) finishCommenting({ page: documentPreviewCacheRef.current.visiblePage ?? 1, close: true });
+          else if (commentingPresentation) finishCommenting({ page: documentPreviewCacheRef.current.visiblePage ?? 1, artifactId: fileId, close: true });
           else setExpanded(false);
         }} returnFocusRef={returnFocusRef}>
-        {commentingPresentation && editHost?.comments ? (
+        {commentingPresentation && commentKind && editHost?.comments ? (
           <CommentView
+            key={commentReview ? `review:${commentReview.origin}` : "write"}
             sessionId={editHost.sessionId}
-            artifactId={fileId}
-            filename={filename}
-            pdfHref={appPath(`/api/v1/files/${encodeURIComponent(fileId)}/representations/pptx-pdf`)}
+            kind={commentKind}
+            file={{ artifactId: fileId, filename, mime: deckFile.mime, size: deckFile.size }}
+            pdfHrefFor={commentPagesHref}
             initialPdfData={documentPreviewCacheRef.current.pdfData}
             initialPage={editStartPage}
-            batch={(() => {
-              const held = editHost.comments.referenced[fileId];
-              return held && held.comments.every((comment) => "slideIndex" in comment) ? held as PresentationComments : null;
-            })()}
-            onChange={(batch) => editHost.comments?.onChange(deckFile, batch)}
-            onHandOff={() => editHost.comments?.onHandOff()}
             onExit={finishCommenting}
             fromFullView={editOriginRef.current === "full"}
+            {...(commentReview
+              ? { mode: "review" as const, review: commentReview }
+              : {
+                mode: "write" as const,
+                batchFor: (artifactId: string) => {
+                  const held = editHost.comments?.referenced[artifactId];
+                  return held && isDeckBatch(held) === (commentKind === "deck") ? held : null;
+                },
+                onChange: (file: CommentFileRef, batch: CommentBatch | null) => editHost.comments?.onChange(
+                  { fileId: file.artifactId, filename: file.filename, mime: file.mime, size: file.size, referenceKind: "result" },
+                  batch,
+                ),
+                onHandOff: () => editHost.comments?.onHandOff(),
+              })}
           />
         ) : editingDocument && editHost ? (
           <DocumentEditor

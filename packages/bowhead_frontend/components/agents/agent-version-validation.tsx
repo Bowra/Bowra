@@ -73,7 +73,7 @@ import {
   modelRoleLabel,
   retryCanHelp,
 } from "@/lib/agent-eval-attempt-failure";
-import { teamSettingsPath } from "@/lib/team-settings-paths";
+import { teamDataSourceHref } from "@/lib/connections-paths";
 import {
   CardStatus,
   useCiConfirm,
@@ -1013,6 +1013,8 @@ export function AgentVersionValidation({
   };
   const barNext = sequenceLabel(privateRelease ? releaseSeq : candidateSeq);
   const barValues = { live: sequenceLabel(live), next: barNext };
+  // Nobody else uses a private live release, so "people keep using vN" would be wrong (116 submit walk).
+  const submitNote = t(releaseBar?.liveAudience === "private" ? "version_card_ready_submit_note_private" : "version_card_ready_submit_note", { live: sequenceLabel(live) });
   const barStatus = (() => {
     if (!barState || !releaseBar) return "";
     if (barState.id === "testing") {
@@ -1037,6 +1039,10 @@ export function AgentVersionValidation({
     }
     if (barState.id === "testing") return t(releaseBar.shared ? "release_bar_meta_testing_shared" : "release_bar_meta_testing");
     if (barState.id === "declined" && workbench.latest_decision?.draft_changed_since === true) return t("release_bar_meta_declined_changed", barValues);
+    // Name the first reason in the bar itself; 版本 lists every reason with its fix (116 submit walk).
+    if ((barState.id === "shared_could_not_run" || barState.id === "private_could_not_run") && reasons.length) {
+      return t(`release_bar_meta_${barState.id}_reason` as never, { reason: t(gateReasonKey(reasons[0]) as never) } as never);
+    }
     return t(`release_bar_meta_${barState.id}` as never, barValues as never);
   })();
   const testDisabled = busy !== null || workspaceLoading || !workspaceId || readOnly;
@@ -1312,7 +1318,7 @@ export function AgentVersionValidation({
         return <>
           {head({ icon: <BadgeCheck size={16} />, tone: "positive", title: t("version_test_passed_title"), body: [summary, frozen].filter(Boolean).join(t("version_list_separator")) || undefined })}
           {workbench.display_state === "ready_with_risks" ? <p className="am-ci-note">{t("version_card_ready_risks_recorded")}</p> : null}
-          {submitAction ? <p className="am-ci-note">{t("version_card_ready_submit_note", { live: sequenceLabel(live) })}</p> : null}
+          {submitAction ? <p className="am-ci-note">{submitNote}</p> : null}
           {privateRelease ? (
             canReleasePrivately ? <div className="am-ci-acts" data-dock={dock}>{releaseButton("primary")}</div> : null
           ) : canAct && !barOn ? (
@@ -1366,7 +1372,7 @@ export function AgentVersionValidation({
       {testLine ? <p className="am-ci-note" data-tone={privateWarning ? "danger" : "warning"} data-release-test={privateRelease?.test_state}>{testLine}</p> : null}
       <p className="am-ci-note">{privateRelease
         ? t(privateRelease.test_state === "passed" ? "version_test_release_body_private" : "version_release_body_private", { candidate: sequenceLabel(releaseSeq), live: sequenceLabel(live) })
-        : submitAction ? t("version_card_ready_submit_note", { live: sequenceLabel(live) }) : t(candidate?.audience_mode === "private" ? "version_test_release_body_private" : candidate?.audience_mode === "custom" ? "version_test_release_body_custom" : "version_test_release_body", { candidate: sequenceLabel(candidateSeq), live: sequenceLabel(live) })}</p>
+        : submitAction ? submitNote : t(candidate?.audience_mode === "private" ? "version_test_release_body_private" : candidate?.audience_mode === "custom" ? "version_test_release_body_custom" : "version_test_release_body", { candidate: sequenceLabel(candidateSeq), live: sequenceLabel(live) })}</p>
       {/* Release bar on: name what this release carries before the Owner confirms (design §13.3, ADP comparison #6). */}
       {barOn && releaseChanges.length ? (
         <div className="am-ci-fld am-rb-dialog-changes">
@@ -1533,11 +1539,11 @@ export function AgentVersionValidation({
 }
 
 /** Team settings › Models › Model assignments, styled as a button; a link so deployment prefixes and new tabs work. */
-/** Team settings › Data Sources, where a team administrator adds or updates the Team's Datarc connection. */
+/** 连接 › 团队连接 › 北极九章团队数据源, where a team administrator adds or updates the Team's Datarc connection. */
 function DataSourceSettingsLink() {
   const t = useTranslations("agents_marketplace");
   return (
-    <a className="settings-button settings-button--primary settings-button--md" href={appPath(teamSettingsPath("datasource"))}>
+    <a className="settings-button settings-button--primary settings-button--md" href={appPath(teamDataSourceHref())}>
       {t("version_open_datasource_settings")}
     </a>
   );
@@ -2109,7 +2115,9 @@ function CaseChangesDetailsInner({ agentId, candidateId, changes, live, frozenAt
             ))}
           </tbody>
         </table>
-      ) : <p className="am-ci-note">{t("version_changes_none")}</p>}
+      ) : changes.summary.not_comparable === 0 ? <p className="am-ci-note">{t("version_changes_none")}</p>
+        // Some cases weren't compared, so 没有变化 can only speak for the rest (the warning above names them).
+        : same > 0 ? <p className="am-ci-note">{t("version_changes_none_rest", { count: same })}</p> : null}
       {changedTotal > PREVIEW_ROWS && !expanded ? (
         <div className="am-ci-acts"><Button variant="ghost" loading={loadingMore} onClick={() => void showAll()}>{t("version_changes_view_all", { count: changedTotal })}</Button></div>
       ) : null}
@@ -2164,18 +2172,21 @@ export function ComparisonOverviewLine({ overview, live, format, undecided = 0 }
 
 /** 变好 / 持平 / 变差 over the Owner's quality cases, and whether the platform safety check failed (design §6). */
 export function latestTestCounts(
-  changes: Pick<AgentVersionCaseChanges, "items">,
+  changes: Pick<AgentVersionCaseChanges, "items" | "unfinished">,
   suites: readonly Pick<AgentEvalSuite, "suite_kind" | "state" | "revision">[],
-): { better: number; same: number; worse: number; safetyFailed: boolean } {
+): { better: number; same: number; worse: number; noConclusion: number; safetyFailed: boolean } {
   // Platform and benchmark suites change rarely, so an item outside them is a quality case even after the Owner
   // saved a new suite revision.
   const otherRevisions = new Set(suites.filter((suite) => suite.suite_kind !== "owner_quality").map((suite) => suite.revision?.suite_revision_id).filter(Boolean));
   const quality = changes.items.filter((item) => !otherRevisions.has(item.suite_revision_id));
   const ownerCases = suites.filter((suite) => suite.suite_kind === "owner_quality" && suite.state !== "archived").reduce((total, suite) => total + (suite.revision?.case_count ?? 0), 0);
+  // A case that ended without a result has no change row; it is neither 持平 nor any other verdict.
+  const noConclusion = (changes.unfinished ?? []).filter((item) => !otherRevisions.has(item.suite_revision_id)).length;
   return {
     better: quality.filter((item) => item.change === "better").length,
     worse: quality.filter((item) => item.change === "worse").length,
-    same: Math.max(0, ownerCases - quality.length),
+    same: Math.max(0, ownerCases - quality.length - noConclusion),
+    noConclusion,
     safetyFailed: changes.items.some((item) => otherRevisions.has(item.suite_revision_id) && (item.change === "worse" || item.change === "required_failure")),
   };
 }
@@ -2226,6 +2237,7 @@ function LatestTestCard({ state, workbench, changes, suites, lastReleaseTest, on
             <span>{tc("latest_better", { count: counts.better })}</span>
             <span>{tc("latest_same", { count: counts.same })}</span>
             <span>{tc("latest_worse", { count: counts.worse })}</span>
+            {counts.noConclusion ? <span data-tone="warning">{tc("latest_no_conclusion", { count: counts.noConclusion })}</span> : null}
             <span data-tone={counts.safetyFailed ? "danger" : undefined}>{tc(counts.safetyFailed ? "latest_safety_failed" : "latest_safety_passed")}</span>
           </p>
         ) : null}

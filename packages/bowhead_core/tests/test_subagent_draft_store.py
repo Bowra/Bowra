@@ -157,7 +157,8 @@ async def test_canvas_generation_receipt_keeps_human_edits_and_applies_selected_
         mutation_id="11111111-1111-4111-8111-111111111111",
     )
     assert not replayed and applied.row_version == 3
-    assert applied.definition == {"name": "my-name", "description": "AI 内容"}
+    # A creation draft always reads with its only audience, even when the writer left it out.
+    assert applied.definition == {"name": "my-name", "description": "AI 内容", "visibility": "creator_only"}
     repeated, replayed = await store.apply_canvas_suggestion(
         draft.id,
         suggestion.id,
@@ -269,7 +270,7 @@ async def test_manual_draft_is_space_bound_resumable_and_cas_saved(migrated_lega
         text_only_confirmed=True,
     )
     assert saved is not None and saved.row_version == 2
-    assert saved.definition == definition
+    assert saved.definition == {**definition, "visibility": "creator_only"}
     assert saved.status == "editing" and saved.validation_status == "unknown"
     assert saved.warnings == [{"code": "subagent_text_only_confirmation"}]
     assert (
@@ -327,6 +328,154 @@ async def test_manual_draft_is_space_bound_resumable_and_cas_saved(migrated_lega
     )
     clock.value += timedelta(hours=25)
     assert await store.list_active_drafts(team_id="team_a", owner_user_id="user_a") == []
+
+
+def _iso(value: datetime) -> str:
+    return value.isoformat()
+
+
+async def _open_manual_draft(store: SubagentDraftStore, key: str):
+    return await store.create_manual_draft(
+        team_id="team_a", owner_user_id="user_a", workspace_id="ws_a", locale="zh-CN", purpose="分析销售", idempotency_key=key
+    )
+
+
+async def _save(store: SubagentDraftStore, draft_id: str, version: int, description: str):
+    return await store.save_manual_draft(
+        draft_id,
+        team_id="team_a",
+        owner_user_id="user_a",
+        workspace_id="ws_a",
+        expected_version=version,
+        purpose="分析销售",
+        definition={"name": "sales-agent", "description": description},
+        text_only_confirmed=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_each_manual_save_restarts_the_draft_window_scrub_and_purge(migrated_legacy_core_db) -> None:
+    """Decision 3 of IA P3: 24 h to edit, the 7-day scrub and the 30-day purge all count from the last save."""
+    opened_at = datetime(2026, 12, 4, 1, 0, tzinfo=UTC)
+    clock = FakeClock(opened_at)
+    store = SubagentDraftStore(str(migrated_legacy_core_db), hmac_key=b"m" * 32, clock=clock)
+    draft = await _open_manual_draft(store, "manual-sliding-window")
+    assert draft.expires_at == _iso(opened_at + timedelta(hours=24))
+
+    clock.value = opened_at + timedelta(hours=20)
+    saved = await _save(store, draft.id, 1, "第一次保存")
+    assert saved is not None
+    assert saved.expires_at == _iso(clock.value + timedelta(hours=24))
+    assert saved.content_scrub_at == _iso(clock.value + timedelta(days=7))
+    assert saved.purge_at == _iso(clock.value + timedelta(days=30))
+
+    # Past the first 24 h the draft is still open, because it was saved since.
+    clock.value = opened_at + timedelta(hours=40)
+    assert [item.id for item in await store.list_active_drafts(team_id="team_a", owner_user_id="user_a")] == [draft.id]
+    again = await _save(store, draft.id, 2, "第二次保存")
+    assert again is not None and again.expires_at == _iso(clock.value + timedelta(hours=24))
+
+
+@pytest.mark.asyncio
+async def test_accepting_a_suggestion_restarts_the_draft_window(migrated_legacy_core_db) -> None:
+    opened_at = datetime(2026, 12, 4, 1, 0, tzinfo=UTC)
+    clock = FakeClock(opened_at)
+    store = SubagentDraftStore(str(migrated_legacy_core_db), hmac_key=b"m" * 32, clock=clock)
+    draft = await _open_manual_draft(store, "manual-suggestion-window")
+    claim = await store.claim_request(team_id="team_a", owner_user_id="user_a", idempotency_key="suggestion-window", request={"draft_id": draft.id})
+    suggestion = await store.record_canvas_suggestion(
+        draft.id,
+        team_id="team_a",
+        owner_user_id="user_a",
+        workspace_id="ws_a",
+        request_key_hash=claim.idempotency_key_hash,
+        lease_token=claim.lease_token,
+        base_version=1,
+        kind="definition",
+        payload={"definition": {"name": "sales-agent", "description": "AI 内容"}},
+    )
+    clock.value = opened_at + timedelta(hours=10)
+    applied, replayed = await store.apply_canvas_suggestion(
+        draft.id,
+        suggestion.id,
+        team_id="team_a",
+        owner_user_id="user_a",
+        workspace_id="ws_a",
+        expected_version=1,
+        definition={"name": "sales-agent", "description": "AI 内容"},
+        purpose="分析销售",
+        selected_fields=["description"],
+        mutation_id="22222222-2222-4222-8222-222222222222",
+    )
+    assert not replayed
+    assert applied.expires_at == _iso(clock.value + timedelta(hours=24))
+    assert applied.content_scrub_at == _iso(clock.value + timedelta(days=7))
+    assert applied.purge_at == _iso(clock.value + timedelta(days=30))
+
+
+@pytest.mark.asyncio
+async def test_an_expired_draft_still_refuses_a_save_and_a_suggestion(migrated_legacy_core_db) -> None:
+    opened_at = datetime(2026, 12, 4, 1, 0, tzinfo=UTC)
+    clock = FakeClock(opened_at)
+    store = SubagentDraftStore(str(migrated_legacy_core_db), hmac_key=b"m" * 32, clock=clock)
+    draft = await _open_manual_draft(store, "manual-expired-window")
+    claim = await store.claim_request(team_id="team_a", owner_user_id="user_a", idempotency_key="suggestion-expired", request={"draft_id": draft.id})
+    suggestion = await store.record_canvas_suggestion(
+        draft.id,
+        team_id="team_a",
+        owner_user_id="user_a",
+        workspace_id="ws_a",
+        request_key_hash=claim.idempotency_key_hash,
+        lease_token=claim.lease_token,
+        base_version=1,
+        kind="definition",
+        payload={"definition": {"name": "sales-agent"}},
+    )
+    clock.value = opened_at + timedelta(hours=24, seconds=1)
+    with pytest.raises(SubagentDraftVersionConflictError):
+        await _save(store, draft.id, 1, "太晚了")
+    with pytest.raises(ValueError):
+        await store.apply_canvas_suggestion(
+            draft.id,
+            suggestion.id,
+            team_id="team_a",
+            owner_user_id="user_a",
+            workspace_id="ws_a",
+            expected_version=1,
+            definition={"name": "sales-agent"},
+            purpose="分析销售",
+            selected_fields=["name"],
+            mutation_id="33333333-3333-4333-8333-333333333333",
+        )
+    unchanged = await store.get_draft(draft.id, team_id="team_a", owner_user_id="user_a")
+    assert unchanged is not None and unchanged.row_version == 1 and unchanged.expires_at == draft.expires_at
+
+
+@pytest.mark.asyncio
+async def test_scrub_and_purge_count_from_the_last_save(migrated_legacy_core_db) -> None:
+    opened_at = datetime(2026, 12, 4, 1, 0, tzinfo=UTC)
+    clock = FakeClock(opened_at)
+    store = SubagentDraftStore(str(migrated_legacy_core_db), hmac_key=b"m" * 32, clock=clock)
+    draft = await _open_manual_draft(store, "manual-retention-window")
+    saved_at = opened_at + timedelta(hours=20)
+    clock.value = saved_at
+    assert await _save(store, draft.id, 1, "保存的内容") is not None
+
+    clock.value = opened_at + timedelta(days=7, seconds=1)
+    assert (await store.run_maintenance(limit=10)).scrubbed == 0
+    kept = await store.get_draft(draft.id, team_id="team_a", owner_user_id="user_a")
+    assert kept is not None and kept.definition is not None
+
+    clock.value = saved_at + timedelta(days=7, seconds=1)
+    assert (await store.run_maintenance(limit=10)).scrubbed == 1
+    scrubbed = await store.get_draft(draft.id, team_id="team_a", owner_user_id="user_a")
+    assert scrubbed is not None and scrubbed.definition is None and scrubbed.purpose_text is None
+
+    clock.value = opened_at + timedelta(days=30, seconds=1)
+    assert (await store.run_maintenance(limit=10)).purged == 0
+    clock.value = saved_at + timedelta(days=30, seconds=1)
+    assert (await store.run_maintenance(limit=10)).purged == 1
+    assert await store.get_draft(draft.id, team_id="team_a", owner_user_id="user_a") is None
 
 
 @pytest.mark.asyncio

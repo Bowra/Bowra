@@ -419,6 +419,7 @@ surfaces:
       - /capabilities
       - /capabilities/**
       - /connections
+      - /connections/team
       - /empty-workspace
       - /me/**
       - /memory

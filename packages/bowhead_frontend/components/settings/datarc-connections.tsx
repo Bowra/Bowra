@@ -169,7 +169,16 @@ function useDatarcConnectionErrorPresentation() {
   );
 }
 
-export function SettingsDatarcConnections() {
+/**
+ * The team's Datarc data sources. On its own route it puts 添加数据源 in the settings head; `embedded` inside the
+ * Connections page's 团队连接 list (IA P2 C3) it leaves the head to that page, opens its add dialog when `addRequest`
+ * changes, and reports how many data sources it lists through `onCount`.
+ */
+export function SettingsDatarcConnections({ embedded = false, addRequest = 0, onCount }: {
+  embedded?: boolean;
+  addRequest?: number;
+  onCount?: (count: number) => void;
+} = {}) {
   const t = useTranslations("settings.datarc");
   const presentError = useDatarcConnectionErrorPresentation();
   const presentErrorRef = useRef(presentError);
@@ -198,6 +207,16 @@ export function SettingsDatarcConnections() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+  useEffect(() => {
+    if (!loading && !loadFailed) onCount?.(items.length);
+  }, [items, loading, loadFailed, onCount]);
+  // 添加连接 › 北极九章团队数据源 on the 团队连接 tab; the first render's value opens nothing.
+  const lastAddRequest = useRef(addRequest);
+  useEffect(() => {
+    if (addRequest === lastAddRequest.current) return;
+    lastAddRequest.current = addRequest;
+    setModal({ kind: "add-datarc" });
+  }, [addRequest]);
 
   const showActiveRule = !loading && !loadFailed && items.some((item) => item.status === "active");
 
@@ -225,7 +244,7 @@ export function SettingsDatarcConnections() {
     <div className="legacy-ai-ds-root ai-ds">
       {/* The route draws the head (title, description) through the role check; Add Data Source is its only primary
        * action. */}
-      <SettingsHeaderSlot actions={addButton} />
+      {embedded ? null : <SettingsHeaderSlot actions={addButton} />}
       {showActiveRule ? (
         <Notice tone="info">
           {t("active_rule")}
@@ -243,7 +262,7 @@ export function SettingsDatarcConnections() {
         </label>
       </div>
 
-      <h2 className="legacy-ai-ds-h2 ui-section-title ai-section-title">{t("current_list")}</h2>
+      {embedded ? null : <h2 className="legacy-ai-ds-h2 ui-section-title ai-section-title">{t("current_list")}</h2>}
 
       {error && (
         <ErrorNotice

@@ -35,19 +35,6 @@ afterEach(() => {
 });
 
 describe("SettingsShell section navigation", () => {
-  it("keeps built-in configuration in the Agents navigation context", async () => {
-    vi.mocked(fetchMe).mockResolvedValue({
-      id: "u1", team_role: "owner", is_team_admin: true,
-      capabilities: { subagent_management_v2: true },
-    } as MeUser);
-    renderIntl(<SettingsShell active="subagents"><div>content</div></SettingsShell>);
-    await screen.findByText("content");
-    expect(shell.props).toMatchObject({ settingsActiveTab: "subagents", mobileTitle: "智能体" });
-    // Built-in Agents are a team setting (polish spec D1): the page breadcrumb leads to team settings.
-    expect(screen.getByRole("link", { name: "团队设置" }).getAttribute("href")).toBe("/team/settings/");
-    expect(screen.queryByRole("link", { name: "← 返回智能体" })).toBeNull();
-  });
-
   it("uses the page title for the top bar so it matches the page H1", async () => {
     vi.mocked(fetchMe).mockResolvedValue({ id: "u1", team_role: "owner", is_team_admin: true } as MeUser);
     renderIntl(<SettingsShell active="workflows" title="团队技能与工作流"><div>content</div></SettingsShell>);
@@ -63,7 +50,7 @@ describe("SettingsShell section navigation", () => {
     expect(shell.props).toMatchObject({ settingsActiveTab: "profile" });
   });
 
-  it.each(["tools", "capabilities", "subagents"] as const)("returns %s management to the Capability Center overview", async (active) => {
+  it.each(["tools", "capabilities"] as const)("returns %s management to the Capability Center overview", async (active) => {
     navigation.search = "capability_return=team";
     window.__BOWHEAD_BASE_PATH__ = "/bowhead";
     vi.mocked(fetchMe).mockResolvedValue({ id: "u1", team_role: "owner", capabilities: { subagent_management_v2: true } } as MeUser);

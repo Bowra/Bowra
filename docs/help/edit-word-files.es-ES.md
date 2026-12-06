@@ -81,6 +81,21 @@ Para que la IA lea o cambie solo una parte de un archivo, haga referencia a esa 
 - La referencia apunta a la versión que estaba viendo. La IA lee el texto de esas páginas o de ese párrafo en esa versión, incluidos los encabezados y pies de página, sin leer el archivo completo. Los números corresponden a las páginas que vio; Word puede distribuirlas de forma ligeramente distinta.
 - Si el párrafo o la página ya no existe al enviar, por ejemplo porque hay una versión más reciente, el mensaje no se envía y se conserva el borrador. Abra el archivo, vuelva a seleccionar la referencia y envíe el mensaje.
 
+## Comentar y pasar los cambios a la IA
+
+Para que la IA cambie varios lugares de una vez, selecciona **Comentar** encima de la vista previa, escribe comentarios en las páginas y pásaselos juntos. El proceso completo (cómo llegan los comentarios al cuadro de mensaje, **Resultado de los comentarios** debajo de la respuesta y qué hacer cuando el archivo recibe una versión más reciente) está en «Comentar y pasar los cambios a la IA» de [Diseño de la página de conversación](conversation-workbench.es-ES.md). En un archivo Word eliges el lugar así:
+
+- **Un párrafo**: haz clic en él.
+- **Una frase**: selecciónala en el texto de la página y luego selecciona **Comentar esta frase** junto a la selección; el comentario se refiere solo a esa frase. Si la selección abarca varios párrafos o no coincide con el texto de ninguno (puede pasar en líneas que mezclan texto chino y latino), el botón pasa a ser **Comentar este párrafo**, el comentario se coloca en el párrafo y el cuadro de comentario muestra su texto para que elijas ahí la frase.
+- **Una tabla**: haz clic en cualquier punto de la tabla; el comentario se refiere a toda la tabla.
+- **Un punto de una página**: haz clic en una parte vacía de la página; el comentario guarda la página y el punto, útil para observaciones como «esta página se ve vacía».
+
+Ten en cuenta:
+
+- Los comentarios se refieren a las páginas maquetadas de la versión que estabas viendo. Los números de página son los de esas páginas; Word puede paginar algo distinto.
+- En un teléfono, tocar un párrafo o una tabla abre un panel desde abajo para el comentario; para una frase, selecciónala en el texto del párrafo que muestra el panel.
+- Los comentarios no se escriben en el archivo ni se convierten en comentarios de revisión de Word.
+
 ## Editar en un teléfono
 
 En un teléfono, **Editar** muestra las páginas una debajo de otra:

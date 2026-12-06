@@ -1,18 +1,20 @@
-# MCP-Tool für das Team hinzufügen
+# MCP-Server für das Team verbinden
 
 Teamverantwortliche und Teamadministratoren können externe MCP-Dienste als Team-Tools bereitstellen. Mitglieder verwenden dann die freigegebenen Tools entsprechend ihrer Berechtigungen. Für diese Funktion muss die Bereitstellung MCP-Tools unterstützen.
 
-Soll jedes Mitglied beim Dienst sein eigenes Konto statt eines geteilten verwenden, können sich Mitglieder unter **Meine Verbindungen** anmelden; siehe [Persönlichen MCP-Dienst verbinden](personal-mcp.de-DE.md).
+**Team-Verbindungen** ist eine Liste: zuerst MCP-Server und OpenAPI-Dokumente, jede Zeile mit ihrer Art, dann die integrierten Dienste. Suchen Sie nach Name oder Tool, oder zeigen Sie mit **Art** nur eine Art an.
+
+Soll jedes Mitglied beim Dienst sein eigenes Konto statt eines geteilten verwenden, können sich Mitglieder unter **Verbindungen → Meine Verbindungen** anmelden; siehe [Persönlichen MCP-Dienst verbinden](personal-mcp.de-DE.md).
 
 ## MCP-Verbindung auf Teamebene einrichten
 
-1. Öffnen Sie **Fähigkeiten → Tools → Team-Tool-Verbindungen verwalten** (Tab **Externe Werkzeugquellen**).
+1. Öffnen Sie **Fähigkeitszentrum → Verbindungen → Team-Verbindungen**, wählen Sie oben rechts **Verbindung hinzufügen** und dann unter **Selbst verbinden** **MCP-Server**.
 2. Fügen Sie einen MCP-Dienst mit Namen, Serveradresse und der erforderlichen Authentifizierung hinzu.
 3. Wählen Sie **Tools lesen** und lassen Sie Bowra die verfügbaren Tools ermitteln und wählen Sie nur die Tools aus, die das Team benötigt.
 4. Speichern Sie die Verbindung und prüfen Sie ihren Status. Schließen Sie den Assistenten, nachdem Sie eine Adresse eingegeben oder Tools gelesen haben, fragt er zuerst **Diese Änderungen verwerfen?**
 
 Verwenden Sie nur vertrauenswürdige Dienste und Zugangsdaten mit den geringstmöglichen Rechten. Prüfen Sie bei jedem Tool, welche Informationen an den externen Dienst übertragen werden und ob dieser Änderungen ausführen kann. In einer Cloud-Bereitstellung muss der Dienst über öffentliches HTTPS erreichbar sein; interne Bereitstellungen können interne Adressen verwenden.
-Wenn der Dienst OAuth verwendet, melden Sie sich mit einem Konto an, dessen zugängliche Inhalte mit dem Team geteilt werden dürfen. Agents berechtigter Mitglieder verwenden die Rechte dieses Kontos. Wählen Sie nach der Autorisierung die Tools der Quelle, speichern Sie die Auswahl und aktivieren Sie die Quelle. Filtern Sie lange Listen nach Kategorie und wählen Sie die angezeigten Ergebnisse gesammelt aus oder ab. Falls der Dienst die Rücksprungadresse ablehnt, öffnen Sie Bowhead über einen verifizierten öffentlichen HTTPS-Zugang und autorisieren Sie erneut.
+Wenn der Dienst OAuth verwendet, melden Sie sich mit einem Konto an, dessen zugängliche Inhalte mit dem Team geteilt werden dürfen. Agents berechtigter Mitglieder verwenden die Rechte dieses Kontos. Wählen Sie nach der Autorisierung die Tools der Quelle, speichern Sie die Auswahl und aktivieren Sie die Quelle. Filtern Sie lange Listen nach Kategorie und wählen Sie die angezeigten Ergebnisse gesammelt aus oder ab. Falls der Dienst die Rücksprungadresse ablehnt, öffnen Sie Bowra über einen verifizierten öffentlichen HTTPS-Zugang und autorisieren Sie erneut.
 
 ## Tools für Agents freigeben
 
@@ -37,7 +39,7 @@ Ein MCP-Dienst, der eine Autorisierung erfordert, muss autorisiert sein, bevor S
 
 ## Wenn eine Autorisierung endet
 
-Ein autorisierter Dienst funktioniert ohne Ihr Zutun weiter: Bowhead erneuert den Zugriff bei Bedarf, und zwar einmal für das ganze Team, auch wenn mehrere Unterhaltungen den Dienst gleichzeitig nutzen. Akzeptiert der Dienst die Autorisierung nicht mehr (zum Beispiel weil sie nach langer Nichtnutzung abgelaufen ist, jemand den Zugriff von Bowhead im Dienst entfernt hat oder der Dienst seinen Anmeldeserver gewechselt hat), zeigt die Karte der Quelle **Autorisierung erforderlich** und die Schaltfläche **Autorisieren**. Aufrufe aus Unterhaltungen werden dann nicht gesendet, und der Agent bittet die Person, sich an einen Teamadministrator zu wenden.
+Ein autorisierter Dienst funktioniert ohne Ihr Zutun weiter: Bowra erneuert den Zugriff bei Bedarf, und zwar einmal für das ganze Team, auch wenn mehrere Unterhaltungen den Dienst gleichzeitig nutzen. Akzeptiert der Dienst die Autorisierung nicht mehr (zum Beispiel weil sie nach langer Nichtnutzung abgelaufen ist, jemand den Zugriff von Bowra im Dienst entfernt hat oder der Dienst seinen Anmeldeserver gewechselt hat), zeigt die Karte der Quelle **Autorisierung erforderlich** und die Schaltfläche **Autorisieren**. Aufrufe aus Unterhaltungen werden dann nicht gesendet, und der Agent bittet die Person, sich an einen Teamadministrator zu wenden.
 
 Wählen Sie **Autorisieren** und melden Sie sich erneut beim Dienst an; die importierten Tools bleiben unverändert. Solange die Autorisierung aussteht, können Sie die Quelle weiterhin deaktivieren. Sobald die Quelle wieder autorisiert ist, können Sie die Tool-Liste erneut aktualisieren.
 
@@ -51,7 +53,7 @@ Wenn Sie derzeit importierte Tools abwählen, zeigt Bowra zuerst die Auswirkunge
 
 ## Jeden Aufruf bestätigen, der Daten ändern kann
 
-Wenn Ihre Bereitstellung die Aufrufbestätigung aktiviert, fragt Bowra das Mitglied, das eine Aufgabe gestartet hat, bevor ein MCP-Tool aufgerufen wird, das Daten ändern kann. Die Bestätigung erscheint in der Unterhaltung unter dem wartenden Schritt und zeigt die Tool-Quelle, das Tool, seine Beschreibung, ob das Tool Daten schreibt, Daten löscht oder keine bekannte Kategorie hat, und die vollständigen Argumente, die gesendet werden:
+Wenn Ihre Bereitstellung die Aufrufbestätigung aktiviert, fragt Bowra das Mitglied, das eine Aufgabe gestartet hat, bevor ein MCP-Tool aufgerufen wird, das Daten ändern kann. Die Bestätigung erscheint in der Unterhaltung unter dem wartenden Schritt und zeigt die Team-Verbindung, das Tool, seine Beschreibung, ob das Tool Daten schreibt, Daten löscht oder keine bekannte Kategorie hat, und die vollständigen Argumente, die gesendet werden:
 
 - **Diesen Aufruf erlauben** führt diesen Aufruf einmal mit den angezeigten Argumenten aus.
 - **In dieser Sitzung immer erlauben** erlaubt auch spätere Aufrufe desselben Tools in der aktuellen Sitzung. Die Freigabe endet mit der Sitzung oder wenn sich die Tooldefinition ändert.
@@ -77,7 +79,7 @@ Ein als nur lesend bestätigtes Tool läuft ohne Rückfrage, und ein nicht geken
 Wenn Ihre Bereitstellung n8n-Workflow-Tools aktiviert, kann eine MCP-Quelle, die mit dem instanzweiten MCP-Server von n8n verbunden ist (eine Adresse, die auf `/mcp-server/http` endet), einzelne n8n-Workflows als Tools anbieten. Jeder freigegebene Workflow führt seine veröffentlichte Version in n8n aus und wartet auf das Ergebnis, sodass er jedes Mal gleich läuft.
 
 1. Veröffentlichen Sie den Workflow in n8n und aktivieren Sie **Available in MCP**. Freigegeben werden können Workflows, die per Webhook oder Zeitplan gestartet werden.
-2. Wählen Sie in Bowhead in den Aktionen der Quelle (im **⋯**-Menü rechts auf der Karte) **n8n-Workflows**. Nicht veröffentlichte oder nicht für MCP verfügbare Workflows werden gezählt, aber nicht aufgeführt.
+2. Wählen Sie in Bowra in den Aktionen der Quelle (im **⋯**-Menü rechts auf der Karte) **n8n-Workflows**. Nicht veröffentlichte oder nicht für MCP verfügbare Workflows werden gezählt, aber nicht aufgeführt.
 3. Wählen Sie neben einem Workflow **Prüfen**. Wählen Sie die Kategorie danach, was der Workflow mit Daten tut, schreiben Sie die Beschreibung, die das Modell liest, und prüfen Sie das Eingabeschema: die Felder des Webhook-Request-Bodys. Der Entwurf listet die Felder, die die veröffentlichte Version liest; ergänzen Sie Typen und kennzeichnen Sie Pflichtfelder.
 4. Wählen Sie **Freigeben**. Ab der nächsten Aufgabe ist der Workflow ein Tool.
 
@@ -90,4 +92,4 @@ Gut zu wissen:
 - Nur lesende Workflows laufen ohne Rückfrage, auch in geplanten Aufgaben. Workflows, die Daten schreiben oder löschen, fragen bei jeder Ausführung das Mitglied, das die Aufgabe gestartet hat, und setzen voraus, dass die Aufrufbestätigung aktiviert ist.
 - Workflows laufen mit dem n8n-Konto, mit dem die Quelle autorisiert wurde. Gewähren Sie auf Nachfrage von n8n nur das Lesen von Workflows, das Ausführen von Workflows und das Lesen von Ausführungen.
 - Für freigegebene Workflows müssen Sie keine eigenen n8n-Tools importieren. Wenn Sie `execute_workflow` importieren, kann der Assistent jeden für MCP verfügbaren Workflow ohne Ihre Freigabe ausführen; lassen Sie es daher abgewählt.
-- n8n begrenzt MCP-Anfragen von einer Adresse (standardmäßig 100 pro 5 Minuten). Bowhead bleibt unter diesem Limit; ein n8n-Administrator kann es mit `N8N_MCP_SERVER_RATE_LIMIT` erhöhen.
+- n8n begrenzt MCP-Anfragen von einer Adresse (standardmäßig 100 pro 5 Minuten). Bowra bleibt unter diesem Limit; ein n8n-Administrator kann es mit `N8N_MCP_SERVER_RATE_LIMIT` erhöhen.

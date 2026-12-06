@@ -2,7 +2,7 @@
 
 Codeausführung benötigt eine separat eingerichtete, kompatible Sandbox und einen Executor. Die Community-Quellcodevorschau allein ist keine validierte Laufzeitbereitstellung. Die folgenden Grenzen beschreiben den unterstützten Isolationsvertrag; Betreiber müssen ihn mit der tatsächlich installierten Laufzeit prüfen.
 
-Team-Eigentümer und Administratoren ändern Standard- und Maximallaufzeit unter **Team-Einstellungen › Agents › Laufzeitlimits › Sandbox-Berechnungen**. Die angezeigte Bereitstellungsgrenze darf nicht überschritten werden. Änderungen gelten nach dem Speichern für neue Aufgaben. Mit **Bereitstellungsstandard verwenden**, Prüfung und Speichern übernehmen Sie wieder die Standardwerte. Laufende Aufgaben behalten ihre ursprünglichen Grenzen.
+Team-Eigentümer und Administratoren ändern Standard- und Maximallaufzeit unter **Team-Einstellungen › Laufzeitlimits › Sandbox-Berechnungen**. Die angezeigte Bereitstellungsgrenze darf nicht überschritten werden. Änderungen gelten nach dem Speichern für neue Aufgaben. Mit **Bereitstellungsstandard verwenden**, Prüfung und Speichern übernehmen Sie wieder die Standardwerte. Laufende Aufgaben behalten ihre ursprünglichen Grenzen.
 
 Eine isolierte Berechnung fordert standardmäßig 120 Sekunden an; die voreingestellte Obergrenze der Bereitstellung beträgt 600 Sekunden. Administratoren können beides anpassen. Ein Ausführungs-Timeout bedeutet, dass die angeforderte Zeit abgelaufen ist. Ein nicht erreichbarer Executor weist auf eine fehlgeschlagene Verbindung hin. Ist Antwort oder Bereinigung unbestätigt, bleibt das Ergebnis unbekannt: Prüfen Sie den ursprünglichen Lauf vor einem erneuten Versuch. Mehr Zeit repariert keinen ausgefallenen Dienst.
 

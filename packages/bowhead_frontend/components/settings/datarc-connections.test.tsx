@@ -3,6 +3,7 @@
  * No backend/stack: the API module is mocked, while real zh-CN/en-US catalogs
  * verify the user-facing copy and the shared diagnostic disclosure.
  */
+import { useState } from "react";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -41,6 +42,17 @@ vi.mock("@/lib/use-error-diagnostics-capability", () => ({
 import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { SettingsHeaderHost } from "./settings-shell";
 import { SettingsDatarcConnections } from "./datarc-connections";
+
+/** Embedded in the 团队连接 list, which asks for the add dialog through `addRequest`. */
+function EmbeddedHost({ onCount }: { onCount: (count: number) => void }) {
+  const [request, setRequest] = useState(0);
+  return (
+    <SettingsHeaderHost header={<SettingsPageHeader title="连接" />}>
+      <button type="button" onClick={() => setRequest((value) => value + 1)}>open add</button>
+      <SettingsDatarcConnections embedded addRequest={request} onCount={onCount} />
+    </SettingsHeaderHost>
+  );
+}
 
 /** The page as its route draws it: the route's head carries the page's Add action. */
 function HeadedPage() {
@@ -126,6 +138,18 @@ describe("SettingsDatarcConnections", () => {
     ).toBeTruthy();
     expect(screen.getByText(/••••wxyz/)).toBeTruthy();
     expect(screen.getByText("https://demo.datarc.cn")).toBeTruthy();
+  });
+
+  it("embedded in 团队连接, leaves the head alone, opens its add dialog on request and reports its count", async () => {
+    listConnectionsMock.mockResolvedValue([_CONN]);
+    const onCount = vi.fn();
+    renderIntl(<EmbeddedHost onCount={onCount} />);
+    expect(await screen.findByText("prod")).toBeTruthy();
+    await waitFor(() => expect(onCount).toHaveBeenLastCalledWith(1));
+    expect(screen.queryByText("+ 添加数据源")).toBeNull();
+    expect(screen.queryByText("配置北极九章")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "open add" }));
+    expect(await screen.findByText("配置北极九章")).toBeTruthy();
   });
 
   it("chooses the source type before opening its configuration", async () => {

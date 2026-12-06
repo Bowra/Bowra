@@ -33,14 +33,14 @@ DOMAINS = {
     "team_run_limits": ConfigurationDomain(
         "settings-team-administration",
         "team",
-        "/team/settings/subagents/",
+        "/team/settings/run-limits/",
         "Team Agent loop limits: turn duration, model steps, tool calls, model calls per turn and model-call time; restore Team defaults. "
         "Deployment ceilings remain effective.",
     ),
     "team_execution_limits": ConfigurationDomain(
         "settings-team-administration",
         "team",
-        "/team/settings/subagents/",
+        "/team/settings/run-limits/",
         "Team sandbox execution durations and output sizes, HTML report size, and per-member storage by tier; restore deployment defaults.",
     ),
     "team_model_config": ConfigurationDomain(

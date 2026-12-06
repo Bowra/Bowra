@@ -453,6 +453,271 @@ def test_manual_draft_v2_saves_and_resumes_only_in_its_space(draft_setup, monkey
         assert recovered.json()["actions"]["edit"] is False
 
 
+def _add_spaces(user_store: UserStore, owner: User, *space_ids: str) -> None:
+    now = _now()
+    with sqlite3.connect(user_store.db_path) as connection:
+        for space_id in space_ids:
+            connection.execute(
+                "INSERT INTO workspaces(id,team_id,name,created_at,updated_at) VALUES (?,?,?,?,?)",
+                (space_id, owner.team_id, space_id, now, now),
+            )
+            connection.execute(
+                "INSERT INTO workspace_members(workspace_id,user_id,role,joined_at) VALUES (?,?,?,?)",
+                (space_id, owner.id, "member", now),
+            )
+        connection.commit()
+
+
+def _activate_release_semantics(user_store: UserStore) -> None:
+    with sqlite3.connect(user_store.db_path) as db:
+        db.execute("UPDATE team_subagent_schema_meta SET release_semantics_activated_at=? WHERE singleton=1", ("2026-09-07T00:00:00+00:00",))
+
+
+def _create_canvas_agent(client: TestClient, definition: dict[str, object], *, purpose: str = "分析销售") -> tuple[dict, dict]:
+    """Save, validate and create a Canvas draft as the creation card does; returns the reviewed draft and the result."""
+    headers = {"Idempotency-Key": f"canvas-{definition['name']}", "X-Space-Id": "ws_a"}
+    opened = client.post(_BASE, headers=headers, json={"schema_version": 2, "source_mode": "manual", "purpose": purpose})
+    assert opened.status_code == 201, opened.text
+    saved = client.patch(
+        f"{_BASE}/{opened.json()['draft_id']}",
+        headers={"X-Space-Id": "ws_a", "If-Match": opened.json()["etag"]},
+        json={"schema_version": 2, "purpose": purpose, "definition": definition},
+    )
+    assert saved.status_code == 200, saved.text
+    reviewed = client.post(f"{_BASE}/{opened.json()['draft_id']}/validate", headers={"X-Space-Id": "ws_a", "If-Match": saved.json()["etag"]})
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["actions"]["create"] is True, reviewed.text
+    created = client.post(
+        f"{_BASE}/{opened.json()['draft_id']}/create",
+        headers={"X-Space-Id": "ws_a", "If-Match": reviewed.json()["etag"]},
+        json={"schema_version": 2, "mutation_id": reviewed.json()["mutation_id"], "acknowledged_warning_codes": []},
+    )
+    assert created.status_code == 201, created.text
+    return reviewed.json(), created.json()
+
+
+def _released_definition(user_store: UserStore, agent_id: str) -> dict:
+    with sqlite3.connect(user_store.db_path) as db:
+        row = db.execute("SELECT definition_json FROM team_subagent_revision WHERE subagent_id=?", (agent_id,)).fetchone()
+    assert row is not None
+    return json.loads(row[0])
+
+
+@pytest.mark.parametrize("model", ["omitted", None, "", "  "])
+def test_canvas_draft_without_a_model_creates_an_agent_on_the_team_default(draft_setup, model) -> None:
+    """Creation no longer pins a model (IA P3 F1): unset, null or blank all mean the Team default role."""
+    from bowhead_core.agent_model_policy import TEAM_SUBAGENT_DEFAULT_MODEL_ROLE
+    from bowhead_core.subagent import revision_llm_agent_type
+
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _activate_release_semantics(user_store)
+    _add_spaces(user_store, owner, "ws_a")
+    definition: dict[str, object] = {
+        "name": "sales-default-model",
+        "display_name": "销售助手",
+        "description": "分析每周销售",
+        "system_prompt": "Analyze weekly sales using available evidence.",
+        "tool_refs": ["bi_query"],
+        "output_schema": None,
+        "output_schema_text": "",
+        "visibility": "creator_only",
+    }
+    if model != "omitted":
+        definition["model"] = model
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        reviewed, created = _create_canvas_agent(client, definition)
+    assert reviewed["definition"]["model"] is None
+    released = _released_definition(user_store, created["definition_id"])
+    assert released["model"] is None
+    assert revision_llm_agent_type("team", released) == TEAM_SUBAGENT_DEFAULT_MODEL_ROLE
+
+
+def test_canvas_draft_keeps_an_explicit_model(draft_setup) -> None:
+    """A model the draft already carries (an older draft, or one Coach set) is still honoured."""
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _activate_release_semantics(user_store)
+    _add_spaces(user_store, owner, "ws_a")
+    definition = {
+        "name": "sales-pinned-model",
+        "display_name": "销售助手",
+        "description": "分析每周销售",
+        "system_prompt": "Analyze weekly sales using available evidence.",
+        "tool_refs": ["bi_query"],
+        "model": "analyst",
+        "output_schema_text": "",
+        "visibility": "creator_only",
+    }
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        _reviewed, created = _create_canvas_agent(client, definition)
+    assert _released_definition(user_store, created["definition_id"])["model"] == "analyst"
+
+
+def _canvas_definition(name: str) -> dict[str, object]:
+    return {
+        "name": name,
+        "display_name": "销售助手",
+        "description": "分析每周销售",
+        "system_prompt": "Analyze weekly sales using available evidence.",
+        "tool_refs": ["bi_query"],
+        "output_schema_text": "",
+    }
+
+
+@pytest.mark.parametrize("visibility", ["omitted", None, "", "private", "Creator-Only"])
+def test_canvas_draft_without_a_visibility_validates_and_creates(draft_setup, visibility) -> None:
+    """Omitted, null and legacy visibilities read as creator_only, the only creation audience."""
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _activate_release_semantics(user_store)
+    _add_spaces(user_store, owner, "ws_a")
+    definition = _canvas_definition("sales-visibility")
+    if visibility != "omitted":
+        definition["visibility"] = visibility
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        reviewed, created = _create_canvas_agent(client, definition)
+    assert reviewed["definition"]["visibility"] == "creator_only"
+    assert created["visibility"] == "creator_only"
+    agent = _run(user_store.get_team_subagent(owner.team_id, created["definition_id"]))
+    assert agent is not None and agent.visibility == "creator_only"
+
+
+def test_stored_canvas_draft_with_a_null_visibility_reads_validates_and_creates(draft_setup) -> None:
+    """A draft row an older writer saved with a null visibility resumes, validates and creates."""
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _activate_release_semantics(user_store)
+    _add_spaces(user_store, owner, "ws_a")
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        opened = client.post(
+            _BASE,
+            headers={"Idempotency-Key": "canvas-null-visibility", "X-Space-Id": "ws_a"},
+            json={"schema_version": 2, "source_mode": "manual", "purpose": "分析销售"},
+        ).json()
+        _run(
+            draft_store.save_manual_draft(
+                opened["draft_id"],
+                team_id=owner.team_id,
+                owner_user_id=owner.id,
+                workspace_id="ws_a",
+                expected_version=opened["version"],
+                purpose="分析销售",
+                definition={**_canvas_definition("sales-null-visibility"), "visibility": None},
+                text_only_confirmed=False,
+            )
+        )
+        resumed = client.get(f"{_BASE}/{opened['draft_id']}?schema_version=2", headers={"X-Space-Id": "ws_a"})
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["definition"]["visibility"] == "creator_only"
+        reviewed = client.post(f"{_BASE}/{opened['draft_id']}/validate", headers={"X-Space-Id": "ws_a", "If-Match": resumed.json()["etag"]})
+        assert reviewed.status_code == 200, reviewed.text
+        assert reviewed.json()["actions"]["create"] is True, reviewed.text
+        created = client.post(
+            f"{_BASE}/{opened['draft_id']}/create",
+            headers={"X-Space-Id": "ws_a", "If-Match": reviewed.json()["etag"]},
+            json={"schema_version": 2, "mutation_id": reviewed.json()["mutation_id"], "acknowledged_warning_codes": []},
+        )
+    assert created.status_code == 201, created.text
+    assert created.json()["visibility"] == "creator_only"
+
+
+def test_canvas_draft_still_refuses_a_wider_visibility(draft_setup) -> None:
+    """Only the creation audience is accepted: a team-wide visibility is not read as private."""
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _add_spaces(user_store, owner, "ws_a")
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        opened = client.post(
+            _BASE,
+            headers={"Idempotency-Key": "canvas-team-visibility", "X-Space-Id": "ws_a"},
+            json={"schema_version": 2, "source_mode": "manual", "purpose": "分析销售"},
+        ).json()
+        saved = client.patch(
+            f"{_BASE}/{opened['draft_id']}",
+            headers={"X-Space-Id": "ws_a", "If-Match": opened["etag"]},
+            json={"schema_version": 2, "purpose": "分析销售", "definition": {**_canvas_definition("sales-team"), "visibility": "team_wide"}},
+        )
+    assert saved.status_code == 422, saved.text
+
+
+def _patch_read_only_crm_connection(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from bowhead_core.openapi_tool_source import TeamToolEntry
+
+    async def load(_team_id, _store):
+        return [
+            TeamToolEntry(
+                source_id="crm",
+                advertised_name=f"teammcp.crm.{operation}",
+                dispatch_name=f"teammcp.crm.{operation}",
+                description=f"{operation} customers",
+                input_schema={"type": "object"},
+                destructive=False,
+                kind="mcp",
+                read_only_hint=True,
+                destructive_hint=False,
+            )
+            for operation in ("list", "lookup")
+        ], {"crm": SimpleNamespace(name="CRM", updated_at="v1")}
+
+    monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", load)
+
+
+_CRM_DEFINITION = {
+    "name": "crm-reader",
+    "display_name": "客户查询",
+    "description": "查询客户记录",
+    "system_prompt": "Look up customer records.",
+    "tool_refs": ["teammcp.crm.list", "teammcp.crm.lookup"],
+    "output_schema_text": "",
+    "visibility": "creator_only",
+}
+
+
+def test_canvas_draft_keeps_a_team_connection_as_a_connection_into_v1(draft_setup, monkeypatch) -> None:
+    """IA P3 F2: a team connection picked at creation stays one connection in v1, as Configure saves it."""
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _patch_read_only_crm_connection(monkeypatch)
+    _activate_release_semantics(user_store)
+    _add_spaces(user_store, owner, "ws_a")
+    definition = {**_CRM_DEFINITION, "team_tool_connections": ["crm", "gone", "crm"]}
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        reviewed, created = _create_canvas_agent(client, definition)
+    # A connection that no longer owns a selected Tool is dropped instead of blocking the draft.
+    assert reviewed["definition"]["team_tool_connections"] == ["crm"]
+    released = _released_definition(user_store, created["definition_id"])
+    assert released["team_tool_connections"] == ["crm"]
+    assert released["tool_refs"] == ["teammcp.crm.list", "teammcp.crm.lookup"]
+
+
+def test_canvas_draft_without_team_connections_creates_as_before(draft_setup, monkeypatch) -> None:
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _patch_read_only_crm_connection(monkeypatch)
+    _activate_release_semantics(user_store)
+    _add_spaces(user_store, owner, "ws_a")
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        reviewed, created = _create_canvas_agent(client, dict(_CRM_DEFINITION))
+    assert "team_tool_connections" not in reviewed["definition"]
+    released = _released_definition(user_store, created["definition_id"])
+    assert "team_tool_connections" not in released
+    assert released["tool_refs"] == ["teammcp.crm.list", "teammcp.crm.lookup"]
+
+
+@pytest.mark.parametrize("connections", [["bad id!"], "crm", [""], [f"c{i}" for i in range(61)]])
+def test_canvas_draft_rejects_malformed_team_connections(draft_setup, connections) -> None:
+    user_store, draft_store, schema_store, owner, _other = draft_setup
+    _add_spaces(user_store, owner, "ws_a")
+    with _client(user_store, draft_store, schema_store, owner) as client:
+        opened = client.post(
+            _BASE,
+            headers={"Idempotency-Key": "canvas-malformed", "X-Space-Id": "ws_a"},
+            json={"schema_version": 2, "source_mode": "manual", "purpose": "查询客户"},
+        )
+        saved = client.patch(
+            f"{_BASE}/{opened.json()['draft_id']}",
+            headers={"X-Space-Id": "ws_a", "If-Match": opened.json()["etag"]},
+            json={"schema_version": 2, "purpose": "查询客户", "definition": {**_CRM_DEFINITION, "team_tool_connections": connections}},
+        )
+    assert saved.status_code == 422, saved.text
+
+
 def test_ai_draft_converts_to_same_manual_id_and_creates_in_bound_space(draft_setup) -> None:
     user_store, draft_store, schema_store, owner, other = draft_setup
     draft = _create_ready_draft(user_store, draft_store, owner)

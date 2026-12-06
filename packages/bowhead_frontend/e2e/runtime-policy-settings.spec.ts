@@ -76,8 +76,8 @@ for (const scenario of [
       const modelsPage = page;
       page = await page.context().newPage();
       await modelsPage.close();
-      await page.goto("/team/settings/subagents/", { waitUntil: "domcontentloaded" });
-      await page.getByRole("tab", { name: /^(Run limits|运行上限)$/ }).click();
+      await page.goto("/team/settings/run-limits/", { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("heading", { level: 1, name: /^(Run limits|运行上限)$/ })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(/1000.*1000.*300/)).toBeVisible();
       const input = page.locator("#arl-model-call");
       await expect(input).toBeDisabled();
@@ -96,7 +96,6 @@ for (const scenario of [
       await input.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("model-call-time.png") });
       await page.reload();
-      await page.getByRole("tab", { name: /^(Run limits|运行上限)$/ }).click();
       await expect(page.locator("#arl-model-call")).toHaveValue("900");
       const sandboxDefault = page.locator("#execution-sandbox_default_timeout_s");
       const sandboxMaximum = page.locator("#execution-sandbox_max_timeout_s");
@@ -131,7 +130,6 @@ for (const scenario of [
       expect(executionWrites[0]).toMatchObject({ limits: { sandbox_default_timeout_s: 240, sandbox_max_timeout_s: 500, sandbox_output_max_bytes: 12582912, html_max_bytes: 8388608 }, expected_version: "default" });
       await expect(executionSave).toBeHidden();
       await page.reload();
-      await page.getByRole("tab", { name: /^(Run limits|运行上限)$/ }).click();
       await expect(page.locator("#execution-html_max_bytes")).toHaveValue("8");
       await expect(page.locator("#execution-sandbox_default_timeout_s")).toHaveValue("240");
       await expect(sandboxOutputMaximum).toHaveValue("12");

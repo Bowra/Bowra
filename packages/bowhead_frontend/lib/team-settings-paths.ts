@@ -5,6 +5,7 @@ export const TEAM_SETTINGS_PATH_TABS = [
   "people",
   "workspaces",
   "llm",
+  "run-limits",
   "datasource",
   "integrations",
   "email-service",
@@ -24,6 +25,7 @@ const TEAM_SETTINGS_ROUTE_SEGMENTS: Partial<Record<TeamSettingsPathTab, string>>
   people: "people",
   workspaces: "spaces",
   llm: "models",
+  "run-limits": "run-limits",
   datasource: "datasource",
   integrations: "integrations",
   "email-service": "email-service",
@@ -57,13 +59,11 @@ export function modelSettingsOverviewPath(tab: "connections" | "assignments" = "
   return `${teamSettingsPath("llm")}#${tab}`;
 }
 
-/** Team settings › Agents: the built-in Agent list (its default tab). */
-export const BUILTIN_SUBAGENTS_SETTINGS_PATH = "/team/settings/subagents/";
-
 /**
- * Built-in Agents the static export renders a configuration page for, in the manifest listing order
- * (`listed_system_agents()`; a gateway test keeps the two in step). A name missing here has no page in the
- * static export, so add new built-in Agents here in the same change as their manifest listing.
+ * Built-in Agents the static export renders a configuration page for (`/agents/manage/builtin/<name>/`, and a redirect
+ * from the former `/team/settings/subagents/<name>/`), in the manifest listing order (`listed_system_agents()`; a
+ * gateway test keeps the two in step). A name missing here has no page in the static export, so add new built-in Agents
+ * here in the same change as their manifest listing.
  */
 export const BUILTIN_SUBAGENT_NAMES = [
   "configuration-agent",
@@ -76,8 +76,3 @@ export const BUILTIN_SUBAGENT_NAMES = [
   "kb-analyst",
   "marketing-analyst",
 ] as const;
-
-/** One built-in Agent's configuration page. */
-export function builtinSubagentSettingsPath(name: string): string {
-  return `${BUILTIN_SUBAGENTS_SETTINGS_PATH}${encodeURIComponent(name)}/`;
-}

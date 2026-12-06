@@ -273,25 +273,30 @@ export function SpaceDetailDrawer({
   const joinedOn = (member: SpaceMemberRow) => (member.joined_at ? formatDate(member.joined_at, locale) : "") || "—";
   const roleOptions = SPACE_ROLES.map((value) => ({ value, label: roleLabel(value) }));
 
+  const reasonId = (member: SpaceMemberRow) => `${idBase}-role-reason-${member.user_id}`;
+  /**
+   * Why the row is locked, shown on the row (a tooltip is not readable on touch screens). An archived Space says so once
+   * above the roster, so its rows keep the reason for screen readers only.
+   */
+  const lockNote = (member: SpaceMemberRow) => {
+    const reason = lockedReason(member);
+    if (!reason) return null;
+    return <span id={reasonId(member)} className={archived ? "sr-only" : "space-drawer-lock"}>{reason}</span>;
+  };
   const roleSelect = (member: SpaceMemberRow) => {
     const name = memberName(member);
     const reason = lockedReason(member);
-    const reasonId = `${idBase}-role-reason-${member.user_id}`;
     return (
-      <>
-        <Select
+      <Select
           aria-label={t("role_for", { name })}
           size="sm"
           width="auto"
           value={member.role}
           options={roleOptions}
           disabled={Boolean(reason) || pending !== null}
-          disabledReasonId={reason ? reasonId : undefined}
-          title={reason ?? undefined}
+          disabledReasonId={reason ? reasonId(member) : undefined}
           onValueChange={(value) => changeRole(member, value as SpaceRole)}
         />
-        {reason ? <span id={reasonId} className="sr-only">{reason}</span> : null}
-      </>
     );
   };
   const rowMenu = (member: SpaceMemberRow) => {
@@ -378,11 +383,12 @@ export function SpaceDetailDrawer({
           meta={<span className="ui-tabular">{t("joined_on", { date: joinedOn(member) })}</span>}
           status={roleSelect(member)}
           actions={rowMenu(member)}
+          detail={lockNote(member) ?? undefined}
         />
       ))}
     </ListRows>
   ) : (
-    <Table label={t("roster_label", { name: space.name })} className="space-drawer-table" fixed columns={[null, "8.5rem", "6.5rem", "3rem"]}>
+    <Table label={t("roster_label", { name: space.name })} className="space-drawer-table" fixed columns={[null, "7rem", "8rem", "3rem"]}>
       <thead>
         <tr>
           <th scope="col">{t("col_person")}</th>
@@ -394,7 +400,7 @@ export function SpaceDetailDrawer({
       <tbody>
         {members.map((member) => (
           <TableRow key={member.user_id}>
-            <td>{person(member)}</td>
+            <td>{person(member)}{lockNote(member)}</td>
             <td>{roleSelect(member)}</td>
             <td className="ui-tabular space-drawer-muted">{joinedOn(member)}</td>
             <TableActionsCell>{rowMenu(member)}</TableActionsCell>

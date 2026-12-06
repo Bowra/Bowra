@@ -1,18 +1,20 @@
-# Add a team MCP tool
+# Connect a team MCP server
 
-Team owners and administrators can add an MCP tool in **Capability Center → Tools → Manage team Tool connections** so team Agents can use selected capabilities from an external service. You add an MCP service and selected tools from it; this does not automatically grant team members access to an account in that service.
+Team owners and administrators can add an MCP server as a team connection in **Capability Center → Connections → Team Connections** so team Agents can use selected capabilities from an external service. You add an MCP service and selected tools from it; this does not automatically grant team members access to an account in that service.
 
-If each member should use their own account at the service instead of a shared one, members can sign in on **My Connections**; see [Connect a personal MCP service](personal-mcp.en-US.md).
+**Team Connections** is one list: MCP servers and OpenAPI documents first, each row marked with its kind, then the built-in services. Search by name or tool, or use **Kind** to show one kind only.
+
+If each member should use their own account at the service instead of a shared one, members can sign in on **Connections → My Connections**; see [Connect a personal MCP service](personal-mcp.en-US.md).
 
 ## Add an MCP service and select tools
 
-1. Open **Capability Center → Tools → Manage team Tool connections** and, on the **External tool sources** tab, select **Add MCP tool**.
-2. Select **MCP server** and enter its address. If the service requires authentication, enter credentials or complete authorization when prompted.
+1. Open **Capability Center → Connections → Team Connections**, select **Add connection** at the top right, then select **MCP server** under **Connect your own**.
+2. The wizard opens with **MCP server** already selected. Enter its address. If the service requires authentication, enter credentials or complete authorization when prompted.
 3. Select **Read tools** and wait for Bowra to load the tools offered by the service, then select the tools your team Agents need.
 4. Enter a source name and confirm. You can then view the source, test its connection, disable it, or edit it from the tools list. If you close the wizard after entering an address or reading tools, it first asks **Discard these changes?**
 
 Saved credentials cannot be read back or displayed. Connect only trusted services and use least-privilege credentials. Cloud deployments require public HTTPS addresses; internal deployments may use internal addresses.
-If the service uses OAuth, sign in with an account whose accessible content can be shared with the team. Eligible members’ Agents use that account’s permissions. After authorization, select **Choose Tools** on the source, save the selection, then turn on the source. To narrow a long list, filter by category and select or clear the shown results. If the service rejects the return address, open Bowhead through a verified HTTPS public entry and authorize again.
+If the service uses OAuth, sign in with an account whose accessible content can be shared with the team. Eligible members’ Agents use that account’s permissions. After authorization, select **Choose Tools** on the source, save the selection, then turn on the source. To narrow a long list, filter by category and select or clear the shown results. If the service rejects the return address, open Bowra through a verified HTTPS public entry and authorize again.
 
 ## Manage added tools
 
@@ -35,7 +37,7 @@ An MCP service that requires authorization must be authorized before you can ref
 
 ## When an authorization ends
 
-An authorized service keeps working without you: Bowhead renews its access when needed, once for the whole team even when several conversations use the service at the same time. If the service stops accepting the authorization (for example, it expired after a long time unused, someone removed Bowhead's access in the service, or the service changed its sign-in server), the source's card shows **Needs authorization** with an **Authorize** button. Calls from conversations are then not sent, and the Agent tells the user to ask a team administrator.
+An authorized service keeps working without you: Bowra renews its access when needed, once for the whole team even when several conversations use the service at the same time. If the service stops accepting the authorization (for example, it expired after a long time unused, someone removed Bowra's access in the service, or the service changed its sign-in server), the source's card shows **Needs authorization** with an **Authorize** button. Calls from conversations are then not sent, and the Agent tells the user to ask a team administrator.
 
 Select **Authorize** and sign in to the service again; the imported tools stay as they are. While the authorization is pending you can still turn the source off. **Refresh Tool List** is available again once the source is authorized.
 
@@ -51,7 +53,7 @@ If the source is used by team Agents, running tasks, or schedules, review the im
 
 ## Confirm each call that can change data
 
-When your deployment turns on call confirmation, Bowhead asks the member who started a task before it calls an MCP tool that may change data. The confirmation appears in the conversation under the waiting step and shows the tool source, the tool, its description, whether the tool writes data, deletes data or has no known category, and the complete arguments that will be sent:
+When your deployment turns on call confirmation, Bowra asks the member who started a task before it calls an MCP tool that may change data. The confirmation appears in the conversation under the waiting step and shows the team connection, the tool, its description, whether the tool writes data, deletes data or has no known category, and the complete arguments that will be sent:
 
 - **Allow This Call** runs this call once with the arguments shown.
 - **Always Allow in This Session** also allows later calls to the same tool in the current session. It ends when the session ends or the tool's definition changes.
@@ -77,7 +79,7 @@ A tool confirmed as read-only runs without asking, and an unmarked tool with a c
 When your deployment turns on n8n workflow tools, an MCP source that connects to n8n's instance-level MCP server (an address ending in `/mcp-server/http`) can offer single n8n workflows as tools. Each approved workflow runs its published version in n8n and waits for the result, so it runs the same way every time.
 
 1. In n8n, publish the workflow and turn on **Available in MCP**. Workflows started by a webhook or a schedule can be approved.
-2. In Bowhead, choose **n8n Workflows** from the source's actions (in the **⋯** menu on the right of the card). Workflows that aren't published or available in MCP are counted but not listed.
+2. In Bowra, choose **n8n Workflows** from the source's actions (in the **⋯** menu on the right of the card). Workflows that aren't published or available in MCP are counted but not listed.
 3. Select **Review** next to a workflow. Choose its category by what the workflow does to data, write the description the model reads, and check the input schema: the fields of the webhook request body. The draft lists the fields the published workflow reads; add types and mark the required ones.
 4. Select **Approve**. The workflow becomes a tool from the next task.
 
@@ -90,4 +92,4 @@ Things to know:
 - Read-only workflows run without asking, also in scheduled tasks. Workflows that write or delete data ask the member who started the task on every run, and need call confirmation to be turned on.
 - Workflows run as the n8n account the source was authorized with. When n8n asks, grant only reading workflows, running workflows and reading executions.
 - You don't need to import n8n's own tools for approved workflows to run. Importing `execute_workflow` lets the assistant run any workflow that is available in MCP without your approval, so leave it unselected.
-- n8n limits MCP requests from one address (100 per 5 minutes by default). Bowhead stays below that limit; an n8n administrator can raise it with `N8N_MCP_SERVER_RATE_LIMIT`.
+- n8n limits MCP requests from one address (100 per 5 minutes by default). Bowra stays below that limit; an n8n administrator can raise it with `N8N_MCP_SERVER_RATE_LIMIT`.

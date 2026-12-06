@@ -29,6 +29,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { fetchMe } from "@/lib/auth-api";
 import { formatDateTime } from "@/lib/locale";
 import { DatarcMark, PowerBiMark, TavilyMark } from "@/components/settings/data-source-icons";
+import { SettingsDatarcConnections } from "@/components/settings/datarc-connections";
+import { TEAM_DATA_SOURCE_FOCUS } from "@/lib/connections-paths";
 import { ShopifyToolSection } from "@/components/settings/tools/shopify-tool-section";
 import { PowerBiToolSection } from "@/components/settings/tools/powerbi-tool-section";
 import { GoogleMark, GoogleWorkspaceToolSection } from "@/components/settings/tools/google-workspace-tool-section";
@@ -88,8 +90,9 @@ import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { SourceKindBadge, SourceRow, SourceStatusToggle } from "./source-row";
 import { formatDateYMD } from "@/lib/format";
 import { DialogShell, Dialog } from "@/components/ui/dialog";
-import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
+import { FilterMenuButton } from "@/components/ui/filter-menu-button";
 import { SettingsPageHeader } from "@/components/shell/page-frame";
+import { useSettingsHeaderSlot } from "@/components/shell/settings-header-slot";
 import { AppLink } from "@/components/ui/button-link";
 import {
   AlertTriangle,
@@ -824,18 +827,22 @@ function builtinSaveErrorKey(error: unknown): BuiltinSaveErrorKey {
   return "builtin_save_error_generic";
 }
 
-type ManagerTab = "sources" | "services";
+/** The 类型 filter of the one team connection list: MCP and OpenAPI sources, or the built-in services. */
+type ConnectionKindFilter = "all" | "mcp" | "openapi" | "builtin";
+const KIND_FILTERS: readonly ConnectionKindFilter[] = ["all", "mcp", "openapi", "builtin"];
+/** A repair link for a Tool of a built-in connection (`teammcp.ibt_…`, `teammcp.pbi_…`). */
+const BUILTIN_DEPENDENCY = /^teammcp\.(ibt|pbi)_/;
 const TOOLS_PAGE = "/capabilities/tools/";
 
 /**
- * The tools page head, which the route passes to `SettingsShell` as `header`: the title stays while the team role is
- * checked and when access is denied, and the return link to the Tools catalog sits in its crumb.
+ * The 团队连接 tab's head under the Connections page title (`/connections/team/`): the description points to the Tools
+ * page, where built-in Tools are turned on or off. `ToolsManager` adds its 添加连接 action to it through the head slot.
  */
-export function ToolsSettingsHeader() {
+export function ToolsSettingsHeader({ title }: { title: string }) {
   const t = useTranslations("settings.tools");
   return (
     <SettingsPageHeader
-      title={t("title")}
+      title={title}
       description={t.rich("subtitle", {
         tools: (chunks) => <AppLink className="legacy-tools-desc-link" href={TOOLS_PAGE}>{chunks}</AppLink>,
       })}
@@ -844,15 +851,20 @@ export function ToolsSettingsHeader() {
 }
 
 /**
- * The tab a landing URL belongs to: the Google Workspace sign-in return (`?google=`) and a repair link for a Tool of
- * a built-in connection (`?dependency=teammcp.ibt_…` / `teammcp.pbi_…`) open the services tab; everything else,
- * including Team Tool Source sign-in returns (`?oauth=`), opens the sources tab.
+ * The 类型 a landing URL opens on: the Google Workspace sign-in return (`?google=`), the team data source entry
+ * (`?focus=datarc-data-source`, where the former 数据源 settings page leads) and a repair link for a Tool of a built-in
+ * connection show the built-in services; everything else, including team source sign-in returns (`?oauth=`),
+ * shows the whole list.
  */
-export function landingTab(search: string): ManagerTab {
+export function landingKind(search: string): ConnectionKindFilter {
   const params = new URLSearchParams(search);
-  if (params.has("google")) return "services";
-  const dependency = params.get("dependency") ?? "";
-  return /^teammcp\.(ibt|pbi)_/.test(dependency) ? "services" : "sources";
+  if (params.has("google") || params.get("focus") === TEAM_DATA_SOURCE_FOCUS) return "builtin";
+  return BUILTIN_DEPENDENCY.test(params.get("dependency") ?? "") ? "builtin" : "all";
+}
+
+/** Which source kind a team tool source is, for the 类型 filter. */
+function sourceKindOf(source: TeamToolSourcePublic): "mcp" | "openapi" {
+  return source.kind === "mcp" ? "mcp" : "openapi";
 }
 
 export function ToolsManager() {
@@ -880,6 +892,9 @@ export function ToolsManager() {
   }, []);
   const [powerbiCreateRequest, setPowerbiCreateRequest] = useState(0);
   const [googleCreateRequest, setGoogleCreateRequest] = useState(0);
+  // The team data source (`datarc_connection`) lists itself inside the 北极九章 family; null until it has loaded.
+  const [dataSourceAddRequest, setDataSourceAddRequest] = useState(0);
+  const [dataSourceCount, setDataSourceCount] = useState<number | null>(null);
   // Google Workspace is a single team connection; offer it in the picker only while available and not yet configured.
   const [googlePickable, setGooglePickable] = useState(false);
   const [googleConfigured, setGoogleConfigured] = useState(false);
@@ -887,10 +902,11 @@ export function ToolsManager() {
     setGooglePickable(available && !configured);
     setGoogleConfigured(available && configured);
   }, []);
-  const [tab, setTab] = useState<ManagerTab>("sources");
-  // A Google sign-in return or a repair link for a built-in connection's Tool opens the services tab.
+  const [kind, setKind] = useState<ConnectionKindFilter>("all");
+  // A Google sign-in return or a repair link for a built-in connection's Tool shows the built-in services.
   useEffect(() => {
-    if (landingTab(window.location.search) === "services") setTab("services");
+    const landing = landingKind(window.location.search);
+    if (landing !== "all") setKind(landing);
   }, []);
   const [builtinPickerQuery, setBuiltinPickerQuery] = useState("");
   const [tavilyConfigOpen, setTavilyConfigOpen] = useState(false);
@@ -902,8 +918,16 @@ export function ToolsManager() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  // A repair link searches for its Tool among the sources; a built-in connection's Tool is found by the 类型 instead.
+  const onRepairDependency = useCallback((dependency: string) => {
+    if (!BUILTIN_DEPENDENCY.test(dependency)) setQuery(dependency);
+  }, []);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  // 添加连接 › MCP 服务 or OpenAPI 文档 opens the wizard on that source kind.
+  const [createKind, setCreateKind] = useState<"mcp" | "openapi">("mcp");
+  // The chooser and the wizard it opens return focus to the head's 添加连接 button.
+  const addConnectionRef = useRef<HTMLButtonElement | null>(null);
   const [createDirty, setCreateDirty] = useState(false);
   const closeCreate = useCallback(() => {
     setCreateOpen(false);
@@ -1200,9 +1224,38 @@ export function ToolsManager() {
   const shopifyMatchesPicker = shopifyEnabled && (!builtinPickerQuery.trim() || `shopify ${shopifyText("picker_desc")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase()));
   const powerbiTools = builtinTools.filter((tool) => tool.provider === "powerbi");
   const tavilyMatchesPicker = !builtinPickerQuery.trim() || `tavily ${t("tavily_desc")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase());
-  const datarcMatchesPicker = !builtinPickerQuery.trim() || `北极九章 datarc ${t("datarc_desc")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase());
+  const datarcMatchesPicker = !builtinPickerQuery.trim() || `${t("datarc_name")} datarc ${t("datarc_source_title")} ${t("datarc_tools_title")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase());
   const powerbiMatchesPicker = !builtinPickerQuery.trim() || "power bi powerbi 语义模型 semantic model".includes(builtinPickerQuery.trim().toLowerCase());
   const googleMatchesPicker = googlePickable && (!builtinPickerQuery.trim() || `google workspace gmail drive docs sheets slides calendar ${t("google_desc")}`.toLowerCase().includes(builtinPickerQuery.trim().toLowerCase()));
+  const anyServiceMatches = tavilyMatchesPicker || datarcMatchesPicker || powerbiMatchesPicker || googleMatchesPicker || shopifyMatchesPicker;
+  const sourceKindMatches = (["mcp", "openapi"] as const).filter((kind) => {
+    const needle = builtinPickerQuery.trim().toLowerCase();
+    const text = `${kind} ${t(kind === "mcp" ? "add_connection_mcp" : "add_connection_openapi")} ${t(kind === "mcp" ? "add_connection_mcp_desc" : "add_connection_openapi_desc")}`;
+    return !needle || text.toLowerCase().includes(needle);
+  });
+  const closePicker = () => {
+    setBuiltinPickerOpen(false);
+    setBuiltinPickerQuery("");
+  };
+  // One list: the sources the 类型 and the search keep, then the built-in services the search names.
+  const shownSources = (filtered ?? []).filter((source) => kind === "all" || kind === sourceKindOf(source));
+  const serviceMatches = (text: string) => !normalizedQuery || text.toLowerCase().includes(normalizedQuery);
+  const tavilyShown = Boolean(tavily) && serviceMatches("tavily");
+  const datarcShown = datarcTools.filter((tool) => serviceMatches(`${t("datarc_name")} datarc ${t("datarc_tools_title")} ${tool.display_name} ${tool.endpoint}`));
+  // 北极九章 is one family of two kinds: the team data source every conversation queries, and the Tool connections
+  // Agents pick. The family stays mounted while hidden, so the data source keeps its dialogs and count.
+  const datarcFamilyShown = serviceMatches(`${t("datarc_name")} datarc ${t("datarc_source_title")}`) || datarcShown.length > 0;
+  const powerbiShown = serviceMatches(`power bi powerbi ${powerbiTools.map((tool) => tool.display_name).join(" ")}`);
+  const shopifyShown = serviceMatches(`shopify ${shopifyTools.map((tool) => tool.display_name).join(" ")}`);
+  const googleShown = serviceMatches("google workspace");
+  const servicesShown = (tavilyShown ? 1 : 0) + datarcShown.length + (datarcFamilyShown ? dataSourceCount ?? 0 : 0)
+    + (powerbiShown ? powerbiTools.length : 0)
+    + (shopifyEnabled && shopifyShown ? shopifyTools.length : 0) + (googleConfigured && googleShown ? 1 : 0);
+  const sourcesVisible = kind !== "builtin" && shownSources.length > 0;
+  // The services stay mounted while hidden: their sections read their own state and callback notices once.
+  const servicesVisible = kind === "builtin" || (kind === "all" && (servicesShown > 0 || datarcFamilyShown));
+  const nothingYet = builtinLoaded && (data?.length ?? 0) === 0 && servicesCount === 0 && dataSourceCount === 0;
+  const kindOptions = KIND_FILTERS.map((value) => ({ value, label: t(`kind_${value}`) }));
   const saveTavily = async (key: string) => {
     setBusy(true);
     setBuiltinSaveError(null);
@@ -1292,232 +1345,252 @@ export function ToolsManager() {
           : null
     : null;
 
+  // One 添加连接 in the page head: the chooser offers MCP 服务, OpenAPI 文档 and the built-in services.
+  useSettingsHeaderSlot({
+    actions: (
+      <Button ref={addConnectionRef} variant="primary" onClick={() => setBuiltinPickerOpen(true)} data-testid="add-team-connection">
+        <CharIconText ch="＋">{t("add_connection")}</CharIconText>
+      </Button>
+    ),
+  });
+
   return (
     <div data-testid="tools-manager" className="legacy-ai-tools-root ai-tools">
-      <CapabilityRepairContext kind="tool" onDependency={setQuery} />
+      <CapabilityRepairContext kind="tool" onDependency={onRepairDependency} />
 
       {error ? <Notice tone="error">{error}</Notice> : null}
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as ManagerTab)}>
-        <TabList appearance="underline" className="legacy-tools-tabs">
-          <Tab value="sources" className={tab === "sources" ? "is-active" : undefined}>
-            {t("tab_sources")}{data ? <span className="legacy-tools-tab-count">{data.length}</span> : null}
-          </Tab>
-          <Tab value="services" className={tab === "services" ? "is-active" : undefined}>
-            {t("tab_services")}{builtinLoaded ? <span className="legacy-tools-tab-count">{servicesCount}</span> : null}
-          </Tab>
-        </TabList>
-        {/* Both panels stay mounted: the service sections load their own state and read their callback notices once. */}
-        <TabPanel value="services" keepMounted as="section">
-          <div className="legacy-tools-panel-bar">
-            <p className="ui-section-desc legacy-tools-panel-desc">{t("services_desc")}</p>
-            <Button variant="secondary" onClick={() => setBuiltinPickerOpen(true)}>
-              <CharIconText ch="＋">{t("new_builtin")}</CharIconText>
-            </Button>
-          </div>
-
-          {tavily ? <div className="legacy-ai-tools-builtin ai-tools-builtin">
-            <TavilyMark />
-            <div className="legacy-ai-flex1"><strong>Tavily</strong><div className="legacy-ai-tools-builtin-desc ai-tools-builtin-desc">{t("tavily_desc")}</div></div>
-            <RowActionsMenu
-              label={t("more_actions_for", { name: "Tavily" })}
-              actions={[{ id: "edit", label: t("action_edit"), onSelect: () => setTavilyConfigOpen(true) }]}
+      {data && !nothingYet ? (
+        <div className="legacy-tools-toolbar" role="search">
+          <div className="legacy-ai-tools-search ai-tools-search">
+            <span className="legacy-ai-tools-search-icon ai-tools-search-icon">
+              <Search size={15} />
+            </span>
+            <input
+              type="search"
+              name="tool_source_search"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("search_ph")}
+              aria-label={t("search_ph")}
+              className="ui-input legacy-input-tools legacy-ai-tools-search-input ai-tools-search-input"
             />
-            <SourceStatusToggle on={tavily.status === "enabled"} busy={rowBusy === "tavily"} label={t("toggle_tavily")} onToggle={() => void toggleTavily()} />
-          </div> : null}
-
-          {datarcTools.map((tool) => <div key={tool.id} className={`legacy-ai-tools-builtin ai-tools-builtin${tool.status === "enabled" ? "" : " is-off"}`}>
-            <DatarcMark />
-            <div className="legacy-ai-flex1 legacy-ai-min0">
-              <strong>{tool.display_name}</strong>
-              <div className="legacy-ai-tools-builtin-desc is-clip ai-tools-builtin-desc">{tool.endpoint}{tool.key_hint ? ` · ${t("datarc_key_hint", { hint: tool.key_hint })}` : ""}</div>
-            </div>
-            <RowActionsMenu
-              label={t("more_actions_for", { name: tool.display_name })}
-              actions={[
-                { id: "edit", label: t("action_edit"), onSelect: () => openDatarcConfig(tool) },
-                { id: "delete", label: t("action_delete"), danger: true, onSelect: () => setDatarcDeleteTarget(tool) },
-              ]}
-            />
-            <SourceStatusToggle on={tool.status === "enabled"} busy={rowBusy === tool.id} label={t("toggle_datarc", { name: tool.display_name })} onToggle={() => void toggleDatarc(tool)} />
-          </div>)}
-
-          {shopifyEnabled ? <ShopifyToolSection tools={shopifyTools} createRequest={shopifyCreateRequest} onChanged={refresh} /> : null}
-          <PowerBiToolSection tools={powerbiTools} createRequest={powerbiCreateRequest} onChanged={refresh} />
-          <GoogleWorkspaceToolSection createRequest={googleCreateRequest} onAvailableChange={onGoogleAvailability} />
-          {builtinLoaded && servicesCount === 0 ? <div className="legacy-ai-tools-nomatch ai-tools-nomatch">{t("services_empty")}</div> : null}
-        </TabPanel>
-
-        <TabPanel value="sources" keepMounted as="section">
-          <div className="legacy-tools-panel-bar">
-            <p className="ui-section-desc legacy-tools-panel-desc">
-              {data ? t("sources_count", { sources: data.length, tools: importedOperations }) : t("sources_desc")}
-            </p>
-            <Button variant="primary" onClick={() => setCreateOpen(true)}>
-              <CharIconText ch="＋">{t("new_source")}</CharIconText>
-            </Button>
           </div>
+          <FilterMenuButton
+            value={kind}
+            options={kindOptions}
+            onChange={(value) => setKind(value as ConnectionKindFilter)}
+            format={(value) => t("kind_filter", { value })}
+            menuLabel={t("kind_menu")}
+            active={kind !== "all"}
+            testId="team-connections-kind-filter"
+          />
+          <span className="legacy-tools-toolbar-count" aria-live="polite">
+            {t("connections_summary", { count: data.length + servicesCount + (dataSourceCount ?? 0), tools: importedOperations })}
+          </span>
+        </div>
+      ) : null}
 
-          {data && data.length > 0 ? (
-            <div className="legacy-ai-tools-search ai-tools-search">
-              <span className="legacy-ai-tools-search-icon ai-tools-search-icon">
-                <Search size={15} />
+      {oauthNotice ? (
+        <div className="legacy-ai-mb12">
+          <Notice tone={oauthNotice.status === "error" ? "error" : oauthNotice.reason ? "info" : "success"}>
+            {oauthNotice.status === "error"
+              ? t(oauthNotice.reason === "denied" ? "oauth_denied" : oauthNotice.reason === "expired" ? "oauth_expired" : "oauth_error")
+              : oauthNeedsRefresh
+                ? t(oauthNotice.reason === "no_tools" ? "oauth_no_tools" : "oauth_discovery_failed")
+                : oauthChooseNext
+                  ? t("oauth_success_choose", { name: oauthNoticeSource.name })
+                  : t("oauth_success")}
+            {oauthNoticeAction ? (
+              <span className="legacy-tools-notice-action">
+                <Button size="sm" variant="secondary" onClick={(event) => oauthNoticeAction.open(event.currentTarget)}>
+                  {t(oauthNoticeAction.label)}
+                </Button>
               </span>
-              <input
-                type="search"
-                name="tool_source_search"
-                autoComplete="off"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("search_ph")}
-                aria-label={t("search_ph")}
-                className="ui-input legacy-input-tools legacy-ai-tools-search-input ai-tools-search-input"
+            ) : null}
+          </Notice>
+        </div>
+      ) : null}
+
+      {refreshNotice ? (
+        <div className="legacy-ai-mb12">
+          <Notice tone="success">
+            {t("refresh_success", {
+              name: refreshNotice.name,
+              added: refreshNotice.result.added.length,
+              removed: refreshNotice.result.removed.length,
+            })}
+            {(refreshNotice.result.changed?.length ?? 0) > 0
+              ? ` ${t("refresh_success_changed", { n: refreshNotice.result.changed?.length ?? 0 })}`
+              : ""}
+            {refreshNotice.result.paused_schedule_ids.length > 0
+              ? ` ${t("refresh_success_paused", { n: refreshNotice.result.paused_schedule_ids.length })}`
+              : ""}
+            {refreshNotice.offerChooseTools ? (
+              <span className="legacy-tools-notice-action">
+                {t("refresh_success_choose_hint")}{" "}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={(event) => {
+                    const current = data?.find((item) => item.id === refreshNotice.sourceId);
+                    if (current) openChooseTools(current, event.currentTarget, refreshNotice.result.added);
+                  }}
+                >
+                  {t("action_choose_tools")}
+                </Button>
+              </span>
+            ) : null}
+          </Notice>
+        </div>
+      ) : null}
+
+      {chooseNotice ? (
+        <div className="legacy-ai-mb12">
+          <Notice tone="success">
+            {t("choose_tools_success", { name: chooseNotice.name, n: chooseNotice.result.imported })}
+            {chooseNotice.result.paused_schedule_ids.length > 0
+              ? ` ${t("refresh_success_paused", { n: chooseNotice.result.paused_schedule_ids.length })}`
+              : ""}
+          </Notice>
+        </div>
+      ) : null}
+
+      {categoryNotice ? (
+        <div className="legacy-ai-mb12">
+          <Notice tone="success">{t("category_saved", { name: categoryNotice })}</Notice>
+        </div>
+      ) : null}
+
+      {busy && !data ? (
+        <LoadingSkeleton label={t("loading")} />
+      ) : nothingYet ? (
+        <EmptyState />
+      ) : null}
+
+      <section hidden={!sourcesVisible} aria-labelledby="team-connections-sources" className="legacy-tools-group">
+        <h2 id="team-connections-sources" className="ui-section-title legacy-tools-group-title">
+          {t("group_sources")}<span className="legacy-tools-tab-count">{shownSources.length}</span>
+        </h2>
+        <div className="legacy-ai-ds-list ai-card-list">
+          {shownSources.map((s) => (
+            <SourceCard
+              key={s.id}
+              source={s}
+              expanded={expanded === s.id}
+              matchingOperationIds={operationMatches.get(s.id) ?? []}
+              validateState={validateStates[s.id]}
+              busy={rowBusy === s.id}
+              toggleRef={(node) => bindSourceToggle(s.id, node)}
+              onToggleExpand={() => setExpanded((e) => (e === s.id ? null : s.id))}
+              onToggleStatus={() => void onToggleStatus(s)}
+              onOpenUsage={() =>
+                setUsageTarget({ sourceId: s.id, title: s.name })
+              }
+              onOpenOperationUsage={(operationId) =>
+                setUsageTarget({
+                  sourceId: s.id,
+                  operationId,
+                  title: `${s.name} / ${operationId}`,
+                })
+              }
+              onValidate={() => void onValidate(s)}
+              onRefresh={(returnFocusTo) => openRefresh(s, returnFocusTo)}
+              onChooseTools={(returnFocusTo) => openChooseTools(s, returnFocusTo)}
+              onConfirmCategories={toolConfirmationEnabled
+                ? (returnFocusTo) => {
+                  categoryReturnFocusRef.current = returnFocusTo;
+                  setCategoryNotice(null);
+                  setCategoryTarget(s);
+                }
+                : undefined}
+              onN8nWorkflows={s.n8n_workflows
+                ? (returnFocusTo) => {
+                  n8nReturnFocusRef.current = returnFocusTo;
+                  setN8nTarget(s);
+                }
+                : undefined}
+              onAuthorize={() => openAuthorize(s)}
+              onEdit={() => {
+                setEditError(null);
+                setEditTarget(s);
+              }}
+              onDelete={() => {
+                if (s.impact_guard_enabled) void openImpactConfirmation(s, "delete");
+                else setLegacyDeleteTarget(s);
+              }}
+            />
+          ))}
+        </div>
+      </section>
+
+      <section hidden={!servicesVisible} aria-labelledby="team-connections-services" className="legacy-tools-group">
+        <h2 id="team-connections-services" className="ui-section-title legacy-tools-group-title">
+          {t("group_services")}<span className="legacy-tools-tab-count">{servicesShown}</span>
+        </h2>
+        <p className="ui-section-desc legacy-tools-panel-desc">{t("services_desc")}</p>
+        <div hidden={!datarcFamilyShown} className="legacy-tools-family" data-testid="datarc-family">
+          <h3 className="legacy-tools-family-title">{t("datarc_name")}</h3>
+          <div className="legacy-tools-family-kind" id={TEAM_DATA_SOURCE_FOCUS}>
+            <p className="legacy-tools-family-kind-title"><strong>{t("datarc_source_title")}</strong> · {t("datarc_source_hint")}</p>
+            <SettingsDatarcConnections embedded addRequest={dataSourceAddRequest} onCount={setDataSourceCount} />
+          </div>
+          <div className="legacy-tools-family-kind">
+            <p className="legacy-tools-family-kind-title"><strong>{t("datarc_tools_title")}</strong> · {t("datarc_tools_hint")}</p>
+            {datarcShown.map((tool) => <div key={tool.id} className={`legacy-ai-tools-builtin ai-tools-builtin${tool.status === "enabled" ? "" : " is-off"}`}>
+              <DatarcMark />
+              <div className="legacy-ai-flex1 legacy-ai-min0">
+                <strong>{tool.display_name}</strong>
+                <div className="legacy-ai-tools-builtin-desc is-clip ai-tools-builtin-desc">{tool.endpoint}{tool.key_hint ? ` · ${t("datarc_key_hint", { hint: tool.key_hint })}` : ""}</div>
+              </div>
+              <RowActionsMenu
+                label={t("more_actions_for", { name: tool.display_name })}
+                actions={[
+                  { id: "edit", label: t("action_edit"), onSelect: () => openDatarcConfig(tool) },
+                  { id: "delete", label: t("action_delete"), danger: true, onSelect: () => setDatarcDeleteTarget(tool) },
+                ]}
               />
-            </div>
-          ) : null}
+              <SourceStatusToggle on={tool.status === "enabled"} busy={rowBusy === tool.id} label={t("toggle_datarc", { name: tool.display_name })} onToggle={() => void toggleDatarc(tool)} />
+            </div>)}
+            {builtinLoaded && datarcTools.length === 0 ? <div className="legacy-ai-tools-nomatch ai-tools-nomatch">{t("datarc_tools_empty")}</div> : null}
+          </div>
+        </div>
 
-          {oauthNotice ? (
-            <div className="legacy-ai-mb12">
-              <Notice tone={oauthNotice.status === "error" ? "error" : oauthNotice.reason ? "info" : "success"}>
-                {oauthNotice.status === "error"
-                  ? t(oauthNotice.reason === "denied" ? "oauth_denied" : oauthNotice.reason === "expired" ? "oauth_expired" : "oauth_error")
-                  : oauthNeedsRefresh
-                    ? t(oauthNotice.reason === "no_tools" ? "oauth_no_tools" : "oauth_discovery_failed")
-                    : oauthChooseNext
-                      ? t("oauth_success_choose", { name: oauthNoticeSource.name })
-                      : t("oauth_success")}
-                {oauthNoticeAction ? (
-                  <span className="legacy-tools-notice-action">
-                    <Button size="sm" variant="secondary" onClick={(event) => oauthNoticeAction.open(event.currentTarget)}>
-                      {t(oauthNoticeAction.label)}
-                    </Button>
-                  </span>
-                ) : null}
-              </Notice>
-            </div>
-          ) : null}
+        {tavily && tavilyShown ? <div className="legacy-ai-tools-builtin ai-tools-builtin">
+          <TavilyMark />
+          <div className="legacy-ai-flex1"><strong>Tavily</strong><div className="legacy-ai-tools-builtin-desc ai-tools-builtin-desc">{t("tavily_desc")}</div></div>
+          <RowActionsMenu
+            label={t("more_actions_for", { name: "Tavily" })}
+            actions={[{ id: "edit", label: t("action_edit"), onSelect: () => setTavilyConfigOpen(true) }]}
+          />
+          <SourceStatusToggle on={tavily.status === "enabled"} busy={rowBusy === "tavily"} label={t("toggle_tavily")} onToggle={() => void toggleTavily()} />
+        </div> : null}
 
-          {refreshNotice ? (
-            <div className="legacy-ai-mb12">
-              <Notice tone="success">
-                {t("refresh_success", {
-                  name: refreshNotice.name,
-                  added: refreshNotice.result.added.length,
-                  removed: refreshNotice.result.removed.length,
-                })}
-                {(refreshNotice.result.changed?.length ?? 0) > 0
-                  ? ` ${t("refresh_success_changed", { n: refreshNotice.result.changed?.length ?? 0 })}`
-                  : ""}
-                {refreshNotice.result.paused_schedule_ids.length > 0
-                  ? ` ${t("refresh_success_paused", { n: refreshNotice.result.paused_schedule_ids.length })}`
-                  : ""}
-                {refreshNotice.offerChooseTools ? (
-                  <span className="legacy-tools-notice-action">
-                    {t("refresh_success_choose_hint")}{" "}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={(event) => {
-                        const current = data?.find((item) => item.id === refreshNotice.sourceId);
-                        if (current) openChooseTools(current, event.currentTarget, refreshNotice.result.added);
-                      }}
-                    >
-                      {t("action_choose_tools")}
-                    </Button>
-                  </span>
-                ) : null}
-              </Notice>
-            </div>
-          ) : null}
 
-          {chooseNotice ? (
-            <div className="legacy-ai-mb12">
-              <Notice tone="success">
-                {t("choose_tools_success", { name: chooseNotice.name, n: chooseNotice.result.imported })}
-                {chooseNotice.result.paused_schedule_ids.length > 0
-                  ? ` ${t("refresh_success_paused", { n: chooseNotice.result.paused_schedule_ids.length })}`
-                  : ""}
-              </Notice>
-            </div>
-          ) : null}
+        {shopifyEnabled ? <div hidden={!shopifyShown}><ShopifyToolSection tools={shopifyTools} createRequest={shopifyCreateRequest} onChanged={refresh} /></div> : null}
+        <div hidden={!powerbiShown}><PowerBiToolSection tools={powerbiTools} createRequest={powerbiCreateRequest} onChanged={refresh} /></div>
+        <div hidden={!googleShown}><GoogleWorkspaceToolSection createRequest={googleCreateRequest} onAvailableChange={onGoogleAvailability} /></div>
+        {builtinLoaded && servicesShown === 0 && !normalizedQuery ? <div className="legacy-ai-tools-nomatch ai-tools-nomatch">{t("services_empty")}</div> : null}
+      </section>
 
-          {categoryNotice ? (
-            <div className="legacy-ai-mb12">
-              <Notice tone="success">{t("category_saved", { name: categoryNotice })}</Notice>
-            </div>
-          ) : null}
-
-          {busy && !data ? (
-            <LoadingSkeleton label={t("loading")} />
-          ) : filtered && filtered.length === 0 && (data?.length ?? 0) === 0 ? (
-            <EmptyState />
-          ) : filtered ? (
-            <div className="legacy-ai-ds-list ai-card-list">
-              {filtered.map((s) => (
-                <SourceCard
-                  key={s.id}
-                  source={s}
-                  expanded={expanded === s.id}
-                  matchingOperationIds={operationMatches.get(s.id) ?? []}
-                  validateState={validateStates[s.id]}
-                  busy={rowBusy === s.id}
-                  toggleRef={(node) => bindSourceToggle(s.id, node)}
-                  onToggleExpand={() => setExpanded((e) => (e === s.id ? null : s.id))}
-                  onToggleStatus={() => void onToggleStatus(s)}
-                  onOpenUsage={() =>
-                    setUsageTarget({ sourceId: s.id, title: s.name })
-                  }
-                  onOpenOperationUsage={(operationId) =>
-                    setUsageTarget({
-                      sourceId: s.id,
-                      operationId,
-                      title: `${s.name} / ${operationId}`,
-                    })
-                  }
-                  onValidate={() => void onValidate(s)}
-                  onRefresh={(returnFocusTo) => openRefresh(s, returnFocusTo)}
-                  onChooseTools={(returnFocusTo) => openChooseTools(s, returnFocusTo)}
-                  onConfirmCategories={toolConfirmationEnabled
-                    ? (returnFocusTo) => {
-                      categoryReturnFocusRef.current = returnFocusTo;
-                      setCategoryNotice(null);
-                      setCategoryTarget(s);
-                    }
-                    : undefined}
-                  onN8nWorkflows={s.n8n_workflows
-                    ? (returnFocusTo) => {
-                      n8nReturnFocusRef.current = returnFocusTo;
-                      setN8nTarget(s);
-                    }
-                    : undefined}
-                  onAuthorize={() => openAuthorize(s)}
-                  onEdit={() => {
-                    setEditError(null);
-                    setEditTarget(s);
-                  }}
-                  onDelete={() => {
-                    if (s.impact_guard_enabled) void openImpactConfirmation(s, "delete");
-                    else setLegacyDeleteTarget(s);
-                  }}
-                />
-              ))}
-              {filtered.length === 0 ? <div className="legacy-ai-tools-nomatch ai-tools-nomatch">{t("no_match")}</div> : null}
-            </div>
-          ) : null}
-        </TabPanel>
-      </Tabs>
+      {builtinLoaded && !nothingYet && !sourcesVisible && !servicesVisible ? (
+        <div className="legacy-ai-tools-nomatch ai-tools-nomatch">{t("no_match")}</div>
+      ) : null}
 
 
       {createOpen ? (
         <DialogShell
           onClose={requestCloseCreate}
           label={t("new_source_dialog_label")}
+          returnFocusRef={addConnectionRef}
           mount="inline"
           backdropClassName="legacy-tools-create-backdrop"
           panelClassName="legacy-tools-create-panel"
         >
           <CreateToolCard
             presets={connectorPresets}
+            kindHint={createKind}
             manageStepFocus
             onClose={requestCloseCreate}
             onDirtyChange={setCreateDirty}
@@ -1530,26 +1603,34 @@ export function ToolsManager() {
         </DialogShell>
       ) : null}
 
-      {builtinPickerOpen ? <Dialog title={t("builtin_picker_title")} onClose={() => { setBuiltinPickerOpen(false); setBuiltinPickerQuery(""); }}>
-        <p className="legacy-tools-dialog-lead">{t("builtin_picker_subtitle")}</p>
+      {builtinPickerOpen ? <Dialog title={t("add_connection")} onClose={closePicker} returnFocusRef={addConnectionRef}>
+        <p className="legacy-tools-dialog-lead">{t("add_connection_subtitle")}</p>
         <input type="search" value={builtinPickerQuery} onChange={(event) => setBuiltinPickerQuery(event.target.value)} placeholder={t("builtin_picker_search")} aria-label={t("builtin_picker_search")} className="ui-input legacy-input-tools legacy-tools-picker-search" autoComplete="off" />
-        <div className="legacy-tools-picker-list">
-        {tavilyMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { setBuiltinPickerOpen(false); setBuiltinPickerQuery(""); setBuiltinSaveError(null); setTavilyConfigOpen(true); }}>
+        <div className="legacy-tools-picker-list" data-testid="add-connection-chooser">
+        {sourceKindMatches.length > 0 ? <p className="legacy-tools-picker-group">{t("add_connection_group_sources")}</p> : null}
+        {sourceKindMatches.map((kind) => <button key={kind} type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setCreateKind(kind); setCreateOpen(true); }}>
+          <span><strong>{t(kind === "mcp" ? "add_connection_mcp" : "add_connection_openapi")}</strong><span className="legacy-ai-tools-picker-desc">{t(kind === "mcp" ? "add_connection_mcp_desc" : "add_connection_openapi_desc")}</span></span>
+        </button>)}
+        {anyServiceMatches ? <p className="legacy-tools-picker-group">{t("add_connection_group_services")}</p> : null}
+        {tavilyMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setBuiltinSaveError(null); setTavilyConfigOpen(true); }}>
           <span className="legacy-ai-tools-picker-icon"><TavilyMark /></span><span><strong>Tavily</strong><span className="legacy-ai-tools-picker-desc">{t("tavily_desc")}</span></span>
         </button> : null}
-        {datarcMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { setBuiltinPickerOpen(false); setBuiltinPickerQuery(""); openDatarcConfig(); }}>
-          <span className="legacy-ai-tools-picker-icon"><DatarcMark /></span><span><strong>{t("datarc_name")}</strong><span className="legacy-ai-tools-picker-desc">{t("datarc_desc")}</span></span>
+        {datarcMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setDataSourceAddRequest((value) => value + 1); }}>
+          <span className="legacy-ai-tools-picker-icon"><DatarcMark /></span><span><strong>{t("add_datarc_source")}</strong><span className="legacy-ai-tools-picker-desc">{t("add_datarc_source_desc")}</span></span>
         </button> : null}
-        {powerbiMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { setBuiltinPickerOpen(false); setBuiltinPickerQuery(""); setPowerbiCreateRequest((value) => value + 1); }}>
+        {datarcMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); openDatarcConfig(); }}>
+          <span className="legacy-ai-tools-picker-icon"><DatarcMark /></span><span><strong>{t("datarc_tools_title")}</strong><span className="legacy-ai-tools-picker-desc">{t("datarc_desc")}</span></span>
+        </button> : null}
+        {powerbiMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setPowerbiCreateRequest((value) => value + 1); }}>
           <span className="legacy-ai-tools-picker-icon"><PowerBiMark /></span><span><strong>Power BI</strong><span className="legacy-ai-tools-picker-desc">{english ? "Connect a semantic model for selected Agents." : "连接语义模型，按需分配给 Agent。"}</span></span>
         </button> : null}
-        {shopifyMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { setBuiltinPickerOpen(false); setBuiltinPickerQuery(""); setShopifyCreateRequest((value) => value + 1); }}>
+        {shopifyMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setShopifyCreateRequest((value) => value + 1); }}>
           <span><strong>Shopify</strong><span className="legacy-ai-tools-picker-desc">{shopifyText("picker_desc")}</span></span>
         </button> : null}
-        {googleMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { setBuiltinPickerOpen(false); setBuiltinPickerQuery(""); setGoogleCreateRequest((value) => value + 1); }}>
+        {googleMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setGoogleCreateRequest((value) => value + 1); }}>
           <span className="legacy-ai-tools-picker-icon"><GoogleMark /></span><span><strong>Google Workspace</strong><span className="legacy-ai-tools-picker-desc">{t("google_desc")}</span></span>
         </button> : null}
-        {!tavilyMatchesPicker && !datarcMatchesPicker && !powerbiMatchesPicker && !googleMatchesPicker && !shopifyMatchesPicker ? <div className="legacy-tools-picker-empty">{t("builtin_picker_empty")}</div> : null}
+        {sourceKindMatches.length === 0 && !anyServiceMatches ? <div className="legacy-tools-picker-empty">{t("add_connection_empty")}</div> : null}
         </div>
       </Dialog> : null}
 

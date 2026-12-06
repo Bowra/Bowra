@@ -317,12 +317,12 @@ test("settings → tools reveals operation matches and keeps the create dialog a
     });
   });
 
-  await page.goto("/team/settings/tools/", { waitUntil: "domcontentloaded" });
+  await page.goto("/connections/team/", { waitUntil: "domcontentloaded" });
   const manager = page.getByTestId("tools-manager");
-  // The route draws the page head above the manager.
+  // The Connections page head sits above the manager.
   await expect(
-    page.getByRole("heading", { name: /管理团队工具连接|Manage team Tool connections/i, level: 1 }),
-  ).toBeVisible();
+    page.getByRole("heading", { name: /^(连接|Connections)$/i, level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
   await manager.getByRole("searchbox").fill("upload");
   await expect(
     manager.getByText(/命中 1 个操作|1 matching operations/i),
@@ -348,12 +348,16 @@ test("settings → tools reveals operation matches and keeps the create dialog a
   expect(managerViolations).toEqual([]);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const createTrigger = manager
-    .getByRole("button", { name: /添加 MCP 工具|Add MCP tool/i })
+  // 添加连接 sits in the page head; its chooser opens the wizard for the picked kind.
+  const createTrigger = page
+    .getByRole("button", { name: /添加连接|Add connection/i })
     .first();
   await createTrigger.focus();
   await createTrigger.click();
-  const dialog = page.getByRole("dialog", { name: /添加 MCP 工具|Add MCP tool/i });
+  await page.getByRole("button", { name: /MCP 服务|MCP server/i }).click();
+  // The chooser has closed (its exit animation would dim the wizard under axe) before the wizard is checked.
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  const dialog = page.getByRole("dialog", { name: /添加连接|Add connection/i });
   await expect(dialog).toBeVisible();
   await expect
     .poll(() =>
@@ -367,6 +371,8 @@ test("settings → tools reveals operation matches and keeps the create dialog a
   );
   expect(overflow).toBeLessThanOrEqual(1);
 
+  // The wizard sheet slides in after the chooser closes; check contrast once it has settled.
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
   const dialogViolations = await getBlockingAxeViolations(
     page,
     '[role="dialog"][aria-modal="true"]',
@@ -490,7 +496,7 @@ test("mobile OAuth tool actions stay readable and share one row with availabilit
     });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/team/settings/tools/", { waitUntil: "domcontentloaded" });
+  await page.goto("/connections/team/", { waitUntil: "domcontentloaded" });
 
   const authorize = page.getByRole("button", { name: /^(授权|Authorize)$/i });
   await expect(authorize).toBeVisible();
@@ -500,10 +506,10 @@ test("mobile OAuth tool actions stay readable and share one row with availabilit
     .getByRole("button", { name: /GitHub 的更多操作|More actions for GitHub/i })
     .click();
   await expect(
-    page.getByRole("menuitem", { name: /^(验证|Validate)$/i }),
+    page.getByRole("menuitem", { name: /^(测试连接|Test Connection)$/i }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menuitem", { name: /^(验证|Validate)$/i })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /^(测试连接|Test Connection)$/i })).toHaveCount(0);
 
   const management = page.locator(".tool-source-card-management-actions");
   const availability = page.locator(".tool-source-card-availability");
@@ -580,7 +586,7 @@ test("after Notion authorization, an admin can choose read tools and then enable
   });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/team/settings/tools/?oauth=success&source=source_notion");
+  await page.goto("/connections/team/?oauth=success&source=source_notion");
   const manager = page.getByTestId("tools-manager");
   const toggle = manager.getByRole("switch", { name: /Notion/ });
   await expect(toggle).toBeDisabled();

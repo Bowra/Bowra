@@ -28,6 +28,9 @@ export interface AdminMemberRow {
   promoted_at: string | null;
   created_at: string;
   last_active_at: string | null;
+  /** Active Spaces of this Team the person is in, and how many of those as administrator; archived Spaces excluded. */
+  space_count?: number;
+  admin_space_count?: number;
 }
 
 export interface TeamInviteRow {
@@ -76,6 +79,8 @@ export interface WorkspaceGrantRow {
   status: "active" | string;
   role: "admin" | "member" | "viewer" | null;
   joined_at: string | null;
+  /** The Space's active administrators, so the person's sole administration can be told apart. */
+  admin_count?: number;
 }
 
 export interface WorkspaceGrantResp {
@@ -329,8 +334,19 @@ export async function downloadTeamMemberTemplate(teamId: string, locale: string,
   });
 }
 
-export async function importTeamMembers(teamId: string, phase: "preview" | "apply", file: File, spaceChecks?: string[]): Promise<TeamMemberImportResult> {
+/**
+ * Preview or apply a member spreadsheet. `spaceRole` is the role of every new Space membership in the file; the server
+ * keeps read-only when it is omitted. Apply must send the preview's `spaceChecks` and the same role.
+ */
+export async function importTeamMembers(
+  teamId: string,
+  phase: "preview" | "apply",
+  file: File,
+  spaceChecks?: string[],
+  spaceRole?: "admin" | "member" | "viewer",
+): Promise<TeamMemberImportResult> {
   const query = new URLSearchParams({ team_id: teamId, file_format: file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv" });
+  if (spaceRole) query.set("space_role", spaceRole);
   for (const check of spaceChecks ?? []) query.append("space_checks", check);
   return _req(`/api/v1/admin/members/import/${phase}?${query}`, { method: "POST", body: await file.arrayBuffer() });
 }

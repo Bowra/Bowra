@@ -14,7 +14,7 @@ Abra **Mis Agents contratados**. Vuelva a activar el Agent si aparece desactivad
 
 ## Un Agent se ejecuta, pero no puede consultar datos de Datarc
 
-1. Un propietario o administrador del equipo confirma que haya una conexión de Datarc activa en **Configuración del equipo → Fuentes de datos**.
+1. Un propietario o administrador del equipo confirma que haya una **Fuente de datos del equipo** activa en **Centro de capacidades → Conexiones → Conexiones del equipo**, en el bloque **Datarc** del grupo **Servicios integrados**.
 2. El responsable de la integración de Datarc confirma que su usuario de Bowra tenga una identidad de datos válida. Nunca use la cuenta de otra persona como prueba de acceso.
 3. Si se le solicita, elija un workspace de Datarc de los disponibles para su identidad. Si no aparece, el responsable de permisos de datos debe actualizar el acceso de esa identidad.
 4. Repita la consulta original en el espacio correcto y compruebe el alcance de los datos. Un resultado vacío también puede deberse a filtros, período o calidad de los datos.

@@ -1,23 +1,14 @@
 "use client";
 
-/**
- * /team/settings/tools/ — Manage tool sources (own route, wrapped in SettingsShell): the External tool sources and
- * Built-in services tabs. See components/settings/tools/tools-manager.tsx and
- * docs/sprints/tools-page-2026-11-27/product-logic.md.
- */
+// Team connections moved to the Connections page's 团队连接 tab (/connections/team/); this stub keeps bookmarks, sign-in
+// returns issued before the move and earlier links working, with their query (?oauth=, ?google=, ?dependency=) and hash.
+import { useEffect } from "react";
 
-import { useTranslations } from "next-intl";
+import { TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
+import { useAppRouter } from "@/lib/use-app-router";
 
-import { SettingsShell } from "@/components/settings/settings-shell";
-import { ToolsManager, ToolsSettingsHeader } from "@/components/settings/tools/tools-manager";
-
-export default function ToolsSettingsPage() {
-  // The top bar repeats the page H1 for the large-title pattern. The route draws the head, so the title stays while
-  // the team role is checked, and the return link to the Tools catalog sits in its crumb.
-  const t = useTranslations("settings.tools");
-  return (
-    <SettingsShell active="tools" title={t("title")} header={<ToolsSettingsHeader />}>
-      <ToolsManager />
-    </SettingsShell>
-  );
+export default function LegacyRedirect() {
+  const router = useAppRouter();
+  useEffect(() => router.replace(`${TEAM_CONNECTIONS_PATH}${window.location.search}${window.location.hash}`), [router]);
+  return null;
 }

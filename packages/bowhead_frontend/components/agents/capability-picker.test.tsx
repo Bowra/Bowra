@@ -316,13 +316,13 @@ describe("CapabilityPicker", () => {
     const groups = within(list()).getAllByRole("group").filter((group) => group.parentElement?.closest('[role="group"]') === list());
     expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
       "内置工具 · 10",
-      "团队工具连接 · 2",
+      "团队连接 · 2",
       "这个智能体已经有的 · 2",
     ]);
     expect(screen.getByRole("button", { name: /^这个智能体已经有的/ }).getAttribute("aria-expanded")).toBe("false");
     expect(within(list()).queryByRole("button", { name: /^查询数据/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^不属于插件 · 2/ })).toBeTruthy();
-    const connectionRows = within(screen.getByRole("group", { name: "团队工具连接 · 2" }))
+    const connectionRows = within(screen.getByRole("group", { name: "团队连接 · 2" }))
       .getAllByRole("button")
       .filter((button) => !button.hasAttribute("aria-expanded"))
       .map((button) => button.textContent);
@@ -390,7 +390,7 @@ describe("CapabilityPicker", () => {
     expect(renderDetail).toHaveBeenCalledWith("pm_github");
     expect(within(detail()).queryByRole("button", { name: "加入" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("radio", { name: /^团队工具连接/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^团队连接/ }));
     fireEvent.click(row("Notion"));
     fireEvent.click(within(detail()).getByRole("button", { name: "加入整条连接" }));
     fireEvent.click(screen.getByRole("button", { name: "加入 1 项" }));

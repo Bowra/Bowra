@@ -22,10 +22,12 @@ import { IconButton } from "@/components/ui/icon-button";
 import type { ShellButton, ShellStatus } from "./editor-shell";
 import styles from "./phone-parts.module.css";
 
-export function PhoneTopBar({ filename, status, onExit, onCloseFullView }: {
+export function PhoneTopBar({ filename, status, onExit, exitLabel, onCloseFullView }: {
   filename: string;
   status: ShellStatus;
   onExit: () => void;
+  /** The way out when it is not editing (退出批注, 关闭); 退出编辑 otherwise, as on the desktop top bar. */
+  exitLabel?: string;
   onCloseFullView?: () => void;
 }) {
   const t = useTranslations("edit_shell");
@@ -40,7 +42,7 @@ export function PhoneTopBar({ filename, status, onExit, onCloseFullView }: {
           <span className={styles.statusText}>{status.text}</span>
         </p>
       </div>
-      <Button variant="plain" className={styles.touch} onClick={onExit}>{t("exit")}</Button>
+      <Button variant="plain" className={styles.touch} onClick={onExit}>{exitLabel ?? t("exit")}</Button>
       {onCloseFullView ? (
         <IconButton
           className={styles.iconTouch}

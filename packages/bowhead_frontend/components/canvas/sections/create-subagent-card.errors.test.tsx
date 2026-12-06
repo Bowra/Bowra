@@ -56,6 +56,7 @@ afterEach(() => {
 
 function goToConfig() {
   fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "sales-bot" } });
+  fireEvent.change(screen.getByPlaceholderText("例如：销售数据分析师"), { target: { value: "销售助手" } });
   fireEvent.change(screen.getByPlaceholderText(/分析销售数据并生成图表/), { target: { value: "分析销售" } });
   fireEvent.change(screen.getByPlaceholderText(/你是一名严谨的销售数据分析师/), { target: { value: "分析销售数据并说明结论" } });
   fireEvent.click(screen.getByText(/下一步 · 选择工具/));

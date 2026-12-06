@@ -7,7 +7,7 @@
 只有团队负责人和团队管理员可以配置。Google 连接使用你们公司自己的 Google Cloud 应用，Bowra 不提供公共应用。
 
 1. 在 Google Cloud 控制台创建一个 OAuth 客户端，应用类型选“Web 应用”，用户类型选“Internal”（仅限本组织）。
-2. 打开“能力中心 → 工具 → 管理团队工具连接 → 内置服务”，点“添加内置服务”并选择 Google Workspace。把页面上显示的“已获授权的重定向 URI”填到 OAuth 客户端的 Authorized redirect URIs，把“已获授权的 JavaScript 来源”填到 Authorized JavaScript origins。使用 Google 接受的稳定 HTTPS 地址。优先使用团队已验证的公开入口；没有时页面使用当前访问地址。把页面显示的完整回调 URI 原样登记到 Google。
+2. 打开“能力中心 → 连接 → 团队连接”，点右上方的“添加连接”，在“内置服务”下选择 Google Workspace。把页面上显示的“已获授权的重定向 URI”填到 OAuth 客户端的 Authorized redirect URIs，把“已获授权的 JavaScript 来源”填到 Authorized JavaScript origins。使用 Google 接受的稳定 HTTPS 地址。优先使用团队已验证的公开入口；没有时页面使用当前访问地址。把页面显示的完整回调 URI 原样登记到 Google。
 3. 在 OAuth 同意屏幕中声明页面列出的权限范围。
 4. 回到 Bowra，填写 Client ID、Client Secret 和贵公司的 Google Workspace 域名，按需开启能力：
    - 基础（必选）：读写成员在 Bowra 中选中的文件，新建文档、演示和表格；
@@ -23,7 +23,7 @@
 
 ## 成员：连接你的 Google 账号
 
-团队启用 Google 连接后，在“我的连接”中点“连接 Google”，用 Bowra 登录邮箱对应的公司 Google 账号授权即可。如果 Google 账号邮箱与 Bowra 邮箱不一致，或不属于公司域名，授权会被拒绝。
+团队启用 Google 连接后，在“能力中心 → 连接 → 我的连接”中点“连接 Google”，用 Bowra 登录邮箱对应的公司 Google 账号授权即可。如果 Google 账号邮箱与 Bowra 邮箱不一致，或不属于公司域名，授权会被拒绝。
 
 需要时你可以在“我的连接”中断开连接。授权过期，或团队管理员开启了新能力时，卡片会提示你重新连接或更新授权。
 

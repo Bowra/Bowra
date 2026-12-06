@@ -4,9 +4,9 @@ Connect a remote MCP service to let an Agent you own use external tools when you
 
 ## Add a connection and select tools
 
-1. Open **Capability Center → My Connections** (`/connections/`) and select **Add an MCP connection** at the top right. It opens the same wizard as **Add MCP tool** under the team's **Manage team Tool connections**.
+1. Open **Capability Center → Connections → My Connections** (`/connections/`) and select **Add connection** at the top right. It opens the same wizard as **Add connection → MCP server** on the team's **Team Connections** tab.
 2. Pick a preset at the top (GitHub, DeepWiki, Context7; Notion, Linear and Stripe as well when the deployment address is HTTPS), or enter a remote MCP address. If the service needs a token, enter it under **Access token** and choose **Bearer** or **API Key**; for an API key, enter the header name the service requires.
-3. Select **Read tools**. Bowhead reads the service's tool list; nothing is saved in this step.
+3. Select **Read tools**. Bowra reads the service's tool list; nothing is saved in this step.
 4. Check the tools to use (all are checked when there are 12 or fewer), enter a connection name and select **Add connection**. The tool list is read again when it is saved; if a checked tool disappeared from the service in the meantime, the final step says how many were not chosen. If you close the wizard after entering an address or reading tools, it first asks **Discard these changes?**
 5. If the connection was saved but the tool choice was not, the final step says why. Select **Choose Tools** on the connection's row to choose them again.
 
@@ -17,21 +17,21 @@ Saved credentials cannot be read back. Leave credentials blank while editing to 
 Some MCP services ask you to sign in with your own account instead of giving you a token, for example Notion, Linear, Sentry or n8n. When the wizard finds that a service asks for a sign-in, it says so and names where you will sign in.
 
 1. Enter the remote MCP address and select **Read tools**, then **Continue**. Check the connection name and select **Save and sign in**.
-2. Sign in at the service and approve the access it asks for. Some services let you narrow what Bowhead may do (for example read only); the tools that work later follow that choice.
+2. Sign in at the service and approve the access it asks for. Some services let you narrow what Bowra may do (for example read only); the tools that work later follow that choice.
 3. Back in **My Connections**, select **Choose Tools** on the connection's row and save. The connection shows where you signed in.
 
-Bowhead keeps your sign-in for this connection only and renews it when needed; it survives restarts and is never shown to anyone. If the service ends the sign-in (for example after a long time unused, or because Bowhead's access was removed there), the connection shows that your sign-in has ended: choose **Sign In Again**. Your tool selections and Agent bindings are kept; tools whose definition changed need to be selected again. Until then your Agents keep running with their other tools, and a call to this connection's tools is not sent: the Agent tells you to sign in again.
+Bowra keeps your sign-in for this connection only and renews it when needed; it survives restarts and is never shown to anyone. If the service ends the sign-in (for example after a long time unused, or because Bowra's access was removed there), the connection shows that your sign-in has ended: choose **Sign In Again**. Your tool selections and Agent bindings are kept; tools whose definition changed need to be selected again. Until then your Agents keep running with their other tools, and a call to this connection's tools is not sent: the Agent tells you to sign in again.
 
-A sign-in that was cancelled or not finished shows **Sign-in not finished** with **Continue Sign-in**. Editing a signed-in connection changes its name only; to use another address, add a new connection. Deleting it makes Bowhead forget your sign-in; to remove Bowhead's access at the service too, remove it from the service's connected apps.
+A sign-in that was cancelled or not finished shows **Sign-in not finished** with **Continue Sign-in**. Editing a signed-in connection changes its name only; to use another address, add a new connection. Deleting it makes Bowra forget your sign-in; to remove Bowra's access at the service too, remove it from the service's connected apps.
 
-Some services only accept apps registered by their administrator (for example GitHub, Google and Microsoft). Bowhead cannot sign in to those yet; use a personal token or API key if the service offers one.
+Some services only accept apps registered by their administrator (for example GitHub, Google and Microsoft). Bowra cannot sign in to those yet; use a personal token or API key if the service offers one.
 
-| Situation                                                           | Where to connect                                         | Whose account the service sees                  |
-| ------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
-| The team shares one service account managed by an administrator     | Capability Center → Tools → Manage team Tool connections | The administrator's sign-in, shared by the team |
-| Each person should act as themselves and the service offers sign-in | My Connections → Sign in to the service                  | Your own                                        |
-| The service gives you a personal token or API key                   | My Connections → Bearer Token / API Key                  | Your own                                        |
-| Slack                                                               | My Connections → Connect My Slack                        | Your own, through the team's Slack app          |
+| Situation                                                           | Where to connect                                   | Whose account the service sees                  |
+| ------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
+| The team shares one service account managed by an administrator     | Capability Center → Connections → Team Connections | The administrator's sign-in, shared by the team |
+| Each person should act as themselves and the service offers sign-in | My Connections → Sign in to the service            | Your own                                        |
+| The service gives you a personal token or API key                   | My Connections → Bearer Token / API Key            | Your own                                        |
+| Slack                                                               | My Connections → Connect My Slack                  | Your own, through the team's Slack app          |
 
 ## Connect your Slack
 
@@ -62,6 +62,6 @@ External services can make irreversible changes. Personal ownership does not per
 
 ## Repair, disable, or delete
 
-Each connection is one row, laid out like the team's tool sources: its sign-in or connection state follows the name, and the next line shows the address and how many of its tools are selected. When the connection needs you, the row shows **Continue sign-in**, **Sign in again** or **Choose Tools** directly. Other actions (Choose Tools, Refresh tools, Sign in again, Edit connection, Delete connection…) are in the row's **⋯** menu. The switch turns the connection on or off, and the arrow at the end of the row shows the selected tools.
+Each connection is one row, laid out like the rows on the team's **Team Connections** tab: its sign-in or connection state follows the name, and the next line shows the address and how many of its tools are selected. When the connection needs you, the row shows **Continue sign-in**, **Sign in again** or **Choose Tools** directly. Other actions (Choose Tools, Refresh tools, Sign in again, Edit connection, Delete connection…) are in the row's **⋯** menu. The switch turns the connection on or off, and the arrow at the end of the row shows the selected tools.
 
 Use **Edit connection / Refresh tools** to repair authentication or rediscover tools. When the service rejects a connection's credential, the connection shows that its authentication expired; your Agents keep running with their other tools, and a call to this connection's tools is not sent: the Agent tells you to update the credential first. Refreshing clears tool selections and requires new confirmation of affected bindings. Disabling or deleting blocks future calls; a started call may finish. Deletion clears credentials but retains minimal call records; before you confirm, the page lists your agents still bound to that connection's tools. Verify an unknown external outcome in the external service before approving the same action again.

@@ -47,6 +47,7 @@ import {
   FileDown as LucideFileDown,
   FileText as LucideFileText,
   Folder as LucideFolder,
+  Gauge as LucideGauge,
   Hand as LucideHand,
   Hash as LucideHash,
   History as LucideHistory,
@@ -163,6 +164,7 @@ export const UserIcon = /* @__PURE__ */ lucideIcon(LucideUser, 16);
 export const Users = /* @__PURE__ */ lucideIcon(LucideUsers, 16);
 export const Building = /* @__PURE__ */ lucideIcon(LucideBuilding2, 16);
 export const Cpu = /* @__PURE__ */ lucideIcon(LucideCpu, 16);
+export const Gauge = /* @__PURE__ */ lucideIcon(LucideGauge, 16);
 export const Database = /* @__PURE__ */ lucideIcon(LucideDatabase, 16);
 export const Plug = /* @__PURE__ */ lucideIcon(LucidePlug, 16);
 export const Server = /* @__PURE__ */ lucideIcon(LucideServer, 16);

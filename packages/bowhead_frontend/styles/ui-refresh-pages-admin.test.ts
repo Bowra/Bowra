@@ -37,7 +37,7 @@ describe("acceptance B: call sites use classes instead of inline styles", () => 
     const expectations: [string, string[], RegExp[]][] = [
       ["app/(app)/admin/access/page.tsx", ["<Field id=", "<Input", "<Select", "<Button"], [/const (compactInput|actionButton)|style=\{(compactInput|actionButton)\}/, /ui-input|ui-btn/]],
       ["app/(app)/admin/approvals/page.tsx", ["legacy-approvals-toolbar", "legacy-approval-card--pending", "legacy-risk-badge"], [/style=\{\{/, /palette/]],
-      ["app/(app)/admin/turns/page.tsx", ["legacy-turns-layout", "legacy-turns-table", "legacy-turns-content"], [/style=\{\{/]],
+      ["app/(app)/admin/turns/page.tsx", ["legacy-turns-layout", "<TurnTrace", "legacy-turns-content"], [/style=\{\{/]],
       ["app/(app)/admin/credits/page.tsx", ["<CsvDownloadButton />", "<Button"], [/style=\{\{/, /legacy-credits-head-btn/]],
       ["app/(app)/admin/credits/users/page.tsx", ["<SettingsPageHeader", "<BackLink href=\"/admin/credits/\""], [/style=\{\{/, /const btn:/]],
       ["components/admin/credits/csv-download-button.tsx", ["useMenu(", "ui-row-menu-item"], [/boxShadow/, /addEventListener/]],

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Literal
 
 import aiosqlite
@@ -44,6 +45,7 @@ from bowhead_core.subagent_draft_store import (
     SubagentDraftSchemaUnavailableError,
     SubagentDraftStore,
     SubagentDraftVersionConflictError,
+    creation_visibility,
 )
 from bowhead_core.team_subagent_store import (
     TeamSubagentDraftNotConsumableError,
@@ -116,6 +118,42 @@ class CreateManualDraftBody(BaseModel):
     locale: str = Field(default="en-US", max_length=20)
 
 
+_TEAM_TOOL_CONNECTION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _team_tool_connection_ids(value: list[str] | None) -> list[str] | None:
+    """Team connections the definition picked as a whole, as the working copy stores them (`teammcp.<id>.<operation>`).
+
+    Unique and sorted; an empty list means none and is left out, so drafts without it keep their stored shape.
+    """
+    if not value:
+        return None
+    for item in value:
+        if not _TEAM_TOOL_CONNECTION_ID.fullmatch(item):
+            raise ValueError("team_tool_connections must hold team connection ids")
+    return sorted(set(value))
+
+
+def selected_team_tool_connections(connection_ids: Any, tool_refs: Any) -> list[str]:
+    """Keep the connections that still own a selected Tool.
+
+    ``team_tool_connections`` groups the selected team Tools for display; the Tools themselves stay in ``tool_refs``,
+    which the run authorizes. A connection none of whose Tools is selected any more (a suggestion or edit removed
+    them) is dropped instead of blocking the draft.
+    """
+    if not isinstance(connection_ids, list) or not isinstance(tool_refs, list):
+        return []
+    prefixes = {ref.split(".")[1] for ref in tool_refs if isinstance(ref, str) and ref.startswith("teammcp.") and ref.count(".") >= 2}
+    return sorted({item for item in connection_ids if isinstance(item, str) and item in prefixes})
+
+
+def _unset_blank_model(value: Any) -> Any:
+    """An empty or blank model means "not set": the Agent then runs on the Team default role."""
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 class ManualDefinitionBody(OmitAbsentBuiltinPlugins):
     model_config = ConfigDict(extra="forbid")
 
@@ -127,17 +165,35 @@ class ManualDefinitionBody(OmitAbsentBuiltinPlugins):
     skill_grants: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
     capability_ids: list[str] = Field(default_factory=list, max_length=24)
     builtin_plugin_ids: list[str] | None = Field(default=None, max_length=16)
+    # Team connections picked as a whole (IA P3 F2); their Tools are in `tool_refs`. Omitted when absent.
+    team_tool_connections: list[str] | None = Field(default=None, max_length=60)
 
     @field_validator("builtin_plugin_ids")
     @classmethod
     def _builtin_plugin_ids(cls, value: list[str] | None) -> list[str] | None:
         return validate_builtin_plugin_ids(value)
 
+    @field_validator("team_tool_connections")
+    @classmethod
+    def _team_tool_connections(cls, value: list[str] | None) -> list[str] | None:
+        return _team_tool_connection_ids(value)
+
     max_iterations: int = Field(default=12, ge=1, le=50, json_schema_extra={"readOnly": True})
+    # Unset follows the Team default role, as when editing; creation no longer pins one (IA P3 F1).
     model: str | None = None
     output_schema: dict[str, Any] | None = Field(default=None, description=OUTPUT_SCHEMA_DESCRIPTION)
     output_schema_text: str = Field(default="", max_length=20000)
     visibility: Literal["creator_only"] = "creator_only"
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _model(cls, value: Any) -> Any:
+        return _unset_blank_model(value)
+
+    @field_validator("visibility", mode="before")
+    @classmethod
+    def _visibility(cls, value: Any) -> Any:
+        return creation_visibility(value)
 
 
 class PatchManualDraftBody(BaseModel):
@@ -171,11 +227,17 @@ class DraftDefinitionBody(OmitAbsentBuiltinPlugins):
     skill_grants: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
     capability_ids: list[str] = Field(default_factory=list, max_length=24)
     builtin_plugin_ids: list[str] | None = Field(default=None, max_length=16)
+    team_tool_connections: list[str] | None = Field(default=None, max_length=60)
 
     @field_validator("builtin_plugin_ids")
     @classmethod
     def _builtin_plugin_ids(cls, value: list[str] | None) -> list[str] | None:
         return validate_builtin_plugin_ids(value)
+
+    @field_validator("team_tool_connections")
+    @classmethod
+    def _team_tool_connections(cls, value: list[str] | None) -> list[str] | None:
+        return _team_tool_connection_ids(value)
 
     name: str
     display_name: str = Field(max_length=40)
@@ -185,6 +247,16 @@ class DraftDefinitionBody(OmitAbsentBuiltinPlugins):
     max_iterations: int = Field(default=12, ge=1, le=50, json_schema_extra={"readOnly": True})
     output_schema: dict[str, Any] | None = Field(default=None, description=OUTPUT_SCHEMA_DESCRIPTION)
     visibility: Literal["creator_only"] = "creator_only"
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _model(cls, value: Any) -> Any:
+        return _unset_blank_model(value)
+
+    @field_validator("visibility", mode="before")
+    @classmethod
+    def _visibility(cls, value: Any) -> Any:
+        return creation_visibility(value)
 
 
 class PatchDraftBody(BaseModel):
@@ -822,6 +894,8 @@ async def _review_update(
         "tool_refs": list(body.selected_tool_refs),
         "visibility": "creator_only",
     }
+    if connections := selected_team_tool_connections(definition.pop("team_tool_connections", None), definition["tool_refs"]):
+        definition["team_tool_connections"] = connections
     if draft.entry_mode == "canvas":
         definition["output_schema_text"] = (draft.definition or {}).get("output_schema_text", "")
     issues: list[dict[str, Any]] = []
@@ -1157,7 +1231,7 @@ async def apply_canvas_suggestion(
         "system_prompt": "",
         "tool_refs": [],
         "max_iterations": 12,
-        "model": "analyst",
+        "model": None,
         "output_schema": None,
         "output_schema_text": "",
         "visibility": "creator_only",
@@ -1338,7 +1412,7 @@ async def validate_draft(
             schema_version=1,
             definition=DraftDefinitionBody.model_validate(
                 {
-                    **{key: definition[key] for key in RESOURCE_SELECTION_KEYS if key in definition},
+                    **{key: definition[key] for key in (*RESOURCE_SELECTION_KEYS, "team_tool_connections") if key in definition},
                     **{
                         key: definition.get(key)
                         for key in (
@@ -1381,7 +1455,7 @@ async def validate_draft(
             schema_version=1,
             definition=DraftDefinitionBody.model_validate(
                 {
-                    **{key: draft.definition[key] for key in RESOURCE_SELECTION_KEYS if key in draft.definition},
+                    **{key: draft.definition[key] for key in (*RESOURCE_SELECTION_KEYS, "team_tool_connections") if key in draft.definition},
                     **{
                         key: draft.definition.get(key)
                         for key in (
@@ -1582,6 +1656,7 @@ async def create_from_draft(
 
             from bowhead_gateway.routes.agents import _revision_store
 
+            connections = selected_team_tool_connections(definition.get("team_tool_connections"), subagent.tool_refs)
             exact_skills = await AgentDependencyCompiler().exact_grants_for_legacy_names(
                 (),
                 team_id=user.team_id,
@@ -1598,6 +1673,8 @@ async def create_from_draft(
                     "capability_ids": definition.get("capability_ids", []),
                     **({"builtin_plugin_ids": definition["builtin_plugin_ids"]} if definition.get("builtin_plugin_ids") else {}),
                     "system_prompt": subagent.system_prompt,
+                    # A team connection stays one connection in v1, as Configure saves it (IA P3 F2).
+                    **({"team_tool_connections": connections} if connections else {}),
                     "tool_refs": subagent.tool_refs,
                 },
                 "revision_listing": {

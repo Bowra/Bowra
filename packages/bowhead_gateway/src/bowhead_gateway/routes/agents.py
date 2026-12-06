@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import aiosqlite
 import anyio
@@ -168,6 +168,7 @@ from bowhead_core.sqlite_domain_runtime import connect as diagnostic_connect
 from bowhead_core.subagent_authoring_catalog import (
     SubagentAuthoringCatalogService,
 )
+from bowhead_core.subagent_authoring_rollout import resolve_subagent_authoring_capabilities
 from bowhead_core.subagent_creator_trigger import subagent_creator_enabled
 from bowhead_core.system_agent_marketplace import (
     SYSTEM_AGENT_CAPABILITIES,
@@ -276,7 +277,7 @@ def _capability_report_payload(
             raw_ref = str(dependency.get("ref") or "")
             search_value = raw_ref.removeprefix("skill://").split("@", 1)[0] if kind == "skill" else raw_ref
             query = urlencode({"from_agent": agent_id, "dependency": search_value})
-            dependency["repair_href"] = f"/skills/?{query}" if kind == "skill" else f"/team/settings/tools/?{query}"
+            dependency["repair_href"] = f"/skills/?{query}" if kind == "skill" else f"/connections/team/?{query}"
     return payload
 
 
@@ -2033,7 +2034,8 @@ async def _system_items(request: Request, *, user: User, store: UserStore) -> li
             "action_reasons": {"hire": "system_required"},
             "relationship": "system_required",
             "updated_label": {"kind": "system_release", "at": None},
-            "manager_url": "/team/settings/subagents/" if manageable and not platform_policy else None,
+            # The Agent's own page in My Agents › 内置智能体 (IA P3 B2).
+            "manager_url": f"/agents/manage/builtin/{quote(name, safe='')}/" if manageable and not platform_policy else None,
         }
         if not has_display_name_override:
             payload["display_name_key"] = f"system_{name.replace('-', '_')}_name"
@@ -2635,6 +2637,9 @@ async def agent_authoring_catalog(
         # Built-in Tools this deployment does not provide: hidden like team-off ones, kept where already selected.
         "deployment_unavailable_tools": list(tool_catalog.deployment_absent_refs),
         "skills": skills,
+        # Whether this Team allows Agents with no Plugin, Tool or Skill (FEATURE_SUBAGENT_TEXT_ONLY). Creating and
+        # editing follow the same rule, with the same confirmation (IA P3 F3).
+        "text_only_allowed": resolve_subagent_authoring_capabilities(user.team_id).text_only,
     }
 
 

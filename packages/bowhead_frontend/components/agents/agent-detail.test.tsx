@@ -374,7 +374,7 @@ describe("AgentDetail", () => {
           missing_dependencies: [{
             kind: "tool" as const,
             ref: "bi_query",
-            repair_href: "/team/settings/tools/?from_agent=osa_1&dependency=bi_query",
+            repair_href: "/connections/team/?from_agent=osa_1&dependency=bi_query",
           }],
           unresolved_dependencies: [{
             kind: "connection" as const,

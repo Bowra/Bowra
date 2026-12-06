@@ -7,8 +7,8 @@ large fields), `system`, `tools`, and one chunk per element of `messages` or
 their new messages and nothing is shared across Turns, users or Teams. Chunks over
 `OMIT_CHUNK_BYTES` (mostly inline images) keep only their hash and size.
 
-See docs/design/llm-request-record-tech-design.md. Operator-only diagnostics:
-nothing here feeds model input, events or the product UI.
+See docs/design/llm-request-record-tech-design.md. The wire body is operator-only.
+Turn Replay can read the owner-authorized instruction projection.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ LIST_FIELDS = ("messages", "input")
 class BodyChunk:
     field: str
     data: bytes
+    role: str | None = None
 
     @property
     def digest(self) -> str:
@@ -60,7 +61,9 @@ def split_body(canonical_body: bytes) -> list[BodyChunk]:
         # An empty list stays in the header so the rebuilt body keeps the key.
         if isinstance(value, list) and value:
             header.pop(name)
-            chunks.extend(BodyChunk(name, canonical_transport_bytes(item)) for item in value)
+            for item in value:
+                role = item.get("role") if isinstance(item, dict) else None
+                chunks.append(BodyChunk(name, canonical_transport_bytes(item), role if role in ("system", "developer") else "other"))
     return [BodyChunk(HEADER_FIELD, canonical_transport_bytes(header)), *chunks]
 
 
@@ -146,7 +149,12 @@ def prepare_request_records(
         chunks: list[tuple[object, ...]] = []
         for chunk in split_body(entry.canonical_body):
             digest = chunk.digest
-            chunk_refs.append({"f": chunk.field, "h": digest})
+            ref = {"f": chunk.field, "h": digest}
+            if chunk.field == HEADER_FIELD and entry.trace_call_id is not None:
+                ref["call"] = entry.trace_call_id
+            if chunk.role is not None:
+                ref["role"] = chunk.role
+            chunk_refs.append(ref)
             omitted = len(chunk.data) > OMIT_CHUNK_BYTES
             ciphertext = None if omitted else cipher.seal(scope=scope, purpose=CHUNK_PURPOSE, identity=f"{turn_id}:{digest}", content=chunk.data)
             chunks.append((turn_id, digest, ciphertext, len(chunk.data), int(omitted), created_at))

@@ -102,7 +102,7 @@ async def test_registry_outage_does_not_gate_callback_or_recompute_saved_uri(
             assert parse_qs(exchange.calls[0].request.content.decode())["redirect_uri"] == [uri]
         if kind == "mcp":
             assert exchanged == [uri]
-        assert response.headers["location"].startswith(f"{prefix}/login/" if kind == "feishu" else f"{prefix}/settings/tools")
+        assert response.headers["location"].startswith(f"{prefix}/login/" if kind == "feishu" else f"{prefix}/connections/team/")
 
 
 @pytest.mark.asyncio

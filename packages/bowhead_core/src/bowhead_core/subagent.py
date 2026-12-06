@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from bowhead_router.errors import provider_failure_kind
+from bowhead_router.request_record import request_trace_call
 from bowhead_router.retry import RetryNotice, attempt_fits, retry_observer_scope
 from bowhead_router.runtime_notes import (
     FINAL_REPLY_REVIEW_NOTE_NAME,
@@ -6050,6 +6051,7 @@ class SubagentRunner:
                 _llm_call_ok = False
                 _trace_call_id: str | None = None
                 _trace_call_token = None
+                _request_trace_token = None
                 _llm_diagnostics: dict[str, Any] = {
                     "mode": "stream" if want_stream else "invoke",
                     "requested_mode": "stream" if want_stream else "invoke",
@@ -6086,10 +6088,16 @@ class SubagentRunner:
                                     event_type="llm.call_started",
                                     turn_id=parent_turn_id,
                                     parent_agent_id=subagent_id if profile_name != "lead" else None,
-                                    payload={"trace_call_id": _trace_call_id, "started_at": _llm_call_started_at},
+                                    payload={
+                                        "trace_call_id": _trace_call_id,
+                                        "started_at": _llm_call_started_at,
+                                        "profile": profile.name,
+                                        "subagent_id": subagent_id,
+                                    },
                                 )
                             )
                             _trace_call_token = model_trace_call.set((parent_turn_id, _trace_call_id))
+                            _request_trace_token = request_trace_call.set((parent_turn_id, subagent_id, _trace_call_id))
                         if _forced_first_response is not None:
                             # The user's Continue click already chose these calls; the model
                             # does not decide them, and the normal tool path executes them.
@@ -6204,6 +6212,8 @@ class SubagentRunner:
                     _llm_diagnostics["failure_kind"] = failures[-1].kind.value if failures else provider_failure_kind(call_error).value
                     raise
                 finally:
+                    if _request_trace_token is not None:
+                        request_trace_call.reset(_request_trace_token)
                     if _trace_call_token is not None:
                         model_trace_call.reset(_trace_call_token)
                     try:

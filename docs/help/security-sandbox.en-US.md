@@ -2,7 +2,7 @@
 
 Code execution is available only with a separately configured, compatible sandbox and executor. The Community source preview alone does not include a validated runtime deployment. The boundaries below describe the supported isolation contract; deployment maintainers must verify them against the runtime actually installed.
 
-Team owners and admins adjust the default and maximum duration in **Team settings › Agents › Run limits › Sandbox computation**. The page shows the deployment ceiling; the Team maximum cannot exceed it. Save changes for new tasks, or choose **Use deployment defaults**, review and save to inherit them again. Running tasks keep their initial limits.
+Team owners and admins adjust the default and maximum duration in **Team settings › Run limits › Sandbox computation**. The page shows the deployment ceiling; the Team maximum cannot exceed it. Save changes for new tasks, or choose **Use deployment defaults**, review and save to inherit them again. Running tasks keep their initial limits.
 
 Bowra runs untrusted, AI-generated code for a task in a constrained execution environment. The sandbox is a defense layer, not the only security control.
 

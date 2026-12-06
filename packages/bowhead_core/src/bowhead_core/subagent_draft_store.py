@@ -28,6 +28,9 @@ DRAFT_CONTENT_DAYS = 7
 DRAFT_PURGE_DAYS = 30
 # Must exceed the lease: maintenance must not classify still-generating drafts as generation_interrupted.
 STALE_GENERATING_SECONDS = 240
+# The only audience a creation draft has: the created Agent's v1 is private to its creator.
+CREATION_VISIBILITY = "creator_only"
+_CREATION_VISIBILITY_SPELLINGS = frozenset({"", "creator_only", "private"})
 _REQUIRED_TABLES = frozenset(
     {
         "team_subagent_authoring_context",
@@ -184,6 +187,28 @@ class DraftMaintenanceResult:
     scrubbed: int
     purged: int
     request_claims_purged: int
+
+
+def creation_visibility(value: Any) -> Any:
+    """Read an omitted, null or legacy-spelled draft visibility as ``creator_only``.
+
+    Older writers left the field out, stored null, or used the audience name ``private``. Any other value is
+    returned unchanged, so the definition models still refuse a wider audience instead of narrowing it silently.
+    """
+    if value is None:
+        return CREATION_VISIBILITY
+    if isinstance(value, str) and value.strip().casefold().replace("-", "_") in _CREATION_VISIBILITY_SPELLINGS:
+        return CREATION_VISIBILITY
+    return value
+
+
+def _retention_after(saved_at: datetime) -> tuple[str, str, str]:
+    """The editing window, content scrub and purge, counted from a draft's last successful save (IA P3 decision 3)."""
+    return (
+        _timestamp(saved_at + timedelta(hours=DRAFT_ACTIVE_HOURS)),
+        _timestamp(saved_at + timedelta(days=DRAFT_CONTENT_DAYS)),
+        _timestamp(saved_at + timedelta(days=DRAFT_PURGE_DAYS)),
+    )
 
 
 def _utc(value: datetime) -> datetime:
@@ -713,10 +738,16 @@ class SubagentDraftStore:
         definition: dict[str, Any],
         text_only_confirmed: bool,
     ) -> SubagentDraft | None:
-        """Persist incomplete fields with CAS, invalidating the old review result."""
+        """Persist incomplete fields with CAS, invalidating the old review result.
+
+        A save extends the draft's 24 h editing window, content scrub and purge from this save; an expired draft
+        is still refused.
+        """
         if len(purpose) > 2000:
             raise ValueError("manual draft purpose too long")
-        now_s = _timestamp(self._clock.now())
+        now = _utc(self._clock.now())
+        now_s = _timestamp(now)
+        expires_s, content_scrub_s, purge_s = _retention_after(now)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -743,6 +774,7 @@ class SubagentDraftStore:
                         purpose_text=?, goal_summary=?, definition_json=?,
                         warnings_json=?, validation_issues_json=?,
                         catalog_fingerprint=NULL, definition_fingerprint=NULL,
+                        expires_at=?, content_scrub_at=?, purge_at=?,
                         row_version=row_version+1, updated_at=?
                     WHERE id=? AND team_id=? AND owner_user_id=? AND workspace_id=?
                       AND entry_mode='canvas' AND row_version=?
@@ -757,6 +789,9 @@ class SubagentDraftStore:
                             ([{"code": "subagent_text_only_confirmation"}] if text_only_confirmed and not definition.get("tool_refs") else []),
                         ),
                         _envelope("subagent_draft_validation_issues", []),
+                        expires_s,
+                        content_scrub_s,
+                        purge_s,
                         now_s,
                         draft_id,
                         team_id,
@@ -989,14 +1024,19 @@ class SubagentDraftStore:
         selected_fields: list[str],
         mutation_id: str,
     ) -> tuple[SubagentDraft, bool]:
-        """Apply selected fields and mark their source in the same CAS transaction."""
+        """Apply selected fields and mark their source in the same CAS transaction.
+
+        Accepting a suggestion is a save: it extends the draft's editing window, content scrub and purge.
+        """
         mutation_hash = self.request_fingerprint(
             {
                 "mutation_id": mutation_id,
                 "selected_fields": selected_fields,
             }
         )
-        now_s = _timestamp(self._clock.now())
+        now = _utc(self._clock.now())
+        now_s = _timestamp(now)
+        expires_s, content_scrub_s, purge_s = _retention_after(now)
         async with open_shared_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -1034,6 +1074,7 @@ class SubagentDraftStore:
                            purpose_text=?,goal_summary=?,definition_json=?,
                            warnings_json=?,validation_issues_json=?,
                            catalog_fingerprint=NULL,definition_fingerprint=NULL,
+                           expires_at=?,content_scrub_at=?,purge_at=?,
                            row_version=row_version+1,updated_at=?
                        WHERE id=? AND team_id=? AND owner_user_id=? AND workspace_id=?
                          AND row_version=? AND status IN ('editing','ready','blocked') AND expires_at>?""",
@@ -1043,6 +1084,9 @@ class SubagentDraftStore:
                         _envelope("subagent_draft_definition", definition),
                         _envelope("subagent_draft_warnings", []),
                         _envelope("subagent_draft_validation_issues", []),
+                        expires_s,
+                        content_scrub_s,
+                        purge_s,
                         now_s,
                         draft_id,
                         team_id,
@@ -1834,6 +1878,8 @@ def _row_to_draft(row: aiosqlite.Row) -> SubagentDraft:
         raise SubagentDraftSchemaUnsupportedError(
             "subagent_draft_schema_unsupported",
         )
+    if definition is not None:
+        definition = {**definition, "visibility": creation_visibility(definition.get("visibility"))}
     for value in (recommendations, assumptions, warnings, validation_issues):
         if value is not None and not isinstance(value, list):
             raise SubagentDraftSchemaUnsupportedError(
@@ -1885,6 +1931,7 @@ def _row_to_draft(row: aiosqlite.Row) -> SubagentDraft:
 
 
 __all__ = [
+    "CREATION_VISIBILITY",
     "DraftClaimOutcome",
     "DraftClaimResult",
     "DraftMaintenanceResult",
@@ -1894,4 +1941,5 @@ __all__ = [
     "SubagentDraftSchemaUnsupportedError",
     "SubagentDraftStore",
     "SubagentDraftVersionConflictError",
+    "creation_visibility",
 ]

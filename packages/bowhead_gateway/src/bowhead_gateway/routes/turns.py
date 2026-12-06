@@ -35,7 +35,6 @@ from bowhead_gateway.routes.auth import _current_user, _dev_user_fallback_enable
 from bowhead_gateway.source_access_projection import (
     ViewerSourceProjectionError,
     project_event_payloads_for_viewer,
-    with_trace_event_time,
 )
 from bowhead_gateway.terminal_protocol_rollout import (
     PersistedChatExecutionProtocol,
@@ -833,34 +832,42 @@ async def get_reference_evidence(
 @router.get("", response_model=TurnIdsDTO)
 async def list_turns(
     request: Request,
+    response: Response,
     store: TurnLogStore = Depends(_log),
     limit: int = Query(default=100, ge=1, le=500),
 ) -> TurnIdsDTO:
+    response.headers["Cache-Control"] = "private, no-store"
     if _dev_user_fallback_enabled(request):
         return TurnIdsDTO(turn_ids=await store.list_turn_ids(limit=limit))
     user = await _current_user(request)
     user_store = _user_store(request)
     role = await user_store.get_team_role(user.id, user.team_id)
     workspace_ids = await user_store.list_active_workspace_ids(user.team_id)
-    ids = await _session_store(request).list_recent_turn_ids(
-        workspace_ids=workspace_ids,
-        user_id=None if role in {"owner", "team_admin"} else user.id,
-        limit=limit,
-    )
+    session_store = _session_store(request)
     visible: list[str] = []
-    for turn_id in ids:
-        try:
-            await _require_turn_access(
-                turn_id,
-                request,
-                user,
-                operation=SpaceOperation.READ_HISTORY,
-            )
-        except HTTPException as exc:
-            if exc.status_code == status.HTTP_404_NOT_FOUND:
-                continue
-            raise
-        visible.append(turn_id)
+    offset = 0
+    page_size = max(limit, 25)
+    while len(visible) < limit:
+        candidates = await session_store.list_recent_turn_ids(
+            workspace_ids=workspace_ids,
+            user_id=None if role in {"owner", "team_admin"} else user.id,
+            limit=page_size,
+            offset=offset,
+        )
+        for turn_id in candidates:
+            try:
+                await _require_turn_access(turn_id, request, user, operation=SpaceOperation.READ_HISTORY)
+            except HTTPException as exc:
+                if exc.status_code == status.HTTP_404_NOT_FOUND:
+                    continue
+                raise
+            if turn_id not in visible:
+                visible.append(turn_id)
+            if len(visible) == limit:
+                break
+        if len(candidates) < page_size:
+            break
+        offset += len(candidates)
     return TurnIdsDTO(turn_ids=visible)
 
 
@@ -1353,7 +1360,7 @@ async def list_events(
                 safe_payloads = await project_event_payloads_for_viewer(
                     request,
                     turn_id,
-                    [(row.event_type, with_trace_event_time(row.event_type, row.payload, row.occurred_at)) for row in rows],
+                    [(row.event_type, row.payload) for row in rows],
                     event_ordinals=[row.event_seq for row in rows],
                 )
             except ViewerSourceProjectionError as exc:
@@ -1421,7 +1428,7 @@ async def list_events(
         safe_payloads = await project_event_payloads_for_viewer(
             request,
             turn_id,
-            [(row.event_type, with_trace_event_time(row.event_type, row.payload, row.occurred_at)) for row in rows],
+            [(row.event_type, row.payload) for row in rows],
         )
     except ViewerSourceProjectionError as exc:
         raise HTTPException(

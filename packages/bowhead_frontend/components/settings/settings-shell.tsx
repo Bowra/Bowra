@@ -6,7 +6,7 @@
  * The settings sections live in the sidebar's settings content (P2 batch 4, lib/settings-destinations.ts);
  * this shell renders the content column, the team-role gate and the Save bar slot.
  *
- * Usage: <SettingsShell active="subagents">{page content}</SettingsShell>
+ * Usage: <SettingsShell active="people">{page content}</SettingsShell>
  */
 
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -43,12 +43,12 @@ export type Tab = SettingsTabId;
  * Emit only `data-ui-width`, styled in styles/ui-refresh.css.
  */
 const TABLE_WIDTH_TABS: ReadonlySet<Tab> = new Set<Tab>([
-  "people", "workspaces", "members", "tools", "capabilities", "subagents", "workflows",
+  "people", "workspaces", "members", "tools", "capabilities", "workflows",
   "feedback-inbox", "team-operations", "access-requests", "openapi",
 ]);
 
 // Resource pages with their own navigation context.
-export const OWN_ROUTE_TABS = new Set<Tab>(["tools", "capabilities", "workflows", "subagents", "access-requests"]);
+export const OWN_ROUTE_TABS = new Set<Tab>(["tools", "capabilities", "workflows", "access-requests"]);
 export type SettingsScope = "personal" | "feature" | "team" | "space";
 
 export type TeamRole = SettingsTeamRole;
@@ -67,7 +67,7 @@ export const SETTINGS_TAB_REQUIRED_TEAM_ROLES: Partial<Record<Tab, readonly Team
 
 function inferredScope(active: Tab): SettingsScope {
   if (active === "access-requests") return "feature";
-  if (["people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "tools", "capabilities", "subagents", "workflows", "feedback-inbox", "team-operations", "file-retention", "reference-retention"].includes(active)) return "team";
+  if (["people", "workspaces", "llm", "datasource", "integrations", "email-service", "public-entries", "oidc", "license", "openapi", "team-appearance", "tools", "capabilities", "workflows", "feedback-inbox", "team-operations", "file-retention", "reference-retention", "run-limits"].includes(active)) return "team";
   if (["general", "instructions", "members"].includes(active)) return "space";
   return "personal";
 }
@@ -80,19 +80,9 @@ function ResourceReturnLink({ destination }: { destination: ResourceReturn }) {
   return destination ? <BackLink href={destination.href} label={t("back_to_resource", { name: t(destination.label) })} /> : null;
 }
 
-/**
- * Built-in Agents belong to team settings (Agents & Reports polish spec D1): without an explicit team-overview origin
- * the page carries the settings breadcrumb "‹ Team settings" rather than a return to the Agents catalog.
- */
-function TeamSettingsBreadcrumb() {
-  const navT = useTranslations("settings.nav");
-  return <BackLink href="/team/settings/" label={navT("team_settings")} />;
-}
-
 function ContextualResourceReturn({ active, fallback }: { active: Tab; fallback: ResourceReturn }) {
   const query = useSearchParams();
   const origin = capabilityReturnDestination(active, query?.toString() ?? "");
-  if (!origin && active === "subagents") return <TeamSettingsBreadcrumb />;
   return <ResourceReturnLink destination={origin ?? fallback} />;
 }
 
@@ -170,12 +160,11 @@ export function SettingsShell({
       || SETTINGS_TAB_REQUIRED_TEAM_ROLES[active]?.includes(teamRole)
     ),
   );
-  const resource = active === "subagents" ? null
-    : active === "tools" ? { href: "/capabilities/tools/", label: "tools_catalog" }
+  const resource = active === "tools" ? { href: "/capabilities/tools/", label: "tools_catalog" }
       : active === "capabilities" ? { href: "/capabilities/plugins/", label: "capabilities_catalog" }
         : null;
-  const resourceReturn = returnLink ?? (["subagents", "tools", "capabilities"].includes(active) ? (
-    <Suspense fallback={active === "subagents" ? <TeamSettingsBreadcrumb /> : <ResourceReturnLink destination={resource} />}>
+  const resourceReturn = returnLink ?? (["tools", "capabilities"].includes(active) ? (
+    <Suspense fallback={<ResourceReturnLink destination={resource} />}>
       <ContextualResourceReturn active={active} fallback={resource} />
     </Suspense>
   ) : null);
@@ -253,7 +242,7 @@ export function SettingsShell({
   return (
     <AdminShell
       current="settings"
-      mobileTitle={title ?? (active === "subagents" ? centerT("agents") : CAPABILITY_SETTINGS_TABS.has(active) ? centerT("title") : navT("settings_label"))}
+      mobileTitle={title ?? (CAPABILITY_SETTINGS_TABS.has(active) ? centerT("title") : navT("settings_label"))}
       settingsActiveTab={active}
     >
       <SaveBarSlotContext.Provider value={saveBarSlot}>

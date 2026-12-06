@@ -11,7 +11,9 @@ import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getAgentKnowledgeBaseSources, getAgentKnowledgeSources } from "@/lib/agents-api";
+import { Disclosure } from "@/components/ui/disclosure";
+import { OTHER_TOOL_GROUP, toolGroupOrder, toolGroups, type PickerPlugin } from "@/components/ui/resource-picker";
+import { getAgentKnowledgeBaseSources, getAgentKnowledgeSources, type AgentAuthoringTool } from "@/lib/agents-api";
 import { readKnowledgeAccess, selectedKnowledgeBaseIds, type KnowledgeBaseSourceGroup } from "@/lib/agent-knowledge-sources";
 import { knowledgeBaseName } from "@/lib/knowledge-base-display";
 import type { DraftFieldChip } from "@/lib/agent-draft-changes";
@@ -68,6 +70,91 @@ export function ConfigGroup({ id, title, count, countLabel, children }: { id: st
 /** A source line inside a ConfigGroup's rows (内置 · <插件> / 团队连接 / 我的连接 / 只在任务里指定时使用), above the rows it names. */
 export function ConfigSubhead({ children }: { children: ReactNode }) {
   return <li className="am-cfg2-subhead">{children}</li>;
+}
+
+type UsesToolRisk = AgentAuthoringTool["risk"];
+
+/** A Tool's risk beside its name, shown only when it is not read-only (config-form R2). */
+export function UsesRiskBadge({ risk }: { risk: UsesToolRisk | undefined }) {
+  const t = useTranslations("agents_marketplace");
+  if (!risk || risk === "read") return null;
+  return <Badge size="sm" tone={risk === "external_write" || risk === "destructive" ? "warning" : "neutral"}>{t(`release_risk_${risk}` as never)}</Badge>;
+}
+
+export interface UsesContentTool { ref: string; name: string; risk?: UsesToolRisk }
+
+/** What a Plugin or connection row brings (看看带来什么 / 看看有哪些工具), folded under the row. */
+export function UsesContents({ summary, tools, children }: { summary: string; tools: readonly UsesContentTool[]; children?: ReactNode }) {
+  return (
+    <Disclosure summary={summary}>
+      <ul className="am-cfg2-contents">
+        {tools.map((tool) => <li key={tool.ref}><span>{tool.name}</span><UsesRiskBadge risk={tool.risk} /></li>)}
+        {children}
+      </ul>
+    </Disclosure>
+  );
+}
+
+/** A Plugin row's contents: its Tools, then how many Skills and whether it brings guidance; nothing when it brings none. */
+export function UsesPluginContents({ plugin, tools }: { plugin: PickerPlugin; tools: readonly UsesContentTool[] }) {
+  const t = useTranslations("agent_config_v2");
+  if (!plugin.tools.length && !plugin.skillCount && !plugin.guidance) return null;
+  return (
+    <UsesContents summary={t("plugin_contents")} tools={tools}>
+      {plugin.skillCount ? <li>{t("plugin_contents_skills", { count: plugin.skillCount })}</li> : null}
+      {plugin.guidance ? <li>{t("plugin_contents_guidance")}</li> : null}
+    </UsesContents>
+  );
+}
+
+/**
+ * Selected built-in Tools by the built-in Plugin that brings them, in the Tools page's order (IA P1 tech design §8); a
+ * Tool no built-in Plugin brings falls in the "other" group.
+ */
+export function builtinToolSections<T>(plugins: readonly PickerPlugin[], tools: readonly T[], refOf: (tool: T) => string): Array<{ key: string; name: string | null; tools: T[] }> {
+  const groupOf = toolGroups(plugins);
+  const names = new Map(plugins.filter((plugin) => plugin.kind === "builtin").map((plugin) => [plugin.id.replace(/^builtin:/, ""), plugin.name]));
+  return toolGroupOrder(plugins)
+    .map((key) => ({ key, name: names.get(key) ?? null, tools: tools.filter((tool) => groupOf(refOf(tool)) === key) }))
+    .filter((group) => group.tools.length > 0);
+}
+
+export interface UsesBuiltinSection { key: string; name: string | null; rows: ReactNode[] }
+
+/**
+ * 它能用什么 as Configure shows it (config-form R3, IA P1 S7): 插件, then 工具 under source subheads (内置 · <插件>,
+ * then 团队连接, then whatever the host adds), then 技能. Configure and the creation form render the same groups (IA
+ * P3 F2); each host builds the rows from its own state and passes the counts it states.
+ */
+export function AgentUsesGroups({ idBase, label, plugins, tools, skills, children }: {
+  idBase: string;
+  label: string;
+  plugins: { count: number; rows: ReactNode[] };
+  tools: { count: number; countLabel?: string; builtin: UsesBuiltinSection[]; missing?: ReactNode[]; connections: ReactNode[]; trailing?: ReactNode[] };
+  skills: { count: number; rows: ReactNode[]; trailing?: ReactNode[] };
+  children?: ReactNode;
+}) {
+  const t = useTranslations("agent_config_v2");
+  const toolRows = [
+    ...tools.builtin.flatMap((section) => [
+      <ConfigSubhead key={`sub:builtin:${section.key}`}>{section.key === OTHER_TOOL_GROUP ? t("tools_group_builtin_other") : t("tools_group_builtin", { group: section.name ?? section.key })}</ConfigSubhead>,
+      ...section.rows,
+    ]),
+    ...(tools.missing ?? []),
+    ...(tools.connections.length ? [<ConfigSubhead key="sub:connections">{t("tools_from_connections")}</ConfigSubhead>, ...tools.connections] : []),
+    ...(tools.trailing ?? []),
+  ];
+  const groups = [
+    { key: "plugins", title: t("kind_plugin"), count: plugins.count, rows: plugins.rows },
+    { key: "tools", title: t("kind_tool"), count: tools.count, countLabel: tools.countLabel, rows: toolRows },
+    { key: "skills", title: t("kind_skill"), count: skills.count, rows: [...skills.rows, ...(skills.trailing ?? [])] },
+  ];
+  return (
+    <div className="am-cfg2-groups" role="group" aria-label={label}>
+      {groups.map((group) => group.rows.length ? <ConfigGroup key={group.key} id={`${idBase}-${group.key}`} title={group.title} count={group.count} countLabel={group.countLabel}>{group.rows}</ConfigGroup> : null)}
+      {children}
+    </div>
+  );
 }
 
 export function RemoveButton({ name, disabled, reason, onRemove }: { name: string; disabled?: boolean; reason?: string; onRemove: () => void }) {

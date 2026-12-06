@@ -1228,6 +1228,70 @@
   font-size: var(--fs-md);
   text-align: center;
 }
+/* 团队连接 · one list: search, 类型 filter and the count on one row, then the source and built-in service groups */
+:root:root .legacy-tools-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+:root:root .legacy-tools-toolbar > .ai-tools-search {
+  flex: 1 1 240px;
+  margin-bottom: 0;
+}
+:root:root .legacy-tools-toolbar-count {
+  margin-left: auto;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+:root:root .legacy-tools-group + .legacy-tools-group {
+  margin-top: 24px;
+}
+:root:root .legacy-tools-group-title {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 8px;
+}
+:root:root .legacy-tools-group > .legacy-tools-panel-desc {
+  margin: 0 0 12px;
+}
+/* 团队连接 · 北极九章 family: the team data source and the Datarc Tool connections, each kind with its purpose line */
+:root:root .legacy-tools-family {
+  margin-bottom: 14px;
+  padding: 12px 16px 2px;
+  border-radius: var(--r-4);
+  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
+}
+:root:root .legacy-tools-family-title {
+  margin: 0 0 8px;
+  color: var(--c-ink);
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+:root:root .legacy-tools-family-kind + .legacy-tools-family-kind {
+  margin-top: 12px;
+}
+:root:root .legacy-tools-family-kind-title {
+  margin: 0 0 8px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+}
+:root:root .legacy-tools-family-kind-title strong {
+  color: var(--c-ink-2);
+  font-weight: 600;
+}
+/* 添加连接 chooser: the 自己接入 and 内置服务 group labels between the option cards */
+:root:root .legacy-tools-picker-group {
+  margin: 4px 0 0;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
 
 /* ── Tools · Datarc key scope: hairline group blocks, labels 11/600, hairline separators, sans serif ── */
 /* Restore overflow:visible: mobile bottom-sheet body is a fixed-height grid, whose overflow:hidden cells shrink;

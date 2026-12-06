@@ -3135,6 +3135,7 @@ export interface TurnEventDTO {
   event_type: string;
   payload: Record<string, unknown>;
   occurred_at: string;
+  terminal_current?: boolean;
 }
 
 export interface EffectDisclosureOverlayDTO {
@@ -3159,20 +3160,51 @@ export interface TurnEventsEnvelopeDTO {
   current_effect_disclosure?: EffectDisclosureOverlayDTO | null;
 }
 
-export async function fetchTurnIds(limit = 100): Promise<string[]> {
-  const r = await fetch(`/api/v1/turns?limit=${limit}`);
+export interface TurnPromptPreviewDTO {
+  call_seq: number;
+  request_id: string;
+  sent_at: string;
+  model: string;
+  fingerprint?: string;
+  preview?: string;
+}
+
+export interface AdminTurnTraceDTO {
+  turn_id: string;
+  server_now: string;
+  events: TurnEventDTO[];
+  prompt_status: "available" | "unavailable" | "restricted";
+  prompts: TurnPromptPreviewDTO[];
+}
+
+export function adminTurnTraceUrl(turnId: string): string {
+  return `/api/v1/admin/turns/${encodeURIComponent(turnId)}/trace`;
+}
+
+export async function fetchAdminTurnTrace(turnId: string, signal?: AbortSignal): Promise<AdminTurnTraceDTO> {
+  const response = await fetch(adminTurnTraceUrl(turnId), { cache: "no-store", signal });
+  if (!response.ok) throw new HttpStatusError("admin turn trace", response);
+  return response.json() as Promise<AdminTurnTraceDTO>;
+}
+
+export async function fetchTurnIds(limit = 100, signal?: AbortSignal): Promise<string[]> {
+  const r = await fetch(`/api/v1/turns?limit=${limit}`, { cache: "no-store", signal });
   if (!r.ok) throw new HttpStatusError("turns", r);
   return (await r.json()).turn_ids as string[];
 }
 
-export async function fetchTurnEvents(turnId: string): Promise<TurnEventDTO[]> {
-  return (await fetchTurnEventsEnvelope(turnId)).events;
+export async function fetchTurnEvents(turnId: string, signal?: AbortSignal): Promise<TurnEventDTO[]> {
+  return (await fetchTurnEventsEnvelope(turnId, signal)).events;
 }
 
 export async function fetchTurnEventsEnvelope(
   turnId: string,
+  signal?: AbortSignal,
 ): Promise<TurnEventsEnvelopeDTO> {
-  const r = await fetch(`/api/v1/turns/${encodeURIComponent(turnId)}/events`);
+  const r = await fetch(
+    `/api/v1/turns/${encodeURIComponent(turnId)}/events`,
+    signal ? { signal, cache: "no-store" } : undefined,
+  );
   if (!r.ok) throw new HttpStatusError("events", r);
   return (await r.json()) as TurnEventsEnvelopeDTO;
 }

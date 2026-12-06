@@ -5,7 +5,8 @@ import {
   type SettingsNavGroup,
   type SettingsNavItem,
 } from "./settings-destinations";
-import { teamRoleForUser, visibleAdministrationDestinations } from "./settings-navigation";
+import { MY_CONNECTIONS_PATH, TEAM_CONNECTIONS_PATH } from "./connections-paths";
+import { type SettingsTeamRole, teamRoleForUser, visibleAdministrationDestinations } from "./settings-navigation";
 
 export type NavigationContext = "work" | "settings" | "capabilities" | "administration";
 export type CenterDestinationId =
@@ -26,7 +27,7 @@ export function withCapabilityReturn(route: string, origin: CapabilityReturnOrig
 
 /** Only known capability destinations can replace a resource's default return. */
 export function capabilityReturnDestination(active: string, search: string) {
-  if (!["tools", "capabilities", "subagents"].includes(active)) return null;
+  if (!["tools", "capabilities"].includes(active)) return null;
   const origin = new URLSearchParams(search).get("capability_return");
   // The overview no longer has a Team Management tab (one sectioned page since 2026-10-08), so the
   // team origin returns to the overview itself.
@@ -57,7 +58,7 @@ export function navigationContextForRoute(
     const tab = third;
     // The former scheduled tasks path only redirects to /scheduled/, a work page.
     if (first === "team" && tab === "scheduled") return "work";
-    return ["tools", "plugins", "workflows"].includes(tab ?? "")
+    return ["tools", "datasource", "plugins", "workflows"].includes(tab ?? "")
       ? "capabilities"
       : "settings";
   }
@@ -86,7 +87,8 @@ export function centerActiveForRoute(
     : (first === "team" || first === "space") && second === "settings"
       ? third : null;
   if (tab === "workflows") return "skills";
-  if (tab === "tools") return "tools_catalog";
+  // The former team tools and data source routes redirect to the Connections page's 团队连接 tab.
+  if (tab === "tools" || tab === "datasource") return "connections";
   if (tab === "plugins") return "capabilities_catalog";
   return null;
 }
@@ -103,16 +105,29 @@ function center(id: CenterDestinationId, route: string): SettingsNavItem {
 }
 
 /**
+ * The 连接 item's route: 我的连接 when the team offers the account a personal connection, else 团队连接 for owners and
+ * team administrators; nothing for a member without personal connections (IA P2 §3).
+ */
+function connectionsRoute(capabilities: MeUser["capabilities"], teamRole: SettingsTeamRole | null | undefined): string | null {
+  if (capabilities?.personal_mcp || capabilities?.google_workspace) return MY_CONNECTIONS_PATH;
+  return teamRole === "owner" || teamRole === "team_admin" ? TEAM_CONNECTIONS_PATH : null;
+}
+
+/**
  * Capability Center children, Overview first: the group name only expands, so the overview is a child like the rest.
  * Scheduled tasks are work, not a resource: they are a 工作 item (P1 tech design §4).
  */
-export function capabilityResourceNavigation(capabilities: MeUser["capabilities"]): SettingsNavItem[] {
+export function capabilityResourceNavigation(
+  capabilities: MeUser["capabilities"],
+  teamRole?: SettingsTeamRole | null,
+): SettingsNavItem[] {
+  const connections = connectionsRoute(capabilities, teamRole);
   return [
     center("overview", "/capabilities/"),
     center("skills", "/skills/"),
     center("tools_catalog", "/capabilities/tools/"),
     center("capabilities_catalog", "/capabilities/plugins/"),
-    ...(capabilities?.personal_mcp || capabilities?.google_workspace ? [center("connections", "/connections/")] : []),
+    ...(connections ? [center("connections", connections)] : []),
   ];
 }
 
@@ -146,7 +161,7 @@ export function centerNavigationGroups(
   if (context !== "capabilities") return [];
   return [{
     key: "capability_resources",
-    items: capabilityResourceNavigation(me?.capabilities),
+    items: capabilityResourceNavigation(me?.capabilities, teamRoleForUser(me)),
   }];
 }
 
@@ -166,5 +181,4 @@ export const CAPABILITY_SETTINGS_TABS = new Set([
   "tools",
   "capabilities",
   "workflows",
-  "subagents",
 ]);

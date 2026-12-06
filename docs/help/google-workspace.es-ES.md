@@ -7,7 +7,7 @@ Con Google Workspace conectado, los Agents pueden leer los documentos, hojas y p
 Solo los propietarios y administradores pueden configurar la conexión. Se usa la aplicación de Google Cloud de su empresa; Bowra no proporciona una compartida.
 
 1. En la consola de Google Cloud, cree un cliente OAuth de tipo «Aplicación web» con tipo de usuario «Interno», solo para su organización.
-2. Abra **Centro de capacidades → Tools → Administrar conexiones de Tools del equipo → Servicios integrados**, elija **Añadir servicio integrado** y después Google Workspace. Copie la **URI de redirección autorizada** mostrada en las URI autorizadas del cliente y el **origen JavaScript autorizado** en sus orígenes autorizados. Use una dirección HTTPS estable aceptada por Google. Se prefiere una entrada pública verificada del equipo; de lo contrario se usa la dirección de acceso actual. Registre en Google la URI de retorno completa mostrada.
+2. Abra **Centro de capacidades → Conexiones → Conexiones del equipo**, elija **Añadir conexión** arriba a la derecha y después Google Workspace en **Servicios integrados**. Copie la **URI de redirección autorizada** mostrada en las URI autorizadas del cliente y el **origen JavaScript autorizado** en sus orígenes autorizados. Use una dirección HTTPS estable aceptada por Google. Se prefiere una entrada pública verificada del equipo; de lo contrario se usa la dirección de acceso actual. Registre en Google la URI de retorno completa mostrada.
 3. Declare los permisos indicados en la pantalla de consentimiento OAuth.
 4. De vuelta en Bowra, introduzca Client ID, Client Secret y el dominio de Google Workspace y active las capacidades necesarias:
    - Básica, obligatoria: leer y escribir archivos elegidos por miembros en Bowra y crear nuevos Docs, Slides y Sheets.
@@ -23,7 +23,7 @@ Si su proxy inverso o pasarela de seguridad establece una política de seguridad
 
 ## Miembros: conectar su cuenta de Google
 
-Cuando el equipo active Google, elija **Conectar Google** en **Mis conexiones** y autorice con la cuenta empresarial cuyo correo coincida con el de inicio de sesión de Bowra. La autorización se rechaza si los correos difieren o la cuenta queda fuera del dominio de la empresa.
+Cuando el equipo active Google, elija **Conectar Google** en **Centro de capacidades → Conexiones → Mis conexiones** y autorice con la cuenta empresarial cuyo correo coincida con el de inicio de sesión de Bowra. La autorización se rechaza si los correos difieren o la cuenta queda fuera del dominio de la empresa.
 
 Puede desconectarse en cualquier momento en Mis conexiones. Cuando caduque la autorización o un administrador active una capacidad nueva, la tarjeta pedirá volver a conectarse o actualizarla.
 

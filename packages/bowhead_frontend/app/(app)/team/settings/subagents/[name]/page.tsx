@@ -1,15 +1,14 @@
-import { BuiltinSubagentSettingsRoute } from "@/components/settings/builtin-subagent-page";
 import { BUILTIN_SUBAGENT_NAMES } from "@/lib/team-settings-paths";
+import { LegacyBuiltinAgentRedirect } from "./builtin-agent-redirect";
 
 /**
- * One built-in Agent's configuration page (capability picker design §4 S5). Built-in Agents are defined by the
- * product's manifests, so the static export renders one page per known name, the same way personal settings render
- * one page per tab; the page reads the name with `useParams` and loads the team's settings in the browser.
+ * A built-in Agent's former Team settings page. Its page is now `/agents/manage/builtin/<name>/` (IA P3 B2); the static
+ * export still renders one redirect per known name so bookmarks and earlier links keep working.
  */
 export function generateStaticParams() {
   return BUILTIN_SUBAGENT_NAMES.map((name) => ({ name }));
 }
 
-export default function BuiltinSubagentSettingsPage() {
-  return <BuiltinSubagentSettingsRoute />;
+export default function LegacyBuiltinAgentPage() {
+  return <LegacyBuiltinAgentRedirect />;
 }
