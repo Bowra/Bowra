@@ -268,7 +268,7 @@ test("the former built-in Agent pages open My Agents › 内置智能体 with th
     ["/team/settings/subagents/?capability_return=team#list", "/agents/manage/builtin/?capability_return=team#list"],
     ["/team/settings/subagents/compute/?from=help#skills", "/agents/manage/builtin/compute/?from=help#skills"],
     // An old Owner deep link still opens that Agent.
-    ["/team/settings/subagents/?agent_id=osa_1&section=history", "/agents/manage/?agent_id=osa_1&section=history"],
+    ["/team/settings/subagents/?agent_id=osa_1&section=history", "/agents/manage/configure/?agent_id=osa_1&section=history"],
   ] as const) {
     await page.goto(routePath(from));
     // The dev server may drop the trailing slash; the query and hash must arrive unchanged.

@@ -294,7 +294,7 @@ async def _collect_active_matrices(
                             total=run.cells_total,
                             failed=run.cells_failed,
                         ),
-                        actionUrl=f"/knowledge?tab=matrix&view={quote(matrix.matrix_id, safe='')}",
+                        actionUrl=f"/knowledge/matrix/view/?view={quote(matrix.matrix_id, safe='')}",
                         startedAt=run.started_at,
                         updatedAt=run.heartbeat_at,
                         metadata={

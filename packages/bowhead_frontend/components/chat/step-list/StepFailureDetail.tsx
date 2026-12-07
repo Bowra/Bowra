@@ -32,31 +32,39 @@ const FACT_MESSAGE_KEYS = {
   exception: "fact_exception",
   file: "fact_file",
   exit_code: "fact_exit_code",
+  received: "fact_received",
+  minimum: "fact_minimum",
+  maximum: "fact_maximum",
+  choices: "fact_choices",
 } as const;
 type FailureFactKey = keyof typeof FACT_MESSAGE_KEYS;
+type PublishedFactKey = FailureFactKey | "reason" | "argument_issue";
 
 /** Internal record identifiers (`sec_…`, `art_…`, `t_…`) never reach the row, even inside a published fact. */
 const INTERNAL_ID = /\b[a-z][a-z0-9]{0,11}_[0-9a-f]{6,}\b/i;
 
 /**
- * Published `safe_detail` facts the row names (`field=columns; missing_key=bm`), at most two: the argument (else a
- * file that was not saved), then the most specific cause of a code failure (a missing key, else the exception type,
- * else the exit code).
- * Unknown facts, such as the finite `phase=…; failure_class=…` pairs, stay in the copied diagnostics only.
+ * Read the published facts used by the row. Unknown facts remain available in the copied diagnostics.
  */
-export function readableFailureFacts(safeDetail: string | undefined): Array<{ key: FailureFactKey; value: string }> {
-  const published = new Map<FailureFactKey, string>();
+function publishedFailureFacts(safeDetail: string | undefined) {
+  const published = new Map<PublishedFactKey, string>();
   for (const part of (safeDetail ?? "").split(";")) {
     const separator = part.indexOf("=");
     const key = part.slice(0, separator).trim();
     const value = part.slice(separator + 1).trim();
-    if (separator > 0 && Object.hasOwn(FACT_MESSAGE_KEYS, key) && value && !INTERNAL_ID.test(value) && !published.has(key as FailureFactKey)) {
-      published.set(key as FailureFactKey, value);
+    if (separator > 0 && (Object.hasOwn(FACT_MESSAGE_KEYS, key) || key === "reason" || key === "argument_issue") && value && !INTERNAL_ID.test(value) && !published.has(key as PublishedFactKey)) {
+      published.set(key as PublishedFactKey, value);
     }
   }
+  return published;
+}
+
+export function readableFailureFacts(safeDetail: string | undefined): Array<{ key: FailureFactKey; value: string }> {
+  const published = publishedFailureFacts(safeDetail);
+  // Prefer the most specific code failure while retaining the value and constraints for rejected inputs.
   const cause = (["missing_key", "exception", "exit_code"] as const).find((key) => published.has(key));
   const subject = published.has("field") ? "field" : "file";
-  return ([subject, cause] as const).flatMap((key) => (key && published.has(key) ? [{ key, value: published.get(key)! }] : []));
+  return ([subject, cause, "received", "choices", "minimum", "maximum"] as const).flatMap((key) => (key && published.has(key) ? [{ key, value: published.get(key)! }] : []));
 }
 
 /**
@@ -90,9 +98,14 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
   // Shared copy outcome: 「已复制」 returns to the copy icon after a moment; a failure stays until the next attempt.
   const { state: copyState, busy: copyBusy, run: runCopy } = useCopyFeedback();
   const code = error.code ?? "";
-  const facts = readableFailureFacts(error.diagnostics?.safeDetail);
   // Only diagnostics that pass the shared disclosure checks can be copied, as in the shared diagnostics panel.
   const diagnostics = error.diagnostics && normalizeErrorDiagnostics(error.diagnostics);
+  const facts = readableFailureFacts(diagnostics?.safeDetail);
+  const published = publishedFailureFacts(diagnostics?.safeDetail);
+  const reasonKey = `request_reason.${published.get("reason")}`;
+  const issueKey = `argument_issue.${published.get("argument_issue")}`;
+  const namedReason = t.has(reasonKey) ? t(reasonKey) : reason;
+  const issue = t.has(issueKey) ? t(issueKey) : null;
   const reference = diagnostics?.occurrenceId;
   // While the Turn runs the agent may still handle the failure; afterwards the persisted receipt decides.
   const actionKey = running
@@ -101,7 +114,7 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
       ? "action_recovered"
       : (ACTION_KEYS[code] ?? null);
   // Sentences after a full-width stop (Chinese) follow without a space; the other interface languages separate them.
-  const gap = /[\u3002\uff01\uff1f]$/.test(reason) ? "" : " ";
+  const gap = /[\u3002\uff01\uff1f]$/.test(namedReason) ? "" : " ";
   const copy = () => {
     if (!diagnostics || copyBusy) return;
     void runCopy(() => copyDiagnostics(diagnostics, "chat", tDiagnostics("copyFallbackPrompt")));
@@ -109,7 +122,8 @@ export function StepFailureDetail({ error, reason }: StepFailureDetailProps) {
   return (
     <div className="stp-fail" data-testid="step-failure-detail">
       <p className="stp-fail__why">
-        {reason}
+        {namedReason}
+        {issue ? gap + issue : null}
         {facts.map(({ key, value }) => (
           <span key={key} className="stp-fail__fact">
             {gap + t(FACT_MESSAGE_KEYS[key], { value })}

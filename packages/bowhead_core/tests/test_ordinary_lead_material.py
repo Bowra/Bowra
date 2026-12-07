@@ -48,6 +48,33 @@ async def followup_context(ctx, turn_id):
     return later
 
 
+async def remove_by_cleanup(store, artifact_id, *, owner, turn_id, session_id, held_reason=None, recorded_owner=None):
+    """Remove a file the way process-file cleanup does (trash, then purge) and record it as cleaned.
+
+    ``recorded_owner`` writes a record that names someone other than the file's owner.
+    """
+    import aiosqlite
+    from bowhead_core.artifact_purge import purge_artifacts
+    from bowhead_core.sqlite_domains import domain_database_path
+
+    await store.soft_delete(artifact_id, user_id=owner)
+    await purge_artifacts(store.db_path, store.backend, [artifact_id], user_id=None)
+    async with aiosqlite.connect(domain_database_path(store.db_path, "content")) as db:
+        assert await (await db.execute("SELECT 1 FROM artifacts WHERE id = ?", (artifact_id,))).fetchone() is None
+        # These stores are built without migrations; the columns are those of migration 0250_process_files.
+        await db.execute(
+            "CREATE TABLE IF NOT EXISTS process_files (artifact_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, session_id TEXT,"
+            " owner_id TEXT, filename TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL,"
+            " result_artifact_id TEXT, purge_after TEXT NOT NULL, cleaned_at TEXT, held_reason TEXT, checked_at TEXT)"
+        )
+        await db.execute(
+            "INSERT INTO process_files (artifact_id, turn_id, session_id, owner_id, filename, reason, purge_after, cleaned_at, held_reason)"
+            " VALUES (?, ?, ?, ?, 'sandbox-stdout.txt', 'run_output', '2026-12-06T00:00:00+00:00', '2026-12-07T00:00:00+00:00', ?)",
+            (artifact_id, turn_id, session_id, recorded_owner or owner, held_reason),
+        )
+        await db.commit()
+
+
 async def test_observation_cannot_bypass_last_dispatch_authorization(assigned_case, monkeypatch):
     from bowhead_core.ordinary_lead_material import OrdinarySkillObserver
 
@@ -273,6 +300,9 @@ async def test_historical_team_skill_uses_current_authority_after_approved_revis
         "cleanup",
         "input_bytes",
         "deleted_output",
+        "cleaned_output",
+        "cleaned_gone",
+        "cleaned_other_owner",
         "output_bytes",
         "subprocess",
         "disabled",
@@ -361,6 +391,29 @@ async def test_sandbox_requires_actual_input_and_settled_executor_output(assigne
     assert record is not None and len(record["artifacts"]) == 2
     output = await store.get(output_ids[0])
     assert output.producer_kind == "python_sandbox_stdout_v1"
+    if change in {"cleaned_output", "cleaned_gone", "cleaned_other_owner"}:
+        # The next day process-file cleanup removes the run's printed output: trash, then purge (§4.1).
+        from bowhead_core.context_dependencies import capture_context_dependencies, validate_context_dependencies
+
+        dependencies = capture_context_dependencies(ctx)
+        later = await followup_context(ctx, "t_sandbox_followup")
+        await remove_by_cleanup(
+            store,
+            output.id,
+            owner=ctx.user_id,
+            recorded_owner="u_someone_else" if change == "cleaned_other_owner" else None,
+            turn_id=ctx.turn_id,
+            session_id=ctx.session_id,
+            held_reason="gone" if change == "cleaned_gone" else None,
+        )
+        if change == "cleaned_output":
+            # The saved conversation keeps what the run printed; only a file the owner lost another way refuses it.
+            await validate_context_dependencies(later, dependencies)
+            await revalidate_tool_materials(ctx, [record])
+        else:
+            with pytest.raises(ValueError):
+                await validate_context_dependencies(later, dependencies)
+        return
     if change == "deleted_output":
         await store.soft_delete(output.id, user_id=ctx.user_id)
     elif change == "output_bytes":

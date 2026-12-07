@@ -9,7 +9,7 @@ import { PageActionLink, PageFrame, PageHeader, PageMobileAction } from "@/compo
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { useAuthSession, useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
-import { agentDetailOrigin, agentManagementHref, type AgentDetailOrigin } from "@/lib/agent-navigation";
+import { agentManagementWorkbenchForPath, agentDetailOrigin, agentManagementHref, type AgentDetailOrigin } from "@/lib/agent-navigation";
 import { agentDashboardHref } from "@/lib/agent-dashboard";
 import { appPath } from "@/lib/base-path";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
@@ -86,7 +86,9 @@ export function AgentPageFrame({
       return;
     }
     const params = new URLSearchParams(window.location.search);
-    const hasAgentId = allowOwnerDeepLink && Boolean(params.get("agent_id")) && !params.has("release_candidate");
+    const hasAgentId = allowOwnerDeepLink
+      && agentManagementWorkbenchForPath(pathname ?? window.location.pathname) === "configure"
+      && Boolean(params.get("agent_id")?.trim());
     setOwnerDeepLink(hasAgentId);
     // Every deployment runs the marketplace cutover at start (IA P3 decision 5); without it the Agent pages are not
     // there, whatever the role.

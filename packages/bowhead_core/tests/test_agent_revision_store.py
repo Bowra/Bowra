@@ -3014,7 +3014,7 @@ async def test_release_outbox_projects_once_and_resolves_approval(tmp_path) -> N
             "p2",
             "agent_release_candidate",
             candidate_id,
-            f"/agents/manage/?release_candidate={candidate_id}",
+            f"/agents/manage/review/?release_candidate={candidate_id}&agent_id=osa_release",
             "open",
         )
         assert connection.execute(

@@ -147,6 +147,7 @@ from bowhead_core.tool_name_canon import canonicalize_tool_calls, canonicalize_t
 from bowhead_core.tool_outcome import (
     EXPECTED_OUTCOME_ERROR_KINDS as EXPECTED_OUTCOME_ERROR_KINDS,
 )
+from bowhead_core.tool_outcome import ToolRejection, classify_tool_outcome, invocation_result
 from bowhead_core.tool_outcome import (
     _extract_result_error as _extract_result_error,
 )
@@ -156,7 +157,6 @@ from bowhead_core.tool_outcome import (
 from bowhead_core.tool_outcome import (
     _is_non_failure_result as _is_non_failure_result,
 )
-from bowhead_core.tool_outcome import classify_tool_outcome, invocation_result
 from bowhead_core.tool_registry import (
     ToolExecutionContext,
     ToolRegistry,
@@ -416,6 +416,8 @@ def _public_skill_invoke_result(result: dict[str, Any]) -> dict[str, Any]:
 
 def _public_tool_result(tool_name: str, result: Any) -> tuple[Any, str | None]:
     """Keep model-facing dispatch guidance and host paths out of live and replayed tool events."""
+    if isinstance(result, ToolRejection):
+        return {"ok": False, "error": result.outcome.code}, None
     if tool_name == "read_report" and isinstance(result, dict):
         # Saved prose must not become an alternate source-blind trace reader.
         public = {"ok": result.get("ok") is True, "report_read": True}
@@ -3610,6 +3612,8 @@ class SubagentRunner:
         _run_tool_deny = self.tool_deny | tool_deny
         view = parent_ctx.tool_view or self.tool_registry
         runtime_permissions = {}
+        runtime_refusals: dict[str, ToolRejection] = {}
+        reported_runtime_refusals: set[str] = set()
         for name in profile.tool_whitelist:
             if not view.has(name) or (admit := view.get(name).runtime_access) is None:
                 continue
@@ -3618,8 +3622,11 @@ class SubagentRunner:
                     runtime_permissions[admit] = await admit(parent_ctx)
                 except Exception:
                     logger.warning("subagent.runtime_tool_admission_failed profile=%s", profile.name, exc_info=True)
-                    runtime_permissions[admit] = frozenset()
-            if name not in runtime_permissions[admit]:
+                    runtime_permissions[admit] = None
+            access = runtime_permissions[admit]
+            if access is None or name not in access.allowed:
+                if access is not None and access.refusal is not None and name not in _run_tool_deny:
+                    runtime_refusals[name] = access.refusal
                 _run_tool_deny |= {name}
 
         from bowhead_core import answer_cards
@@ -3887,8 +3894,15 @@ class SubagentRunner:
         filtered_schemas = [schema for schema in filtered_schemas if schema.name not in _delegated_kb_tools]
         delivery_review_carrier = None
         terminal_review_advertised = any(effective.get(schema.name).terminal_payload_field for schema in filtered_schemas)
-        if profile.name == "lead" and delivery_review_enabled() and LeadDeliveryReview.name not in _run_tool_deny and not terminal_review_advertised:
-            delivery_review_carrier = LeadDeliveryReview(reader_available=any(schema.name == "present_artifacts" for schema in filtered_schemas))
+        # Lead and every helper whose Tools have no subagent_return close in plain text and review delivery through this
+        # run-local control (the Configuration Agent closes with configuration_submit). Without it, Coach was asked for a
+        # terminal payload it could not send and ended partial after any failed call (design §9, 2026-12-07).
+        _plain_text_closeout = profile.name == "lead" or (profile.name != "configuration-agent" and "subagent_return" not in profile.tool_whitelist)
+        if _plain_text_closeout and delivery_review_enabled() and LeadDeliveryReview.name not in _run_tool_deny and not terminal_review_advertised:
+            delivery_review_carrier = LeadDeliveryReview(
+                reader_available=any(schema.name == "present_artifacts" for schema in filtered_schemas),
+                roles=frozenset({getattr(parent_ctx, "role", None) or "lead"}),
+            )
             review_spec = delivery_review_carrier.tool_spec()
             effective = effective.clone_with_spec_override(review_spec)
             parent_ctx = copy.copy(parent_ctx)
@@ -6928,6 +6942,19 @@ class SubagentRunner:
                     continue
                 if tc.name not in effective_whitelist:  # cca ③: profile ∪ team overlay
                     error = f"tool '{tc.name}' not in subagent '{profile.name}' whitelist"
+                    if (refusal := runtime_refusals.get(tc.name)) is not None:
+                        if tc.name not in reported_runtime_refusals:
+                            reported_runtime_refusals.add(tc.name)
+                            await self._execute_tool(
+                                ToolCall(id=tc.id, name=tc.name, arguments={}),
+                                parent_ctx,
+                                parent_bus,
+                                parent_turn_id,
+                                subagent_id,
+                                running_profile=profile.name,
+                                runtime_refusal=refusal,
+                            )
+                        error = json.dumps(refusal, ensure_ascii=False)
                     messages.append(
                         Message(
                             role="tool",
@@ -8492,6 +8519,10 @@ class SubagentRunner:
         _review_gaps_listed = accepted_delivery_review is not None and _business_delivery_partial and returned_payload is None
         _named_gaps = named_delivery_gaps(accepted_delivery_review.get("delivery_review"), invocations) if _review_gaps_listed else []
         _unconfirmed_gaps = [] if _named_gaps or not _review_gaps_listed else reviewed_gaps(accepted_delivery_review.get("delivery_review"))
+        if _review_gaps_listed and profile.name != "lead":
+            # A helper that closes in plain text states its gaps in the same accepted review (design §9), so Lead can
+            # cite them as it cites a reviewed subagent_return.
+            _reviewed_gaps = tuple(reviewed_gaps(accepted_delivery_review.get("delivery_review")))
         _gap_caveats = (
             {
                 item["requirement"].strip()
@@ -9711,6 +9742,7 @@ class SubagentRunner:
         # peer, parent_step_id is the spawn step's id so FE can render the
         # nested tool under the spawn row.
         parent_step_id: str | None = None,
+        runtime_refusal: ToolRejection | None = None,
     ) -> ToolInvocation:
         from bowhead_core.pycell import render_code, render_output
 
@@ -9785,7 +9817,8 @@ class SubagentRunner:
         raise_if_terminal_bus_failed(bus)
         # Presentation-stage policies (Skill scope, approval) decide before the step card exists.
         if (
-            collaboration_denial is None
+            runtime_refusal is None
+            and collaboration_denial is None
             and (admission_stop := await effective.admit(tc.name, tc.arguments, scope_ctx, call_id=tc.id, bus=bus)) is not None
         ):
             return admission_stop
@@ -9826,7 +9859,8 @@ class SubagentRunner:
         # only ran at step_done (subagent.py:2524) which was too late — FE
         # already rendered "调用 skill · 运行: python_sandbox" by then.
         _surface_tool_name = _surface_inner_skill_name(tc.name, tc.arguments)
-        _input_preview_pretty = _prettify_input_preview(_surface_tool_name, tc.arguments)
+        private_arguments = effective.has(tc.name) and effective.get(tc.name).runtime_access is not None
+        _input_preview_pretty = "" if private_arguments else _prettify_input_preview(_surface_tool_name, tc.arguments)
         if tc.name == "agent_message":
             _input_preview_pretty = ""
         if tc.name == "view_file":
@@ -9847,7 +9881,7 @@ class SubagentRunner:
                 datarc_workspace_id=(ctx.resolve_datarc_project() if hasattr(ctx, "resolve_datarc_project") else None),
                 locale=str(getattr(getattr(ctx, "language_context", None), "output_language", "") or ""),
             )
-        _code_input = _extract_step_code_input(_surface_tool_name, tc.arguments)
+        _code_input = None if private_arguments else _extract_step_code_input(_surface_tool_name, tc.arguments)
         # 0.39.8 #3 — Close any matching `writing_<call_id>` step that the
         # tool_call_partial path opened earlier (subagent.py:2093 inside
         # `_attempt_stream`). Only fires when the bus tracking set has this
@@ -9895,7 +9929,11 @@ class SubagentRunner:
                 "concurrency_group_id": concurrency_group_id,
                 "input_preview": _input_preview_pretty,
                 # Turn visibility FR4: facts the interface words in its own language (step_facts.py).
-                **({"facts": _step_in_facts} if (_step_in_facts := step_input_facts(_surface_tool_name, tc.arguments)) else {}),
+                **(
+                    {"facts": _step_in_facts}
+                    if not private_arguments and (_step_in_facts := step_input_facts(_surface_tool_name, tc.arguments))
+                    else {}
+                ),
                 # Backward-compat fields (Phase 1.1 dual-emit window)
                 "tool_name": _surface_tool_name,
                 "call_id": tc.id,
@@ -9906,7 +9944,7 @@ class SubagentRunner:
                 # prettified user-facing label.
                 # Arguments can carry a previous call's host output path; events show it relative.
                 "arguments_preview": ""
-                if tc.name.startswith("personalmcp.") or tc.name == "agent_message"
+                if private_arguments or tc.name.startswith("personalmcp.") or tc.name == "agent_message"
                 else _redact_host_paths(_preview(tc.arguments)),
                 **({"code_input": _code_input} if _code_input is not None else {}),
                 "kind": _a4_kind,
@@ -9942,7 +9980,7 @@ class SubagentRunner:
         # Frontend upserts index by n; separate subagent/parent counters starting at 1 would overwrite pycells.
         # Include subagent_id in the payload so the UI can group by subagent (the frontend may choose whether to use it).
         pycell_n: int | None = None
-        if ctx.pycell_counter_ref is not None and tc.name != "agent_message":
+        if not private_arguments and ctx.pycell_counter_ref is not None and tc.name != "agent_message":
             ctx.pycell_counter_ref[0] += 1
             pycell_n = ctx.pycell_counter_ref[0]
             await bus.emit(
@@ -9961,7 +9999,9 @@ class SubagentRunner:
                 )
             )
 
-        if collaboration_denial is not None:
+        if runtime_refusal is not None:
+            inv = ToolInvocation(tool_name=tc.name, arguments={}, result=runtime_refusal, call_id=tc.id)
+        elif collaboration_denial is not None:
             if tc.name == "subagent_return" and collaboration_denial.get("error") == "collaboration_unresolved":
                 from bowhead_core.tool_delivery_review import TerminalCorrectionRefusal
 
@@ -10300,11 +10340,15 @@ class SubagentRunner:
             from bowhead_core.unfinished_turn_context import open_delegations, returned_error_messages
 
             # In memory only: a raised exception's text reaches the model, never events.
-            open_delegations(bus).observe(
-                subagent_id,
-                _surface_tool_name,
-                None if _evt_ok else ([public_error] if public_error else returned_error_messages(public_result)) or [_tool_outcome.code or "failed"],
-            )
+            failure_messages = None
+            if not _evt_ok:
+                if isinstance(inv.result, ToolRejection) and isinstance(inv.result.get("message"), str):
+                    failure_messages = [inv.result["message"]]
+                else:
+                    failure_messages = ([public_error] if public_error else returned_error_messages(public_result)) or [
+                        _tool_outcome.code or "failed"
+                    ]
+            open_delegations(bus).observe(subagent_id, _surface_tool_name, failure_messages)
         _result_event = OrchestratorEvent(
             event_type="tool_result",
             turn_id=parent_turn_id,
@@ -10503,7 +10547,12 @@ class SubagentRunner:
         # skill_read / add_chart / kb_read /
         # kb_list_documents), short-circuit haiku call with template-based
         # static finding (0 cost). User sees real verb text instead of "—".
-        if inv.error is None and admission_block_code is None and not is_clarification_sentinel(inv.result):
+        if (
+            inv.error is None
+            and admission_block_code is None
+            and not isinstance(inv.result, ToolRejection)
+            and not is_clarification_sentinel(inv.result)
+        ):
             try:
                 from bowhead_core.tool_category import (
                     lookup_kind,
@@ -10548,7 +10597,7 @@ class SubagentRunner:
                     bus=bus,
                     turn_id=parent_turn_id,
                     tool_name=tc.name,
-                    args_text=_preview(tc.arguments) or "",
+                    args_text="" if private_arguments else _preview(tc.arguments) or "",
                     preview_payload=preview_payload if isinstance(preview_payload, dict) else None,
                     call_id=tc.id,
                     parent_agent_id=subagent_id if running_profile != "lead" else None,
@@ -13974,6 +14023,11 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
             )
         # Emit a peer-scoped failure fact. The frontend must not promote this
         # into a turn-level error: Lead may recover and complete from other facts.
+        # A plain-text helper whose own accepted review states its gaps delivered part of the task (design §9): it returns
+        # as ok with partial_delivery, like a reviewed subagent_return, not as a run that stopped.
+        _reviewed_plain_partial = (
+            result.ok and result.completion == "partial" and result.payload is None and not result.stop_reason and result.reviewed_gaps is not None
+        )
         _partial_result = result.completion == "partial"
         if _peer_failure is not None and not _partial_result:
             logger.warning(
@@ -14752,7 +14806,8 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
             )
         # ok=False path (max_iterations exhausted / LLM network down / unknown profile):
         # mark error_code explicitly and forbid Lead fabrication, as in subagent_empty_answer above.
-        if _partial_result:
+        # A reviewed plain-text partial is not a stopped run; it continues to the ordinary return below.
+        if _partial_result and not _reviewed_plain_partial:
             from bowhead_core.agent_run_wrap_up import partial_directive
 
             with contextlib.suppress(Exception):

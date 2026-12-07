@@ -894,6 +894,8 @@ function ArtifactPreviewHeader({
               onEditPresentation={onEditPresentation}
               onComment={onComment}
               onOpenFullView={fullViewInMenu ? onExpand : undefined}
+              // Full view (in place or the dialog) has no Preview / Raw / Details tabs.
+              viewModesInMenu={Boolean(fullViewActive || modalClose)}
             />
           ) : (
             <>

@@ -241,8 +241,8 @@ def tool_states(raw: str | None) -> dict[str, dict[str, bool]]:
 
 
 async def builtin_tool_last_change(db_path: str, team_id: str, name: str) -> dict[str, Any] | None:
-    """The newest recorded Team switch change of one built-in Tool, ``{"enabled", "at", "actor_name"}``; None when none
-    is recorded.
+    """The newest recorded Team switch change of one built-in Tool, ``{"enabled", "at", "actor_user_id"}``; None when
+    none is recorded. The caller names the actor with the Team's member labels.
 
     Every write of ``builtin_tool_states`` (one Tool or a whole built-in Plugin) is audited with the stored value before
     and after (routes/builtin_resources.py), so the newest row whose two values give this Tool a different state is its
@@ -253,13 +253,13 @@ async def builtin_tool_last_change(db_path: str, team_id: str, name: str) -> dic
     async with (
         open_pooled_read_ctx(db_path) as db,
         db.execute(
-            "SELECT a.ts, a.payload_json, u.display_name FROM admin_audit_log a LEFT JOIN users u ON u.id = a.actor_user_id "
+            "SELECT a.ts, a.payload_json, a.actor_user_id FROM admin_audit_log a "
             "WHERE a.team_id=? AND a.target_kind='team_settings' AND a.target_id=? ORDER BY a.ts DESC, a.rowid DESC LIMIT ?",
             (team_id, KEY_TEAM_TOOL_STATES, _LAST_CHANGE_SCAN),
         ) as cursor,
     ):
         rows = await cursor.fetchall()
-    for ts, payload_json, actor_name in rows:
+    for ts, payload_json, actor_user_id in rows:
         try:
             payload = json.loads(payload_json or "")
         except (TypeError, ValueError):
@@ -273,7 +273,7 @@ async def builtin_tool_last_change(db_path: str, team_id: str, name: str) -> dic
         now = tool_states(after).get(name, {}).get("enabled")
         if was is None or now is None or was == now:
             continue
-        return {"enabled": now, "at": str(ts), "actor_name": str(actor_name) if actor_name else None}
+        return {"enabled": now, "at": str(ts), "actor_user_id": str(actor_user_id) if actor_user_id else None}
     return None
 
 

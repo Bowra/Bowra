@@ -1694,7 +1694,7 @@ export function SettingsModels({ section = "overview", newConnection = false }: 
   );
   const [overviewTab, setOverviewTab] = useState<"connections" | "assignments">("connections");
   const overviewReturnPath = section === "index"
-    ? "/knowledge/?tab=files"
+    ? "/knowledge/"
     : section === "image" || section === "search"
       ? modelExternalCapabilitiesPath(undefined, returnToAssignments)
       : section === "assignments" || (section === "external" && returnToAssignments)

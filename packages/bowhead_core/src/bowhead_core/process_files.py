@@ -383,6 +383,28 @@ async def cleaned_facts(db: Any, artifact_ids: Sequence[str], owner: str | None)
         return _cleaned(await cur.fetchall())
 
 
+async def cleaned_away(store: Any, artifact_id: str, owner: str | None, *, connection: Any = None) -> bool:
+    """Whether cleanup removed this file of ``owner``, for a saved conversation that read or wrote it.
+
+    The conversation keeps what it saw: the owner's own run produced the file, and cleanup only freed its storage.
+    A file the owner deleted, or that went another way, is not reported, so its content still leaves the
+    conversation. A lookup that fails answers no, and the caller's own refusal stands.
+    """
+    if not owner or not artifact_id:
+        return False
+    try:
+        if connection is not None:
+            found = await cleaned_facts(connection, [artifact_id], owner)
+        elif getattr(store, "db_path", None):
+            found = await lookup_cleaned(store, [artifact_id], owner)
+        else:
+            return False
+    except Exception as exc:  # noqa: BLE001 - the dependency check refuses the file as before
+        log.warning("process_files.cleaned_lookup_failed", error_type=type(exc).__name__)
+        return False
+    return artifact_id in found
+
+
 async def cleaned_turn_files(db: Any, turn_id: str, owner: str | None) -> dict[str, CleanedFile]:
     """The process files of one Turn that cleanup removed, for its owner."""
     if not turn_id or not owner or not await readable_table_exists(db, "process_files"):

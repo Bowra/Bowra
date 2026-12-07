@@ -112,7 +112,7 @@ for (const width of [1440, 390]) {
       });
       const openedAt = Date.now();
       await page.goto("/files/", { waitUntil: "domcontentloaded" });
-      await expect(page.getByRole("tab", { name: "Deliverables" })).toHaveAttribute("aria-selected", "true", {
+      await expect(page.getByRole("link", { name: "Deliverables" })).toHaveAttribute("aria-current", "page", {
         timeout: 45_000,
       });
       const row = page.getByRole("button", { name: "Findings.txt" });
@@ -147,7 +147,7 @@ for (const width of [1440, 390]) {
       expect(searches).toBe(count);
       const list = page.locator(".library-list");
       const top = await list.evaluate((node) => node.getBoundingClientRect().top);
-      const tabs = page.getByRole("tablist", { name: "Files", exact: true }).getByRole("tab");
+      const tabs = page.getByRole("navigation", { name: "Files", exact: true }).getByRole("link");
       expect(
         await tabs.evaluateAll(
           (nodes) => nodes[1].getBoundingClientRect().left - nodes[0].getBoundingClientRect().right,
@@ -199,11 +199,12 @@ for (const width of [1440, 390]) {
       deliverSearch?.();
       await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
       await page.getByRole("button", { name: "Clear filters" }).click();
-      const deliverables = page.getByRole("tab", { name: "Deliverables" });
-      await deliverables.focus();
-      await deliverables.press("End");
-      await expect(page.getByRole("tab", { name: "Manage storage" })).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByRole("tabpanel", { name: "Manage storage" })).toBeVisible();
+      const storage = page.getByRole("link", { name: "Manage storage" });
+      await expect(storage).toHaveAttribute("href", "/files/storage/");
+      await storage.focus();
+      await storage.press("Enter");
+      await expect(page).toHaveURL(/\/files\/storage\/?$/);
+      await expect(storage).toHaveAttribute("aria-current", "page");
       await expect(page.getByRole("heading", { name: "File counts" })).toBeVisible();
       await expect(page.locator('[data-stat-tile="all"] dd').first()).toHaveText("50");
       await expect(page.getByTestId("files-storage-quota")).toBeVisible();
@@ -214,7 +215,11 @@ for (const width of [1440, 390]) {
         style: "nextjs-portal { display: none }",
         path: test.info().outputPath("storage-" + width + ".png"),
       });
-      await page.getByRole("button", { name: "Open Trash" }).click();
+      const trashLink = page.getByRole("link", { name: "Open Trash" });
+      await expect(trashLink).toHaveAttribute("href", "/files/trash/");
+      await trashLink.click();
+      await expect(page).toHaveURL(/\/files\/trash\/?$/);
+      await page.reload();
       await expect(page.getByRole("heading", { name: "Trash" })).toBeVisible();
       const more = (name: string) => page.getByRole("button", { name: "More Actions for " + name, exact: true });
       await more(item.filename).click();
@@ -230,14 +235,14 @@ for (const width of [1440, 390]) {
       await page.getByTestId("purge-confirm").click();
       await expect(more(item.filename)).toHaveCount(0);
       expect(purgeRequests).toEqual([[item.file_id]]);
-      await page.getByRole("button", { name: "Manage storage", exact: true }).click();
+      await page.locator(".library-trash-heading").getByRole("link", { name: "Manage storage", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Storage usage" })).toBeVisible();
-      await page.getByRole("button", { name: "View largest files" }).click();
-      await expect(page.getByRole("tab", { name: "All files" })).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("link", { name: "View largest files" }).click();
+      await expect(page.getByRole("link", { name: "All files" })).toHaveAttribute("aria-current", "page");
       await expect(page.getByRole("button", { name: "Storage file 20.txt" })).toBeAttached();
       expect(allQueries).toEqual(["size"]);
       await page.reload();
-      await expect(page.getByRole("tab", { name: "All files" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("link", { name: "All files" })).toHaveAttribute("aria-current", "page");
       expect(new URL(page.url()).searchParams.get("sort")).toBe("size");
     });
   });
@@ -278,8 +283,8 @@ test.describe("Chinese file controls", () => {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/files/");
-      const tabs = page.getByRole("tablist", { name: "文件" });
-      await expect(tabs.getByRole("tab", { name: "交付物" })).toHaveAttribute("aria-selected", "true");
+      const tabs = page.getByRole("navigation", { name: "文件" });
+      await expect(tabs.getByRole("link", { name: "交付物" })).toHaveAttribute("aria-current", "page");
       const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: item.filename }) });
       await expect(row.getByRole("link", { name: item.session_title })).toBeVisible();
       await expect(row.locator("time")).toHaveAttribute("datetime", /2026-11-27/);
@@ -471,8 +476,8 @@ test("keeps paging, focus links, scoped searches and cross-page selections consi
   await page.getByRole("button", { name: files[1].filename, exact: true }).click();
   await page.getByRole("button", { name: "Select files" }).click();
   await page.getByRole("button", { name: "Select this page (50)" }).click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByText("Files 51–53")).toBeVisible();
+  await page.getByRole("button", { name: "Next page", exact: true }).click();
+  await expect(page.getByText("Showing 51–53")).toBeVisible();
   const firstRow = page.getByRole("button", { name: files[50].filename, exact: true });
   await expect(firstRow).toBeFocused();
   await expect(page.locator(".library-list [aria-current]")).toContainText(files[50].filename);
@@ -488,16 +493,16 @@ test("keeps paging, focus links, scoped searches and cross-page selections consi
   await expect(page.getByRole("dialog")).toContainText("51");
   await expect(page.getByRole("dialog")).toContainText("1 of them belong to the knowledge base and will be skipped.");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Previous", exact: true }).click();
+  await page.getByRole("button", { name: "Previous page", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Select " + files[1].filename, exact: true })).toBeChecked();
   await expect(page.getByRole("button", { name: files[0].filename, exact: true })).toBeInViewport();
   await page.goto(link);
   await expect(page.locator(".library-list [aria-current]")).toContainText(files[50].filename);
-  await expect(page.getByText("Files 51–53")).toBeVisible();
+  await expect(page.getByText("Showing 51–53")).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Search files or conversations" });
   await search.fill("quarterly");
   await page.getByRole("button", { name: /Search all files for/ }).click();
-  await expect(page.getByRole("tab", { name: "All files" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("link", { name: "All files" })).toHaveAttribute("aria-current", "page");
   await expect(search).toHaveValue("quarterly");
   await expect.poll(() => requests.at(-1)?.get("q")).toBe("quarterly");
 });
@@ -542,7 +547,7 @@ test("opens the last previewable delivery in a ten-thousand-file library with on
     "true",
   );
   await expect(page.getByRole("button", { name: "Last report.txt" })).toBeInViewport();
-  await expect(page.getByText(/Files 9,?951–10,?000/)).toBeAttached();
+  await expect(page.getByText(/Showing 9,?951–10,?000/)).toBeAttached();
   expect(reads).toHaveLength(1);
   expect(reads[0].get("initial_preview")).toBe("true");
   expect(previews).toEqual(["/api/v1/files/art_tail49/preview"]);

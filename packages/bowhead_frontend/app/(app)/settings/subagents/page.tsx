@@ -16,7 +16,7 @@ export default function LegacyRedirect() {
     if (session.status !== "authenticated" || !session.me) return;
     const query = new URLSearchParams(window.location.search);
     if (query.get("agent_id")) {
-      router.replace(`/agents/manage/?${query}`);
+      router.replace(`/agents/manage/configure/?${query}`);
       return;
     }
     const canGovernTeam = session.me.is_team_admin

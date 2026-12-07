@@ -23,7 +23,7 @@ afterEach(() => {
 const TURN = "t_failed_dispatch";
 const OCCURRENCE = "20b91dd835a842319527e3f4768f3aca";
 
-/** The 116 dogfood shape (`t_7eb6ab3b9876`): a refused dispatch whose diagnostic now names the argument. */
+/** The 116 dogfood shape (`an observed task`): a refused dispatch whose diagnostic now names the argument. */
 function rows({ code = "tool_arguments_invalid", safeDetail = "field=canvas_mode", outcome }: {
   code?: string;
   safeDetail?: string;
@@ -70,6 +70,24 @@ function failedRow(): HTMLButtonElement {
 }
 
 describe("failed trace row disclosure", () => {
+  it.each([
+    ["tool_request_rejected", "reason=membership_settings_scope", "本轮只处理指定的设置表单。请在普通对话中发起成员或空间管理任务。"],
+    ["tool_arguments_invalid", "field=limit; argument_issue=out_of_range; received=101; maximum=100", "智能体实际发送：101。"],
+    ["tool_arguments_invalid", 'field=mode; argument_issue=invalid_choice; received="snyc"; choices=auto, inspect, add, sync', "可选值：auto, inspect, add, sync。"],
+  ])("keeps the localized reason and published rejected input on replay (%s)", (code, safeDetail, expected) => {
+    const events = rows({ code, safeDetail });
+    replayTurnEventRows(TURN, events);
+    renderTurn({ locale: "zh-CN" });
+    fireEvent.click(failedRow());
+    const detail = screen.getByTestId("step-failure-detail");
+    expect(detail).toHaveTextContent(expected);
+    if (safeDetail.startsWith("field=limit")) {
+      expect(detail).toHaveTextContent("该值超出允许范围。");
+      expect(detail).toHaveTextContent("limit");
+      expect(detail).toHaveTextContent("最大值：100。");
+    }
+  });
+
   it("opens a failed dispatch as a native disclosure with its reason, argument and reference", () => {
     ingestLive(rows({ outcome: { issue_steps: 1, recovered_steps: 0, unresolved_steps: 1 } }));
     renderTurn();

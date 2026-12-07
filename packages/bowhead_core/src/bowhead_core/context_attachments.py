@@ -53,7 +53,12 @@ def _attachment_unavailable(item: ContextAttachment, reason: str) -> ValueError:
     return ValueError(reason)
 
 
-async def _authorize(ctx, db, source, files: list[ContextAttachment]) -> list:
+async def _authorize(ctx, db, source, files: list[ContextAttachment], *, allow_cleaned: bool = False) -> list:
+    """The current file of each retained attachment, in order.
+
+    With ``allow_cleaned`` (rechecking a saved conversation), a file process-file cleanup removed stands as
+    ``None``: the conversation keeps what it read from it. Capturing a new dependency never allows one.
+    """
     from bowhead_core.chat_attachment_access import validate_chat_attachment_access_in_connection
 
     store = ctx.artifact_store
@@ -86,6 +91,12 @@ async def _authorize(ctx, db, source, files: list[ContextAttachment]) -> list:
             if art is not None and art.kind == "user_upload":
                 ready = await store.get_ready_uploads_for_chat([art.id], user_id=ctx.user_id, workspace_id=ctx.workspace_id, connection=db)
                 art = ready.get(art.id)
+        if art is None and allow_cleaned:
+            from bowhead_core.process_files import cleaned_away
+
+            if await cleaned_away(store, item.artifact_id, ctx.user_id, connection=db):
+                artifacts.append(None)
+                continue
         directory = isinstance(item, ContextAttachmentUse) and item.use == "directory"
         if isinstance(item, ContextAttachmentUse) and art is not None and (art.created_by, art.workspace_id) != (ctx.user_id, ctx.workspace_id):
             raise _attachment_unavailable(item, "context_attachment_source_changed")
@@ -115,6 +126,9 @@ async def _bind_stored_bytes(ctx, item: ContextAttachment, art, verified_bytes: 
 
 async def _validate_bytes(ctx, files: list[ContextAttachment], artifacts: list, *, verified_bytes: set[str] | None = None) -> None:
     for item, art in zip(files, artifacts, strict=True):
+        if art is None:
+            # Removed by process-file cleanup (``_authorize``): no bytes are left to compare.
+            continue
         if item.content_hash is not None:
             # A Session file is recorded once per Turn that kept it. Inside one
             # storage operation the same stored bytes are hashed once, however
@@ -240,6 +254,6 @@ async def validate_attachment_dependencies(
 
     if source is None or source.session_id != ctx.session_id or content_hash(chat_turn_user_source_projection(source)) != proof.source_hash:
         raise ValueError("context_attachment_source_changed")
-    artifacts = await _authorize(ctx, db, source, proof.files)
+    artifacts = await _authorize(ctx, db, source, proof.files, allow_cleaned=True)
     if read_bytes:
         await _validate_bytes(ctx, proof.files, artifacts, verified_bytes=verified_bytes)

@@ -24,3 +24,8 @@ Bowra is the Community edition of Bowhead. Read [README](README.md) for the curr
 - Never include credentials, customer data, private Git history, or unreviewed third-party materials. Source access does not grant redistribution rights.
 
 For settings changes, maintain registered DTO descriptions, constraints and guidance with their reader/writer. Preserve typed values, explicit reset semantics, real-user authorization and original Review/Apply boundaries. Update `config/configuration-coverage.json` for pages, configuration units and model DTO fields; `make lint` checks that inventory. Do not duplicate live field lists or limits in prompts or Skills.
+
+## Page routes
+
+- Give each independent page a dedicated path with a trailing slash. Queries carry inputs such as tokens, object IDs, search, filters and pagination; do not use them to select another page or module.
+- Generate prefixed navigation through `useAppRouter()` / `appPath()`. Update route producers, active navigation, help and relevant navigation tests together.

@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Disclosure } from "@/components/ui/disclosure";
+import { Disclosure, DisclosureChevron } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { focusFirstInvalid } from "@/components/ui/field-context";
 import { FilterMenuButton } from "@/components/ui/filter-menu-button";
@@ -875,6 +875,7 @@ export function PluginEditorForm(props: EditorProps) {
               <div key={group.key} className={styles.listGroup}>
                 <div className={styles.listGroupHead}>
                   <button type="button" className={styles.listGroupToggle} aria-expanded={open} onClick={() => setOpen(group.key)(!open)} disabled={filtering}>
+                    <DisclosureChevron open={open} />
                     <span className={styles.listGroupTitle}>{group.title}</span>
                     <span className={styles.listGroupMeta}>{[group.kind, groupCount(group, selectedTools), group.note].filter(Boolean).join(" · ")}</span>
                   </button>
@@ -1034,6 +1035,7 @@ export function PluginEditorForm(props: EditorProps) {
               <div key={group.key} className={styles.listGroup}>
                 <div className={styles.listGroupHead}>
                   <button type="button" className={styles.listGroupToggle} aria-expanded={open} onClick={() => setOpen(group.key)(!open)} disabled={filtering}>
+                    <DisclosureChevron open={open} />
                     <span className={styles.listGroupTitle}>{group.title}</span>
                     <span className={styles.listGroupMeta}>{groupCount(group, selectedSkills)}</span>
                   </button>

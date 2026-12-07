@@ -11,6 +11,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ListTime } from "@/components/ui/list-time";
 import { EmptyState } from "@/components/ui/state-block";
 import { Table, TableRow } from "@/components/ui/table";
+import { matrixHref } from "../kb-nav";
 import { appPath } from "@/lib/base-path";
 import { formatShortDateTime } from "@/lib/locale";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
@@ -60,12 +61,6 @@ function cardKeys(onOpen: () => void) {
       }
     },
   };
-}
-
-
-/** The address MatrixTab opens for a matrix (kept in sync with MatrixTab.openView). */
-function matrixHref(matrixId: string): string {
-  return `/knowledge?tab=matrix&view=${encodeURIComponent(matrixId)}`;
 }
 
 export function MatrixSection({

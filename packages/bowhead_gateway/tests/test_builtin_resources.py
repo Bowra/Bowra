@@ -266,6 +266,11 @@ async def test_last_change_names_who_switched_a_tool_and_when(context):
     assert (await admin.put("/api/v1/builtin-tools/image_generate/team-state", json={"enabled": False})).status_code == 200
     assert (await admin.get(url.format("web_search"))).json()["change"]["enabled"] is True
     assert (await admin.get(url.format("web_fetch"))).json() == {"change": None}
+    # A member without a display name is named like everywhere else in the team: by the start of the email.
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE users SET display_name=NULL WHERE id='u_admin'")
+        await db.commit()
+    assert (await admin.get(url.format("web_search"))).json()["change"]["actor_name"] == "u_admin"
     # send_email waits for the requester on every send; the Tools page says so.
     tools = {item["name"]: item for item in (await member.get("/api/v1/builtin-tools")).json()["tools"]}
     assert (tools["send_email"]["requester_confirms"], tools["web_search"]["requester_confirms"]) == (True, False)

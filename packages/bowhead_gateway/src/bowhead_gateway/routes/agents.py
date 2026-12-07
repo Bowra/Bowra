@@ -1725,7 +1725,7 @@ def _agent_is_dispatchable(agent_id: str, dispatchable_agent_ids: frozenset[str]
 
 def _owner_manager_url(source: AgentCatalogSource) -> str:
     """The manager route selects the release or legacy editor for this Agent."""
-    return f"/agents/manage/?agent_id={source.id}"
+    return f"/agents/manage/configure/?agent_id={source.id}"
 
 
 def _item_dict(
@@ -4873,7 +4873,7 @@ async def manager_pointer(
         "kind": "agent_manager_pointer",
         "schema_version": 1,
         "agent_id": agent_id,
-        "manager_url": f"/agents/manage/?agent_id={agent_id}",
+        "manager_url": f"/agents/manage/configure/?agent_id={agent_id}",
         "actions": detail["actions"],
     }
 

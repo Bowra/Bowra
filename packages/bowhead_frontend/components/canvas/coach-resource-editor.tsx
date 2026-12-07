@@ -70,7 +70,7 @@ export function CoachResourceEditor({ object, active, onClose, onActivate, onTit
   const back = parent?.kind === "agent_draft" || parentRetained
     ? { label: parentLabel || t("return_parent"), onClick: () => onReturn(parent!) }
     : parent?.kind === "agent_working_copy"
-      ? { label: parentLabel || t("return_parent"), onClick: () => router.push(`/agents/manage/?agent_id=${encodeURIComponent(parent.agent_id)}`) }
+      ? { label: parentLabel || t("return_parent"), onClick: () => router.push(`/agents/manage/configure/?agent_id=${encodeURIComponent(parent.agent_id)}`) }
       : undefined;
   const kind = projection?.editor_kind ?? (object.pointer.reference.kind === "capability" ? "plugin" : object.pointer.reference.kind === "agent" ? "agent" : "skill");
   const afterEdit = useCoachAfterEdit();

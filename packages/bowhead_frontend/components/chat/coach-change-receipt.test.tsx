@@ -129,9 +129,9 @@ describe("Coach draft receipts read from the run record (release bar switch on)"
     fireEvent.click(screen.getByRole("button", { name: "在画布查看" }));
     expect(requestCoachOperationOpen).toHaveBeenCalledWith({ turnId: "t_record", reference: reference("acp_r2") });
     const manage = screen.getByRole("link", { name: "去管理页测试和发布" });
-    expect(manage.getAttribute("href")).toContain("/agents/manage/?agent_id=osa_1");
+    expect(manage.getAttribute("href")).toContain("/agents/manage/configure/?agent_id=osa_1");
     fireEvent.click(manage);
-    expect(navigation.push).toHaveBeenCalledWith("/agents/manage/?agent_id=osa_1");
+    expect(navigation.push).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=osa_1");
   });
 
   it("only says the editor is open on the right while it is", async () => {

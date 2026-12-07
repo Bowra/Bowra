@@ -3,7 +3,7 @@ import { type Locator, type Page, type Route, expect, test } from "@playwright/t
 import { knowledgeBase, mockKnowledgeBases } from "./_knowledge-bases";
 
 /**
- * file-management-v2 P1 — three file-page tabs' critical paths + accessibility.
+ * file-management-v2 P1 — the Files and Trash pages' critical paths + accessibility.
  *
  * Old spec covered <tr data-file-id> table/raw confirm(); v2 uses
  * grid rows + in-app overlays, hence whole rewrite. Assertions focus three hard product rules:
@@ -178,7 +178,7 @@ async function mockFilesPage(
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() === "GET" && url.pathname === "/api/v1/files/") {
-      // Dispatch by kind / include_deleted: these separate three tabs’ data sources.
+      // Dispatch by kind / include_deleted: these separate the file scopes and Trash data sources.
       const kinds = url.searchParams.getAll("kind");
       const deleted = url.searchParams.get("include_deleted") === "1";
       const q = url.searchParams.get("q");
@@ -186,7 +186,7 @@ async function mockFilesPage(
       if (deleted) items = [TRASH_ROW];
       else if (kinds.includes("tool_data")) items = [RUN_ROW];
       else items = [ASSET_UPLOAD, ASSET_KB, ASSET_EXPORT, ASSET_JSON];
-      // Deep-link probe sends q=<artifact_id> across tabs; filter by id to simulate only one tab matching.
+      // Deep-link probe sends q=<artifact_id> across tabs; filter by id to simulate one matching scope.
       if (q) items = items.filter((it) => it.file_id === q || false);
       await route.fulfill({
         status: 200,
@@ -250,7 +250,7 @@ test("资产 tab 默认打开，运行数据不与资产平铺", async ({ page }
   await mockFilesPage(page);
   await page.goto("/files/");
 
-  await expect(page.getByTestId("files-tab-assets")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("files-tab-assets")).toHaveAttribute("aria-current", "page");
   await expect(page.locator('[data-file-id="art_upload"]')).toBeVisible();
   // D1 core: query-generated CSV absent from initial view.
   await expect(page.locator('[data-file-id="art_rows"]')).toHaveCount(0);
@@ -383,10 +383,12 @@ test("row actions have readable names and the drawer can be closed", async ({ pa
   await expect(close).toHaveCount(0);
 });
 
-test("回收站 tab 提供恢复而非删除", async ({ page }) => {
+test("回收站页面提供恢复而非删除", async ({ page }) => {
   await mockFilesPage(page);
   await page.goto("/files/");
   await page.getByTestId("files-tab-trash").click();
+  await expect(page).toHaveURL(/\/files\/trash\/?$/);
+  await expect(page.getByTestId("files-tab-trash")).toHaveAttribute("aria-current", "page");
 
   const row = page.locator('[data-file-id="art_trashed"]');
   await expect(row).toBeVisible();
@@ -395,13 +397,20 @@ test("回收站 tab 提供恢复而非删除", async ({ page }) => {
   await expect(menu.getByRole("menuitem", { name: /^删除/ })).toHaveCount(0);
 });
 
+test("已删除文件的直达链接打开回收站页面", async ({ page }) => {
+  await mockFilesPage(page);
+  await page.goto("/files/?focus=art_trashed");
+  await expect(page).toHaveURL(/\/files\/trash\/?\?focus=art_trashed$/);
+  await expect(page.locator('[data-file-id="art_trashed"]')).toBeVisible();
+});
+
 test("深链 ?focus= 指向运行数据时自动切 tab 并高亮", async ({ page }) => {
   await mockFilesPage(page);
   // Actual canvas source-panel link shape: /files/?focus=<artifact_id>.
   await page.goto("/files/?focus=art_rows");
 
   // Target in “运行数据” tab: must autoswitch, otherwise appears click did nothing.
-  await expect(page.getByTestId("files-tab-run")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("files-tab-run")).toHaveAttribute("aria-current", "page");
   const row = page.locator('[data-file-id="art_rows"]');
   await expect(row).toBeVisible();
   await expect(row).toHaveClass(/flash/);

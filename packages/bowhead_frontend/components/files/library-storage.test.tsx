@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import messagesZh from "@/messages/zh-CN.json";
 
 const read = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/file-library", () => ({ libraryRead: read }));
+vi.mock("@/lib/file-library", async (original) => ({
+  ...(await original<typeof import("@/lib/file-library")>()),
+  libraryRead: read,
+}));
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn() }) }));
 
 import { LibraryStorage } from "./library-storage";
 
@@ -21,7 +25,7 @@ const SUMMARY = { counts: { all: 3, deliverables: 1, uploads: 2, run: 0, trash: 
 function renderStorage(revision = 0) {
   return render(
     <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-      <LibraryStorage revision={revision} openTrash={vi.fn()} openLargest={vi.fn()} />
+      <LibraryStorage revision={revision} />
     </NextIntlClientProvider>,
   );
 }
@@ -39,6 +43,8 @@ describe("LibraryStorage failures", () => {
     expect(await screen.findByRole("heading", { name: "存储用量" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("link", { name: "打开回收站" })).toHaveAttribute("href", "/files/trash/");
+    expect(screen.getByRole("link", { name: "按大小查看文件" })).toHaveAttribute("href", "/files/?view=all&sort=size");
   });
 
   it("keeps the last overview and says above it when a refresh fails", async () => {
@@ -47,7 +53,7 @@ describe("LibraryStorage failures", () => {
     expect(await screen.findByRole("heading", { name: "存储用量" })).toBeInTheDocument();
     view.rerender(
       <NextIntlClientProvider locale="zh-CN" messages={messagesZh}>
-        <LibraryStorage revision={1} openTrash={vi.fn()} openLargest={vi.fn()} />
+        <LibraryStorage revision={1} />
       </NextIntlClientProvider>,
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("无法读取存储用量。");

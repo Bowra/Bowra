@@ -87,7 +87,7 @@ async function verifyKnowledgeTheme(
   });
 
   // Extraction tables (`?tab=records`) list the extraction-table definitions and create new ones.
-  await page.goto("/knowledge/?tab=records", { waitUntil: "domcontentloaded" });
+  await page.goto("/knowledge/extraction-tables/", { waitUntil: "domcontentloaded" });
   const row = page.getByTestId(`kb-tpl-extraction-${DOC_TYPE.doc_type_id}`);
   await expect(row).toBeVisible();
 

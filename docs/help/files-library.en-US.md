@@ -10,7 +10,7 @@ When Files opens on **Deliverables**, select a file to read its content. Desktop
 
 Open **More actions** in the preview for details, download and pinning. For text files, the same menu includes find, word wrap and copy. Switching tabs keeps the search and compatible filters. Use **Select this page** to add the visible files to your selection. You can continue selecting on other pages of the same search.
 
-**Manage storage** shows the space used by each file group and the number of files in each view. Choose **View largest files** to open All files in descending size order, or **Open Trash** to see each file’s recovery deadline. Open its actions to restore the file or confirm permanent deletion. In **Run data → Details**, you can keep a version or allow automatic cleanup again. A restored automatically removed file stays protected until you release it.
+In **Files**, open **Manage storage** to see the space used by each file group and the number of files in each view. Choose **View largest files** to open All files in descending size order, or **Open Trash** to see each file’s recovery deadline. Open its actions to restore the file or confirm permanent deletion. In **Run data → Details**, you can keep a version or allow automatic cleanup again. A restored automatically removed file stays protected until you release it.
 
 When your account has a file storage quota, **Manage storage** shows the space used and available across all Spaces in your Team. Uploads, generated files, retained versions and files in Trash count toward your tier. When there is insufficient space, new files cannot be saved. You can still download and restore existing files that you have permission to access. Permanently delete unneeded files from Trash to free space immediately, or contact a Team administrator about your storage tier.
 
@@ -28,4 +28,4 @@ You can select multiple rows for the bulk actions shown at the bottom. After del
 
 ## If your Files page opens on Assets
 
-Use **Assets** for uploaded files and delivered outputs, **Run data** for files saved during execution, and **Trash** for deleted files. Switch tabs if a file is missing from the current list. Search by name and narrow the list with the available filters.
+Use **Assets** for uploaded files and delivered outputs, and **Run data** for files saved during execution. Open **Trash** to find deleted files. Search by name and narrow the list with the available filters.

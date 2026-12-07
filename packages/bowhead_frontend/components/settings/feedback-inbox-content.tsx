@@ -227,7 +227,7 @@ export function FeedbackInboxContent() {
         base: result.base ?? {},
         banner: result.banner,
       });
-      router.push(`/agents/manage/?agent_id=${encodeURIComponent(row.target_ref)}&feedback_prefill=1`);
+      router.push(`/agents/manage/configure/?agent_id=${encodeURIComponent(row.target_ref)}&feedback_prefill=1`);
       return;
     }
     if (prefill.kind === "team_skill_body") {

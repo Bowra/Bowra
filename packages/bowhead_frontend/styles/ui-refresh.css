@@ -1296,7 +1296,7 @@
 }
 
 /* ── Underline tabs (TabList appearance="underline" → .ui-tabs--underline) ──
- * Covers files .f-tabs, skill drawer .drawer-tabs, members .people-view-tabs, OpenAPI .team-openapi-tabs,
+ * Covers skill drawer .drawer-tabs, members .people-view-tabs, OpenAPI .team-openapi-tabs,
  * team-theme history .tb-history-tabs, personal MCP .personal-mcp-tabs.
  * 13px, vertical 8px, gap 20; selected body-text color 600 + 2px accent underline; list bottom 0.5px hairline.
  * The list lays its tabs out in a row itself: a TabList with no page class of its own (file reader, admin access,

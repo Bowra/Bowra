@@ -13,6 +13,7 @@ import { fetchBuiltinTools, fetchDisableImpact } from "@/lib/builtin-resources-a
 import { confirmCanvasNavigation, registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { createTeamPlugin, listTeamPluginTemplates, updateTeamPlugin, type TeamPlugin, type TeamPluginTemplate } from "@/lib/team-plugins-api";
 import { readApiError } from "@/lib/api-client";
+import { CanvasToolbarSlotContext } from "@/components/canvas/object/toolbar";
 import { PluginEditorForm } from "./plugin-editor-form";
 
 vi.mock("@/lib/agents-api", () => ({ getAgentAuthoringCatalog: vi.fn() }));
@@ -78,6 +79,33 @@ async function codedError(code: string, message: string, status = 422) {
 }
 
 // —— Canvas (hosted) ——
+
+it("names the Canvas toolbar's status action for the team, not as closing the editor", async () => {
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  renderIntl(
+    <CanvasToolbarSlotContext.Provider value={slot}>
+      <PluginEditorForm hosted={host()} />
+    </CanvasToolbarSlotContext.Provider>,
+  );
+  await ready();
+  expect(within(slot).getByRole("button").textContent).toBe("为团队关闭");
+  slot.remove();
+});
+
+it("lists groups in Canvas with the shared disclosure chevron, opening a group on request", async () => {
+  withCatalog({ tools: [teamTool("list_pets")] });
+  renderIntl(<PluginEditorForm hosted={host()} />);
+  await ready();
+  const toggle = screen.getAllByRole("button").find((button) => button.hasAttribute("aria-expanded") && button.textContent?.includes("Petstore"));
+  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle?.querySelector(".ui-disclosure__chevron")?.getAttribute("data-open")).toBe("false");
+  expect(screen.queryByRole("checkbox", { name: /list_pets/ })).toBeNull();
+  fireEvent.click(toggle!);
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle?.querySelector(".ui-disclosure__chevron")?.getAttribute("data-open")).toBe("true");
+  expect(screen.getByRole("checkbox", { name: /list_pets/ })).toBeTruthy();
+});
 
 it("preserves captured Skill grants and advances only the acknowledged Plugin baseline", async () => {
   const hosted = host();

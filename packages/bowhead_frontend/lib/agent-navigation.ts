@@ -61,6 +61,16 @@ export function agentManagementTabForPath(pathname: string): AgentManagementTab 
   return segment === "governance" ? "pending" : agentManagementTab(segment ?? null) ?? "hired";
 }
 
+/** The dedicated workbench route within the shared My Agents layout. */
+export function agentManagementWorkbenchForPath(pathname: string): "configure" | "review" | null {
+  const match = /\/agents\/manage\/(configure|review)\/?$/.exec(pathname);
+  return match?.[1] === "configure" ? "configure" : match?.[1] === "review" ? "review" : null;
+}
+
+export function agentReleaseReviewHref(agentId: string, candidateId: string): string {
+  return `/agents/manage/review/?${new URLSearchParams({ release_candidate: candidateId, agent_id: agentId })}`;
+}
+
 /** One built-in Agent's page in My Agents' 内置智能体 tab. */
 export function builtinAgentHref(name: string): string {
   return `${agentManagementHref("builtin")}${encodeURIComponent(name)}/`;

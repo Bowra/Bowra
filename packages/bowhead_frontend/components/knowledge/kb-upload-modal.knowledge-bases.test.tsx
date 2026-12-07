@@ -222,6 +222,6 @@ describe("KbUploadModal · extraction table link", () => {
   };
 
   it("points to the Extraction tables tab (Q1)", async () => {
-    expect(await spreadsheetLink()).toBe("/knowledge/?tab=records");
+    expect(await spreadsheetLink()).toBe("/knowledge/extraction-tables/");
   });
 });

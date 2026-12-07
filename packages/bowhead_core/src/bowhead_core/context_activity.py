@@ -24,11 +24,25 @@ class ContextActivity(BaseModel):
     trigger: Literal["threshold", "capacity", "model_change", "manual"]
     source_generation: str | None = Field(pattern=r"^mcg_[0-9a-f]{32}$")
     generation_id: str | None = Field(default=None, pattern=r"^mcg_[0-9a-f]{32}$")
-    reason: Literal["summary_result_invalid", "summary_reduction_insufficient", "summary_call_failed", "no_change"] | None = None
+    # A manual request that leaves the context as it was names why: summary_call_failed, summary_unavailable,
+    # summary_input_cannot_fit, summary_result_invalid or run_limit_reached; no_change when nothing needed it.
+    reason: (
+        Literal[
+            "summary_result_invalid",
+            "summary_reduction_insufficient",
+            "summary_call_failed",
+            "summary_unavailable",
+            "summary_input_cannot_fit",
+            "run_limit_reached",
+            "no_change",
+        ]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def require_source_for_replacement(self):
-        if self.source_generation is None and (self.phase != "skipped" or self.reason != "no_change"):
+        # Only a replacement needs its source; a skip replaces nothing, even of a head that was refused.
+        if self.source_generation is None and self.phase != "skipped":
             raise ValueError("A context replacement requires its original source generation")
         return self
 

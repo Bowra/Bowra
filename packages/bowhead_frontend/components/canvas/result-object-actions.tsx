@@ -64,6 +64,7 @@ export function ResultObjectActions({
   onEditPresentation,
   onComment,
   onOpenFullView,
+  viewModesInMenu = false,
 }: {
   artifactId: string;
   capabilities: ReadonlySet<ResultCapability>;
@@ -87,6 +88,8 @@ export function ResultObjectActions({
   onEditPresentation?: (trigger?: HTMLElement) => void;
   /** 「全屏查看」 on wide toolbars: the first ⋯ item (results toolbar design D1); phones keep their own icon. */
   onOpenFullView?: (trigger: HTMLElement) => void;
+  /** Wide toolbars where no Preview / Raw / Details tabs show (desktop full view): ⋯ offers Raw and Details instead. */
+  viewModesInMenu?: boolean;
 }) {
   const t = useTranslations("artifact_viewer");
   const shareT = useTranslations("share");
@@ -107,8 +110,9 @@ export function ResultObjectActions({
   const canComment = capabilities.has("comment_in_chat") && Boolean(onComment);
   const canPin = capabilities.has("pin_result");
   const pinActions = useResultPinActions("results", { enabled: canPin });
-  const showRawAction = !compact && canViewRaw && mode !== "raw";
-  const showDetailsAction = !compact && canViewDetails && mode !== "details";
+  // Beside the Preview / Raw / Details tabs, ⋯ does not repeat them (one control per job); phones list them as modes.
+  const showRawAction = !compact && viewModesInMenu && canViewRaw && mode !== "raw";
+  const showDetailsAction = !compact && viewModesInMenu && canViewDetails && mode !== "details";
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useMenu({
     open: menuOpen,

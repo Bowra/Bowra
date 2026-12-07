@@ -8352,60 +8352,6 @@ textarea {
   white-space: nowrap;
 }
 
-/* ── tabs ── */
-.f-tabs {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  padding: 0 22px;
-  background: var(--c-surface-2);
-  border-bottom: var(--rule-w, 1px) solid var(--c-line);
-}
-.f-tab {
-  position: relative;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 13px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--c-ink-3);
-  background: none;
-  border: 0;
-  cursor: pointer;
-  transition: color 140ms var(--ease-v2);
-}
-.f-tab:hover {
-  color: var(--c-ink-2);
-}
-.f-tab.on {
-  color: var(--c-accent);
-  font-weight: 600;
-}
-.f-tab.on::after {
-  content: "";
-  position: absolute;
-  left: 9px;
-  right: 9px;
-  bottom: -1px;
-  height: 2px;
-  background: var(--c-accent);
-  border-radius: 2px 2px 0 0;
-}
-.f-tab .cnt {
-  font: 0.6875rem var(--font-v2-mono);
-  color: var(--c-ink-3);
-  background: var(--c-surface-3);
-  border-radius: 999px;
-  padding: 1px 6px;
-  font-feature-settings: "tnum" 1;
-}
-.f-tab.on .cnt {
-  background: var(--c-accent-tint);
-  color: var(--c-accent);
-}
-
 /* ── toolbar ── */
 .f-tools {
   flex: none;
@@ -9334,7 +9280,6 @@ textarea {
 
 /* ── Mobile 412 (table → two-line cards, drawer → fullscreen) ── */
 @media (max-width: 720px) {
-  .f-tabs,
   .f-tools {
     padding-inline: 14px;
   }

@@ -5,22 +5,15 @@ import { useTranslations } from "next-intl";
 
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 import { ListRow, ListRows } from "@/components/ui/list-rows";
 import { CanvasSection, SectionHeading } from "@/components/ui/section-heading";
 import { EmptyState } from "@/components/ui/state-block";
 import { StatTiles } from "@/components/ui/stat-tiles";
-import { libraryRead, type LibrarySummary } from "@/lib/file-library";
+import { FILE_LIBRARY_PATHS, fileLibraryListHref, libraryRead, type LibrarySummary } from "@/lib/file-library";
 import { fmtSize } from "@/lib/files-taxonomy";
 
-export function LibraryStorage({
-  revision,
-  openTrash,
-  openLargest,
-}: {
-  revision: number;
-  openTrash: () => void;
-  openLargest: () => void;
-}) {
+export function LibraryStorage({ revision }: { revision: number }) {
   const t = useTranslations("file_library");
   const f = useTranslations("files_page");
   const [summary, setSummary] = useState<LibrarySummary | null>(null);
@@ -72,7 +65,7 @@ export function LibraryStorage({
               level={2}
               id="library-usage"
               title={t("storage_usage")}
-              action={<Button onClick={openLargest}>{t("view_largest")}</Button>}
+              action={<ButtonLink href={`${fileLibraryListHref("all")}&sort=size`}>{t("view_largest")}</ButtonLink>}
             />
             {quota && (
               <div className="library-quota" data-testid="files-storage-quota">
@@ -115,7 +108,7 @@ export function LibraryStorage({
           level={2}
           id="library-trash-entry"
           title={t("trash")}
-          action={<Button onClick={openTrash}>{t("open_trash")}</Button>}
+          action={<ButtonLink href={FILE_LIBRARY_PATHS.trash}>{t("open_trash")}</ButtonLink>}
         />
         <p className="library-storage-note">{t("trash_hint")}</p>
       </CanvasSection>

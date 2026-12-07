@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * Knowledge-base sections (knowledge bases PRD §4.1 Q1), addressed by `?tab=`: Knowledge bases (the directory,
- * `bases`) / Document matrix / Extraction tables (`records`: results plus the extraction-table definitions) /
- * Templates (matrix templates only); old `?tab=files` links open the directory. The sections render as the page's
- * underline tabs (PageTabs, Header, Language & Paging Spec §2, D5): loading counts show placeholders, never 0;
- * failed reads show no count.
- */
-
 import type { KbDocTypeDTO } from "@/lib/kb-knowledge-tables-api";
 
 export type KbSection = "bases" | "matrix" | "records" | "templates";
@@ -18,20 +10,21 @@ export const KB_BASES_SECTIONS: readonly KbSection[] = ["bases", "matrix", "reco
 /** Item counts; null = loading (placeholder), undefined = hidden (read failure). */
 export type KbNavCounts = Partial<Record<KbSection, number | null>>;
 
-/**
- * URL → tab. `?tab=bases|matrix|records|templates`; support old links:
- * `tab=matrix&view=templates` → Templates, `tab=matrix&view=tpl_*` (old links) → Extraction tables.
- * Anything else (no tab, `tab=files`, `tab=bases`) is the directory.
- */
-export function resolveKbSection(tab: string | null, view: string | null): KbSection {
-  if (tab === "templates") return "templates";
-  if (tab === "records") return "records";
-  if (tab === "matrix") {
-    if (view === "templates") return "templates";
-    if (view?.startsWith("tpl_")) return "records";
-    return "matrix";
-  }
-  return "bases";
+export const KB_SECTION_PATHS: Record<KbSection, string> = {
+  bases: "/knowledge/",
+  matrix: "/knowledge/matrix/",
+  records: "/knowledge/extraction-tables/",
+  templates: "/knowledge/templates/",
+};
+
+export const NEW_MATRIX_PATH = "/knowledge/matrix/new/";
+
+export function matrixHref(matrixId: string): string {
+  return `/knowledge/matrix/view/?view=${encodeURIComponent(matrixId)}`;
+}
+
+export function extractionRecordsHref(viewId: string): string {
+  return `/knowledge/extraction-tables/records/?view=${encodeURIComponent(viewId)}`;
 }
 
 type DocTypeCountSource = Pick<KbDocTypeDTO, "doc_type_id" | "kind" | "record_count">;

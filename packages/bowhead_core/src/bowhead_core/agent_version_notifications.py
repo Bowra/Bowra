@@ -272,7 +272,7 @@ class AgentVersionNotificationStore:
         readiness = notice.payload.get("readiness")
         readiness = str(readiness) if readiness in {"ready", "ready_with_risks", "blocked", "unknown"} else None
         proposal_id = notice.payload.get("proposal_id") if notice.event_type == "proposal.created" else None
-        url = f"/agents/manage/?agent_id={quote(notice.agent_id, safe='')}&section={projection.task}"
+        url = f"/agents/manage/configure/?agent_id={quote(notice.agent_id, safe='')}&section={projection.task}"
         title = projection.title
         if readiness == "ready_with_risks":
             title = "A version is ready to release with risks"

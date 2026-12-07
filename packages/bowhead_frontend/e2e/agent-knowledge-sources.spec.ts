@@ -47,7 +47,7 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     } }));
     // The release workbench also lists team capability bundles (none in this fixture).
     await page.route("**/api/v1/team-capabilities", (route) => route.fulfill({ json: [] }));
-    await page.goto("/agents/manage/?agent_id=osa_optional");
+    await page.goto("/agents/manage/configure/?agent_id=osa_optional");
     await page.getByRole("button", { name: /^谁能用、怎么上架/ }).click();
     const panel = page.locator(".am-knowledge-sources");
     // 来源范围 is a radio group (since d56e46df2b); each option is named by its title and hint.

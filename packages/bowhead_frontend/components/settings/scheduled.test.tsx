@@ -935,12 +935,26 @@ describe("SettingsScheduled ?job= link from the chat card", () => {
     fetchScheduledJobsMock.mockResolvedValue({ items: [JOB, { ...JOB, id: "job_2", name: "月度经营复盘", cron: "0 9 1 * *" }] });
     fetchScheduledJobRunsMock.mockResolvedValue({ items: [] });
     readSpacesMock.mockResolvedValue(SPACES);
-    renderIntl(<HeadedScheduled />);
-    await waitFor(() => expect(document.activeElement?.id).toBe("scheduled-row-job_2"));
-    expect(fetchScheduledJobRunsMock).toHaveBeenCalledWith("job_2", 10);
-    expect(fetchScheduledJobRunsMock).not.toHaveBeenCalledWith("job_1", 10);
-    expect(window.location.search).toBe("");
-    expect(screen.queryByText(/找不到这个定时任务/)).toBeNull();
+    const scrolls: { id: string; block: ScrollLogicalPosition | undefined; history: boolean }[] = [];
+    const scrollSpy = vi.fn(function (this: Element, options?: ScrollIntoViewOptions | boolean) {
+      const block = typeof options === "object" ? options.block : undefined;
+      scrolls.push({ id: this.id, block, history: (this.textContent ?? "").includes("还没有运行记录") });
+    });
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollSpy;
+    try {
+      renderIntl(<HeadedScheduled />);
+      await waitFor(() => expect(document.activeElement?.id).toBe("scheduled-row-job_2"));
+      expect(fetchScheduledJobRunsMock).toHaveBeenCalledWith("job_2", 10);
+      expect(fetchScheduledJobRunsMock).not.toHaveBeenCalledWith("job_1", 10);
+      expect(window.location.search).toBe("");
+      expect(screen.queryByText(/找不到这个定时任务/)).toBeNull();
+      // A second scroll after the runs render keeps the opened history in view, not only the row's head.
+      await waitFor(() => expect(scrolls.at(-1)).toEqual({ id: "scheduled-row-job_2", block: "nearest", history: true }));
+      expect(scrolls[0]).toMatchObject({ id: "scheduled-row-job_2", block: "center" });
+    } finally {
+      Element.prototype.scrollIntoView = originalScroll;
+    }
   });
 
   it("says the task can't be found when it is not in the list", async () => {

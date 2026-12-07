@@ -701,7 +701,7 @@ describe("AgentDetail", () => {
       status: "enabled",
       audience: "private",
       replayed: false,
-      manager_url: "/agents/manage/?agent_id=osa_fork",
+      manager_url: "/agents/manage/configure/?agent_id=osa_fork",
     });
     renderIntl(<AgentDetail />);
 
@@ -717,7 +717,7 @@ describe("AgentDetail", () => {
       sourceRevisionRef: "arv_exact_12345678",
       displayName: "我的财务伙伴",
     })));
-    expect(navigation.push).toHaveBeenCalledWith("/agents/manage/?agent_id=osa_fork");
+    expect(navigation.push).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=osa_fork");
     await waitFor(() => expect(document.body.style.overflow).toBe(""));
   });
 

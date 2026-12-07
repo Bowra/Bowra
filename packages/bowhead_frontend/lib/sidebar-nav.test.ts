@@ -45,7 +45,10 @@ describe("unified sidebar navigation schema", () => {
     ["/", "", { primaryId: "new_work", leafId: "new_work" }],
     ["/reports/", "", { primaryId: "reports", leafId: "reports" }],
     ["/files/", "", { primaryId: "library", leafId: "files" }],
-    ["/knowledge/doc-types/", "", { primaryId: "library", leafId: "knowledge" }],
+    ["/files/storage/", "", { primaryId: "library", leafId: "files" }],
+    ["/files/trash/", "?focus=art_1", { primaryId: "library", leafId: "files" }],
+    ["/knowledge/extraction-tables/records/", "?view=tpl_1", { primaryId: "library", leafId: "knowledge" }],
+    ["/knowledge/matrix/new/", "", { primaryId: "library", leafId: "knowledge" }],
     ["/capabilities/", "", { primaryId: "capabilities", leafId: "overview" }],
     ["/capabilities/tools/", "", { primaryId: "capabilities", leafId: "tools_catalog" }],
     ["/capabilities/plugins/", "", { primaryId: "capabilities", leafId: "capabilities_catalog" }],
@@ -197,7 +200,7 @@ describe("unified sidebar navigation schema", () => {
 
   it("retains a member's existing Owner editor while the market is unavailable", () => {
     const navigation = visibleSidebarNavigation({ teamRole: "member", capabilities: {}, activeAgentId: "osa_owned" });
-    expect(navigation.find((item) => item.id === "agents")).toMatchObject({ kind: "direct", route: "/agents/manage/?agent_id=osa_owned" });
+    expect(navigation.find((item) => item.id === "agents")).toMatchObject({ kind: "direct", route: "/agents/manage/configure/?agent_id=osa_owned" });
   });
 
   it.each(["owner", "team_admin", "audit_admin", "member", null] as const)("requires an existing Agent capability for %s", (teamRole) => {

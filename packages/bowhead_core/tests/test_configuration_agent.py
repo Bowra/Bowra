@@ -1343,14 +1343,31 @@ async def test_configuration_empty_closeout_respects_the_runtime_decision_budget
     assert not settings[1] and not settings[2].proposals
 
 
-async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(settings, tmp_path):
-    from bowhead_core.tool_registry import ToolSpec
+@pytest.mark.parametrize("rejected", [False, True])
+async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(settings, tmp_path, rejected):
+    from bowhead_core.tool_outcome import ToolOutcome, ToolRejection
+    from bowhead_core.tool_registry import RuntimeToolAccess, ToolSpec
     from bowhead_router.types import ToolSchema
 
-    message = "No membership changes were prepared. Row 76 needs a valid email address."
+    message = (
+        "The task is bound to a settings form. Start the import from chat."
+        if rejected
+        else "No membership changes were prepared. Row 76 needs a valid email address."
+    )
+    calls = []
 
     async def preview_tool(_args, _ctx):
+        calls.append(_args)
         return {"ok": True, "status": "no_changes", "issues": [{"line": 76, "code": "invalid_email"}]}
+
+    async def admit(_ctx):
+        return RuntimeToolAccess(
+            frozenset(),
+            ToolRejection(
+                {"ok": False, "error": "membership_access_denied", "message": message},
+                ToolOutcome("failure", "tool_request_rejected", reason="membership_settings_scope"),
+            ),
+        )
 
     adapter = StreamingToolAdapter(provider_name="mock")
     adapter.scripted_responses = [
@@ -1385,6 +1402,7 @@ async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(s
             schema=ToolSchema(name="membership_import_preview", description="Review a membership import.", input_schema={"type": "object"}),
             handler=preview_tool,
             allowed_for_roles=frozenset({"analyst"}),
+            runtime_access=admit if rejected else None,
         )
     )
     lead = context()
@@ -1402,4 +1420,15 @@ async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(s
         profile_name="lead", task="Review membership import.", parent_turn_id=lead.turn_id, parent_bus=lead.parent_bus, parent_ctx=lead
     )
     assert result.ok and result.final_answer == message
-    assert not any(event.event_type == "config.lite_propose" for event in lead.parent_bus.snapshot())
+    events = lead.parent_bus.snapshot()
+    assert not any(event.event_type == "config.lite_propose" for event in events)
+    assert calls == ([] if rejected else [{}])
+    if rejected:
+        assert all(tool.name != "membership_import_preview" for request in adapter.requests for tool in request.tools)
+        assert any(message in str(item.content) for request in adapter.requests for item in request.messages if item.role == "tool")
+        step = next(event.payload for event in events if event.event_type == "step_done" and event.payload.get("call_id") == "preview")
+        tool = next(event.payload for event in events if event.event_type == "tool_result" and event.payload.get("call_id") == "preview")
+        assert step["error"]["code"] == tool["failure_code"] == "tool_request_rejected"
+        assert step["error"]["diagnostics"] == tool["diagnostics"]
+        assert tool["diagnostics"]["safe_detail"] == "reason=membership_settings_scope"
+        assert message not in str(tool)

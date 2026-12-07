@@ -109,7 +109,7 @@ describe("MatrixTab · knowledge base layout", () => {
 
     // A result opens its view in the same tab.
     fireEvent.click(within(results).getByTestId("kb-matrix-view-dt_invoice"));
-    expect(mocks.push).toHaveBeenCalledWith("/knowledge?tab=records&view=tpl_dt_invoice");
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/extraction-tables/records/?view=tpl_dt_invoice");
   });
 
   it("New extraction table opens the extraction-table wizard directly", async () => {
@@ -144,6 +144,6 @@ describe("MatrixTab · knowledge base layout", () => {
     const create = await screen.findByTestId("kb-tpl-new");
     expect(create).toHaveTextContent("新建模板");
     fireEvent.click(create);
-    expect(mocks.push).toHaveBeenCalledWith("/knowledge?tab=matrix&new=1");
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/matrix/new/");
   });
 });

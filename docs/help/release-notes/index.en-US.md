@@ -2,6 +2,7 @@
 
 Community source snapshots have independent history. Application versions do not imply that images or a hosted service have been published.
 
+- [v1.8.41](releases/v1.8.41.en-US.md) — Keep saved conversation context after process-file cleanup and open management pages directly.
 - [v1.8.40](releases/v1.8.40.en-US.md) — Manage members and Spaces through reviewed chat proposals, browse resources more clearly and recover stopped work.
 - [v1.8.32](releases/v1.8.32.en-US.md) — Import larger Skills, keep Office comments across versions and see which Tools your deployment can run.
 - [v1.8.31](releases/v1.8.31.en-US.md) — Comment on Office files for AI revision and manage team connections, people and built-in Agents more easily.

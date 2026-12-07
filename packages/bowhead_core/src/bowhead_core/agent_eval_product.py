@@ -916,7 +916,7 @@ class AgentEvalProductStore:
         notification_store: NotificationStore,
     ) -> None:
         notification = claim.notification
-        url = f"/agents/manage/?agent_id={notification.agent_id}"
+        url = f"/agents/manage/configure/?agent_id={notification.agent_id}"
         priority = "p1" if notification.critical_failure else "p2"
         notification_types.validate("agent.eval.regression_failed", priority)
         await notification_store.upsert_item_with_recipients(

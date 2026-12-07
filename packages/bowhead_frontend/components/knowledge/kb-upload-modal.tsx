@@ -496,7 +496,7 @@ export function KbUploadModal({ defaultKnowledgeBaseId = null, onClose, onUpload
                   ))}
                 </select>
                 <small className="kb-up-template-hint">
-                  {t("template_hint_prefix")}<a href={appPath("/knowledge/?tab=records")} className="kb-up-link">{t("manage_link")}</a>
+                  {t("template_hint_prefix")}<a href={appPath("/knowledge/extraction-tables/")} className="kb-up-link">{t("manage_link")}</a>
                 </small>
               </label>
             )}

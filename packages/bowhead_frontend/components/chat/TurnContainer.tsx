@@ -2236,7 +2236,7 @@ interface TurnBeatFlowProps {
   /** Config copilot batch 1-b: config-draft chip beat (both surfaces as above). */
   renderDraft?: (draftId: string) => React.ReactNode;
   fallbackAnswerText?: string | null;
-  /** Settled execution disclosure inserted once, immediately before answer. */
+  /** Settled execution disclosure inserted once: before the answer or, if earlier, before a mid-run instruction taken after a step. */
   beforeAnswer?: React.ReactNode;
   /** Preserve historical React-key prefixes ("" = live, "a" = archived), avoiding needless remounts. */
   keyPrefix?: string;
@@ -2355,8 +2355,10 @@ function TurnBeatFlow({
       />,
     );
   };
+  let stepBeatSeen = false;
   beats.forEach((b, idx) => {
     if (b.kind === "step") {
+      stepBeatSeen = true;
       renderTraceOnce();
       return;
     }
@@ -2407,6 +2409,9 @@ function TurnBeatFlow({
         <Fragment key={`${kp}draft-${b.draftId}`}>{renderDraft(b.draftId)}</Fragment>,
       );
     } else if (b.kind === "steer") {
+      // While the Turn runs, an instruction taken after the first step shows below the running band
+      // (`splitBeatsAroundBand`). The completed summary row takes the band's place, so it stays above that instruction.
+      if (stepBeatSeen) renderBeforeAnswerOnce();
       out.push(<TakenInstruction key={`${kp}steer-${b.key}`} text={b.text} queuedAt={b.queuedAt} />);
     }
     // Picker beat: caller renders through the clarification block.

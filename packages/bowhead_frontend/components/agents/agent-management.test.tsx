@@ -88,7 +88,7 @@ const ITEM: AgentCatalogItem = {
   action_reasons: {},
   relationship: "created",
   updated_label: { kind: "saved_at", at: "2026-08-30T00:00:00Z" },
-  manager_url: "/agents/manage/?agent_id=osa_1",
+  manager_url: "/agents/manage/configure/?agent_id=osa_1",
 };
 
 function collection(

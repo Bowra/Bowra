@@ -173,6 +173,7 @@ TOOL_FAILURE_CODES = frozenset(
         "tool_execution_unknown",
         "tool_execution_failed",
         "tool_delivery_review_required",
+        "tool_request_rejected",
     }
 )
 _ARGUMENT_KINDS = frozenset(
@@ -208,6 +209,20 @@ class ToolOutcome:
     exit_code: int | None = None
     # A file the code wrote that was not stored (``tool_output_not_saved``).
     file: str | None = None
+    reason: str | None = None
+    argument_issue: str | None = None
+    received: str | None = None
+    minimum: int | None = None
+    maximum: int | None = None
+    choices: str | None = None
+
+
+class ToolRejection(dict[str, Any]):
+    """A built-in tool's decided failure. External JSON cannot set its public outcome."""
+
+    def __init__(self, result: dict[str, Any], outcome: ToolOutcome) -> None:
+        super().__init__(result)
+        self.outcome = outcome
 
 
 def invocation_result(invocation: Any) -> Any:
@@ -218,6 +233,8 @@ def invocation_result(invocation: Any) -> Any:
 
 def classify_tool_outcome(result: Any, error: str | None = None) -> ToolOutcome:
     """Classify an invocation without granting authority to retry its effects."""
+    if error is None and isinstance(result, ToolRejection):
+        return result.outcome
     if error is None and _is_non_failure_result(result):
         return ToolOutcome("success")
     if error is None and _extract_result_ok(result) is not False:

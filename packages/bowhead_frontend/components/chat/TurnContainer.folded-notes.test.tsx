@@ -5,7 +5,7 @@
  * a note labelled "初稿"; once the answer replaces it, the note says so and the page shows those words once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 
 import { _resetNarrativeCursorsForTesting, dispatchToTurnStore } from "@/lib/turn-store-dispatch";
 import { _resetAllTurnsForTesting, applyNarrativeSuperseded } from "@/lib/turn-store";
@@ -165,5 +165,77 @@ describe("Lead's interim text in an earlier Turn", () => {
     // Mutation: settle archived Turns on any terminal status → the failed Turn loses Lead's last words; this fails.
     const { container } = render(<TurnContainer runner={idle(earlierTurn("failed"))} />);
     expect(flowText(container)).toContain(LEAD_IN);
+  });
+});
+
+describe("A mid-run instruction beside the run card", () => {
+  beforeEach(() => { cleanup(); _resetAllTurnsForTesting(); _resetNarrativeCursorsForTesting(); seq = 0; });
+  afterEach(() => { cleanup(); vi.useRealTimers(); _resetAllTurnsForTesting(); _resetNarrativeCursorsForTesting(); });
+
+  const STEER = "结果再按季度汇总一份。";
+  const ANSWER = "门店A营业额 12.3 亿元，门店B次之。";
+
+  function runWithInstruction(turnId: string, takenAfterStep: boolean, status: "completed" | "running" = "completed"): void {
+    const steer = () => send("steer.applied", { card_id: turnId, position: 0, items: [{ text: STEER }] });
+    send("turn_started", { turn_id: turnId, session_id: "s_1" });
+    send("step_list_card_created", { card_id: turnId });
+    send("narrative.delta", { card_id: turnId, delta: LEAD_IN });
+    if (!takenAfterStep) steer();
+    send("step_started", { card_id: turnId, step_id: "spawn", step_type: "subagent_spawn", tool_name: "subagent_spawn", header_zh: "派发" });
+    if (takenAfterStep) steer();
+    send("step_done", { card_id: turnId, step_id: "spawn", state: "done", duration_ms: 900 });
+    if (status === "running") return;
+    send("narrative.delta", { card_id: turnId, delta: ANSWER });
+    send("final_answer", { card_id: turnId, turn_id: turnId, text: ANSWER });
+    send("step_list_card_finalized", { card_id: turnId, state: "completed", step_count: 1 });
+    send("done", { turn_id: turnId, card_id: turnId, status: "completed", duration_ms: 1000 });
+  }
+
+  const steerNode = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll("div")).reverse().find((node) => node.textContent === STEER || node.textContent?.endsWith(STEER))!;
+  const follows = (first: Element, second: Element) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const earlier = (turnId: string) =>
+    runner({
+      turnId: null, user: "", running: false, started: false,
+      archivedTurns: [{
+        turnId, terminalStatus: "completed", user: "哪家门店营业额最高", userAttachments: [], answer: ANSWER,
+        traceSteps: [], peersDispatched: [], errorReason: null, responseKind: "chat",
+      } as unknown as ArchivedTurn],
+    } as Partial<TurnRunnerState>);
+
+  it("shows an instruction taken after a step below the running band", () => {
+    runWithInstruction(LIVE, true, "running");
+    const { container } = render(<TurnContainer runner={runner()} />);
+    expect(follows(container.querySelector('[data-testid="running-band"]')!, steerNode(container))).toBe(true);
+  });
+
+  it("keeps the completed summary row above that instruction, where the band was (live)", async () => {
+    // Mutation: drop the summary row's move ahead of the instruction → it renders just before the answer, below
+    // the instruction, and the instruction jumps above the card when the Turn completes; this fails.
+    vi.useFakeTimers();
+    runWithInstruction(LIVE, true);
+    const { container } = render(<TurnContainer runner={runner({ running: false, answer: ANSWER })} />);
+    await act(async () => { vi.advanceTimersByTime(700); });
+    const summary = container.querySelector('[data-testid="step-summary"]');
+    expect(summary).toBeTruthy();
+    expect(follows(summary!, steerNode(container))).toBe(true);
+  });
+
+  it("keeps the summary row above that instruction in an earlier Turn", () => {
+    runWithInstruction("t_steer_earlier", true);
+    const { container } = render(<TurnContainer runner={earlier("t_steer_earlier")} />);
+    const summary = container.querySelector('[data-testid="step-summary"]');
+    expect(summary).toBeTruthy();
+    expect(follows(summary!, steerNode(container))).toBe(true);
+  });
+
+  it("leaves an instruction taken before the first step above the summary row, as it was above the band", () => {
+    // Mutation: move the summary row ahead of every instruction → this one drops below it; this fails.
+    runWithInstruction("t_steer_first", false);
+    const { container } = render(<TurnContainer runner={earlier("t_steer_first")} />);
+    const summary = container.querySelector('[data-testid="step-summary"]');
+    expect(summary).toBeTruthy();
+    expect(follows(steerNode(container), summary!)).toBe(true);
   });
 });

@@ -223,6 +223,8 @@ async def revalidate_material_authority_in_connection(
             artifacts.extend(expected["artifacts"])
     for expected in artifacts:
         art = await ctx.artifact_store.get(expected["artifact_id"], check_created_by=ctx.user_id, reject_null_owner=True, connection=db)
+        if art is None and await _cleaned_away(ctx, expected["artifact_id"], db):
+            continue
         if art is None or _artifact_metadata_hash(art, contract=contract) != expected["metadata_hash"]:
             raise OrdinaryContinuationUnavailable()
         if contract in _SESSION_INPUT_CONTRACTS and not expected["output"] and art.created_by_turn != ctx.turn_id:
@@ -287,6 +289,16 @@ def _artifact_metadata_hash(art, *, contract: str) -> str:
         for field in ("category", "category_source", "retention_hint"):
             metadata.pop(field, None)
     return content_hash(metadata)
+
+
+async def _cleaned_away(ctx, artifact_id: str, connection) -> bool:
+    """A retained file that process-file cleanup removed no longer refuses the material that recorded it.
+
+    The bytes cannot change any more, and the material's content stays what the owner's own run produced.
+    """
+    from bowhead_core.process_files import cleaned_away
+
+    return await cleaned_away(getattr(ctx, "artifact_store", None), artifact_id, getattr(ctx, "user_id", None), connection=connection)
 
 
 async def artifact_evidence(
@@ -410,8 +422,8 @@ async def revalidate_tool_materials(
                 await _revalidate_attachment_read(ctx, record, contract=contract, read_bytes=True)
             if record["kind"] in {"sandbox", "uncertain_sandbox"}:
                 for expected in record["artifacts"]:
-                    if (
-                        await artifact_evidence(
+                    try:
+                        evidence = await artifact_evidence(
                             ctx,
                             expected["artifact_id"],
                             output=expected["output"],
@@ -421,8 +433,11 @@ async def revalidate_tool_materials(
                             retained_input=expected if not expected["output"] and contract in _SESSION_INPUT_CONTRACTS else None,
                             connection=connection,
                         )
-                        != expected
-                    ):
+                    except OrdinaryContinuationUnavailable:
+                        if await _cleaned_away(ctx, expected["artifact_id"], connection):
+                            continue
+                        raise
+                    if evidence != expected:
                         raise OrdinaryContinuationUnavailable()
 
 

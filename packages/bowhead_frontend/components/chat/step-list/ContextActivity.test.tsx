@@ -48,6 +48,31 @@ describe("context maintenance activity", () => {
     expect(document.querySelector(".ag-context-activity .spin")).toBeNull();
   });
 
+  it("says why a requested compaction kept the context, and keeps the automatic wording otherwise", () => {
+    const manual = { ...started, subagent_id: null, profile: "lead", trigger: "manual" };
+    dispatchToTurnStore("agent.context", { ...manual, seq: 1 });
+    dispatchToTurnStore("agent.context", { ...manual, phase: "skipped", reason: "summary_call_failed", seq: 2 });
+    // A refused head has no source generation; its skip still names the cause.
+    dispatchToTurnStore("agent.context", {
+      ...manual, operation_id: `mco_${"d".repeat(32)}`, phase: "skipped", source_generation: null, reason: "summary_input_cannot_fit", seq: 3,
+    });
+    dispatchToTurnStore("agent.context", {
+      ...started, subagent_id: null, profile: "lead", operation_id: `mco_${"e".repeat(32)}`, phase: "skipped", reason: "summary_call_failed", seq: 4,
+    });
+    renderIntl(<ContextActivityProvider turnId={turnId}><ContextActivityRows subagentId={null} /></ContextActivityProvider>, { locale: "en-US" });
+    expect(screen.getByText(/^Context not organized: the model call did not succeed\./)).toBeTruthy();
+    expect(screen.getByText(/^Context not organized: the conversation is too long/)).toBeTruthy();
+    expect(screen.getByText("Kept the current context")).toBeTruthy();
+    expect(screen.queryByText("Context organization interrupted")).toBeNull();
+  });
+
+  it("drops an unknown reason and a running row without a source", () => {
+    dispatchToTurnStore("agent.context", { ...started, trigger: "manual", phase: "skipped", reason: "raw provider text", seq: 1 });
+    expect(getTurnSnapshot(turnId)?.contextActivities?.[started.operation_id].reason).toBeUndefined();
+    dispatchToTurnStore("agent.context", { ...started, operation_id: `mco_${"f".repeat(32)}`, source_generation: null, seq: 2 });
+    expect(getTurnSnapshot(turnId)?.contextActivities?.[`mco_${"f".repeat(32)}`]).toBeUndefined();
+  });
+
   it("ignores malformed and cross-owner events before they can alter maintenance truth", () => {
     dispatchToTurnStore("agent.context", { ...started, schema_version: 2, seq: 1 });
     expect(getTurnSnapshot(turnId)?.contextActivities).toBeUndefined();

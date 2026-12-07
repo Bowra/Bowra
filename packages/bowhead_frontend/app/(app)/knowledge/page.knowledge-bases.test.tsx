@@ -31,7 +31,7 @@ vi.mock("@/components/shell/AppShell", () => ({
 }));
 vi.mock("@/components/knowledge/kb-index-notice", () => ({ KbIndexNotice: () => <div data-testid="index-notice" /> }));
 vi.mock("@/components/knowledge/matrix/matrix-tab", () => ({
-  MatrixTab: ({ section }: { section?: string }) => <div data-testid="matrix-tab" data-section={section ?? ""} />,
+  MatrixTab: ({ section, mode }: { section?: string; mode?: string }) => <div data-testid="matrix-tab" data-section={section} data-mode={mode} />,
 }));
 vi.mock("@/components/knowledge/bases/kb-directory", () => ({ KbDirectory: () => <div data-testid="kb-directory-stub" /> }));
 vi.mock("@/components/knowledge/bases/kb-create-dialog", () => ({
@@ -106,6 +106,12 @@ vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: mocks.push
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.search) }));
 
 import KnowledgePage from "@/app/(app)/knowledge/page";
+import MatrixPage from "@/app/(app)/knowledge/matrix/page";
+import NewMatrixPage from "@/app/(app)/knowledge/matrix/new/page";
+import MatrixDetailPage from "@/app/(app)/knowledge/matrix/view/page";
+import ExtractionTablesPage from "@/app/(app)/knowledge/extraction-tables/page";
+import ExtractionRecordsPage from "@/app/(app)/knowledge/extraction-tables/records/page";
+import TemplatesPage from "@/app/(app)/knowledge/templates/page";
 
 function dt(id: string, kind: string, total: number) {
   return { doc_type_id: id, name: id, kind, fields: [], record_count: total };
@@ -155,23 +161,18 @@ describe("/knowledge", () => {
   });
 
   it.each([
-    ["", "bases"],
-    ["tab=files", "bases"],
-    ["tab=bases", "bases"],
-    ["tab=records", "records"],
-    ["tab=matrix&view=tpl_dt_1", "records"],
-    ["tab=templates", "templates"],
-    ["tab=matrix&view=templates", "templates"],
-    ["tab=matrix&view=mx_1", "matrix"],
-  ])("?%s opens the %s tab", async (search, section) => {
-    mocks.search = search;
-    renderIntl(<KnowledgePage />);
+    ["matrix", MatrixPage, undefined],
+    ["matrix", NewMatrixPage, "new"],
+    ["matrix", MatrixDetailPage, "detail"],
+    ["records", ExtractionTablesPage, undefined],
+    ["records", ExtractionRecordsPage, "detail"],
+    ["templates", TemplatesPage, undefined],
+  ] as const)("opens the %s section from its route (mode %j)", async (section, Page, mode) => {
+    renderIntl(<Page />);
     expect(await screen.findByTestId(`kb-nav-${section}`)).toHaveAttribute("aria-current", "page");
-    if (section === "bases") {
-      expect(screen.getByTestId("kb-directory-stub")).toBeInTheDocument();
-    } else {
-      expect(screen.getByTestId("matrix-tab")).toHaveAttribute("data-section", section);
-    }
+    const panel = screen.getByTestId("matrix-tab");
+    expect(panel).toHaveAttribute("data-section", section);
+    if (mode) expect(panel).toHaveAttribute("data-mode", mode);
   });
 
   it("the directory header offers Add files and New knowledge base, keeps the index notice, and describes the directory", async () => {
@@ -189,8 +190,7 @@ describe("/knowledge", () => {
   });
 
   it("other tabs keep Add files as a secondary action, without New knowledge base or the index notice", async () => {
-    mocks.search = "tab=templates";
-    renderIntl(<KnowledgePage />);
+    renderIntl(<TemplatesPage />);
     await screen.findByTestId("matrix-tab");
     expect(screen.getByText("管理矩阵里可重复使用的问题列组。")).toBeInTheDocument();
     expect(screen.getByTestId("kb-head-upload")).toHaveClass("settings-button--secondary");
@@ -199,8 +199,7 @@ describe("/knowledge", () => {
   });
 
   it("Add files aims at the current Space's default knowledge base and announces the upload with a way to open it", async () => {
-    mocks.search = "tab=matrix";
-    renderIntl(<KnowledgePage />);
+    renderIntl(<MatrixPage />);
     fireEvent.click(await screen.findByTestId("kb-head-upload"));
     // In place, on any tab: no navigation to another tab.
     expect(mocks.push).not.toHaveBeenCalled();
@@ -239,7 +238,7 @@ describe("/knowledge", () => {
   it.each([
     ["file_id=f_1", "/knowledge/base/?file_id=f_1"],
     ["scope=space&space=ws_2&file_id=f_1&chunk_id=c_9", "/knowledge/base/?file_id=f_1&chunk_id=c_9&space=ws_2"],
-    ["tab=files&scope=team&file_id=f_2", "/knowledge/base/?file_id=f_2"],
+    ["scope=team&file_id=f_2", "/knowledge/base/?file_id=f_2"],
   ])("legacy file link ?%s moves to the file's knowledge base page", async (search, target) => {
     mocks.search = search;
     renderIntl(<KnowledgePage />);
@@ -248,9 +247,9 @@ describe("/knowledge", () => {
     expect(screen.queryByTestId("kb-directory-stub")).not.toBeInTheDocument();
   });
 
-  it("file_id on a matrix tab is not a legacy file link", async () => {
-    mocks.search = "tab=matrix&view=mx_1&file_id=f_1";
-    renderIntl(<KnowledgePage />);
+  it("file_id on a matrix detail page is not a legacy file link", async () => {
+    mocks.search = "view=mx_1&file_id=f_1";
+    renderIntl(<MatrixDetailPage />);
     await screen.findByTestId("matrix-tab");
     expect(mocks.replace).not.toHaveBeenCalled();
   });

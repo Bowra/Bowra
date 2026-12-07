@@ -147,7 +147,7 @@ describe("creation section with the Configure form (release bar on)", () => {
     expect(actions[0]).toBe("打开配置");
     expect(within(receipt).queryByRole("button", { name: "管理智能体" })).toBeNull();
     fireEvent.click(within(receipt).getByRole("button", { name: "打开配置" }));
-    expect(pushMock).toHaveBeenCalledWith("/agents/manage/?agent_id=osa_created&section=config");
+    expect(pushMock).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=osa_created&section=config");
   });
 
   it("shows a pending suggestion under its field, accepted there", async () => {

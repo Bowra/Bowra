@@ -41,7 +41,7 @@ it("rejects unsupported pages and incomplete identities without inferring a Spac
   params.set("canvas_settings", "system_secrets");
   expect(readSettingsCanvasTarget(params)).toBeNull();
   expect(
-    settingsCanvasHref(target, "/agents/manage/?agent_id=osa_other"),
+    settingsCanvasHref(target, "/agents/manage/configure/?agent_id=osa_other"),
   ).not.toContain("agent_id");
 });
 

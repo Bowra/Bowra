@@ -26,6 +26,9 @@ vi.mock("@/components/canvas/artifact-preview", () => ({ ArtifactPreview: () => 
 
 import { FileDrawer } from "@/components/files/file-drawer";
 
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => router }));
+
 import FilesPage from "./page";
 
 const T = "2026-09-22T07:15:00Z";

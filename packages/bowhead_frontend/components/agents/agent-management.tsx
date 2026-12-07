@@ -917,12 +917,12 @@ export function AgentManagement() {
         <h2 ref={listHeadingRef} className="sr-only" tabIndex={-1}>{t(`view_${view}`)}</h2>
         {loading ? [0, 1, 2].map((value) => <div key={value} className="am-management-row am-skeleton" />) : items.length ? items.map((item) => !isCatalogItem(item) ? (
           <article className="am-management-row" key={item.agent_id}>
-            <CapabilityLink className="am-management-identity" href={withAgentReturnView(`/agents/manage/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>
+            <CapabilityLink className="am-management-identity" href={withAgentReturnView(`/agents/manage/configure/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>
               <span className="am-management-mark" style={agentArtworkStyle(`${item.agent_id}:${item.display_name}`)}>{agentMark(item.display_name)}</span>
               <div><h2>{item.display_name}</h2><p>{item.summary}</p><small>{t("release_version_label", { version: item.release_sequence })}</small></div>
             </CapabilityLink>
             <div className="am-management-status"><span data-status="relationship-archived">{t("relationship_archived")}</span><small>{t("release_archived_at", { date: listDate(item.archived_at)?.label ?? "—" })}</small></div>
-            <div className="am-management-actions"><ButtonLink size="sm" href={withAgentReturnView(`/agents/manage/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>{t("release_review_and_restore")}</ButtonLink></div>
+            <div className="am-management-actions"><ButtonLink size="sm" href={withAgentReturnView(`/agents/manage/configure/?agent_id=${encodeURIComponent(item.agent_id)}`, view)}>{t("release_review_and_restore")}</ButtonLink></div>
           </article>
         ) : (
           <article className="am-management-row" key={item.agent_id} data-agent-id={item.agent_id}>

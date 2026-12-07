@@ -1,5 +1,6 @@
 "use client";
 
+import { agentReleaseReviewHref } from "@/lib/agent-navigation";
 import { SaveBar } from "@/components/ui/save-bar";
 import { canvasCloseGuardOptions } from "@/components/canvas/object";
 import { BEFORE_APP_NAVIGATION_EVENT, type AppNavigationDetail } from "@/lib/use-app-router";
@@ -1891,7 +1892,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
       {detail.pending_candidate && !releaseBarOn ? (
         <section className="am-release-pending">
           <div><strong>{t("release_pending_title")}</strong><p>{t("release_pending_body", { version: detail.live.release_sequence })}</p></div>
-          <a href={appPath(`/agents/manage/?release_candidate=${encodeURIComponent(detail.pending_candidate.candidate_id)}&agent_id=${encodeURIComponent(agentId)}`)}>{t("release_open_candidate")}</a>
+          <a href={appPath(agentReleaseReviewHref(agentId, detail.pending_candidate.candidate_id))}>{t("release_open_candidate")}</a>
         </section>
       ) : null}
 

@@ -24,6 +24,8 @@ Open the conversation title’s **⋯** menu and choose **Compact context** when
 
 Manual compaction works even when the model’s **Auto-compact** setting is off and does not change that setting. It may use model credits. If there is nothing useful to reduce, no summary call is made. Wait for active work or pending decisions to finish; dedicated recovery flows may be unavailable.
 
+If the context can’t be compacted right now, for example because the model call fails or the conversation is too long for the model, the activity line says why and what to do next. The conversation and its context stay as they were. If a file the conversation used earlier has been deleted, Bowra compacts the conversation from its earlier questions and answers instead.
+
 If the connection is interrupted, Bowra checks the original request when you reopen the conversation. Select **Compact context** again to check it or explicitly retry the same saved request. A missing or unreadable saved request cannot be resent automatically. Review the operation’s activity before starting another task.
 
 ## Choose an Agent, method or result

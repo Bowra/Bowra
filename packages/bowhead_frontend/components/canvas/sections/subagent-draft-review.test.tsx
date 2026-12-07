@@ -409,7 +409,7 @@ describe("SubagentDraftReview", () => {
     fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
     expect(directUse.handoff).toHaveBeenCalledWith({ agentId: "osa_1", label: "门店销售异常分析" });
     fireEvent.click(screen.getByRole("button", { name: "管理智能体" }));
-    expect(pushMock).toHaveBeenCalledWith("/agents/manage/?agent_id=osa_1");
+    expect(pushMock).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=osa_1");
   });
 
   it("saves Plugins and Skills picked in the review with the draft", async () => {

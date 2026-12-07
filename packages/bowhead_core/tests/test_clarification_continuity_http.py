@@ -37,7 +37,9 @@ ANSWERS = [
 ]
 
 
-@pytest.mark.parametrize("mode", ["resume", "partial_answer", "pending_followup", "answered_followup", "invalid_then_corrected", "stray_options"])
+@pytest.mark.parametrize(
+    "mode", ["resume", "partial_answer", "skip_card", "pending_followup", "answered_followup", "invalid_then_corrected", "stray_options"]
+)
 async def test_question_card_continuity(http_start, monkeypatch, mode):
     case = http_start
     case.client.headers["Content-Type"] = "application/json"
@@ -130,6 +132,22 @@ async def test_question_card_continuity(http_start, monkeypatch, mode):
                     {"question": "Which city?", "source": "skip", "skipped": True},
                     *[{key: value for key, value in answer.items() if value is not None} for answer in sections],
                 ]
+                return
+            elif mode == "skip_card":
+                # "Skip, let the model decide" on the whole card: the model gets every question as skipped and is
+                # told what the user was promised; before, it got no question and asked the same thing again.
+                resolved = await case.client.post(f"/api/v1/clarifications/{card['request_id']}/resolve", json={"skip": True})
+                assert resolved.status_code == 200, resolved.text
+                await settled(turn_id)
+                assert (await case.app.state.session_store.get_turn(turn_id)).status == "completed"
+                marker = '{"clarification_responses"'
+                content = next(message["content"] for message in calls[-1]["messages"] if marker in str(message.get("content")))
+                sent, _end = json.JSONDecoder().raw_decode(content[content.index(marker) :])
+                assert sent["clarification_responses"][0]["skipped"] is True
+                assert sent["clarification_responses"][0]["answers"] == [
+                    {"question": question["question"], "source": "skip", "skipped": True} for question in QUESTIONS
+                ]
+                assert "you decide from the context" in json.dumps(calls[-1])
                 return
             else:
                 resolved = await case.client.post(f"/api/v1/clarifications/{card['request_id']}/resolve", json={"answers": ANSWERS})

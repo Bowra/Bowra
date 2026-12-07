@@ -4026,7 +4026,8 @@
   inset: 0;
   background: color-mix(in srgb, var(--c-ink) 28%, transparent);
   backdrop-filter: blur(1px);
-  z-index: 60;
+  /* The drawer layer, like the other drawers; 60 sat under the phone top bar (100), which covered the title and close. */
+  z-index: var(--z-drawer);
   display: flex;
   justify-content: flex-end;
 }
@@ -5456,13 +5457,10 @@ label.legacy-sched-seg-lab {
 
 .library-browser { display: flex; flex-direction: column; min-height: 0; gap: 1rem; overflow: auto; flex: 1; }
 .library-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 1rem; }
-.library-nav .library-tabs { display: flex; flex-wrap: nowrap; }
-.library-tabs > [role="tab"] { flex: none; }
 .library-loading { color: var(--c-ink-3); }
 .library-tools .library-search { flex: 1 1 15rem; max-width: 28rem; min-width: 0; }
 .library-search input { min-width: 0; width: 100%; }
 .library-search input::placeholder { color: var(--c-ink-2); opacity: 1; }
-.library-nav { overflow-x: auto; flex-shrink: 0; }
 .library-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 .library-tools { align-items: center; }
 .library-filter-fields { display: grid; gap: .75rem; }

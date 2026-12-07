@@ -1767,9 +1767,31 @@ def test_usage_projection_lists_source_and_operation_dependencies(
         updated_at=_now(),
     )
     _run(store.create_team_tool_source(unauthorized))
+    # Only a write this deployment cannot confirm: advertising drops it, so helpers are offered nothing either.
+    writes = TeamToolSource(
+        id="ots_writes",
+        team_id=team.id,
+        name="Writes",
+        base_url=_PUB,
+        openapi_spec_json=json.dumps(
+            {
+                "openapi": "3.0.0",
+                "info": {"title": "w", "version": "1"},
+                "paths": {"/pets": {"post": {"operationId": "addPet", "responses": {"200": {"description": "ok"}}}}},
+            }
+        ),
+        selected_op_ids=["addPet"],
+        created_at=_now(),
+        updated_at=_now(),
+    )
+    _run(store.create_team_tool_source(writes))
     client = _client(store, user)
 
     items = {item["id"]: item for item in client.get("/api/v1/team-tool-sources").json()["items"]}
+    assert items[writes.id]["usage_summary"]["builtin_helpers"] is None
+    assert items[writes.id]["tool_usage"]["builtin_helpers"] is False
+    add_pet = client.get(f"/api/v1/team-tool-sources/{writes.id}/usage", params={"operation_id": "addPet"})
+    assert add_pet.json()["summary"]["builtin_helpers"] is None
     listed = items[src.id]
     assert listed["usage_summary"]["current_agent_count"] == 0
     # Built-in helpers receive every enabled source's run-time tools; usage states it instead of "unused".

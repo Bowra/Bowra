@@ -1069,7 +1069,19 @@ DIAGNOSTIC_POLICIES: Mapping[str, DiagnosticPolicy] = types.MappingProxyType(
             disclosure=ErrorDisclosure.AUTHENTICATED,
             publisher_name="publish_tool_failure",
             allowed_parent_codes=TOOL_FAILURE_CODES,
-            facts=("field=<safe>", "exception=<identifier>", "missing_key=<safe>", "file=<safe>", "exit_code=<integer>"),
+            facts=(
+                "field=<safe>",
+                "exception=<identifier>",
+                "missing_key=<safe>",
+                "file=<safe>",
+                "exit_code=<integer>",
+                "reason=<identifier>",
+                "argument_issue=<identifier>",
+                "received=<safe scalar>",
+                "minimum=<integer>",
+                "maximum=<integer>",
+                "choices=<identifiers>",
+            ),
         ),
         "chat_llm_failed": DiagnosticPolicy(
             diagnostic_code="chat_llm_failed",
@@ -1682,6 +1694,17 @@ def publish_tool_failure(outcome: ToolOutcome) -> PublishedDiagnostic | None:
             facts.append(f"{name}={candidate}")
     if type(outcome.exit_code) is int and -255 <= outcome.exit_code <= 255:
         facts.append(f"exit_code={outcome.exit_code}")
+    for name, value in (("reason", outcome.reason), ("argument_issue", outcome.argument_issue)):
+        if isinstance(value, str) and re.fullmatch(r"[a-z][a-z_]{0,63}", value):
+            facts.append(f"{name}={value}")
+    if outcome.received is not None and re.fullmatch(r'[-a-zA-Z0-9_."/+: ]{1,40}', outcome.received):
+        if _safe_detail_is_allowed(outcome.received, max_length=40):
+            facts.append(f"received={outcome.received}")
+    for name, value in (("minimum", outcome.minimum), ("maximum", outcome.maximum)):
+        if type(value) is int and 0 <= value <= 1_000_000:
+            facts.append(f"{name}={value}")
+    if outcome.choices is not None and re.fullmatch(r"[a-z_]+(?:, [a-z_]+)*", outcome.choices) and len(outcome.choices) <= 64:
+        facts.append(f"choices={outcome.choices}")
     return _render_registered_diagnostic(
         diagnostic_code="tool_failure",
         parent_code=outcome.code,

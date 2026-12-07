@@ -115,6 +115,10 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
+:root:root .library-browser > .ui-page-tabs {
+  flex-shrink: 0;
+  margin: 0;
+}
 :root:root .ui-page-tabs::-webkit-scrollbar {
   display: none;
 }
@@ -290,7 +294,7 @@
   min-height: 0;
   padding-bottom: 0;
 }
-:root:root .files-main .ui-page-frame :is(.f-tabs, .f-tools, .f-hint) {
+:root:root .files-main .ui-page-frame :is(.f-tools, .f-hint) {
   padding-inline: 0;
   background: transparent;
 }

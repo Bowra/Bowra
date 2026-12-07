@@ -1018,7 +1018,7 @@ async def _latest_decision_conn(db: aiosqlite.Connection, *, team_id: str, agent
 
 def release_tab_path(agent_id: str) -> str:
     """The Owner's Release tab, where the release outcome is shown; other surfaces link here."""
-    return "/agents/manage/?" + urlencode({"agent_id": agent_id, "section": "release"})
+    return "/agents/manage/configure/?" + urlencode({"agent_id": agent_id, "section": "release"})
 
 
 def release_check_outcome(workbench: Mapping[str, Any], *, failure_counts: Mapping[str, Any] | None) -> dict[str, Any]:

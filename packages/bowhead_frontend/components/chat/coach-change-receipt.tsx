@@ -119,7 +119,7 @@ function CoachChangeEffectRow({ group, turnId, scope }: {
     labels.length ? t("fields", { fields: labels.join(t("field_separator")), count: summary.paths.length }) : null,
     open ? t("already_open") : null,
   ].filter(Boolean) : [t("pending")];
-  const managePath = `/agents/manage/?${new URLSearchParams({ agent_id: group.agentId })}`;
+  const managePath = `/agents/manage/configure/?${new URLSearchParams({ agent_id: group.agentId })}`;
   const latest = group.references[group.references.length - 1];
   return (
     <div className="coach-change-receipt" role="group" aria-label={t("group_label")} data-state={summary?.written ? "written" : "other"} data-source="record">

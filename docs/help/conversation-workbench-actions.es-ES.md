@@ -22,6 +22,8 @@ Abre el menú **⋯** del título de la conversación y selecciona **Compactar c
 
 La compactación manual funciona incluso si **Compactación automática** del modelo está desactivada y no cambia ese ajuste. Puede consumir créditos del modelo. Si no hay nada útil que reducir, no se hace ninguna llamada de resumen. Espera a que terminen el trabajo activo o las decisiones pendientes; puede que no estén disponibles los flujos de recuperación específicos.
 
+Si en este momento no se puede compactar el contexto, por ejemplo porque la llamada al modelo falla o la conversación es demasiado larga para el modelo, la línea de actividad indica el motivo y qué hacer. La conversación y su contexto no cambian. Si se eliminó un archivo que la conversación usó antes, Bowra compacta la conversación a partir de las preguntas y respuestas anteriores.
+
 Si se interrumpe la conexión, Bowra comprueba la solicitud original cuando vuelves a abrir la conversación. Selecciona de nuevo **Compactar contexto** para comprobarla o reintentar explícitamente la misma solicitud guardada. Una solicitud guardada que falte o no se pueda leer no se puede reenviar automáticamente. Revisa la actividad de la operación antes de iniciar otra tarea.
 
 ## Elegir un agente, método o resultado

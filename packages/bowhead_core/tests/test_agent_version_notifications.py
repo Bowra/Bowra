@@ -120,7 +120,7 @@ async def test_proposal_is_projected_once_across_a_lease_expiry(tmp_path) -> Non
     assert len(items) == 1
     item = items[0]
     assert item.type == "agent.version.proposal_received"
-    assert item.action_url == "/agents/manage/?agent_id=osa_release&section=config"
+    assert item.action_url == "/agents/manage/configure/?agent_id=osa_release&section=config"
     assert item.metadata["proposal_id"] == proposal.id
     assert item.metadata["groupCount"] == 1
     assert item.metadata["agentName"]
@@ -235,5 +235,5 @@ async def test_results_are_projected_and_owner_preparation_is_suppressed(tmp_pat
     }
     items = await _items(notifications)
     assert [(item.type, item.metadata["readiness"], item.action_url) for item in items] == [
-        ("agent.version.result_ready", "ready", "/agents/manage/?agent_id=osa_policy&section=release"),
+        ("agent.version.result_ready", "ready", "/agents/manage/configure/?agent_id=osa_policy&section=release"),
     ]

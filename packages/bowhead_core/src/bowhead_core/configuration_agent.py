@@ -263,12 +263,20 @@ async def prepare_configuration_agent(
 
 
 def _binding(ctx: ToolExecutionContext) -> ConfigurationAgentBinding | None:
+    return None if configuration_binding_error(ctx) else getattr(ctx, _BINDING_ATTR)
+
+
+def configuration_binding_error(ctx: ToolExecutionContext) -> str | None:
     from bowhead_core.agents._lead_context import get_current_peer_name
 
     value = getattr(ctx, _BINDING_ATTR, None)
-    if get_current_peer_name() != AGENT_NAME or type(value) is not ConfigurationAgentBinding or value.target != _target(ctx) or value.finished:
-        return None
-    return value
+    if get_current_peer_name() != AGENT_NAME or type(value) is not ConfigurationAgentBinding:
+        return "membership_binding_missing"
+    if value.target != _target(ctx):
+        return "membership_binding_mismatch"
+    if value.finished:
+        return "membership_binding_finished"
+    return None
 
 
 def note_configuration_skill_read(ctx: ToolExecutionContext, args: dict[str, Any], result: Any) -> None:

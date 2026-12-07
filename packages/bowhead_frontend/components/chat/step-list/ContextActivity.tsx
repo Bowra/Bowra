@@ -19,6 +19,13 @@ export function useContextActivities() {
   return useContext(ActivityContext);
 }
 
+/** A compaction the user asked for and that left the context as it was says why; an automatic one only that it kept it. */
+function activityLabel(activity: ContextActivity, phase: string) {
+  if (activity.reason === "no_change") return "no_change";
+  if (phase === "skipped" && activity.trigger === "manual" && activity.reason) return `not_organized.${activity.reason}`;
+  return phase;
+}
+
 /** A maintenance fact belongs to its Agent; it is neither a Tool nor an answer. */
 export function ContextActivityRows({ subagentId }: { subagentId: string | null }) {
   const activities = useContextActivities();
@@ -28,7 +35,7 @@ export function ContextActivityRows({ subagentId }: { subagentId: string | null 
     const phase = activity.phase === "running" && !running ? "interrupted" : activity.phase;
     return <div className="ag-context-activity" key={activity.operation_id} data-context-phase={phase}>
       <span aria-hidden="true"><StatusGlyph status={phase === "running" ? "run" : phase === "committed" ? "done" : "pend"} /></span>
-      <span>{t(activity.reason === "no_change" ? "no_change" : phase)}</span>
+      <span>{t(activityLabel(activity, phase))}</span>
     </div>;
   })}</>;
 }

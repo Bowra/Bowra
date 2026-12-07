@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlencode
 
 import aiosqlite
 
@@ -653,7 +654,7 @@ def _review_inbox_item(row: Mapping[str, Any]) -> dict[str, Any]:
         "risk": risk,
         "safety": _decode_object(row["safe_summary_json"], name="candidate safety"),
         "submitted_at": _submitted_at(row),
-        "detail_url": f"/agents/manage/?release_candidate={row['id']}",
+        "detail_url": "/agents/manage/review/?" + urlencode({"release_candidate": row["id"], "agent_id": row["subagent_id"]}),
     }
 
 

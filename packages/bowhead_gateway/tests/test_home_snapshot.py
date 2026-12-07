@@ -189,7 +189,7 @@ async def test_snapshot_projects_native_status_without_invented_progress(
         nativeStatus="running",
         title="Contract matrix",
         progress=home.HomeProgressDTO(completed=4, total=10, failed=1),
-        actionUrl="/knowledge?tab=matrix&view=matrix_1",
+        actionUrl="/knowledge/matrix/view/?view=matrix_1",
         startedAt="2026-07-15T08:00:00Z",
     )
 

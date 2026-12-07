@@ -1,6 +1,7 @@
 import type { FieldContract } from "./configuration-field-guidance";
 import { randomUuid } from "@/lib/random-id";
 import { notifyResultTargetsChanged } from "@/lib/result-pin-events";
+import { notifySettingsNavCountsChanged } from "@/lib/settings-nav-signal";
 import { appFetch as fetch, appPath } from "@/lib/base-path";
 import type { KbParseStatus } from "./kb-api";
 
@@ -3630,11 +3631,14 @@ export async function fetchScheduledJobs(): Promise<ScheduledJobsResponse> {
 export async function createScheduledJob(
   payload: CreateScheduledJobPayload,
 ): Promise<ScheduledJobDTO> {
-  return apiJson<ScheduledJobDTO>("/api/v1/scheduled/jobs", {
+  const job = await apiJson<ScheduledJobDTO>("/api/v1/scheduled/jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...workspaceHeaders() },
     body: JSON.stringify(payload),
   });
+  // The sidebar's active-task count reads a shared, TTL-cached count.
+  notifySettingsNavCountsChanged();
+  return job;
 }
 
 /** PATCH /scheduled/jobs/{id} — rename / change cron / enable·pause. */
@@ -3642,7 +3646,7 @@ export async function patchScheduledJob(
   id: string,
   payload: PatchScheduledJobPayload,
 ): Promise<ScheduledJobDTO> {
-  return apiJson<ScheduledJobDTO>(
+  const job = await apiJson<ScheduledJobDTO>(
     `/api/v1/scheduled/jobs/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
@@ -3650,14 +3654,17 @@ export async function patchScheduledJob(
       body: JSON.stringify(payload),
     },
   );
+  notifySettingsNavCountsChanged();
+  return job;
 }
 
 /** DELETE /scheduled/jobs/{id} — delete the job and its run history. */
 export async function deleteScheduledJob(id: string): Promise<void> {
-  return apiVoid(`/api/v1/scheduled/jobs/${encodeURIComponent(id)}`, {
+  await apiVoid(`/api/v1/scheduled/jobs/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: workspaceHeaders(),
   });
+  notifySettingsNavCountsChanged();
 }
 
 /** GET /scheduled/jobs/{id}/runs — recent run history. */

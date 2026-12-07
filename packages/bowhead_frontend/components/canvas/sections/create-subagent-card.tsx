@@ -1921,11 +1921,11 @@ export function CreateSubagentCard({
               resources: receiptResources ? resourceSummary(receiptResources) : initialManualDraft?.result ? null : resourceSummary(localResourceCounts),
               visibility: savedAgent.visibility,
             }} readFailed={receiptReadFailed} onRetry={() => setReceiptReadEpoch((value) => value + 1)}
-            onManage={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}`)}
+            onManage={() => router.push(`/agents/manage/configure/?agent_id=${encodeURIComponent(savedAgent.id)}`)}
             // With the Configure form (IA P3 F4), the next step is the same form in edit mode: My Agents › 配置.
-            onOpenConfig={configFormOn ? () => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config`) : undefined}
-            evaluateHref={`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=evaluate`}
-            whoHref={`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config&config_section=who`}
+            onOpenConfig={configFormOn ? () => router.push(`/agents/manage/configure/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config`) : undefined}
+            evaluateHref={`/agents/manage/configure/?agent_id=${encodeURIComponent(savedAgent.id)}&section=evaluate`}
+            whoHref={`/agents/manage/configure/?agent_id=${encodeURIComponent(savedAgent.id)}&section=config&config_section=who`}
             onUse={canDirectUse && (!recoveredAgent || recoveredAgent.actions.bring_to_web_chat) ? () => { void confirmCanvasNavigation().then((allowed) => {
               if (allowed && mountedRef.current) handoffAgentToNewChat({ agentId: savedAgent.id, label: savedAgent.label || t("canvas_created_agent") });
             }); } : undefined} /> : null}
@@ -2350,7 +2350,7 @@ export function CreateSubagentCard({
             onClick={() => { void confirmCanvasNavigation().then((allowed) => { if (allowed && mountedRef.current) handoffAgentToNewChat({ agentId: savedAgent.id, label: savedAgent.label }); }); }}>{t("canvas_start_use")}</Button> : null}
           {savedAgent?.id ? (
             <Button variant="primary"
-              onClick={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(savedAgent.id)}`)}>
+              onClick={() => router.push(`/agents/manage/configure/?agent_id=${encodeURIComponent(savedAgent.id)}`)}>
               <Icon name="sliders" s={16} />{t("manage_agent")}
             </Button>
           ) : null}

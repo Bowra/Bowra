@@ -1,12 +1,13 @@
 """Reviewed helper observations use the caller's existing review and evidence scope."""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from bowhead_core.events import OrchestratorEvent
-from bowhead_core.subagent import SubagentResult, register_subagent_tool
+from bowhead_core.subagent import PROFILES, SubagentResult, _materialize_system_profile_snapshot, register_subagent_tool
 from bowhead_core.subagent_return_tool import register_subagent_return_tool
 from bowhead_core.tool_delivery_review import (
     ReviewedDeliveryResult,
@@ -322,3 +323,58 @@ def _json_receipts(request):
             if isinstance(item, dict):
                 items.append(item)
     return items
+
+
+@pytest.mark.parametrize("outcome", ["recovered", "stated_gap"])
+async def test_a_helper_that_closes_in_plain_text_reviews_its_failed_call(collab, monkeypatch, outcome):
+    """Coach on 116 (design §9): no subagent_return, one failed call, then a saved result.
+
+    The closeout correction must name a review Tool the run has; the accepted review decides completion.
+    """
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "1")
+    requests = 0
+    attempts = 0
+    corrections: list[str] = []
+
+    async def save(args, ctx):
+        nonlocal attempts
+        attempts += 1
+        return {"ok": False, "error_kind": "invalid_input", "error": "Pass the draft target."} if attempts == 1 else {"ok": True, "saved": True}
+
+    async def provider(request):
+        nonlocal requests
+        requests += 1
+        if requests in {1, 2}:
+            return LLMResponse(content="", tool_calls=[ToolCall(id=f"save-{requests}", name="probe", arguments={"draft": "sad_1"})])
+        guidance = [m.content for m in request.messages if m.role == "user" and "review_context (JSON data): " in m.content]
+        if guidance and not corrections:
+            corrections.append(guidance[-1])
+            assert "review_delivery" in {tool.name for tool in request.tools}
+            context = json.loads(guidance[-1].split("review_context (JSON data): ", 1)[1])
+            failed = context["failed_calls"][0]["call_id"]
+            saved = context["successful_calls"][0]["call_id"]
+            requirements = [{"requirement": "Save the suggestion", "status": "fulfilled", "evidence_call_ids": [saved]}]
+            if outcome == "stated_gap":
+                requirements.append({"requirement": "Bind the Skill", "status": "unfulfilled", "evidence_call_ids": []})
+            review = {
+                "requirements": requirements,
+                "issues": [{"call_id": failed, "resolution": "recovered", "evidence_call_ids": [saved], "explanation": "Saved on the retry."}],
+            }
+            return LLMResponse(
+                content="", tool_calls=[ToolCall(id="review", name="review_delivery", arguments={"payload": {"delivery_review": review}})]
+            )
+        return LLMResponse(content="The suggestion is saved for you to review.")
+
+    # Like Coach, this helper's Tools have no subagent_return, so it closes in plain text.
+    profile = _materialize_system_profile_snapshot(collab.executions[collab.requester].definition, expected_name="compute")
+    monkeypatch.setitem(PROFILES, "compute", replace(profile, tool_whitelist=tuple(t for t in profile.tool_whitelist if t != "subagent_return")))
+    harness = RunnerFixture(collab, provider)
+    harness.register("probe", save)
+    result = await harness.run(collab.requester, exact=False, context_changes={"role": "analyst"})
+    assert not harness.provider.failures, harness.provider.failures
+    assert corrections and "Call review_delivery alone" in corrections[0] and "terminal payload" not in corrections[0]
+    assert result.ok
+    if outcome == "recovered":
+        assert result.completion == "complete" and result.reviewed_gaps is None
+    else:
+        assert result.completion == "partial" and result.reviewed_gaps == ("Bind the Skill",)

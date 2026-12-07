@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Tabs, TabList, Tab, TabPanel } from "@/components/ui/tabs";
+import { PageTabs } from "@/components/shell/page-frame";
 import type { FileDTO } from "@/lib/api";
 import { ListRows, ListRow } from "@/components/ui/list-rows";
 import { ListTime } from "@/components/ui/list-time";
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState } from "@/components/ui/state-block";
 import { ActiveFilterChips } from "@/components/ui/active-filter-chips";
-import { ChevronLeft } from "@/components/icons";
+import { BackLink } from "@/components/ui/back-link";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { LibraryStorage } from "./library-storage";
@@ -29,10 +29,21 @@ import {
 import { deriveArtifactViewerProfile } from "@/lib/artifact-viewer-profile";
 import { appPath } from "@/lib/base-path";
 import { fmtSize, type FilesTab } from "@/lib/files-taxonomy";
-import { libraryRead, libraryViews, type LibraryFile, type LibraryView, type LibraryPage } from "@/lib/file-library";
+import {
+  FILE_LIBRARY_PATHS,
+  fileLibraryListHref,
+  libraryRead,
+  libraryViews,
+  type FileLibraryPage,
+  type LibraryFile,
+  type LibraryView,
+  type LibraryPage,
+} from "@/lib/file-library";
+import { useAppRouter } from "@/lib/use-app-router";
 import { formatDateTime, getCurrentLocale } from "@/lib/locale";
 
 type Props = {
+  page: FileLibraryPage;
   revision: number;
   onPage: (rows: FileDTO[]) => void;
   onTab: (tab: FilesTab) => void;
@@ -58,15 +69,12 @@ function listScroller(list: HTMLElement | null): Element | null {
   return document.scrollingElement;
 }
 
-function readLocation() {
+function readLocation(page: FileLibraryPage) {
   const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
   const scope = params.get("view");
-  const view =
-    !scope && params.get("manage") === "1"
-      ? "all"
-      : [...libraryViews, "trash"].includes(scope ?? "")
-        ? (scope as LibraryView)
-        : "deliverables";
+  const view: LibraryView = page === "trash"
+    ? "trash"
+    : libraryViews.find((item) => item === scope) ?? "deliverables";
   const filters = { ...defaultFilters };
   for (const key of filterKeys) filters[key] = params.get(key) || defaultFilters[key];
   for (const key of ["since", "until"] as const) {
@@ -74,8 +82,7 @@ function readLocation() {
   }
   return {
     view,
-    storage: view === "trash" || (view === "all" && params.get("manage") === "1" && !params.has("focus")),
-    focus: params.get("focus"),
+    focus: page === "storage" ? null : params.get("focus"),
     q: params.get("q") ?? "",
     filters,
     sourceTitle: params.get("source_title") ?? "",
@@ -85,7 +92,6 @@ function readLocation() {
 function updateLocation(
   id: string | null,
   view: LibraryView,
-  storage: boolean,
   q: string,
   filters: LibraryFilters,
   sourceTitle: string,
@@ -94,8 +100,7 @@ function updateLocation(
   const url = new URL(window.location.href);
   const values = {
     focus: id,
-    view: view === "deliverables" ? null : view,
-    manage: storage ? "1" : null,
+    view: view === "deliverables" || view === "trash" ? null : view,
     q,
     source_title: sourceTitle,
     ...Object.fromEntries(filterKeys.map((key) => [key, filters[key] !== defaultFilters[key] ? filters[key] : null])),
@@ -110,6 +115,7 @@ function updateLocation(
 }
 
 export function LibraryBrowser({
+  page,
   revision,
   onPage,
   onTab,
@@ -127,10 +133,10 @@ export function LibraryBrowser({
   const f = useTranslations("files_page");
   const { describe } = useLibraryFilterLabels();
   const common = useTranslations("common");
-  const [initial] = useState(readLocation);
+  const router = useAppRouter();
+  const [initial] = useState(() => readLocation(page));
   const [view, setView] = useState<LibraryView>(initial.view);
-  const [storage, setStorage] = useState(initial.storage);
-  const overview = storage && view !== "trash";
+  const overview = page === "storage";
   const [input, setInput] = useState(initial.q);
   const [q, setQ] = useState(initial.q);
   const [filters, setFilters] = useState(initial.filters);
@@ -158,9 +164,8 @@ export function LibraryBrowser({
   const trail = data?.previous_cursors ? [null, ...data.previous_cursors] : cursors;
   useEffect(() => {
     function syncLocation() {
-      const target = readLocation();
+      const target = readLocation(page);
       setView(target.view);
-      setStorage(target.storage);
       setCursors([null]);
       setInput(target.q);
       setQ(target.q);
@@ -180,18 +185,17 @@ export function LibraryBrowser({
     }
     window.addEventListener("popstate", syncLocation);
     return () => window.removeEventListener("popstate", syncLocation);
-  }, [onSelection, onSelecting]);
+  }, [onSelection, onSelecting, page]);
   useEffect(() => {
     onTab(view === "trash" ? "trash" : view === "run" ? "run" : "assets");
   }, [onTab, view]);
   const changeView = useCallback(
-    (next: LibraryView, manage = false) => {
+    (next: (typeof libraryViews)[number]) => {
       paging.current = false;
       setFilterOpen(false);
       onSelecting(false);
       setView(next);
-      setStorage(manage);
-      if (next !== "all" && next !== "trash")
+      if (next !== "all")
         setFilters((current) => (current.sort === "date" ? current : { ...current, sort: "date" }));
       setQ(input.trim());
       setFocusedItem(null);
@@ -236,12 +240,27 @@ export function LibraryBrowser({
     libraryRead<LibraryFile>("/items/" + encodeURIComponent(focus), ctrl.signal)
       .then((item) => {
         if (ctrl.signal.aborted) return;
-        const requested = readLocation();
-        const next = item.views.includes(requested.view)
-          ? requested.view
-          : (libraryViews.find((v) => item.views.includes(v)) ?? "trash");
-        setView(next);
-        setStorage(next === "trash");
+        if (page === "trash" && !item.views.includes("trash")) {
+          setFocusedItem(null);
+          setFocusError(true);
+          return;
+        }
+        if (page === "files") {
+          const requested = readLocation(page);
+          const next = item.views.includes(requested.view)
+            ? requested.view
+            : libraryViews.find((value) => item.views.includes(value));
+          if (!next && item.views.includes("trash")) {
+            router.replace(`${FILE_LIBRARY_PATHS.trash}?focus=${encodeURIComponent(focus)}`);
+            return;
+          }
+          if (!next) {
+            setFocusedItem(null);
+            setFocusError(true);
+            return;
+          }
+          setView(next);
+        }
         setFocusedItem(item);
         picked.current = item.file_id;
         selectedManually.current = true;
@@ -254,10 +273,9 @@ export function LibraryBrowser({
         }
       });
     return () => ctrl.abort();
-  }, [focus, revision, retry]);
+  }, [focus, page, revision, retry, router]);
   useEffect(() => {
     if (overview) {
-      updateLocation(null, "all", true, q, filters, sourceTitle);
       onPage([]);
       return;
     }
@@ -309,7 +327,7 @@ export function LibraryBrowser({
           ? null
           : (linked ?? chosen ?? (selectedManually.current && !picked.current ? null : defaultFile) ?? null);
       setFile(next);
-      if (!focusError) updateLocation(next?.file_id ?? null, view, storage, q, filters, sourceTitle);
+      if (!focusError) updateLocation(next?.file_id ?? null, view, q, filters, sourceTitle);
       setLoading(false);
     };
     void Promise.resolve()
@@ -326,7 +344,6 @@ export function LibraryBrowser({
     return () => ctrl.abort();
   }, [
     overview,
-    storage,
     view,
     q,
     filters,
@@ -377,24 +394,13 @@ export function LibraryBrowser({
     restoreFocus: () => searchRef.current?.focus(),
   }));
   const filtered = Boolean(q || activeFilters.length);
-  function openStorageView(next: "largest" | "trash" | "overview") {
-    const target = next === "trash" ? "trash" : "all";
-    const manage = next !== "largest";
-    const fresh = { ...defaultFilters, sort: next === "largest" ? "size" : "date" };
-    updateLocation(null, target, manage, "", fresh, "", true);
-    changeView(target, manage);
-    setQ("");
-    setInput("");
-    setFilters(fresh);
-    setSourceTitle("");
-  }
   function choose(item: LibraryFile) {
     if (focus) {
       setFocus(null);
       setFocusedItem(null);
       setCursors(trail);
     }
-    updateLocation(item.file_id, view, storage, q, filters, sourceTitle, true);
+    updateLocation(item.file_id, view, q, filters, sourceTitle, true);
     setFocusError(false);
     picked.current = item.file_id;
     selectedManually.current = true;
@@ -402,7 +408,7 @@ export function LibraryBrowser({
   }
   const compact = useMediaQuery("(max-width: 767px)");
   function closeReader() {
-    updateLocation(null, view, storage, q, filters, sourceTitle);
+    updateLocation(null, view, q, filters, sourceTitle);
     if (focus) setCursors(trail);
     selectedManually.current = true;
     picked.current = null;
@@ -429,22 +435,13 @@ export function LibraryBrowser({
   }
   const pageIds = data?.items.map((item) => item.file_id) ?? [];
   const allChecked = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
-  const activeTab = storage ? "manage" : view;
-  const tabValues = [...libraryViews, "manage"] as const;
   const content = overview ? (
-    <LibraryStorage
-      revision={revision}
-      openLargest={() => openStorageView("largest")}
-      openTrash={() => openStorageView("trash")}
-    />
+    <LibraryStorage revision={revision} />
   ) : (
     <>
       {view === "trash" && (
         <div className="library-trash-heading">
-          <Button variant="plain" onClick={() => openStorageView("overview")}>
-            <ChevronLeft aria-hidden />
-            {t("manage")}
-          </Button>
+          <BackLink href={FILE_LIBRARY_PATHS.storage} label={t("manage")} />
           <SectionHeading level={2} title={t("trash")} />
         </div>
       )}
@@ -564,7 +561,7 @@ export function LibraryBrowser({
                 const stamp =
                   view === "trash" ? item.deleted_at : view === "deliverables" ? item.delivered_at : item.created_at;
                 const retention = [
-                  storage || filters.sort === "size" ? fmtSize(item.size) : "",
+                  page === "trash" || filters.sort === "size" ? fmtSize(item.size) : "",
                   item.retention_days != null
                     ? [t("period"), item.retention_days ? t("days", { n: item.retention_days }) : t("off")].join(" · ")
                     : "",
@@ -636,7 +633,7 @@ export function LibraryBrowser({
                     }
                     meta={[
                       item.recover_until ? t("recover", { date: date(item.recover_until) }) : "",
-                      storage || view === "run" || filters.sort === "size" ? retention : "",
+                      page === "trash" || view === "run" || filters.sort === "size" ? retention : "",
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -685,37 +682,26 @@ export function LibraryBrowser({
   );
   return (
     <section className="library-browser">
-      <Tabs
-        value={activeTab}
-        onValueChange={(id) => {
-          if (id === activeTab) return;
-          changeView(id === "manage" ? "all" : (id as LibraryView), id === "manage");
+      <PageTabs
+        label={f("title")}
+        items={[
+          ...libraryViews.map((scope) => ({
+            key: scope,
+            label: t(scope),
+            href: fileLibraryListHref(scope),
+            current: page === "files" && view === scope,
+          })),
+          { key: "manage", label: t("manage"), href: FILE_LIBRARY_PATHS.storage, current: page === "storage" },
+          ...(page === "trash" ? [{ key: "trash", label: t("trash"), href: FILE_LIBRARY_PATHS.trash, current: true }] : []),
+        ]}
+        onNavigate={(item) => {
+          if (item.current) return;
+          const scope = libraryViews.find((value) => value === item.key);
+          if (page === "files" && scope) changeView(scope);
+          else router.push(item.href);
         }}
-      >
-        <div
-          className="library-nav"
-          onFocus={(event) => {
-            const strip = event.currentTarget;
-            const tab = event.target.getBoundingClientRect();
-            const bounds = strip.getBoundingClientRect();
-            if (tab.left < bounds.left) strip.scrollLeft += tab.left - bounds.left;
-            else if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right;
-          }}
-        >
-          <TabList appearance="underline" className="library-tabs" aria-label={f("title")}>
-            {tabValues.map((id) => (
-              <Tab key={id} value={id}>
-                {t(id)}
-              </Tab>
-            ))}
-          </TabList>
-        </div>
-        {tabValues.map((id) => (
-          <TabPanel key={id} value={id} keepMounted className={id === activeTab ? "library-panel" : undefined}>
-            {id === activeTab && content}
-          </TabPanel>
-        ))}
-      </Tabs>
+      />
+      <div className="library-panel">{content}</div>
     </section>
   );
 }

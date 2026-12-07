@@ -579,23 +579,34 @@ def _make_n8n_handler(
     return handler
 
 
+def team_entry_needs_approval(entry: TeamToolEntry, *, confirm_mcp: bool) -> bool:
+    """Whether the ToolSpec built for ``entry`` waits for the administrator approval queue (``needs_approval``).
+
+    With call confirmation on, MCP Tools and n8n workflows confirm with the requester instead, so only OpenAPI
+    writes keep it. Advertising drops such a Tool while the approval path cannot execute it
+    (``approval_gate.approval_executable``); the Tools page reads this to say which Tools built-in helpers get.
+    """
+    if entry.n8n_workflow is not None:
+        return not confirm_mcp and entry.n8n_workflow.category != "read"
+    if confirm_mcp and entry.kind == "mcp":
+        return False
+    return entry.destructive
+
+
 def _n8n_spec(team_id: str, entry: TeamToolEntry, client: ToolCallClient, audit_store: Any | None, confirm_mcp: bool) -> ToolSpec:
     """A derived n8n workflow tool. Its category is the administrator's approval, not n8n's annotations."""
     approval = entry.n8n_workflow
     category: TeamMcpCategory = approval.category
     confirmation: _CallConfirmation | None = None
-    if confirm_mcp:
-        needs_approval = False
-        if category != "read":
-            confirmation = _CallConfirmation(
-                tool_name=sanitize_external_tool_description(approval.name)[:120],
-                description=sanitize_external_tool_description(approval.description)[:1000],
-                schema_digest=approval.digest,
-                source_fallback=entry.source_id,
-                category=category,
-            )
-    else:
-        needs_approval = category != "read"
+    needs_approval = team_entry_needs_approval(entry, confirm_mcp=confirm_mcp)
+    if confirm_mcp and category != "read":
+        confirmation = _CallConfirmation(
+            tool_name=sanitize_external_tool_description(approval.name)[:120],
+            description=sanitize_external_tool_description(approval.description)[:1000],
+            schema_digest=approval.digest,
+            source_fallback=entry.source_id,
+            category=category,
+        )
     return ToolSpec(
         schema=ToolSchema(
             name=entry.advertised_name,
@@ -646,7 +657,7 @@ def build_team_specs(
         if entry.n8n_workflow is not None:
             specs.append(_n8n_spec(team_id, entry, client, audit_store, confirm_mcp))
             continue
-        needs_approval = entry.destructive
+        needs_approval = team_entry_needs_approval(entry, confirm_mcp=confirm_mcp)
         destructive = entry.destructive
         read_only = not entry.destructive
         confirmation: _CallConfirmation | None = None
@@ -654,7 +665,6 @@ def build_team_specs(
             category, _ = resolve_team_mcp_category(
                 read_only=entry.read_only_hint, destructive=entry.destructive_hint, admin_category=entry.admin_category
             )
-            needs_approval = False
             destructive = category == "destructive"
             read_only = category == "read"
             if category != "read":

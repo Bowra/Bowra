@@ -166,7 +166,7 @@ export function visibleSidebarNavigation(access: SidebarAccessContext): SidebarP
       // Every deployment runs the marketplace cutover at start (IA P3 decision 5); without it only an Owner deep link
       // keeps the entry.
       return access.activeAgentId
-        ? [{ kind: "direct", id: "agents", labelKey: item.labelKey, route: `/agents/manage/?agent_id=${encodeURIComponent(access.activeAgentId)}` }]
+        ? [{ kind: "direct", id: "agents", labelKey: item.labelKey, route: `/agents/manage/configure/?agent_id=${encodeURIComponent(access.activeAgentId)}` }]
         : [];
     }
     return [item.kind !== "group" ? item : {

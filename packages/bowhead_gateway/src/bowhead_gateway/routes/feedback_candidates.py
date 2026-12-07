@@ -983,7 +983,7 @@ async def _adopt_coach_kind(request, cand, user, store, role, banner, *, decide:
                 "agent_id": cand.target_ref,
                 "proposal_id": proposal.id,
                 "status": proposal.status,
-                "url": f"/agents/manage/?agent={cand.target_ref}&proposal={proposal.id}",
+                "url": f"/agents/manage/configure/?agent_id={cand.target_ref}&proposal={proposal.id}",
             },
             "banner": banner,
         }

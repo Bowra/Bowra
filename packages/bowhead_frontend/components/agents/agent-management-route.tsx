@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/lib/use-app-router";
-import { agentManagementReturnHref, builtinAgentNameForPath } from "@/lib/agent-navigation";
+import { agentManagementReturnHref, agentManagementWorkbenchForPath, builtinAgentNameForPath } from "@/lib/agent-navigation";
 import { useTranslations } from "next-intl";
 
 import { CreateSubagentCard } from "@/components/canvas/sections/create-subagent-card";
@@ -112,27 +112,44 @@ function AgentOwnerManager({ agentId, returnHref }: { agentId: string; returnHre
 
 export function AgentManagementRoute() {
   const params = useSearchParams();
-  const search = params?.toString() ?? (typeof window === "undefined" ? "" : window.location.search);
-  const query = new URLSearchParams(search);
-  const agentId = query.get("agent_id");
-  const candidateId = query.get("release_candidate");
+  const pathname = usePathname() ?? (typeof window === "undefined" ? "" : window.location.pathname);
   const router = useAppRouter();
-  // The management layout stays mounted across its routes, so check again after each navigation.
-  const pathname = usePathname();
-  useEffect(() => {
-    if (!agentId && window.location.pathname.replace(/\/+$/, "").endsWith("/agents/manage")) {
-      router.replace("/agents/manage/hired/");
-    }
-  }, [agentId, pathname, router]);
   const session = useAuthSession();
-  // A built-in Agent's page (`/agents/manage/builtin/<name>/`) replaces the list like `?agent_id=` does.
-  const builtinName = builtinAgentNameForPath(pathname ?? (typeof window === "undefined" ? "" : window.location.pathname));
+  const t = useTranslations("agents_marketplace");
+  const workbench = agentManagementWorkbenchForPath(pathname);
+
+  useEffect(() => {
+    if (pathname.replace(/\/+$/, "").endsWith("/agents/manage")) router.replace("/agents/manage/hired/");
+  }, [pathname, router]);
+
+  const builtinName = builtinAgentNameForPath(pathname);
   if (builtinName) {
     return canManageBuiltinAgents(session.me)
       ? <BuiltinAgentPage key={builtinName} name={builtinName} />
       : <div className="am-page am-release-page"><BuiltinAgentsDenied withHead /></div>;
   }
-  if (candidateId && agentId) return <AgentReleaseReview key={`${agentId}:${candidateId}`} agentId={agentId} candidateId={candidateId} />;
-  if (agentId) return <AgentOwnerManager key={agentId} agentId={agentId} returnHref={agentManagementReturnHref(search)} />;
-  return <AgentManagement />;
+  if (!workbench) return <AgentManagement />;
+
+  const search = params?.toString() ?? (typeof window === "undefined" ? "" : window.location.search);
+  const query = new URLSearchParams(search);
+  const agentId = query.get("agent_id")?.trim();
+  const candidateId = query.get("release_candidate")?.trim();
+  if (workbench === "review" && agentId && candidateId) {
+    return <AgentReleaseReview key={`${agentId}:${candidateId}`} agentId={agentId} candidateId={candidateId} />;
+  }
+  if (workbench === "configure" && agentId) {
+    return <AgentOwnerManager key={agentId} agentId={agentId} returnHref={agentManagementReturnHref(search)} />;
+  }
+  const review = workbench === "review";
+  return (
+    <div className="am-page am-release-page">
+      <Banner tone="error" actions={
+        <ButtonLink href={review ? "/agents/manage/governance/" : "/agents/manage/created/"}>
+          {t(review ? "back_to_inbox" : "release_workbench_back")}
+        </ButtonLink>
+      }>
+        {t(review ? "release_review_link_incomplete" : "release_workbench_link_incomplete")}
+      </Banner>
+    </div>
+  );
 }

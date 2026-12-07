@@ -2426,9 +2426,9 @@ async def test_membership_tools_filter_scope_and_apply_rechecks_revoked_access(c
     peer = set_current_peer_name("configuration-agent")
     try:
         member, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_member", **common))
-        assert not await spec.runtime_access(member)
+        assert not (await spec.runtime_access(member)).allowed
         admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_admin", **common))
-        assert set(await spec.runtime_access(admin)) == {
+        assert set((await spec.runtime_access(admin)).allowed) == {
             "space_member_add",
             "space_member_remove",
             "space_member_list",
@@ -2652,10 +2652,10 @@ async def test_configuration_space_creation_uses_original_creator_and_current_co
     peer = set_current_peer_name("configuration-agent")
     try:
         space_admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_admin", **common))
-        assert "space_create" not in await create.runtime_access(space_admin)
+        assert "space_create" not in (await create.runtime_access(space_admin)).allowed
         assert (await create.handler({"name": "New Space"}, space_admin))["error"] == "membership_access_denied"
         owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
-        assert "space_create" in await create.runtime_access(owner)
+        assert "space_create" in (await create.runtime_access(owner)).allowed
         assert (await create.handler({"name": " people SPACE "}, owner))["error"] == "duplicate_workspace_name"
         assert (await create.handler({"name": " "}, owner))["error"] == "invalid_space_name"
         review = await create.handler({"name": " New Space "}, owner)
@@ -2719,7 +2719,7 @@ async def test_configuration_space_list_filters_creation_days_and_pages_within_t
     peer = set_current_peer_name("configuration-agent")
     try:
         space_admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
-        assert "space_list" not in await tool.runtime_access(space_admin)
+        assert "space_list" not in (await tool.runtime_access(space_admin)).allowed
         assert (await tool.handler({}, space_admin))["error"] == "membership_access_denied"
         owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
         filters = {"created_from": "2026-09-02", "created_to": "2026-09-03", "timezone": "Asia/Shanghai", "page_size": 1}
@@ -2785,7 +2785,7 @@ async def test_configuration_space_archive_is_confirmed_once_and_reports_each_re
     peer = set_current_peer_name("configuration-agent")
     try:
         space_admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
-        assert "space_archive" not in await tool.runtime_access(space_admin)
+        assert "space_archive" not in (await tool.runtime_access(space_admin)).allowed
         assert (await tool.handler({"space_ids": "ws_b"}, space_admin))["error"] == "membership_access_denied"
         owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
         preview = await tool.handler({"space_ids": ["ws_a", "ws_b", "ws_c", "ws_d", "ws_missing", "ws_a"]}, owner)
@@ -2899,8 +2899,13 @@ async def test_configuration_batch_space_creation_confirms_once_and_reports_inde
 
 
 async def test_configuration_member_lists_filter_page_and_enforce_boundaries(client, store):
+    from copy import copy
+
     from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
-    from bowhead_core.configuration_agent import prepare_configuration_agent
+    from bowhead_core.configuration_agent import SUPPORTED_FORMS, prepare_configuration_agent
+    from bowhead_core.entitlements import EntitlementDenied
+    from bowhead_core.published_diagnostics import publish_tool_failure
+    from bowhead_core.tool_outcome import classify_tool_outcome
     from bowhead_core.tool_registry import ToolRegistry
     from bowhead_gateway.configuration_membership import register_tools
 
@@ -2933,12 +2938,19 @@ async def test_configuration_member_lists_filter_page_and_enforce_boundaries(cli
         owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
         admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
         audit, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_audit", **common))
-        assert "team_member_list" in await team_list.runtime_access(owner)
-        assert "team_member_list" not in await team_list.runtime_access(admin)
-        assert "space_member_list" in await space_list.runtime_access(admin)
-        assert "space_member_list" not in await space_list.runtime_access(audit)
-        assert (await team_list.handler({}, admin))["error"] == "membership_access_denied"
-        assert (await space_list.handler({"space_id": "ws_other"}, admin))["error"] == "membership_access_denied"
+        assert "team_member_list" in (await team_list.runtime_access(owner)).allowed
+        assert "team_member_list" not in (await team_list.runtime_access(admin)).allowed
+        assert "space_member_list" in (await space_list.runtime_access(admin)).allowed
+        assert "space_member_list" not in (await space_list.runtime_access(audit)).allowed
+        assert (await team_list.handler({}, admin))["reason_code"] == "membership_team_role_required"
+        assert (await space_list.handler({"space_id": "ws_other"}, admin))["reason_code"] == "membership_other_space"
+        form_run, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common), form_id=next(iter(SUPPORTED_FORMS)))
+        admission = await team_list.runtime_access(form_run)
+        assert not admission.allowed
+        assert admission.refusal["reason_code"] == (await team_list.handler({}, form_run))["reason_code"] == "membership_settings_scope"
+        resumed = copy(owner)
+        resumed.turn_id = "t_another"
+        assert (await team_list.handler({}, resumed))["reason_code"] == "membership_binding_mismatch"
         assert (await space_list.handler({"space_id": "ws_foreign"}, owner))["error"] == "space_not_found"
         assert (await space_list.handler({"space_id": "42"}, owner))["error"] == "space_not_found"
         assert (await space_list.handler({"space_id": "ws_other"}, owner))["items"][0]["user_id"] == "u_space_admin"
@@ -2956,8 +2968,34 @@ async def test_configuration_member_lists_filter_page_and_enforce_boundaries(cli
         assert [item["user_id"] for item in matching["items"]] == ["u_space_admin"]
         space = await space_list.handler({"filter": {"query": " AUDIT@", "role": "viewer"}, "offset": None}, admin)
         assert [item["user_id"] for item in space["items"]] == ["u_audit"]
-        assert (await space_list.handler({"limit": 101}, owner))["fields"] == ["limit"]
+        rejected = await space_list.handler({"limit": 101}, owner)
+        assert rejected["fields"] == ["limit"]
+        assert (
+            publish_tool_failure(classify_tool_outcome(rejected)).safe_detail == "field=limit; argument_issue=out_of_range; received=101; maximum=100"
+        )
+        private = await team_list.handler({"filter": {"query": ["PRIVATE_EMAIL@example.com"]}}, owner)
+        assert publish_tool_failure(classify_tool_outcome(private)).safe_detail == "field=filter.query; argument_issue=expected_string"
+        preview = registry.get("membership_import_preview")
+        bad_mode = await preview.handler({"mode": "snyc"}, owner)
+        assert publish_tool_failure(classify_tool_outcome(bad_mode)).safe_detail == (
+            'field=mode; argument_issue=invalid_choice; received="snyc"; choices=auto, inspect, add, sync'
+        )
+        reference = await preview.handler({"artifact_id": "1"}, owner)
+        assert (
+            publish_tool_failure(classify_tool_outcome(reference)).safe_detail
+            == 'field=artifact_id; reason=membership_attachment_reference_invalid; received="1"'
+        )
+        invalid_json = await preview.handler({"_args_parse_error": "unclosed JSON", "_raw_args_preview": "PRIVATE_TOKEN"}, owner)
+        assert publish_tool_failure(classify_tool_outcome(invalid_json)).safe_detail == "reason=malformed_json"
         assert (await team_list.handler({"offset": 99}, owner))["items"] == []
+
+        async def deny_entitlement(_team_id):
+            raise EntitlementDenied("over_grace", 403, "PRIVATE_LICENSE_DETAIL")
+
+        client.app.state.entitlements = SimpleNamespace(assert_can_run_turn=deny_entitlement)
+        denied = await team_list.handler({}, owner)
+        assert (await team_list.runtime_access(owner)).refusal["reason_code"] == denied["reason_code"] == "membership_license_expired"
+        assert "PRIVATE_LICENSE_DETAIL" not in str(denied)
     finally:
         reset_current_peer_name(peer)
 

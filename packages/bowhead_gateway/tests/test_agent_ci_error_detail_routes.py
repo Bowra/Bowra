@@ -268,7 +268,7 @@ async def test_gate_failure_summary_links_the_owner_through_the_team_entry(app_c
     gate = await _gate(db_path, monkeypatch, snapshot={"id": "aevs_gate", "hash": "sha256:" + "4" * 64, "execution_id": "aec_gate"}, entries=entries)
 
     assert reads == [{"team_id": "team_1", "agent_id": "osa_1", "candidate_id": "arc_gate", "snapshot_id": "aevs_gate"}]
-    owner_url = "https://agents.example.com/bowhead/agents/manage/?agent_id=osa_1&section=release" if with_entry else None
+    owner_url = "https://agents.example.com/bowhead/agents/manage/configure/?agent_id=osa_1&section=release" if with_entry else None
     assert gate["failure_summary"] == {**_COUNTS, "owner_url": owner_url}
     # CI reads the same content-free overview the Owner sees (R15).
     assert gate["comparison_overview"] == _OVERVIEW

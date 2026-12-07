@@ -1,8 +1,21 @@
 import type { FileDTO } from "./api";
 import { apiJson } from "./api-client";
 
+export const FILE_LIBRARY_PATHS = {
+  files: "/files/",
+  storage: "/files/storage/",
+  trash: "/files/trash/",
+} as const;
+
+export type FileLibraryPage = keyof typeof FILE_LIBRARY_PATHS;
+
 export const libraryViews = ["deliverables", "uploads", "run", "all"] as const;
 export type LibraryView = (typeof libraryViews)[number] | "trash";
+
+export function fileLibraryListHref(view: (typeof libraryViews)[number]): string {
+  return view === "deliverables" ? FILE_LIBRARY_PATHS.files : `${FILE_LIBRARY_PATHS.files}?view=${view}`;
+}
+
 export interface LibraryFile extends FileDTO {
   delivered_at: string | null;
   recover_until: string | null;

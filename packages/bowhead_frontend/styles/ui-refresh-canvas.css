@@ -2270,13 +2270,17 @@
 :root:root .results-report-unified-toolbar[data-fit~="share-menu"] .results-report-share {
   display: none;
 }
-/* Last step: the title takes no width of its own when the row breaks into lines (a wrapping row breaks before anything
- * shrinks), grows back up to its full width, and truncates down to the title's 96px minimum (results toolbar design D6).
- * `.v2-ws-right-head` outranks the Results head context's own `flex: 0 1 auto` (results-list.module.css). */
+/* Last step: the title truncates before the row wraps (results toolbar design D6). A wrapping row breaks into lines by
+ * each item's own width, so the title stops counting its text (`contain: inline-size`): the head context's width is
+ * then the back button plus the title's 96px floor, the row wraps only below that, and the context takes the free space
+ * for the title. `.v2-ws-right-head` outranks the Results head context's own `min-width: 0` (results-list.module.css). */
 :root:root .v2-ws-right-head.results-report-unified-toolbar[data-fit~="title-shrink"] > .results-head-context {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: auto;
-  max-width: max-content;
+}
+:root:root .v2-ws-right-head.results-report-unified-toolbar[data-fit~="title-shrink"] > .results-head-context > strong {
+  flex: 1 1 0;
+  contain: inline-size;
 }
 /* Mode row: a flex line break, then the writing hint and the active mode group share the second row. */
 :root:root .results-report-unified-toolbar:is([data-fit~="mode-status"], [data-fit~="mode-edit"])::after {

@@ -37,7 +37,7 @@ function item(agentId: string, name: string, overrides: Partial<AgentCatalogItem
     action_reasons: {},
     relationship: "owned",
     updated_label: { kind: "saved_at", at: "2026-11-01T00:00:00Z" },
-    manager_url: `/agents/manage/?agent_id=${agentId}`,
+    manager_url: `/agents/manage/configure/?agent_id=${agentId}`,
     ...overrides,
   };
 }

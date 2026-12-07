@@ -339,7 +339,11 @@ async def test_language_guidance_follows_advertised_connector_tools(
 
     assert result.ok, result.error
     request = router.requests[0]
-    assert [schema.name for schema in request.tools] == ([tool_name] if registered and visible and not unconfigured else [])
+    # This test profile has no subagent_return, so it also gets the run-local review control (agent-authoring recovery design §9).
+    assert "review_delivery" in [schema.name for schema in request.tools]
+    assert [schema.name for schema in request.tools if schema.name != "review_delivery"] == (
+        [tool_name] if registered and visible and not unconfigured else []
+    )
     prompt = "\n".join([request.system or "", *(message.content or "" for message in request.messages)])
     assert ("Tool 调用约束" in prompt) is expect_constraint
     assert "data_language=zh-CN" in prompt
@@ -373,7 +377,7 @@ async def test_capability_protocol_follows_the_advertised_tools(monkeypatch: pyt
 
     assert result.ok, result.error
     request = router.requests[0]
-    assert [schema.name for schema in request.tools] == (["bi_query"] if availability == "available" else [])
+    assert [schema.name for schema in request.tools if schema.name != "review_delivery"] == (["bi_query"] if availability == "available" else [])
     assert ("# Data query protocol" in request.system) is (availability == "available")
 
 

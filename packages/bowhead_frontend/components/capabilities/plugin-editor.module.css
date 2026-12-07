@@ -169,7 +169,9 @@
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  align-items: baseline;
+  /* Lines sit in the middle of the 40 px head, level with 全选 beside it. */
+  align-content: center;
+  align-items: center;
   gap: 2px 8px;
   min-width: 0;
   min-height: 40px;

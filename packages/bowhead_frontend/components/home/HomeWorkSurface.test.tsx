@@ -92,7 +92,7 @@ const snapshot: HomeSnapshot = {
       title: "Contract review matrix",
       subtitle: null,
       progress: { completed: 4, total: 10, failed: 0, etaSeconds: null },
-      actionUrl: "/knowledge?tab=matrix&view=matrix_1",
+      actionUrl: "/knowledge/matrix/view/?view=matrix_1",
       sessionId: null,
       startedAt: "2026-07-15T08:40:00+00:00",
       updatedAt: "2026-07-15T08:59:00+00:00",

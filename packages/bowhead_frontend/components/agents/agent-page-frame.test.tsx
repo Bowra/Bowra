@@ -70,7 +70,7 @@ describe("AgentPageFrame", () => {
   });
 
   it("keeps an Owner deep link available when the marketplace rollout is off", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     useAuthSession.mockReturnValue({ me: { capabilities: { subagent_management_v2: false } } });
 
     render(<AgentPageFrame allowOwnerDeepLink><p>owner editor</p></AgentPageFrame>);
@@ -80,7 +80,7 @@ describe("AgentPageFrame", () => {
   });
 
   it("leaves My Agents when the Owner deep link gives way to a tab inside the same layout", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     useAuthSession.mockReturnValue({ me: { capabilities: { subagent_management_v2: false } } });
     const rendered = render(<AgentPageFrame allowOwnerDeepLink page="manage"><p>owner editor</p></AgentPageFrame>);
     expect(await screen.findByText("owner editor")).toBeTruthy();

@@ -327,7 +327,7 @@ surfaces:
       - e2e:packages/bowhead_frontend/e2e/theme-knowledge-surfaces.spec.ts
     exception: null
   - id: content_library_surfaces
-    routes: [/files, /files/view, /help, /release-notes, /library, /reports]
+    routes: [/files, /files/storage, /files/trash, /files/view, /help, /release-notes, /library, /reports]
     owners: [bowhead_frontend]
     source_roots:
       - packages/bowhead_frontend/app/(app)/files

@@ -6,6 +6,7 @@ import { projectCoachResourceOpen } from "./coach-resource-editors";
 import { projectCoachCaseEffects, projectCoachChangeEffects, projectCoachOperationOpen } from "./coach-operations";
 import { projectCoachAlignmentCard } from "./coach-alignment-cards";
 import { sandboxInputArtifactIds } from "./final-deliverables";
+import { notifySettingsNavCountsChanged } from "./settings-nav-signal";
 /**
  * turn-store-dispatch — route raw SSE event payloads into lib/turn-store
  * mutators. Lives next to use-turn-runner.ts so the dual-emit window
@@ -494,8 +495,12 @@ export function dispatchToTurnStore(
         durationMs: ev.duration_ms ?? null,
         error: mapError(ev.error ?? null),
       });
-      // The chat card for a task Lead created reads this persisted snapshot, live and on replay alike.
-      if (doneFacts?.kind === "scheduled_job_created") applyTurnScheduledJob(ev.card_id, doneFacts);
+      // The chat card for a task Lead created reads this persisted snapshot, live and on replay alike. Only a live
+      // creation changes the sidebar's active-task count; a replayed card is an old one.
+      if (doneFacts?.kind === "scheduled_job_created") {
+        applyTurnScheduledJob(ev.card_id, doneFacts);
+        if (source === "live") notifySettingsNavCountsChanged();
+      }
       return true;
     }
 

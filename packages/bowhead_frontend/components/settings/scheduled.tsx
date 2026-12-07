@@ -822,15 +822,24 @@ function RoutineRow({
   };
 
   const focusHandled = useRef(false);
+  const revealPending = useRef(false);
   useEffect(() => {
     if (!focusRequested || focusHandled.current) return;
     focusHandled.current = true;
+    revealPending.current = true;
     setOpen(true);
     void loadRuns();
     const row = rowRef.current;
     row?.scrollIntoView?.({ block: "center" });
     row?.focus({ preventScroll: true });
   }, [focusRequested, loadRuns]);
+  // The first scroll runs before the history opens, so a row near the end of the list leaves its runs below the
+  // fold. Once they have rendered, bring the whole opened row into view (a no-op when it already is).
+  useEffect(() => {
+    if (!revealPending.current || !open || runs === null) return;
+    revealPending.current = false;
+    rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open, runs]);
 
   // Run now: optimistically insert "运行中", then poll runs until no running state remains.
   // Poll awaiting_input too: users may answer in another browser tab; this history panel must refresh terminal state itself.

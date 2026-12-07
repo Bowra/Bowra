@@ -130,7 +130,7 @@ for (const width of [1440, 390, 320]) {
   test(`matrix statuses and retained failure summary at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await setup(page);
-    await page.goto("/knowledge/?tab=matrix&view=mx_test");
+    await page.goto("/knowledge/matrix/view/?view=mx_test");
     const summary = page.getByTestId("kb-matrix-task-summary");
     await expect(summary).toContainText("运行记录");
     await expect(summary).toContainText("1 个任务需要处理");
@@ -168,7 +168,7 @@ test("English dark mode keeps task states readable in a 720px effective viewport
   // Native browser zoom remains a deployment smoke check; CSS zoom does not exercise media queries.
   await page.setViewportSize({ width: 720, height: 500 });
   await setup(page);
-  await page.goto("/knowledge/?tab=matrix&view=mx_test");
+  await page.goto("/knowledge/matrix/view/?view=mx_test");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByTestId("kb-matrix-task-summary")).toContainText("Run history");
   await expect(page.getByText("No value extracted", { exact: true })).toBeVisible();
@@ -271,7 +271,7 @@ test("space switch clears the previous matrix before denied response", async ({ 
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/knowledge/?tab=matrix&view=mx_test");
+  await page.goto("/knowledge/matrix/view/?view=mx_test");
   await expect(page.locator(".mx-title")).toHaveText("合同核对");
   await page.getByRole("button", { name: "切换空间，当前：Smoke workspace", exact: true }).click();
   await page.getByRole("menuitemradio", { name: /Other workspace/ }).click();

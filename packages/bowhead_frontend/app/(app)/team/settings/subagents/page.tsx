@@ -11,7 +11,7 @@ export default function LegacyRedirect() {
   const router = useAppRouter();
   useEffect(() => {
     const { search, hash } = window.location;
-    const target = new URLSearchParams(search).get("agent_id") ? "/agents/manage/" : agentManagementHref("builtin");
+    const target = new URLSearchParams(search).get("agent_id") ? "/agents/manage/configure/" : agentManagementHref("builtin");
     router.replace(`${target}${search}${hash}`);
   }, [router]);
   return null;

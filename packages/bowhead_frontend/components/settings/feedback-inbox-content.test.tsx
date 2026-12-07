@@ -145,7 +145,7 @@ describe("FeedbackInboxContent", () => {
     const stashed = JSON.parse(sessionStorage.getItem("bowhead:feedback-prefill") ?? "null");
     expect(stashed.target_ref).toBe("ag_example");
     expect(stashed.prefill.edited_content).toContain("Start reports with the conclusion.");
-    expect(push).toHaveBeenCalledWith("/agents/manage/?agent_id=ag_example&feedback_prefill=1");
+    expect(push).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=ag_example&feedback_prefill=1");
   });
 
   it("reroute keeps the row actionable and shows the coach's reason", async () => {

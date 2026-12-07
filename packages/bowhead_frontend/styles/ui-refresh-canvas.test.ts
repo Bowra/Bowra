@@ -397,10 +397,14 @@ describe("第 4b 批余项", () => {
   });
 
   it("report toolbar: the last fit step lets the title truncate instead of the row wrapping", () => {
+    // min-width auto is the back button plus the title's 96px floor only while the title does not count its text.
     expect(rule('.v2-ws-right-head.results-report-unified-toolbar[data-fit~="title-shrink"] > .results-head-context')).toEqual({
-      flex: "1 1 0",
+      flex: "1 1 auto",
       "min-width": "auto",
-      "max-width": "max-content",
+    });
+    expect(rule('.v2-ws-right-head.results-report-unified-toolbar[data-fit~="title-shrink"] > .results-head-context > strong')).toEqual({
+      flex: "1 1 0",
+      contain: "inline-size",
     });
   });
 

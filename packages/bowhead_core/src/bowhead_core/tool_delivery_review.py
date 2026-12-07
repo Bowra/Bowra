@@ -752,8 +752,10 @@ class LeadDeliveryReview:
 
     name = "review_delivery"
 
-    def __init__(self, *, reader_available: bool = False) -> None:
+    def __init__(self, *, reader_available: bool = False, roles: frozenset[str] = frozenset({"lead"})) -> None:
         self.reader_available = reader_available
+        # The run's own role: Lead's runs are "lead"; a helper that closes in plain text runs as "analyst".
+        self.roles = roles
         self.payload: dict[str, Any] | None = None
         self.call_ids: tuple[str, ...] = ()
         # True once this run's transcript carries the review rules, from the
@@ -884,7 +886,7 @@ class LeadDeliveryReview:
         return ToolSpec(
             schema=schema,
             handler=submit,
-            allowed_for_roles=frozenset({"lead"}),
+            allowed_for_roles=self.roles,
             annotations=ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False),
             effect_spec=ToolEffectSpec(EffectClass.NONE, ToolEffectIdempotency.NONE),
         )

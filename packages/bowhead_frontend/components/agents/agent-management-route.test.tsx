@@ -48,8 +48,22 @@ afterEach(() => {
 });
 
 describe("AgentManagementRoute", () => {
+  it("opens release review on its own route below the deployment prefix", () => {
+    window.history.replaceState(null, "", "/bowhead/agents/manage/review/?release_candidate=arc_1&agent_id=osa_1");
+    renderIntl(<AgentManagementRoute />);
+    expect(screen.getByText("review")).toBeTruthy();
+    expect(getSubagentManagerMock).not.toHaveBeenCalled();
+  });
+
+  it("tells the reviewer how to reopen an incomplete review link", () => {
+    window.history.replaceState(null, "", "/agents/manage/review/?release_candidate=arc_1");
+    renderIntl(<AgentManagementRoute />);
+    expect(screen.getByRole("alert").textContent).toContain("请从「待审批」打开审核请求");
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/agents/manage/governance/");
+  });
+
   it("opens the release editor for a revisioned Owner Agent", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     getSubagentManagerMock.mockResolvedValue({ id: "osa_1", definition_mode: "revisioned" });
     renderIntl(<AgentManagementRoute />);
 
@@ -58,7 +72,7 @@ describe("AgentManagementRoute", () => {
   });
 
   it("opens the editable legacy definition when release import is still pending", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     getSubagentManagerMock.mockResolvedValue({ id: "osa_1", definition_mode: "legacy_mutable", actions: { edit: true } });
     renderIntl(<AgentManagementRoute />);
 
@@ -67,7 +81,7 @@ describe("AgentManagementRoute", () => {
   });
 
   it("keeps an import instruction visible when the legacy definition cannot be edited", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     getSubagentManagerMock.mockResolvedValue({ id: "osa_1", definition_mode: "legacy_mutable", actions: { edit: false } });
     renderIntl(<AgentManagementRoute />);
 
@@ -75,7 +89,7 @@ describe("AgentManagementRoute", () => {
   });
 
   it("falls back to the release read for an older Owner detail response", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     getSubagentManagerMock.mockResolvedValue({ id: "osa_1", actions: { edit: true } });
     getAgentWorkingCopyMock.mockRejectedValue(new ApiError(409, "cutover", { code: "agent_release_cutover_required" }));
     renderIntl(<AgentManagementRoute />);
@@ -84,7 +98,7 @@ describe("AgentManagementRoute", () => {
   });
 
   it("uses the legacy editor when an older deployment has no marketplace capability", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     managementReadyMock.mockReturnValue(false);
     getSubagentManagerMock.mockResolvedValue({ id: "osa_1", actions: { edit: true } });
     renderIntl(<AgentManagementRoute />);
@@ -99,7 +113,7 @@ describe("AgentManagementRoute", () => {
     ["visible but not managed (403)", Object.assign(new Error("only the current active Owner can manage this subagent"), { status: 403 })],
   ])("points a viewer who is not the Owner to the details page instead of Retry: %s", async (_case, cause) => {
     // 116 H4: a non-owner opened the Owner's workbench link and was offered only 重试.
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&return_view=shared");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&return_view=shared");
     getSubagentManagerMock.mockRejectedValue(cause);
     renderIntl(<AgentManagementRoute />);
 
@@ -115,7 +129,7 @@ describe("AgentManagementRoute", () => {
   });
 
   it("keeps Retry with the failure reason when the workbench read itself failed", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     getSubagentManagerMock
       .mockRejectedValueOnce(new ApiError(503, "unavailable"))
       .mockResolvedValueOnce({ id: "osa_1", definition_mode: "revisioned" });
@@ -132,7 +146,7 @@ describe("AgentManagementRoute", () => {
   });
 
   it("does not open the release editor before marketplace readiness", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     managementReadyMock.mockReturnValue(false);
     getSubagentManagerMock.mockResolvedValue({ id: "osa_1", definition_mode: "revisioned", actions: { edit: true } });
     renderIntl(<AgentManagementRoute />);
@@ -150,13 +164,13 @@ it("resolves a different object and returns to the list without remounting the r
   const rendered = render(surface());
   expect(screen.getByText("hub")).toBeTruthy();
   getSubagentManagerMock.mockImplementation((id: string) => Promise.resolve({ id, definition_mode: "revisioned" }));
-  window.history.pushState(null, "", "/agents/manage/?agent_id=osa_first&return_view=created");
+  window.history.pushState(null, "", "/agents/manage/configure/?agent_id=osa_first&return_view=created");
   rendered.rerender(surface());
   expect(await screen.findByTestId("release-editor")).toHaveProperty("textContent", "osa_first");
-  window.history.pushState(null, "", "/agents/manage/?agent_id=osa_second&return_view=archived");
+  window.history.pushState(null, "", "/agents/manage/configure/?agent_id=osa_second&return_view=archived");
   rendered.rerender(surface());
   await waitFor(() => expect(screen.getByTestId("release-editor").textContent).toBe("osa_second"));
-  window.history.pushState(null, "", "/agents/manage/archived/");
+  window.history.pushState(null, "", "/agents/manage/archived/?agent_id=osa_second&release_candidate=arc_1");
   rendered.rerender(surface());
   expect(screen.getByText("hub")).toBeTruthy();
 });

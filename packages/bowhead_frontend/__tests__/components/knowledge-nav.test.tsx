@@ -63,6 +63,7 @@ vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: mocks.push
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.search) }));
 
 import KnowledgePage from "@/app/(app)/knowledge/page";
+import ExtractionTablesPage from "@/app/(app)/knowledge/extraction-tables/page";
 
 function dt(id: string, kind: string, total: number) {
   return { doc_type_id: id, name: id, kind, fields: [], record_count: total };
@@ -112,14 +113,14 @@ describe("/knowledge · section tabs", () => {
     expect(screen.getByTestId("kb-nav-templates")).toHaveTextContent("模板3");
   });
 
-  it("marks only the current section, and a plain click switches sections in place (keeping scope/space)", async () => {
-    mocks.search = "tab=records&scope=team&file_id=f_1";
-    renderIntl(<KnowledgePage />);
+  it("marks only the current section, and a plain click opens the dedicated route (keeping scope/space)", async () => {
+    mocks.search = "scope=team&file_id=f_1";
+    renderIntl(<ExtractionTablesPage />);
     const nav = await screen.findByTestId("kb-nav");
     expect(Array.from(nav.querySelectorAll("[aria-current='page']"))).toEqual([screen.getByTestId("kb-nav-records")]);
     const templates = screen.getByTestId("kb-nav-templates");
-    expect(templates.getAttribute("href")).toBe("/knowledge?tab=templates&scope=team");
+    expect(templates.getAttribute("href")).toBe("/knowledge/templates/?scope=team");
     fireEvent.click(templates);
-    expect(mocks.push).toHaveBeenCalledWith("/knowledge?tab=templates&scope=team", { scroll: false });
+    expect(mocks.push).toHaveBeenCalledWith("/knowledge/templates/?scope=team", { scroll: false });
   });
 });

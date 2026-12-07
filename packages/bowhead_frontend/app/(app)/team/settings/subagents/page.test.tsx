@@ -26,7 +26,7 @@ describe("former Team settings › built-in Agents (IA P3 B2)", () => {
   it("keeps an old Owner deep link going to that Agent in My Agents", async () => {
     window.history.replaceState(null, "", "/team/settings/subagents/?agent_id=osa_1&section=history#config");
     render(<LegacyRedirect />);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/agents/manage/?agent_id=osa_1&section=history#config"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=osa_1&section=history#config"));
   });
 
   it("opens a built-in Agent's page in My Agents with the query and hash", async () => {

@@ -2,6 +2,7 @@
 
 Las versiones del código tienen un historial independiente; no implican la publicación de imágenes ni de un servicio alojado.
 
+- [v1.8.41](releases/v1.8.41.es-ES.md) — Conservar el contexto guardado tras limpiar archivos de proceso y abrir directamente páginas de administración.
 - [v1.8.40](releases/v1.8.40.es-ES.md) — Gestionar miembros y espacios con propuestas revisadas, explorar recursos con claridad y recuperar trabajo detenido.
 - [v1.8.32](releases/v1.8.32.es-ES.md) — Importar Skills mayores, conservar comentarios Office entre versiones y reconocer los Tools disponibles.
 - [v1.8.31](releases/v1.8.31.es-ES.md) — Comentar archivos Office para revisarlos con IA y administrar conexiones, personas y Agents integrados con más facilidad.

@@ -18,6 +18,7 @@ from bowhead_core.ordinary_lead_checkpoint import OrdinaryLeadRunState
 from bowhead_core.ordinary_lead_continuation import OrdinaryContinuationUnavailable
 from bowhead_core.session_store import SessionStore, _insert_chat_turn_user_source_in_tx
 from test_agent_collaboration import collab as collab
+from test_ordinary_lead_material import remove_by_cleanup
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -27,7 +28,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
     [
         (use, mutation)
         for use in ("legacy", "directory", "content")
-        for mutation in ("none", "metadata", "bytes", "revoke", "space")
+        for mutation in ("none", "metadata", "bytes", "revoke", "space", "cleaned", "cleaned_gone")
         if not (use == "legacy" and mutation == "space")
     ],
 )
@@ -87,11 +88,23 @@ async def test_observed_attachment_proof_checks_exact_content_and_current_direct
         Path(art.path).write_bytes(b"x" * art.size)
     elif mutation == "revoke":
         await store.soft_delete(art.id, user_id=worker.user_id)
+    elif mutation in {"cleaned", "cleaned_gone"}:
+        # Process-file cleanup removed the file; "gone" marks one the owner deleted before cleanup reached it.
+        await remove_by_cleanup(
+            store,
+            art.id,
+            owner=worker.user_id,
+            turn_id=worker.turn_id,
+            session_id=worker.session_id,
+            held_reason="gone" if mutation == "cleaned_gone" else None,
+        )
     elif mutation == "space":
         async with open_shared_ctx(collab.path) as db:
             await db.execute("UPDATE artifacts SET workspace_id='ws_other' WHERE id=?", (art.id,))
             await db.commit()
-    rejected = mutation in {"revoke", "space"} or mutation == "metadata" and use != "directory" or mutation == "bytes" and use == "content"
+    rejected = (
+        mutation in {"revoke", "space", "cleaned_gone"} or mutation == "metadata" and use != "directory" or mutation == "bytes" and use == "content"
+    )
     if rejected:
         with pytest.raises(OrdinaryContinuationUnavailable):
             await validate_context_dependencies(ctx, proofs)

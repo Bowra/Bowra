@@ -362,3 +362,130 @@ async def test_expired_manual_owner_recovers_without_a_candidate_or_an_answer(tm
         events = await cursor.fetchall()
     assert not any(kind in {"final_answer", "agent.context"} for kind, _ in events)
     assert [json.loads(payload)["operation_kind"] for kind, payload in events if kind == "done"] == ["context_maintenance"]
+
+
+def test_a_known_failure_names_why_the_context_was_kept():
+    from bowhead_core.context_compaction import CompactionPreparationError
+    from bowhead_core.context_manual import manual_skip_reason
+    from bowhead_router.errors import InvocationTargetsExhaustedError
+    from bowhead_router.input_admission import LLMInputAdmissionError, SummaryTransportUnsupported
+    from bowhead_router.output_budget import ContextCapacityError
+
+    assert manual_skip_reason(TimeoutError()) == "summary_call_failed"
+    assert manual_skip_reason(InvocationTargetsExhaustedError([])) == "summary_call_failed"
+    assert manual_skip_reason(ContextCapacityError("too long", model="model", budget=None)) == "summary_input_cannot_fit"
+    assert manual_skip_reason(SummaryTransportUnsupported()) == "summary_unavailable"
+    assert manual_skip_reason(LLMInputAdmissionError("llm_context_target_not_configured")) == "summary_unavailable"
+    # Anything else is a defect: the Turn still fails, so it can be diagnosed.
+    assert manual_skip_reason(CompactionPreparationError("context_lane_boundary_invalid")) is None
+    assert manual_skip_reason(RuntimeError("unexpected")) is None
+
+
+def test_a_skip_of_a_refused_head_needs_no_source_but_a_replacement_does():
+    from bowhead_core.context_activity import ContextActivity
+    from pydantic import ValidationError
+
+    fields = {"operation_id": "mco_" + "a" * 32, "execution_id": "x_1", "lane": "ordinary", "profile": "lead", "trigger": "manual"}
+    assert ContextActivity(**fields, phase="skipped", source_generation=None, reason="summary_input_cannot_fit").reason == "summary_input_cannot_fit"
+    with pytest.raises(ValidationError):
+        ContextActivity(**fields, phase="running", source_generation=None)
+
+
+async def manual_ctx(view, request, active, router):
+    agent_runner = SubagentRunner(router=router, tool_registry=ToolRegistry(), team_subagent_store=UserStore(view.db_path))
+    ctx = ToolExecutionContext(
+        workspace_id="ws_1",
+        member_uid="m_1",
+        user_id="u_1",
+        turn_id=request.turn_id,
+        datarc=None,
+        team_id="team_1",
+        session_id="s_1",
+        terminal_execution_context=active.execution,
+        session_store=SessionStore(view.db_path),
+        parent_bus=active.bus,
+        subagent_runner=agent_runner,
+        agent_run_limits=DEFAULT_LIMITS,
+        agent_runtime_budget=get_runtime_controls().budget(DEFAULT_LIMITS),
+    )
+    return ctx, agent_runner
+
+
+@pytest.mark.parametrize("case", ["call_failed", "refused_rebuilt", "refused_nothing", "empty"])
+async def test_manual_compaction_ends_normally_when_the_context_cannot_or_need_not_change(tmp_path, monkeypatch, context_case, case):
+    """A refused head is compacted from Turn summaries; a summary that cannot run now keeps the context and says why."""
+    import json
+    import time
+
+    from bowhead_core.ordinary_lead_continuation import OrdinaryContinuationUnavailable
+
+    from bowhead_core import context_history
+
+    runtime, view, action = await base_history(tmp_path, monkeypatch, context_case)
+    if case == "refused_rebuilt":
+        # The same earlier exchanges, kept only as Turn summaries.
+        async with open_shared_ctx(view.db_path) as db:
+            await db.execute("UPDATE turns SET seq=5,user_text=? WHERE id='t_1'", (context_case.current[0].content,))
+            for seq in range(1, 5):
+                question = context_case.request.messages[(seq - 1) * 2].content
+                answer = context_case.request.messages[(seq - 1) * 2 + 1].content
+                await db.execute(
+                    "INSERT INTO turns(id,session_id,seq,user_text,status,started_at,final_answer) VALUES (?,'s_1',?,?,'completed','2026-10-30',?)",
+                    (f"t_legacy_{seq}", seq, question, answer),
+                )
+            await db.commit()
+    if case == "empty":
+        from bowhead_core.context_history import ConversationContext
+
+        from bowhead_core import context_manual
+
+        async def no_messages(ctx):
+            # A history that holds no request of the user: nothing to compact.
+            return ConversationContext(action.expected_generation, 1, [], 0)
+
+        monkeypatch.setattr(context_manual, "load_conversation_context", no_messages)
+    elif case.startswith("refused"):
+        read_graph = context_history.read_context_graph_in_tx
+
+        async def refused_once(db, **kwargs):
+            # A file the head recorded was deleted: this load refuses the head, later loads read the new one.
+            if kwargs["generation_id"] == action.expected_generation:
+                raise OrdinaryContinuationUnavailable(condition="retained_input")
+            return await read_graph(db, **kwargs)
+
+        monkeypatch.setattr(context_history, "read_context_graph_in_tx", refused_once)
+    elif case == "call_failed":
+
+        async def unavailable(*args, **kwargs):
+            raise TimeoutError()
+
+        monkeypatch.setattr(context_case.router, "invoke", unavailable)
+    request, active, _ = await admit(runtime, action)
+    context_case.registry.definition_for("provider")["models"][0]["context_policy"]["enabled"] = False
+    ctx, agent_runner = await manual_ctx(view, request, active, context_case.router)
+    runner = SimpleNamespace(_t_start=time.perf_counter(), _check_cancel=lambda: None)
+    result = await run_manual_context(runner, request, ctx=ctx, bus=active.bus, agent_runner=agent_runner)
+    assert result.status.value == "completed" and result.final_answer == ""
+    async with (
+        open_shared_ctx(view.db_path) as db,
+        db.execute("SELECT event_type,payload_json FROM turn_events WHERE turn_id='t_manual' ORDER BY seq") as cursor,
+    ):
+        activities = [json.loads(payload) for kind, payload in await cursor.fetchall() if kind == "agent.context"]
+    head = await SessionStore(view.db_path).context_conversation_generation(session_id="s_1")
+    if case == "refused_rebuilt":
+        assert [item["phase"] for item in activities] == ["running", "committed"]
+        assert head not in {None, action.expected_generation}
+        next_request, next_runtime, _ = await admit(runtime, ContextMaintenanceAction(expected_generation=head), turn_id="t_manual_next")
+        restored = await load_conversation_context(replace(ctx, turn_id=next_request.turn_id, terminal_execution_context=next_runtime.execution))
+        assert restored.generation_id == head and restored.replaced_generation_id is None
+    else:
+        assert head == action.expected_generation
+        assert [(item["phase"], item["reason"]) for item in activities][-1] == (
+            ("skipped", "summary_call_failed") if case == "call_failed" else ("skipped", "no_change")
+        )
+        if case == "call_failed":
+            # The call that started ends with its own outcome, never a lasting "running" row.
+            assert [item["phase"] for item in activities] == ["running", "skipped"]
+            assert activities[0]["operation_id"] == activities[1]["operation_id"]
+        elif case == "refused_nothing":
+            assert activities[-1]["source_generation"] is None

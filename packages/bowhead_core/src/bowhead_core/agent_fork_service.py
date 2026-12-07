@@ -119,7 +119,7 @@ class AgentForkResult:
             "status": self.status,
             "audience": "private",
             "replayed": self.replayed,
-            "manager_url": f"/agents/manage/?agent_id={self.agent_id}",
+            "manager_url": f"/agents/manage/configure/?agent_id={self.agent_id}",
         }
 
 

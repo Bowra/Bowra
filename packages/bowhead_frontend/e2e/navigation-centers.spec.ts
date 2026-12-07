@@ -422,13 +422,27 @@ test("existing Owner deep links keep their primary entry when the market is unav
   await page.route("**/api/v1/team-subagents/osa_owned?detail=manager", (route) => route.fulfill({ json: {
     kind: "team_owner_manager_detail", schema_version: 1, id: "osa_owned", definition_mode: "revisioned",
   } }));
-  await page.goto("/agents/manage/?agent_id=osa_owned");
+  await page.goto("/agents/manage/configure/?agent_id=osa_owned");
   const entry = page.getByTestId("unified-nav-agents");
   await expect(entry).toHaveAttribute("aria-current", "page");
-  await expect(entry).toHaveAttribute("href", "/agents/manage/?agent_id=osa_owned");
+  await expect(entry).toHaveAttribute("href", "/agents/manage/configure/?agent_id=osa_owned");
   await expect(page.locator(".ui-banner")).toContainText("尚未开放版本管理");
   await openCapabilityOverview(page);
   await expect(page).toHaveURL(/\/capabilities\/?$/);
+});
+
+test("a release review opens directly and keeps My Agents selected", async ({ page }) => {
+  await prepare(page, "owner");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const detailEndpoint = "**/api/v1/agents/osa_owned/release-candidates/arc_1";
+  await page.route(detailEndpoint, (route) => route.fulfill({
+    status: 404, json: { detail: "这份发布候选已不可用" },
+  }));
+  const detailResponse = page.waitForResponse((response) => response.url().endsWith("/agents/osa_owned/release-candidates/arc_1"));
+  await page.goto("/agents/manage/review/?release_candidate=arc_1&agent_id=osa_owned");
+  expect((await detailResponse).status()).toBe(404);
+  await expect(page.getByTestId("unified-nav-my_agents")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "待审批" })).toHaveAttribute("href", "/agents/manage/governance/");
 });
 
 test("team connections are the Connections page's 团队连接 tab, reached from the overview, the tabs and the old routes", async ({ page }) => {

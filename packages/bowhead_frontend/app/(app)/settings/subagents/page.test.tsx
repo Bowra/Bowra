@@ -78,7 +78,7 @@ describe("legacy subagent settings redirect", () => {
     useAuthSession.mockReturnValue({ status: "authenticated", me: { team_role: "member", capabilities: {} } });
     window.history.replaceState(null, "", "/settings/subagents/?agent_id=osa_1&section=history");
     render(<LegacyRedirect />);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/agents/manage/?agent_id=osa_1&section=history"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=osa_1&section=history"));
   });
 
 });

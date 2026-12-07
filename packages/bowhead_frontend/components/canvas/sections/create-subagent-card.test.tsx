@@ -347,7 +347,7 @@ describe("CreateSubagentCard edit mode", () => {
     expect(screen.getByText(/直接输入名称不会保证由它执行/)).toBeTruthy();
     expect(screen.queryByText(/@sales-bot/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "管理智能体" }));
-    expect(pushMock).toHaveBeenCalledWith("/agents/manage/?agent_id=sa_1");
+    expect(pushMock).toHaveBeenCalledWith("/agents/manage/configure/?agent_id=sa_1");
   });
 
   it("resets visibility to creator-only when creating another subagent", async () => {
@@ -1341,9 +1341,9 @@ it("creates privately through the saved draft and hands off the exact receipt on
   expect(steps.textContent).toContain("先试一试：「开始使用」会开新对话并选中它。");
   expect(steps.textContent).toContain("团队可见可能需要管理员审批");
   fireEvent.click(within(steps).getByRole("link", { name: "「评测」" }));
-  expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/?agent_id=osa_actual&section=evaluate");
+  expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/configure/?agent_id=osa_actual&section=evaluate");
   fireEvent.click(within(steps).getByRole("link", { name: "「配置 › 谁能用」" }));
-  expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/?agent_id=osa_actual&section=config&config_section=who");
+  expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/configure/?agent_id=osa_actual&section=config&config_section=who");
   expect(screen.queryByText("前往管理页可查看或修改已保存的配置。")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "开始使用" }));
   await waitFor(() => expect(handoffMock).toHaveBeenCalledWith({ agentId: "osa_actual", label: "Canonical Agent" }));
@@ -1493,7 +1493,7 @@ it("retries unreadable created configuration without repeating creation or inven
   expect(createSubagentFromManualDraft).not.toHaveBeenCalled();
   expect(saveManualDraftMock).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "管理智能体" }));
-  expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/?agent_id=osa_saved");
+  expect(pushMock).toHaveBeenLastCalledWith("/agents/manage/configure/?agent_id=osa_saved");
 });
 
 it("says in the toolbar that the chat is connected while the next send edits this draft", async () => {

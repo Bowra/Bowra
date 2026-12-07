@@ -813,7 +813,7 @@ export function KbFilesManager({
             onClick={() => {
               // Personal files (My knowledge) only go into only-me matrices: the flow defaults to "仅自己" for them.
               writeNewMatrixHandoff([...selected], kb.home === "personal");
-              router.push("/knowledge?tab=matrix&new=1");
+              router.push("/knowledge/matrix/new/");
             }}
           >
             <IconGridSmall /> {t("manager.bulk.open_as_matrix")}
@@ -1087,9 +1087,9 @@ function Row(props: {
   const tm = typeMeta(f.filename);
   const state = pillStateFor(f, job?.status);
   const docHref = f.doc_type_id
-    ? appPath(`/knowledge/?tab=records&view=tpl_${encodeURIComponent(f.doc_type_id)}`)
+    ? appPath(`/knowledge/extraction-tables/records/?view=tpl_${encodeURIComponent(f.doc_type_id)}`)
     : f.auto_classified_doc_type_id
-      ? appPath(`/knowledge/?tab=records&view=tpl_${encodeURIComponent(f.auto_classified_doc_type_id)}`)
+      ? appPath(`/knowledge/extraction-tables/records/?view=tpl_${encodeURIComponent(f.auto_classified_doc_type_id)}`)
       : undefined;
 
   const failReason = kbFailReason(f);

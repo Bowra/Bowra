@@ -47,7 +47,7 @@ def is_clarification_sentinel(tool_result: Any) -> bool:
     2. ar2-v2 `bi_query` needs_clarification (slot resolver hit ambiguity):
        carries `{ok: False, error_kind: "needs_clarification",
        clarification: {options: [...], prompt: "..."}, rows: []}`.
-       Per 2026-05-18 dogfood t_746c80ecc7ed: this shape was reaching Lead
+       Per 2026-05-18 dogfood an observed task: this shape was reaching Lead
        and the LLM was writing prose-with-options instead of emitting the
        structured `clarification_required` event — FE rendered text but no
        clickable buttons.
@@ -636,7 +636,9 @@ async def _clarification_ask(
 
     if bounded_questions and not await bounded_questions_available(ctx, questions=normalized_questions, fallback=fallback_text):
         return clarification_refusal(
-            "The question was already asked or the shared pause budget is unavailable. Use the existing answers; do not ask it again."
+            "The question was already asked or the shared pause budget is unavailable; do not ask it again. "
+            "Continue with the answers already given. A skip means the user chose the card's skip option, "
+            "which tells the user that you decide from the context."
         )
 
     aborted_turn_id = getattr(ctx, "turn_id", None) or "unknown"
@@ -650,7 +652,7 @@ async def _clarification_ask(
     # Prior bug: orchestrator did set_resume_context() in a SECOND write that
     # could silent-fail, leaving rows with resume_context_json=NULL → /resolve
     # returned action="noop" → FE chat-send → duplicate-content turns (prod
-    # s_e5f180688e54, 7/7 ambiguous_turn rows empty). Tool handler doesn't
+    # an observed conversation, 7/7 ambiguous_turn rows empty). Tool handler doesn't
     # know phase_plan/dispatch_window yet — orchestrator may UPDATE later
     # with richer fields. But the bare minimum (user_text + identity) is
     # written here so /resolve always returns turn_resume.

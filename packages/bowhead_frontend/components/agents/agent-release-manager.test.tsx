@@ -249,7 +249,7 @@ describe("AgentReleaseManager", () => {
   }
 
   beforeEach(() => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     versionWorkbenchMock.availability = "disabled";
     versionWorkbenchMock.resultAt = null;
     versionWorkbenchMock.workbench = null;
@@ -716,7 +716,7 @@ describe("AgentReleaseManager", () => {
   it("keeps the Agent and the management return in the URL when switching tabs", async () => {
     // return_view=team is the 团队智能体 tab (025fd8dba); 待审批 is return_view=pending.
     const returnHref = "/agents/manage/team/";
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&return_view=team");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&return_view=team");
     renderIntl(<AgentReleaseManager agentId="osa_1" returnHref={returnHref} />);
     fireEvent.click(await screen.findByRole("tab", { name: "发布" }));
     const params = new URLSearchParams(window.location.search);
@@ -936,7 +936,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("redirects an old configuration link to its section and keeps unsaved input across tabs", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=config&config_view=access");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=config&config_view=access");
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
 
     const prompt = await screen.findByRole("textbox", { name: "智能体指令" });
@@ -949,7 +949,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("keeps a section the Owner folded after the link opened it, while availability settles", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=config&config_section=who");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=config&config_section=who");
     versionWorkbenchMock.availability = "enabled";
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
     const who = await screen.findByRole("button", { name: /^谁能用、怎么上架/ });
@@ -987,7 +987,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("drops an unknown configuration deep link", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=config&config_view=unknown");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=config&config_view=unknown");
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
 
     expect(await screen.findByRole("textbox", { name: "智能体指令" })).toBeTruthy();
@@ -995,7 +995,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("sends an old evaluation-suites link to Release when evaluation is unavailable", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=release&release_view=tests");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=release&release_view=tests");
     vi.mocked(getAgentEvalManager).mockRejectedValue(new ApiError(404, "Not found"));
 
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
@@ -1022,21 +1022,21 @@ describe("AgentReleaseManager", () => {
 
     const description = await screen.findByRole("textbox", { name: "一句话介绍" });
     fireEvent.change(description, { target: { value: "尚未保存的配置草稿" } });
-    window.history.pushState(null, "", "/agents/manage/?agent_id=osa_1&section=history");
+    window.history.pushState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=history");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(await screen.findByRole("heading", { name: "版本历史" })).toBeTruthy();
 
-    window.history.pushState(null, "", "/agents/manage/?agent_id=osa_1&section=release&release_view=tests");
+    window.history.pushState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=release&release_view=tests");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(await screen.findByRole("textbox", { name: "评测用例草稿" })).toBeTruthy();
 
-    window.history.pushState(null, "", "/agents/manage/?agent_id=osa_1&section=config");
+    window.history.pushState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=config");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect((await screen.findByRole("textbox", { name: "一句话介绍" }) as HTMLTextAreaElement).value).toBe("尚未保存的配置草稿");
   });
 
   it("opens a version task directly from its stable URL", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=history");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=history");
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
     expect(await screen.findByRole("heading", { name: "版本历史" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "发布" }).getAttribute("aria-selected")).toBe("true");
@@ -1055,7 +1055,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("opens Configure from an old Automation link", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=automation");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=automation");
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
     expect(await screen.findByRole("textbox", { name: "一句话介绍" })).toBeTruthy();
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("section")).toBe("config"));
@@ -1623,7 +1623,7 @@ describe("AgentReleaseManager", () => {
 
   it("consumes a feedback prefill handoff, gates apply on review, and asks to publish after save", async () => {
     // agent-feedback-loop FE batch B: inbox Adopt and Prefill → editor diff review → save → ask to release (one journey).
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&feedback_prefill=1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&feedback_prefill=1");
     sessionStorage.setItem("bowhead:feedback-prefill", JSON.stringify({
       candidate_id: "fbc_5c21",
       target_kind: "agent_def",
@@ -1675,7 +1675,7 @@ describe("AgentReleaseManager", () => {
   it("asks for a Space before publishing instead of sending a request the server must refuse", async () => {
     spaceSelection.activeId = null;
     try {
-      window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&feedback_prefill=1");
+      window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&feedback_prefill=1");
       sessionStorage.setItem("bowhead:feedback-prefill", JSON.stringify({
         candidate_id: "fbc_1", target_kind: "agent_def", target_ref: "osa_1",
         prefill: { kind: "agent_system_prompt", edited_content: "Analyze the monthly result.\nX", rationale: "" },
@@ -1708,7 +1708,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("hides the publish prompt again when the user edits after saving, and 先不发布 never publishes", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&feedback_prefill=1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&feedback_prefill=1");
     sessionStorage.setItem("bowhead:feedback-prefill", JSON.stringify({
       candidate_id: "fbc_1", target_kind: "agent_def", target_ref: "osa_1",
       prefill: { kind: "agent_system_prompt", edited_content: "Analyze the monthly result.\nX", rationale: "" },
@@ -1741,7 +1741,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("does not ask to publish after an ordinary save without a prefill", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1");
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
     fireEvent.click(await screen.findByRole("button", { name: "保存草稿" }));
     await screen.findByText("草稿已保存，已发布的 v1 没有变化。");
@@ -1749,7 +1749,7 @@ describe("AgentReleaseManager", () => {
   });
 
   it("ignores a stale handoff for another agent and clears it", async () => {
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&feedback_prefill=1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&feedback_prefill=1");
     sessionStorage.setItem("bowhead:feedback-prefill", JSON.stringify({ candidate_id: "x", target_kind: "agent_def", target_ref: "osa_other", prefill: { kind: "agent_system_prompt", edited_content: "nope", rationale: "" }, base: {}, banner: { candidate_id: "x", proposer_id: "u", evidence_count: 1 } }));
     renderIntl(<AgentReleaseManager agentId="osa_1" />);
     await screen.findByRole("button", { name: "保存草稿" });
@@ -1759,7 +1759,7 @@ describe("AgentReleaseManager", () => {
 
   it("locks a stale prefill and realigns it against the current working copy", async () => {
     const { redraftFeedbackCandidate } = await import("@/lib/feedback-candidates-api");
-    window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&feedback_prefill=1");
+    window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&feedback_prefill=1");
     sessionStorage.setItem("bowhead:feedback-prefill", JSON.stringify({
       candidate_id: "fbc_9", target_kind: "agent_def", target_ref: "osa_1",
       prefill: { kind: "agent_system_prompt", edited_content: "old draft", rationale: "" },
@@ -2043,7 +2043,7 @@ describe("AgentReleaseManager", () => {
     });
 
     it("opens 更多设置 from config_section=more and pending links on their row", async () => {
-      window.history.replaceState(null, "", "/agents/manage/?agent_id=osa_1&section=config#agent-pending-changes");
+      window.history.replaceState(null, "", "/agents/manage/configure/?agent_id=osa_1&section=config#agent-pending-changes");
       versionWorkbenchMock.availability = "enabled";
       renderIntl(<AgentReleaseManager agentId="osa_1" />);
       await waitFor(() => expect(screen.getByRole("button", { name: "收起待处理的建议（外部流水线、成员反馈）" }).getAttribute("aria-expanded")).toBe("true"));

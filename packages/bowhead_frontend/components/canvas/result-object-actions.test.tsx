@@ -233,6 +233,25 @@ describe("ResultObjectActions", () => {
     expect(onToggleFitWidth).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves Raw and Details to the view tabs beside the pane and offers them in full view", () => {
+    const props = {
+      artifactId: "art_1",
+      capabilities: capabilities("download", "manage_in_files", "view_raw", "view_details"),
+      role: "data" as const,
+      mode: "preview" as const,
+      downloadHref: "/api/v1/files/art_1",
+      onModeChange: () => {},
+    };
+    const { rerender } = render(<ResultObjectActions {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: "View Raw Content" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "View Details" })).toBeNull();
+
+    rerender(<ResultObjectActions {...props} viewModesInMenu />);
+    expect(screen.getByRole("menuitem", { name: "View Raw Content" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "View Details" })).toBeInTheDocument();
+  });
+
   describe("more-actions menu behaviour", () => {
     function renderMenu() {
       return render(
@@ -245,6 +264,7 @@ describe("ResultObjectActions", () => {
             downloadHref="/api/v1/files/art_1"
             onReference={() => {}}
             onModeChange={() => {}}
+            viewModesInMenu
           />
           <p>Outside</p>
         </>,

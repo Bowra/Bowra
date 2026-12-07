@@ -98,7 +98,7 @@ function agent(agentId: string, name: string, overrides: Partial<AgentCatalogIte
     action_reasons: {},
     relationship: "owned",
     updated_label: { kind: "saved_at", at: "2026-11-01T00:00:00Z" },
-    manager_url: `/agents/manage/?agent_id=${agentId}`,
+    manager_url: `/agents/manage/configure/?agent_id=${agentId}`,
     ...overrides,
   };
 }
@@ -240,8 +240,8 @@ describe("My Agents tables with the release bar switch on", () => {
     expect(row.textContent).toContain("研究公开网络");
     expect(row.textContent).toContain("+1");
     expect(row.textContent).toContain("在用");
-    expect(within(row).getByRole("link", { name: "管理 商品比价" }).getAttribute("href")).toContain("/agents/manage/?agent_id=osa_1");
-    expect(within(row).getByRole("link", { name: /^商品比价/ }).getAttribute("href")).toContain("/agents/manage/?agent_id=osa_1");
+    expect(within(row).getByRole("link", { name: "管理 商品比价" }).getAttribute("href")).toContain("/agents/manage/configure/?agent_id=osa_1");
+    expect(within(row).getByRole("link", { name: /^商品比价/ }).getAttribute("href")).toContain("/agents/manage/configure/?agent_id=osa_1");
     expect(rowOf("门店周报").textContent).toContain("未发布");
     expect(rowOf("门店周报").textContent).toContain("我已关闭");
     expect(rowOf("KB 写入").textContent).toContain("用不了");
@@ -257,7 +257,7 @@ describe("My Agents tables with the release bar switch on", () => {
     fireEvent.click(within(rowOf("门店周报")).getByRole("checkbox", { name: "选择 门店周报" }));
     expect(appRouter.push).not.toHaveBeenCalled();
     fireEvent.click(within(rowOf("门店周报")).getByText("未发布"));
-    expect(appRouter.push).toHaveBeenCalledWith(expect.stringContaining("/agents/manage/?agent_id=osa_2"));
+    expect(appRouter.push).toHaveBeenCalledWith(expect.stringContaining("/agents/manage/configure/?agent_id=osa_2"));
   });
 
   it("leaves out the version columns when the server does not send them", async () => {
@@ -562,24 +562,26 @@ describe("My Agents tables with the release bar switch on", () => {
     const table = await screen.findByRole("table", { name: "已归档的智能体" });
     expect(within(table).queryByRole("checkbox")).toBeNull();
     expect(rowOf("Dogfood 发布链路").textContent).toContain("v3");
-    expect(within(table).getByRole("link", { name: "查看版本与恢复 Dogfood 发布链路" }).getAttribute("href")).toContain("/agents/manage/?agent_id=osa_old");
+    expect(within(table).getByRole("link", { name: "查看版本与恢复 Dogfood 发布链路" }).getAttribute("href")).toContain("/agents/manage/configure/?agent_id=osa_old");
   });
 
   it("keeps only the approval queue on 待审批, under the Team head and without its eyebrow", async () => {
     window.history.replaceState({}, "", "/agents/manage/governance/");
     vi.mocked(listManagedAgents).mockResolvedValue(collection("team", [agent("osa_1", "商品比价")]));
+    vi.mocked(getAgentReleaseInboxCount).mockResolvedValue({ kind: "agent_release_inbox_count", schema_version: 1, count: 1 });
     vi.mocked(listAgentReleaseInbox).mockResolvedValue({
       kind: "agent_release_inbox", schema_version: 1, count: 1,
       items: [{
         kind: "agent_release_inbox_item", schema_version: 1, candidate_id: "arc_1", candidate_hash: "h", candidate_row_version: 1,
         agent_id: "osa_1", display_name: "商品比价", owner_user_id: "usr_1", change_kind: "authored",
         audience: { mode: "custom", user_count: 1, group_count: 0 }, risk: { level: "low" }, safety: {},
-        submitted_at: "2026-11-24T09:47:00Z", detail_url: "/agents/manage/?release_candidate=arc_1",
+        submitted_at: "2026-11-24T09:47:00Z", detail_url: "/agents/manage/review/?release_candidate=arc_1&agent_id=osa_1",
       }],
     } as never);
     renderIntl(<AgentManagement />);
 
     const queue = await screen.findByRole("link", { name: /商品比价.*开始审批/ });
+    expect(queue.getAttribute("href")).toBe("/agents/manage/review/?release_candidate=arc_1&agent_id=osa_1");
     expect(queue.closest(".am-release-inbox-list")?.getAttribute("data-layout")).toBe("v2");
     expect(screen.getByRole("link", { name: /待审批/ }).getAttribute("aria-current")).toBe("page");
     const inbox = screen.getByRole("region", { name: "待审批的智能体版本" });

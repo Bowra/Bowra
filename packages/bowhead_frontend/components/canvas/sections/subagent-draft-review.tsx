@@ -682,7 +682,7 @@ export function SubagentDraftReview({
             {canDirectUse ? <Button variant="primary" onClick={() => handoffAgentToNewChat({ agentId: created.definition_id, label: definition?.display_name || definition?.name || created.definition_id })}>
               {t("draft_start_use")}
             </Button> : null}
-            <Button onClick={() => router.push(`/agents/manage/?agent_id=${encodeURIComponent(created.definition_id)}`)}>
+            <Button onClick={() => router.push(`/agents/manage/configure/?agent_id=${encodeURIComponent(created.definition_id)}`)}>
               {t("draft_manage_agent")}
             </Button>
             <Button onClick={onClose}>

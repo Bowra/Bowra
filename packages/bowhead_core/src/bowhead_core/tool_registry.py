@@ -51,7 +51,7 @@ from bowhead_core.terminal_effect_contract import (
     ToolEffectSpec,
 )
 from bowhead_core.tool_call_policy import TOOL_CALL_POLICIES, PolicyDenial, PolicyStage, ToolCallRequest
-from bowhead_core.tool_outcome import classify_tool_outcome
+from bowhead_core.tool_outcome import ToolRejection, classify_tool_outcome
 from bowhead_core.types import ToolAnnotations, ToolInvocation, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -1497,7 +1497,13 @@ class ToolSpec:
     # nor break a repeated-call chain (agent_repeat_guard). Team, MCP and personal MCP specs never
     # set it; their annotations stay display-only.
     status_poll: bool = False
-    runtime_access: Callable[[ToolExecutionContext], Awaitable[set[str] | frozenset[str]]] | None = None
+    runtime_access: Callable[[ToolExecutionContext], Awaitable[RuntimeToolAccess]] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeToolAccess:
+    allowed: frozenset[str]
+    refusal: ToolRejection | None = None
 
 
 def _opened_to_role(name: str, role: str) -> bool:

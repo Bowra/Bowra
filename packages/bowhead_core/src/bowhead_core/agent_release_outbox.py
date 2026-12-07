@@ -385,7 +385,7 @@ def _notification_projection(delivery: AgentReleaseOutboxDelivery) -> dict[str, 
     if delivery.notification_type == "agent.release.approval_required":
         if not delivery.candidate_id:
             raise ValueError("Agent approval notification has no candidate")
-        url = f"/agents/manage/?release_candidate={delivery.candidate_id}"
+        url = "/agents/manage/review/?" + urlencode({"release_candidate": delivery.candidate_id, "agent_id": delivery.agent_id})
         return {
             "category": "action",
             "priority": "p1" if _safe_risk_level(delivery.event_payload) == "high" else "p2",
@@ -410,7 +410,7 @@ def _notification_projection(delivery: AgentReleaseOutboxDelivery) -> dict[str, 
     url = f"/agents/detail/?id={delivery.agent_id}"
     if delivery.notification_type == "agent.release.rejected":
         # The Owner fixes a declined release from the workbench, where the release bar shows the reason.
-        url = "/agents/manage/?" + urlencode({"agent_id": delivery.agent_id, "section": "release"})
+        url = "/agents/manage/configure/?" + urlencode({"agent_id": delivery.agent_id, "section": "release"})
     return {
         "category": "updates",
         "priority": ("p1" if delivery.notification_type in {"agent.release.high_risk", "agent.release.audience_contracted"} else "p2"),

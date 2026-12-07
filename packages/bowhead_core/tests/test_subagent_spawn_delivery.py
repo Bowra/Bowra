@@ -223,3 +223,31 @@ async def test_spawn_without_delivery_leaves_bus_unstamped() -> None:
     bus = _FakeBus()
     await _spawn_with({}, bus=bus)
     assert not hasattr(bus, "_lead_delivery_spawn")
+
+
+async def test_a_plain_text_helper_with_reviewed_gaps_returns_as_a_delivered_partial() -> None:
+    """Coach states its gaps in an accepted review (design §9): Lead gets ok with partial_delivery, not a stopped run."""
+    registry = build_default_registry()
+    register_subagent_tool(registry)
+    reviewed = SubagentResult(
+        profile="compute",
+        subagent_id="sub_reviewed",
+        ok=True,
+        completion="partial",
+        final_answer="The suggestion is saved; the Skill could not be bound.",
+        reviewed_gaps=("Bind the Skill",),
+    )
+    ctx = ToolExecutionContext(
+        workspace_id="ws_test",
+        member_uid="member",
+        user_id="user",
+        turn_id="t_reviewed",
+        datarc=None,
+        subagent_runner=_CapturingRunner(reviewed),
+        parent_bus=_FakeBus(),
+    )
+    receipt = (await registry.execute("subagent_spawn", {"profile": "compute", "task": "Save the suggestion and bind the Skill."}, ctx)).result
+    assert receipt["ok"] is True and receipt["completion"] == "partial"
+    assert receipt["partial_delivery"] == {"unfulfilled": ["Bind the Skill"]}
+    assert receipt["final_answer"] == reviewed.final_answer
+    assert "error_code" not in receipt and "stopped at" not in receipt["directive"]

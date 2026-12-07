@@ -129,7 +129,7 @@ function managePath(item: AgentCatalogItem, view: AgentManagementView): string |
 }
 
 function archivedPath(item: AgentArchivedItem): string {
-  return withAgentReturnView(`/agents/manage/?agent_id=${encodeURIComponent(item.agent_id)}`, "archived");
+  return withAgentReturnView(`/agents/manage/configure/?agent_id=${encodeURIComponent(item.agent_id)}`, "archived");
 }
 
 /** The row's own "⋯" trigger, where a dialog opened from its menu returns focus. */

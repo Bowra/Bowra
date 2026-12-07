@@ -17,14 +17,15 @@ import aiosqlite
 import anyio
 from bowhead_core._db import SQLiteStoreBusy
 from bowhead_core.attachment_read import AttachmentReadLimit, _read_original_bytes
-from bowhead_core.configuration_agent import _binding
+from bowhead_core.configuration_agent import _binding, configuration_binding_error
 from bowhead_core.entitlements import EntitlementDenied
 from bowhead_core.events import make_event
 from bowhead_core.iana_time_zone import load_iana_time_zone
 from bowhead_core.model_clock import turn_time_zone_name
 from bowhead_core.space_governance import SpaceGovernanceError, import_space_resolution, normalize_space_name, normalize_space_role
 from bowhead_core.terminal_effect_contract import TOOL_EFFECT_READ_ONLY
-from bowhead_core.tool_registry import ToolSpec
+from bowhead_core.tool_outcome import ToolOutcome, ToolRejection
+from bowhead_core.tool_registry import RuntimeToolAccess, ToolSpec
 from bowhead_core.user_store import _id
 from bowhead_router.types import ToolSchema
 from fastapi import HTTPException, Response
@@ -191,6 +192,174 @@ def _failure(code: str, message: str) -> dict[str, Any]:
     return {"ok": False, "error": code, "message": message}
 
 
+_ADMISSION_MESSAGES = {
+    "membership_binding_missing": "No Configuration Agent run is bound to this call. Send a new message to continue.",
+    "membership_binding_mismatch": "The Configuration Agent binding does not match this turn. Ask again in the intended Team.",
+    "membership_binding_finished": "This Configuration Agent run has already finished. Send a new message to continue.",
+    "membership_settings_scope": "This run is limited to a settings form. Start the membership task from ordinary chat.",
+    "membership_team_missing": "No Team is selected. Switch to the intended Team and ask again.",
+    "membership_team_inactive": "The signed-in account is not an active member of the current Team. Check the Team or ask its owner to restore access.",
+    "membership_role_required": "Use a Space you administer or ask a Team administrator to run the operation.",
+    "membership_team_role_required": "Ask a Team owner or administrator in the current Team to run this operation.",
+    "membership_access_unavailable": "The service could not check membership access. Ask your administrator to check the Team access service.",
+    "membership_entitlement_unavailable": "The service could not verify the Team's entitlement. Ask your administrator to check its license service.",
+    "membership_entitlement_denied": "The Team's entitlement blocks this operation. Ask your administrator to check the license or subscription.",
+    "membership_license_required": "The Team lacks an active license. Ask your administrator to activate or renew it.",
+    "membership_license_expired": "The Team's license grace period ended. Ask your administrator to renew it.",
+    "membership_license_invalid": "The Team license failed verification. Ask your administrator to check the license and server clock.",
+    "membership_team_suspended": "The Team is suspended. Ask your administrator to restore access.",
+    "membership_feature_unlicensed": "The Team license does not include this capability. Ask your administrator to check the license.",
+    "membership_other_space": "Space administrators may only query their current Space. Switch Spaces or ask a Team administrator.",
+    "membership_sync_requires_team": "Ask a Team owner or administrator to synchronize memberships across Spaces.",
+}
+
+_PUBLIC_MEMBERSHIP_ERRORS = frozenset(
+    {
+        "invalid_space_timezone",
+        "invalid_space_date_range",
+        "invalid_space_name",
+        "invalid_membership_actions",
+        "membership_attachment_unavailable",
+        "membership_attachment_ambiguous",
+        "membership_file_unsupported",
+        "membership_file_too_large",
+        "membership_import_mode_confirmation_required",
+        "membership_import_mode_mismatch",
+        "membership_import_columns_required",
+        "membership_import_sheet_ambiguous",
+        "membership_review_unavailable",
+        "space_not_found",
+        "space_archived",
+        "row_limit",
+        "headers",
+        "space_mapping",
+        "invalid_cursor",
+    }
+)
+
+
+def _denial(reason: str) -> ToolRejection:
+    return ToolRejection(
+        {**_failure("membership_access_denied", _ADMISSION_MESSAGES[reason]), "reason_code": reason},
+        ToolOutcome("failure", "tool_request_rejected", reason=reason),
+    )
+
+
+_PARAMETER_FIELDS = frozenset(
+    field
+    for model in (
+        Action,
+        CreateSpace,
+        ListSpaces,
+        TeamMemberPage,
+        SpaceMemberPage,
+        TeamMemberFilter,
+        SpaceMemberFilter,
+        AddAllToSpace,
+        ArchiveSpaces,
+        ImportInput,
+        ImportColumns,
+    )
+    for field in model.model_fields
+) | {"add_all_to_space"}
+_NUMERIC_CONTROLS = {"offset", "limit", "page_size", "header_line", "space_columns", "columns.email", "columns.nickname", "columns.space"}
+_TEXT_CONTROLS = {"mode", "role", "status", "timezone", "created_from", "created_to"}
+_SAFE_CONTROL = re.compile(r"[A-Za-z][A-Za-z_]{0,15}(?:/[A-Za-z][A-Za-z_]{0,19})?|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}")
+
+
+def _received_argument(field: str, value: Any) -> str | None:
+    if value is None or type(value) is bool:
+        return json.dumps(value)
+    if type(value) in (float, int) and abs(value) <= 1_000_000 and field in _NUMERIC_CONTROLS | _TEXT_CONTROLS | {"artifact_id", "space"}:
+        return json.dumps(value)
+    if isinstance(value, str):
+        if not value:
+            return '""'
+        if field in _NUMERIC_CONTROLS | {"artifact_id"} and re.fullmatch(r"-?[0-9]{1,7}", value):
+            return json.dumps(value)
+        if field in _TEXT_CONTROLS and _SAFE_CONTROL.fullmatch(value):
+            return json.dumps(value)
+    return None
+
+
+def _invalid_parameters(name: str, exc: ValidationError) -> ToolRejection:
+    errors = exc.errors(include_url=False)
+    error = errors[0]
+    location = error["loc"]
+    segments = []
+    for segment in location:
+        if type(segment) is int:
+            segments.append(str(segment))
+        elif segment in _PARAMETER_FIELDS:
+            segments.append(segment)
+            if segment == "space_mapping":
+                break
+        else:
+            if error["type"] == "extra_forbidden" and re.fullmatch(r"[a-z][a-z_]{0,23}", segment):
+                segments.append(segment)
+            break
+    path = ".".join(segments) or None
+    issue = {
+        "missing": "missing",
+        "extra_forbidden": "unknown_field",
+        "literal_error": "invalid_choice",
+        "string_type": "expected_string",
+        "int_type": "expected_integer",
+        "int_parsing": "expected_integer",
+        "int_from_float": "expected_integer",
+        "model_type": "expected_object",
+        "dict_type": "expected_object",
+        "list_type": "expected_list",
+        "greater_than_equal": "out_of_range",
+        "less_than_equal": "out_of_range",
+        "too_short": "invalid_length",
+        "too_long": "invalid_length",
+        "string_too_short": "invalid_length",
+        "string_too_long": "invalid_length",
+        "date_from_datetime_parsing": "invalid_date",
+        "date_parsing": "invalid_date",
+        "value_error": "invalid_date",
+    }.get(error["type"], "wrong_type")
+    field = ".".join(segments[:2]) if segments and segments[0] == "columns" else next((part for part in reversed(segments) if not part.isdigit()), "")
+    received = (
+        _received_argument(field, error["input"]) if path and len(segments) == len(location) and issue not in {"missing", "unknown_field"} else None
+    )
+    limits = error.get("ctx") or {}
+    minimum = limits.get("ge")
+    maximum = limits.get("le")
+    choices = ", ".join(re.findall(r"'([a-z_]{1,24})'", limits.get("expected", ""))) if issue == "invalid_choice" else ""
+    code = {
+        "team_member_list": "invalid_member_list_filters",
+        "space_member_list": "invalid_member_list_filters",
+        "space_list": "invalid_space_list_filters",
+        "space_archive": "invalid_space_archive_targets",
+        "space_create": "invalid_space_name",
+        "membership_import_preview": "invalid_membership_import_mapping",
+    }.get(name, "invalid_membership_actions")
+    return ToolRejection(
+        {
+            **_failure(code, "Correct the named input using the tool schema before trying again."),
+            "path": path,
+            "fields": sorted({".".join(map(str, entry["loc"])) for entry in errors}),
+            "argument_issue": issue,
+            **({"minimum": minimum} if minimum is not None else {}),
+            **({"maximum": maximum} if maximum is not None else {}),
+            **({"choices": choices} if choices else {}),
+            **({"received": received} if received is not None else {}),
+        },
+        ToolOutcome(
+            "failure",
+            "tool_arguments_invalid",
+            field=path,
+            argument_issue=issue,
+            received=received,
+            minimum=minimum,
+            maximum=maximum,
+            choices=choices or None,
+        ),
+    )
+
+
 async def _import_user_turns(ctx, source_turn_id: str) -> list[str]:
     # Only actual user turns since this file entered the conversation can set its scope.
     current = await ctx.session_store.get_turn(ctx.turn_id)
@@ -231,16 +400,25 @@ def read_import_review(notes):
     return None
 
 
-async def _scope(app, actor_id, team_id, workspace_id) -> str | None:
+async def _scope_with_reason(app, actor_id, team_id, workspace_id) -> tuple[str | None, str]:
     store = getattr(app.state, "user_store", None)
-    if store is None or not team_id or actor_id not in await store.filter_active_team_members(team_id, {actor_id}):
-        return None
+    if store is None:
+        return None, "membership_access_unavailable"
+    if not team_id:
+        return None, "membership_team_missing"
+    if actor_id not in await store.filter_active_team_members(team_id, {actor_id}):
+        return None, "membership_team_inactive"
     if await store.get_team_role(actor_id, team_id) in {"owner", "team_admin"}:
-        return "team"
+        return "team", "membership_team_role_required"
     if workspace_id and await store.workspace_in_team(team_id, workspace_id, active_only=True):
         if normalize_space_role(await store.get_member_role(workspace_id, actor_id)) == "admin":
-            return "space"
-    return None
+            return "space", "membership_team_role_required"
+    return None, "membership_role_required"
+
+
+async def _scope(app, actor_id, team_id, workspace_id) -> str | None:
+    scope, _ = await _scope_with_reason(app, actor_id, team_id, workspace_id)
+    return scope
 
 
 def _allowed(scope):
@@ -405,7 +583,16 @@ async def _list_spaces(store, ctx, args: ListSpaces) -> dict[str, Any]:
     zone = load_iana_time_zone(zone_name)
     if zone is None:
         if args.timezone is not None:
-            return _failure("invalid_space_timezone", "Supply an IANA time zone, such as Asia/Shanghai or UTC.")
+            return ToolRejection(
+                _failure("invalid_space_timezone", "Supply an IANA time zone, such as Asia/Shanghai or UTC."),
+                ToolOutcome(
+                    "failure",
+                    "tool_request_rejected",
+                    reason="invalid_space_timezone",
+                    field="timezone",
+                    received=_received_argument("timezone", args.timezone),
+                ),
+            )
         zone = UTC
         zone_name = "UTC"
     else:
@@ -425,7 +612,10 @@ async def _list_spaces(store, ctx, args: ListSpaces) -> dict[str, Any]:
             store, team_id=ctx.team_id, user_id=ctx.user_id, status=args.status, page_size=args.page_size, cursor=args.cursor, date_range=date_range
         )
     except HTTPException as exc:
-        return _failure(exc.detail["code"], "Restart from the first page when the filters change or a cursor is invalid.")
+        return ToolRejection(
+            _failure(exc.detail["code"], "Restart from the first page when the filters change or a cursor is invalid."),
+            ToolOutcome("failure", "tool_request_rejected", reason="invalid_cursor", field="cursor"),
+        )
     return {
         "ok": True,
         "timezone": zone_name,
@@ -590,7 +780,7 @@ async def _preview_import(app, ctx, scope, source, rows: list[ImportRow], args: 
     if scope == "team":
         team = await store.get_team(ctx.team_id)
         if team is None:
-            return _failure("membership_access_denied", "Select an active Team before previewing the import.")
+            return _denial("membership_team_missing")
         entitlements = getattr(app.state, "entitlements", None)
         max_seats = (await entitlements.get(ctx.team_id)).max_seats if entitlements is not None else team.max_seats
         if max_seats is not None:
@@ -766,49 +956,73 @@ async def _add_all_to_space(app, store, ctx, args: AddAllToSpace):
 
 
 def register_tools(registry, app):
-    async def admitted(ctx):
-        if _binding(ctx) is None or getattr(ctx, "configuration_settings_target", None) is not None:
-            return frozenset()
-        scope = await _scope(app, ctx.user_id, ctx.team_id, ctx.workspace_id)
+    async def check_access(ctx) -> tuple[str | None, str]:
+        if reason := configuration_binding_error(ctx):
+            return None, reason
+        binding = _binding(ctx)
+        if binding.form_id or getattr(ctx, "configuration_settings_target", None) is not None:
+            return None, "membership_settings_scope"
+        try:
+            scope, reason = await _scope_with_reason(app, ctx.user_id, ctx.team_id, ctx.workspace_id)
+        except Exception:
+            logger.exception("membership.scope_check_failed")
+            return None, "membership_access_unavailable"
+        if scope is None:
+            return scope, reason
         resolver = getattr(app.state, "entitlements", None)
         if resolver is None and _requires_resolver(app.state):
-            return frozenset()
-        if scope and resolver is not None:
+            return None, "membership_entitlement_unavailable"
+        if resolver is not None:
             try:
                 await resolver.assert_can_run_turn(ctx.team_id)
-            except EntitlementDenied:
-                return frozenset()
-        return _allowed(scope)
+            except EntitlementDenied as exc:
+                return None, {
+                    "needs_license": "membership_license_required",
+                    "over_grace": "membership_license_expired",
+                    "tamper": "membership_license_invalid",
+                    "clock_tamper": "membership_license_invalid",
+                    "suspended": "membership_team_suspended",
+                    "feature_unlicensed": "membership_feature_unlicensed",
+                }.get(exc.reason, "membership_entitlement_denied")
+            except Exception:
+                logger.exception("membership.entitlement_check_failed")
+                return None, "membership_entitlement_unavailable"
+        return scope, reason
+
+    async def admitted(ctx):
+        scope, reason = await check_access(ctx)
+        return RuntimeToolAccess(frozenset(_allowed(scope)), _denial(reason) if scope != "team" else None)
 
     async def handle(name, raw, ctx):
-        binding = _binding(ctx)
-        if binding is None or binding.form_id or name not in await admitted(ctx):
-            return _failure(
-                "membership_access_denied",
-                "Ask a Team owner or administrator to manage Team Spaces."
-                if name in {"space_create", "space_list", "space_archive"}
-                else "Ask a Team administrator or switch to a Space you administer.",
-            )
+        scope, reason = await check_access(ctx)
+        if name not in _allowed(scope):
+            return _denial(reason)
+        if (binding := _binding(ctx)) is None:
+            return _denial(configuration_binding_error(ctx) or "membership_binding_missing")
         store = app.state.user_store
-        scope = await _scope(app, ctx.user_id, ctx.team_id, ctx.workspace_id)
+        if not isinstance(raw, dict) or "_args_parse_error" in raw:
+            return ToolRejection(
+                _failure("invalid_membership_arguments", "Send a complete JSON object that matches the tool schema."),
+                ToolOutcome("failure", "tool_arguments_invalid", reason="malformed_json"),
+            )
         try:
             if name == "team_member_list":
                 if scope != "team":
-                    return _failure("membership_access_denied", "Ask a Team owner or administrator to query the Team roster.")
+                    return _denial("membership_team_role_required")
                 args = TeamMemberPage.model_validate(raw)
                 return _member_page(await store.list_active_team_members_for_governance(ctx.team_id, include_role=True), args)
             if name == "space_member_list":
                 args = SpaceMemberPage.model_validate(raw)
                 space_id = args.space_id or ctx.workspace_id
                 if scope != "team" and (scope != "space" or space_id != ctx.workspace_id):
-                    return _failure("membership_access_denied", "Only Team administrators can query members of another Space.")
+                    return _denial("membership_other_space")
                 space = await store.get_workspace(space_id) if space_id else None
                 if not space or space["team_id"] != ctx.team_id or (scope != "team" and space["status"] != "active"):
                     return _failure("space_not_found", "Use a Bowhead Space ID in the current Team, or omit it to query the current Space.")
                 return _member_page(await store.list_space_members_for_governance(team_id=ctx.team_id, workspace_id=space_id), args)
             if name in {"space_list", "space_archive"}:
                 if scope != "team":
-                    return _failure("membership_access_denied", "Ask a Team owner or administrator to manage Team Spaces.")
+                    return _denial("membership_team_role_required")
                 if name == "space_list":
                     return await _list_spaces(store, ctx, ListSpaces.model_validate(raw))
                 receipt = await _archive_preview(app, ctx, scope, ArchiveSpaces.model_validate(raw))
@@ -817,13 +1031,27 @@ def register_tools(registry, app):
                 return receipt
             if name == "space_create":
                 if scope != "team":
-                    return _failure("membership_access_denied", "Ask a Team administrator to create the Space.")
+                    return _denial("membership_team_role_required")
                 receipt = await _creation_preview(app, store, ctx, scope, CreateSpace.model_validate(raw))
                 if receipt.get("status") == "awaiting_confirmation":
                     binding.space_creation_proposals.add(receipt["proposal_id"])
                 return receipt
             if name == "membership_import_preview":
                 args = ImportInput.model_validate(raw)
+                if args.artifact_id and re.fullmatch(r"[0-9]{1,7}", args.artifact_id):
+                    return ToolRejection(
+                        _failure(
+                            "membership_attachment_unavailable",
+                            "Use the exact attachment ID, or omit artifact_id to find the spreadsheet in this conversation.",
+                        ),
+                        ToolOutcome(
+                            "failure",
+                            "tool_request_rejected",
+                            reason="membership_attachment_reference_invalid",
+                            field="artifact_id",
+                            received=_received_argument("artifact_id", args.artifact_id),
+                        ),
+                    )
                 candidates = await ctx.session_store.list_conversation_input_attachments(
                     session_id=ctx.session_id,
                     user_id=ctx.user_id,
@@ -868,7 +1096,7 @@ def register_tools(registry, app):
                             "required_mode": confirmed,
                         }
                     if confirmed == "sync" and scope != "team":
-                        return _failure("membership_access_denied", "Ask a Team administrator to synchronize memberships across Spaces.")
+                        return _denial("membership_sync_requires_team")
                     if args.sheet and not any(
                         re.search(rf"(?<![a-z0-9_]){re.escape(args.sheet.casefold())}(?![a-z0-9_])", text.casefold()) for text in user_turns
                     ):
@@ -962,7 +1190,7 @@ def register_tools(registry, app):
                     if raw.get("actions") is not None or raw.get("proposal_id") is not None:
                         return _failure("invalid_membership_actions", "Choose one of add_all_to_space, actions or proposal_id.")
                     if scope != "team":
-                        return _failure("membership_access_denied", "Ask a Team owner or administrator to add all Team members to the Space.")
+                        return _denial("membership_team_role_required")
                     result = await _add_all_to_space(app, store, ctx, AddAllToSpace.model_validate(raw["add_all_to_space"]))
                     if result["ok"]:
                         binding.membership_import_summary = None
@@ -1005,36 +1233,10 @@ def register_tools(registry, app):
                 }.get(str(exc), "Check the selected worksheet, file format and column mapping, then preview again."),
             )
         except ValidationError as exc:
-            if name in {"team_member_list", "space_member_list"}:
-                fields = sorted({".".join(map(str, error["loc"])) for error in exc.errors()})
-                return {
-                    **_failure("invalid_member_list_filters", "Check the named filter fields. Use offset ≥ 0 and a limit of 1–100."),
-                    "fields": fields,
-                }
-            if name == "membership_batch" and raw.get("add_all_to_space") is not None:
-                return _failure(
-                    "invalid_membership_selection",
-                    "Provide a Space ID and, optionally, an admin, member or viewer role and a complete list of missing member IDs.",
-                )
-            if name == "space_list":
-                return _failure("invalid_space_list_filters", "Use YYYY-MM-DD creation dates, a valid time zone, and a page size of 1–100.")
-            if name == "space_archive":
-                return _failure("invalid_space_archive_targets", "Provide one Space ID or a list of up to 100 Space IDs from the current Team.")
-            if name == "space_create":
-                return _failure("invalid_space_name", "Give the Space a name of 1–120 characters.")
-            if name == "membership_import_preview":
-                fields = sorted({".".join(map(str, error["loc"])) for error in exc.errors()})
-                return {
-                    **_failure(
-                        "invalid_membership_import_mapping",
-                        "Check the named import options. Use the space column, and use header_line only for the actual header.",
-                    ),
-                    "fields": fields,
-                }
-            return _failure("invalid_membership_actions", "Provide a valid email, Space and role for the intended action.")
+            return _invalid_parameters(name, exc)
         except SpaceGovernanceError as exc:
             if name in {"space_list", "space_archive"} and exc.code == "not_team_admin":
-                return _failure("membership_access_denied", "Ask a Team owner or administrator to manage Team Spaces.")
+                return _denial("membership_team_role_required")
             if name == "space_create":
                 return _failure("invalid_space_name", "Give the Space a name of 1–120 characters.")
             return _failure("invalid_membership_actions", "Provide a valid email, Space and role for the intended action.")
@@ -1053,7 +1255,10 @@ def register_tools(registry, app):
 
     def handler(name):
         async def run(raw, ctx):
-            return await handle(name, raw, ctx)
+            result = await handle(name, raw, ctx)
+            if not isinstance(result, ToolRejection) and result.get("ok") is False and result.get("error") in _PUBLIC_MEMBERSHIP_ERRORS:
+                return ToolRejection(result, ToolOutcome("failure", "tool_request_rejected", reason=result["error"]))
+            return result
 
         return run
 

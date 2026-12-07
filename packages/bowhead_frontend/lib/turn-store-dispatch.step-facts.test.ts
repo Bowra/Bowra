@@ -2,10 +2,11 @@
  * Turn visibility FR4: step events with facts are stored with words in the current language; events
  * without facts (earlier Turns, older servers) keep their stored text. Live SSE and replay share this path.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { _resetNarrativeCursorsForTesting, dispatchToTurnStore } from "./turn-store-dispatch";
 import { _resetAllTurnsForTesting, getTurnSnapshot } from "./turn-store";
+import { onSettingsNavCountsChanged } from "./settings-nav-signal";
 
 const T = "turn-facts";
 
@@ -72,13 +73,18 @@ describe("turn-store-dispatch — step facts", () => {
       output_preview: "已创建",
       facts: { v: 1, kind: "scheduled_job_created", job_id: "sj_1", name: "月度经营复盘", cron: "0 9 1 * *", tz: "Asia/Shanghai", session_strategy: "fresh", notify_email_count: 1 },
     };
+    const navCountsChanged = vi.fn();
+    const stopListening = onSettingsNavCountsChanged(navCountsChanged);
     dispatchToTurnStore("step_started", { card_id: T, step_id: "step_sched", step_type: "tool_run", tool_name: "scheduled_job_create", header_zh: "创建定时任务" });
     dispatchToTurnStore("step_done", done);
     // The same persisted event applied again (a replay after the live stream) adds no second card.
-    dispatchToTurnStore("step_done", done);
+    dispatchToTurnStore("step_done", done, "replay");
+    stopListening();
     expect(getTurnSnapshot(T)?.scheduledJobs).toEqual([
       expect.objectContaining({ job_id: "sj_1", name: "月度经营复盘", cron: "0 9 1 * *", notify_email_count: 1 }),
     ]);
+    // Only the live creation refreshes the sidebar's active-task count.
+    expect(navCountsChanged).toHaveBeenCalledTimes(1);
   });
 
   it("records no card when the creation was refused", () => {

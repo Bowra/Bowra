@@ -734,7 +734,7 @@ describe("UnifiedSidebar", () => {
     setViewport(1440);
     renderIntl(<UnifiedSidebar onNewSession={() => "created"} />);
     const entry = await screen.findByTestId("unified-nav-agents");
-    expect(entry.getAttribute("href")).toBe("/agents/manage/?agent_id=osa_owned");
+    expect(entry.getAttribute("href")).toBe("/agents/manage/configure/?agent_id=osa_owned");
     expect(entry.getAttribute("aria-current")).toBe("page");
   });
 

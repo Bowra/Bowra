@@ -180,10 +180,10 @@ describe("PageHeader outside a frame and SettingsPageHeader", () => {
 describe("PageTabs", () => {
   const items = (current: string) =>
     [
-      { key: "files", label: "文件", href: "/knowledge?tab=files", current: current === "files" },
-      { key: "matrix", label: "文档矩阵", href: "/knowledge?tab=matrix", current: current === "matrix", count: 2 },
-      { key: "records", label: "提取结果", href: "/knowledge?tab=records", current: current === "records", count: null },
-      { key: "templates", label: "模板", href: "/knowledge?tab=templates", current: current === "templates", count: 14 },
+      { key: "files", label: "文件", href: "/knowledge/", current: current === "files" },
+      { key: "matrix", label: "文档矩阵", href: "/knowledge/matrix/", current: current === "matrix", count: 2 },
+      { key: "records", label: "提取结果", href: "/knowledge/extraction-tables/", current: current === "records", count: null },
+      { key: "templates", label: "模板", href: "/knowledge/templates/", current: current === "templates", count: 14 },
     ];
 
   it("renders sibling pages as links with the current one marked, counts and loading placeholders", () => {

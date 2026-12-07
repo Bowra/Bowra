@@ -1,5 +1,6 @@
 "use client";
 
+import { agentReleaseReviewHref } from "@/lib/agent-navigation";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -56,7 +57,7 @@ export function AgentReleaseInbox({ totalCount = 0 }: { totalCount?: number }) {
       {error ? <EmptyState kind="error" layout="list" title={t("release_inbox_failed")} primaryAction={{ label: t("retry"), onClick: () => setReloadToken((value) => value + 1) }} /> : loading ? <div className="am-release-inbox-loading"><i /><i /></div> : items.length ? (
         <div className="am-release-inbox-list" data-layout={queueV2 ? "v2" : undefined}>
           {items.map((item) => (
-            <a key={item.candidate_id} href={appPath(`${item.detail_url}&agent_id=${encodeURIComponent(item.agent_id)}`)}>
+            <a key={item.candidate_id} href={appPath(agentReleaseReviewHref(item.agent_id, item.candidate_id))}>
               <span className="am-management-mark" style={agentArtworkStyle(`${item.agent_id}:${item.display_name}`)}>{agentMark(item.display_name)}</span>
               <div><h3>{item.display_name}</h3><p>{t("release_inbox_request", { audience: t(`release_audience_${item.audience.mode}` as never), risk: t(`risk_${item.risk.level ?? "unknown"}` as never) })}</p><small>{formatDate(item.submitted_at, locale)}</small></div>
               <span>{t("release_review_action")}</span>

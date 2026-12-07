@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * Container for three KB left-navigation views “文档矩阵 / 提取结果 / 模板”: list ↔ main-view routing
- * (?tab=matrix&view=mx_*, ?tab=records&view=tpl_<doc_type_id>, ?tab=templates),
- * snapshot loading, keyboard navigation, side panel/floating sources, edit/verification actions.
- */
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -34,6 +28,7 @@ import type { TemplateViewSummary } from "@/lib/kb-matrix/types";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { useSpaceSelection } from "@/lib/use-space";
 import { kbRecordError } from "@/lib/kb-record-error";
+import { KB_SECTION_PATHS, NEW_MATRIX_PATH, extractionRecordsHref, matrixHref } from "../kb-nav";
 
 import { type CiteHoverInfo, MatrixGrid } from "./matrix-grid";
 import { CitePopover } from "./cite-popover";
@@ -53,24 +48,21 @@ type Focus = { fileId: string; columnId: string } | null;
 /** KB left-navigation (2b) item served by MatrixTab. */
 export type MatrixSectionKey = "matrix" | "records" | "templates";
 
-/** View URLs: mx_* / new flow belongs to “文档矩阵”, tpl_* to “提取结果”. */
-function sectionUrl(section: MatrixSectionKey, extra = ""): string {
-  return `/knowledge?tab=${section}${extra}`;
-}
-
 /**
  * Knowledge bases (Q1): Extraction tables (`records`) lists the extraction-table definitions with their results, and
  * Templates (`templates`) only matrix templates.
  */
-export function MatrixTab({ section }: { section: MatrixSectionKey }) {
+export function MatrixTab({ section, mode }: { section: MatrixSectionKey; mode?: "new" | "detail" }) {
   const t = useTranslations("kbMatrix");
   const tRecords = useTranslations("records");
   const router = useAppRouter();
   const searchParams = useSearchParams();
-  const viewId = searchParams?.get("view") ?? null;
-  const newFlow = searchParams?.get("new") === "1";
+  const requestedView = mode === "detail" ? searchParams?.get("view") : null;
+  const viewPrefix = section === "matrix" ? "mx_" : "tpl_";
+  const viewId = requestedView?.startsWith(viewPrefix) ? requestedView : null;
+  const newFlow = mode === "new";
   // M4 apply as matrix (decision 14): column-group template doc_type_id → new-flow prefilled columns.
-  const fromDt = searchParams?.get("from_dt") ?? null;
+  const fromDt = newFlow ? (searchParams?.get("from_dt") ?? null) : null;
   const isTplMgr = section === "templates";
 
   // Same space source as KB homepage: await hydration, follow header switching (previously read localStorage each render;
@@ -176,16 +168,14 @@ export function MatrixTab({ section }: { section: MatrixSectionKey }) {
   const openView = useCallback(
     (id: string) => {
       setError(null);
-      const tab = id.startsWith("tpl_") ? "records" : "matrix";
-      router.push(`/knowledge?tab=${tab}&view=${encodeURIComponent(id)}`); // push: Back returns to the list
+      router.push(id.startsWith("tpl_") ? extractionRecordsHref(id) : matrixHref(id));
     },
     [router],
   );
   const backToList = useCallback(() => {
     setError(null);
-    router.replace(sectionUrl(section));
-  }, [router, section]);
-  const newMatrixUrl = (extra = "") => sectionUrl("matrix", `&new=1${extra}`);
+    router.replace(KB_SECTION_PATHS[newFlow ? "matrix" : section]);
+  }, [newFlow, router, section]);
 
   // Leaving the tab drops the module-level snapshot (large matrices linger otherwise).
   useEffect(() => () => setMatrixSnapshot(null), []);
@@ -330,7 +320,7 @@ export function MatrixTab({ section }: { section: MatrixSectionKey }) {
           docTypes={docTypes}
           onCancel={() => {
             // review P2: cancel also clears selection residue (previously onCreated only; leftovers silently made later
-            // ?new=1 entry skipFiles).
+            // new-matrix page skip file selection).
             clearNewMatrixHandoff();
             backToList();
           }}
@@ -346,7 +336,7 @@ export function MatrixTab({ section }: { section: MatrixSectionKey }) {
 
   // ── M2 actual matrix view (mx_*) ──
   if (isMxView && viewId) {
-    return <MatrixViewM2 key={viewId} matrixId={viewId} onBack={backToList} onHome={() => router.push("/knowledge")} />;
+    return <MatrixViewM2 key={viewId} matrixId={viewId} onBack={backToList} onHome={() => router.push(KB_SECTION_PATHS.bases)} />;
   }
 
   const templateManagerProps = {
@@ -354,10 +344,10 @@ export function MatrixTab({ section }: { section: MatrixSectionKey }) {
     canEdit,
     uid,
     isAdmin,
-    onApplyTemplate: (dt: KbDocTypeDTO) => router.push(newMatrixUrl(`&from_dt=${encodeURIComponent(dt.doc_type_id)}`)),
+    onApplyTemplate: (dt: KbDocTypeDTO) => router.push(`${NEW_MATRIX_PATH}?from_dt=${encodeURIComponent(dt.doc_type_id)}`),
     onOpenMatrix: openView,
     toast,
-    onNewMatrix: () => router.push(newMatrixUrl()),
+    onNewMatrix: () => router.push(NEW_MATRIX_PATH),
     onViewRecords: (dt: KbDocTypeDTO) => openView(`tpl_${dt.doc_type_id}`),
   };
 
@@ -370,7 +360,19 @@ export function MatrixTab({ section }: { section: MatrixSectionKey }) {
     );
   }
 
-  // ── list mode ──
+  if (mode === "detail" && !activeDocType) {
+    return loadingList && viewId ? (
+      <p role="status">{t("loading")}</p>
+    ) : (
+      <EmptyState
+        kind="error"
+        title={section === "matrix" ? t("matrix_unavailable_title") : tRecords("errors.not_found")}
+        primaryAction={{ label: t("matrix_unavailable_back"), onClick: backToList }}
+      />
+    );
+  }
+
+  // The extraction records detail uses the selected table.
   if (!viewId || !activeDocType) {
     if (section === "records") {
       // Q1: Extraction tables = the extraction-table definitions (create, edit, delete) followed by their results.
@@ -389,7 +391,7 @@ export function MatrixTab({ section }: { section: MatrixSectionKey }) {
         loading={loadingList}
         canEdit={canEdit}
         onOpen={openView}
-        onNew={() => router.push(newMatrixUrl())}
+        onNew={() => router.push(NEW_MATRIX_PATH)}
       />
     );
   }

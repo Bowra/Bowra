@@ -43,7 +43,12 @@ vi.mock("@/components/files/file-drawer", () => ({ FileDrawer: () => <div data-t
 import { ToastContainer } from "@/components/chat/toast-container";
 import { _clearAllToasts } from "@/lib/use-toast";
 
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => router }));
+
 import FilesPage from "./page";
+import TrashPage from "./trash/page";
+import StoragePage from "./storage/page";
 
 const T = "2026-09-22T07:15:00Z";
 const file = (id: string, name: string, extra: Partial<FileDTO> = {}): FileDTO => ({
@@ -131,10 +136,19 @@ describe("文件页行尾「⋯」", () => {
     expect(handoff.handoffAttachmentsToNewChat).not.toHaveBeenCalled();
   });
 
+  it("offers the Files page when storage management is unavailable", async () => {
+    renderIntl(<StoragePage />);
+    expect(await screen.findByText("当前账号无法使用存储管理。请进入「文件」浏览你的文件。")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "文件" }).getAttribute("href")).toBe("/files/");
+  });
+
   it("trash menu lists restore | delete permanently; restore only restores", async () => {
     renderIntl(<FilesPage />);
     await screen.findByText("九月销售.pdf");
-    fireEvent.click(screen.getByRole("tab", { name: /回收站/ }));
+    const entry = screen.getByTestId("files-tab-trash");
+    expect(entry.getAttribute("href")).toBe("/files/trash/");
+    cleanup();
+    renderIntl(<TrashPage />);
     const menu = await openRowMenu("旧价目表.pdf 的更多操作");
     expect(menuItemNames(menu)).toEqual(["恢复", "永久删除…"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "恢复" }));

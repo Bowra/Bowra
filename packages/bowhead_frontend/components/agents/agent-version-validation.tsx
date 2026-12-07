@@ -10,6 +10,7 @@
  * columns from 880, one column from 560, and the narrow list layout below 560 (Canvas pane, phone).
  */
 
+import { agentReleaseReviewHref } from "@/lib/agent-navigation";
 import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ForwardedRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
@@ -1091,7 +1092,7 @@ export function AgentVersionValidation({
     ...(decision ? {
       view_decision: {
         label: t("release_bar_action_view_decision"),
-        onSelect: () => window.location.assign(appPath(`/agents/manage/?release_candidate=${encodeURIComponent(decision.candidate_id)}&agent_id=${encodeURIComponent(agentId)}`)),
+        onSelect: () => window.location.assign(appPath(agentReleaseReviewHref(agentId, decision.candidate_id))),
       },
     } : {}),
     ...(trialHost ? {

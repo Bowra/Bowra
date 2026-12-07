@@ -248,7 +248,14 @@ async def get_builtin_tool_last_change(
     response.headers["Cache-Control"] = "private, no-store"
     if name not in USER_VISIBLE_TOOLS:
         raise HTTPException(404, detail={"error": {"code": "tool_not_found"}})
-    return {"change": await builtin_tool_last_change(str(user_store.db_path), user.team_id, name)}
+    change = await builtin_tool_last_change(str(user_store.db_path), user.team_id, name)
+    if change is None:
+        return {"change": None}
+    # Named like every member of the Team (display name, else the start of the email); someone who is not a
+    # member of this Team stays unnamed.
+    actor = change["actor_user_id"]
+    labels = await user_store.get_team_member_labels(user.team_id, [actor]) if actor else {}
+    return {"change": {"enabled": change["enabled"], "at": change["at"], "actor_name": labels.get(actor) if actor else None}}
 
 
 @router.put("/builtin-tools/{name}/team-state", dependencies=[Depends(require_not_readonly)])

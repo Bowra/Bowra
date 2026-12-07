@@ -219,7 +219,7 @@ class TeamToolFacts:
 
     # Stable ref → the connection (team Tool source) it belongs to.
     source_of: Mapping[str, str] = field(default_factory=dict)
-    # Connection Tools built-in helpers are offered at run time.
+    # Connection Tools built-in helpers are offered at run time (writes the deployment cannot confirm are not).
     helper_refs: frozenset[str] = frozenset()
 
 
@@ -229,11 +229,15 @@ async def team_tool_facts(team_id: str, store: Any) -> TeamToolFacts:
     Built-in helpers (every built-in Agent except Lead, the configuration assistant and Coach) receive the
     loader's Tools of every enabled team Tool source (agents/agent_runner_adapter.py, ``team_tool_bundle=None``).
     Reading the same loader keeps the statement true: a source it yields nothing for (an OAuth source never
-    authorized, no imported operation) offers helpers nothing. The registry adds the Tools of sources that are
-    turned off. A failed read states nothing rather than guess.
+    authorized, no imported operation) offers helpers nothing. A Tool that needs the approval queue the deployment
+    cannot execute (an OpenAPI write today) is left out, as advertising drops it (``drop_unapprovable``). The
+    registry adds the Tools of sources that are turned off. A failed read states nothing rather than guess.
     """
+    from bowhead_core.approval_gate import approval_executable
     from bowhead_core.resource_dependency_projection import team_tool_source_map
+    from bowhead_core.team_tool_confirmation import team_tool_confirmation_enabled
     from bowhead_core.team_tool_loader import load_team_tool_entries
+    from bowhead_core.team_tool_registry_view import team_entry_needs_approval
 
     source_of: dict[str, str] = {}
     try:
@@ -247,7 +251,13 @@ async def team_tool_facts(team_id: str, store: Any) -> TeamToolFacts:
         entries = []
     for entry in entries:
         source_of[entry.advertised_name] = entry.source_id
-    return TeamToolFacts(source_of=source_of, helper_refs=frozenset(entry.advertised_name for entry in entries))
+    confirm_mcp = team_tool_confirmation_enabled()
+    offered = frozenset(
+        entry.advertised_name
+        for entry in entries
+        if approval_executable(entry.advertised_name) or not team_entry_needs_approval(entry, confirm_mcp=confirm_mcp)
+    )
+    return TeamToolFacts(source_of=source_of, helper_refs=offered)
 
 
 def _tool_via(agent: _TeamAgent, tool: str, source_of: Mapping[str, str], plugin_names: Mapping[str, str]) -> list[dict[str, str]]:

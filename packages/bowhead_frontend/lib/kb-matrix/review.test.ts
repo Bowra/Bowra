@@ -220,15 +220,14 @@ describe("URL query", () => {
       ],
       sort: { key: "mxcol_due", dir: "asc" },
     };
-    const params = writeMatrixView("?tab=matrix&view=mx_1&q=old", view);
-    expect(params.get("tab")).toBe("matrix");
+    const params = writeMatrixView("?view=mx_1&q=old", view);
     expect(params.get("view")).toBe("mx_1");
     expect(params.getAll("f")).toEqual(["status:unverified", "eq:mxcol_pay:预付: 30%", "empty:odd%3Aid"]);
     expect(readMatrixView(`?${params.toString()}`)).toEqual(view);
   });
 
   it("clears its parameters for an empty view", () => {
-    expect(writeMatrixView("?tab=matrix&view=mx_1&q=x&f=status:failed&sort=asc:@file", EMPTY_VIEW).toString()).toBe("tab=matrix&view=mx_1");
+    expect(writeMatrixView("?view=mx_1&q=x&f=status:failed&sort=asc:@file", EMPTY_VIEW).toString()).toBe("view=mx_1");
   });
 
   it("ignores malformed and unknown parts", () => {

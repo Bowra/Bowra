@@ -20,7 +20,7 @@ The assistant receives a small directory limited to the current user, Space and 
 
 ## Page layout
 
-The knowledge base page has four kinds of content; click one to switch. They are shown as tabs above the content; in a narrow window, they become a row of buttons you can scroll sideways.
+Use the navigation above the content to open Knowledge bases, Document matrix, Extraction tables, or Templates. On a narrow screen, scroll the navigation sideways. You can copy the address of each page, a specific matrix, or an extracted result to reopen it directly.
 
 - **Knowledge bases**: the knowledge bases you can use. Create and share knowledge bases here, and open one to upload, find, open, and manage its files.
 - **Document matrix**: put several files into one table where each column is a question, and get an answer with its source in every cell.

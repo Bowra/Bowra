@@ -151,7 +151,7 @@ async function pickSort(label: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  window.history.replaceState(null, "", "/knowledge?tab=matrix&view=mx_test");
+  window.history.replaceState(null, "", "/knowledge/matrix/view/?view=mx_test");
 });
 afterEach(() => {
   cleanup();
@@ -200,7 +200,7 @@ describe("matrix review toolbar", () => {
   });
 
   it("closes its menus and the filter form on Esc without clearing the filters", async () => {
-    window.history.replaceState(null, "", "/knowledge?tab=matrix&view=mx_test&f=status:edited");
+    window.history.replaceState(null, "", "/knowledge/matrix/view/?view=mx_test&f=status:edited");
     renderView();
     await waitFor(() => expect(shownRows()).toEqual(["a.pdf"]));
     fireEvent.click(screen.getByTestId("kb-matrix-status-filter"));
@@ -255,14 +255,14 @@ describe("matrix review toolbar", () => {
   });
 
   it("restores search, filters and sort from the URL on load", async () => {
-    window.history.replaceState(null, "", "/knowledge?tab=matrix&view=mx_test&q=pdf&f=status:unverified&f=eq:pay:prepaid&sort=asc:amount");
+    window.history.replaceState(null, "", "/knowledge/matrix/view/?view=mx_test&q=pdf&f=status:unverified&f=eq:pay:prepaid&sort=asc:amount");
     renderView();
     await waitFor(() => expect(shownRows()).toEqual(["c.pdf", "a.pdf"]));
     expect(screen.getByTestId("kb-matrix-search")).toHaveValue("pdf");
     expect(screen.getByTestId("kb-matrix-status-filter")).toHaveTextContent(`Status: ${m.status_unverified}`);
     expect(screen.getByTestId("kb-matrix-vfilter-pay")).toBeInTheDocument();
     // Nothing rewrote the query on load.
-    expect(window.location.search).toBe("?tab=matrix&view=mx_test&q=pdf&f=status:unverified&f=eq:pay:prepaid&sort=asc:amount");
+    expect(window.location.search).toBe("?view=mx_test&q=pdf&f=status:unverified&f=eq:pay:prepaid&sort=asc:amount");
   });
 
   it("searches as the user types and shows a cleared empty state", async () => {
@@ -346,7 +346,7 @@ describe("failed view and keyboard", () => {
   });
 
   it("moves the cell focus through the rows in the order shown", async () => {
-    window.history.replaceState(null, "", "/knowledge?tab=matrix&view=mx_test&sort=asc:amount");
+    window.history.replaceState(null, "", "/knowledge/matrix/view/?view=mx_test&sort=asc:amount");
     renderView();
     await waitFor(() => expect(shownRows()).toEqual(["c.pdf", "b.pdf", "a.pdf", "gone"]));
     fireEvent.click(screen.getByRole("button", { name: "open first" }));

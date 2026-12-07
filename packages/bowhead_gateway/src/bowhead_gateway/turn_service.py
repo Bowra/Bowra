@@ -2280,6 +2280,9 @@ async def _restore_bounded_question_inputs(orchestrator: Any, turn_req: Any) -> 
                 answers = complete_skipped_questions(answers, context)
                 validate_answer_questions(answers, context)
             skipped = _is_skip_value(row["chosen_value"])
+            if skipped and not answers:
+                # A whole-card skip names the questions it skipped, like a question left empty on an answered card.
+                answers = complete_skipped_questions([], context)
             values = json.loads(row["chosen_values_json"] or "[]") or ([row["chosen_value"]] if row["chosen_value"] else [])
             if not isinstance(values, list) or any(not isinstance(value, str) for value in values) or not (answers or skipped or values):
                 raise ValueError("clarification_answer_changed")

@@ -45,7 +45,7 @@ for (const width of [412, 1440]) for (const mode of ["light", "dark"] as const) 
     } }));
     // The release workbench also lists team capability bundles (none in this fixture).
     await page.route("**/api/v1/team-capabilities", (route) => route.fulfill({ json: [] }));
-    await page.goto("/agents/manage/?agent_id=osa_optional");
+    await page.goto("/agents/manage/configure/?agent_id=osa_optional");
     // Optional methods live in the 谁能用、怎么上架 configuration section (the old view navigation is gone).
     await page.getByRole("button", { name: /^谁能用、怎么上架/ }).click();
     await page.getByRole("button", { name: "配置可选方法" }).click();

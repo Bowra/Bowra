@@ -1782,19 +1782,19 @@ async def test_owner_manager_url_follows_the_active_definition_authority(app_cli
     legacy = await client.get("/api/v1/agents/osa_1")
     assert legacy.status_code == 200
     assert legacy.json()["actions"]["manage"] is True
-    assert legacy.json()["manager_url"] == "/agents/manage/?agent_id=osa_1"
+    assert legacy.json()["manager_url"] == "/agents/manage/configure/?agent_id=osa_1"
     legacy_manage = await client.get("/api/v1/agents/manage?view=created")
     assert legacy_manage.status_code == 200
-    assert legacy_manage.json()["items"][0]["manager_url"] == ("/agents/manage/?agent_id=osa_1")
+    assert legacy_manage.json()["items"][0]["manager_url"] == ("/agents/manage/configure/?agent_id=osa_1")
 
     _enable_revisioned_agent(db_path, owner_user_id="user_1")
     revisioned = await client.get("/api/v1/agents/osa_1")
     assert revisioned.status_code == 200
     assert revisioned.json()["actions"]["manage"] is True
-    assert revisioned.json()["manager_url"] == "/agents/manage/?agent_id=osa_1"
+    assert revisioned.json()["manager_url"] == "/agents/manage/configure/?agent_id=osa_1"
     revisioned_manage = await client.get("/api/v1/agents/manage?view=created")
     assert revisioned_manage.status_code == 200
-    assert revisioned_manage.json()["items"][0]["manager_url"] == ("/agents/manage/?agent_id=osa_1")
+    assert revisioned_manage.json()["items"][0]["manager_url"] == ("/agents/manage/configure/?agent_id=osa_1")
 
 
 @pytest.mark.asyncio

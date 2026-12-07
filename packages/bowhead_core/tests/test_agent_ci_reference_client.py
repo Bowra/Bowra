@@ -32,7 +32,7 @@ class Server:
             "introduced": 1,
             "also_failing_on_live": 0,
             "not_run_on_live": 1,
-            "owner_url": "https://bowhead.example.com/agents/manage/?agent_id=osa_1&section=release",
+            "owner_url": "https://bowhead.example.com/agents/manage/configure/?agent_id=osa_1&section=release",
         }
 
     def call(self, path, *, query=None, body=None, key=None):
@@ -147,7 +147,7 @@ def test_legacy_execution_cannot_be_reported_as_verified_success(tmp_path):
     assert outcome.value.status == 4
 
 
-@pytest.mark.parametrize("owner_url", ["https://bowhead.example.com/agents/manage/?agent_id=osa_1&section=release", None])
+@pytest.mark.parametrize("owner_url", ["https://bowhead.example.com/agents/manage/configure/?agent_id=osa_1&section=release", None])
 def test_blocked_gate_reports_failure_summary_and_owner_link(tmp_path, owner_url):
     path = tmp_path / "checkpoint.json"
     payload = {
