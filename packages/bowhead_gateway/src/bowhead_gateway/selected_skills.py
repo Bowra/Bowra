@@ -15,6 +15,7 @@ from pathlib import Path
 
 from bowhead_core.chat_reference_scope import ReferenceRequestScope
 from bowhead_core.chat_references import SkillResourceRef
+from bowhead_core.skill_read_closure import MAX_CLOSURE_BYTES
 from bowhead_core.skill_read_material import SkillReadMaterialError
 from bowhead_core.skill_read_resolution import (
     SOURCE_CHANGED,
@@ -76,10 +77,12 @@ async def admit_selected_skills(
     except Exception as error:
         logger.warning("selected_skills.sources_unavailable team_id=%s cause=%s", team_id, type(error).__name__)
         raise _refused(SELECTION_UNAVAILABLE) from None
+    material_bytes = 0
     for skill in skills:
         try:
             # A concurrent access change (another session editing groups) must not read as an edited Skill.
-            await repeat_once_if_source_changed(lambda skill=skill: sources.prepare(skill, scope=scope))
+            resolved = await repeat_once_if_source_changed(lambda skill=skill: sources.prepare(skill, scope=scope))
+            material_bytes += len(resolved.material.content)
         except (SkillReadResolutionError, SkillReadMaterialError) as error:
             code = _code(error)
             logger.info("selected_skills.refused team_id=%s skill=%s code=%s reason=%s", team_id, skill.id, code, error)
@@ -87,4 +90,6 @@ async def admit_selected_skills(
         except Exception as error:
             logger.warning("selected_skills.prepare_failed team_id=%s skill=%s cause=%s", team_id, skill.id, type(error).__name__)
             raise _refused(SKILL_UNAVAILABLE) from None
+        if material_bytes > MAX_CLOSURE_BYTES:
+            raise _refused(SKILL_TOO_LARGE)
     return tuple(skills)

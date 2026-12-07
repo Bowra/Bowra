@@ -66,6 +66,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { focusFirstInvalid } from "@/components/ui/field-context";
 import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
+import { AppLink } from "@/components/ui/button-link";
+import { skillHref } from "@/lib/skills-paths";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
@@ -1592,7 +1594,20 @@ export function RoutineDrawer({
                     </span>
                     <span className="legacy-sched-bound-text">
                       <b className="legacy-sched-strong">
-                        {workflowLabel(boundItem?.display_name || boundRef.id_or_name)}
+                        {boundItem && boundRef.form !== "team_subagent" ? (
+                          // A new tab: this sits in an edit form whose unsaved changes in-app navigation would drop.
+                          <AppLink
+                            href={skillHref(boundRef.id_or_name)}
+                            navigation="document"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid="bound-workflow-link"
+                          >
+                            {workflowLabel(boundItem.display_name || boundRef.id_or_name)}
+                          </AppLink>
+                        ) : (
+                          workflowLabel(boundItem?.display_name || boundRef.id_or_name)
+                        )}
                       </b>
                       {boundItem && !boundItem.is_own && (boundItem.author_name || boundItem.author) ? (
                         <span className="legacy-sched-bound-by">

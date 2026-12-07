@@ -113,6 +113,14 @@ describe("AgentConfigForm in new mode (creating)", () => {
     expect(screen.getByRole("textbox", { name: /结构化输出/ })).toBeTruthy();
   });
 
+  it("shows a kept Tool the deployment no longer provides under 工具 with why, removable and not counted", () => {
+    const onChange = vi.fn();
+    renderIntl(<Host mode="new" initial={value({ toolRefs: ["bi_query", "web_crawl"] })} onChange={onChange} catalog={catalog({ deployment_unavailable_tools: ["web_crawl"] })} />);
+    expect(screen.getByText("这个部署没有提供这个工具，不能新加；已经选了它的保持不变，运行时不会使用。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /移除.*抓取站点页面|抓取站点页面.*移除/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ toolRefs: ["bi_query"] });
+  });
+
   it("names a missing field under it with the host's message and keeps the identifier lowercase", () => {
     const onChange = vi.fn();
     renderIntl(<Host mode="new" initial={value()} onChange={onChange} errors={{ displayName: "请填写展示名称。", identifier: "标识名不合规" }} />);

@@ -8,6 +8,11 @@ export function keptOnlyToolRefs(catalog: { team_disabled_tools?: string[]; depl
   return new Set([...(catalog?.team_disabled_tools ?? []), ...(catalog?.deployment_unavailable_tools ?? [])]);
 }
 
+/** Why a kept-only Tool is not offered again (a `settings.subagents` key): turned off by the team, else not provided here. */
+export function keptOnlyReasonKey(catalog: { team_disabled_tools?: string[] } | null | undefined, ref: string) {
+  return catalog?.team_disabled_tools?.includes(ref) ? "draft_locked_disabled_by_team" : "draft_locked_not_in_deployment";
+}
+
 /** Shared reason copy for all Agent authoring pickers; the server owns eligibility. */
 export function toolSelectionLockedReasonKey(reason: string) {
   if (reason === "approval_executor_unavailable") return "draft_locked_approval_executor";

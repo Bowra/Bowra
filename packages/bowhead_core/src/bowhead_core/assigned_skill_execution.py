@@ -30,7 +30,7 @@ from bowhead_skill.runtime_scope import (
 )
 
 from bowhead_core._db import open_shared_ctx
-from bowhead_core.access_control import AccessControlStore
+from bowhead_core.access_control import authoritative_access_store
 from bowhead_core.agent_dependency_compiler import ExactSkillGrant, _revision_token, parse_exact_skill_grants, skill_bundle_revision
 from bowhead_core.chat_reference_scope import ReferenceRequestScope, read_reference_access_context_in_connection
 from bowhead_core.chat_references import SkillResourceRef, _bounded_json
@@ -247,8 +247,9 @@ async def execute_assigned_skill(handler: Callable[..., Awaitable[Any]], argumen
             read_only = grant is not None and permission not in grant.permissions and "read" in grant.permissions
             return _denied(name, tool_name, "not_granted", "read_only" if read_only else None)
         scope = _scope(ctx)
-        access_store = ctx.access_control_store
-        if type(access_store) is not AccessControlStore:
+        # An evaluation passes its no-audit view; the gate reads with the real store behind it.
+        access_store = authoritative_access_store(ctx.access_control_store)
+        if access_store is None:
             return _denied(name, tool_name)
         db_path = Path(access_store.db_path)
         instance_path = getattr(getattr(ctx, "skill_instance_store", None), "db_path", db_path)

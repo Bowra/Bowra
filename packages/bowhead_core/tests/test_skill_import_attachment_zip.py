@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from bowhead_core.attachments_injector import _extract_one
+from bowhead_core.skill_upload import MAX_SKILL_SIZE
 
 
 def _art(name="proj.zip", mime="application/zip"):
@@ -44,7 +45,7 @@ def test_zip_attachment_yields_structured_inventory_not_bodies() -> None:
 def test_zip_attachment_precheck_rejects_declared_bomb_and_bad_zip() -> None:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("big.bin", b"\x00" * (17 * 1024 * 1024))
+        zf.writestr("big.bin", b"x" * (MAX_SKILL_SIZE + 1))
     out = _extract_one(_art(), buf.getvalue())
     assert out.error and "too large" in out.error and out.extracted_text == ""
     bad = _extract_one(_art(), b"not a zip")

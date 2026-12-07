@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from bowhead_core.chat_references import SkillResourceRef
+from bowhead_core.skill_read_closure import MAX_CLOSURE_BYTES
 from bowhead_core.skill_read_material import SkillReadMaterialError
 from bowhead_core.skill_read_resolution import SkillReadResolutionError, SkillReadSourceResolver
 from bowhead_gateway.routes.chat import ChatSendRequest
@@ -85,6 +86,7 @@ async def test_each_selected_skill_is_prepared_with_the_request_scope(tmp_path, 
 
     async def prepare(resource, *, scope, require_declaration=False):
         seen.append((resource.id, scope.team_id, scope.user_id, scope.workspace_id, scope.session_id))
+        return SimpleNamespace(material=SimpleNamespace(content=b"method"))
 
     skills = [SkillResourceRef.model_validate(SKILL), SkillResourceRef.model_validate(OTHER)]
     assert await _admit(_request(tmp_path, prepare), skills) == tuple(skills)
@@ -123,10 +125,25 @@ async def test_an_access_change_during_the_check_is_checked_again(tmp_path):
         calls.append(resource.id)
         if len(calls) == 1:
             raise SkillReadResolutionError("reference_skill_source_changed")
+        return SimpleNamespace(material=SimpleNamespace(content=b"method"))
 
     skills = [SkillResourceRef.model_validate(SKILL)]
     assert await _admit(_request(tmp_path, prepare), skills) == tuple(skills)
     assert calls == ["sk_c029829564ae", "sk_c029829564ae"]
+
+
+@pytest.mark.asyncio
+async def test_selected_skills_share_the_material_budget(tmp_path):
+    material = SimpleNamespace(content=b"x" * (MAX_CLOSURE_BYTES // 2 + 1))
+
+    async def prepare(resource, *, scope, require_declaration=False):
+        return SimpleNamespace(material=material)
+
+    skills = [SkillResourceRef.model_validate(SKILL), SkillResourceRef.model_validate(OTHER)]
+    assert await _admit(_request(tmp_path, prepare), skills[:1]) == tuple(skills[:1])
+    with pytest.raises(HTTPException) as caught:
+        await _admit(_request(tmp_path, prepare), skills)
+    assert caught.value.detail == {"error": {"code": "selected_skill_too_large", "admission": "not_started"}}
 
 
 @pytest.mark.asyncio

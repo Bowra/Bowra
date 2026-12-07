@@ -15,7 +15,7 @@ import yaml
 from bowhead_core.chat_reference_storage import ContentDescriptor, ReferenceCipher, ReferenceScope
 from bowhead_core.chat_references import SkillResourceRef
 from bowhead_core.skill_read_material import SkillReadMaterialError, prepare_skill_read, restore_skill_read
-from bowhead_core.skill_upload import bundle_sha256
+from bowhead_core.skill_upload import MAX_SKILL_ENTRIES, MAX_SKILL_SIZE, bundle_sha256
 from bowhead_skill.loader import load_skill
 
 from bowhead_core import skill_read_material as material
@@ -191,13 +191,13 @@ def test_capture_rejects_links_special_files_and_global_budget_before_reading(tm
     elif failure == "hardlink":
         (root / "linked.txt").hardlink_to(root / "private.txt")
     elif failure == "entries":
-        for i in range(1025):
+        for i in range(MAX_SKILL_ENTRIES + 1):
             (root / f"entry{i}").touch()
     elif failure == "depth":
         (root / Path(*["deep"] * 18)).mkdir(parents=True)
     else:
         with (root / "huge.bin").open("wb") as stream:
-            stream.truncate(16 * 1024 * 1024 + 1)
+            stream.truncate(MAX_SKILL_SIZE + 1)
     if failure in {"hardlink", "entries"}:
         ref = _ref(root)
     with pytest.raises(SkillReadMaterialError) as raised:
@@ -305,13 +305,13 @@ def test_growing_file_is_rejected_at_actual_byte_budget(tmp_path, monkeypatch):
         if os.fstat(fd).st_ino == inode and not changed:
             changed = True
             with path.open("ab") as stream:
-                stream.truncate(18 * 1024 * 1024)
+                stream.truncate(MAX_SKILL_SIZE + 1)
         return data
 
     monkeypatch.setattr(os, "read", growing)
     with pytest.raises(SkillReadMaterialError, match="^reference_skill_material_too_large$"):
         _prepare(root, ref)
-    assert changed and consumed <= 16 * 1024 * 1024 + 1
+    assert changed and consumed <= MAX_SKILL_SIZE + 1
 
 
 def test_directory_replacement_never_reads_a_later_same_named_tree(tmp_path, monkeypatch):

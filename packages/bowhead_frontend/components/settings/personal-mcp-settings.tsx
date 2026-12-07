@@ -113,7 +113,7 @@ export function PersonalMcpSettings() {
   const [enabled, setEnabled] = useState(false);
   const [slackConnectable, setSlackConnectable] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
-  // Adding uses the same wizard as the team 「新建工具」; the form below only edits a saved connection.
+  // Adding uses the same wizard as the team 「添加连接」; the form below only edits a saved connection.
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardDirty, setWizardDirty] = useState(false);
   const closeWizard = useCallback(() => {

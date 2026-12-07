@@ -232,6 +232,8 @@ interface Props {
     selection?: PresentationSelection | null;
     /** A Word file's paragraph or page set (docx inline edit design §7.4); set instead of `selection`. */
     documentSelection?: DocumentSelection | null;
+    /** Another version's chip that this one replaces in the same step (comments moved to a newer version). */
+    replacesFileId?: string;
   } | null;
   /** The pages of each deck file the draft references, by file ID; drives the pages' 「已引用」. */
   onReferencedSlidesChange?: (slides: Record<string, number[]>) => void;
@@ -1671,10 +1673,14 @@ function V2ComposerScope({
     if (!slideToggleRequest || appliedSlideToggleRef.current === slideToggleRequest.nonce) return;
     if (recoveryLocked || ordinaryDraftHydrating || draftReadBlocked || draftConflict) return;
     appliedSlideToggleRef.current = slideToggleRequest.nonce;
-    const { file, page } = slideToggleRequest;
+    const { file, page, replacesFileId } = slideToggleRequest;
+    const withoutReplaced = (items: AttachmentItem[]) => (replacesFileId
+      ? items.filter((item) => item.fileId !== replacesFileId || Boolean(item.bundleArtifactIds?.length))
+      : items);
     // Word files keep their page set or paragraph in documentSelection (docx inline edit design §7.4).
     if (isWordReference(file)) {
-      setItems((prev) => {
+      setItems((current) => {
+        const prev = withoutReplaced(current);
         const index = prev.findIndex((item) => item.fileId === file.fileId && !item.bundleArtifactIds?.length);
         const { selection, outcome } = slideToggleRequest.documentSelection !== undefined
           ? { selection: slideToggleRequest.documentSelection, outcome: "added" as const }
@@ -1691,7 +1697,8 @@ function V2ComposerScope({
       });
       return;
     }
-    setItems((prev) => {
+    setItems((current) => {
+      const prev = withoutReplaced(current);
       const index = prev.findIndex((item) => item.fileId === file.fileId && !item.bundleArtifactIds?.length);
       const { selection, outcome } = slideToggleRequest.selection !== undefined
         ? { selection: slideToggleRequest.selection, outcome: "added" as const }

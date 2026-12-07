@@ -60,7 +60,8 @@ import { Notice } from "@/components/ui/notice";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { EmptyState } from "@/components/ui/state-block";
 import { formatDateYMD, formatByteSize } from "@/lib/format";
-import { FormBadge, VerdictBadge, VisBadge } from "@/components/workflow-solidify/wf-shared";
+import { FormBadge, VisBadge } from "@/components/workflow-solidify/wf-shared";
+import { SkillVerificationBadge } from "@/components/settings/skill-verification-badge";
 import { ShareDialog } from "@/components/share/share-dialog";
 import { ShAudienceBadge } from "@/components/share/share-ui";
 import type { Audience } from "@/lib/content-share-api";
@@ -253,7 +254,7 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
     >
       <div className="legacy-ai-sa-chips">
         <ApprovalStateBadge state={isUpdate ? "update" : "pending"} />
-        {row.verdict ? <VerdictBadge verdict={row.verdict} /> : null}
+        <SkillVerificationBadge verdict={row.verdict} />
         {chips.map((c) => (
           <span key={c} className="bh-mono legacy-ai-wf-risk ui-badge ui-badge--outline">
             {c}
@@ -381,7 +382,7 @@ function RecipeRow({
         {r.sharedBy ? (
           <span className="legacy-ai-wf-shared ai-wf-by">{t("shared_by", { name: r.sharedBy })}</span>
         ) : null}
-        {r.verdict ? <VerdictBadge verdict={r.verdict} /> : null}
+        <SkillVerificationBadge verdict={r.verdict} />
         {!r.enabled ? (
           <span className="legacy-ai-wf-off ai-sa-chip is-muted">
             {t("status_disabled")}
@@ -447,6 +448,8 @@ export function TeamSkillsContent() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [impactGuard, setImpactGuard] = useState(false);
   const [enabledFlag, setEnabledFlag] = useState<boolean | null>(null); // null = unknown (loading).
+  // True once the team list has arrived; until then the page shows loading, never "0" or the empty state.
+  const [listLoaded, setListLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
@@ -472,6 +475,7 @@ export function TeamSkillsContent() {
       const teamRes = await listTeamSkills();
       setRows(teamRes.items ?? []);
       setImpactGuard(Boolean(teamRes.impact_guard_enabled));
+      setListLoaded(true);
       setError(null);
     } catch (e) {
       if (isWorkflowCreatorDisabled(e)) {
@@ -645,9 +649,9 @@ export function TeamSkillsContent() {
           <Notice tone="muted">
             {t("disabled_notice")}
           </Notice>
-        ) : busy && enabledFlag === null ? (
+        ) : !listLoaded && !error ? (
           <LoadingSkeleton label={t("loading")} />
-        ) : enabledFlag ? (
+        ) : enabledFlag && listLoaded ? (
           <>
             {pendingRows.length > 0 ? (
               <section className="legacy-ai-wf-approvals ai-wf-approvals" data-testid="wf-approval-section">

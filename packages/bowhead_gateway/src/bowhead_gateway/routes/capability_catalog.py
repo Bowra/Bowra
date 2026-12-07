@@ -23,6 +23,8 @@ _TOOL_FIELDS = (
     "stable_ref",
     "display_name",
     "description",
+    "display_name_zh",
+    "description_zh",
     "display_name_en",
     "description_en",
     "display_name_de",
@@ -36,6 +38,7 @@ _TOOL_FIELDS = (
     "risk",
     "selectable",
     "locked_reason",
+    "plugin_template",
 )
 
 

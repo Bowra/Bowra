@@ -8,7 +8,7 @@ Un Skill es un método reutilizable. La edición personal, el envío al equipo, 
 
 ## Usar un Skill personal o configurarlo para un Agent
 
-Abra **Skills y flujos → Mis Skills** para gestionar su versión personal. Una vez activada y sin problemas de importación pendientes, los Agents integrados de ejecución pueden leerla cuando sea necesario en conversaciones ordinarias; también puede pedirla por nombre. Guardarla o activarla no significa que se seleccione en todas las tareas, y leer sus instrucciones no habilita la ejecución de scripts.
+Abra **Skills → Mis Skills** para gestionar su versión personal. Una vez activada y sin problemas de importación pendientes, los Agents integrados de ejecución pueden leerla cuando sea necesario en conversaciones ordinarias; también puede pedirla por nombre. Guardarla o activarla no significa que se seleccione en todas las tareas, y leer sus instrucciones no habilita la ejecución de scripts.
 
 Para hacer de un Skill una dependencia persistente de un Agent, configúrelo directamente o mediante un Plugin seleccionado. Un Skill personal requiere que el Agent esté configurado como **Solo yo**. Para configurarlo en un Agent compartido, envíelo al equipo mediante los pasos siguientes. Una vez aprobado, activado y disponible para todo el equipo, elija la versión del equipo en la configuración del Agent y guarde y aplique o publique la versión del Agent. La aprobación no añade el Skill automáticamente a los Agents.
 

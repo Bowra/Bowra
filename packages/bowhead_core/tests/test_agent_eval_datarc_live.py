@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 from bowhead_bi_bridge.errors import BIAsyncTaskTimeout, BIConnectionError, BIPermissionError, BIValidationError, DatarcError
-from bowhead_bi_bridge.types import CutResult, DimensionMeta, DownloadDataResult, KeywordCandidate, KeywordRecall, MeasureMeta
+from bowhead_bi_bridge.types import CutResult, CutToken, DimensionMeta, DownloadDataResult, KeywordCandidate, KeywordRecall, MeasureMeta
 from bowhead_core.agent_eval_datarc import (
     DATARC_LIVE_ROUTE,
     DATARC_READER_METHODS,
@@ -720,6 +720,47 @@ async def test_two_questions_reporting_the_same_applied_semantics_are_different_
     first, second = (entry for entry in route.evidence()["datarc"] if entry["op"] == "query")
     assert first["semantics_digest"] != second["semantics_digest"]
     route.close()
+
+
+class _DefaultMeasureDatarc(FakeDatarc):
+    """Datarc that knows no measure in the question and adds its default one, as for 「新增会员数」."""
+
+    def __init__(self, *, columns: tuple[str, ...] = ("品牌", "营业额"), **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.columns = list(columns)
+
+    async def cut_question(self, *, datarc_workspace_id: str, member_uid: str, question: str) -> CutResult:
+        await super().cut_question(datarc_workspace_id=datarc_workspace_id, member_uid=member_uid, question=question)
+        return CutResult(tokens=[CutToken(word="新增会员", prop="unknown", unit_idx=0)])
+
+    async def download_data(self, *args: Any, **kwargs: Any) -> DownloadDataResult:
+        result = await super().download_data(*args, **kwargs)
+        result.columns = list(self.columns)
+        result.rows = [{column: row.get(column) for column in self.columns} for row in result.rows]
+        return result
+
+
+async def _result_digest(client: FakeDatarc, reference: str) -> str | None:
+    route = _run_scope(Resolver(_identity(client))).open_attempt(reference=reference, remaining_ms=lambda: 600_000)
+    router, _ = _router(route)
+    await _call(router, "bi_query", {"queries": [QUERY_TEXT]}, _eval_ctx(f"t_{reference}"))
+    query = next(entry for entry in route.evidence()["datarc"] if entry["op"] == "query")
+    route.close()
+    return query.get("result_digest")
+
+
+async def test_measures_the_tool_withheld_do_not_count_in_the_result_digest() -> None:
+    # 116, 2026-12-06: Datarc knew no measure in 「新增会员数」, added its defaults and returned other numbers on
+    # the other side. The Tool withheld those columns, so the Agent never had them: only what it got counts.
+    first = await _result_digest(_DefaultMeasureDatarc(rows=[{"品牌": "耐克", "营业额": 1.0}]), "aej_w1")
+    second = await _result_digest(_DefaultMeasureDatarc(rows=[{"品牌": "耐克", "营业额": 2.0}]), "aej_w2")
+    other_brand = await _result_digest(_DefaultMeasureDatarc(rows=[{"品牌": "阿迪", "营业额": 1.0}]), "aej_w3")
+    assert first is not None and first == second and first != other_brand
+    # Nothing delivered, nothing to compare.
+    assert await _result_digest(_DefaultMeasureDatarc(columns=("营业额",), rows=[{"营业额": 1.0}]), "aej_w4") is None
+    # A measure the Agent got still counts.
+    delivered = [await _result_digest(FakeDatarc(rows=[{"品牌": "耐克", "营业额": value}]), f"aej_w{value:.0f}") for value in (5.0, 6.0)]
+    assert delivered[0] != delivered[1]
 
 
 def _attempt(digests: tuple[tuple[str, str], ...], status: str = "passed") -> AttemptEvidence:

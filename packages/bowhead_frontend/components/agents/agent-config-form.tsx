@@ -32,7 +32,7 @@ import { MAX_PROMPT_CHARS_TEAM } from "@/lib/agent-prompt-budget";
 import { KNOWLEDGE_PLUGIN_ID } from "@/lib/agent-knowledge-sources";
 import { optionalSkillsNeedPrivateAudience } from "@/lib/agent-runtime-extensions";
 import { groupToolConnections, type ToolConnectionGroup } from "@/lib/agent-tool-connections";
-import { agentResourceCounts, keptOnlyToolRefs, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
+import { agentResourceCounts, keptOnlyReasonKey, keptOnlyToolRefs, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
 import { authoringSkillDescription, authoringSkillTitle } from "@/lib/skills-meta";
 import { localizedToolText } from "@/lib/tool-display";
 import { toolLabel } from "@/lib/tool-labels";
@@ -616,7 +616,12 @@ export function AgentConfigForm({
         ...group.tools.map(toolRow),
         ...(group.key === knowledgeGroupKey && knowledgeHome === "tools" && knowledgeRow ? [knowledgeRow] : []),
       ] })),
-      missing: missingTools.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={t("release_remove_to_publish")} action={!disabled ? <RemoveButton name={ref} onRemove={() => onChange(withListToggled(value, "toolRefs", ref))} /> : null} />),
+      missing: [
+        ...missingTools.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={t("release_remove_to_publish")} action={!disabled ? <RemoveButton name={ref} onRemove={() => onChange(withListToggled(value, "toolRefs", ref))} /> : null} />),
+        // Kept as selected but never offered again (turned off by the team, not provided here): said once, removable,
+        // and not counted, since the run leaves them out.
+        ...value.toolRefs.filter((ref) => facts.keptOnlyTools.has(ref)).map((ref) => <ConfigRow key={`kept-tool:${ref}`} title={toolLabel(ref).name} meta={toolT(keptOnlyReasonKey(catalog, ref))} action={!disabled ? <RemoveButton name={toolLabel(ref).name} onRemove={() => onChange(withListToggled(value, "toolRefs", ref))} /> : null} />),
+      ],
       connections: [
         ...selectedToolConnections.map((connection) => <ConfigRow key={`connection:${connection.id}`} title={connection.name} meta={toolConnectionSummary(connection)} action={!disabled ? <RemoveButton name={connection.name} onRemove={() => onChange(withToolConnectionToggled(value, connection))} /> : null}>
           <UsesContents summary={v2t("connection_contents")} tools={connection.tools.map((tool) => ({ ref: tool.stable_ref, name: localizedToolText(tool).name, risk: tool.risk }))} />
@@ -809,6 +814,7 @@ export function AgentConfigForm({
         }}
         personal={edit?.pickerPersonal}
         manageLinks={{ plugins: "/capabilities/plugins/", connections: teamConnectionsHref, skills: "/skills/", personal: "/connections/" }}
+        hiddenToolCount={keptOnlyToolRefs(catalog).size}
         onConfirm={applyStaged}
         onClose={() => picker.onOpenChange(false)}
       />

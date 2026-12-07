@@ -63,6 +63,7 @@ def _runtime() -> SimpleNamespace:
 @pytest.fixture(autouse=True)
 def _deployment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FEATURE_GOOGLE_WORKSPACE", "1")
+    monkeypatch.setenv("FEATURE_TAVILY_TOOLS", "1")
     monkeypatch.setattr(capability_resolver, "ToolRegistry", _Registry)
     monkeypatch.setattr(builtin_tool_grants, "BuiltinToolGrantStore", _NoGrants)
 
@@ -82,6 +83,18 @@ async def test_readiness_names_why_each_tool_cannot_run() -> None:
     assert state["bi_query"] == ("ready", None)
     assert {"web_search", "send_email", "web_crawl", WECOM_NOTIFY} <= team_unavailable_tools(readiness)
     assert not {"image_generate", "google_doc_write", "bi_query"} & team_unavailable_tools(readiness)
+
+
+async def test_tools_a_deployment_switch_leaves_out_are_not_in_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The switches each Tool's registration reads; the editors hide the same set (deployment_switched_off_tools)."""
+    monkeypatch.setenv("FEATURE_TAVILY_TOOLS", "0")
+    monkeypatch.setenv("BOWHEAD_WEB_FETCH", "0")
+    monkeypatch.setenv("FEATURE_KNOWLEDGE_MANAGEMENT_PLUGIN", "0")
+    readiness = await resolve_capability_readiness(_runtime(), "team_a")
+    for name in ("web_extract", "web_map", "web_crawl", "web_deep_research", "web_fetch", "kb_add_file"):
+        if name in readiness:
+            assert (readiness[name].state, readiness[name].reason) == ("not_in_deployment", "feature_off"), name
+    assert {"web_extract", "web_fetch"} <= capability_resolver.deployment_switched_off_tools()
 
 
 async def test_readiness_without_a_person_checks_team_and_deployment_only() -> None:

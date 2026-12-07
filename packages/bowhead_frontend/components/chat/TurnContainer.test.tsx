@@ -618,7 +618,7 @@ describe("TurnContainer composition (Phase 1.7-B)", () => {
       expect(disclosure).toBeTruthy();
       expectBefore(disclosure!, answerNode!);
       expect(container.textContent).not.toContain("verified");
-      expect(container.textContent).not.toContain("固化此流程");
+      expect(container.textContent).not.toContain("存为技能");
     });
 
     it("lets a durable archived cancellation override a stale completed card", () => {
@@ -669,7 +669,7 @@ describe("TurnContainer composition (Phase 1.7-B)", () => {
       expect(disclosure).toBeTruthy();
       expectBefore(disclosure!, answerNode!);
       expect(archived?.textContent).not.toContain("verified");
-      expect(archived?.textContent).not.toContain("固化此流程");
+      expect(archived?.textContent).not.toContain("存为技能");
     });
 
     it("same-turn HITL resume reopens a previously folded disclosure inline", async () => {
@@ -1020,7 +1020,7 @@ describe("TurnContainer composition (Phase 1.7-B)", () => {
       });
     }
     const chipOf = (c: HTMLElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => /固化此流程/.test(b.textContent || ""));
+      Array.from(c.querySelectorAll("button")).find((b) => (b.textContent || "").trim() === "存为技能");
 
     it("shows on a completed turn WITH steps even when runner.answer is empty (canvas-delivered)", () => {
       seedStep("t-chip-ok");
@@ -1079,7 +1079,7 @@ describe("TurnContainer composition (Phase 1.7-B)", () => {
     // Backend session distillation was already ready, but the frontend could not send session_id; users saw an independent
     // chip per turn and could save only one (capturing an overturned definition or half a workflow missing data retrieval).
     const sessionChipOf = (c: HTMLElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => /固化整段对话/.test(b.textContent || ""));
+      Array.from(c.querySelectorAll("button")).find((b) => /整段对话存为技能/.test(b.textContent || ""));
 
     it("多轮会话出「固化整段对话」并回传 sessionId", () => {
       seedStep("t-chip-session");

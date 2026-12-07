@@ -24,7 +24,7 @@ Die Kollegin oder der Kollege sollte den veröffentlichten Agent mit einem Konto
 
 ## Aktualisieren oder zurückziehen
 
-Speichern und veröffentlichen Sie eine neue Version, wenn sich das Verhalten ändert. Bestehende Nutzerinnen und Nutzer können die bisherige veröffentlichte Version weiterverwenden, bis die neue Version genehmigt und verfügbar ist. Heben Sie die Freigabe auf oder deaktivieren Sie den Agent, wenn er nicht mehr verwendet werden soll. Prüfen Sie vorher abhängige Skills und Abläufe.
+Speichern und veröffentlichen Sie eine neue Version, wenn sich das Verhalten ändert. Bestehende Nutzerinnen und Nutzer können die bisherige veröffentlichte Version weiterverwenden, bis die neue Version genehmigt und verfügbar ist. Heben Sie die Freigabe auf oder deaktivieren Sie den Agent, wenn er nicht mehr verwendet werden soll. Prüfen Sie vorher abhängige Skills.
 
 Nach der Bearbeitung eines Skills, den der Agent nutzt, ist keine neue Veröffentlichung nötig. Ab dem nächsten Aufruf verwendet der veröffentlichte Agent die zuletzt genehmigte Version eines Team-Skills bzw. die aktuelle Version Ihres persönlichen Skills.
 

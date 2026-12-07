@@ -28,6 +28,14 @@ const RETIRED = {
     "添加 MCP 工具": "添加连接",
     "添加 MCP 连接": "添加连接",
     添加内置服务: "添加连接",
+    新建工具: "添加连接",
+    创建工具: "添加连接",
+    // Skills pages PRD D5: a Skill is never a 流程 (workflow).
+    团队流程: "团队技能",
+    我的流程: "我的技能",
+    固化流程: "技能",
+    固化此流程: "存为技能",
+    可复用流程: "可复用的技能",
   },
   "en-US": {
     "Skills and Workflows": "Skills",
@@ -46,6 +54,11 @@ const RETIRED = {
     "Add MCP tool": "Add connection",
     "Add an MCP connection": "Add connection",
     "Add built-in service": "Add connection",
+    "New Tool": "Add connection",
+    "Team workflows": "Team Skills",
+    "My workflows": "My Skills",
+    "Bound workflow": "Bound Skill or Agent",
+    Solidify: "Save as Skill",
   },
 } as const;
 
@@ -54,6 +67,18 @@ const RETIRED = {
  * reworded; do not add keys.
  */
 const PENDING = new Set<string>([]);
+
+/**
+ * Namespaces read only by the /spike/workflow-solidify prototype page, which is not product UI. Product
+ * surfaces that grew out of it (the save card, the chat chip) use their own namespaces and are checked.
+ */
+const PROTOTYPE_PREFIXES = [
+  "workflow_solidify.card.",
+  "workflow_solidify.manage.",
+  "workflow_solidify.turn_card.",
+  "workflow_solidify.suggestions.",
+  "spike_workflow_solidify.",
+];
 
 type Catalog = { [key: string]: Catalog | string | number | boolean | null };
 
@@ -72,7 +97,7 @@ function strings(value: Catalog, prefix = "", out: [string, string][] = []): [st
 
 function retiredUses(catalog: Catalog, retired: Record<string, string>): string[] {
   return strings(catalog).flatMap(([path, text]) =>
-    PENDING.has(path)
+    PENDING.has(path) || PROTOTYPE_PREFIXES.some((prefix) => path.startsWith(prefix))
       ? []
       : Object.entries(retired)
           .filter(([word]) => text.includes(word))

@@ -76,7 +76,8 @@ export type CommentViewMode =
     mode: "write";
     /** The Composer's batch for a version of this file, if any. */
     batchFor: (artifactId: string) => CommentBatch | null;
-    onChange: (file: CommentFileRef, batch: CommentBatch | null) => void;
+    /** `replaces`: the version whose chip this batch takes over (the comments moved to a newer version). */
+    onChange: (file: CommentFileRef, batch: CommentBatch | null, replaces?: CommentFileRef) => void;
     onHandOff: () => void;
   }
   | { mode: "review"; review: { comments: ReviewComment[]; active?: number; origin: "sent" | "result" } };
@@ -501,8 +502,8 @@ export function CommentView({
       setMoving(true);
       try {
         const { batch: moved, unmatched } = await remapComments({ sessionId, batch, toArtifactId: target.artifactId });
-        writing.onChange(shown, null);
-        writing.onChange(target, moved);
+        // One Composer request: two in a row would leave only the second, and the old chip would stay.
+        writing.onChange(target, moved, shown);
         setNotice(unmatched.length
           ? t("moved_unmatched", { version: latest.version_no, numbers: numbers(unmatched) })
           : t("moved", { version: latest.version_no }));
@@ -807,7 +808,7 @@ export function CommentView({
         </div>
         <div className={styles.phoneBar}>
           <Button className={styles.touch} onClick={() => setListOpen(true)} aria-haspopup="dialog">
-            {items.length ? t("count", { count: items.length }) : t("panel_title")}
+            {items.length ? t("list_button", { count: items.length }) : t("panel_title")}
           </Button>
           {writing ? (
             <Button className={styles.touch} variant="primary" onClick={handOff}>

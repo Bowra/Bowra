@@ -304,8 +304,9 @@ export function SettingsPeople() {
 
   useEffect(() => {
     let cancelled = false;
+    // A reload keeps the identity it already verified until this read answers: clearing it first would withdraw
+    // every governance control, closing an open person's drawer, while the read runs. A failed read clears it below.
     setIdentityError(false);
-    setCurrentUserId("");
     void Promise.allSettled([fetchMe(), getAuthCapabilities()]).then(([meResult, capabilitiesResult]) => {
       if (cancelled) return;
       if (meResult.status === "fulfilled") {
@@ -315,6 +316,7 @@ export function SettingsPeople() {
         setSpaceAdminV2(meResult.value.capabilities?.space_admin_v2 === true);
         setCanViewCredits(meResult.value.credit_capabilities?.credits_read === true);
       } else {
+        setCurrentUserId("");
         setLocalDirectory(false);
         setSpaceAdminV2(false);
         setCanViewCredits(false);

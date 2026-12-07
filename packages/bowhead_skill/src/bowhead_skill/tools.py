@@ -829,7 +829,7 @@ def build_skill_tools(
             "error_kind": "skill_import_pending",
             "error": (
                 f"skill '{spec_name}' 是待处理的导入：清点发现它引用了这里不存在的工具/文件，尚未修正，"
-                "本轮不可读取或执行。请用户到 设置 → Skills 查看导入报告并修正后再用；不要重试。"
+                "本轮不可读取或执行。请用户到 能力中心 → 技能 查看导入报告并修正后再用；不要重试。"
             ),
         }
 
@@ -994,7 +994,7 @@ def build_skill_tools(
                         "在 body_raw（完整 SKILL.md）上修改，再用 skill_save_generated(body_md=<修改后的原文>, overwrite=true) 保存个人版；只改正文时省略 scripts。"
                         "改其他文件时用 files 逐文件补丁，path 取 package_files 里的路径（任何文件夹或根目录文件都可以）。"
                         if is_personal
-                        else "这是团队版。修改前必须在设置 → Skills 中使用「复制为我的」复制完整 bundle，再修改个人版并提交团队审批；不要直接调用 skill_save_generated 冒充修改团队版。"
+                        else "这是团队版。修改前必须在能力中心 → 技能 中使用「复制为我的」复制完整 bundle，再修改个人版并提交团队审批；不要直接调用 skill_save_generated 冒充修改团队版。"
                     )
             except OSError:
                 pass

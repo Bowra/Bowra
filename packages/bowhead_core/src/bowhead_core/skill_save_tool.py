@@ -77,7 +77,7 @@ def register_skill_save_tool(tool_registry: ToolRegistry) -> None:
                 return {
                     "ok": False,
                     "error": "team_skill_copy_required",
-                    "hint": "当前只有团队版，请在设置 → Skills 中先「复制为我的」，保留完整脚本和参考资料后再修改个人版。",
+                    "hint": "当前只有团队版，请在能力中心 → 技能 中先「复制为我的」，保留完整脚本和参考资料后再修改个人版。",
                 }
 
         turn_id = getattr(ctx, "turn_id", None)

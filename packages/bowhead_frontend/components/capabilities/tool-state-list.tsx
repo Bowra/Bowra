@@ -264,6 +264,7 @@ export function ToolDetails({
     <Dialog title={tool.label} onClose={onClose} variant="drawer">
       <div className={styles.details}>
         <p>{tool.blurb}</p>
+        {tool.agent_selectable === false ? <p className={styles.hint}>{r("helper_only_note")}</p> : null}
         {tool.risk === "external_write" || tool.risk === "destructive" ? (
           <p>
             <RiskTag risk={tool.risk} />

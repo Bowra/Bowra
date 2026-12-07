@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from dataclasses import asdict
 
@@ -347,3 +348,163 @@ async def test_native_call_diagnostics_preserve_tools_and_match_live_replay(mode
     if mode != "stream":
         assert first_timing["first_chunk_ms"] is None
         assert first_timing["first_text_ms"] is None
+
+
+class _Attempt:
+    async def confirmed_not_applied(self, *, evidence_code: str, evidence_digest: str) -> bool:
+        return True
+
+    async def complete(self, *, usage, response_digest: str) -> bool:
+        return True
+
+    async def unknown(self, *, reason_code: str) -> None:
+        pass
+
+
+class _PhysicalHook:
+    async def begin(self, spec):
+        return _Attempt()
+
+
+_PROVIDER_MESSAGE = "provider-message-sentinel"
+_ERROR_HEADERS = {"request-id": "req_failed_1"}
+
+
+def _error_body(error_type: str) -> dict:
+    return {"type": "error", "error": {"type": error_type, "message": _PROVIDER_MESSAGE}}
+
+
+_FAILED_CALLS = {
+    # the observed deployment an observed task: a helper's stream failed in 273 ms as an unknown outcome, and the log line naming the
+    # cause went with the next deploy.
+    "stream_http_500": (
+        "stream",
+        True,
+        httpx2.Response(500, json=_error_body("api_error"), headers=_ERROR_HEADERS),
+        {
+            "unknown_reason": "provider_response_unclassified",
+            "unknown_cause": "AnthropicCompatError",
+            "upstream_status": 500,
+            "upstream_error_type": "api_error",
+            "upstream_request_id": "req_failed_1",
+        },
+    ),
+    "stream_error_frame": (
+        "stream",
+        True,
+        httpx2.Response(
+            200,
+            text=f"event: error\ndata: {json.dumps(_error_body('overloaded_error'))}\n\n",
+            headers={"content-type": "text/event-stream", **_ERROR_HEADERS},
+        ),
+        {
+            "unknown_reason": "provider_response_unclassified",
+            "unknown_cause": "AnthropicCompatError",
+            "upstream_error_type": "overloaded_error",
+            "upstream_request_id": "req_failed_1",
+        },
+    ),
+    "invoke_transport_error": (
+        "invoke",
+        True,
+        RuntimeError(_PROVIDER_MESSAGE),
+        {"unknown_reason": "transport_unclassified_error", "unknown_cause": "RuntimeError"},
+    ),
+    "invoke_typed_rejection": (
+        "invoke",
+        False,
+        httpx2.Response(400, json=_error_body("invalid_request_error"), headers=_ERROR_HEADERS),
+        {"upstream_status": 400, "upstream_error_type": "invalid_request_error", "upstream_request_id": "req_failed_1"},
+    ),
+}
+_FAILURE_KEYS = ("unknown_reason", "unknown_cause", "upstream_status", "upstream_error_type", "upstream_error_code", "upstream_request_id")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_FAILED_CALLS))
+@respx.mock
+async def test_failed_call_timing_keeps_status_provider_ids_and_unknown_cause_without_text(case: str, monkeypatch) -> None:
+    from bowhead_router import physical_invocation_scope
+
+    mode, physical, reply, expected = _FAILED_CALLS[case]
+    respx.post("https://api.anthropic.com/v1/messages").mock(side_effect=reply if isinstance(reply, Exception) else (lambda _request: reply))
+    adapter = AnthropicCompatibleAdapter(base_url="https://api.anthropic.com", api_key="private-test-key", provider_name="p1")
+    providers = ProviderRegistry()
+    providers.load([ProviderConfig(name="p1", type="mock")])
+    providers._adapters["p1"] = adapter
+    router = Router(providers)
+    router.bind(AgentBinding(agent_type="lead", primary=("p1", "synthetic")))
+    profile = "lead" if mode == "stream" else "compute"
+    monkeypatch.setitem(
+        PROFILES, profile, SubagentProfile(name=profile, llm_agent_type="lead", tool_whitelist=(), system_prompt="Answer.", max_iterations=2)
+    )
+    saved = []
+
+    async def sink(event):
+        saved.append(json.loads(json.dumps(asdict(event))))
+
+    async def callback(_text):
+        pass
+
+    runner = SubagentRunner(router=router, tool_registry=ToolRegistry(), backend="legacy")
+    bus = TurnEventBus(log_sink=sink, persist_before_live=True)
+    ctx = ToolExecutionContext(workspace_id="w", member_uid="m", user_id="u", turn_id="t", datarc=None)
+    scope = physical_invocation_scope(_PhysicalHook()) if physical else contextlib.nullcontext()
+    try:
+        with scope, contextlib.suppress(Exception):
+            await runner.run(profile_name=profile, task="Answer.", parent_turn_id="t", parent_bus=bus, parent_ctx=ctx, stream_callback=callback)
+    finally:
+        await adapter.close()
+        await bus.close()
+
+    timings = [event["payload"] for event in saved if event["event_type"] == "llm.call_timing"]
+    assert timings and timings[0]["ok"] is False
+    first = timings[0]
+    assert first["mode"] == mode
+    assert first["failure_kind"] == ("unknown" if physical else "request_rejected")
+    assert {key: first[key] for key in _FAILURE_KEYS if key in first} == expected
+    assert _PROVIDER_MESSAGE not in json.dumps(timings) and "private-test-key" not in json.dumps(timings)
+
+
+@pytest.mark.unit
+def test_call_failure_fields_keep_only_bounded_identifiers() -> None:
+    from bowhead_core.llm_failure import call_failure_fields
+    from bowhead_router.errors import InvocationOutcomeUnknownError, LLMTargetFailure, ProviderFailureKind
+
+    def unknown(**failure: object) -> InvocationOutcomeUnknownError:
+        record = LLMTargetFailure(
+            provider="p1",
+            model="m",
+            provider_family="anthropic_compatible",
+            mode="stream",
+            target_index=1,
+            attempt=1,
+            kind=ProviderFailureKind.UPSTREAM,
+            retryable=False,
+            **failure,
+        )
+        try:
+            try:
+                raise ValueError(_PROVIDER_MESSAGE)
+            except ValueError:
+                raise InvocationOutcomeUnknownError("provider_response_unclassified", failure=record)  # noqa: B904 — the context is the cause
+        except InvocationOutcomeUnknownError as exc:
+            return exc
+
+    assert call_failure_fields(unknown(status_code=502, upstream_error_code="E" * 60)) == {
+        "unknown_reason": "provider_response_unclassified",
+        "unknown_cause": "ValueError",
+        "upstream_status": 502,
+        "upstream_error_code": "E" * 48,
+    }
+    assert call_failure_fields(
+        unknown(
+            status_code=700,
+            upstream_error_type="see https://example.com/leak",
+            upstream_error_code="sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
+            upstream_request_id="req 1",
+        )
+    ) == {"unknown_reason": "provider_response_unclassified", "unknown_cause": "ValueError"}
+    assert call_failure_fields(InvocationOutcomeUnknownError("durable_invocation_fenced")) == {"unknown_reason": "durable_invocation_fenced"}
+    assert call_failure_fields(RuntimeError(_PROVIDER_MESSAGE)) == {}

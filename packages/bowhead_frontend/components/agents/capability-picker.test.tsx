@@ -6,6 +6,9 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
+
+// The Tools tab's note links to the Tools page through the app router.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/agents/", useSearchParams: () => new URLSearchParams() }));
 import type { PickerPlugin } from "@/components/ui/resource-picker";
 import type { AgentAuthoringSkill, AgentAuthoringTool } from "@/lib/agents-api";
 import { NARROW_SHEET_MEDIA_QUERY } from "@/components/ui/sheet";
@@ -209,6 +212,18 @@ describe("CapabilityPicker", () => {
     fireEvent.click(cancels[index]);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("says on the Tools tab that team-off and unprovided Tools are left out, only when the catalog left some out", () => {
+    renderPicker({ hiddenToolCount: 2 });
+    expect(screen.queryByText("团队关闭的工具和本部署没有提供的工具不在这里。")).toBeNull();
+    openTab("工具");
+    expect(screen.getByText(/团队关闭的工具和本部署没有提供的工具不在这里。/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "在工具页查看全部" }).getAttribute("href")).toBe("/capabilities/tools/");
+    cleanup();
+    renderPicker();
+    openTab("工具");
+    expect(screen.queryByRole("link", { name: "在工具页查看全部" })).toBeNull();
   });
 
   it("加入 with nothing staged only closes", () => {

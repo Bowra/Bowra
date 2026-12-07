@@ -391,6 +391,33 @@ describe("SettingsPeople", () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the person's drawer open, with what was typed, while the page reloads after a change", async () => {
+    arrangeCommon();
+    window.history.replaceState({}, "", "/team/settings/people/?member=u_member");
+    vi.mocked(fetchAdminMembers).mockResolvedValue(members);
+    vi.mocked(fetchMe).mockResolvedValue(baseMe);
+    vi.mocked(fetchMemberWorkspaceGrants).mockResolvedValue({
+      user_id: "u_member",
+      items: [
+        { workspace_id: "ws_sales", name: "Sales", description: null, status: "active", role: "member", joined_at: "2026-07-02T00:00:00Z", admin_count: 1 },
+        { workspace_id: "ws_ops", name: "Ops", description: null, status: "active", role: null, joined_at: null, admin_count: 1 },
+      ],
+    });
+    renderIntl(<PeopleWithHead />);
+    const drawer = await screen.findByRole("dialog", { name: "Member" });
+    const role = await within(drawer).findByRole("combobox", { name: "Sales 的空间角色" });
+    const addField = within(drawer).getByRole("combobox", { name: "添加到空间" }) as HTMLInputElement;
+    fireEvent.change(addField, { target: { value: "Op" } });
+    // The page re-reads who is signed in after every change; that read must not close the drawer while it runs.
+    vi.mocked(fetchMe).mockReturnValue(new Promise<MeUser>(() => {}));
+    fireEvent.change(role, { target: { value: "admin" } });
+    await waitFor(() => expect(upsertMemberWorkspaceGrant).toHaveBeenCalledWith("u_member", "ws_sales", "admin"));
+    await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("dialog", { name: "Member" })).toBe(drawer);
+    expect(addField.isConnected).toBe(true);
+    expect(addField.value).toBe("Op");
+  });
+
   it("does not open member grants from a link without governance access", async () => {
     arrangeCommon();
     window.history.replaceState({}, "", "/team/settings/people/?member=u_other");

@@ -552,6 +552,8 @@ async def test_tools_this_deployment_lacks_are_hidden_but_kept(monkeypatch) -> N
     monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", no_team_tools)
     monkeypatch.setattr(resource_disable, "load_disable_state", nothing_turned_off)
 
+    monkeypatch.setenv("FEATURE_TAVILY_TOOLS", "1")
+
     async def build(google: str):
         monkeypatch.setenv("FEATURE_GOOGLE_WORKSPACE", google)
         return await SubagentAuthoringCatalogService().build(
@@ -571,3 +573,45 @@ async def test_tools_this_deployment_lacks_are_hidden_but_kept(monkeypatch) -> N
     with pytest.raises(TeamSubagentValidationError) as refused:
         validate_tool_refs(["google_doc_write"], catalog=catalog, require_selectable=True)
     assert (refused.value.code, refused.value.tool_ref) == ("tool_not_in_deployment", "google_doc_write")
+
+
+async def test_tools_a_deployment_does_not_register_are_hidden_like_switched_off_ones(monkeypatch) -> None:
+    """116 without the Tavily web Tools: editors offered 读取网页 and three more that never run (Tools page gap G1)."""
+    from bowhead_core.team_subagent_validation import TeamSubagentValidationError, validate_tool_refs
+
+    from bowhead_core import resource_disable
+
+    async def no_team_tools(_team_id, _store):
+        return [], {}
+
+    async def nothing_turned_off(_db_path, _team_id, _user_id):
+        return resource_disable.DisableState()
+
+    monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", no_team_tools)
+    monkeypatch.setattr(resource_disable, "load_disable_state", nothing_turned_off)
+    monkeypatch.setenv("FEATURE_GOOGLE_WORKSPACE", "1")
+    monkeypatch.setenv("FEATURE_TAVILY_TOOLS", "0")
+    monkeypatch.setenv("BOWHEAD_WEB_FETCH", "0")
+
+    catalog = await SubagentAuthoringCatalogService().build(
+        store=SimpleNamespace(db_path="core.db"), team_id="team_a", actor_user_id="user_a", actor_active=True, mcp_entitled=True
+    )
+
+    absent = {"web_extract", "web_map", "web_crawl", "web_deep_research", "web_fetch"}
+    assert absent <= set(catalog.deployment_absent_refs)
+    assert not any(catalog.tools_by_ref[ref].discoverable for ref in absent)
+    assert catalog.tools_by_ref["web_search"].discoverable is True
+    # An Agent that already has one keeps it; a new pick is refused with the reason the editors explain.
+    validate_tool_refs(["web_crawl"], catalog=catalog, require_selectable=True, existing_tool_refs=["web_crawl"])
+    with pytest.raises(TeamSubagentValidationError) as refused:
+        validate_tool_refs(["web_crawl"], catalog=catalog, require_selectable=True)
+    assert (refused.value.code, refused.value.tool_ref) == ("tool_not_in_deployment", "web_crawl")
+
+
+def test_only_tools_custom_agents_can_be_given_are_selectable() -> None:
+    from bowhead_core.subagent_authoring_catalog import custom_agent_selectable_tools
+
+    selectable = custom_agent_selectable_tools()
+    assert {"web_search", "python_sandbox"} <= selectable
+    # Built-in helpers use these; the Tools page labels them and no editor offers them.
+    assert not {"get_current_user", "skill_save_generated", "edit_chart", "skill_read"} & selectable

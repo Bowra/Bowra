@@ -71,7 +71,7 @@ vi.mock("@/lib/use-app-router", () => ({
 vi.mock("@/components/canvas/sections/create-tool-card", () => ({
   CreateToolCard: ({ onClose }: { onClose: () => void }) => (
     <div>
-      <button type="button" onClick={onClose}>关闭新建工具</button>
+      <button type="button" onClick={onClose}>关闭添加连接</button>
       <input aria-label="测试字段" />
     </div>
   ),

@@ -115,6 +115,8 @@ export interface CapabilityPickerProps {
   /** My connections: never staged; their detail is the caller's editor. `unavailableNote` replaces the items. */
   personal?: { items: PickerPersonalItem[]; renderDetail: (id: string) => ReactNode; unavailableNote?: string | null };
   manageLinks?: { plugins?: string; connections?: string; skills?: string; personal?: string };
+  /** How many built-in Tools the catalog leaves out (turned off by the team, not provided here); the Tools tab says so. */
+  hiddenToolCount?: number;
   onConfirm: (staged: CapabilityPickerStaged) => void;
   onClose: () => void;
 }
@@ -484,6 +486,7 @@ export function CapabilityPicker({
   selected,
   personal,
   manageLinks,
+  hiddenToolCount = 0,
   onConfirm,
   onClose,
 }: CapabilityPickerProps) {
@@ -1277,6 +1280,11 @@ export function CapabilityPicker({
         <EmptyState kind="empty" layout="list" title={t("empty_title")} announce="off" />
       )}
       {listManage ? <AppLink className={styles.manage} href={listManage.href}>{listManage.label}</AppLink> : null}
+      {tab === "tools" && hiddenToolCount > 0 ? (
+        <p className={`${styles.hint} ${styles.hiddenNote}`}>
+          {t("tools_hidden_note")} <AppLink className={styles.manage} href="/capabilities/tools/">{t("tools_hidden_link")}</AppLink>
+        </p>
+      ) : null}
     </div>
   );
   const detailView = (

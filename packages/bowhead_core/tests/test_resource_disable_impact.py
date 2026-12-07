@@ -29,7 +29,8 @@ async def _db(tmp_path) -> str:
             ("ts_other", "other", {"tool_refs": ["bi_query"]}),
             ("ts_builtin", "builtin", {"tool_refs": [], "builtin_plugin_ids": ["builtin:web-research"]}),
             # An external Tool, and a malformed Plugin selection that must not hide the rest of the team.
-            ("ts_external", "external", {"tool_refs": ["teammcp.ibt_src.read_rows"], "capability_ids": ["not-a-plugin"]}),
+            # skill_read is an internal part, not an external Tool, so external usage never lists it.
+            ("ts_external", "external", {"tool_refs": ["teammcp.ibt_src.read_rows", "skill_read"], "capability_ids": ["not-a-plugin"]}),
         ]
         for agent_id, name, definition in agents:
             await db.execute("INSERT INTO team_subagent VALUES (?,'t1',?,?,'enabled',?)", (agent_id, name, name.title(), f"arv_{agent_id}"))

@@ -7,8 +7,9 @@ import contextlib
 import copy
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
+from bowhead_core.access_control import EvalAccessControlStore
 from bowhead_core.agent_eval_service import EvalAttemptOutput, EvalAttemptRequest
 from bowhead_core.agent_execution_binding import AgentExecutionBindingStore
 from bowhead_core.events import OrchestratorEvent, TurnEventBus
@@ -17,19 +18,6 @@ from bowhead_core.tool_registry import ToolExecutionContext
 
 class EvalToolContextFactory(Protocol):
     async def build(self, request: EvalAttemptRequest) -> ToolExecutionContext: ...
-
-
-@dataclass(frozen=True, slots=True)
-class _EvalAccessControlStore:
-    """Expose only permission decisions; Eval denials must not write production audit."""
-
-    delegate: object
-
-    async def explain_decision(self, *args: Any, **kwargs: Any) -> Any:
-        return await self.delegate.explain_decision(*args, **kwargs)  # type: ignore[attr-defined]
-
-    async def record_runtime_denied(self, *args: Any, **kwargs: Any) -> None:
-        return None
 
 
 class _EvalConnectorSentinel:
@@ -245,7 +233,7 @@ def _isolated_context(
         role="analyst",
         team_id=request.run.subject.team_id,
         access_context=copy.deepcopy(source.access_context),
-        access_control_store=(_EvalAccessControlStore(access_store) if access_store is not None else None),
+        access_control_store=(EvalAccessControlStore(access_store) if access_store is not None else None),
         granted_team_subagent_ids=(frozenset(source.granted_team_subagent_ids) if source.granted_team_subagent_ids is not None else None),
         granted_team_skill_ids=(frozenset(source.granted_team_skill_ids) if source.granted_team_skill_ids is not None else None),
         active_datarc_project="eval_fixture",

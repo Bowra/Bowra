@@ -1215,6 +1215,10 @@
 :root:root .legacy-ai-tools-picker-option strong {
   font-weight: 600;
 }
+/* An option without a mark (MCP 服务, OpenAPI 文档, Shopify) uses the whole row, not the 44px mark column */
+:root:root .legacy-ai-tools-picker-option > span:only-child {
+  grid-column: 1 / -1;
+}
 :root:root .legacy-ai-tools-picker-desc {
   margin-top: 2px;
   color: var(--c-ink-3);
@@ -2131,6 +2135,11 @@
 :root:root .legacy-skill-drawer-team-done {
   color: var(--c-pos);
   font-size: var(--fs-sm);
+}
+/* Notes placed directly under the drawer head (scripts off, personal use, team live edit) take the head's 22 px side
+ * padding, like the team bar below them; without it they touched the drawer's edge. */
+:root:root :is(.sset .drawer, .sset.legacy-skill-drawer-hosted) > .drawer-note {
+  padding-inline: 22px;
 }
 
 

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "@/messages/en-US.json";
 import zhMessages from "@/messages/zh-CN.json";
 import { ArtifactPreview } from "./artifact-preview";
-import { readPresentationHandoff } from "./presentation-edit/handoff";
+import { isPresentationEditing, readPresentationHandoff } from "./presentation-edit/handoff";
 
 const { pdfGetDocument } = vi.hoisted(() => ({
   pdfGetDocument: vi.fn(),
@@ -48,6 +48,14 @@ vi.mock("./presentation-edit/presentation-editor", async () => {
     }),
   };
 });
+
+vi.mock("./comments/comment-view", () => ({
+  CommentView: (props: { onExit: (exit: { page: number; artifactId: string; close: boolean }) => void }) => (
+    <div data-testid="comment-view-stub">
+      <button type="button" onClick={() => props.onExit({ page: 1, artifactId: "art_deck", close: false })}>leave comments</button>
+    </div>
+  ),
+}));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => {
@@ -657,6 +665,27 @@ describe("ArtifactPreview", () => {
     fireEvent.click(within(await screen.findByTestId("presentation-editor-stub")).getByRole("button", { name: "leave" }));
     await waitFor(() => expect(screen.queryByTestId("presentation-editor-stub")).not.toBeInTheDocument());
     expect(screen.getByRole("dialog", { name: "deck.pptx" })).toBeInTheDocument();
+  });
+
+  it("keeps a deck's viewer while it is in comment mode, as for the editor (116, 1.8.31)", async () => {
+    pdfGetDocument.mockImplementation(() => ({ promise: new Promise(() => undefined), destroy: vi.fn().mockResolvedValue(undefined) }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 })));
+    render(
+      <ArtifactPreview fileId="art_deck" filename="deck.pptx" mime="application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        profile="pptx" preview={null} resultRole="deliverable" downloadHref="/api/v1/files/art_deck"
+        capabilities={new Set(["download", "comment_in_chat"] as const)}
+        presentationEdit={{ sessionId: "s_1", onOpenVersion: vi.fn(), comments: { referenced: {}, onChange: vi.fn(), onHandOff: vi.fn() } }} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "comment" }));
+    await screen.findByTestId("comment-view-stub");
+    // A newer version makes the Results list drop this one for a moment; the registered viewer stays mounted
+    // (data-tab-files), so the comment view and the note being written survive.
+    expect(isPresentationEditing("art_deck")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "leave comments" }));
+    await waitFor(() => expect(screen.queryByTestId("comment-view-stub")).not.toBeInTheDocument());
+    expect(isPresentationEditing("art_deck")).toBe(false);
   });
 
   it("offers 引用这一页 under each page of a deck as a toggle that follows the Composer", async () => {

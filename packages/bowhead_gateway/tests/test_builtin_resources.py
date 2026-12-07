@@ -134,8 +134,13 @@ async def test_a_builtin_group_switch_sets_every_tool_of_the_plugin(context):
 async def test_high_risk_tool_needs_acknowledgement_to_turn_on(context):
     admin, member, _store = context
     tools = {item["name"]: item for item in (await member.get("/api/v1/builtin-tools")).json()["tools"]}
-    # Tools this deployment does not offer (the Google writes while FEATURE_GOOGLE_WORKSPACE is off) are not listed.
-    assert set(tools) == USER_VISIBLE_TOOLS - {"google_doc_write", "google_sheet_write", "google_slides_write"}
+    # Tools this deployment does not offer (the Google writes while FEATURE_GOOGLE_WORKSPACE is off, the Tavily web
+    # Tools while FEATURE_TAVILY_TOOLS is off) are not listed.
+    google = {"google_doc_write", "google_sheet_write", "google_slides_write"}
+    assert set(tools) == USER_VISIBLE_TOOLS - google - {"web_extract", "web_map", "web_crawl", "web_deep_research"}
+    # Only built-in helpers use these; the Tools page labels them and no editor offers them.
+    assert (tools["get_current_user"]["agent_selectable"], tools["skill_save_generated"]["agent_selectable"]) == (False, False)
+    assert tools["web_search"]["agent_selectable"] is True
     # The Plugins page says the Google delivery Plugin is not provided here, instead of a bare "not ready".
     plugins = {item["name"]: item for item in (await member.get("/api/v1/builtin-plugins")).json()["plugins"]}
     assert (plugins["google-delivery"]["not_in_deployment"], plugins["google-delivery"]["ready"]) == (True, False)

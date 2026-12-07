@@ -19,12 +19,11 @@ from typing import Any
 import anyio
 from bowhead_core.skill_import.hook import apply_import_inventory
 from bowhead_core.skill_import.inventory import BundleInventory, Component, ResolutionSources, decode_zip_member_name, sanitize_path
-from bowhead_core.skill_upload import SkillUploadError, validate_and_extract
+from bowhead_core.skill_upload import MAX_SKILL_SIZE, SkillUploadError, validate_and_extract
 from fastapi import HTTPException, Request
 
 logger = logging.getLogger(__name__)
 
-_MAX_SKILL_ZIP_BYTES = 16 * 1024 * 1024
 # Land only in personal scope: chat ZIPs use scope=personal; team/space knowledge bundles skip indexing capability components per decision ④,
 # but **never** silently create personal skills for uploaders (review P2: team-KB upload side effects landed in private accounts without UI notice).
 _LANDING_SCOPES = frozenset({"personal"})
@@ -63,7 +62,7 @@ def _skill_subtree_zip(zf: zipfile.ZipFile, inv: BundleInventory, comp: Componen
                 raise _SubtreeError("E_SKILL_DUPLICATE_MEMBER")
             seen.add(inner)
             total += int(info.file_size)
-            if total > _MAX_SKILL_ZIP_BYTES:
+            if total > MAX_SKILL_SIZE:
                 raise _SubtreeError("E_SKILL_TOO_LARGE")
             with zf.open(info) as fh:
                 out.writestr(inner, fh.read())

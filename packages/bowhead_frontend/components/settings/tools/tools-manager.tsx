@@ -1622,7 +1622,7 @@ export function ToolsManager() {
           <span className="legacy-ai-tools-picker-icon"><DatarcMark /></span><span><strong>{t("datarc_tools_title")}</strong><span className="legacy-ai-tools-picker-desc">{t("datarc_desc")}</span></span>
         </button> : null}
         {powerbiMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setPowerbiCreateRequest((value) => value + 1); }}>
-          <span className="legacy-ai-tools-picker-icon"><PowerBiMark /></span><span><strong>Power BI</strong><span className="legacy-ai-tools-picker-desc">{english ? "Connect a semantic model for selected Agents." : "连接语义模型，按需分配给 Agent。"}</span></span>
+          <span className="legacy-ai-tools-picker-icon"><PowerBiMark /></span><span><strong>Power BI</strong><span className="legacy-ai-tools-picker-desc">{english ? "Connect a semantic model for selected Agents." : "连接语义模型，按需分配给智能体。"}</span></span>
         </button> : null}
         {shopifyMatchesPicker ? <button type="button" className="legacy-ai-tools-picker-option" onClick={() => { closePicker(); setKind("all"); setShopifyCreateRequest((value) => value + 1); }}>
           <span><strong>Shopify</strong><span className="legacy-ai-tools-picker-desc">{shopifyText("picker_desc")}</span></span>

@@ -1774,3 +1774,84 @@ class AccessControlStore:
             if await cur.fetchone():
                 return
         raise ValueError("not_workspace_member")
+
+
+class EvalAccessControlStore:
+    """An Agent evaluation's view of the access store: every read, no writes.
+
+    An evaluation decides permissions exactly as chat does, but its denials must not
+    write production audit rows and it never changes access. Every public member of
+    ``AccessControlStore`` is in exactly one set below, which a test enforces, so a new
+    member is classified before an evaluation can reach it. The narrow view this
+    replaces exposed one read; production code that read anything else (the database
+    path, batch decisions) failed in every evaluation without anyone noticing.
+    """
+
+    READS = frozenset(
+        {
+            "db_path",
+            "get_policy_epoch",
+            "list_groups",
+            "get_group",
+            "list_group_members",
+            "get_group_member",
+            "principal_group_scopes",
+            "principal_group_ids",
+            "get_resource_grant",
+            "list_resource_grants",
+            "page_resource_grants",
+            "active_grant_targets",
+            "granted_resource_ids",
+            "matching_grants",
+            "has_active_allowlist",
+            "explain_decision",
+            "explain_decisions",
+            "is_allowed",
+        }
+    )
+    # Best-effort audit rows: an evaluation's denials are recorded in its own evidence instead.
+    SKIPPED_AUDIT_WRITES = frozenset({"record_runtime_denied", "record_runtime_denial_summary"})
+    # Access changes and setup an evaluation never makes: not available on this view.
+    REFUSED = frozenset(
+        {
+            "set_terminal_auth_fence_enabled",
+            "initialize",
+            "bump_policy_epoch",
+            "create_group",
+            "add_group_member",
+            "remove_group_member",
+            "create_or_update_resource_grant",
+            "revoke_resource_grant",
+            "write_file_share",
+            "revoke_grants_for_resource",
+            "set_audience_tx",
+        }
+    )
+
+    __slots__ = ("delegate",)
+
+    def __init__(self, delegate: Any) -> None:
+        self.delegate = delegate
+
+    def __getattr__(self, name: str) -> Any:
+        if name in EvalAccessControlStore.READS:
+            return getattr(self.delegate, name)
+        if name in EvalAccessControlStore.SKIPPED_AUDIT_WRITES:
+            return _skip_audit_write
+        raise AttributeError(name)
+
+
+async def _skip_audit_write(*_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def authoritative_access_store(store: Any) -> AccessControlStore | None:
+    """The real access store behind ``store``: itself, or an evaluation view's; None for anything else.
+
+    Gates that open the core database themselves accept only the real store, so a forged object
+    cannot point them elsewhere. An evaluation's view is unwrapped here, and only here.
+    """
+
+    if type(store) is EvalAccessControlStore:
+        store = store.delegate
+    return store if type(store) is AccessControlStore else None

@@ -219,7 +219,9 @@ class TestFrenchCatalog:
     def test_real_french_errors_render_native_copy_and_reference(self) -> None:
         cat = load_error_catalog(default_error_catalog_dir())
         assert cat.render("E_PERMISSION_DENIED", "fr-FR") == "Vous n’avez pas l’autorisation d’effectuer cette action."
-        assert cat.render("E_SKILL_TOO_LARGE", "fr-FR", max_mb=32) == "La taille totale du Skill dépasse 32 Mo."
+        assert cat.render("E_SKILL_TOO_LARGE", "fr-FR", max_mb=32) == (
+            "Le Skill décompressé dépasse 32 MB. Retirez des fichiers du paquet et réessayez."
+        )
         assert cat.render("E_INTERNAL", "fr-FR", trace_id="trace-example") == (
             "Une erreur interne est survenue. Réessayez dans un instant (référence : trace-example)."
         )
@@ -256,5 +258,7 @@ def test_spanish_catalog_matches_runtime_codes_and_parameters() -> None:
         expected = {(name, spec, conversion) for _, name, spec, conversion in formatter.parse(english[code]) if name}
         assert fields == expected, code
         assert not re.search(r"[\u3400-\u9fff]", message), code
-    assert catalog.render("E_SKILL_TOO_LARGE", "es-ES", max_mb=32) == "El tamaño total del Skill supera los 32 MB."
+    assert catalog.render("E_SKILL_TOO_LARGE", "es-ES", max_mb=32) == (
+        "La habilidad descomprimida supera los 32 MB. Quite archivos del paquete y vuelva a intentarlo."
+    )
     assert catalog.render("E_INTERNAL", "es-ES", trace_id="ref-123").endswith("(referencia: ref-123).")

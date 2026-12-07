@@ -258,6 +258,19 @@
   margin-left: 12px;
   vertical-align: middle;
 }
+/* The Tools page count names its parts, so it may wrap instead of overflowing a narrow toolbar. */
+.toolbarCountLong {
+  white-space: normal;
+  text-align: end;
+}
+/* Copies of a connection's Tools that a Team Plugin added: a labelled run, indented under the connection. */
+.subgroupRow td {
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.subgroupItem {
+  padding-inline-start: 28px;
+}
 .groupNoteInline {
   margin-left: 12px;
   color: var(--c-ink-4);

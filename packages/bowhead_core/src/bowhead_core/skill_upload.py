@@ -5,7 +5,7 @@ PRD § 6 安全 & 验证
     - Body ≤ 256 KB
     - scripts/ 下**入口脚本**（后缀 ∈ entry_extensions）ast.parse 语法通过；
       其余文件按**数据文件**放行（schema / 模板 / 词表…），拒符号链与可执行 magic
-    - 单文件 ≤ 1 MB；Total ≤ 16 MB
+    - ZIP upload ≤ 40 MiB, unpacked package ≤ 32 MiB, files in scripts/ ≤ 1 MiB each
     - Per-user 最多 30 个；总存储 ≤ 100 MB
 
 Two entrypoints:
@@ -55,7 +55,11 @@ logger = logging.getLogger(__name__)
 # headroom. Old limits **fell below real skills**: canvas-design bundle 5,553,923 B exceeds 5 MB;
 # claude-api SKILL.md 85,701 B already reaches 84% of old 100 KB; docx/pptx/xlsx
 # scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd 242,277 B exceeds old 200 KB.
-MAX_SKILL_SIZE = 16 * 1024 * 1024  # 16 MB (~3× largest real skill, 5.55 MB).
+MAX_SKILL_UPLOAD_BYTES = 40 * 1024 * 1024
+MAX_SKILL_SIZE = 32 * 1024 * 1024
+MAX_SKILL_ENTRIES = 2000
+MAX_SKILL_DIRECTORY_DEPTH = 16
+MAX_SKILL_PATH_BYTES = 1024
 MAX_BODY_SIZE = 256 * 1024  # 256 KB (3× largest real SKILL.md, 85.7 KB).
 MAX_SCRIPT_SIZE = 1024 * 1024  # 1 MB per file (entry scripts and data files share limit).
 MAX_USER_SKILLS = 30
@@ -415,8 +419,8 @@ def validate_and_save_generated(
 
 def uploaded_skill_name(data: bytes, filename: str) -> str | None:
     """在写入用户目录前解析上传包身份，供异步授权使用；ZIP 仍经过解压边界检查。"""
-    if len(data) > MAX_SKILL_SIZE:
-        raise SkillUploadError(code="E_SKILL_TOO_LARGE", max_mb=MAX_SKILL_SIZE // 1024 // 1024)
+    if len(data) > MAX_SKILL_UPLOAD_BYTES:
+        raise SkillUploadError(code="E_SKILL_UPLOAD_TOO_LARGE", max_mb=MAX_SKILL_UPLOAD_BYTES // 1024 // 1024)
     if filename.lower().endswith(".zip"):
         with tempfile.TemporaryDirectory(prefix="skill-inspect-") as tmp:
             source = _extract_zip(data, Path(tmp))
@@ -440,14 +444,13 @@ def validate_and_extract(
     existing_user_skills: 现有 user skill 的 name → size_bytes 映射（仅
     user_upload/user_generated），语义同 validate_and_save_generated.
     """
-    # Count/storage checks unified in _check_user_quota once name known (see validate_and_save_generated
-    # matching comment; ≤5MB extraction cost acceptable).
+    # Check count and storage after resolving the Skill name so replacements are counted once.
     existing_skills = dict(existing_user_skills)
     # 1. Size precheck.
-    if len(data) > MAX_SKILL_SIZE:
+    if len(data) > MAX_SKILL_UPLOAD_BYTES:
         raise SkillUploadError(
-            code="E_SKILL_TOO_LARGE",
-            max_mb=MAX_SKILL_SIZE // 1024 // 1024,
+            code="E_SKILL_UPLOAD_TOO_LARGE",
+            max_mb=MAX_SKILL_UPLOAD_BYTES // 1024 // 1024,
         )
 
     # 2. Dispatch by filename suffix: .zip / .md / .markdown.
@@ -530,9 +533,6 @@ def _check_user_quota(
         )
 
 
-_MAX_ZIP_ENTRIES = 2000
-
-
 def _extract_zip(data: bytes, tmp_dir: Path) -> Path:
     """解压到 tmp_dir. 返回含 SKILL.md 的目录（可能是 tmp_dir 本身或唯一子目录）."""
     try:
@@ -544,10 +544,10 @@ def _extract_zip(data: bytes, tmp_dir: Path) -> Path:
     # can create GB-scale temp files (disk DoS). Reject declared extraction size above bundle cap before disk writes;
     # cap entry count against inode exhaustion too. zipfile read caps at declared file_size, trustworthy as upper bound.
     infos = zf.infolist()
-    if len(infos) > _MAX_ZIP_ENTRIES:
+    if len(infos) > MAX_SKILL_ENTRIES:
         raise SkillUploadError(
             code="E_SKILL_ZIP_TOO_MANY_ENTRIES",
-            max_entries=_MAX_ZIP_ENTRIES,
+            max_entries=MAX_SKILL_ENTRIES,
         )
     declared_total = sum(i.file_size for i in infos)
     if declared_total > MAX_SKILL_SIZE:
@@ -631,6 +631,10 @@ def _validate_skill_dir(skill_dir: Path) -> ValidatedSkill:
         if kw in description.lower() or kw in body.lower():
             warnings.append(f"内容含敏感关键词 '{kw}'，确认是否是描述性提及")
 
+    total_size = _full_bundle_size(skill_dir)
+    if total_size > MAX_SKILL_SIZE:
+        raise SkillUploadError(code="E_SKILL_TOO_LARGE", max_mb=MAX_SKILL_SIZE // 1024 // 1024)
+
     # Optional scripts/; allowed_ext follows flag: OFF→{'.py'}, byte-identical.
     allowed_ext = entry_extensions()
     # All known entry extensions (flag-independent) distinguish currently disallowed entries
@@ -638,17 +642,10 @@ def _validate_skill_dir(skill_dir: Path) -> ValidatedSkill:
     _all_entry_ext = frozenset(all_entry_extensions())
     scripts_dir = skill_dir / "scripts"
     script_count = 0
-    total_size = md_path.stat().st_size
     if scripts_dir.is_dir():
         for p in scripts_dir.rglob("*"):
             if not p.is_file():
                 continue
-            total_size += p.stat().st_size
-            if total_size > MAX_SKILL_SIZE:
-                raise SkillUploadError(
-                    code="E_SKILL_TOO_LARGE",
-                    max_mb=MAX_SKILL_SIZE // 1024 // 1024,
-                )
             if p.stat().st_size > MAX_SCRIPT_SIZE:
                 raise SkillUploadError(
                     code="E_SKILL_SCRIPT_TOO_LARGE",
@@ -693,11 +690,6 @@ def _validate_skill_dir(skill_dir: Path) -> ValidatedSkill:
                     ) from e
             script_count += 1
 
-    # skill-multiruntime S1 (D2): flag ON adds full-bundle accounting + executable/symlink rejection
-    # + shebang-consistency lint + risk report. OFF skips all (byte-identical).
-    total_size = _full_bundle_size(skill_dir)
-    if total_size > MAX_SKILL_SIZE:
-        raise SkillUploadError(code="E_SKILL_TOO_LARGE", max_mb=MAX_SKILL_SIZE // 1024 // 1024)
     risk_report: dict[str, Any] = {}
     if multiruntime_enabled():
         _reject_executables_and_symlinks(skill_dir)
@@ -767,9 +759,14 @@ _INTERP_FAMILY = {
 
 
 def _full_bundle_size(skill_dir: Path) -> int:
-    """全 bundle 文件字节和（§9-5 记账修复：references/assets 一并入账）."""
+    """Measure the installed tree, including directory entries created by extraction."""
     total = 0
-    for p in skill_dir.rglob("*"):
+    for count, p in enumerate(skill_dir.rglob("*"), 1):
+        if count > MAX_SKILL_ENTRIES:
+            raise SkillUploadError(code="E_SKILL_ZIP_TOO_MANY_ENTRIES", max_entries=MAX_SKILL_ENTRIES)
+        relative = p.relative_to(skill_dir)
+        if len(relative.parts) - int(not p.is_dir()) > MAX_SKILL_DIRECTORY_DEPTH or not skill_package_path_is_readable(relative.as_posix()):
+            raise SkillUploadError(code="E_SKILL_INVALID_ZIP_PATH")
         if p.is_symlink() or not p.is_file():
             continue
         try:
@@ -777,6 +774,10 @@ def _full_bundle_size(skill_dir: Path) -> int:
         except OSError:
             continue
     return total
+
+
+def skill_package_path_is_readable(path: str) -> bool:
+    return len(path.encode("utf-8")) <= MAX_SKILL_PATH_BYTES and "\\" not in path and all(ord(char) >= 32 for char in path)
 
 
 def _reject_executables_and_symlinks(skill_dir: Path) -> None:

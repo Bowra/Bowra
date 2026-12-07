@@ -2385,6 +2385,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     nonce: number;
     selection?: PresentationSelection | null;
     documentSelection?: DocumentSelection | null;
+    replacesFileId?: string;
   } | null>(null);
   const slideToggleNonceRef = useRef(0);
   const pagesToastRef = useRef<string | null>(null);
@@ -2395,12 +2396,20 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const [referencedComments, setReferencedComments] = useState<Record<string, PresentationComments | DocumentComments>>({});
   const referencedCommentsRef = useRef(referencedComments);
   useEffect(() => { referencedCommentsRef.current = referencedComments; }, [referencedComments]);
-  const sendFileReference = useCallback((file: AttachmentRef, batch: PresentationComments | DocumentComments | null | undefined, pages?: number[]) => {
+  const sendFileReference = useCallback((
+    file: AttachmentRef,
+    batch: PresentationComments | DocumentComments | null | undefined,
+    pages?: number[],
+    replacesFileId?: string,
+  ) => {
     const word = isWordFile(file);
     slideToggleNonceRef.current += 1;
     const nonce = slideToggleNonceRef.current;
     if (batch !== undefined) {
-      setSlideToggleRequest(word ? { file, page: 0, nonce, documentSelection: batch as DocumentComments | null } : { file, page: 0, nonce, selection: batch as PresentationComments | null });
+      const replaces = replacesFileId ? { replacesFileId } : {};
+      setSlideToggleRequest(word
+        ? { file, page: 0, nonce, documentSelection: batch as DocumentComments | null, ...replaces }
+        : { file, page: 0, nonce, selection: batch as PresentationComments | null, ...replaces });
       return;
     }
     const restore = word
@@ -2408,14 +2417,16 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       : canonicalizePresentationSelection({ version: 2, artifactId: file.fileId, slides: (pages ?? []).map((slideIndex) => ({ slideIndex })) });
     setSlideToggleRequest(word ? { file, page: 0, nonce, documentSelection: restore as DocumentSelection | null } : { file, page: 0, nonce, selection: restore as PresentationSelection | null });
   }, []);
-  const changeFileComments = useCallback((file: AttachmentRef, batch: PresentationComments | DocumentComments | null) => {
+  const changeFileComments = useCallback((file: AttachmentRef, batch: PresentationComments | DocumentComments | null, replaces?: AttachmentRef) => {
     // One reference per file (design D9): a first comment replaces the file's referenced pages, with an undo.
     const replaced = batch && !referencedCommentsRef.current[file.fileId] ? referencedSlidesRef.current[file.fileId] ?? [] : [];
-    const { [file.fileId]: _previous, ...others } = referencedCommentsRef.current;
+    // Comments moved to a newer version leave the old version's chip in the same request.
+    const { [file.fileId]: _previous, ...rest } = referencedCommentsRef.current;
     void _previous;
+    const others = replaces ? Object.fromEntries(Object.entries(rest).filter(([fileId]) => fileId !== replaces.fileId)) : rest;
     referencedCommentsRef.current = batch ? { ...others, [file.fileId]: batch } : others;
     if (batch) referencedSlidesRef.current = { ...referencedSlidesRef.current, [file.fileId]: [] };
-    sendFileReference(file, batch);
+    sendFileReference(file, batch, undefined, replaces?.fileId);
     if (replaced.length) {
       toast({
         kind: "info",

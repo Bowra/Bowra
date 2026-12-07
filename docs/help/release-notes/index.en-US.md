@@ -2,6 +2,7 @@
 
 Community source snapshots have independent history. Application versions do not imply that images or a hosted service have been published.
 
+- [v1.8.32](releases/v1.8.32.en-US.md) — Import larger Skills, keep Office comments across versions and see which Tools your deployment can run.
 - [v1.8.31](releases/v1.8.31.en-US.md) — Comment on Office files for AI revision and manage team connections, people and built-in Agents more easily.
 - [v1.8.29](releases/v1.8.29.en-US.md) — Manage team resources and Spaces more easily, and inspect task timing and optional presentation comments.
 - [v1.8.27](releases/v1.8.27.en-US.md) — Reuse earlier conversation results, edit Office files and receive richer Feishu answers.

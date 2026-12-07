@@ -162,8 +162,14 @@ def _agent_release_bar_feature_on() -> bool:
 
 
 def _agent_create_config_form_feature_on() -> bool:
-    """FEATURE_AGENT_CREATE_CONFIG_FORM: creating an Agent uses the Configure form (rollout register: Agent creation form)."""
-    return os.environ.get("FEATURE_AGENT_CREATE_CONFIG_FORM", "0").strip().lower() in {"1", "true", "yes"}
+    """FEATURE_AGENT_CREATE_CONFIG_FORM (default on): creating an Agent uses the Configure form.
+
+    Configure shows the same form only with FEATURE_AGENT_RELEASE_BAR, so the creation form is reported only where that
+    switch is on too; elsewhere 打开配置 would land on Configure's original layout. `0` turns the form off (rollout
+    register: Agent creation form).
+    """
+    switch = os.environ.get("FEATURE_AGENT_CREATE_CONFIG_FORM", "1").strip().lower()
+    return switch in {"1", "true", "yes", "on"} and _agent_release_bar_feature_on()
 
 
 def _agent_draft_trial_feature_on() -> bool:

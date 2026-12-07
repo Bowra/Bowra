@@ -13,12 +13,14 @@ import json
 import logging
 import shutil
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 import aiosqlite
+import anyio
 from bowhead_core.access_control import resource_grants_enforce_enabled
 from bowhead_core.audit_actions import AuditAction
 from bowhead_core.resource_file_quarantine import (
@@ -52,6 +54,7 @@ from bowhead_core.skill_import_provenance import build_import_provenance
 from bowhead_core.skill_upload import (
     MAX_DESC_LEN,
     MAX_SKILL_SIZE,
+    MAX_SKILL_UPLOAD_BYTES,
     NAME_PATTERN,
     SkillUploadError,
     _check_user_quota,
@@ -1929,21 +1932,22 @@ async def upload_skill(
     """Upload SKILL.md or a ZIP containing it; see docs/drafts/legacy/skill-management-prd.md section 4.2."""
     uid = user.id
     await _require_skill_capability_for_request(request, user, permission="write")
-    data = await file.read()
+    data = await file.read(MAX_SKILL_UPLOAD_BYTES + 1)
     if len(data) == 0:
         raise skill_workflow_http_error(
             status.HTTP_400_BAD_REQUEST,
             "skill_upload_empty",
         )
-    if len(data) > MAX_SKILL_SIZE:
+    if len(data) > MAX_SKILL_UPLOAD_BYTES:
         raise skill_workflow_http_error(
             status.HTTP_413_CONTENT_TOO_LARGE,
-            "E_SKILL_TOO_LARGE",
-            max_mb=MAX_SKILL_SIZE // 1024 // 1024,
+            "E_SKILL_UPLOAD_TOO_LARGE",
+            max_mb=MAX_SKILL_UPLOAD_BYTES // 1024 // 1024,
         )
 
     # Measure existing user usage (name → size_bytes; validator subtracts old size on same-name overwrite).
-    parsed_name = uploaded_skill_name(data, file.filename or "skill.zip")
+    filename = file.filename or "skill.zip"
+    parsed_name = await anyio.to_thread.run_sync(uploaded_skill_name, data, filename)
     if parsed_name:
         await _require_skill_grant_for_request(request, user, parsed_name, permission="write")
     existing = await store.list_for_user(user_id=uid)
@@ -1951,14 +1955,17 @@ async def upload_skill(
 
     dest_root = (Path(".data") / "user_skills").resolve()
     try:
-        vs = validate_and_extract(
-            data=data,
-            filename=file.filename or "skill.zip",
-            user_id=uid,
-            dest_root=dest_root,
-            existing_user_skills=user_skills,
-            overwrite=bool(overwrite),
-            reserved_skill_names=_catalog_names(_catalog(request)),
+        vs = await anyio.to_thread.run_sync(
+            partial(
+                validate_and_extract,
+                data=data,
+                filename=filename,
+                user_id=uid,
+                dest_root=dest_root,
+                existing_user_skills=user_skills,
+                overwrite=bool(overwrite),
+                reserved_skill_names=_catalog_names(_catalog(request)),
+            )
         )
     except SkillUploadError:
         # Let FastAPI exception handler render in user's ui_language (i18n v1).

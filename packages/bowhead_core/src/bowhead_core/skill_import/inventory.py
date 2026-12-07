@@ -26,6 +26,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 import yaml
+from bowhead_skill.readonly_entry import MAX_FILE_BYTES, ReadOnlyEntryError, parse_read_only_entry
+
+from bowhead_core.skill_read_material import MAX_CHAT_SKILL_TEXT_BYTES, inspect_chat_skill_entry
+from bowhead_core.skill_upload import MAX_SKILL_ENTRIES, MAX_SKILL_SIZE
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,9 @@ FindingCode = Literal[
     "foreign_runtime_marker",
     "capability_overlap",
     "frontmatter_gap",
+    "skill_chat_entry_too_large",
+    "skill_chat_entry_encoded_too_large",
+    "skill_chat_entry_invalid",
 ]
 
 # ── Limits (aligned with skill_upload ZIP prechecks; these bound text reads, not decompression) ──
@@ -667,6 +674,36 @@ def _skill_findings(comp: Component, entries_by_path: dict[str, _Entry], sources
     can_judge_tools = sources.tool_names is not None and sources.skill_names is not None
     can_judge_skills = sources.skill_names is not None
 
+    # Explicit read-only inputs are always local to this Skill, even when a sibling
+    # or the outer archive has the same relative name. Reuse the existing finding
+    # and import state machine; do not persist schemas/default parameter values.
+    seen_refs: set[str] = set()
+    fm, _ = _parse_frontmatter(_read_text(entries_by_path[comp.path]))
+    if fm is not None and "read_only_entry" in fm:
+        try:
+            declaration = parse_read_only_entry(fm["read_only_entry"])
+        except ReadOnlyEntryError:
+            # Invalid declarations are rejected by the authoring validator. The
+            # inventory also scans raw archives that have not passed it yet.
+            pass
+        else:
+            for ref in (declaration.entry_file, *declaration.required_files):
+                if prefix + ref in entries_by_path:
+                    continue
+                seen_refs.add(ref)
+                sink.add(
+                    "file_ref_dangling",
+                    "red",
+                    path=comp.path,
+                    subject=ref,
+                    resolved_against="read_only_entry:skill_bundle_files",
+                    zh=f"只读入口要求的文件 `{ref}` 没有包含在这个 Skill 包中",
+                    en=f"Read-only entry file `{ref}` was not included in this Skill bundle",
+                )
+
+    if not seen_refs:
+        _chat_entry_finding(comp, entries_by_path, prefix, sink)
+
     # 1. Frontmatter allowed_tools: classify foreign shapes as yellow first, then check resolution sources.
     for raw in meta.get("allowed_tools", []):
         tool = raw.strip()
@@ -726,34 +763,6 @@ def _skill_findings(comp: Component, entries_by_path: dict[str, _Entry], sources
         if prefix
         else root_top_dirs
     )
-    # Explicit read-only inputs are always local to this Skill, even when a sibling
-    # or the outer archive has the same relative name. Reuse the existing finding
-    # and import state machine; do not persist schemas/default parameter values.
-    seen_refs: set[str] = set()
-    from bowhead_skill.readonly_entry import ReadOnlyEntryError, parse_read_only_entry
-
-    fm, _ = _parse_frontmatter(_read_text(entries_by_path[comp.path]))
-    if fm is not None and "read_only_entry" in fm:
-        try:
-            declaration = parse_read_only_entry(fm["read_only_entry"])
-        except ReadOnlyEntryError:
-            # Invalid declarations are rejected by the authoring validator. The
-            # inventory also scans raw archives that have not passed it yet.
-            pass
-        else:
-            for ref in (declaration.entry_file, *declaration.required_files):
-                if prefix + ref in entries_by_path:
-                    continue
-                seen_refs.add(ref)
-                sink.add(
-                    "file_ref_dangling",
-                    "red",
-                    path=comp.path,
-                    subject=ref,
-                    resolved_against="read_only_entry:skill_bundle_files",
-                    zh=f"只读入口要求的文件 `{ref}` 没有包含在这个 Skill 包中",
-                    en=f"Read-only entry file `{ref}` was not included in this Skill bundle",
-                )
 
     def _resolves(ref: str) -> bool:
         # PurePosixPath does not normalize `..`; normalize `acme/../shared/x.md` first to match bundle entries.
@@ -926,6 +935,30 @@ def _skill_findings(comp: Component, entries_by_path: dict[str, _Entry], sources
         )
 
 
+def _chat_entry_finding(comp: Component, entries: dict[str, _Entry], prefix: str, sink: _FindingSink) -> None:
+    def read_file(path: str) -> bytes | None:
+        item = entries.get(prefix + path)
+        return item.read(MAX_FILE_BYTES + 1) if item else None
+
+    finding = inspect_chat_skill_entry(read_file, name=comp.meta.get("name", ""))
+    if finding is None:
+        return
+    code, size = finding
+    if code == "skill_chat_entry_too_large":
+        limit = MAX_CHAT_SKILL_TEXT_BYTES / (1024 * 1024)
+        observed = f"{size / (1024 * 1024):.6f} MB" if size is not None else ""
+        zh = f"对话入口和必需文本共 {observed}，上限为 {limit:g} MB。请精简入口，或将仅在部分任务中使用的文件改为按需读取。"
+        en = f"The chat entry and required text total {observed}. The limit is {limit:g} MB. Shorten the entry or make task-specific files optional."
+    elif code == "skill_chat_entry_encoded_too_large":
+        zh = "对话入口和必需文本转换为对话输入后超过 1 MB。请精简入口，或将部分文件改为按需读取。"
+        en = "The chat entry and required text exceed 1 MB when formatted for chat. Shorten the entry or make some files optional."
+    else:
+        zh = "对话无法读取此 Skill 的入口。请精简 SKILL.md 开头的配置，确认入口正文和必需文件都有内容，并使用 UTF-8。"
+        en = "Chat could not read this Skill's entry. Shorten the configuration at the top of SKILL.md, check the entry and required files, and use UTF-8."
+    subject = observed if code == "skill_chat_entry_too_large" else "chat entry"
+    sink.add(code, "red", path=comp.path, subject=subject, resolved_against="chat_skill_entry", zh=zh, en=en)
+
+
 def _mcp_findings(comp: Component, sink: _FindingSink) -> None:
     for name in comp.meta.get("stdio_servers", []):
         sink.add(
@@ -1025,8 +1058,8 @@ def inventory_from_bytes(data: bytes, sources: ResolutionSources) -> BundleInven
 
 # ── Opaque ZIP attachments (/files/upload path): central-directory prechecks + injected text ──
 
-ZIP_PRECHECK_MAX_ENTRIES = 2000
-ZIP_PRECHECK_MAX_UNCOMPRESSED = 16 * 1024 * 1024  # Match skill_upload.MAX_SKILL_SIZE.
+ZIP_PRECHECK_MAX_ENTRIES = MAX_SKILL_ENTRIES
+ZIP_PRECHECK_MAX_UNCOMPRESSED = MAX_SKILL_SIZE
 _MAX_INJECT_CHARS = 3500  # Stay below attachments_injector.MAX_INLINE_CHARS (5000).
 
 

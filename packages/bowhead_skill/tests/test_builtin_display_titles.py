@@ -79,6 +79,32 @@ def test_installed_document_preserves_explicit_chinese_title(tmp_path: Path, mon
     assert spec.frontmatter["title_zh"] == "中文版显示名称"
 
 
+def test_installed_skills_take_reviewed_chinese_titles_without_changing_bytes() -> None:
+    # The real catalog: settings Skills have no Chinese title and skill-creator's mixes languages.
+    catalog = SkillCatalog(roots=[builtin_catalog_dir()])
+    expected = {
+        "settings-configuration": "修改支持的设置",
+        "settings-team-administration": "配置团队执行与模型",
+        "skill-creator": "技能创建向导",
+    }
+    for name, chinese in expected.items():
+        spec = catalog.get(name)
+        assert spec is not None, name
+        assert spec.title_zh == chinese
+        assert spec.title == spec.frontmatter["title"]
+        assert spec.frontmatter.get("title_zh") != chinese
+
+
+def test_same_name_user_bundle_keeps_its_own_chinese_title(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    builtin_root = tmp_path / "builtin"
+    _write_skill(builtin_root, "skill-creator", name="skill-creator")
+    user_skill = _write_skill(tmp_path / "user", "skill-creator", name="skill-creator", title_zh="我的向导")
+    monkeypatch.setattr("bowhead_skill.catalog.builtin_catalog_dir", lambda: builtin_root)
+
+    assert load_skill(builtin_root / "skill-creator").title_zh == "技能创建向导"
+    assert load_skill(user_skill).title_zh == "我的向导"
+
+
 @pytest.mark.parametrize(("directory", "name"), [("copy", "pdf"), ("pdf", "custom"), ("custom", "custom")])
 def test_nonmatching_builtin_path_or_name_retains_authored_title(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str, name: str) -> None:
     builtin_root = tmp_path / "builtin"

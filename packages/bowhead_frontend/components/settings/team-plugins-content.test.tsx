@@ -245,13 +245,15 @@ it("names a selection that is no longer available and lets it be removed", async
   expect(screen.getByText("已选 0 个工具、1 个技能")).toBeTruthy();
 });
 
-it("keeps a Tool the team turned off without listing it or calling it unavailable", async () => {
-  vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({ ...catalog, tools: [builtinQuery], team_disabled_tools: ["web_search"] });
-  renderIntl(<TeamPluginsContent hosted={hostWith({ tool_refs: ["web_search"] })} />);
+it("lists a kept Tool the team turned off with why it stays, so it can be removed", async () => {
+  vi.mocked(getAgentAuthoringCatalog).mockResolvedValue({ ...catalog, tools: [builtinQuery], team_disabled_tools: ["web_search"], deployment_unavailable_tools: ["web_crawl"] });
+  renderIntl(<TeamPluginsContent hosted={hostWith({ tool_refs: ["web_search", "web_crawl"] })} />);
   await ready();
-  expect(screen.queryByText("已失效的所选内容")).toBeNull();
-  expect(screen.queryByText(/web_search|网络搜索/)).toBeNull();
-  expect(screen.getByText("已选 1 个工具、1 个技能")).toBeTruthy();
+  expect(screen.getByText("已失效的所选内容")).toBeTruthy();
+  expect(screen.getByText(/^团队已关闭这个工具，不能新加；已经选了它的保持不变，运行时不会使用。/)).toBeTruthy();
+  expect(screen.getByText(/^这个部署没有提供这个工具，不能新加；已经选了它的保持不变，运行时不会使用。/)).toBeTruthy();
+  expect(screen.queryByText("web_search")).toBeNull();
+  expect(screen.getByText("已选 2 个工具、1 个技能")).toBeTruthy();
 });
 
 it("hides New Plugin while a form is open", async () => {

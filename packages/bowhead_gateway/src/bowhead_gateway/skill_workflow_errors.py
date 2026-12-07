@@ -33,6 +33,7 @@ _PARAMS_BY_CODE: Mapping[str, frozenset[str]] = {
     "E_SKILL_SCRIPT_TOO_LARGE": frozenset({"max_kb"}),
     "E_SKILL_STORAGE_LIMIT_REACHED": frozenset({"max_mb"}),
     "E_SKILL_TOO_LARGE": frozenset({"max_mb"}),
+    "E_SKILL_UPLOAD_TOO_LARGE": frozenset({"max_mb"}),
     "E_SKILL_ZIP_TOO_MANY_ENTRIES": frozenset({"max_entries"}),
     "resource_grant_denied": frozenset(
         {"permission", "resource_id", "resource_kind"},

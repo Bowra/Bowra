@@ -49,6 +49,9 @@ vi.mock("@/lib/use-space", () => ({
   readSpaces: (...args: unknown[]) => readSpacesMock(...args),
 }));
 
+// The bound Skill's name is an AppLink (PRD FR21); these tests render without the Next app router.
+vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+
 import { createTranslator } from "next-intl";
 
 import {
@@ -356,7 +359,7 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     await openNewDrawer();
     await waitFor(() => expect(fetchBindableWorkflowsMock).toHaveBeenCalled());
 
-    expect(screen.queryByText("绑定固化流程")).toBeNull();
+    expect(screen.queryByText("绑定技能或智能体")).toBeNull();
     expect(workflowSelect()).toBeNull();
 
     fillRequiredFields();
@@ -389,6 +392,10 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     // One in option, one in selected-value display.
     expect((await screen.findAllByText("月度复盘")).length).toBe(2);
     expect(screen.getByText("作者：组长")).toBeTruthy();
+    // The bound Skill links to its drawer in a new tab, so the unsaved form stays.
+    const link = screen.getByTestId("bound-workflow-link");
+    expect(link.getAttribute("href")).toBe("/skills/?skill=sk_month");
+    expect(link.getAttribute("target")).toBe("_blank");
 
     fillRequiredFields();
     fireEvent.click(screen.getByText("保存"));

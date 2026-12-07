@@ -2,18 +2,29 @@
 
 import json
 import sqlite3
+import zipfile
+from dataclasses import replace
+from importlib import import_module
+from io import BytesIO
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import respx
+from bowhead_core.artifact_store import ArtifactStore, LocalBackend
 from bowhead_core.chat_references import InputDocument
+from bowhead_core.skill_instance_store import SkillInstanceStore
 from bowhead_core.skill_reference_metadata import build_builtin_skill_metadata
-from bowhead_core.subagent import UNRETURNED_WORK_NOTE
-from test_reference_http_start import answer_response, payload, rows, settled
+from bowhead_core.skill_upload import MAX_SKILL_SIZE
+from bowhead_core.subagent import PROFILES, UNRETURNED_WORK_NOTE
+from bowhead_core.uploaded_skill_reference_metadata import build_uploaded_skill_metadata
+from bowhead_gateway.routes import skills as skill_routes
+from test_reference_http_start import answer_response, enable_lead_writer, payload, rows, settled
 from test_reference_http_start import http_start as http_start
 from test_reference_http_start import prohibit_unmocked_network as prohibit_unmocked_network
 from test_reference_http_start import receiver_case as receiver_case
 from test_reference_http_start import start_case as start_case
+from test_skill_extension_runtime import tool_response
 from test_skill_read_receiver_integration import package
 
 from bowhead_skill import SkillCatalog
@@ -23,6 +34,101 @@ pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.parametrize("start_case", ["team"], indirect=True),
 ]
+
+
+@pytest.mark.parametrize("receiver_case", ["admission"], indirect=True)
+async def test_uploaded_full_size_skill_reaches_ordinary_chat_and_an_explicit_agent(http_start, tmp_path, monkeypatch):
+    case = http_start
+    enable_lead_writer(case, monkeypatch)
+    monkeypatch.setitem(PROFILES, "lead", replace(PROFILES["lead"], tool_whitelist=("skill_read",)))
+    monkeypatch.setenv("FEATURE_CHAT_REFERENCE_LEAD_DELEGATION", "0")
+    monkeypatch.chdir(tmp_path)
+    migration = import_module("bowhead_core.migrations.versions.0229_turn_selected_skills")
+    with sqlite3.connect(case.path) as db:
+        for statement in migration._DDL:
+            db.execute(statement)
+    catalog = SkillCatalog(roots=[case.fixture.root])
+    instances = SkillInstanceStore(case.path)
+    case.app.include_router(skill_routes.router, prefix="/api/v1/skills")
+    case.app.state.skill_catalog = catalog
+    case.app.state.skill_instance_store = instances
+    case.app.state.orchestrator.skill_catalog = catalog
+    case.app.state.orchestrator.skill_instance_store = instances
+    artifacts = ArtifactStore(str(case.path), LocalBackend(tmp_path / "artifacts"))
+    case.app.state.artifact_store = artifacts
+    case.app.state.orchestrator.artifact_store = artifacts
+
+    name = "large-bundle"
+    method = "Use the uploaded method to check the quarterly totals."
+    manifest = f"---\nname: {name}\ndescription: Quarterly checks\n---\n{method}\n".encode()
+    sample = b"Reference totals: 17."
+    other_entries = {f"references/sample-{index:04d}.txt": sample for index in range(1100)}
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("SKILL.md", manifest)
+        for path, data in other_entries.items():
+            archive.writestr(path, data)
+        archive.writestr("assets/template.bin", b"a" * (MAX_SKILL_SIZE - len(manifest) - len(sample) * len(other_entries)))
+
+    reference_content_type = case.client.headers.pop("Content-Type")
+    try:
+        uploaded = await case.client.post("/api/v1/skills/upload", files={"file": ("large.zip", buffer.getvalue(), "application/zip")})
+    finally:
+        case.client.headers["Content-Type"] = reference_content_type
+    assert uploaded.status_code == 201, uploaded.text
+    assert uploaded.json()["size_bytes"] == MAX_SKILL_SIZE
+    assert uploaded.json()["import_status"] is None, uploaded.text
+    index = await build_uploaded_skill_metadata(case.path)
+    case.app.state.uploaded_skill_reference_metadata = SimpleNamespace(current=lambda: index)
+    item = next(item for item in index.items if item.name == name)
+    selected = {"kind": "skill", "source_kind": "user", "id": item.id, "version": item.revision}
+
+    ordinary = {
+        "workspace_id": case.fixture.scope.workspace_id,
+        "message": f"/{name} Check the totals.",
+        "selected_skills": [selected],
+        "client_submission_id": str(uuid4()),
+        "submission_kind": "start",
+        "submission_contract_version": "chat-submit.v1",
+        "model_control_batch": "a",
+        "planning_mode": "off",
+    }
+    explicit = payload(case, skills=False)
+    agent = next(node["resource"] for node in explicit["input_document"]["nodes"] if node.get("resource", {}).get("kind") == "agent")
+    for selected_refs in ([], [agent]):
+        listing = await case.client.post(
+            "/api/v1/chat/references/catalog",
+            headers={"Content-Type": "application/json"},
+            json={"workspace_id": case.fixture.scope.workspace_id, "trigger": "/", "query": name, "selected_refs": selected_refs},
+        )
+        assert listing.status_code == 200, listing.text
+        (choice,) = [item for group in listing.json()["groups"] for item in group["items"] if item.get("resource") == selected]
+        assert choice["availability"] != "unavailable", choice
+    explicit["input_document"]["nodes"].append({"type": "reference", "node_id": str(uuid4()), "resource": selected, "label": name, "parameters": {}})
+    explicit["message"] = InputDocument.model_validate(explicit["input_document"]).display_text()
+
+    for body, content_type in ((ordinary, "application/json"), (explicit, None)):
+        requests = []
+
+        def respond(request, requests=requests):
+            model_payload = json.loads(request.content)
+            requests.append(model_payload)
+            if len(requests) == 1:
+                return tool_response("skill_read", {"name": name, "file": "references/sample-1099.txt"}, stream=bool(model_payload.get("stream")))
+            return answer_response(request)
+
+        with respx.mock(assert_all_called=False) as mock:
+            mock.post(url__regex=r"https://api\..*").mock(side_effect=respond)
+            response = await case.client.post("/api/v1/chat/send", json=body, headers={"Content-Type": content_type} if content_type else None)
+            assert response.status_code == 200, response.text
+            turn_id = response.json()["turn_id"]
+            await settled(turn_id)
+            turn = await case.fixture.case.store.get_turn(turn_id)
+            assert turn.status == "completed", turn.error_kind
+            assert method in json.dumps(requests[0])
+            assert any(
+                sample.decode() in message["content"] for request in requests[1:] for message in request["messages"] if message.get("role") == "tool"
+            ), requests[1:]
 
 
 @pytest.mark.parametrize("receiver_case", ["admission"], indirect=True)

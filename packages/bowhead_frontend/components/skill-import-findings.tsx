@@ -18,8 +18,15 @@ import type { SkillImportFinding, SkillImportReport } from "@/lib/api";
 const MAX_RED_SHOWN = 3;
 const MAX_YELLOW_SHOWN = 2;
 
-/** Choose report wording by UI locale: server sends both, no frontend translation. */
-function findingMessage(f: SkillImportFinding, locale: string): string {
+function findingMessage(f: SkillImportFinding, locale: string, t: ReturnType<typeof useTranslations<"skill_import">>): string {
+  switch (f.code) {
+    case "skill_chat_entry_too_large":
+      return t("chat_entry_too_large", { size: f.subject });
+    case "skill_chat_entry_encoded_too_large":
+      return t("chat_entry_encoded_too_large");
+    case "skill_chat_entry_invalid":
+      return t("chat_entry_invalid");
+  }
   return locale.startsWith("zh") ? f.message_zh : f.message_en;
 }
 
@@ -35,7 +42,7 @@ function FindingRow({ f, locale }: { f: SkillImportFinding; locale: string }) {
         {f.severity === "red" ? t("sev_red") : t("sev_yellow")}
       </span>
       <div className="imp-main">
-        <div className="imp-msg">{findingMessage(f, locale)}</div>
+        <div className="imp-msg">{findingMessage(f, locale, t)}</div>
         <div className="imp-where">{whereLabel(f)}</div>
       </div>
     </div>

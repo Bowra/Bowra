@@ -227,8 +227,9 @@ async def usage_summary(db_path: str, team_id: str) -> dict[str, dict[str, dict[
     """How many Agents and active scheduled tasks use each built-in Tool, built-in Plugin, team Plugin and external
     Tool: the counts of the lists ``disable_impact`` returns for each, read in one pass. Display only.
 
-    External Tools are keyed by the ref team Agents select (the catalog's stable ref) and count team Agents only;
-    whether built-in helpers can use a source is reported on the Tool Source list.
+    External Tools are team-connection Tools (``teammcp.*``), keyed by the ref team Agents select (the catalog's
+    stable ref), and count team Agents only; whether built-in helpers can use a source is reported on the Tool
+    Source list.
     """
     from bowhead_core._db import open_shared_ctx
     from bowhead_core.agents._generated.tool_kinds import USER_VISIBLE_TOOLS
@@ -250,7 +251,7 @@ async def usage_summary(db_path: str, team_id: str) -> dict[str, dict[str, dict[
     plugin_names = sorted({plugin.name for plugin in builtin_plugins()})
     builtin = {name: summarize("builtin_plugin", name, _affected_system_agents("builtin_plugin", name) or []) for name in plugin_names}
     team = {plugin_id: summarize("team_plugin", plugin_id, []) for plugin_id in team_plugin_ids}
-    known = {runtime_tool_name(name) for name in USER_VISIBLE_TOOLS}
-    external_refs = sorted({tool for agent in agents for tool in agent.tools if tool not in known})
+    # Only team-connection Tools; internal parts an Agent carries (``skill_read``) are not external Tools.
+    external_refs = sorted({tool for agent in agents for tool in agent.tools if tool.startswith("teammcp.")})
     external = {ref: _count([], [agent.id for agent in agents if ref in agent.tools], schedules_by_agent) for ref in external_refs}
     return {"builtin_tools": builtin_tools, "builtin_plugins": builtin, "team_plugins": team, "external_tools": external}

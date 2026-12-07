@@ -72,6 +72,32 @@ describe("Team Skills tab", () => {
     expect(pushMock).toHaveBeenCalledWith("/skills/");
   });
 
+  it("shows loading, not a zero count or the empty state, until the team list arrives", async () => {
+    let answer: (value: { items: TeamSkillPublic[] }) => void = () => undefined;
+    listTeamSkillsMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderIntl(<TeamSkillsContent />);
+
+    await waitFor(() => expect(listTeamSkillsMock).toHaveBeenCalled());
+    expect(screen.getByRole("status", { name: "加载中…" })).toBeTruthy();
+    expect(screen.queryByText("还没有团队技能")).toBeNull();
+    expect(screen.queryByText(/^0 个/)).toBeNull();
+
+    answer({ items: [] });
+    expect(await screen.findByText("还没有团队技能")).toBeTruthy();
+    expect(screen.getByText(/「提交到团队」/)).toBeTruthy();
+    expect(screen.queryByText(/固化此流程/)).toBeNull();
+  });
+
+  it("shows only the error with a retry when the team list fails", async () => {
+    listTeamSkillsMock.mockRejectedValue(new Error("boom"));
+    renderIntl(<TeamSkillsContent />);
+
+    expect(await screen.findByText("操作未完成，请稍后重试。")).toBeTruthy();
+    expect(screen.queryByText("还没有团队技能")).toBeNull();
+    expect(screen.queryByText(/^0 个/)).toBeNull();
+    expect(screen.queryByRole("status", { name: "加载中…" })).toBeNull();
+  });
+
   it("keeps the old Team settings route working by redirecting with its query and hash", () => {
     window.history.replaceState(null, "", "/team/settings/workflows/?focus=oskill_a#approvals");
     renderIntl(<LegacyWorkflowsRedirect />);

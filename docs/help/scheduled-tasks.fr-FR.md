@@ -2,9 +2,9 @@
 
 Ouvrez **Tâches planifiées** dans la barre latérale principale, sous **Mes rapports**. La page liste les tâches et leur prochaine exécution ; le nombre à côté de l’entrée indique combien de tâches sont actives.
 
-1. Créez et nommez la tâche. Choisissez l’espace, puis précisez la question, le résultat attendu et le périmètre des données. Si vous sélectionnez un Agent ou un workflow, vérifiez son accès aux sources nécessaires.
+1. Créez et nommez la tâche. Choisissez l’espace, puis précisez la question, le résultat attendu et le périmètre des données. Si vous associez un Skill ou un Agent, vérifiez son accès aux sources nécessaires.
 2. Choisissez par exemple une exécution quotidienne, en semaine, hebdomadaire ou manuelle. Vérifiez le fuseau horaire et la prochaine exécution. Pour une autre fréquence, les réglages avancés acceptent une expression Cron à cinq champs.
-3. Choisissez une nouvelle conversation à chaque exécution ou la poursuite de la conversation liée. Configurez si besoin l’envoi par e-mail, puis enregistrez. Si le nom ou la requête manque, Enregistrer l’indique sous le champ ; le flux lié et les notifications sont marqués **Facultatif**. Fermer le panneau avec des modifications non enregistrées demande d’abord une confirmation.
+3. Choisissez une nouvelle conversation à chaque exécution ou la poursuite de la conversation liée. Configurez si besoin l’envoi par e-mail, puis enregistrez. Si le nom ou la requête manque, Enregistrer l’indique sous le champ ; le Skill ou l’Agent associé et les notifications sont marqués **Facultatif**. Fermer le panneau avec des modifications non enregistrées demande d’abord une confirmation.
 
 Le menu de ligne permet de lancer la tâche, de la modifier, de la mettre en pause ou de la supprimer. L’historique affiche le résultat, le travail associé et l’état de livraison. Répondez aux demandes de précision sur la carte d’origine. Si un accès manquant à un espace, un Agent ou un outil a mis la tâche en pause, rétablissez cet accès avant de la réactiver. [Alertes et livraison des tâches](scheduled-task-alerts.fr-FR.md)
 

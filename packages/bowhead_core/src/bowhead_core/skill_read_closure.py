@@ -15,13 +15,12 @@ from typing import NoReturn, Protocol
 
 from bowhead_core.chat_reference_scope import ReferenceRequestScope
 from bowhead_core.chat_references import SkillResourceRef
-from bowhead_core.skill_read_material import SkillReadMaterialError, validate_prepared_skill_read
+from bowhead_core.skill_read_material import MAX_CHAT_SKILL_TEXT_BYTES, SkillReadMaterialError, skill_read_text_bytes, validate_prepared_skill_read
 from bowhead_core.skill_read_resolution import ResolvedSkillRead, SkillReadResolutionError, SkillReadSourceProof
 
 MAX_SELECTED_SKILLS = 3
 MAX_CLOSURE_SKILLS = 32
 MAX_CLOSURE_DEPTH = 8
-MAX_PACKAGE_TEXT_BYTES = 256 * 1024
 MAX_CLOSURE_BYTES = 1024 * 1024
 
 SkillIdentity = tuple[str, str]
@@ -116,10 +115,10 @@ def snapshot_prepared_skill_read_closure(prepared: PreparedSkillReadClosure) -> 
             if any(child not in heights for child in children):
                 _fail("reference_skill_dependency_unavailable")
             heights[resource] = 1 + max((heights[child] for child in children), default=0)
-            package_bytes = sum(len(file["text"].encode("utf-8")) for file in document["files"])
+            package_bytes = skill_read_text_bytes(document)
             text_bytes += package_bytes
             material_bytes += len(material.content)
-            if package_bytes > MAX_PACKAGE_TEXT_BYTES or text_bytes > MAX_CLOSURE_BYTES or material_bytes > MAX_CLOSURE_BYTES:
+            if package_bytes > MAX_CHAT_SKILL_TEXT_BYTES or text_bytes > MAX_CLOSURE_BYTES or material_bytes > MAX_CLOSURE_BYTES:
                 _fail("reference_skill_dependency_material_limit")
             by_identity[(resource.source_kind, resource.id)] = resource
             children_by_resource[resource] = children
@@ -217,10 +216,10 @@ async def prepare_skill_read_closure(
             elif resolved.proof.policy_epoch != policy_epoch:
                 _fail("reference_skill_source_changed")
             document = resolved.material.document()
-            package_bytes = sum(len(file["text"].encode("utf-8")) for file in document["files"])
+            package_bytes = skill_read_text_bytes(document)
             text_bytes += package_bytes
             material_bytes += len(resolved.material.content)
-            if package_bytes > MAX_PACKAGE_TEXT_BYTES or text_bytes > MAX_CLOSURE_BYTES or material_bytes > MAX_CLOSURE_BYTES:
+            if package_bytes > MAX_CHAT_SKILL_TEXT_BYTES or text_bytes > MAX_CLOSURE_BYTES or material_bytes > MAX_CLOSURE_BYTES:
                 _fail("reference_skill_dependency_material_limit")
             children = tuple(SkillResourceRef.model_validate(ref) for ref in document["read_only_entry"]["required_skill_refs"])
             height = 1

@@ -122,6 +122,7 @@ from bowhead_core.llm_failure import (
     ORCHESTRATOR_DEADLINE_PROVIDER,
     LLMDeliveryFailedError,
     LLMFailureProjection,
+    call_failure_fields,
     project_llm_failure,
     target_failures,
 )
@@ -6210,6 +6211,12 @@ class SubagentRunner:
                 except Exception as call_error:
                     failures = target_failures(call_error)
                     _llm_diagnostics["failure_kind"] = failures[-1].kind.value if failures else provider_failure_kind(call_error).value
+                    try:
+                        # The status, provider error identifiers and, for an unknown outcome, its cause survive
+                        # redeploys here; the cause's log line does not (the observed deployment an observed task).
+                        _llm_diagnostics.update(call_failure_fields(call_error))
+                    except Exception:  # noqa: BLE001 — a diagnostic never changes how the call fails
+                        logger.debug("llm.call_failure_fields_failed", exc_info=True)
                     raise
                 finally:
                     if _request_trace_token is not None:

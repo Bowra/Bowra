@@ -24,6 +24,22 @@ NOTION_KNOWLEDGE_TOOL_LABELS = {
     "notion-fetch": "Read a Notion page",
     "notion-query-data-sources": "Query a Notion database",
 }
+# Names people read for the Plugin's copies, by locale; English is NOTION_KNOWLEDGE_TOOL_LABELS.
+NOTION_KNOWLEDGE_TOOL_LABELS_LOCALIZED: dict[str, dict[str, str]] = {
+    "notion-search": {
+        "zh": "搜索 Notion 内容",
+        "de": "Notion-Inhalte durchsuchen",
+        "fr": "Rechercher dans Notion",
+        "es": "Buscar contenido de Notion",
+    },
+    "notion-fetch": {"zh": "读取 Notion 页面", "de": "Notion-Seite lesen", "fr": "Lire une page Notion", "es": "Leer una página de Notion"},
+    "notion-query-data-sources": {
+        "zh": "查询 Notion 数据库",
+        "de": "Notion-Datenbank abfragen",
+        "fr": "Interroger une base Notion",
+        "es": "Consultar una base de datos de Notion",
+    },
+}
 _DESCRIPTIONS = {
     "notion-search": "Search content in the bound Notion workspace. Read matching pages before citing their conclusions.",
     "notion-fetch": "Read a Notion page, database, or data source by its Notion URL or ID.",

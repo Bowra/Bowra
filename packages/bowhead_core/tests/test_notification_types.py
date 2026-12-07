@@ -206,6 +206,9 @@ def test_a_skill_resubmission_supersedes_the_open_review_item(tmp_path):
         )
     )
     assert decided is not None and decided.type == "skill_approval_decided"
+    # The author's item names the object as 技能 and opens that Skill's drawer.
+    assert decided.title == "你的技能「Pricing」已通过审批"
+    assert decided.action_url == "/skills/?skill=sk_1"
     assert _run(store.notification_count(user_id="u_admin")).action_required == 0
     assert _run(store.notification_count(user_id="u_owner")).action_required == 0
 

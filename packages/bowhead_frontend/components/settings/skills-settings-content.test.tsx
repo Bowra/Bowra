@@ -229,6 +229,35 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     }));
   });
 
+  it("shows a Team Skill the team turned off as off, locked and explained, and ignores presses", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({
+      items: [{
+        id: "oskill_off",
+        name: "team-off",
+        display_name: "团队关闭的技能",
+        description: "团队 Skill",
+        visibility: "team_wide",
+        status: "disabled",
+        verdict: null,
+        size_bytes: 10,
+        approval: "approved",
+        my_enabled: true,
+      }],
+    });
+
+    renderIntl(<SkillsSettingsContent />);
+    const toggle = await screen.findByRole("switch", { name: "启停 团队关闭的技能" });
+
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(toggle.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe("团队已关闭");
+    fireEvent.click(toggle);
+    expect(patchSkill).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("skill-drawer")).toBeNull();
+  });
+
   it("keeps the Team Skill id through guarded preview and confirmation", async () => {
     vi.mocked(fetchSkills).mockResolvedValue({
       impact_guard_enabled: true,
@@ -428,6 +457,37 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     ).toBe("true");
   });
 
+  it("asks before 全部停用 turns off a foundational Skill, as the single switch does", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({
+      builtin: [
+        sampleSkill,
+        { ...sampleSkill, name: "analyst-framework", title: "分析方法论骨架" },
+      ],
+      user_upload: [],
+      user_generated: [],
+    });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+    vi.mocked(patchSkillsBulk).mockResolvedValue({ items: [], errors: [] });
+    renderIntl(<SkillsSettingsContent />);
+    const group = (await screen.findAllByRole("button", { name: /分析方法/ }))
+      .find((button) => button.hasAttribute("aria-expanded")) as HTMLButtonElement;
+    if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group);
+
+    fireEvent.click(await screen.findByRole("button", { name: "全部停用" }));
+    const dialog = await screen.findByRole("dialog", { name: "同时停用骨架技能？" });
+    expect(dialog.textContent).toContain("「分析方法」中包括骨架能力 「分析方法论骨架」");
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "同时停用骨架技能？" })).toBeNull());
+    expect(patchSkillsBulk).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "全部停用" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "同时停用骨架技能？" })).getByRole("button", { name: "仍要全部停用" }));
+    await waitFor(() => expect(patchSkillsBulk).toHaveBeenCalledWith([
+      { name: "sample-analysis", enabled: false },
+      { name: "analyst-framework", enabled: false },
+    ]));
+  });
+
   it("does not render raw exception prose when the list request fails", async () => {
     const secret = "password=hunter2 at /srv/private/config.yaml";
     vi.mocked(fetchSkills).mockRejectedValue(new Error(secret));
@@ -473,13 +533,13 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     expect(drawer.getAttribute("data-prefill")).toBe("fbc_sk");
     cleanup();
 
-    // Without the marker, clear a stale key and do not open the drawer.
+    // Without the marker, clear a stale key: the link still opens the Skill (PRD FR21), with no prefill.
     window.history.replaceState({}, "", "/skills/?skill=oskill_1");
     stash();
     renderIntl(<SkillsSettingsContent />);
-    await screen.findByText("图表规范");
+    const plain = await screen.findByTestId("skill-drawer");
     await waitFor(() => expect(sessionStorage.getItem("bowhead:feedback-prefill")).toBeNull());
-    expect(screen.queryByTestId("skill-drawer")).toBeNull();
+    expect(plain.getAttribute("data-prefill")).toBeFalsy();
   });
 });
 
@@ -583,5 +643,72 @@ describe("SkillsSettingsContent verified badge glyph", () => {
     const message = catalogText("zh-CN", "skills_page.badge_verified");
     const badge = (await screen.findAllByText((_, el) => el?.classList.contains("verified") === true && el.classList.contains("sbadge")))[0];
     expectRefreshedGlyph(badge, "✓", "start", message);
+  });
+});
+
+describe("SkillsSettingsContent verification badge only after a check (PRD FR17)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  const teamRow = (id: string, title: string, verdict: string | null) => ({
+    id, name: id, display_name: title, description: "团队 Skill", visibility: "team_wide", status: "enabled",
+    verdict, size_bytes: 10, approval: "approved", my_enabled: true,
+  });
+
+  it("shows 已验证 for a pass, 检查未通过 for a failure, and nothing when no check produced a result", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({
+      items: [
+        teamRow("oskill_pass", "通过的技能", "pass"),
+        teamRow("oskill_fail", "没通过的技能", "fail"),
+        teamRow("oskill_none", "没检查的技能", null),
+        teamRow("oskill_error", "没跑起来的技能", "error"),
+      ],
+    } as never);
+
+    renderIntl(<SkillsSettingsContent />);
+    const rowOf = async (title: string) => (await screen.findByText(title)).closest(".srow") as HTMLElement;
+
+    expect(within(await rowOf("通过的技能")).getByText("已验证")).toBeTruthy();
+    expect(within(await rowOf("没通过的技能")).getByText("检查未通过")).toBeTruthy();
+    for (const title of ["没检查的技能", "没跑起来的技能"]) {
+      const row = await rowOf(title);
+      expect(within(row).queryByText("已验证")).toBeNull();
+      expect(within(row).queryByText("检查未通过")).toBeNull();
+    }
+    expect(screen.queryByText("未验证")).toBeNull();
+  });
+});
+
+describe("SkillsSettingsContent ?skill= deep link (PRD FR21)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    window.history.replaceState({}, "", "/skills/");
+  });
+
+  it("opens a personal Skill named in the link, as scheduled bindings send it", async () => {
+    const own = { ...sampleSkill, id: "uskill_1", name: "weekly-report", title: "周报", source_type: "user_upload" } as SkillSummaryDTO;
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [own], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    window.history.replaceState({}, "", "/skills/?skill=weekly-report");
+    renderIntl(<SkillsSettingsContent />);
+
+    expect((await screen.findByTestId("skill-drawer")).textContent).toBe("weekly-report");
+  });
+
+  it("says a reference was not found when nothing matches and access requests are off", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [sampleSkill], user_upload: [], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    window.history.replaceState({}, "", "/skills/?skill=oskill_gone");
+    renderIntl(<SkillsSettingsContent />);
+
+    const banner = await screen.findByTestId("skill-deep-link-missing");
+    expect(banner.textContent).toContain("oskill_gone");
+    expect(screen.queryByTestId("skill-drawer")).toBeNull();
   });
 });

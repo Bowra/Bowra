@@ -390,7 +390,8 @@ def _anchor_view(kind: str, comment: Mapping[str, Any]) -> dict[str, Any]:
     else:
         paragraph = comment.get("paragraph")
         if isinstance(paragraph, Mapping):
-            view["name"] = paragraph.get("section") or str(paragraph.get("text") or "")[:40]
+            # Its own first words, as the comment mode named it: paragraphs of one section share their heading.
+            view["name"] = " ".join(str(paragraph.get("text") or "").split())[:40] or paragraph.get("section")
         if comment.get("quote"):
             view["quote"] = comment.get("quote")
         if comment.get("page") is not None:

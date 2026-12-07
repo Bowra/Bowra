@@ -51,7 +51,7 @@ import { renderRefreshSvg } from "@/components/icon-refresh";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { listTeamPlugins, type TeamPlugin } from "@/lib/team-plugins-api";
-import { agentResourceCounts, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, withoutSkillOperationTools, type AgentResourceCounts } from "@/lib/agent-tool-selection";
+import { agentResourceCounts, keptOnlyReasonKey, keptOnlyToolRefs, toolSelectionLockedReasonKey, withoutSkillOperationToolRefs, withoutSkillOperationTools, type AgentResourceCounts } from "@/lib/agent-tool-selection";
 import { groupToolsByConnection, type NamedToolConnection } from "@/lib/agent-tool-connections";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -2001,7 +2001,11 @@ export function CreateSubagentCard({
           const meta = [riskLabel(riskByRef.get(ref)), plugin ? v2t("tool_also_in_plugin", { name: plugin }) : null].filter(Boolean).join(" · ") || undefined;
           return <ConfigRow key={`tool:${ref}`} title={toolLabel(ref)} meta={meta} action={<RemoveButton name={toolLabel(ref)} onRemove={() => toggle(ref)} />} />;
         }) })),
-        missing: staleSel.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={tMarket("release_remove_to_publish")} action={<RemoveButton name={ref} onRemove={() => toggle(ref)} />} />),
+        missing: [
+          ...staleSel.map((ref) => <ConfigRow key={`missing-tool:${ref}`} tone="warning" title={ref} meta={tMarket("release_remove_to_publish")} action={<RemoveButton name={ref} onRemove={() => toggle(ref)} />} />),
+          // Kept as selected but never offered again (turned off by the team, not provided here); the run leaves it out.
+          ...[...sel].filter((ref) => keptOnly.has(ref)).map((ref) => <ConfigRow key={`kept-tool:${ref}`} title={toolLabel(ref)} meta={riskT(keptOnlyReasonKey(catalog, ref))} action={<RemoveButton name={toolLabel(ref)} onRemove={() => toggle(ref)} />} />),
+        ],
         connections: selectedConnections.map(({ connection, picked }) => {
           const name = connection.name ?? t("connection_unnamed");
           const locked = connection.tools.find((tool) => !isSelectableTeamTool(tool));
@@ -2216,6 +2220,7 @@ export function CreateSubagentCard({
                     skillNames: new Set(selectedSkillNames),
                   }}
                   manageLinks={{ plugins: "/capabilities/plugins/", connections: "/capabilities/tools/", skills: "/skills/" }}
+                  hiddenToolCount={keptOnlyToolRefs(catalog).size}
                   onConfirm={applyCardPicks}
                   onClose={() => setCapabilityPickerOpen(false)}
                 />

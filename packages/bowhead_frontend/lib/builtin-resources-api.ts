@@ -41,6 +41,8 @@ export interface BuiltinToolState {
   enabled: boolean;
   /** Whether the Tool can run for this team and person, and why not (one resolver with the Plugins page). */
   readiness?: BuiltinToolReadiness;
+  /** False when only built-in helpers use it, so no editor offers it (absent on older servers). */
+  agent_selectable?: boolean;
 }
 
 export type BuiltinToolReadinessState = "ready" | "needs_team_setup" | "needs_my_setup" | "not_in_deployment" | "unknown";

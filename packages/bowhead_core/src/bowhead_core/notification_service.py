@@ -102,16 +102,16 @@ def _error_preview(error: str | None, limit: int = 240) -> str | None:
 # must reach the same branch or these branches are dead for real callers.
 _PAUSED_RECIPE_COPY: dict[str, tuple[str, str]] = {
     "recipe_lost": (
-        "定时任务已暂停: 绑定的流程不可用",
-        "「{name}」绑定的流程已被删除或你已失去访问权限, 任务已暂停; 请重新绑定一个流程后恢复。",
+        "定时任务已暂停: 绑定的技能或智能体不可用",
+        "「{name}」绑定的技能或智能体已被删除或你已失去访问权限, 任务已暂停; 请重新绑定后恢复。",
     ),
     "recipe_changed": (
-        "定时任务已暂停: 绑定的流程有改动",
-        "「{name}」绑定的流程内容已被作者修改, 任务已暂停; 请确认新版内容无误后恢复。",
+        "定时任务已暂停: 绑定的技能或智能体有改动",
+        "「{name}」绑定的技能或智能体内容已被作者修改, 任务已暂停; 请确认新版内容无误后恢复。",
     ),
     "recipe_rejected": (
-        "定时任务已暂停: 绑定的流程未通过校验",
-        "「{name}」绑定的流程未通过准入校验, 任务已暂停; 请联系流程作者修改后重新绑定。",
+        "定时任务已暂停: 绑定的技能或智能体未通过校验",
+        "「{name}」绑定的技能或智能体未通过准入校验, 任务已暂停; 请联系作者修改后重新绑定。",
     ),
 }
 
@@ -1508,7 +1508,7 @@ class NotificationService:
                 type="skill_approval_submitted",
                 subject=NotificationSubject("team_skill", skill_id, team_id=team_id),
                 recipients=recipients,
-                title=f"{actor_name} 提交了 skill「{skill_label}」待审批",
+                title=f"{actor_name} 提交了技能「{skill_label}」待审批",
                 body=None,
                 dedupe_key=dedupe_key,
                 action_url="/skills/team/",
@@ -1544,7 +1544,7 @@ class NotificationService:
         if not author_user_id or author_user_id == actor_user_id:
             return None
         note = (reason or "").strip()[:80]
-        title = f"你的 skill「{skill_label}」已通过审批" if decision == "approved" else f"你的 skill「{skill_label}」被拒绝：{note}"
+        title = f"你的技能「{skill_label}」已通过审批" if decision == "approved" else f"你的技能「{skill_label}」被拒绝：{note}"
         return await self._emit_item(
             NotificationDraft(
                 type="skill_approval_decided",
@@ -1553,7 +1553,9 @@ class NotificationService:
                 title=title,
                 body=None,
                 dedupe_key=f"skill_approval:decided:{skill_id}:{datetime.now(UTC).isoformat()}",
-                action_url="/skills/",
+                # Opens the Skill's drawer (Skills pages PRD FR21); team lists include the author's
+                # approved, pending and rejected rows, so the id resolves for its author.
+                action_url=f"/skills/?{urlencode({'skill': skill_id})}",
                 metadata={
                     "kind": "team_skill",
                     "resource_id": skill_id,

@@ -13,9 +13,10 @@ import json
 import os
 import re
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 import yaml
 from bowhead_skill.bundle_files import is_python_cache_path
@@ -24,11 +25,11 @@ from bowhead_skill.readonly_entry import MAX_CONTRACT_BYTES, MAX_ENTRY_BYTES, MA
 
 from bowhead_core.chat_reference_storage import MAX_REFERENCE_STORAGE_BYTES, ContentDescriptor
 from bowhead_core.chat_references import SkillResourceRef, decode_reference_json
-from bowhead_core.skill_upload import MAX_SKILL_SIZE
+from bowhead_core.skill_upload import MAX_SKILL_DIRECTORY_DEPTH, MAX_SKILL_ENTRIES, MAX_SKILL_SIZE, skill_package_path_is_readable
 
-_MAX_ENTRIES = 1024
-_MAX_DEPTH = 16
 _CHUNK_BYTES = 64 * 1024
+MAX_CHAT_SKILL_TEXT_BYTES = 256 * 1024
+ChatSkillEntryFinding = Literal["skill_chat_entry_too_large", "skill_chat_entry_encoded_too_large", "skill_chat_entry_invalid"]
 
 
 class SkillReadMaterialError(ValueError):
@@ -68,7 +69,7 @@ def _capture(root: Path, *, builtin: bool = False) -> dict[str, bytes]:
 
     def walk(fd: int, prefix: tuple[str, ...]) -> None:
         nonlocal count, total
-        if len(prefix) > _MAX_DEPTH:
+        if len(prefix) > MAX_SKILL_DIRECTORY_DEPTH:
             _fail("reference_skill_material_too_large")
         before = os.fstat(fd)
         with os.scandir(fd) as entries:
@@ -77,10 +78,10 @@ def _capture(root: Path, *, builtin: bool = False) -> dict[str, bytes]:
                 if builtin and is_python_cache_path(PurePosixPath(*parts)):
                     continue
                 count += 1
-                if count > _MAX_ENTRIES:
+                if count > MAX_SKILL_ENTRIES:
                     _fail("reference_skill_material_too_large")
                 relative = PurePosixPath(*parts).as_posix()
-                if len(relative.encode("utf-8")) > 1024 or "\\" in relative or any(ord(char) < 32 for char in relative):
+                if not skill_package_path_is_readable(relative):
                     _fail()
                 observed = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
                 is_dir = stat.S_ISDIR(observed.st_mode)
@@ -196,38 +197,7 @@ def prepare_skill_read_files(
             _fail()
         if _bundle_hash(captured) != exact.version:
             _fail("reference_skill_version_changed")
-        manifest = captured.get("SKILL.md")
-        if manifest is None or len(manifest) > MAX_FILE_BYTES or b"\0" in manifest:
-            _fail()
-        frontmatter_text, body = split_skill_markdown(manifest.decode("utf-8"))
-        if len(frontmatter_text.encode("utf-8")) > MAX_CONTRACT_BYTES:
-            _fail("reference_skill_material_too_large")
-        frontmatter = yaml.safe_load(frontmatter_text)
-        if not isinstance(frontmatter, dict):
-            _fail()
-        # Preserve the existing loader's required-name/description normalization.
-        if str(frontmatter.get("name") or "").strip() != expected_name or not str(frontmatter.get("description") or "").strip():
-            _fail()
-        if require_declaration and "read_only_entry" not in frontmatter:
-            _fail()
-        entry = skill_reference_read_entry(frontmatter)
-        projected = []
-        total = 0
-        for relative in (entry.entry_file, *entry.required_files):
-            raw = captured.get(relative)
-            if raw is None or len(raw) > MAX_FILE_BYTES or b"\0" in raw:
-                _fail()
-            total += len(raw)
-            if total > MAX_ENTRY_BYTES:
-                _fail("reference_skill_material_too_large")
-            text = body if relative == "SKILL.md" else raw.decode("utf-8")
-            if relative == entry.entry_file and not text.strip():
-                _fail()
-            projected.append({"path": relative, "text": text, "sha256": _hash(text.encode("utf-8"))})
-        # Asset revision covers the whole original package. Materialization covers
-        # the declaration and projected text; an unused script changes only the
-        # former. No unselected manifest/tool metadata crosses this boundary.
-        material = {"schema_version": 1, "read_only_entry": entry.to_dict(), "files": projected}
+        material = _project_skill_read(captured.get, expected_name=expected_name, require_declaration=require_declaration)
         content = _json({**material, "resource": exact.model_dump(mode="json")})
         if len(content) > MAX_REFERENCE_STORAGE_BYTES:
             _fail("reference_skill_material_too_large")
@@ -236,6 +206,56 @@ def prepare_skill_read_files(
         raise
     except (OSError, UnicodeError, ValueError, TypeError, RecursionError, yaml.YAMLError):
         _fail()
+
+
+def _project_skill_read(read_file: Callable[[str], bytes | None], *, expected_name: str, require_declaration: bool = False) -> dict:
+    manifest = read_file("SKILL.md")
+    if manifest is None or len(manifest) > MAX_FILE_BYTES or b"\0" in manifest:
+        _fail()
+    frontmatter_text, body = split_skill_markdown(manifest.decode("utf-8"))
+    if len(frontmatter_text.encode("utf-8")) > MAX_CONTRACT_BYTES:
+        _fail("reference_skill_material_too_large")
+    frontmatter = yaml.safe_load(frontmatter_text)
+    if not isinstance(frontmatter, dict):
+        _fail()
+    if str(frontmatter.get("name") or "").strip() != expected_name or not str(frontmatter.get("description") or "").strip():
+        _fail()
+    if require_declaration and "read_only_entry" not in frontmatter:
+        _fail()
+    entry = skill_reference_read_entry(frontmatter)
+    projected = []
+    total = 0
+    for relative in (entry.entry_file, *entry.required_files):
+        raw = manifest if relative == "SKILL.md" else read_file(relative)
+        if raw is None or len(raw) > MAX_FILE_BYTES or b"\0" in raw:
+            _fail()
+        total += len(raw)
+        if total > MAX_ENTRY_BYTES:
+            _fail("reference_skill_material_too_large")
+        text = body if relative == "SKILL.md" else raw.decode("utf-8")
+        if relative == entry.entry_file and not text.strip():
+            _fail()
+        projected.append({"path": relative, "text": text, "sha256": _hash(text.encode("utf-8"))})
+    return {"schema_version": 1, "read_only_entry": entry.to_dict(), "files": projected}
+
+
+def skill_read_text_bytes(material: dict) -> int:
+    return sum(len(file["text"].encode("utf-8")) for file in material["files"])
+
+
+def inspect_chat_skill_entry(read_file: Callable[[str], bytes | None], *, name: str) -> tuple[ChatSkillEntryFinding, int | None] | None:
+    """Check intrinsic point-of-use limits without resolving grants or dependencies."""
+    try:
+        material = _project_skill_read(read_file, expected_name=name)
+        text_size = skill_read_text_bytes(material)
+        if text_size > MAX_CHAT_SKILL_TEXT_BYTES:
+            return "skill_chat_entry_too_large", text_size
+        # Allow for the exact resource ID and hash added to the stored projection.
+        if len(_json(material)) + 1024 > MAX_REFERENCE_STORAGE_BYTES:
+            return "skill_chat_entry_encoded_too_large", None
+    except (OSError, ValueError, TypeError, RecursionError, yaml.YAMLError):
+        return "skill_chat_entry_invalid", None
+    return None
 
 
 def validate_prepared_skill_read(material: PreparedSkillRead, *, resource: SkillResourceRef) -> PreparedSkillRead:

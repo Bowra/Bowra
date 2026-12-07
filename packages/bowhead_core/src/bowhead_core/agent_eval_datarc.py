@@ -47,6 +47,7 @@ from bowhead_core.agent_eval_effects import (
     EvalTraceCollector,
 )
 from bowhead_core.agent_eval_scratch_store import EvalScratchArtifactStore, EvalScratchStore
+from bowhead_core.bi_unknown_words import explain_measure_columns
 
 if TYPE_CHECKING:
     from bowhead_core.agent_eval_store import EvalRun
@@ -355,6 +356,9 @@ class _LedgerEntry:
     datarc_completed_at: str | None = None
     semantics_digest: str | None = None
     result_digest: str | None = None
+    # Memory only: the result digest without the columns of reported measures, for a result whose
+    # engine-default measures the Tool withheld from the Agent (§6.1).
+    result_digest_without_measures: str | None = None
     request_id: str | None = None
     scratch_store_rejected: bool = False
 
@@ -797,10 +801,15 @@ class EvalDatarcLiveRoute:
                 explain_json=explain if isinstance(explain, Mapping) else None,
                 query_key=entry.query_key or "",
             )
-            entry.result_digest = result_digest(key, columns=columns, rows=[row for row in rows if isinstance(row, Mapping)])
+            mapped = [row for row in rows if isinstance(row, Mapping)]
+            entry.result_digest = result_digest(key, columns=columns, rows=mapped)
+            measures = set(explain_measure_columns(explain, columns))
+            delivered = [column for column in columns if str(column) not in measures]
+            entry.result_digest_without_measures = result_digest(key, columns=delivered, rows=mapped) if delivered else None
 
     def _record_rows_shown(self, scope: _CallScope, result: Any) -> None:
-        """How many rows the Agent saw inline, per row query of this call (matched in memory, never stored)."""
+        """What the Agent got of each row query of this call: rows shown inline, and whether the Tool withheld
+        the engine-default measures (matched in memory, never stored)."""
 
         queries = [entry for entry in self._ledger if entry.call_index == scope.index and entry.op == "query" and entry.outcome in {"ok", "empty"}]
         if not queries or not isinstance(result, Mapping):
@@ -810,15 +819,19 @@ class EvalDatarcLiveRoute:
             shown = result.get("rows_shown")
             if isinstance(shown, int) and not isinstance(shown, bool):
                 queries[-1].rows_shown = shown
+            _count_delivered_columns(queries[-1], result)
             return
-        shown_by_key: dict[str, int] = {}
+        delivered: dict[str, Mapping[str, Any]] = {}
         for item in items:
             if isinstance(item, Mapping) and isinstance(item.get("query_text"), str):
-                sample = item.get("sample_rows")
-                shown_by_key[_text_key(str(item["query_text"]))] = len(sample) if isinstance(sample, list) else 0
+                delivered[_text_key(str(item["query_text"]))] = item
         for entry in queries:
-            if entry.query_key in shown_by_key:
-                entry.rows_shown = shown_by_key[entry.query_key]
+            item = delivered.get(entry.query_key or "")
+            if item is None:
+                continue
+            sample = item.get("sample_rows")
+            entry.rows_shown = len(sample) if isinstance(sample, list) else 0
+            _count_delivered_columns(entry, item)
 
     def _scratch_rejected(self) -> None:
         scope = _CURRENT_CALL.get()
@@ -927,6 +940,18 @@ def _query_count(tool_name: str, arguments: Mapping[str, Any]) -> int:
     if isinstance(queries, list):
         return len(queries)
     return 1 if arguments.get("text") else 0
+
+
+def _count_delivered_columns(entry: _LedgerEntry, item: Mapping[str, Any]) -> None:
+    """A result whose engine-default measures the Tool withheld counts without them (§6.1).
+
+    When a question names no measure Datarc knows, Datarc adds default measures and may filter by a literal
+    condition its report leaves out, so two reads of one question can return different numbers. The Tool
+    withholds those columns, so the Agent never had them and no answer depended on them.
+    """
+
+    if item.get("_withheld_fallback_measures"):
+        entry.result_digest = entry.result_digest_without_measures
 
 
 def _text_key(text: str) -> str:

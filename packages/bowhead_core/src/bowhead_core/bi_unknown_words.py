@@ -119,7 +119,7 @@ def dropped_filter_note(values: Iterable[str]) -> str:
 # Regression check on 1.7.42 (2026-11-15), the original regression: after the dropped-filter note, compute requeried
 # 「2026年 女装 月坪效 按种类大类 每月」. The parse bound 月坪效 as a measure, but Datarc answered from 门店品牌品类表 and its
 # report listed the measure 营业额: the rows were 女装 revenue. Nothing said so; compute took that query as the filtered
-# 月坪效 and delivered the all-store 月坪效 rows as 女装. In t_c7554f8fa14f 「2026年 女装 门店面积 每月」 bound 门店面积 as a
+# 月坪效 and delivered the all-store 月坪效 rows as 女装. In an observed task 「2026年 女装 门店面积 每月」 bound 门店面积 as a
 # dimension, the report grouped by 每月 only and returned 营业额, and compute appended 求和/总计/汇总/合计 over 13 queries.
 #
 # Report values are display strings that follow the member's account language (Datarc API notes); parse fields are
@@ -128,7 +128,7 @@ def dropped_filter_note(values: Iterable[str]) -> str:
 # it records the gaps in `_parse.fields_not_in_report` and the trimmer rebuilds the sentence from that field. A dimension
 # word that only qualifies a parsed value (「种类大类=女装」) is a filter, not a grouping, and is skipped. The parse marks that in
 # two ways: the value token carries the dimension as its field, or the dimension is followed by an operator token and a
-# value token without a field. 116 on 1.7.43, t_ec9f8c06a7d0: 「种类大类为女装 营业额 每月」 parsed the second way, its report
+# value token without a field. 116 on 1.7.43, an observed task: 「种类大类为女装 营业额 每月」 parsed the second way, its report
 # listed the filter 「种类大类为女装」, and the note still called 种类大类 an unlisted grouping on a correctly filtered result.
 # 30-day dry run on 116 (146 stored single results): no measure gap (the 月坪效 case was a batch item, which events do not
 # store); dimension gaps were 门店面积 15, 种类大类 5, 品牌 2, and 门店 3 (the parse of 「门店数」). Whether the engine inserted
@@ -258,6 +258,11 @@ def fallback_measure_columns(tokens: Iterable[object], unknown_words: Iterable[s
         return []
     if any(_is_measure_prop(getattr(t, "prop", None) if not isinstance(t, dict) else t.get("prop")) for t in tokens):
         return []
+    return explain_measure_columns(query_explain, columns)
+
+
+def explain_measure_columns(query_explain: object, columns: Iterable[object] | None) -> list[str]:
+    """Result columns holding a measure the engine's execution report lists (matched by the name before " / ")."""
     measures = query_explain.get("measures") if isinstance(query_explain, dict) else None
     if not isinstance(measures, list) or not measures:
         return []

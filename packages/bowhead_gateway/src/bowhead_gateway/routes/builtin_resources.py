@@ -16,6 +16,7 @@ from bowhead_core.resource_disable import (
     KEY_BUILTIN_PLUGINS_DISABLED,
     KEY_TEAM_TOOL_STATES,
     disabled_names,
+    runtime_tool_name,
     tool_states,
     with_name,
     with_tool_state,
@@ -233,14 +234,23 @@ async def list_builtin_tools(
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store"
     from bowhead_core.capability_resolver import resolve_capability_readiness
+    from bowhead_core.subagent_authoring_catalog import custom_agent_selectable_tools
 
     states = tool_states(await _team_store(request).get(user.team_id, KEY_TEAM_TOOL_STATES))
     readiness = await resolve_capability_readiness(
         getattr(request.app.state, "orchestrator", None), user.team_id, user_id=user.id, user_store=getattr(request.app.state, "user_store", None)
     )
+    # False: only built-in helpers use it, so no editor offers it (the Tools page labels it).
+    selectable = custom_agent_selectable_tools()
     return {
         "tools": [
-            {"name": name, "risk": TOOL_RISKS[name], **state, **({"readiness": readiness[name].to_dict()} if name in readiness else {})}
+            {
+                "name": name,
+                "risk": TOOL_RISKS[name],
+                **state,
+                "agent_selectable": runtime_tool_name(name) in selectable,
+                **({"readiness": readiness[name].to_dict()} if name in readiness else {}),
+            }
             for name, state in states.items()
             # A Tool this deployment does not offer is not listed: there is nothing to turn on or set up.
             if name not in readiness or readiness[name].state != "not_in_deployment"

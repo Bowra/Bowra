@@ -12,6 +12,7 @@ import re
 import unicodedata
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any, Literal
 
 from bowhead_core.agents._generated.role_bindings import _PARADIGM_V2_ROLE_MAP
@@ -251,6 +252,8 @@ class AuthoringTool:
     team_disabled: bool = False
     # A deployment switch leaves this built-in Tool out; hidden and kept like ``team_disabled``.
     not_in_deployment: bool = False
+    # The Team Plugin template that added this copy of a connection's Tool (``notion_knowledge``), else None.
+    plugin_template: str | None = None
 
     @property
     def kept_only_reason(self) -> str | None:
@@ -457,6 +460,17 @@ def native_authoring_tools() -> tuple[AuthoringTool, ...]:
     return tuple(tools)
 
 
+@lru_cache(maxsize=1)
+def custom_agent_selectable_tools() -> frozenset[str]:
+    """Built-in Tools (runtime names) a custom Agent can be given, before team and deployment state.
+
+    The code-owned rule the editors list from. A user-visible Tool outside it (``get_current_user``,
+    ``skill_save_generated``, ``edit_chart``) is used only by built-in helpers: the Tools page lists it with
+    that label and its Team switch, and no editor offers it.
+    """
+    return frozenset(runtime_tool_name(tool.stable_ref) for tool in native_authoring_tools() if tool.discoverable)
+
+
 async def team_turned_off_tools(store: object, team_id: str) -> frozenset[str]:
     """The built-in Tools the team turned off, read the way each Turn reads them (runtime names)."""
     from bowhead_core.resource_disable import load_disable_state
@@ -510,7 +524,7 @@ class SubagentAuthoringCatalogService:
         actor_active: bool,
         mcp_entitled: bool,
     ) -> SubagentAuthoringCatalogSnapshot:
-        from bowhead_core.notion_knowledge import NOTION_KNOWLEDGE_TOOL_LABELS
+        from bowhead_core.notion_knowledge import NOTION_KNOWLEDGE_TEMPLATE, NOTION_KNOWLEDGE_TOOL_LABELS, NOTION_KNOWLEDGE_TOOL_LABELS_LOCALIZED
 
         if not actor_active or not team_id or not actor_user_id:
             raise CatalogAccessDenied("active team membership required")
@@ -590,6 +604,8 @@ class SubagentAuthoringCatalogService:
             approval_required = writes and not (requester_confirms_mcp and entry.op is None)
             confirmation = f"{source_name} · {_safe_label(entry.dispatch_name, fallback='operation', limit=80)} · {risk}" if writes else None
             revision = str(getattr(source, "updated_at", "") or "")
+            # The Notion Team Knowledge Plugin's copies carry names people can read in every locale.
+            plugin_labels = NOTION_KNOWLEDGE_TOOL_LABELS_LOCALIZED.get(entry.dispatch_name, {}) if entry.notion_knowledge_binding else {}
             team_tools_list.append(
                 AuthoringTool(
                     stable_ref=entry.advertised_name,
@@ -611,6 +627,10 @@ class SubagentAuthoringCatalogService:
                         fallback=entry.dispatch_name,
                         limit=500,
                     ),
+                    display_name_zh=plugin_labels.get("zh", ""),
+                    display_name_de=plugin_labels.get("de", ""),
+                    display_name_fr=plugin_labels.get("fr", ""),
+                    display_name_es=plugin_labels.get("es", ""),
                     source_kind="team_mcp",
                     source_display_name=source_name,
                     capability_classes=_capability_classes(
@@ -629,6 +649,7 @@ class SubagentAuthoringCatalogService:
                     operation_id=entry.dispatch_name,
                     method=method,
                     path=path,
+                    plugin_template=NOTION_KNOWLEDGE_TEMPLATE if entry.notion_knowledge_binding else None,
                 ),
             )
         from bowhead_core.builtin_tool_providers import active_by_provider

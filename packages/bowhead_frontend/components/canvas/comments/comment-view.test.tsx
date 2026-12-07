@@ -88,7 +88,7 @@ const openedDoc: CommentFileRef = { artifactId: "art_doc", filename: "复盘.doc
 const title = "element_label:kind_text|一季度总体表现";
 
 function write(batches: Record<string, CommentBatch | null> = {}, kind: "deck" | "document" = "deck") {
-  const onChange = vi.fn<(file: CommentFileRef, batch: CommentBatch | null) => void>();
+  const onChange = vi.fn<(file: CommentFileRef, batch: CommentBatch | null, replaces?: CommentFileRef) => void>();
   const onHandOff = vi.fn<() => void>();
   const onExit = vi.fn<(exit: { page: number; artifactId: string; close?: boolean }) => void>();
   render(
@@ -171,11 +171,16 @@ describe("CommentView, a newer version (design §11.5)", () => {
     const { onChange, onHandOff } = write(batches);
 
     // The Composer moves the batch when told to; the view reads it back from there.
-    onChange.mockImplementation((file, batch) => { batches[file.artifactId] = batch; });
+    onChange.mockImplementation((file, batch, replaces) => {
+      if (replaces) batches[replaces.artifactId] = null;
+      batches[file.artifactId] = batch;
+    });
     fireEvent.click(await screen.findByRole("button", { name: "newer_move:4" }));
-    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     const v4 = { artifactId: "art_v4", filename: "季度复盘.pptx", mime: PPTX, size: 104 };
-    expect(onChange.mock.calls).toEqual([[opened, null], [v4, moved]]);
+    // One request that also names the old version: the Composer applies only the last of two requests in a row,
+    // so a separate removal left the old chip in place (116, 1.8.31: two chips with the same comments).
+    expect(onChange.mock.calls).toEqual([[v4, moved, opened]]);
     expect(remap).toHaveBeenCalledWith({ sessionId: "s_1", batch: two, toArtifactId: "art_v4" });
     expect(await screen.findByText("moved_unmatched:4|2")).toBeInTheDocument();
 
@@ -186,7 +191,7 @@ describe("CommentView, a newer version (design §11.5)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "repoint" }));
     fireEvent.click(screen.getByRole("button", { name: `repoint_on:2|${title}` }));
-    expect(onChange.mock.calls[2]).toEqual([v4, {
+    expect(onChange.mock.calls[1]).toEqual([v4, {
       ...moved,
       comments: [moved.comments[0], { n: 2, slideIndex: 1, slideId: 256, anchor: "element", elementKey: "256:2", elementName: title, elementKind: "text", note: "拆成两页" }],
     }]);
@@ -317,6 +322,8 @@ describe("CommentView on a phone (design §11.6)", () => {
     fireEvent.change(within(sheet).getByRole("textbox", { name: "note_label" }), { target: { value: "标题加上年份" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "add" }));
     expect(onChange).toHaveBeenCalledWith(opened, one);
+    // The list button names what it counts (116, 1.8.31: it read 「1 条」 beside 「交给 AI 修改（1 条）」).
+    expect(screen.getByRole("button", { name: "list_button:1" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "hand_off_count:1" }));
     expect(onHandOff).toHaveBeenCalled();
   });

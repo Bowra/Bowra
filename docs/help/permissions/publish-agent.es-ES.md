@@ -39,7 +39,7 @@ Las personas añadidas a la audiencia no reciben un aviso; contratan el Agent en
 
 ## Actualizar o retirar
 
-Guarde y publique una nueva versión cuando cambie el comportamiento. Sus compañeros pueden seguir usando la versión anterior hasta que se apruebe y esté disponible la nueva. Retire el uso compartido o desactive el Agent cuando deba dejar de usarse; revise primero los Skills y flujos dependientes.
+Guarde y publique una nueva versión cuando cambie el comportamiento. Sus compañeros pueden seguir usando la versión anterior hasta que se apruebe y esté disponible la nueva. Retire el uso compartido o desactive el Agent cuando deba dejar de usarse; revise primero los Skills dependientes.
 
 No necesita volver a publicar después de editar un Skill usado por el Agent. Desde la siguiente llamada, el Agent publicado usa la última versión aprobada de un Skill del equipo y la versión actual de su Skill personal.
 

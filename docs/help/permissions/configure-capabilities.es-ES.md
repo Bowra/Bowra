@@ -99,7 +99,7 @@ Los campos vacíos siguen el valor predeterminado del sistema, también en futur
 
 ## Encontrar tus Skills guardados
 
-Abre **Centro de capacidades → Skills → Míos** para encontrar los Skills guardados para ti. El enlace personal de la descripción de la pestaña **Skills del equipo** abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente.
+Abre **Centro de capacidades → Skills → Míos** para encontrar los Skills guardados para ti. El enlace personal de la descripción de la pestaña **Skills del equipo** abre esta misma lista filtrada. Tus interruptores afectan a tus propias sesiones; la administración del equipo es una acción independiente. Cuando el equipo desactiva un Skill del equipo, su fila indica **Desactivada para el equipo** y tu interruptor aparece desactivado y no se puede pulsar; tu elección vuelve a aplicarse cuando el equipo lo reactiva.
 
 ## Elegir una Skill de documentos
 

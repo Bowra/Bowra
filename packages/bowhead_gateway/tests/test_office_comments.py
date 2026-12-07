@@ -201,6 +201,12 @@ async def test_word_comments_check_paragraphs_phrases_tables_and_pages(stores):
     assert page["page"] == 2 and page["pageCount"] == 2 and "Details page" in page["text"]
     assert batch["revisionTarget"] == document.id and "latestVersion" not in batch
 
+    # The card names a paragraph by its own words, not its section heading, which the section's paragraphs share.
+    from bowhead_core.office_comments import comment_results
+
+    items = (await comment_results(store, "t_none", [{"documentComments": batch}], []))[0]["items"]
+    assert [item.get("name") for item in items[:2]] == ["一季度销售额 2,905 万元，同比增长 12%。"] * 2
+
     stale = copy.deepcopy(ref)
     stale["documentSelection"]["comments"][1]["quote"] = "不在这一段里"
     stale["documentSelection"]["comments"][3]["page"] = 9

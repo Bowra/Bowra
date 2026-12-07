@@ -14,6 +14,8 @@ from bowhead_router.errors import (
     RouteTargetsExhaustedError,
     StreamingInterruptedError,
     StreamingTargetsExhaustedError,
+    redact_upstream_credentials,
+    safe_upstream_id,
     sanitize_upstream_text,
 )
 
@@ -174,6 +176,44 @@ def _terminal_failure(exc: BaseException) -> LLMTargetFailure | None:
     if isinstance(exc, LLMDeliveryFailedError):
         return _pick_terminal(target_failures(exc.invoke_error))
     return _pick_terminal(target_failures(exc))
+
+
+def _credential_free(value: str | None) -> str | None:
+    return value if value and redact_upstream_credentials(value) == value else None
+
+
+def call_failure_fields(exc: BaseException) -> dict[str, str | int]:
+    """Bounded, text-free facts about a failed model call, for its `llm.call_timing` event.
+
+    The HTTP status and the provider's error type, code and request id come from the final target
+    failure, the one the user-facing failure uses. An unknown outcome's `failure_kind` is only
+    "unknown", so it also gets the adapter's reason code and the class of the exception that made the
+    outcome unknown: adapters settle inside the handler of that exception, so it is the context.
+    Messages and exception text stay in the `llm.physical_outcome_unknown` log line.
+    """
+    fields: dict[str, str | int] = {}
+    if isinstance(exc, InvocationOutcomeUnknownError):
+        cause = exc.__cause__ or exc.__context__
+        for key, value in (
+            ("unknown_reason", exc.reason_code),
+            ("unknown_cause", type(cause).__name__ if cause is not None else None),
+        ):
+            if text := _disclosable(value):
+                fields[key] = text
+    failure = _terminal_failure(exc)
+    if failure is None:
+        return fields
+    status = failure.status_code
+    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
+        fields["upstream_status"] = status
+    for key, value in (
+        ("upstream_error_type", _disclosable(failure.upstream_error_type)),
+        ("upstream_error_code", _disclosable(failure.upstream_error_code)),
+        ("upstream_request_id", safe_upstream_id(failure.upstream_request_id)),
+    ):
+        if text := _credential_free(value):
+            fields[key] = text
+    return fields
 
 
 def _reason_for(

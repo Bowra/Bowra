@@ -112,15 +112,30 @@ _TEAM_SETUP_REASONS = {"web_search": "search_not_configured", "image_generate": 
 
 
 def deployment_switched_off_tools() -> frozenset[str]:
-    """Built-in Tools a deployment switch leaves out, known without a runtime (the Google Workspace switch).
+    """Built-in Tools a deployment switch leaves out, known without a runtime.
 
-    The Tools page, the Plugins page and every editor read this one rule; registry-dependent absences
-    (``tool_registry.has``) are added by ``resolve_capability_readiness`` where a runtime exists.
+    Each entry reads the same switch as the Tool's own registration: Google Workspace, the Tavily web Tools,
+    ``web_fetch`` and the knowledge-base management Tools. The Tools page, the Plugins page and every editor
+    read this one rule, so no editor offers a Tool the deployment does not run. Other registry absences
+    (``tool_registry.has``, e.g. an edition module that is not installed) are added by
+    ``resolve_capability_readiness`` where a runtime exists.
     """
     from bowhead_core.google_delivery_tool import TOOL_NAMES as GOOGLE_TOOLS
     from bowhead_core.google_delivery_tool import feature_enabled as google_feature_enabled
+    from bowhead_core.kb.management_tools import TOOLS as KB_MANAGEMENT_TOOLS
+    from bowhead_core.kb.management_tools import available as kb_management_available
+    from bowhead_core.tavily_tools_flags import tavily_tools_enabled
+    from bowhead_core.web_fetch import web_fetch_enabled
+    from bowhead_core.web_tavily_tools import TAVILY_TOOL_NAMES
 
-    return frozenset() if google_feature_enabled() else frozenset(GOOGLE_TOOLS)
+    off: set[str] = {name for name in KB_MANAGEMENT_TOOLS if not kb_management_available(name)}
+    if not google_feature_enabled():
+        off.update(GOOGLE_TOOLS)
+    if not tavily_tools_enabled():
+        off.update(TAVILY_TOOL_NAMES)
+    if not web_fetch_enabled():
+        off.add("web_fetch")
+    return frozenset(off)
 
 
 def deployment_absent_tools(readiness: dict[str, ToolReadiness]) -> frozenset[str]:

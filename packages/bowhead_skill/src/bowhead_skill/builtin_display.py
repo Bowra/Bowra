@@ -1,11 +1,12 @@
 """Presentation metadata for built-in Skills.
 
 Titles normally come from SKILL.md frontmatter (``title``/``title_zh``). Reviewed
-document-guide titles live here; listing descriptions live in
-:mod:`bowhead_skill.builtin_listings`. Both stay outside the bundles so display
-copy does not change package bytes or revisions pinned by released Agents.
-Explicit Chinese titles remain authoritative. The model reads ``description``
-and the body only.
+document-guide titles and reviewed Chinese titles live here; listing descriptions
+live in :mod:`bowhead_skill.builtin_listings`. All stay outside the bundles so
+display copy does not change package bytes or revisions pinned by released Agents.
+A reviewed Chinese title here replaces the frontmatter one; otherwise explicit
+Chinese titles remain authoritative. The model reads ``description`` and the
+body only.
 """
 
 from __future__ import annotations
@@ -36,6 +37,19 @@ _DOCUMENT_TITLES_ZH = {
 }
 
 
+# Reviewed Chinese titles for built-ins whose frontmatter has none or mixes languages (Skills pages PRD FR20).
+_REVIEWED_TITLES_ZH = {
+    "settings-configuration": "修改支持的设置",
+    "settings-language-preferences": "修改保存的回答语言",
+    "settings-personal-appearance": "设置个人外观",
+    "settings-space-instructions": "设置空间的 AI 工作说明",
+    "settings-space-metadata": "设置空间名称和描述",
+    "settings-space-preferences": "设置空间偏好",
+    "settings-team-administration": "配置团队执行与模型",
+    "skill-creator": "技能创建向导",
+}
+
+
 def _is_installed_builtin(skill_dir: Path, name: str) -> bool:
     # Import lazily: catalog imports the loader that consumes this adapter.
     from bowhead_skill.catalog import builtin_catalog_dir
@@ -53,8 +67,12 @@ def builtin_display_titles(
     title_zh: str,
 ) -> tuple[str, str]:
     """Adapt only exact installed packages without changing their source metadata."""
-    if name not in _DOCUMENT_TITLES or not _is_installed_builtin(skill_dir, name):
+    if name not in _DOCUMENT_TITLES and name not in _REVIEWED_TITLES_ZH:
         return title, title_zh
+    if not _is_installed_builtin(skill_dir, name):
+        return title, title_zh
+    if name in _REVIEWED_TITLES_ZH:
+        return title, _REVIEWED_TITLES_ZH[name]
     return _DOCUMENT_TITLES[name], title_zh or _DOCUMENT_TITLES_ZH[name]
 
 

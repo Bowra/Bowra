@@ -98,8 +98,12 @@ export interface PresentationEditHost {
   /** Comments for the AI (office-comments design §11): each file's batch in the Composer, and how to change it. */
   comments?: {
     referenced: Readonly<Record<string, import("@/lib/office-comments").PresentationComments | import("@/lib/office-comments").DocumentComments>>;
-    /** Replace the file's batch in the Composer; null removes it. */
-    onChange: (file: import("@/lib/types").AttachmentRef, batch: import("@/lib/office-comments").PresentationComments | import("@/lib/office-comments").DocumentComments | null) => void;
+    /** Replace the file's batch in the Composer; null removes it. `replaces` is another version whose chip goes in the same step. */
+    onChange: (
+      file: import("@/lib/types").AttachmentRef,
+      batch: import("@/lib/office-comments").PresentationComments | import("@/lib/office-comments").DocumentComments | null,
+      replaces?: import("@/lib/types").AttachmentRef,
+    ) => void;
     /** 「交给 AI 修改」: the Composer comes forward, starting with a line when it is empty. */
     onHandOff: () => void;
   };
@@ -467,11 +471,13 @@ export function ArtifactPreview({
     ? (page: number) => toggleSlide(deckFile, page, { stay: expanded })
     : undefined;
   const referencedPages = editHost?.referencedSlides?.[fileId];
+  // An open editor or comment view keeps this viewer mounted while the Results list drops the version for a
+  // moment (a newer version arrived): remounting would close it and drop what is being written.
   useEffect(() => {
-    if (!editingPresentation && !editingDocument) return;
+    if (!editingPresentation && !editingDocument && !commentingPresentation) return;
     markPresentationEditing(fileId, true);
     return () => markPresentationEditing(fileId, false);
-  }, [editingDocument, editingPresentation, fileId]);
+  }, [commentingPresentation, editingDocument, editingPresentation, fileId]);
   // The full view says how many pages of this file wait in the Composer (design §13.7).
   const headerMeta = expanded && referencedPages?.length ? `${meta} · ${t("pages_referenced", { count: referencedPages.length })}` : meta;
   const textActions: RowAction[] = [];
@@ -550,10 +556,10 @@ export function ArtifactPreview({
                   const held = editHost.comments?.referenced[artifactId];
                   return held && isDeckBatch(held) === (commentKind === "deck") ? held : null;
                 },
-                onChange: (file: CommentFileRef, batch: CommentBatch | null) => editHost.comments?.onChange(
-                  { fileId: file.artifactId, filename: file.filename, mime: file.mime, size: file.size, referenceKind: "result" },
-                  batch,
-                ),
+                onChange: (file: CommentFileRef, batch: CommentBatch | null, replaces?: CommentFileRef) => {
+                  const ref = (item: CommentFileRef) => ({ fileId: item.artifactId, filename: item.filename, mime: item.mime, size: item.size, referenceKind: "result" as const });
+                  editHost.comments?.onChange(ref(file), batch, replaces ? ref(replaces) : undefined);
+                },
                 onHandOff: () => editHost.comments?.onHandOff(),
               })}
           />

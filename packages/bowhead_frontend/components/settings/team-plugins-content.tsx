@@ -15,7 +15,7 @@ import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { ResourceGroup, ResourceToolPicker, pluginsFromCatalog, toolGroups, type PickerTool, type ToolGroupKey } from "@/components/ui/resource-picker";
 import { getAgentAuthoringCatalog, type AgentAuthoringCatalog, type AgentAuthoringTool, type AgentExactSkillGrant } from "@/lib/agents-api";
 import { groupToolConnections } from "@/lib/agent-tool-connections";
-import { authoringToolMatches, keptOnlyToolRefs, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
+import { authoringToolMatches, keptOnlyReasonKey, keptOnlyToolRefs, toolSelectionLockedReasonKey } from "@/lib/agent-tool-selection";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import {
   createTeamPlugin,
@@ -440,6 +440,8 @@ export function TeamPluginsContent({
   };
   const unavailableItems: PickerTool[] = [
     ...unavailableTools.map((ref) => ({ ref, name: readableToolRef(ref), description: "", selectable: false, lockedLabel: t("unavailable_reason") })),
+    // Kept in the Plugin but never offered again and left out when it runs: shown with why, so it can be removed.
+    ...tools.filter((ref) => keptOnly.has(ref)).map((ref) => ({ ref, name: readableToolRef(ref), description: "", selectable: false, lockedLabel: toolT(keptOnlyReasonKey(catalog, ref)) })),
     ...unavailableSkills.map((grant) => ({ ref: grant.skill_ref.id, name: grant.skill_ref.name, description: "", selectable: false, lockedLabel: t("unavailable_reason") })),
   ];
   const toggleUnavailable = (ref: string) => {

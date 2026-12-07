@@ -269,6 +269,13 @@
   font-size: var(--fs-sm);
   text-decoration: none;
 }
+/* The Tools tab says which Tools the list leaves out; its link sits inline in the sentence. */
+.hiddenNote {
+  margin: var(--space-2) var(--space-3) 0;
+}
+.hiddenNote .manage {
+  margin: 0;
+}
 .manage:hover {
   text-decoration: underline;
 }

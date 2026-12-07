@@ -19,9 +19,10 @@ from bowhead_skill.readonly_entry import MAX_CONTRACT_BYTES, MAX_FILE_BYTES
 from bowhead_core.chat_reference_storage import MAX_REFERENCE_STORAGE_BYTES
 from bowhead_core.chat_references import SkillResourceRef, decode_reference_json
 from bowhead_core.skill_read_material import PreparedSkillRead, _bundle_hash, _capture, _hash, _json, prepare_skill_read_files
+from bowhead_core.skill_upload import MAX_SKILL_ENTRIES
 
 SKILL_PACKAGE_CONTRACT = "skill-package.v1"
-MAX_PACKAGE_FILES = 1024
+MAX_PACKAGE_FILES = MAX_SKILL_ENTRIES
 
 
 class SkillPackageMaterialError(ValueError):

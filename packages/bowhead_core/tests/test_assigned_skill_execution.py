@@ -501,6 +501,49 @@ async def test_team_skill_edited_during_load_reports_the_skill(assigned_case, mo
     assert case.calls == []
 
 
+@pytest.mark.parametrize("enforced", [False, True])
+@pytest.mark.parametrize("source", ["builtin", "user", "team"])
+async def test_agent_evaluation_reads_and_runs_assigned_skills(assigned_case, monkeypatch, source, enforced):
+    # An evaluation passes its no-audit view of the access store and no Skill instance store.
+    # From 2026-09-14 the gate accepted only the real store, so every evaluation's Skill call was
+    # refused as "source_changed" (116, 2026-12-06: 21 of 21 since 12-01). Grant checks run on the
+    # view too, enforced or in shadow mode.
+    from bowhead_core.access_control import EvalAccessControlStore
+
+    monkeypatch.setenv("BOWHEAD_RESOURCE_GRANTS_ENFORCE", "1" if enforced else "0")
+    case = assigned_case
+    if source == "builtin":
+        root = case.base.root / "python_sandbox"
+        case.configure(
+            ExactSkillGrant("builtin", "builtin:python_sandbox", "python_sandbox", ("invoke", "read"), "sha256:" + bundle_sha256(root), "reference")
+        )
+    elif source == "team":
+        await _team_method_skill(case)
+    case.ctx.access_control_store = EvalAccessControlStore(case.ctx.access_control_store)
+    case.ctx.skill_instance_store = None
+    name = "python_sandbox" if source == "builtin" else "method"
+    read = await invoke(case, tool="skill_read", args={"name": name})
+    assert read.get("ok") is not False, read
+    if source == "builtin":
+        ran = await invoke(case, tool="python_exec", args={"code": "print(42)", "inputs": {}})
+    else:
+        ran = await invoke(case)
+    assert ran["ok"] is True, ran
+
+
+async def test_an_object_that_is_not_the_access_store_is_still_refused(assigned_case):
+    from bowhead_core.access_control import EvalAccessControlStore
+
+    case = assigned_case
+    real = case.ctx.access_control_store
+    forged = SimpleNamespace(db_path=real.db_path, explain_decision=real.explain_decision, record_runtime_denied=real.record_runtime_denied)
+    for store in (forged, EvalAccessControlStore(forged)):
+        case.ctx.access_control_store = store
+        result = await invoke(case, tool="skill_read", args={"name": "method"})
+        assert result.get("ok") is False and "body" not in result
+    assert case.calls == []
+
+
 async def test_personal_skill_edited_after_publish_follows_current_bytes(assigned_case):
     case = assigned_case
     (case.root / "scripts/run.py").write_text("print('OWNER_EDIT')\n")

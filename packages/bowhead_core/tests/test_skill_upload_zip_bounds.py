@@ -11,6 +11,9 @@ import zipfile
 
 import pytest
 from bowhead_core.skill_upload import (
+    MAX_SKILL_ENTRIES,
+    MAX_SKILL_SIZE,
+    MAX_SKILL_UPLOAD_BYTES,
     SkillUploadError,
     validate_and_extract,
 )
@@ -28,9 +31,8 @@ def test_zip_bomb_rejected_before_extraction(tmp_path, monkeypatch):
     # review P2: pin flag-off semantics (with the flag ON, old code raises the same code in post-extraction _full_bundle_size,
     # so failure is uncertain; delenv ensures this test fails on old code).
     monkeypatch.delenv("BOWHEAD_SKILL_MULTIRUNTIME", raising=False)
-    # 60MB of zeros compress to ~60KB; declared 60MB exceeds the 5MB bundle cap → precheck rejects.
-    bomb = _zip_with({"SKILL.md": b"---\nname: bomb\ndescription: d\nversion: 1.0\n---\nx", "references/huge.md": b"\x00" * (60 * 1024 * 1024)})
-    assert len(bomb) < 5 * 1024 * 1024  # Compressed size passes the size precheck; decompression precheck rejects.
+    bomb = _zip_with({"SKILL.md": b"---\nname: oversize-skill\ndescription: d\n---\nx", "references/huge.md": b"x" * (MAX_SKILL_SIZE + 1)})
+    assert len(bomb) < MAX_SKILL_UPLOAD_BYTES
     with pytest.raises(SkillUploadError) as ei:
         validate_and_extract(
             data=bomb,
@@ -40,13 +42,14 @@ def test_zip_bomb_rejected_before_extraction(tmp_path, monkeypatch):
             existing_user_skills={},
         )
     assert ei.value.code == "E_SKILL_TOO_LARGE"
+    assert ei.value.params == {"max_mb": 32}
     # Reject before disk writes: no extracted large files should remain in the tmp tree.
     leftovers = [p for p in tmp_path.rglob("*") if p.is_file()]
     assert leftovers == []
 
 
 def test_zip_entry_count_capped(tmp_path):
-    many = _zip_with({f"references/f{i:04d}.md": b"x" for i in range(2001)})
+    many = _zip_with({f"references/f{i:04d}.md": b"x" for i in range(MAX_SKILL_ENTRIES + 1)})
     with pytest.raises(SkillUploadError) as exc_info:
         validate_and_extract(
             data=many,
@@ -57,6 +60,31 @@ def test_zip_entry_count_capped(tmp_path):
         )
     assert exc_info.value.code == "E_SKILL_ZIP_TOO_MANY_ENTRIES"
     assert exc_info.value.params == {"max_entries": 2000}
+
+
+def test_upload_size_has_its_own_error(tmp_path):
+    with pytest.raises(SkillUploadError) as caught:
+        validate_and_extract(
+            data=b"x" * (MAX_SKILL_UPLOAD_BYTES + 1),
+            filename="oversize.zip",
+            user_id="alice",
+            dest_root=tmp_path,
+            existing_user_skills={},
+        )
+    assert caught.value.code == "E_SKILL_UPLOAD_TOO_LARGE"
+    assert caught.value.params == {"max_mb": 40}
+
+
+def test_extracted_tree_counts_implicit_directories(tmp_path):
+    archive = _zip_with(
+        {
+            "SKILL.md": b"---\nname: many-directories\ndescription: d\n---\nx",
+            **{f"references/d{index}/guide.md": b"x" for index in range(1000)},
+        }
+    )
+    with pytest.raises(SkillUploadError) as caught:
+        validate_and_extract(data=archive, filename="tree.zip", user_id="alice", dest_root=tmp_path, existing_user_skills={})
+    assert caught.value.code == "E_SKILL_ZIP_TOO_MANY_ENTRIES"
 
 
 def test_normal_zip_passes_precheck(tmp_path):

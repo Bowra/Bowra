@@ -3391,6 +3391,33 @@ function seedPlanningMode(m: "auto" | "planning" | "off") {
   planPrefStore[PLAN_PREF_KEY] = m;
 }
 
+describe("comment batches moved to a newer version (office comments §11.5)", () => {
+  it("swaps the old version's chip for the new one in a single request", async () => {
+    const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    const v5 = { fileId: "art_v5", filename: "复盘-v5.pptx", size: 100, mime: pptx, referenceKind: "result" as const };
+    const v6 = { ...v5, fileId: "art_v6", filename: "复盘-v6.pptx" };
+    const batch = (artifactId: string) => ({
+      version: 3 as const,
+      artifactId,
+      comments: [{ n: 1, slideIndex: 1, slideId: 256, anchor: "element" as const, elementKey: "256:2", elementName: "标题", elementKind: "text" as const, note: "标题加上年份" }],
+    });
+    const seen = vi.fn();
+    const view = render(
+      <V2Composer onSend={() => {}} onReferencedCommentsChange={seen}
+        slideToggleRequest={{ file: v5, page: 0, nonce: 1, selection: batch("art_v5") }} />,
+    );
+    await waitFor(() => expect(Object.keys(seen.mock.lastCall?.[0] ?? {})).toEqual(["art_v5"]));
+
+    view.rerender(
+      <V2Composer onSend={() => {}} onReferencedCommentsChange={seen}
+        slideToggleRequest={{ file: v6, page: 0, nonce: 2, selection: batch("art_v6"), replacesFileId: "art_v5" }} />,
+    );
+    await waitFor(() => expect(Object.keys(seen.mock.lastCall?.[0] ?? {})).toEqual(["art_v6"]));
+    expect(screen.queryByText("复盘-v5.pptx")).toBeNull();
+    expect(screen.getByText("复盘-v6.pptx")).not.toBeNull();
+  });
+});
+
 describe("Planning 三态选择器", () => {
   beforeEach(() => {
     authSessionMock = { me: { capabilities: { planning: true } } };

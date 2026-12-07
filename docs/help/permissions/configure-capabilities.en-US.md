@@ -99,7 +99,7 @@ Items left empty follow the system default, including future updates. If saving 
 
 ## Find your saved Skills
 
-Open **Capability Center → Skills → Mine** to find Skills you saved for yourself. The personal link in the **Team Skills** tab's description opens this same filtered list. Your switches affect your own sessions; team administration is a separate action.
+Open **Capability Center → Skills → Mine** to find Skills you saved for yourself. The personal link in the **Team Skills** tab's description opens this same filtered list. Your switches affect your own sessions; team administration is a separate action. When the team turns a Team Skill off, its row reads **Off for the team** and your switch shows off and cannot be pressed; your own choice applies again when the team turns it back on.
 
 ## Choose a document Skill
 

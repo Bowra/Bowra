@@ -123,7 +123,7 @@ describe("CreateToolCard source step", () => {
     fireEvent.change(await screen.findByLabelText("来源名称"), {
       target: { value: "Prompt server" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "创建工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加连接" }));
 
     await waitFor(() =>
       expect(createSource).toHaveBeenCalledWith(
@@ -234,7 +234,7 @@ describe("CreateToolCard source step", () => {
     expect(screen.getByText(/会被保存，但不会提供给智能体/)).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: /仍要导入当前可执行/ })).toBeNull();
 
-    const create = screen.getByRole("button", { name: "创建工具" });
+    const create = screen.getByRole("button", { name: "添加连接" });
     expect((create as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(create);
     await waitFor(() => expect(createSource).toHaveBeenCalledWith(expect.objectContaining({
@@ -270,7 +270,7 @@ describe("CreateToolCard source step", () => {
     expect(screen.getByText("写 · 需审批")).toBeTruthy();
     expect(screen.getByText(/每次执行都必须经过管理员审批/)).toBeTruthy();
     // 创建 is not disabled for a missing acknowledgement (config-form D1): clicking it names what is missing.
-    const create = screen.getByRole("button", { name: "创建工具" });
+    const create = screen.getByRole("button", { name: "添加连接" });
     expect((create as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(create);
     expect(screen.getByRole("alert").textContent).toBe("要导入可执行的写操作，请先勾选上面的确认。");
@@ -338,7 +338,7 @@ describe("CreateToolCard source step", () => {
     fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
     fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-    fireEvent.click(screen.getByRole("button", { name: "创建工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加连接" }));
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
   });
 

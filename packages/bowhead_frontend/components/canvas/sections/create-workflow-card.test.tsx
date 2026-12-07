@@ -53,7 +53,7 @@ async function solidify(form: "personal" | "team") {
   if (form === "team") {
     fireEvent.click(await screen.findByText("团队共享技能"));
   }
-  fireEvent.click(await screen.findByText("保存固化"));
+  fireEvent.click(await screen.findByText("保存技能"));
 }
 
 function scheduleLink(): HTMLAnchorElement | null {

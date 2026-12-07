@@ -185,7 +185,9 @@ async def check_skill_execution(
 
     if personal is not None and getattr(personal, "source_type", None) in {"user_upload", "user_generated"}:
         if getattr(personal, "import_status", None) == "pending":
-            return _denied("skill_import_pending", "Skill import requires resolution in Settings → Skills. Do not retry until it is resolved.")
+            return _denied(
+                "skill_import_pending", "Skill import requires resolution in Capability Center → Skills. Do not retry until it is resolved."
+            )
         if not getattr(personal, "source_path", None):
             return _denied("resource_revoked", "skill is no longer available")
         return await _check_skill_grant(ctx, skill_name, permission=permission)

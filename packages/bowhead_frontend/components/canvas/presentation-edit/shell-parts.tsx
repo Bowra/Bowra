@@ -6,7 +6,7 @@
  * changes and the shortcuts panel. The editor owns every state; these only show it.
  */
 
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { MessageSquareText as LucideMessageSquareText } from "lucide-react";
 
@@ -45,6 +45,10 @@ export function PageStrip({ pdf, count, page, aspect, pendingPages, referenced, 
     onSelect(next);
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-rail-page="${next}"]`)?.focus());
   };
+  // The current page stays in sight when it changes from elsewhere (the comment list, a page's own buttons).
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-rail-page="${page}"]`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [page]);
   return (
     <nav className="presentation-slide-strip" aria-label={t("pages")}>
       <ol className={styles.stripList} ref={listRef}>

@@ -32,7 +32,14 @@ interface Props {
 }
 
 const ACCEPTED = ".zip,.md,.markdown";
-const MAX_SIZE = 16 * 1024 * 1024; // Aligned with backend MAX_SKILL_SIZE (largest actual Anthropic skill: 5.55 MB).
+const BYTES_PER_MB = 1024 * 1024;
+const MAX_UPLOAD_MB = 40;
+const MAX_UNPACKED_MB = 32;
+const MAX_SIZE = MAX_UPLOAD_MB * BYTES_PER_MB;
+
+function fileSizeMB(bytes: number): string {
+  return bytes > 0 && bytes < BYTES_PER_MB / 100 ? "< 0.01 MB" : `${(bytes / BYTES_PER_MB).toFixed(2)} MB`;
+}
 
 export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
   const t = useTranslations("skill_upload");
@@ -62,7 +69,7 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
 
   const validateFile = (f: File): string | null => {
     if (f.size === 0) return t("empty_file");
-    if (f.size > MAX_SIZE) return t("too_large", { size: (f.size / 1024 / 1024).toFixed(1) });
+    if (f.size > MAX_SIZE) return t("too_large", { limit: MAX_UPLOAD_MB, size: (f.size / BYTES_PER_MB).toFixed(2) });
     const lower = f.name.toLowerCase();
     if (!lower.endsWith(".zip") && !lower.endsWith(".md") && !lower.endsWith(".markdown")) {
       return t("bad_ext");
@@ -124,7 +131,6 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
 
   if (!open) return null;
 
-  const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${(n / 1024).toFixed(0)}KB`);
 
   return (
     <DialogShell
@@ -149,7 +155,7 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
             </div>
             <div className="fc-main">
               <div className="fc-n">{pending.name}</div>
-              <div className="fc-z">{kb(pending.size_bytes)}</div>
+              <div className="fc-z">{fileSizeMB(pending.size_bytes)}</div>
             </div>
             <span className="sbadge skeleton">{ti("pending_badge")}</span>
           </div>
@@ -181,7 +187,7 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
             maxBytes={MAX_SIZE}
             inputTestId="skill-upload-file-input"
             title={t("drop_hint")}
-            hint={t("limit_hint")}
+            hint={t("limit_hint", { upload: MAX_UPLOAD_MB, unpacked: MAX_UNPACKED_MB })}
             onFiles={(files) => onPickFile(files[0])}
             onReject={(reason) => {
               setFile(null);
@@ -190,7 +196,7 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
                   reason.kind === "count"
                     ? t("too_many")
                     : reason.kind === "size" && reason.file
-                      ? t("too_large", { size: (reason.file.size / 1024 / 1024).toFixed(1) })
+                      ? t("too_large", { limit: MAX_UPLOAD_MB, size: (reason.file.size / BYTES_PER_MB).toFixed(2) })
                       : t("bad_ext"),
               });
             }}
@@ -202,7 +208,7 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
                   </div>
                   <div className="fc-main">
                     <div className="fc-n">{file.name}</div>
-                    <div className="fc-z">{kb(file.size)}</div>
+                    <div className="fc-z">{fileSizeMB(file.size)}</div>
                   </div>
                   <button type="button" className="fc-x" aria-label={t("cancel")} onClick={() => setFile(null)}>
                     <X size={14} />

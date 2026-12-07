@@ -61,10 +61,14 @@ import { formatByteSize } from "@/lib/format";
 
 /** Personal skill storage allowance shown in the storage line. */
 const SKILL_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024;
+import { Banner } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import { DialogShell } from "@/components/ui/dialog";
 import { FilterChip, FilterChipGroup } from "@/components/ui/filter-chip";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { Switch } from "@/components/ui/switch";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { getCurrentLocale } from "@/lib/locale";
 import { ErrorNotice } from "@/components/error-notice";
 import { CapabilityRepairContext } from "@/components/settings/capability-repair-context";
 import { SkillCreateModal } from "@/components/skill-create-modal";
@@ -87,6 +91,7 @@ import {
   X,
 } from "@/components/icons";
 import { randomUuid } from "@/lib/random-id";
+import { skillVerificationState } from "@/lib/skill-verification";
 import { CharIconText } from "@/components/char-icon";
 import { AccessRequestPanel } from "@/components/access/access-request-panel";
 import { accessRequestsEnabledFrom } from "@/lib/use-access-requests-enabled";
@@ -128,6 +133,7 @@ function SkillSwitch({
   tooltip,
   scopeTag,
   buttonRef,
+  lockedReasonId,
   onToggle,
 }: {
   on: boolean;
@@ -137,17 +143,25 @@ function SkillSwitch({
   tooltip: string;
   scopeTag?: string;
   buttonRef?: (node: HTMLButtonElement | null) => void;
+  /** Set when something outside the user's control keeps the Skill off: the switch reads off, ignores presses and is described by this element. */
+  lockedReasonId?: string;
   onToggle: () => void;
 }) {
+  const locked = Boolean(lockedReasonId);
   const sw = (
     <Switch
       ref={buttonRef}
       className={`sw${on ? " on" : ""}${busy ? " busy" : ""}${scope ? " scope" : ""}`}
       checked={on}
       aria-label={label}
+      aria-disabled={locked || undefined}
+      aria-describedby={lockedReasonId}
       title={tooltip}
       busy={busy}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (locked) e.preventDefault();
+      }}
       onCheckedChange={() => onToggle()}
     >
       <span className="knob">{scope ? <Users size={9} /> : null}</span>
@@ -230,6 +244,7 @@ export function SkillsSettingsContent({
 
   const [busyRows, setBusyRows] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState<Partial<Record<GroupKey, "enable" | "disable">>>({});
+  const { confirm: confirmBulk, dialog: bulkConfirmDialog } = useConfirmDialog();
 
   const [drawerTarget, setDrawerTarget] = useState<SkillDrawerTarget | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -455,6 +470,19 @@ export function SkillsSettingsContent({
         setError({ message: t("impact.bulk_disable") });
         return;
       }
+      // Switching a foundational Skill off one at a time asks first; doing it through 全部停用 asks the same question.
+      const foundational = enabled ? [] : skills.filter((s) => s.enabled && SKELETON_SLUGS.has(s.name));
+      if (foundational.length) {
+        const names = new Intl.ListFormat(getCurrentLocale(), { type: "conjunction" })
+          .format(foundational.map((s) => t("skeleton_confirm.bulk_name", { name: skillTitle(s) })));
+        const ok = await confirmBulk({
+          title: t("skeleton_confirm.bulk_title"),
+          description: t("skeleton_confirm.bulk_body", { group: t(`group.${group}` as Parameters<typeof t>[0]), names }),
+          confirmLabel: t("skeleton_confirm.bulk_confirm"),
+          cancelLabel: t("cancel"),
+        });
+        if (!ok) return;
+      }
       setBulkBusy((b) => ({ ...b, [group]: enabled ? "enable" : "disable" }));
       try {
         const result = await patchSkillsBulk(targets.map((name) => ({ name, enabled })));
@@ -469,7 +497,7 @@ export function SkillsSettingsContent({
         setBulkBusy((b) => ({ ...b, [group]: undefined }));
       }
     },
-    [data?.impact_guard_enabled, presentError, refresh, t],
+    [confirmBulk, data?.impact_guard_enabled, presentError, refresh, t],
   );
 
   /* ── team skill: per-user enable/disable (skill-team-governance P3, own user only) ──
@@ -624,23 +652,39 @@ export function SkillsSettingsContent({
     setDrawerTarget({ kind: "team", skill: row, canManage: Boolean(me.is_team_admin), canEdit: canEditTeam(row), prefill: handoff });
   }, [me, teamSkills, canEditTeam]);
 
+  // `/skills/?skill=<ref>` opens that Skill's drawer (PRD FR21): notifications link here with a team Skill id, scheduled
+  // bindings with a personal Skill's name. A team id wins; then a personal Skill by id or name. The page remounts per
+  // `skill` value (app/(app)/skills/page.tsx), so reading the URL once on mount is enough.
   const accessRequestsEnabled = accessRequestsEnabledFrom(me);
   useEffect(() => {
-    if (!accessRequestsEnabled || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("feedback_prefill") === "1") return;
     setSkillParam(params.get("skill"));
-  }, [accessRequestsEnabled]);
+  }, []);
+  const personalForParam = useMemo(
+    () => (skillParam ? (mineAll.find((s) => s.id === skillParam || s.name === skillParam) ?? null) : null),
+    [skillParam, mineAll],
+  );
   const skillDeepLinkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!accessRequestsEnabled || !skillParam || !me || skillDeepLinkRef.current === skillParam) return;
+    if (!skillParam || !me || skillDeepLinkRef.current === skillParam) return;
     const row = teamSkills.find((s) => s.id === skillParam);
-    if (!row) return;
+    if (row) {
+      skillDeepLinkRef.current = skillParam;
+      setDrawerTarget({ kind: "team", skill: row, canManage: canManageTeam(row), canEdit: canEditTeam(row) });
+      return;
+    }
+    // A team id must not open a same-name personal Skill before the team list has answered.
+    if (!teamLoaded || !personalForParam) return;
     skillDeepLinkRef.current = skillParam;
-    setDrawerTarget({ kind: "team", skill: row, canManage: canManageTeam(row), canEdit: canEditTeam(row) });
-  }, [accessRequestsEnabled, skillParam, me, teamSkills, canManageTeam, canEditTeam]);
-  const noAccessSkillId =
-    accessRequestsEnabled && skillParam && teamLoaded && !teamSkills.some((s) => s.id === skillParam) ? skillParam : null;
+    setDrawerTarget({ kind: "skill", skill: personalForParam });
+  }, [skillParam, me, teamSkills, teamLoaded, personalForParam, canManageTeam, canEditTeam]);
+  const skillParamUnresolved =
+    !!skillParam && teamLoaded && !!data && !teamSkills.some((s) => s.id === skillParam) && !personalForParam;
+  // Without access requests there is nothing to ask for: say the reference was not found instead.
+  const noAccessSkillId = accessRequestsEnabled && skillParamUnresolved ? skillParam : null;
+  const missingSkillRef = !accessRequestsEnabled && skillParamUnresolved ? skillParam : null;
   const leaveSkillDeepLink = useCallback(() => {
     setSkillParam(null);
     router.replace("/skills/");
@@ -760,6 +804,9 @@ export function SkillsSettingsContent({
     const isApproved = appr === "approved";
     const teamOff = s.status !== "enabled";
     const perUserOn = s.my_enabled !== false;
+    // The team switch wins: while the team has it off, the user's own switch reads off and cannot be pressed.
+    // Their own choice is kept and applies again when the team turns it back on.
+    const teamOffReasonId = isApproved && teamOff ? `skill-team-off-${s.id}` : undefined;
     const enabledForUser = teamSkillEnabledForUser(s);
     const audience = teamSkillAudience(s);
     const title = s.display_name?.trim() || humanizeSkillSlug(s.name);
@@ -805,11 +852,11 @@ export function SkillsSettingsContent({
                   {t("badge_approval_rejected")}
                 </span>
               )
-            ) : s.verdict === "pass" ? (
+            ) : skillVerificationState(s.verdict) === "verified" ? (
               <span className="sbadge verified"><CharIconText ch="✓">{t("badge_verified")}</CharIconText></span>
-            ) : (
-              <span className="sbadge unverified">{t("badge_unverified")}</span>
-            )}
+            ) : skillVerificationState(s.verdict) === "check_failed" ? (
+              <span className="sbadge unverified is-rejected">{t("badge_check_failed")}</span>
+            ) : null}
             {isApproved && s.candidate_state === "pending" ? (
               <span className="sbadge skeleton">{t("badge_candidate_pending")}</span>
             ) : null}
@@ -822,7 +869,7 @@ export function SkillsSettingsContent({
                   : t("badge_import_overridden_unknown")}
               </span>
             ) : null}
-            {isApproved && teamOff ? <span className="sbadge unverified">{t("shared_ro_off")}</span> : null}
+            {teamOffReasonId ? <span id={teamOffReasonId} className="sbadge unverified">{t("shared_ro_off")}</span> : null}
             {s.size_bytes ? <span className="srow-meta">{formatByteSize(s.size_bytes)}</span> : null}
           </div>
           <div className="srow-desc">{skillDescription(s)}</div>
@@ -855,11 +902,12 @@ export function SkillsSettingsContent({
           // Per-user switch (own user only); team-level toggles in the 团队技能 tab /skills/team/ (admin governance).
           <div className="srow-switch-right">
             <SkillSwitch
-              on={perUserOn}
+              on={perUserOn && !teamOffReasonId}
               busy={busyRows.has(s.id)}
               label={t("toggle_aria", { name: title })}
               tooltip={t("scope_user_tooltip")}
               buttonRef={(node) => bindRowSwitch(`team:${s.id}`, node)}
+              lockedReasonId={teamOffReasonId}
               onToggle={() => void onTeamPerUserToggle(s, !perUserOn, `team:${s.id}`)}
             />
           </div>
@@ -1119,6 +1167,20 @@ export function SkillsSettingsContent({
           />
         ) : data ? (
           <>
+            {missingSkillRef ? (
+              <Banner
+                tone="warning"
+                title={t("deep_link_missing_title")}
+                actions={
+                  <Button variant="secondary" size="sm" onClick={leaveSkillDeepLink}>
+                    {t("deep_link_missing_back")}
+                  </Button>
+                }
+                data-testid="skill-deep-link-missing"
+              >
+                {t("deep_link_missing_body", { ref: missingSkillRef })}
+              </Banner>
+            ) : null}
             <div className="filterbar">
               <div className="searchbox">
                 <span className="si">
@@ -1417,6 +1479,8 @@ export function SkillsSettingsContent({
             </div>
           </DialogShell>
         ) : null}
+
+        {bulkConfirmDialog}
 
         {shareTarget ? (
           <ShareDialog

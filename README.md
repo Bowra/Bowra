@@ -37,7 +37,7 @@ ChromaDB has unresolved upstream dependency advisories. See the [current assessm
 
 ## Current source snapshot
 
-**Bowra 1.8.31** adds Word and presentation comments with per-comment outcomes, unified Team Connections, person drawers, built-in Agent management and a dedicated Run limits page. Saved creation drafts stay editable for 24 hours after the latest save. The new creation Configure form remains default-off; compatible document runtimes and data permissions are still required. [Release notes](docs/help/release-notes/releases/v1.8.31.en-US.md) · [Upgrade instructions](deploy/README.md#upgrade-an-existing-installation)
+**Bowra 1.8.32** raises Skill ZIP import limits, previews chat readiness, keeps Office comments open across file versions and makes Tool selection match the deployment. The shared Agent creation form is on by default where the release bar is enabled; compatible runtimes and resource permissions still apply. [Release notes](docs/help/release-notes/releases/v1.8.32.en-US.md) · [Upgrade instructions](deploy/README.md#upgrade-an-existing-installation)
 
 SQLite upgrades coordinate twelve database files. Stop every writer and preserve instance keys, databases and objects before upgrading. Automatic migration backups cover registered SQLite files and layout metadata; keep complete recovery snapshots separately. Restoring a snapshot from before account deletion can restore that account. Community retains its reviewed sandbox source and basic document Skills; native template-authoring helpers require separately qualified runtimes.
 

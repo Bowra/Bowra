@@ -6,6 +6,8 @@ export type DiscoveryTool = Pick<
   | "stable_ref"
   | "display_name"
   | "description"
+  | "display_name_zh"
+  | "description_zh"
   | "display_name_en"
   | "description_en"
   | "display_name_de"
@@ -17,7 +19,10 @@ export type DiscoveryTool = Pick<
   | "risk"
   | "selectable"
   | "locked_reason"
->;
+> & {
+  /** The Team Plugin template that added this copy of a connection's Tool (`notion_knowledge`); absent otherwise. */
+  plugin_template?: string | null;
+};
 export interface DiscoveryPlugin {
   id: string;
   name: string;

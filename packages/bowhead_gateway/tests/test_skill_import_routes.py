@@ -15,9 +15,11 @@ from types import SimpleNamespace
 
 import aiosqlite
 import pytest
+import yaml
 from alembic import command
 from alembic.config import Config
 from bowhead_core.skill_instance_store import SkillInstanceStore
+from bowhead_core.skill_read_material import MAX_CHAT_SKILL_TEXT_BYTES
 from bowhead_core.skill_upload import SkillUploadError
 from bowhead_core.sqlite_domain_upgrade import SOURCE_REVISION
 from bowhead_core.user_store import User, UserStore, _now
@@ -127,6 +129,36 @@ def test_upload_green_has_no_status(tmp_path, monkeypatch):
     assert r.status_code == 201, r.text
     assert r.json()["import_status"] is None
     assert r.json()["import_report"]["grade"] in ("green", "yellow")
+
+
+def test_upload_reports_chat_entry_size_before_the_skill_becomes_selectable(tmp_path, monkeypatch):
+    client = _client(_app(tmp_path, monkeypatch))
+    declaration = {
+        "schema_version": 1,
+        "entry_file": "method.md",
+        "required_files": ["required.md"],
+        "parameter_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "required_skill_refs": [],
+        "requires_script": False,
+        "requires_new_tools": False,
+        "requires_new_connections": False,
+    }
+    markdown = (
+        "---\n" + yaml.safe_dump({"name": "large-method", "description": "Uses a required guide", "read_only_entry": declaration}) + "---\n# Guide\n"
+    )
+    method = "#" * (MAX_CHAT_SKILL_TEXT_BYTES // 2)
+    for extra, expected_status in (("x", "pending"), ("", "cleared")):
+        data = _zip({"SKILL.md": markdown, "method.md": method, "required.md": method + extra})
+        response = client.post(f"{_SKILLS}/upload?overwrite=1", files={"file": ("method.zip", data, "application/zip")})
+        assert response.status_code == 201, response.text
+        assert response.json()["import_status"] == expected_status
+        findings = response.json()["import_report"]["findings"]
+        oversized = [item for item in findings if item["code"] == "skill_chat_entry_too_large"]
+        if expected_status == "pending":
+            assert "0.25 MB" in oversized[0]["message_en"]
+            assert "Shorten the entry" in oversized[0]["message_en"]
+        else:
+            assert not oversized
 
 
 def test_editor_body_write_reruns_inventory_and_clears(tmp_path, monkeypatch):

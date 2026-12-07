@@ -830,8 +830,8 @@ def test_direct_team_skill_share_notification_links_to_skills_page(tmp_path, mon
             rows = await conn.execute_fetchall("SELECT action_url FROM notification_items WHERE type='content_shared'")
             return [row[0] for row in rows]
 
-    # The recipient opens the shared skill on the Skills page, not the legacy redirect.
-    assert _run(q()) == ["/skills/"]
+    # The recipient lands on the shared Skill's drawer on the Skills page, not the legacy redirect.
+    assert _run(q()) == [f"/skills/?skill={skill['id']}"]
 
 
 def test_each_share_grant_gets_its_own_notification(tmp_path, monkeypatch):

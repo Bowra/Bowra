@@ -9,7 +9,7 @@
  * Owners and administrators also get "In use" and the Team switch, for each Tool and for a built-in Plugin's group;
  * members get neither column.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight } from "lucide-react";
 
@@ -44,8 +44,10 @@ import {
 import styles from "./capability-center.module.css";
 
 const LOCKED_REASONS = new Set(["approval_executor_unavailable", "risk_metadata_unknown", "mcp_feature_unlicensed"]);
+/** Team Plugin templates whose copies of a connection's Tools the page names (`tools_table.plugin_template_*`). */
+const PLUGIN_TEMPLATES = new Set(["notion_knowledge"]);
 const RISKS = ["read", "compute", "artifact_write", "external_write", "destructive", "unknown"] as const;
-const STATES = ["ok", "needs_setup", "team_off", "locked"] as const;
+const STATES = ["ok", "needs_setup", "team_off", "locked", "helper_only"] as const;
 type RowState = (typeof STATES)[number] | "always_on";
 
 interface Row {
@@ -62,6 +64,8 @@ interface Row {
   external?: DiscoveryTool;
   /** The external Tool's source id (`teammcp.<source>.<operation>`). */
   sourceId?: string;
+  /** A Team Plugin template added this copy of the connection's Tool (`notion_knowledge`); listed in a sub-group. */
+  pluginTemplate?: string;
 }
 
 interface Group {
@@ -146,7 +150,15 @@ export function ToolsTable({
       mono: false,
       risk: tool.risk,
       source: "builtin",
-      state: stateKnown && !tool.enabled ? "team_off" : stateKnown && readinessFix(tool.readiness, true) ? "needs_setup" : "ok",
+      // One state per row; 仅内置助手使用 comes last, after every state someone has to act on.
+      state:
+        stateKnown && !tool.enabled
+          ? "team_off"
+          : stateKnown && readinessFix(tool.readiness, true)
+            ? "needs_setup"
+            : tool.agent_selectable === false
+              ? "helper_only"
+              : "ok",
       builtin: tool,
     }));
     const result: Group[] = toolGroupOrder(grouping).map((key) => {
@@ -178,27 +190,34 @@ export function ToolsTable({
     });
     const external = catalog.tools.filter((tool) => tool.source_kind !== "native");
     for (const sourceName of [...new Set(external.map((tool) => tool.source_display_name || t("team_source")))]) {
+      // The connection's own Tools first, then the copies a Team Plugin added, listed as their own sub-group.
+      const tools = external.filter((tool) => (tool.source_display_name || t("team_source")) === sourceName);
+      const ordered = [...tools.filter((tool) => !tool.plugin_template), ...tools.filter((tool) => tool.plugin_template)];
+      const added = tools.length - tools.filter((tool) => !tool.plugin_template).length;
+      const note = [
+        ...(added ? [tt("group_external_split", { service: tools.length - added, plugins: added })] : []),
+        ...(admin ? [tt("group_external_note")] : []),
+      ].join(" · ");
       result.push({
         key: `external:${sourceName}`,
         title: tt("group_external", { source: sourceName }),
-        note: admin ? tt("group_external_note") : undefined,
-        rows: external
-          .filter((tool) => (tool.source_display_name || t("team_source")) === sourceName)
-          .map((tool) => {
-            const text = localizedToolText(tool, locale);
-            return {
-              key: `external:${tool.stable_ref}`,
-              groupKey: `external:${sourceName}`,
-              name: text.name,
-              description: text.description,
-              mono: !/\s/.test(text.name),
-              risk: tool.risk ?? "unknown",
-              source: `external:${sourceName}` as const,
-              state: tool.selectable ? "ok" : "locked",
-              external: tool,
-              sourceId: tool.stable_ref.split(".")[1],
-            };
-          }),
+        note: note || undefined,
+        rows: ordered.map((tool) => {
+          const text = localizedToolText(tool, locale);
+          return {
+            key: `external:${tool.stable_ref}`,
+            groupKey: `external:${sourceName}`,
+            name: text.name,
+            description: text.description,
+            mono: !/\s/.test(text.name),
+            risk: tool.risk ?? "unknown",
+            source: `external:${sourceName}` as const,
+            state: tool.selectable ? "ok" : "locked",
+            external: tool,
+            sourceId: tool.stable_ref.split(".")[1],
+            pluginTemplate: tool.plugin_template ?? undefined,
+          };
+        }),
       });
     }
     return result.filter((group) => group.rows.length > 0);
@@ -214,6 +233,16 @@ export function ToolsTable({
   const shownGroups = groups.map((group) => ({ ...group, rows: group.rows.filter(matches) })).filter((group) => group.rows.length > 0);
   const shown = shownGroups.reduce((sum, group) => sum + group.rows.length, 0);
   const filtering = Boolean(needle) || source !== "all" || risk !== "all" || state !== "all";
+  // The unfiltered count says what it counts; its parts add up to the total.
+  const external = all.filter((row) => row.external);
+  const pluginAdded = external.filter((row) => row.pluginTemplate).length;
+  const countParts = [
+    ...(all.some((row) => row.source === "builtin") ? [tt("count_part_builtin", { count: all.filter((row) => row.source === "builtin").length })] : []),
+    ...(all.some((row) => row.source === "system") ? [tt("count_part_system", { count: all.filter((row) => row.source === "system").length })] : []),
+    ...(external.length
+      ? [pluginAdded ? tt("count_part_team_plugins", { count: external.length, plugins: pluginAdded }) : tt("count_part_team", { count: external.length })]
+      : []),
+  ];
 
   const sourceOptions = [
     { value: "all", label: tt("option_all") },
@@ -224,6 +253,16 @@ export function ToolsTable({
   const riskOptions = [{ value: "all", label: tt("option_all") }, ...RISKS.filter((value) => all.some((row) => row.risk === value)).map((value) => ({ value, label: tt(`risk_${value}`) }))];
   const stateOptions = [{ value: "all", label: tt("option_all") }, ...STATES.map((value) => ({ value, label: tt(`state_${value}`) }))];
   const labelOf = (options: { value: string; label: string }[], value: string) => options.find((option) => option.value === value)?.label ?? value;
+  /** A group's rows in runs: the connection's own Tools, then each Team Plugin's copies under their own label. */
+  const segments = (rows: Row[]) =>
+    rows.reduce<{ template?: string; rows: Row[] }[]>((runs, row) => {
+      const last = runs[runs.length - 1];
+      if (last && last.template === row.pluginTemplate) last.rows.push(row);
+      else runs.push({ template: row.pluginTemplate, rows: [row] });
+      return runs;
+    }, []);
+  const subgroupLabel = (template: string, count: number) =>
+    tt("plugin_subgroup", { plugin: PLUGIN_TEMPLATES.has(template) ? tt(`plugin_template_${template}` as never) : template, count });
 
   const usageCell = (row: Row): ReactNode => {
     if (row.state === "always_on") return null;
@@ -262,6 +301,10 @@ export function ToolsTable({
         <Badge tone="neutral" size="sm" className={styles.badge}>
           {tt("state_locked")}
         </Badge>
+      ) : row.state === "helper_only" ? (
+        <Badge tone="outline" size="sm" className={styles.badge}>
+          {tt("state_helper_only")}
+        </Badge>
       ) : row.state === "always_on" && !admin ? (
         // Administrators read it in the switch column; members have no such column.
         <Badge tone="neutral" size="sm" className={styles.badge}>
@@ -271,7 +314,7 @@ export function ToolsTable({
     </>
   );
   const nameCell = (row: Row): ReactNode => (
-    <>
+    <div className={row.pluginTemplate ? styles.subgroupItem : undefined}>
       <span className={styles.cellMain}>
         <span className={row.mono ? styles.mono : undefined}>{row.name}</span>
         {badges(row)}
@@ -283,7 +326,7 @@ export function ToolsTable({
       ) : null}
       {row.builtin && row.state === "needs_setup" ? <ReadinessNote readiness={row.builtin.readiness} admin={admin} /> : null}
       {row.external && row.state === "locked" ? <span className={styles.lockedReason}>{lockedReason(r, row.external)}</span> : null}
-    </>
+    </div>
   );
   const switchCell = (row: Row): ReactNode =>
     row.state === "always_on" ? (
@@ -356,8 +399,8 @@ export function ToolsTable({
           active={state !== "all"}
           testId="tools-state-filter"
         />
-        <span className={styles.toolbarCount} aria-live="polite">
-          {filtering ? tt("count_filtered", { shown, total: all.length }) : tt("count", { count: all.length })}
+        <span className={`${styles.toolbarCount} ${styles.toolbarCountLong}`} aria-live="polite">
+          {filtering ? tt("count_filtered", { shown, total: all.length }) : tt("count_breakdown", { count: all.length, parts: countParts.join(" · ") })}
         </span>
       </div>
       <ActiveFilterChips
@@ -387,25 +430,30 @@ export function ToolsTable({
               {filtering ? null : groupSwitch(group)}
             </h3>
             {group.note ? <p className={styles.groupNote}>{group.note}</p> : null}
-            <ListRows label={group.title}>
-              {group.rows.map((row) => (
-                <ListRow
-                  key={row.key}
-                  title={
-                    <>
-                      <span className={row.mono ? styles.mono : undefined}>{row.name}</span>
-                      {badges(row)}
-                    </>
-                  }
-                  subtitle={row.description}
-                  meta={usageColumn ? usageCell(row) : undefined}
-                  actions={admin ? switchCell(row) : undefined}
-                  onOpen={() => setDetails(row.key)}
-                  openLabel={r("details_label", { name: row.name })}
-                  muted={row.state === "team_off"}
-                />
-              ))}
-            </ListRows>
+            {segments(group.rows).map((segment) => (
+              <Fragment key={segment.template ?? "own"}>
+                {segment.template ? <p className={styles.groupNote}>{subgroupLabel(segment.template, segment.rows.length)}</p> : null}
+                <ListRows label={segment.template ? subgroupLabel(segment.template, segment.rows.length) : group.title}>
+                  {segment.rows.map((row) => (
+                    <ListRow
+                      key={row.key}
+                      title={
+                        <>
+                          <span className={row.mono ? styles.mono : undefined}>{row.name}</span>
+                          {badges(row)}
+                        </>
+                      }
+                      subtitle={row.description}
+                      meta={usageColumn ? usageCell(row) : undefined}
+                      actions={admin ? switchCell(row) : undefined}
+                      onOpen={() => setDetails(row.key)}
+                      openLabel={r("details_label", { name: row.name })}
+                      muted={row.state === "team_off"}
+                    />
+                  ))}
+                </ListRows>
+              </Fragment>
+            ))}
           </section>
         ))
       ) : (
@@ -439,13 +487,24 @@ export function ToolsTable({
                   </th>
                 )}
               </TableRow>
-              {group.rows.map((row) => (
-                <TableRow key={row.key} onOpen={() => setDetails(row.key)} className={row.state === "team_off" ? styles.rowOff : undefined}>
-                  <td>{nameCell(row)}</td>
-                  {usageColumn ? <td>{summary === undefined ? null : usageCell(row)}</td> : null}
-                  {admin ? <td>{switchCell(row)}</td> : null}
-                  <TableActionsCell>{detailsButton(row)}</TableActionsCell>
-                </TableRow>
+              {segments(group.rows).map((segment) => (
+                <Fragment key={segment.template ?? "own"}>
+                  {segment.template ? (
+                    <TableRow className={styles.subgroupRow}>
+                      <td colSpan={columnCount}>
+                        <div className={styles.subgroupItem}>{subgroupLabel(segment.template, segment.rows.length)}</div>
+                      </td>
+                    </TableRow>
+                  ) : null}
+                  {segment.rows.map((row) => (
+                    <TableRow key={row.key} onOpen={() => setDetails(row.key)} className={row.state === "team_off" ? styles.rowOff : undefined}>
+                      <td>{nameCell(row)}</td>
+                      {usageColumn ? <td>{summary === undefined ? null : usageCell(row)}</td> : null}
+                      {admin ? <td>{switchCell(row)}</td> : null}
+                      <TableActionsCell>{detailsButton(row)}</TableActionsCell>
+                    </TableRow>
+                  ))}
+                </Fragment>
               ))}
             </tbody>
           ))}

@@ -241,6 +241,7 @@ _SKILL_VALIDATION_CODES = frozenset(
         "E_SKILL_STORAGE_LIMIT_REACHED",
         "E_SKILL_SYMLINK_NOT_ALLOWED",
         "E_SKILL_TOO_LARGE",
+        "E_SKILL_UPLOAD_TOO_LARGE",
         "E_SKILL_ZIP_TOO_MANY_ENTRIES",
         "request_validation_failed",
         "skill_body_name_immutable",

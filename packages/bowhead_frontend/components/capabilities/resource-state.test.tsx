@@ -382,8 +382,8 @@ describe("Capability Center resource state", () => {
     ]);
     authenticate("owner");
     renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-    // Two built-in Tools plus the always-on system capability.
-    expect(await screen.findByText("3 Tools")).toBeTruthy();
+    // Two built-in Tools plus the always-on system capability; the count names its parts.
+    expect(await screen.findByText("3 Tools: built-in 2 · system capabilities 1")).toBeTruthy();
     expect(screen.queryByText(/Google/)).toBeNull();
   });
 
@@ -524,6 +524,51 @@ describe("Capability Center resource state", () => {
       expect(fetchUsageSummary).not.toHaveBeenCalled();
     });
 
+    it("lists a Team Plugin's copies of a connection's Tools as their own run, and counts them apart", async () => {
+      const copy = (operation: string, name: string, zh: string) =>
+        external(`notion_knowledge_${operation}_initial`, "Notion", { display_name: name, display_name_en: name, display_name_zh: zh, description_zh: "", plugin_template: "notion_knowledge" });
+      vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
+        builtin_plugins: [],
+        capabilities: [],
+        tools: [copy("search", "Search Notion content", "搜索 Notion 内容"), external("notion-fetch", "Notion"), copy("fetch", "Read a Notion page", "读取 Notion 页面")],
+      });
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      const notion = await screen.findByRole("rowgroup", { name: "Team connection · Notion" });
+      expect(notion.textContent).toContain("1 from the service · 2 added by Plugins");
+      const rows = within(notion).getAllByRole("row").map((row) => row.textContent ?? "");
+      // The connection's own Tool first, then the Plugin's copies under their label.
+      expect(rows[1]).toContain("notion-fetch");
+      expect(rows[2]).toBe("Added by the Plugin “Notion Team Knowledge” · 2 · uses this connection’s account");
+      expect(rows.slice(3).map((text) => text.startsWith("Search Notion content") || text.startsWith("Read a Notion page"))).toEqual([true, true]);
+      expect(screen.getByText("6 Tools: built-in 2 · system capabilities 1 · team connections 3 (2 added by Plugins)")).toBeTruthy();
+      cleanup();
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "zh-CN" });
+      expect(await screen.findByText("搜索 Notion 内容")).toBeTruthy();
+    });
+
+    it("labels Tools only built-in helpers use, keeps their Team switch, and says why in the drawer", async () => {
+      vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [plugin("web-research", ["web_search"])] });
+      vi.mocked(fetchBuiltinTools).mockResolvedValue([
+        { name: "web_search", risk: "read", enabled: true, agent_selectable: true },
+        { name: "get_current_user", risk: "read", enabled: true, agent_selectable: false },
+      ]);
+      authenticate("owner");
+      renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
+      await screen.findByText("Web Search");
+      const helperOnly = screen.getAllByRole("row").find((row) => row.textContent?.includes("Built-in helpers only")) as HTMLElement;
+      expect(helperOnly).toBeTruthy();
+      expect(within(helperOnly).getByRole("switch")).toBeTruthy();
+      expect(within(rowOf("Web Search")).queryByText("Built-in helpers only")).toBeNull();
+      fireEvent.click(screen.getByTestId("tools-state-filter"));
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Built-in helpers only" }));
+      expect(screen.queryByText("Web Search")).toBeNull();
+      const filtered = screen.getAllByRole("row").find((row) => row.textContent?.includes("Built-in helpers only")) as HTMLElement;
+      fireEvent.click(within(filtered).getByRole("button", { name: /details/i }));
+      expect(await screen.findByText("Only built-in helpers use this Tool. Agents your team builds can't add it.")).toBeTruthy();
+    });
+
     it("tells administrators how many sources are not on, since the catalog leaves their Tools out", async () => {
       vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({ builtin_plugins: [], capabilities: [], tools: [external("findPets", "pet")] });
       vi.mocked(listSources).mockResolvedValue([
@@ -554,7 +599,7 @@ describe("Capability Center resource state", () => {
     it("counts matches out of the total while searching or filtering, and says when nothing matches", async () => {
       authenticate("owner");
       renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
-      await screen.findByText("3 Tools");
+      await screen.findByText("3 Tools: built-in 2 · system capabilities 1");
       fireEvent.change(screen.getByRole("searchbox", { name: "Search Tools" }), { target: { value: "web" } });
       expect(screen.getByText("1 / 3 Tools")).toBeTruthy();
       fireEvent.change(screen.getByRole("searchbox", { name: "Search Tools" }), { target: { value: "" } });

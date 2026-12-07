@@ -78,6 +78,7 @@ import { ArrowLeft, ChevronRight, FileCode, FileText, Trash, X } from "@/compone
 import { Markdown } from "@/lib/md";
 import { clearFeedbackPrefill, type FeedbackPrefillHandoff } from "@/lib/feedback-candidates-api";
 import type { ResourceUsageResponse } from "@/lib/resource-usage";
+import { skillVerificationState } from "@/lib/skill-verification";
 import type { CoachEditorPort, CoachEditorSnapshot } from "@/lib/coach-canvas-target";
 import type { CoachResourceReference } from "@/lib/coach-resource-editors";
 import { CharIconText } from "@/components/char-icon";
@@ -1347,18 +1348,21 @@ function SkillDrawerInstance({
         })}
       </span>,
     );
-    badges.push(
-      // Verdict vocabulary: pass/fail/partial/skipped/error (wf-shared VERDICT); only pass counts as verified.
-      (teamDetail ?? target.skill).verdict === "pass" ? (
+    // A badge only when a check produced a result (PRD FR17): never 未验证 for a Skill nobody checked.
+    const verification = skillVerificationState((teamDetail ?? target.skill).verdict);
+    if (verification === "verified") {
+      badges.push(
         <span key="v" className="sbadge verified">
           <CharIconText ch="✓">{t("badge_verified")}</CharIconText>
-        </span>
-      ) : (
-        <span key="v" className="sbadge unverified">
-          {t("badge_unverified")}
-        </span>
-      ),
-    );
+        </span>,
+      );
+    } else if (verification === "check_failed") {
+      badges.push(
+        <span key="v" className="sbadge unverified is-rejected">
+          {t("badge_check_failed")}
+        </span>,
+      );
+    }
   }
 
   const content = (

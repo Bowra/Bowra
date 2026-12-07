@@ -425,11 +425,20 @@ async def _handler(args: dict[str, Any], ctx: ToolExecutionContext) -> Any:
     return result
 
 
+def web_fetch_enabled() -> bool:
+    """Whether this deployment registers ``web_fetch``: on unless ``BOWHEAD_WEB_FETCH`` turns it off.
+
+    Registration and the deployment-absence rule (``capability_resolver.deployment_switched_off_tools``) both
+    read this, so editors never offer the Tool on a deployment that left it out.
+    """
+    flag = (os.environ.get("BOWHEAD_WEB_FETCH") or "").strip().lower()
+    return flag not in ("0", "false", "no", "off")
+
+
 def register_web_fetch_tool(registry: ToolRegistry) -> bool:
     """注册 `web_fetch`. 无条件注册（不像 web_search 需 API key）; 可经
     BOWHEAD_WEB_FETCH=0 软关. 返是否注册."""
-    flag = (os.environ.get("BOWHEAD_WEB_FETCH") or "").strip().lower()
-    if flag in ("0", "false", "no", "off"):
+    if not web_fetch_enabled():
         logger.info("web_fetch: disabled via BOWHEAD_WEB_FETCH, tool not registered")
         return False
     registry.register(ToolSpec(schema=_schema(), handler=_handler))
