@@ -1800,6 +1800,10 @@
   letter-spacing: normal;
   text-transform: none;
 }
+/* Monthly, quarterly and yearly: the month, day and time selects share one row */
+:root:root .routine-drawer .legacy-sched-subpick-row {
+  gap: 8px;
+}
 :root:root .routine-drawer .legacy-sched-weekdays {
   gap: 4px;
 }
@@ -1887,24 +1891,6 @@
   margin-top: 2px;
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
-}
-/* Mode labels: replace mono uppercase with small filled badges */
-:root:root .routine-drawer .legacy-sched-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border: 0;
-  background: var(--c-fill-2);
-  color: var(--c-ink-2);
-  font-family: var(--font-control);
-  font-size: 0.6875rem;
-  letter-spacing: normal;
-  text-transform: none;
-}
-:root:root .routine-drawer .legacy-sched-pill.is-on {
-  background: var(--c-surface);
-  color: var(--c-accent-text);
 }
 /* Notification emails: input-styled chip container; email chips follow Component Spec Chip (26 high, --r-2, filled, 12.5) */
 :root:root .routine-drawer .legacy-sched-chips {
@@ -2118,32 +2104,6 @@
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
-
-/* ── Skills drawer: hairline separators for team state/copy bar, small text from 11.5 ── */
-:root:root .legacy-skill-drawer-team {
-  border-bottom: var(--hairline) solid var(--c-separator);
-  font-family: var(--font-control);
-}
-:root:root .legacy-skill-drawer-team-label {
-  color: var(--c-ink-3);
-  font-size: 0.71875rem;
-}
-:root:root :is(.legacy-skill-drawer-team-reason, .legacy-skill-drawer-team-conflict) {
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-}
-:root:root .legacy-skill-drawer-team-done {
-  color: var(--c-pos);
-  font-size: var(--fs-sm);
-}
-/* Notes placed directly under the drawer head (scripts off, personal use, team live edit) take the head's 22 px side
- * padding, like the team bar below them; without it they touched the drawer's edge. */
-:root:root :is(.sset .drawer, .sset.legacy-skill-drawer-hosted) > .drawer-note {
-  padding-inline: 22px;
-}
-
-
-
 
 /* ── Share dialog body (shared by reports, skills, team processes, agents): roster, search, read-only explanation and tags ──
  * Shell, segments, avatars and buttons unified in batch 5; body blocks become hairline / filled, --r-2 / --r-3, small text from 11,

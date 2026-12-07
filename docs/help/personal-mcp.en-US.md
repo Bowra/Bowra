@@ -10,6 +10,8 @@ Connect a remote MCP service to let an Agent you own use external tools when you
 4. Check the tools to use (all are checked when there are 12 or fewer), enter a connection name and select **Add connection**. The tool list is read again when it is saved; if a checked tool disappeared from the service in the meantime, the final step says how many were not chosen. If you close the wizard after entering an address or reading tools, it first asks **Discard these changes?**
 5. If the connection was saved but the tool choice was not, the final step says why. Select **Choose Tools** on the connection's row to choose them again.
 
+The tools you choose are also listed on **Capability Center → Tools** as **My connection · <name>**, after the team's connections; only you see them there. When the connection needs attention, **Sign in** or **Manage** in that group brings you back to its row here, and **Back to Tools** returns to the list.
+
 Saved credentials cannot be read back. Leave credentials blank while editing to retain them; an API key's saved header name is shown and can be changed on its own; enter new credentials when changing the authentication method. Bowra supports remote HTTP(S) MCP services, not local commands. Cloud deployments require public HTTPS; internal deployments may use internal addresses. Use trusted services and least-privilege credentials.
 
 ## Sign in to a service with your own account

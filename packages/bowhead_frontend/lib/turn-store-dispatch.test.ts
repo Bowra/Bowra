@@ -499,6 +499,36 @@ describe("turn-store-dispatch — basic routing", () => {
     ]);
   });
 
+  it.each([
+    ["producer_declared", ["art_page"]],
+    ["explicit_tool", ["art_page"]],
+    ["model_mention", undefined],
+  ])("step_done reads the files a call selected (%s)", (origin, expected) => {
+    dispatchToTurnStore("step_list_card_created", { card_id: T });
+    dispatchToTurnStore("step_started", {
+      card_id: T,
+      step_id: "selecting",
+      step_type: "tool_run",
+      header_zh: "运行代码",
+      started_at: "2026-12-07T00:00:00Z",
+      tool_name: "python_sandbox",
+    });
+    dispatchToTurnStore("step_done", {
+      card_id: T,
+      step_id: "selecting",
+      step_type: "tool_run",
+      state: "success",
+      result_meta: {
+        artifact_presentation: {
+          origin,
+          items: [{ artifact_id: "art_page" }, { artifact_id: "art_page" }, { artifact_id: "kbf_x" }, "art_bad", null],
+        },
+      },
+    });
+
+    expect(getTurnSnapshot(T)?.steps[0]?.artifactSelection).toEqual(expected);
+  });
+
   it("step_done caps untrusted output refs before storing them", () => {
     dispatchToTurnStore("step_list_card_created", { card_id: T });
     dispatchToTurnStore("step_started", {

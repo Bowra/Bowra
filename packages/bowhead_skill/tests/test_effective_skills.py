@@ -291,3 +291,32 @@ async def test_lead_listing_answers_preferences_from_one_read_and_batches_grants
 
     assert [(entry.name, entry.origin) for entry in entries] == [("mine", "user"), ("team-on", "team")]
     assert _Access.batches == 1
+
+
+@pytest.mark.asyncio
+async def test_stored_off_state_is_not_read_for_settings_assistant_skills(tmp_path, monkeypatch):
+    # People have no switch for the settings assistant's Skills, so an old off record must not keep refusing them.
+    from bowhead_skill.effective import user_enabled
+
+    monkeypatch.chdir(tmp_path)
+    off = [
+        SimpleNamespace(name=name, source_type="builtin", enabled=False, source_path="") for name in ("settings-configuration", "analyst-sop-compute")
+    ]
+    ctx = _ctx(skill_instance_store=_FakeUserStore(off))
+    catalog = _FakeCatalog([_catalog_spec("settings-configuration"), _catalog_spec("analyst-sop-compute")])
+
+    assert await user_enabled(ctx, catalog, "settings-configuration") is True
+    assert await user_enabled(ctx, catalog, "analyst-sop-compute") is False
+    assert [entry.name for entry in await list_effective_skills(ctx, catalog)] == ["settings-configuration"]
+
+
+@pytest.mark.asyncio
+async def test_settings_prefix_outside_the_catalog_keeps_its_own_switch(tmp_path, monkeypatch):
+    from bowhead_skill.effective import user_enabled
+
+    monkeypatch.chdir(tmp_path)
+    inst = _write_user_skill(tmp_path, "u1", "settings-mine")
+    inst.enabled = False
+    ctx = _ctx(skill_instance_store=_FakeUserStore([inst]))
+
+    assert await user_enabled(ctx, _FakeCatalog([]), "settings-mine") is False

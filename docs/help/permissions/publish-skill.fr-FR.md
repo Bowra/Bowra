@@ -7,7 +7,7 @@ Un Skill est une méthode réutilisable. Modification personnelle, soumission à
 1. Dans **Mes Skills**, terminez et enregistrez votre version personnelle.
 2. Choisissez **Soumettre à l’équipe** si l’entrée est proposée.
 3. Vérifiez nom, description, instructions, dépendances et usage, puis soumettez.
-4. Si nécessaire, le propriétaire ou un administrateur examine la soumission dans **Centre des capacités → Skills → Skills de l’équipe**.
+4. Si nécessaire, le propriétaire ou un administrateur examine la soumission dans **Centre des capacités → Skills → Skills de l’équipe**. La notification d’approbation ouvre cette page avec la carte de la soumission mise en évidence ; **À traiter** dans le Centre des capacités y mène aussi.
 
 Après approbation, les membres peuvent découvrir la version d’équipe. La disponibilité à l’échelle de l’équipe et l’activation personnelle déterminent encore son utilisation dans une session.
 

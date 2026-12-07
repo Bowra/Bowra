@@ -125,6 +125,22 @@ describe("ChatCommentResults", () => {
     expect(putBack).not.toHaveBeenCalled();
   });
 
+  it("says the new version is no longer kept instead of asking to try again", async () => {
+    // Mutation: treat a 404 like any read failure → the toast asks to try again later, which never works.
+    const { CommentAnchorsError } = await import("@/lib/office-comments");
+    office.anchors.mockRejectedValue(new CommentAnchorsError("results_scope_unavailable", 404));
+    renderIntl(
+      <CommentResultsContext.Provider value={{ sessionId: "s_1", putBack: vi.fn() }}>
+        <ChatCommentResults entry={entry()} />
+      </CommentResultsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "把没改的 2 条放回输入框" }));
+    await waitFor(() => expect(toasts).toHaveBeenCalledWith({
+      kind: "error",
+      text: "第 4 版已不再保留，批注没法放回。打开这份文件的最新版，在上面重新写这些批注。",
+    }));
+  });
+
   it("offers neither action without a new version, and reads in English", () => {
     // The Turn saved no new version: the server compares nothing.
     const { newArtifactId: _id, newVersion: _version, ...rest } = payload.comment_results[0];

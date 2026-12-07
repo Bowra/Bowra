@@ -7,7 +7,7 @@ Ein Skill ist eine wiederverwendbare Methode. Persönliche Bearbeitung, Einreich
 1. Öffnen Sie **Meine Skills** und bearbeiten sowie speichern Sie Ihre persönliche Version.
 2. Wählen Sie **Im Team einreichen**, sobald diese Option verfügbar ist.
 3. Prüfen Sie Name, Beschreibung, Anweisungen, Abhängigkeiten und vorgesehenen Einsatz und reichen Sie den Skill ein.
-4. Ist eine Freigabe erforderlich, prüft eine teamverantwortliche oder administrierende Person die Einreichung unter **Fähigkeitszentrum → Skills → Team-Skills**.
+4. Ist eine Freigabe erforderlich, prüft eine teamverantwortliche oder administrierende Person die Einreichung unter **Fähigkeitszentrum → Skills → Team-Skills**. Die Freigabe-Benachrichtigung öffnet diese Seite und markiert die Karte der Einreichung; auch **Zu erledigen** im Fähigkeitszentrum führt dorthin.
 
 Nach der Freigabe können Mitglieder die Teamversion finden. Ob der Skill in einer Sitzung verwendet werden kann, hängt zusätzlich von den teamweiten Verfügbarkeitseinstellungen und der persönlichen Aktivierung ab.
 

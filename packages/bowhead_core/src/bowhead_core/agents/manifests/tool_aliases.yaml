@@ -1139,6 +1139,22 @@ tools:
     kind: part
     allowed_roles: [lead]
 
+  - canonical: scheduled_job_create
+    display_zh: 新建定时任务
+    display_en: Create Scheduled Task
+    display_de: "Geplante Aufgabe erstellen"
+    display_fr: "Créer une tâche planifiée"
+    display_es: "Crear tarea programada"
+    blurb_zh: "按你在对话里说的时间，把一段分析存成定时任务，到点自动运行。"
+    blurb_en: "Save an analysis from the chat as a scheduled task that runs automatically at the time you asked for."
+    blurb_de: "Eine Analyse aus dem Chat als geplante Aufgabe speichern, die zur gewünschten Zeit automatisch läuft."
+    blurb_fr: "Enregistrer une analyse de la conversation comme tâche planifiée, exécutée automatiquement à l’heure demandée."
+    blurb_es: "Guardar un análisis del chat como tarea programada que se ejecuta automáticamente a la hora indicada."
+    sigil: "⏰"
+    category: orchestrate
+    kind: part
+    allowed_roles: [lead]
+
   - canonical: google_doc_write
     display_zh: 写入 Google 文档
     display_en: Write Google Doc

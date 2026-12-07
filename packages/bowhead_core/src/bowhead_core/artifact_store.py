@@ -184,6 +184,7 @@ _SOURCE_TO_KIND: dict[str, str] = {
     "consultant_deck": "deliverable",
     # A person's in-place edit of a PowerPoint deliverable or upload (pptx-inline-edit design §6.4).
     "presentation_edit": "deliverable",
+    "membership_import_batch": "deliverable",
     # A person's in-place edit of a Word deliverable or upload (docx inline edit design §7.2).
     "document_edit": "deliverable",
     # ZIP bundle roots are user-owned inputs in Files, but Results filters the
@@ -1591,6 +1592,7 @@ class ArtifactStore:
     _session_pins_present: bool | None = field(default=None, repr=False)
     _account_deletion_schema_present: bool | None = field(default=None, repr=False)
     _member_storage_schema_present: bool | None = field(default=None, repr=False)
+    _process_files_present: bool | None = field(default=None, repr=False)
     # M1: loud flag set when the one-shot backfill fails to refine legacy rows
     # (DEFAULTs keep them valid; this is observable via /health).
     backfill_degraded: bool = field(default=False, repr=False)
@@ -2545,6 +2547,13 @@ class ArtifactStore:
                 self._session_pins_present = await _session_pins_visible(db)
         return bool(self._session_pins_present)
 
+    async def process_files_supported(self) -> bool:
+        """Whether the 0250 process-file records exist (see ``bowhead_core.process_files``)."""
+        if self._process_files_present is None:
+            async with _open_db(self.db_path) as db:
+                self._process_files_present = await readable_table_exists(db, "process_files")
+        return bool(self._process_files_present)
+
     async def versions_supported(self) -> bool:
         """Whether the 0228 version columns exist (the domain layout; the legacy layout is frozen)."""
         if self._version_cols_present is None:
@@ -2861,8 +2870,12 @@ class ArtifactStore:
         else:
             members = "a.id IN (SELECT ta.id FROM artifacts ta JOIN turns t ON t.id = ta.created_by_turn WHERE t.session_id = ?)"
             member_params = (session_id,)
+        # A settled Turn's process files (superseded copies, undelivered drafts) are not files to revise: on 116 one
+        # Turn's 39 rewrites of a page pushed the delivered page out of the newest 12 (process-file design §3.4).
+        process = "AND NOT EXISTS (SELECT 1 FROM process_files pf WHERE pf.artifact_id = a.id) " if await self.process_files_supported() else ""
         return (
             f"FROM artifacts a WHERE {members} "
+            f"{process}"
             "AND a.created_by = ? AND (a.created_by_turn IS NULL OR a.created_by_turn <> ?) "
             "AND a.kind IN ('deliverable', 'deck_preview') AND a.status = 'ready' AND a.deleted_at IS NULL "
             "AND COALESCE(a.producer_kind, '') NOT IN ('template_document_v1', 'template_document_internal_v1') "
@@ -5036,8 +5049,10 @@ class ArtifactStore:
             active_reference_sql,
             canvas_referenced_artifact_ids,
         )
+        from bowhead_core.process_files import retention_ignored_section_kinds
 
-        return await active_reference_sql(db), await canvas_referenced_artifact_ids(db)
+        # While process-file cleanup is on, a code run's record no longer keeps run data (process files §4.2).
+        return await active_reference_sql(db), await canvas_referenced_artifact_ids(db, exclude_kinds=retention_ignored_section_kinds())
 
     async def stale_run_data_ids(self, *, days: int = 30, limit: int = 5000) -> list[str]:
         """列出到期、且**本库能看出来没人引用**的运行数据候选 id。

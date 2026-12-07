@@ -29,6 +29,7 @@ SkillUnavailableReason = Literal[
     "pending_reapproval",
     "not_visible",
     "use_denied",
+    "check_unavailable",
     "source_changed",
 ]
 SKILL_UNAVAILABLE_REASONS: tuple[str, ...] = get_args(SkillUnavailableReason)
@@ -93,6 +94,12 @@ def _unavailable_message(skill: str, operation: str, reason: str, cause: str | N
         return f"{label} no longer exists or isn't available to you. Ask the Agent's owner to check the Skill in the Agent's configuration."
     if reason == "use_denied":
         return f"You aren't allowed to use {label}: a team admin restricted it for you. Ask a team admin for access."
+    if reason == "check_unavailable":
+        return (
+            f"{label} can't be checked for this call: the platform's Skill check isn't available here. "
+            "This is a platform problem, not a problem with the Skill, and retrying won't help. "
+            "Continue without it and tell your administrator."
+        )
     return f"{label} changed or couldn't be loaded while this call was checking it. Retry the call; if it keeps failing, ask the Agent's owner to check the Skill."
 
 
@@ -254,9 +261,11 @@ async def assigned_skill_operation_denial(ctx: Any, tool_name: str, arguments: d
             return None
         return skill_unavailable("", "list", "not_granted", cause="no_scope")
     material = getattr(ctx, "assigned_skill_material", None)
+    if not isinstance(material, AssignedSkillMaterial):
+        # The call reached the handler without the gate's checked package: a platform fault that no
+        # retry fixes, never a Skill that changed.
+        return skill_unavailable(skill_name_for_call(tool_name, arguments), skill_operation_for_tool(tool_name), "check_unavailable")
     try:
-        if not isinstance(material, AssignedSkillMaterial):
-            raise ValueError()
         await material.authorize_tool(tool_name, arguments, ctx)
         return None
     except SkillUnavailableError as exc:

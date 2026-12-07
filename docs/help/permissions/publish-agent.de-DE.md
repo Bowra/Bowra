@@ -16,6 +16,8 @@ Prüfen Sie, ob Sie den bearbeiteten Agent besitzen, seine Anweisungen und Abhä
 
 Auf der neuen Agent-Seite gibt es nur eine Testschaltfläche, **Diese Änderung testen** in der Veröffentlichungsleiste; **Letzter Test** oben unter **Testfälle** fasst sie zusammen. **Auf veröffentlichter vN testen** im „⋯“ der Gruppe führt Ihre Testfälle nur mit der veröffentlichten Version aus und zählt nicht als Test dieser Änderung. Bei ungespeicherten Testfällen fragt **Diese Änderung testen** zuerst, ob gespeichert und getestet oder nur mit den gespeicherten Testfällen getestet werden soll.
 
+Einige Tools werden in Tests nicht wirklich ausgeführt (etwa Code ausführen oder Diagramme zeichnen). Ruft ein Agent eines davon auf und antwortet ohne dessen Ergebnis, wird der Versuch wie üblich bewertet, und das Testergebnis nennt die nicht ausgeführten Tools; in Chats laufen diese Tools tatsächlich, die Antworten können also abweichen. Gibt ein Tool während eines Tests einen Fehler zurück, nennt das Ergebnis das Tool und den Fehlercode. Funktioniert das Tool in Chats, liegt es möglicherweise an der Testumgebung: Senden Sie den Fehlercode an die Administration.
+
 Nach **Kandidatenversion vorbereiten** bezieht sich die Veröffentlichungsprüfung der Testressourcen auf diese vorbereitete Version. Fehlende Tests oder ein Infrastrukturfehler bedeuten, dass die Nachweise noch nicht vollständig sind. Beheben Sie das Problem und starten Sie die Prüfung erneut. Nachdem die Kandidatenversion zurückgezogen wurde, beziehen sich Standardtests wieder auf die aktuelle Live-Version; frühere Testprotokolle bleiben verfügbar.
 
 ## Prüfen, ob Kolleginnen und Kollegen den Agent verwenden können

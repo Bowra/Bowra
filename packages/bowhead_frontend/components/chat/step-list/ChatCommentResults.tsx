@@ -18,6 +18,7 @@ import type { AttachmentRef } from "@/lib/types";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { ChatCard, ChatCardButton } from "@/components/ui/card";
 import {
+  CommentAnchorsError,
   elementLabelOf,
   fetchCommentAnchors,
   openCommentView,
@@ -102,8 +103,10 @@ export function ChatCommentResults({ entry }: { entry: CommentResultFile }) {
       if (missing.length) {
         toast({ kind: batch ? "info" : "error", text: t("card_put_back_missing", { numbers: numbers(missing), version: newVersion.version }) });
       }
-    } catch {
-      toast({ kind: "error", text: t("card_put_back_failed", { version: newVersion.version }) });
+    } catch (error) {
+      // A version the team no longer keeps does not come back: say so instead of "try again later" (116, 1.8.35).
+      const gone = error instanceof CommentAnchorsError && error.status === 404;
+      toast({ kind: "error", text: t(gone ? "card_put_back_gone" : "card_put_back_failed", { version: newVersion.version }) });
     } finally {
       setBusy(false);
     }

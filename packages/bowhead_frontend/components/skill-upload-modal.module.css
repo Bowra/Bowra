@@ -1,0 +1,72 @@
+/* Skill upload dialog (Skills page S4): the chosen or uploaded file and the pending-import receipt. */
+.body {
+  display: grid;
+  gap: 12px;
+}
+.hint {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
+}
+.receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.verdict {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+}
+.note {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-surface);
+}
+.fileIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-surface-2);
+  color: var(--c-ink-3);
+}
+.fileMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fileName {
+  overflow: hidden;
+  color: var(--c-ink);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fileSize {
+  color: var(--c-ink-3);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+}
+.progress {
+  flex: none;
+  width: 60px;
+}

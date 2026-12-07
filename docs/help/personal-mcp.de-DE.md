@@ -12,6 +12,8 @@ Sind unter **Meine Agent-Tools** keine Tools verfügbar, fügen Sie eine Verbind
 4. Markieren Sie die zu verwendenden Tools (bei höchstens 12 Tools sind alle markiert), geben Sie einen Namen ein und wählen Sie **Verbindung hinzufügen**. Beim Speichern wird die Tool-Liste erneut gelesen; ist ein markiertes Tool inzwischen beim Dienst verschwunden, nennt der letzte Schritt, wie viele nicht ausgewählt wurden. Schließen Sie den Assistenten, nachdem Sie eine Adresse eingegeben oder Tools gelesen haben, fragt er zuerst **Diese Änderungen verwerfen?**
 5. Wurde die Verbindung gespeichert, die Tool-Auswahl aber nicht, nennt der letzte Schritt den Grund. Wählen Sie dann in der Zeile der Verbindung **Tools auswählen**.
 
+Die gewählten Tools stehen auch unter **Fähigkeitszentrum → Tools** als **Meine Verbindung · <Name>** nach den Team-Verbindungen; nur Sie sehen sie dort. Braucht die Verbindung Aufmerksamkeit, führt **Anmelden** oder **Verwalten** in dieser Gruppe zurück zu ihrer Zeile hier, und **Zurück zu Tools** kehrt zur Liste zurück.
+
 Gespeicherte Zugangsdaten können nicht erneut angezeigt werden. Lassen Sie die Felder beim Bearbeiten leer, damit die Zugangsdaten erhalten bleiben. Der gespeicherte Header-Name eines API-Schlüssels wird angezeigt und lässt sich auch allein ändern. Geben Sie neue Zugangsdaten ein, wenn Sie die Authentifizierungsmethode ändern. Bowra unterstützt entfernte MCP-Dienste über HTTP(S), keine lokalen Befehle. Cloud-Bereitstellungen erfordern öffentliches HTTPS; bei internen Bereitstellungen sind interne Adressen zulässig. Verwenden Sie nur vertrauenswürdige Dienste und Zugangsdaten mit den geringstmöglichen Rechten.
 
 ## Mit dem eigenen Konto bei einem Dienst anmelden

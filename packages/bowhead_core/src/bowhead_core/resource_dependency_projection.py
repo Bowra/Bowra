@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiosqlite
 
-from bowhead_core._db import open_shared_ctx
+from bowhead_core._db import open_pooled_read_ctx, open_shared_ctx
 from bowhead_core.agent_dependency_compiler import AgentDependencyCompilation
 from bowhead_core.openapi_tool_source import mcp_entry, openapi_entry, parse_openapi_ops
 from bowhead_core.sqlite_domains import domain_database_path
@@ -542,6 +542,12 @@ async def warm_team_tool_source_maps(db_path: str, team_id: str) -> None:
             await _team_tool_source_maps(db, team_ids={team_id})
     except Exception:  # noqa: BLE001 -- warming is an optimization; the refresh parses on a miss.
         logger.warning("resource_dependency.warm_source_maps_failed team=%s", team_id, exc_info=True)
+
+
+async def team_tool_source_map(db_path: str, team_id: str) -> dict[str, str]:
+    """Stable operation ref → source id for one team, from the registry (cached per registry state)."""
+    async with open_pooled_read_ctx(str(domain_database_path(db_path, "core"))) as db:
+        return dict((await _team_tool_source_maps(db, team_ids={team_id})).get(team_id, {}))
 
 
 async def _working_copy_projection(

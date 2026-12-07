@@ -73,10 +73,10 @@ describe("调用点：原内联样式已移走，只剩按数据变化的宽度"
     expect(styleProps(read("components/files/file-dialogs.tsx"))).toEqual([]);
   });
 
-  it("技能页只剩存储用量条的宽度", () => {
-    const src = read("components/settings/skills-settings-content.tsx");
-    expect(src).toContain('<div className="sgroup-head legacy-skills-group-head--static">');
-    expect(src).not.toContain('style={{ cursor: "default" }}');
+  it("技能页两个标签页不写内联样式", () => {
+    for (const file of ["components/settings/skills-settings-content.tsx", "components/settings/team-skills-content.tsx"]) {
+      expect(read(file), file).not.toContain("style={{");
+    }
   });
 
   it("零空间引导页、设置页无权限、团队设置外壳的权限状态不再写内联样式", () => {
@@ -145,9 +145,8 @@ describe("页面级状态（Page Layout Spec 第 4 节）", () => {
     expect(on(".ui-boundary-primary-action")).toMatchObject({ background: "var(--c-accent)", color: "var(--c-accent-ink)" });
   });
 
-  it("skills page group count uses the system font (files states are the shared EmptyState)", () => {
+  it("files pagination sits under a hairline (files states are the shared EmptyState)", () => {
     expect(on(".f-body > .f-pagination")).toMatchObject({ "border-top": "var(--hairline) solid var(--c-separator)" });
-    expect(on(".sset .sgroup-head .gcount")).toMatchObject({ "font-family": "var(--font-control)" });
   });
 });
 

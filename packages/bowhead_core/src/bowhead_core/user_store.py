@@ -27,7 +27,7 @@ from uuid import uuid4
 
 import aiosqlite
 
-from bowhead_core._db import open_pooled_read_ctx, repeat_when_authority_busy
+from bowhead_core._db import SQLiteStoreBusy, open_pooled_read_ctx, repeat_when_authority_busy
 from bowhead_core._email_utils import normalize_email
 from bowhead_core.access_control import _require_read_transaction
 from bowhead_core.mcp_prompt_cache import validate_mcp_prompt_cache
@@ -35,6 +35,7 @@ from bowhead_core.public_entries import PublicEntryStore
 from bowhead_core.rate_card import ModelUsageLine, credits_for_model_lines
 from bowhead_core.space_governance import (
     SpaceGovernanceError,
+    import_space_resolution,
     member_import_space_check,
     normalize_space_name,
     normalize_space_role,
@@ -3324,6 +3325,32 @@ class UserStore:
                 rows = await cur.fetchall()
         return [_row_to_team_skill(r) for r in rows]
 
+    async def latest_team_skill_changes(self, team_id: str, skill_ids: list[str]) -> dict[str, tuple[str, str]]:
+        """Newest user change per team Skill: ``id → (actor_user_id, ts)`` from the admin audit log.
+
+        Creation, approval (direct included) and updates (content, name and description, team switch, withdrawals)
+        count; a submission or a rejection does not change the team version. The audit write is best effort, so a
+        Skill can be missing from the result.
+        """
+        ids = [skill_id for skill_id in dict.fromkeys(skill_ids) if skill_id]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        actions = ("team_skill_created", "team_skill_approved", "team_skill_updated")
+        async with diagnostic_connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT target_id, actor_user_id, ts FROM admin_audit_log "
+                f"WHERE target_kind='team_skill' AND target_id IN ({placeholders}) "  # noqa: S608 — placeholders only, values bound
+                "AND team_id=? AND action IN (?,?,?) ORDER BY ts DESC",
+                (*ids, team_id, *actions),
+            ) as cur:
+                rows = await cur.fetchall()
+        out: dict[str, tuple[str, str]] = {}
+        for row in rows:
+            out.setdefault(row["target_id"], (row["actor_user_id"], row["ts"]))
+        return out
+
     async def update_team_skill_meta(
         self,
         team_id: str,
@@ -4046,7 +4073,6 @@ class UserStore:
                 await db.rollback()
                 raise
 
-    @_repeat_when_authority_busy
     async def import_team_member(
         self,
         *,
@@ -4064,33 +4090,78 @@ class UserStore:
         expected_space_check: str | None = None,
         space_role: str = "viewer",
     ) -> tuple[str, str | None, dict[str, tuple[str, str | None]]]:
-        """Resolve and optionally apply one email and its Space assignments atomically.
+        """Resolve the import, then commit enrollment and each Space grant separately."""
+        method, user_id, spaces = await self._resolve_import_team_member(
+            team_id=team_id,
+            actor_id=actor_id,
+            email=email,
+            nickname=nickname,
+            space_keys=space_keys,
+            tier=tier,
+            max_seats=max_seats,
+            local=local,
+            preview=preview,
+            nickname_error=nickname_error,
+            space_alternatives=space_alternatives,
+            expected_space_check=expected_space_check,
+            space_role=space_role,
+        )
+        if not preview and user_id is not None:
+            for key, (status, workspace_id) in spaces.items():
+                if status != "space_added" or workspace_id is None:
+                    continue
+                try:
+                    status = await self.add_import_space_grant(team_id, actor_id, user_id, workspace_id, space_role)
+                except SpaceGovernanceError as exc:
+                    status = exc.code
+                except (aiosqlite.Error, SQLiteStoreBusy):
+                    logger.warning("team_member_import.space_failed workspace_id=%s", workspace_id, exc_info=True)
+                    status = "space_write_failed"
+                spaces[key] = (status, workspace_id)
+        return method, user_id, spaces
 
-        New Space memberships get `space_role` (a canonical role); Spaces the person is already in keep their role.
-        """
+    async def _read_import_identity(self, db, *, email: str, team_id: str, local: bool, nickname_error: str | None):
+        async with db.execute(
+            "SELECT u.id,u.status,tm.status AS membership_status FROM users u "
+            "LEFT JOIN team_members tm ON tm.user_id=u.id AND tm.team_id=? WHERE u.email=?",
+            (team_id, normalize_email(email)),
+        ) as cur:
+            cur.row_factory = aiosqlite.Row
+            existing = await cur.fetchone()
+        if existing is None:
+            return nickname_error or "created", None
+        if existing["status"] != "active" or existing["membership_status"] not in {None, "active"}:
+            return "inactive_member", None
+        if existing["membership_status"] == "active":
+            return "existing", str(existing["id"])
+        return ("joined" if local else "invited"), str(existing["id"])
+
+    @_repeat_when_authority_busy
+    async def _resolve_import_team_member(
+        self,
+        *,
+        team_id: str,
+        actor_id: str,
+        email: str,
+        nickname: str | None,
+        space_keys: set[str],
+        tier: str,
+        max_seats: int | None,
+        local: bool,
+        preview: bool,
+        nickname_error: str | None,
+        space_alternatives: dict[str, set[str]] | None,
+        expected_space_check: str | None,
+        space_role: str,
+    ) -> tuple[str, str | None, dict[str, tuple[str, str | None]]]:
         async with diagnostic_connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
-            await db.execute("BEGIN" if preview else "BEGIN IMMEDIATE")
+            await db.execute("BEGIN")
             if await _read_team_role_in_tx(db, user_id=actor_id, team_id=team_id, require_active_principal=True) not in {"owner", "team_admin"}:
                 raise SpaceGovernanceError("not_team_admin")
-            async with db.execute(
-                "SELECT u.id,u.status,tm.status AS membership_status FROM users u "
-                "LEFT JOIN team_members tm ON tm.user_id=u.id AND tm.team_id=? WHERE u.email=?",
-                (team_id, normalize_email(email)),
-            ) as cur:
-                existing = await cur.fetchone()
-
-            user_id = str(existing["id"]) if existing else None
-            if existing and (existing["status"] != "active" or existing["membership_status"] not in {None, "active"}):
-                return "inactive_member", None, {}
-            if existing is None and nickname_error:
-                return nickname_error, None, {}
-            if existing is None:
-                method = "created"
-            elif existing["membership_status"] == "active":
-                method = "existing"
-            else:
-                method = "joined" if local else "invited"
+            method, user_id = await self._read_import_identity(db, email=email, team_id=team_id, local=local, nickname_error=nickname_error)
+            if method not in {"created", "joined", "existing", "invited"}:
+                return method, None, {}
 
             spaces: dict[str, tuple[str, str | None]] = {}
             alternatives = space_alternatives or {}
@@ -4111,16 +4182,12 @@ class UserStore:
                     selected_keys.update((literal,) if literal in matches else keys)
                 for key in selected_keys:
                     candidates = matches.get(key, [])
-                    if not candidates:
-                        spaces[key] = ("space_missing", None)
-                    elif len(candidates) != 1:
-                        spaces[key] = ("space_ambiguous", None)
+                    if error := import_space_resolution(candidates):
+                        spaces[key] = (error, None)
                     else:
                         candidate = candidates[0]
                         workspace_id = str(candidate["id"])
-                        if candidate["status"] != "active":
-                            spaces[key] = ("space_archived", None)
-                        elif candidate["membership_status"] == "active":
+                        if candidate["membership_status"] == "active":
                             spaces[key] = ("space_existing", workspace_id)
                         else:
                             spaces[key] = ("space_invited" if method == "invited" else "space_added", workspace_id)
@@ -4128,6 +4195,19 @@ class UserStore:
             if expected_space_check is not None and member_import_space_check(spaces, space_role) != expected_space_check:
                 return "import_spaces_changed", None, spaces
             if preview or method == "invited":
+                return method, None, spaces
+            if method == "existing":
+                return method, user_id, spaces
+            await db.commit()
+            await db.execute("BEGIN IMMEDIATE")
+            if await _read_team_role_in_tx(db, user_id=actor_id, team_id=team_id, require_active_principal=True) not in {"owner", "team_admin"}:
+                raise SpaceGovernanceError("not_team_admin")
+            method, user_id = await self._read_import_identity(db, email=email, team_id=team_id, local=local, nickname_error=nickname_error)
+            if method not in {"created", "joined", "existing"}:
+                if method == "invited":
+                    spaces = {
+                        key: ("space_invited" if status == "space_added" else status, workspace_id) for key, (status, workspace_id) in spaces.items()
+                    }
                 return method, None, spaces
             if method in {"created", "joined"} and max_seats is not None:
                 if await self.count_active_seats(team_id, conn=db) >= max_seats:
@@ -4152,34 +4232,111 @@ class UserStore:
                     payload={"method": method},
                     conn=db,
                 )
-            added = []
-            for status, workspace_id in spaces.values():
-                if status != "space_added":
-                    continue
-                cursor = await db.execute(
-                    "INSERT INTO workspace_members(workspace_id,user_id,role,invited_by,joined_at,status) "
-                    "VALUES (?,?,?,?,?,'active') ON CONFLICT(workspace_id,user_id) DO UPDATE SET "
-                    "role=excluded.role,invited_by=excluded.invited_by,joined_at=excluded.joined_at,status='active' "
-                    "WHERE workspace_members.status <> 'active'",
-                    (workspace_id, user_id, space_role, actor_id, _now()),
-                )
-                if cursor.rowcount:
-                    added.append(workspace_id)
-            if added:
-                await self.write_admin_audit_log(
-                    actor_user_id=actor_id,
-                    team_id=team_id,
-                    action="team_member_import_space_grants",
-                    target_kind="user",
-                    target_id=user_id,
-                    scope="team",
-                    payload={"workspace_ids": added, "role": space_role},
-                    conn=db,
-                )
-            if added or method != "existing":
                 await self._bump_team_membership_epoch_conn(db, team_id)
             await db.commit()
-            return method, user_id, spaces
+
+        return method, user_id, spaces
+
+    async def add_import_space_grant(self, team_id: str, actor_id: str, user_id: str, workspace_id: str, role: str) -> str:
+        return await self.change_managed_space_membership(
+            team_id,
+            actor_id,
+            user_id,
+            workspace_id,
+            action="add",
+            role=role,
+            team_management=True,
+            import_audit=True,
+        )
+
+    @_repeat_when_authority_busy
+    async def change_managed_space_membership(
+        self,
+        team_id: str,
+        actor_id: str,
+        user_id: str,
+        workspace_id: str,
+        *,
+        action: Literal["add", "remove", "role", "upsert"],
+        role: str | None = None,
+        team_management: bool,
+        expected_role: str | None = None,
+        expected_spaces: dict[str, str] | None = None,
+        expected_space_name: str | None = None,
+        import_audit: bool = False,
+    ) -> str:
+        """Commit a single change together with its live authority and last-admin checks."""
+        canonical = normalize_space_role(role)
+        if action != "remove" and canonical is None:
+            raise SpaceGovernanceError("invalid_space_role")
+        async with diagnostic_connect(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            actor_role = await _read_team_role_in_tx(db, user_id=actor_id, team_id=team_id, require_active_principal=True)
+            if actor_role is None or (team_management and actor_role not in {"owner", "team_admin"}):
+                raise SpaceGovernanceError("insufficient_role")
+            async with db.execute("SELECT status, name FROM workspaces WHERE id=? AND team_id=?", (workspace_id, team_id)) as cur:
+                space = await cur.fetchone()
+            if space is None or space[0] != "active":
+                raise SpaceGovernanceError("workspace_archived" if space else "space_missing")
+            if expected_space_name is not None and expected_space_name != space[1]:
+                raise SpaceGovernanceError("import_spaces_changed")
+            if expected_spaces is not None:
+                async with db.execute(
+                    "SELECT wm.workspace_id, wm.role FROM workspace_members wm "
+                    "JOIN workspaces w ON w.id=wm.workspace_id AND w.team_id=? AND w.status='active' "
+                    "WHERE wm.user_id=? AND wm.status='active'",
+                    (team_id, user_id),
+                ) as cur:
+                    actual = {item[0]: normalize_space_role(item[1]) for item in await cur.fetchall()}
+                if actual != expected_spaces:
+                    raise SpaceGovernanceError("import_spaces_changed")
+            async with db.execute(
+                "SELECT user_id, role FROM workspace_members WHERE workspace_id=? AND user_id IN (?,?) AND status='active'",
+                (workspace_id, actor_id, user_id),
+            ) as cur:
+                roles = {row[0]: normalize_space_role(row[1]) for row in await cur.fetchall()}
+            if not team_management and roles.get(actor_id) != "admin":
+                raise SpaceGovernanceError("insufficient_role")
+            if await _read_team_role_in_tx(db, user_id=user_id, team_id=team_id, require_active_principal=True) is None:
+                raise SpaceGovernanceError("inactive_member")
+            current = roles.get(user_id)
+            if action == "add" and user_id in roles:
+                return "space_existing"
+            if action in {"remove", "role"} and user_id not in roles:
+                raise SpaceGovernanceError("workspace_member_not_found")
+            if expected_role is not None and current != expected_role:
+                raise SpaceGovernanceError("import_spaces_changed")
+            if action != "add" and current == "admin" and canonical != "admin":
+                if not await self._can_leave_workspace_conn(db, team_id, workspace_id, user_id):
+                    raise SpaceGovernanceError("last_workspace_admin")
+            if action in {"add", "upsert"}:
+                await db.execute(
+                    "INSERT INTO workspace_members(workspace_id,user_id,role,invited_by,joined_at,status) "
+                    "VALUES (?,?,?,?,?,'active') ON CONFLICT(workspace_id,user_id) DO UPDATE SET "
+                    "role=excluded.role,invited_by=excluded.invited_by,joined_at=excluded.joined_at,status='active'",
+                    (workspace_id, user_id, canonical, actor_id, _now()),
+                )
+            elif action == "remove":
+                await db.execute("UPDATE workspace_members SET status='removed' WHERE workspace_id=? AND user_id=?", (workspace_id, user_id))
+            else:
+                await db.execute("UPDATE workspace_members SET role=? WHERE workspace_id=? AND user_id=?", (canonical, workspace_id, user_id))
+            await self.write_admin_audit_log(
+                actor_user_id=actor_id,
+                team_id=team_id,
+                action="team_member_import_space_grants"
+                if import_audit
+                else "workspace_grant_revoke"
+                if action == "remove"
+                else "workspace_grant_upsert",
+                target_kind="user",
+                target_id=user_id,
+                scope="workspace",
+                payload={**({"workspace_ids": [workspace_id]} if import_audit else {"workspace_id": workspace_id}), "role": canonical},
+                conn=db,
+            )
+            await self._bump_team_membership_epoch_conn(db, team_id)
+            await db.commit()
+        return {"add": "space_added", "remove": "space_removed", "role": "space_role_changed", "upsert": "space_role_changed"}[action]
 
     async def create_invite_intent(
         self,
@@ -5567,6 +5724,9 @@ class UserStore:
     async def list_active_team_members_for_governance(
         self,
         team_id: str,
+        *,
+        include_role: bool = False,
+        workspace_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return the active Team directory for Team-level Space governance.
 
@@ -5574,14 +5734,24 @@ class UserStore:
         administrators may assign a Space administrator, but that does not
         grant the Team administrator content access to the Space.
         """
+        fields = "u.id AS user_id, u.email, u.display_name"
+        joins = ""
+        params = []
+        if include_role:
+            fields += ", CASE WHEN t.created_by_user_id = u.id THEN 'owner' ELSE tm.role END AS role"
+            joins += " JOIN teams t ON t.id = tm.team_id"
+        if workspace_id is not None:
+            fields += (
+                ", EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = ? AND wm.user_id = u.id AND wm.status = 'active') AS in_space"
+            )
+            params.append(workspace_id)
         async with open_pooled_read_ctx(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                "SELECT u.id AS user_id, u.email, u.display_name "
-                "FROM team_members tm JOIN users u ON u.id = tm.user_id "
+                f"SELECT {fields} FROM team_members tm JOIN users u ON u.id = tm.user_id{joins} "
                 "WHERE tm.team_id = ? AND tm.status = 'active' AND u.status = 'active' "
                 "ORDER BY COALESCE(u.display_name, ''), u.email",
-                (team_id,),
+                (*params, team_id),
             ) as cur:
                 rows = await cur.fetchall()
         return [dict(row) for row in rows]
@@ -6675,6 +6845,8 @@ class UserStore:
         page_size: int = 50,
         after_name_key: str | None = None,
         after_workspace_id: str | None = None,
+        created_from: str | None = None,
+        created_before: str | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """List Team Space governance metadata without granting content access."""
 
@@ -6699,6 +6871,12 @@ class UserStore:
                 query_key = normalize_space_name(q)[1]
                 where.append("(COALESCE(w.name_key, lower(trim(w.name))) LIKE ? OR w.id LIKE ?)")
                 params.extend([f"%{query_key}%", f"%{q.strip()}%"])
+            if created_from is not None:
+                where.append("julianday(w.created_at)>=julianday(?)")
+                params.append(created_from)
+            if created_before is not None:
+                where.append("julianday(w.created_at)<julianday(?)")
+                params.append(created_before)
             if after_name_key is not None and after_workspace_id is not None:
                 where.append("(COALESCE(w.name_key, lower(trim(w.name)))>? OR (COALESCE(w.name_key, lower(trim(w.name)))=? AND w.id>?))")
                 params.extend(
@@ -8794,6 +8972,7 @@ class UserStore:
         ip: str | None = None,
         user_agent: str | None = None,
         delete_identity: bool = False,
+        require_admin_actor: bool = False,
         connection: aiosqlite.Connection | None = None,
     ) -> MemberDeactivationResult:
         """Remove ANOTHER member from one team and free that team's seat.
@@ -8818,6 +8997,11 @@ class UserStore:
             if connection is None:
                 await db.execute("BEGIN IMMEDIATE")
             try:
+                if require_admin_actor and await _read_team_role_in_tx(
+                    db, user_id=actor_user_id, team_id=team_id, require_active_principal=True
+                ) not in {"owner", "team_admin"}:
+                    await db.rollback()
+                    return MemberDeactivationResult(False, "insufficient_role")
                 async with db.execute(
                     "SELECT u.status AS identity_status,u.email,tm.status AS membership_status "
                     "FROM users u JOIN team_members tm ON tm.user_id=u.id "

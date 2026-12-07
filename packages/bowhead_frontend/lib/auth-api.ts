@@ -77,8 +77,6 @@ export interface MeUser {
     agent_eval_alignment?: boolean;
     /** FEATURE_AGENT_RELEASE_BAR: the Agent workbench shows the release bar. */
     agent_release_bar?: boolean;
-    /** FEATURE_AGENT_CREATE_CONFIG_FORM: creating an Agent uses the Configure form in its new mode (IA P3 F4). */
-    agent_create_config_form?: boolean;
     file_library?: boolean;
     /** FEATURE_AGENT_DRAFT_TRIAL_V1: an Agent's Owner can chat with the saved draft (试用草稿). */
     agent_draft_trial?: boolean;

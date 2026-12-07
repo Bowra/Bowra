@@ -1,0 +1,186 @@
+/* 全部技能 list (Skills page S2): toolbar, phone group headings and row cells; table group rows are TableGroupRow. Tokens only. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.toolbar > :first-child {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+.storage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: auto;
+  min-width: 0;
+}
+.storageText {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.storageMeter {
+  width: 100%;
+  min-width: 160px;
+}
+.table td {
+  vertical-align: middle;
+}
+.usageCol {
+  width: 200px;
+}
+.switchCol {
+  width: 112px;
+}
+.groupToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.groupToggle:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.caret {
+  transform: rotate(-90deg);
+  color: var(--c-ink-4);
+}
+.caretOpen {
+  color: var(--c-ink-4);
+}
+.groupName {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.groupCount {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.groupHint {
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 400;
+}
+.groupLink {
+  color: var(--c-accent-text);
+}
+.bulk {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.segmentRow td {
+  padding-top: 10px;
+}
+.segmentLabel {
+  margin: 0 12px 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 600;
+}
+.nameCell {
+  min-width: 0;
+}
+.open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.open:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.titleLine {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.title {
+  color: var(--c-ink);
+  font-weight: 500;
+}
+.description {
+  display: block;
+  max-width: 640px;
+  overflow: hidden;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.readOnly {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+/* A row switched off for the viewer. */
+.rowOff .title,
+.rowOff .description {
+  color: var(--c-ink-3);
+}
+/* A just-uploaded Skill draws the eye once. */
+.rowFlash td {
+  animation: skills-list-flash 2.2s ease-out;
+}
+@keyframes skills-list-flash {
+  from {
+    background: var(--c-accent-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rowFlash td {
+    animation: none;
+  }
+}
+.phoneGroup {
+  margin-top: 16px;
+}
+.phoneHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+@media (max-width: 639px) {
+  .storage {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+@media (pointer: coarse) {
+  .groupToggle {
+    min-height: 44px;
+  }
+}

@@ -9,10 +9,16 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ArtifactRowsPreview } from "./artifact-content-previews";
+import {
+  ArtifactImagePreview,
+  ArtifactRowsPreview,
+  ArtifactWorkbookPreview,
+  DEFAULT_IMAGE_VIEW_STATE,
+} from "./artifact-content-previews";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key}:${JSON.stringify(values)}` : key,
 }));
 
 afterEach(() => cleanup());
@@ -71,5 +77,49 @@ describe("ArtifactRowsPreview row details", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog", { name: /table_row_details/ })).toBeInTheDocument();
+  });
+});
+
+describe("ArtifactRowsPreview head", () => {
+  it("counts rows plainly when all are shown, and as shown out of the total only when rows were left out", () => {
+    const { rerender } = render(<ArtifactRowsPreview preview={preview} />);
+    expect(screen.getByText('rows_total:{"total":2}')).toBeInTheDocument();
+    rerender(<ArtifactRowsPreview preview={{ ...preview, total_rows: 40, truncated: true }} />);
+    expect(screen.getByText('rows_shown_total:{"shown":2,"total":40} · truncated_rows')).toBeInTheDocument();
+  });
+
+  it("chooses columns through the shared disclosure", () => {
+    const { container } = render(<ArtifactRowsPreview preview={preview} />);
+    const chooser = container.querySelector("details.artifact-column-chooser");
+    expect(chooser).toHaveClass("ui-disclosure");
+    expect(chooser?.querySelector("summary")).toHaveTextContent("table_columns");
+    fireEvent.click(screen.getByRole("checkbox", { name: "revenue" }));
+    expect(container.querySelectorAll("thead th")).toHaveLength(1);
+  });
+
+  it("leaves the sample note to the workbook footnote, so a sheet shows no second notice above its grid", () => {
+    const { container } = render(<ArtifactWorkbookPreview text={"--- sheet: Summary ---\nRevenue\t42"} />);
+    expect(container.querySelector(".artifact-workbook-notice")).toBeNull();
+    expect(screen.queryByText("workbook_sample_notice")).toBeNull();
+  });
+});
+
+describe("ArtifactImagePreview toolbar", () => {
+  it("names Fit once: a fitted image shows no zoom readout, and zoom uses icon buttons", () => {
+    const onViewChange = vi.fn();
+    const { container, rerender } = render(
+      <ArtifactImagePreview src="/chart.png" alt="chart" view={DEFAULT_IMAGE_VIEW_STATE} onViewChange={onViewChange} />,
+    );
+    expect(screen.getByRole("button", { name: "image_fit" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector("output")).toHaveTextContent(/^$/);
+    expect(screen.getByRole("button", { name: "zoom_in" })).toHaveClass("ui-icon-btn");
+    expect(screen.getByRole("button", { name: "zoom_out" })).toHaveClass("ui-icon-btn");
+
+    rerender(
+      <ArtifactImagePreview src="/chart.png" alt="chart" view={{ zoom: 1.5, fit: false, offsetX: 0, offsetY: 0 }}
+        onViewChange={onViewChange} />,
+    );
+    expect(container.querySelector("output")).toHaveTextContent("150%");
+    expect(screen.getByRole("button", { name: "image_fit" })).toHaveAttribute("aria-pressed", "false");
   });
 });

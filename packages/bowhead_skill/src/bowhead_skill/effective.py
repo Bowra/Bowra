@@ -109,8 +109,18 @@ async def description_for(ctx: Any, spec: SkillSpec, *, is_catalog: bool = False
     return spec.description
 
 
+def settings_assistant_skill(catalog: SkillCatalog, name: str) -> bool:
+    """A built-in Skill only the settings assistant uses (`settings-*`).
+
+    People have no switch for these (Skills page FR3; Plugins D6 A), so a stored per-user off state is not read.
+    """
+    return name.startswith("settings-") and catalog.get(name) is not None
+
+
 async def user_enabled(ctx: Any, catalog: SkillCatalog, name: str, *, strict: bool = False) -> bool:
     """查 ctx.skill_instance_store，判断当前 user 是否启用此 skill."""
+    if settings_assistant_skill(catalog, name):
+        return True
     store = getattr(ctx, "skill_instance_store", None)
     uid = getattr(ctx, "user_id", None)
     if store is None or not uid:

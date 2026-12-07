@@ -364,6 +364,86 @@ def _same_helper_revisions(ctx: Any, deliverable_outputs: list[str], revises: di
     return found
 
 
+def _listed_new_files(raw: Any, deliverable_outputs: list[str]) -> set[str]:
+    """The declared deliverable entries ``input.new_files`` names, by entry or saved file name; a lone string is one name."""
+    names = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    wanted = {name.strip() for name in names if isinstance(name, str) and name.strip()}
+    return {entry for entry in deliverable_outputs if entry in wanted or deliverable_saved_name(entry) in wanted}
+
+
+async def _unmapped_revision_outputs(
+    ctx: Any, deliverable_outputs: list[str], revises: dict[str, str], copies: Collection[str], new_files: Collection[str]
+) -> dict[str, Any] | None:
+    """In a "revise this file" dispatch, refuse before running an output that would be saved as a separate file.
+
+    116 (1.8.32): helpers saved a revision of 《…-v8.pptx》 as 《…-v9.pptx》 without ``revises`` in 2 of 4 deck
+    Turns. A saved file cannot be linked to a version afterwards, so asking after the save would leave two files.
+    An output of a target's file type that is not mapped to a version (``revises``, the same name, this helper's
+    earlier copy), not an upload's copy and not listed in ``new_files`` is refused, and nothing runs. Targets that
+    cannot be versioned, and targets that already have a version from this Turn, do not count. Without the store's
+    lookups the call runs as before.
+    """
+    pending = [entry for entry in deliverable_outputs if entry not in revises and entry not in copies and entry not in new_files]
+    uploads = set(_revision_upload_copies(ctx))
+    targets = [str(item) for item in getattr(ctx, "revision_target_files", ()) or () if isinstance(item, str) and item and item not in uploads]
+    store = getattr(ctx, "artifact_store", None)
+    if (
+        not pending
+        or not targets
+        or store is None
+        or not all(hasattr(store, name) for name in ("get", "latest_live_version_id", "check_version_target"))
+    ):
+        return None
+    used = set(revises.values())
+    open_targets: list[Any] = []
+    for target_id in targets:
+        try:
+            target = await store.get(target_id)
+            latest_id = await store.latest_live_version_id(target) if target is not None else None
+            latest = await store.get(latest_id) if latest_id and latest_id != target_id else target
+            if latest is None or latest.id in used or await _written_by_this_turn(store, latest.id, ctx):
+                continue
+            await store.check_version_target(
+                latest.id,
+                user_id=getattr(ctx, "user_id", None),
+                session_id=getattr(ctx, "session_id", None),
+                workspace_id=getattr(ctx, "workspace_id", None) or None,
+                mime=None,
+            )
+        except Exception as exc:  # noqa: BLE001 — a target that cannot be versioned or looked up does not count
+            if getattr(exc, "reason", None) is None:  # a refused version target carries its reason; anything else is logged
+                logger.warning("python_sandbox.unmapped_output_lookup_failed target=%s", target_id, exc_info=True)
+            continue
+        open_targets.append(latest)
+
+    def file_type(name: Any) -> str:
+        return Path(str(name or "")).suffix.lower()
+
+    by_type: dict[str, list[Any]] = {}
+    for target in open_targets:
+        by_type.setdefault(file_type(getattr(target, "filename", "")), []).append(target)
+    flagged = [entry for entry in pending if file_type(deliverable_saved_name(entry)) in by_type]
+    if not flagged:
+        return None
+    named = {file_type(deliverable_saved_name(entry)) for entry in flagged}
+    files = ", ".join(f"《{getattr(t, 'filename', '')}》 ({t.id})" for t in open_targets if file_type(getattr(t, "filename", "")) in named)
+    outputs = ", ".join(f"《{deliverable_saved_name(entry)}》" for entry in flagged)
+    first = deliverable_saved_name(flagged[0])
+    example = by_type[file_type(first)][0]
+    return {
+        "error_kind": "invalid_args",
+        "reason_code": "revision_output_not_mapped",
+        "error": (
+            f"Nothing ran. This run revises {files}; {outputs} would be saved as "
+            + ("a separate file" if len(flagged) == 1 else "separate files")
+            + ", not as that file's next version, and a saved file cannot become a version later. An output is that file's next version when it keeps "
+            f'the file\'s name or `revises` maps it to the file, e.g. revises={{"{first}": "{example.id}"}}; '
+            "every earlier version stays and nothing is overwritten. To save a separate file instead, list it in "
+            "`new_files`. Retry the call with one of these."
+        ),
+    }
+
+
 def _record_same_helper_copies(ctx: Any, deliverable_outputs: list[str], saved: list[dict[str, Any]]) -> None:
     """Remember this helper's newest saved copy of each declared deliverable entry for its later calls."""
     record = getattr(ctx, "record_same_helper_copy", None)
@@ -414,6 +494,41 @@ _WORK_FILE_CAUSES = {
     "no_purpose": "this call declared no purpose",
     "listed_other_files": "this call listed other files in deliverable_outputs",
 }
+
+
+def _process_file_removal_fact() -> str:
+    """The cleanup fact the note adds while process-file cleanup is on (process files design §4.3)."""
+    from bowhead_core.process_files import cleanup_enabled
+
+    if not cleanup_enabled():
+        return ""
+    return " After the Turn ends, older copies and drafts the answer does not show are removed 24 hours later unless something still uses them."
+
+
+def _undeclared_result_file_note(raw: Any) -> dict[str, str]:
+    """State what saving a document without a declaration means: it counts as a result file.
+
+    A call without ``purpose='deliverable'`` saves documents (HTML, PDF, Office files) as result files by their
+    extension. 116 an observed conversation (2026-12-07): a helper rewrote one page in place 32 times without declaring it,
+    and every copy appeared as a file card while the Turn ran. The answer keeps the newest copy of each file name
+    unless the Turn selects its result files (``final_deliverables``); the note states that mechanism and the way
+    to declare, and leaves which file is the result to the model (docs/sprints/sandbox-intermediate-files-2026-12-07).
+    """
+    files = [str(name) for name in raw.get("files") or [] if isinstance(name, str) and name] if isinstance(raw, dict) else []
+    if not files:
+        return {}
+    head = (
+        f"{files[0]} was saved without a declaration, so it counts"
+        if len(files) == 1
+        else (f"{', '.join(files)} were saved without a declaration, so each counts")
+    )
+    return {
+        "result_file_note": (
+            f"{head} as a result file: the answer shows the newest copy of each file name unless the Turn declares or "
+            "presents its result files. To deliver only the finished file, save it with purpose='deliverable' and list "
+            "it in deliverable_outputs; list drafts in work_outputs." + _process_file_removal_fact()
+        )
+    }
 
 
 def _undeclared_work_file_note(raw: Any) -> dict[str, str]:
@@ -531,6 +646,17 @@ async def _unavailable_inputs(input_data: dict[str, Any], ctx: Any) -> list[dict
             continue
         if art is None:
             unavailable.append({"input": str(key), "artifact_id": aid, "reason": unavailable_input_reason(aid, ctx)})
+    if unavailable:
+        # A process file cleanup removed is named as such to its owner, with the file to use instead.
+        from bowhead_core.process_files import cleaned_for_ctx, cleaned_sentence
+
+        cleaned = await cleaned_for_ctx(ctx, [item["artifact_id"] for item in unavailable if item["reason"] == "not_found_or_not_readable"])
+        for item in unavailable:
+            if found := cleaned.get(item["artifact_id"]):
+                item["reason"] = "cleaned_process_file"
+                item["cleaned"] = cleaned_sentence(found)
+                if found.result_artifact_id:
+                    item["result_artifact_id"] = found.result_artifact_id
     return unavailable
 
 
@@ -538,7 +664,9 @@ def _unavailable_inputs_refusal(unavailable: list[dict[str, str]], ctx: Any) -> 
     """The refusal for inputs the run cannot fetch: each input and why, the reference rule, and the run's data files."""
     from bowhead_core.sandbox_inputs_normalize import describe_unavailable_input, usable_data_files
 
-    named = "; ".join(describe_unavailable_input(item["input"], item["artifact_id"], item["reason"]) for item in unavailable)
+    named = "; ".join(
+        describe_unavailable_input(item["input"], item["artifact_id"], item["reason"], cleaned=item.get("cleaned")) for item in unavailable
+    )
     return {
         "error_kind": "invalid_args",
         "error": f"{named}. {INPUT_REFERENCE_RULE} {usable_data_files(ctx)}",
@@ -1155,6 +1283,8 @@ def build_skill_tools(
                     if _filename not in _work_outputs:
                         _work_outputs.append(_filename)
             _raw_revises = input_data.pop("revises", None)
+            # Outputs saved as separate files on purpose in a "revise this file" dispatch (`_unmapped_revision_outputs`).
+            _raw_new_files = input_data.pop("new_files", None)
             if _raw_revises:
                 _revises_or_refusal = await _validated_revises(_raw_revises, _deliverable_outputs, ctx)
                 if "error_kind" in _revises_or_refusal:
@@ -1180,6 +1310,11 @@ def build_skill_tools(
                     _helper_versions.update(_helper_checked["revises"])
                 _revises = {**_revises, **_helper_versions}
                 _derived_copies = _upload_copies(ctx, _deliverable_outputs, _revises, _helper_versions)
+                _unmapped = await _unmapped_revision_outputs(
+                    ctx, _deliverable_outputs, _revises, _derived_copies, _listed_new_files(_raw_new_files, _deliverable_outputs)
+                )
+                if _unmapped is not None:
+                    return _unmapped
         # follow-up② model-driven command (argv array assembled by the model from commands documented in the skill's SKILL.md).
         _command = args.get("command")
         _orig_skill_name: str | None = None  # D7 attribution: rewrite changes name→python_sandbox.
@@ -1571,6 +1706,9 @@ def build_skill_tools(
         _work_file_note = (
             _undeclared_work_file_note(_env.pop("undeclared_work_files", None)) if _direct_python_sandbox and isinstance(_env, dict) else {}
         )
+        _result_file_note = (
+            _undeclared_result_file_note(_env.pop("undeclared_result_files", None)) if _direct_python_sandbox and isinstance(_env, dict) else {}
+        )
         _rj = _env
         if isinstance(_env, dict) and isinstance(_env.get("skill_result"), dict):
             _rj = _env["skill_result"]
@@ -1617,6 +1755,7 @@ def build_skill_tools(
         return {
             # First, so the model reads it before the outputs it qualifies (the replay placement).
             **_work_file_note,
+            **_result_file_note,
             "ok": outer_ok,
             # Backend-resolved identity, separate from model arguments and script JSON.
             # Exact released resources retain their identity; no aliases or rebinding.
@@ -1712,6 +1851,8 @@ def build_skill_tools(
             inner["work_outputs"] = args["work_outputs"]
         if "revises" in args:
             inner["revises"] = args["revises"]
+        if "new_files" in args:
+            inner["new_files"] = args["new_files"]
         # `intent` (user-facing source wording) is **deliberately not copied into `inner`**: source labels read the recorded
         # `ToolInvocation.arguments`, which for the flat entry is the top-level `args` here; `intent` is already present.
         # `inner` is a new dict used only by the `_invoke` execution path; copying intent adds only an unread key to the runner payload
@@ -1943,6 +2084,15 @@ def build_skill_tools(
                             "in this conversation, map that output filename to the file's artifact_id, e.g. "
                             '{"report.html": "art_…"}. The output is then recorded as the next version of the same file '
                             "(same file type, latest version only)."
+                        ),
+                    },
+                    "new_files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional, with purpose=deliverable, in a run that revises a delivered file: output filenames to save "
+                            "as separate files although they have that file's type. Such an output that keeps neither the file's "
+                            "name nor a `revises` entry is refused before the code runs unless it is listed here."
                         ),
                     },
                 },

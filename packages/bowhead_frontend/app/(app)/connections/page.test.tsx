@@ -40,6 +40,7 @@ function authenticate(role: "owner" | "team_admin" | "member", capabilities: MeU
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.history.replaceState({}, "", "/");
 });
 
 describe("Connections page 我的连接 tab", () => {
@@ -65,6 +66,19 @@ describe("Connections page 我的连接 tab", () => {
     expect(within(tabs).getByRole("link", { name: "My Connections" }).getAttribute("aria-current")).toBe("page");
     expect(within(tabs).getByRole("link", { name: "Team Connections" }).getAttribute("href")).toBe("/connections/team/");
     expect(screen.getByRole("heading", { level: 2, name: "Personal MCP" })).toBeTruthy();
+  });
+
+  it("returns to the Tools list it was opened from, and only to the Tools page", async () => {
+    window.history.replaceState({}, "", "/connections/?connection=pcm_1&back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dmine");
+    authenticate("member", { personal_mcp: true });
+    renderIntl(<ConnectionsPage />, { locale: "en-US" });
+    expect((await screen.findByRole("link", { name: "Back to Tools" })).getAttribute("href")).toBe("/capabilities/tools/?source=mine");
+    cleanup();
+
+    window.history.replaceState({}, "", "/connections/?back=https%3A%2F%2Fevil.example%2F");
+    renderIntl(<ConnectionsPage />, { locale: "en-US" });
+    await screen.findByRole("heading", { level: 2, name: "Personal MCP" });
+    expect(screen.queryByRole("link", { name: "Back to Tools" })).toBeNull();
   });
 
   it("points an administrator to 团队连接 when the team offers no personal connection", () => {

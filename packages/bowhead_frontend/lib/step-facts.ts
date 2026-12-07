@@ -17,7 +17,23 @@ export type StepFacts =
   | { v: 1; kind: "canvas_not_added"; reason: string }
   | { v: 1; kind: "code_outputs"; count: number; types: string[] }
   | { v: 1; kind: "result_lookup"; result_kind?: string; name?: string }
-  | { v: 1; kind: "arguments_retry" };
+  | { v: 1; kind: "arguments_retry" }
+  | ScheduledJobCreatedFacts;
+
+/** Lead's `scheduled_job_create` saved a task: the snapshot the chat card shows (no addresses, only their count). */
+export interface ScheduledJobCreatedFacts {
+  v: 1;
+  kind: "scheduled_job_created";
+  job_id: string;
+  name: string;
+  cron: string;
+  tz: string;
+  next_run_at?: string;
+  session_strategy: "fresh" | "anchor";
+  notify_email_count: number;
+  bound_form?: "personal_skill" | "team_skill" | "team_subagent";
+  bound_name?: string;
+}
 
 const KINDS = new Set<StepFacts["kind"]>([
   "attachment_read",
@@ -26,6 +42,7 @@ const KINDS = new Set<StepFacts["kind"]>([
   "code_outputs",
   "result_lookup",
   "arguments_retry",
+  "scheduled_job_created",
 ]);
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
@@ -43,9 +60,34 @@ export function readStepFacts(value: unknown): StepFacts | null {
       return isText(facts.reason) ? (facts as StepFacts) : null;
     case "code_outputs":
       return isCount(facts.count) && Array.isArray(facts.types) && facts.types.every(isText) ? (facts as StepFacts) : null;
+    case "scheduled_job_created":
+      return readScheduledJobCreated(facts);
     default:
       return facts as StepFacts;
   }
+}
+
+const BOUND_FORMS = new Set(["personal_skill", "team_skill", "team_subagent"]);
+
+function readScheduledJobCreated(facts: Record<string, unknown>): ScheduledJobCreatedFacts | null {
+  const { job_id, name, cron, tz, next_run_at, session_strategy, notify_email_count, bound_form, bound_name } = facts;
+  if (!isText(job_id) || !isText(name) || !isText(cron) || !isText(tz)) return null;
+  if (cron.trim() !== "@manual" && cron.trim().split(/\s+/).length !== 5) return null;
+  if (next_run_at !== undefined && next_run_at !== null && !isText(next_run_at)) return null;
+  const form = typeof bound_form === "string" && BOUND_FORMS.has(bound_form) ? (bound_form as ScheduledJobCreatedFacts["bound_form"]) : undefined;
+  return {
+    v: 1,
+    kind: "scheduled_job_created",
+    job_id,
+    name,
+    cron: cron.trim(),
+    tz,
+    ...(isText(next_run_at) ? { next_run_at } : {}),
+    session_strategy: session_strategy === "anchor" ? "anchor" : "fresh",
+    notify_email_count: isCount(notify_email_count) ? Math.floor(notify_email_count) : 0,
+    ...(form ? { bound_form: form } : {}),
+    ...(form && form !== "team_subagent" && isText(bound_name) ? { bound_name } : {}),
+  };
 }
 
 function nameOf(namespace: string, key: string): string | null {
@@ -104,6 +146,8 @@ export function stepFactsSummary(facts: StepFacts | null): string | null {
         count: facts.count,
         types: facts.types.map((type) => type.toUpperCase()).join(t("type_separator")),
       });
+    case "scheduled_job_created":
+      return t("scheduled_job_created", { name: facts.name });
     default:
       return null;
   }

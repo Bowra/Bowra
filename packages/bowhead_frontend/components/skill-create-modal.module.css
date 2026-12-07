@@ -1,0 +1,11 @@
+/* New Skill dialog (Skills page S4): the three fields and the hint. */
+.form {
+  display: grid;
+  gap: 14px;
+}
+.hint {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}

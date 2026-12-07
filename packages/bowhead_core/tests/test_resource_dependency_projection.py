@@ -836,3 +836,242 @@ async def test_usage_lists_each_agent_once_and_history_only_for_agents_no_longer
     # History only: one row for the Agent whose live version dropped the source, none for the one still using it.
     assert [item.agent_id for item in after.groups["history"]] == ["osa_old"]
     assert (after.summary.current_agent_count, after.summary.historical_agent_count) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_system_agent_counts_as_current_only_through_its_latest_revision(tmp_path: Path) -> None:
+    db_path, team, owner = await _team_with_one_agent(tmp_path, definition_mode="revisioned")
+    other = await UserStore(db_path).create_team(name="Other", max_seats=2)
+    skill_ref = "team:tsk_report"
+    # (team, Agent, revision, created at, uses the Skill)
+    revisions = [
+        (team.id, "system:analyst", "arv_a1", "2026-09-01T00:00:00+00:00", True),
+        # Two revisions made at the same moment: the larger id is the latest.
+        (team.id, "system:analyst", "arv_a2", "2026-09-02T00:00:00+00:00", False),
+        (team.id, "system:analyst", "arv_a3", "2026-09-02T00:00:00+00:00", True),
+        (team.id, "system:writer", "arv_w1", "2026-09-01T00:00:00+00:00", True),
+        (team.id, "system:writer", "arv_w2", "2026-09-02T00:00:00+00:00", False),
+        # Another team's newer revision of the same system Agent does not decide this team's latest.
+        (other.id, "system:analyst", "arv_x1", "2026-09-03T00:00:00+00:00", False),
+    ]
+    with sqlite3.connect(db_path) as db:
+        _make_team_admin(db, owner.id, team.id)
+        for team_id, agent_id, revision_id, created_at, uses_skill in revisions:
+            _insert_system_subject(db, team_id, agent_id, revision_id, created_at, edges=[("skill", skill_ref, None)] if uses_skill else [])
+        db.commit()
+
+    view = await ResourceUsageProjectionService(str(db_path)).usage(
+        team_id=team.id,
+        actor_user_id=owner.id,
+        selector=ResourceUsageSelector(key="tsk_report", kind="skill", resource_id="tsk_report", display_name="Report", resource_ref=skill_ref),
+        governance_action_allowed=True,
+    )
+
+    assert [item.agent_id for item in view.groups["current"]] == ["system:analyst"]
+    assert [item.agent_id for item in view.groups["history"]] == ["system:writer"]
+
+
+@pytest.mark.asyncio
+async def test_each_resource_read_together_gets_only_its_own_agents_and_the_viewers_own_tasks(tmp_path: Path) -> None:
+    db_path, team, owner = await _team_with_one_agent(tmp_path, definition_mode="revisioned")
+    member = await UserStore(db_path).create_user(team_id=team.id, email="member@example.com")
+    operation = "teammcp.ots_metrics.query_metrics"
+    with sqlite3.connect(db_path) as db:
+        _make_team_admin(db, owner.id, team.id)
+        db.execute(
+            "INSERT OR IGNORE INTO team_members(id,user_id,team_id,role,status,created_at) VALUES ('tm_member',?,?,'member','active',?)",
+            (member.id, team.id, "2026-09-01T00:00:00+00:00"),
+        )
+        _insert_system_subject(
+            db,
+            team.id,
+            "system:analyst",
+            "arv_a1",
+            "2026-09-01T00:00:00+00:00",
+            edges=[("skill", "team:tsk_report", None), ("tool_operation", operation, "ots_metrics")],
+        )
+        _insert_system_subject(db, team.id, "system:writer", "arv_w1", "2026-09-01T00:00:00+00:00", edges=[("skill", "team:tsk_memo", None)])
+        # (session owner, turn, revision run, status): the viewer's tasks count, another member's do not.
+        for user_id, turn_id, revision_id, status in [
+            (owner.id, "turn_running", "arv_a1", "running"),
+            (owner.id, "turn_done", "arv_a1", "completed"),
+            (member.id, "turn_theirs", "arv_a1", "running"),
+            (owner.id, "turn_writer", "arv_w1", "admitted"),
+        ]:
+            _insert_system_task(db, team.id, user_id, turn_id, revision_id, status)
+        db.commit()
+
+    def selector(key: str, kind: str, resource_ref: str | None = None, parent_ref: str | None = None) -> ResourceUsageSelector:
+        return ResourceUsageSelector(key=key, kind=kind, resource_id=key, display_name=key, resource_ref=resource_ref, parent_ref=parent_ref)
+
+    views = await ResourceUsageProjectionService(str(db_path)).usage_many(
+        team_id=team.id,
+        actor_user_id=owner.id,
+        selectors=(
+            selector("report", "skill", "team:tsk_report"),
+            selector("memo", "skill", "team:tsk_memo"),
+            selector("unused", "skill", "team:tsk_unused"),
+            selector("metrics", "tool_source", parent_ref="ots_metrics"),
+            selector("query", "tool_operation", operation, "ots_metrics"),
+            selector("query_elsewhere", "tool_operation", operation, "ots_other"),
+        ),
+        governance_action_allowed=True,
+        include_groups=True,
+    )
+
+    def seen(key: str) -> dict[str, list[str]]:
+        return {name: [item.id for item in items] for name, items in views[key].groups.items() if items}
+
+    analyst_tasks = {"current": ["system:analyst"], "running": ["turn_running"], "history": ["turn_done"]}
+    assert seen("report") == analyst_tasks
+    assert seen("metrics") == analyst_tasks
+    assert seen("query") == analyst_tasks
+    assert seen("memo") == {"current": ["system:writer"], "running": ["turn_writer"]}
+    assert seen("unused") == {}
+    assert seen("query_elsewhere") == {}
+    assert views["report"].summary.running_task_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_task_runs_only_while_its_turn_can_continue(tmp_path: Path) -> None:
+    db_path, team, owner = await _team_with_one_agent(tmp_path, definition_mode="revisioned")
+    with sqlite3.connect(db_path) as db:
+        _make_team_admin(db, owner.id, team.id)
+        _insert_system_subject(db, team.id, "system:analyst", "arv_a1", "2026-09-01T00:00:00+00:00", edges=[("skill", "team:tsk_report", None)])
+        # (turn, execution status, Turn status, question card): a paused Turn keeps its executions open, and so do
+        # Turns that ended without closing them.
+        for turn_id, status, turn_status, card_status in [
+            ("turn_running", "running", "running", None),
+            ("turn_waiting", "running", "clarification_pending", "pending"),
+            ("turn_card_expired", "running", "clarification_pending", "expired"),
+            ("turn_card_dismissed", "running", "clarification_pending", "dismissed"),
+            # A plan card is approved in a new Turn, so the proposing Turn never continues.
+            ("turn_plan_proposed", "admitted", "clarification_pending", None),
+            ("turn_failed", "running", "failed", None),
+            ("turn_completed", "admitted", "completed", None),
+        ]:
+            _insert_system_task(db, team.id, owner.id, turn_id, "arv_a1", status, turn_status=turn_status, card_status=card_status)
+        db.commit()
+
+    view = await ResourceUsageProjectionService(str(db_path)).usage(
+        team_id=team.id,
+        actor_user_id=owner.id,
+        selector=ResourceUsageSelector(
+            key="tsk_report", kind="skill", resource_id="tsk_report", display_name="Report", resource_ref="team:tsk_report"
+        ),
+        governance_action_allowed=True,
+    )
+
+    assert [item.id for item in view.groups["running"]] == ["turn_running", "turn_waiting"]
+    assert [item.id for item in view.groups["history"]] == [
+        "turn_card_expired",
+        "turn_card_dismissed",
+        "turn_plan_proposed",
+        "turn_failed",
+        "turn_completed",
+    ]
+    # A history row still names the status its execution was left in.
+    assert view.groups["history"][-1].status == "admitted"
+    assert view.summary.running_task_count == 2
+
+
+def _make_team_admin(db: sqlite3.Connection, user_id: str, team_id: str) -> None:
+    """A team admin reading as governor sees the team's system Agents."""
+    db.execute(
+        "INSERT OR REPLACE INTO team_members(id,user_id,team_id,role,status,created_at) VALUES ('tm_admin',?,?,'team_admin','active',?)",
+        (user_id, team_id, "2026-09-01T00:00:00+00:00"),
+    )
+
+
+def _insert_system_subject(
+    db: sqlite3.Connection,
+    team_id: str,
+    agent_id: str,
+    revision_id: str,
+    created_at: str,
+    *,
+    edges: list[tuple[str, str, str | None]],
+) -> None:
+    """A system Agent revision, its complete projection and its edges as (resource kind, resource ref, parent ref)."""
+    fingerprint = f"sha256:{revision_id}"
+    db.execute(
+        "INSERT INTO system_agent_effective_revision(id,team_id,agent_id,manifest_fingerprint,definition_json,definition_hash,created_at) "
+        "VALUES (?,?,?,'sha256:manifest','{}',?,?)",
+        (revision_id, team_id, agent_id, fingerprint, created_at),
+    )
+    db.execute(
+        "INSERT INTO resource_dependency_subject_projection(team_id,subject_kind,subject_ref,agent_id,subject_fingerprint,status,compiler_version,projected_at) "
+        "VALUES (?,'system_agent_revision',?,?,?,'complete','test',?)",
+        (team_id, revision_id, agent_id, fingerprint, created_at),
+    )
+    for resource_kind, resource_ref, parent_ref in edges:
+        db.execute(
+            "INSERT INTO resource_dependency_edge(edge_key,team_id,subject_kind,subject_ref,agent_id,resource_kind,resource_ref,"
+            "resource_parent_ref,dependency_role,evidence_level,subject_fingerprint,created_at) "
+            "VALUES (?,?,'system_agent_revision',?,?,?,?,?,'required','exact',?,?)",
+            (
+                f"sha256:{revision_id}-{resource_ref}",
+                team_id,
+                revision_id,
+                agent_id,
+                resource_kind,
+                resource_ref,
+                parent_ref,
+                fingerprint,
+                created_at,
+            ),
+        )
+
+
+def _insert_system_task(
+    db: sqlite3.Connection,
+    team_id: str,
+    user_id: str,
+    turn_id: str,
+    revision_id: str,
+    status: str,
+    *,
+    turn_status: str = "running",
+    card_status: str | None = None,
+) -> None:
+    """One Turn in its own session of `user_id` (an active member) that ran the system Agent revision, ending in `status`.
+
+    The Turn then moves to `turn_status`; `card_status` adds the question card a paused Turn waits on.
+    """
+    at = "2026-09-02T00:00:00+00:00"
+    agent_id = db.execute("SELECT agent_id FROM system_agent_effective_revision WHERE id=?", (revision_id,)).fetchone()[0]
+    db.execute(
+        "INSERT OR IGNORE INTO workspaces(id,team_id,name,status,created_at,updated_at) VALUES ('ws_usage',?,'Usage','active',?,?)",
+        (team_id, at, at),
+    )
+    db.execute(
+        "INSERT INTO sessions(id,workspace_id,user_id,started_at,last_active_at) VALUES (?,'ws_usage',?,?,?)",
+        (f"ses_{turn_id}", user_id, at, at),
+    )
+    db.execute("INSERT INTO turns(id,session_id,seq,user_text,started_at) VALUES (?,?,1,'ask',?)", (turn_id, f"ses_{turn_id}", at))
+    # Executions are admitted only for a running Turn; a finished one ends after it started.
+    db.execute(
+        "INSERT INTO turn_agent_execution(id,team_id,turn_id,agent_id,agent_source_kind,revision_ref,dispatch_source,dispatch_key,"
+        "runtime_profile_name,capability_fingerprint,policy_fingerprint,status,created_at,started_at) "
+        "VALUES (?,?,?,?,'system',?,'lead','dispatch','analyst','sha256:capability','sha256:policy',?,?,?)",
+        (
+            f"aex_{turn_id}",
+            team_id,
+            turn_id,
+            agent_id,
+            revision_id,
+            "admitted" if status == "admitted" else "running",
+            at,
+            None if status == "admitted" else at,
+        ),
+    )
+    if status not in {"admitted", "running"}:
+        db.execute("UPDATE turn_agent_execution SET status=?,ended_at=? WHERE id=?", (status, at, f"aex_{turn_id}"))
+    if turn_status != "running":
+        db.execute("UPDATE turns SET status=?,ended_at=? WHERE id=?", (turn_status, at, turn_id))
+    if card_status is not None:
+        db.execute(
+            "INSERT INTO clarification_requests(request_id,turn_id,user_id,workspace_id,session_id,token,candidates_json,status,created_at) "
+            "VALUES (?,?,?,'ws_usage',?,'token','[]',?,?)",
+            (f"clr_{turn_id}", turn_id, user_id, f"ses_{turn_id}", card_status, at),
+        )

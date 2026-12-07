@@ -2,6 +2,8 @@
 
 Teamverantwortliche und Teamadministratoren können die von Bowra unterstützten Tools von Drittanbietern unter **Fähigkeitszentrum → Verbindungen → Team-Verbindungen** verbinden: Wählen Sie oben rechts **Verbindung hinzufügen** und den Dienst unter **Integrierte Dienste**. Verbundene Dienste stehen in derselben Liste wie MCP-Server und OpenAPI-Dokumente, in der Gruppe **Integrierte Dienste**; mit **Art: Integrierte Dienste** sehen Sie nur sie. Derzeit werden Tavily, Datarc und Power BI unterstützt. Shopify und Google Workspace erscheinen, wenn Ihre Bereitstellung sie aktiviert; beide haben einen eigenen Hilfeartikel. Im Auswahlfeld und in der Liste der konfigurierten Tools ist jedes Angebot mit einem eigenen Symbol gekennzeichnet.
 
+Sobald ein Dienst verbunden und eingeschaltet ist, stehen seine Tools mit allen anderen unter **Fähigkeitszentrum → Tools**; wie Sie diese Seite lesen und Tools für das Team ein- oder ausschalten, steht in [Tools ansehen und verwalten](tools-page.de-DE.md).
+
 ## Tavily
 
 Wählen Sie **＋ Verbindung hinzufügen**, dann Tavily unter **Integrierte Dienste**. Fügen Sie den API-Schlüssel ein und wählen Sie **Testen und speichern**. Bowra testet den Schlüssel und speichert ihn anschließend verschlüsselt. Nach dem Speichern können Sie den Schlüssel jederzeit bearbeiten und das Tool ein- oder ausschalten.

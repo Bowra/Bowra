@@ -37,7 +37,7 @@ import {
   isFileCategory,
   setFileCategory,
 } from "@/lib/api";
-import { fileError, fileErrorFromCode } from "@/lib/file-error";
+import { fileError, fileErrorFromCode, fileErrorMessage } from "@/lib/file-error";
 import { CharIcon } from "@/components/char-icon";
 
 function fmtTime(iso: string | null): string {
@@ -102,7 +102,8 @@ export function FileDrawer({
         });
       } catch (error) {
         if (controller.signal.aborted) return;
-        setPreview({ family: file.mime_family, text: null, error: t(fileError(error, "preview")) });
+        const message = fileErrorMessage(error, "preview");
+        setPreview({ family: file.mime_family, text: null, error: t(message.key, message.values) });
       }
     });
     return () => controller.abort();

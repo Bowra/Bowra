@@ -60,6 +60,34 @@ def test_a_plugin_whose_tools_this_deployment_lacks_is_marked_not_in_deployment(
     assert entries["email"]["locked_reason"] is None
 
 
+def test_a_plugin_lists_only_the_tools_this_deployment_runs():
+    """Pickers show what a Plugin brings from this list, so a Tool the deployment leaves out is not in it."""
+    from bowhead_core.web_tavily_tools import TAVILY_TOOL_NAMES
+
+    absent = frozenset(TAVILY_TOOL_NAMES)
+    web = _builtin(unconfigured=frozenset(), absent=absent)["web-research"]
+    assert web["tools"] and not set(web["tools"]) & absent
+    assert web["locked_reason"] is None
+    # Readiness and the team switches are read on the Tools that remain.
+    assert _builtin(absent=absent, team_off=frozenset(web["tools"]))["web-research"]["locked_reason"] == "tools_disabled_by_team"
+    team = {
+        item["id"]: item
+        for item in team_plugin_entries(
+            [
+                {"id": "tcap_mixed", "status": "active", "tool_refs": ["web_map", "web_search"], "skill_grants": []},
+                {"id": "tcap_gone", "status": "active", "tool_refs": ["web_map"], "skill_grants": []},
+                {"id": "tcap_skill", "status": "active", "tool_refs": ["web_map"], "skill_grants": [{"skill_ref": {"id": "s"}}]},
+            ],
+            unconfigured=frozenset(),
+            absent=frozenset({"web_map"}),
+        )
+    }
+    assert (team["tcap_mixed"]["tools"], team["tcap_mixed"]["locked_reason"]) == (["web_search"], None)
+    assert (team["tcap_gone"]["tools"], team["tcap_gone"]["locked_reason"]) == ([], "not_in_deployment")
+    # Its Skills still give a run something.
+    assert team["tcap_skill"]["locked_reason"] is None
+
+
 def test_a_plugin_whose_tools_the_team_turned_off_is_locked_for_that_reason():
     """Selecting it would add nothing a run can use; like a disabled Plugin, only administrators see it."""
     entries = _builtin(team_off=frozenset({"image_generate", "template_document_submit"}))

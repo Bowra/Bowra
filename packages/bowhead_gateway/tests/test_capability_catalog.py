@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -221,3 +222,129 @@ async def test_system_parts_are_not_listed_as_tools(catalog_context, monkeypatch
     response = await client.get("/api/v1/capability-catalog")
     assert response.status_code == 200, response.text
     assert [item["display_name"] for item in response.json()["tools"]] == ["Query Data"]
+
+
+@pytest.mark.integration
+async def test_team_tools_carry_call_behaviour_category_and_account_facts(catalog_context, monkeypatch):
+    """S4: what the Tools page states per team Tool, with the OpenAPI path for administrators only."""
+    from bowhead_core.llm_config_crypto import encrypt_llm_config
+    from bowhead_core.team_tool_categories import category_digest
+    from bowhead_core.user_store import TeamToolSource
+
+    client, store = catalog_context
+    monkeypatch.setenv("BOWHEAD_FERNET_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("FEATURE_TEAM_TOOL_CONFIRMATION", "1")
+    schema = [
+        {"name": "run", "description": "Run it", "input_schema": {}, "annotations": {"readOnlyHint": False, "destructiveHint": True}},
+        {"name": "lookup", "description": "Look up", "input_schema": {}, "annotations": {}},
+    ]
+    now = _now()
+    await store.create_team_tool_source(
+        TeamToolSource(
+            id="src_mcp",
+            team_id="team_a",
+            name="Workflows",
+            base_url="https://mcp.example.com/private",
+            kind="mcp",
+            auth_type="oauth",
+            auth_ref=encrypt_llm_config(
+                {"oauth_tokens": {"access_token": "private-token"}, "oauth_meta": {"workspace_name": "Acme"}, "oauth_grant_state": {"ended": True}}
+            ),
+            tools_schema=schema,
+            tool_overrides={"lookup": {"description": "Team words"}},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await store.create_team_tool_source(
+        TeamToolSource(id="src_api", team_id="team_a", name="Pets", base_url="https://pets.example.com", created_at=now, updated_at=now)
+    )
+    # A confirmation stored for an older definition of `lookup` no longer applies.
+    stale = {"lookup": {"risk": "read", "schema_digest": category_digest({**schema[1], "description": "Older"}), "confirmed_by": "u_member"}}
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute(
+            "INSERT INTO team_settings(team_id,key,value,updated_by,updated_at) VALUES ('team_a','team_tool_categories:src_mcp',?,?,?)",
+            (json.dumps(stale), "u_member", now),
+        )
+        await db.commit()
+    base = AuthoringTool(
+        stable_ref="teammcp.src_mcp.run",
+        display_name="run",
+        description="Run it",
+        source_kind="team_mcp",
+        source_display_name="Workflows",
+        capability_classes=frozenset(),
+        risk="destructive",
+        discoverable=True,
+        selectable=True,
+        locked_reason=None,
+        risk_source="mcp_annotation",
+        approval_required=False,
+        confirmation_summary="Workflows · run · destructive",
+        dependency_revision="r1",
+        source_id="src_mcp",
+        operation_id="run",
+    )
+    tools = (
+        base,
+        replace(
+            base,
+            stable_ref="teammcp.src_mcp.lookup",
+            display_name="lookup",
+            operation_id="lookup",
+            risk="unknown",
+            risk_source="unknown_default",
+            selectable=False,
+            locked_reason="risk_metadata_unknown",
+            confirmation_summary=None,
+        ),
+        replace(
+            base,
+            stable_ref="teammcp.src_api.addPet",
+            display_name="addPet",
+            operation_id="teammcp.src_api.addPet",
+            source_id="src_api",
+            source_display_name="Pets",
+            risk="external_write",
+            risk_source="openapi_method",
+            approval_required=True,
+            method="POST",
+            path="/pet",
+        ),
+    )
+    monkeypatch.setattr(
+        capability_catalog.SubagentAuthoringCatalogService, "build", AsyncMock(return_value=SimpleNamespace(native_tools=(), team_tools=tools))
+    )
+
+    response = await client.get("/api/v1/capability-catalog")
+    assert response.status_code == 200, response.text
+    rows = {item["stable_ref"]: item for item in response.json()["tools"]}
+    run, lookup, add = rows["teammcp.src_mcp.run"], rows["teammcp.src_mcp.lookup"], rows["teammcp.src_api.addPet"]
+    oauth = {"account": "oauth", "workspace_name": "Acme", "attention": "sign_in_ended"}
+    assert {key: run[key] for key in ("operation_id", "method", "risk_source", "requester_confirms", "category_confirmable", "connection")} == {
+        "operation_id": "run",
+        "method": None,
+        "risk_source": "mcp_annotation",
+        "requester_confirms": True,
+        "category_confirmable": True,
+        "connection": oauth,
+    }
+    assert run["category_needs_reconfirmation"] is False and run["description_edited"] is False
+    assert lookup["category_needs_reconfirmation"] is True and lookup["description_edited"] is True and lookup["requester_confirms"] is False
+    # An OpenAPI write needs the approval executor, so it is locked rather than confirmed by the requester.
+    assert add["operation_id"] == "addPet" and add["method"] == "POST" and add["requester_confirms"] is False
+    assert add["category_confirmable"] is False and add["connection"] == {"account": "none", "workspace_name": None, "attention": None}
+    assert "path" not in add
+    # Credentials, addresses, confirmation text and (for members) the OpenAPI path stay on the server.
+    for private in ("private-token", "mcp.example.com", '"/pet"', "Workflows · run"):
+        assert private not in response.text
+
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE team_members SET role='team_admin' WHERE user_id='u_member'")
+        await db.commit()
+    admin_rows = {item["stable_ref"]: item for item in (await client.get("/api/v1/capability-catalog")).json()["tools"]}
+    assert admin_rows["teammcp.src_api.addPet"]["path"] == "/pet"
+    monkeypatch.setenv("FEATURE_TEAM_TOOL_CONFIRMATION", "0")
+    off = {item["stable_ref"]: item for item in (await client.get("/api/v1/capability-catalog")).json()["tools"]}
+    assert off["teammcp.src_mcp.run"]["category_confirmable"] is False
+    assert off["teammcp.src_mcp.lookup"]["category_needs_reconfirmation"] is False

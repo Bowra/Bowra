@@ -92,6 +92,8 @@ Si un clic sur une ligne de la liste ouvre la page de l’Agent au lieu d’une 
 6. Quand la barre d’enregistrement apparaît en bas de la page, choisissez **Enregistrer** ; **Abandonner** rétablit les dernières valeurs enregistrées. Si vous quittez la page avec des modifications non enregistrées, elle vous demande d’abord si vous voulez les abandonner.
 7. **Désactiver**, **Activer** et **Rétablir les valeurs par défaut** se trouvent dans le menu **⋯** de l’en-tête. Enregistrez ou abandonnez les modifications en cours avant de rétablir les valeurs par défaut.
 
+La page de l’**Agent de configuration** comporte une section de plus sous **Ce qu’il peut utiliser** : **Paramètres qu’il peut modifier** liste les types de paramètres qu’il peut modifier pour les membres, comme l’apparence, la langue des réponses et les préférences d’espace. L’interrupteur de chaque ligne active ou désactive un type pour l’équipe. Bowra demande d’abord une confirmation et liste les agents et tâches planifiées concernés ; le changement est enregistré dès que vous confirmez, sans passer par la barre d’enregistrement en bas de la page. Une fois un type désactivé, l’Agent de configuration ne le modifie plus pour personne.
+
 Les champs laissés vides suivent la valeur par défaut du système, y compris lors des mises à jour. Si l’enregistrement échoue, la barre d’enregistrement en indique la raison ; si un champ précis doit être corrigé, l’explication apparaît sous ce champ, par exemple lorsque **Quand faire appel à lui** contient des mots comme « en priorité » ou « doit » qui orientent l’assistant principal vers cet Agent.
 
 ## Trouver le responsable d’une activation

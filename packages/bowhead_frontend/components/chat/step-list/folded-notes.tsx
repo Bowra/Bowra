@@ -1,19 +1,22 @@
 "use client";
 
 /**
- * folded-notes — Lead's interim text inside the running view (chat running state PRD R1.9, spike §6.3).
+ * folded-notes — Lead's text inside the running view (chat running state PRD R1.9, spike §6.3; revised 2026-12-06).
  *
- * Lead writes several text segments in a Turn; most are written between steps ("我先查一下各门店的数据…").
- * They used to stream below the band and then vanish when the Turn ended (the `narrative_superseded` flag hid
- * every segment in 95% of such Turns), including drafts the reader had already read. Now a segment that a
- * later step follows folds into the card as a Bowhead note at its place in time, live and after the Turn:
+ * Lead writes several text segments in a Turn. Most are written before or between steps: a dispatch note, a
+ * finding on the way ("字段已经确认了…现在让计算智能体去跑实际数据。"). That is Lead talking to the reader:
  *
- *   · The open segment (no step after it yet) still streams below the card; the last segment is the answer.
- *   · A segment whose next step is `review_delivery` is labelled "初稿" (a draft written before the check).
- *   · A note that repeats the answer shows "已被下面的回答替换" instead of its text, so the reader never sees
- *     the same words twice. Overlap uses the answer dedup's own test (TurnContainer).
+ *   · While the Turn runs, waits for the reader (a question or a confirmation), or ends without an answer (failed,
+ *     stopped), it stays in the text flow at full size: nothing replaces it.
+ *   · Once the Turn has completed with an answer (`settled`), it folds into the card as a Bowhead note at its place
+ *     in time, so the finished message is the summary row and the answer.
+ *   · A draft (a segment whose next step is Lead's delivery check, `review_delivery`) folds as soon as the check
+ *     starts, labelled "初稿"; it reads "已被下面的回答替换" once the answer replaces it. A note that repeats the
+ *     answer reads the same, so the reader never sees the same words twice.
+ *   · The open segment (no step after it yet) streams in the flow; the last segment is the answer.
+ *   · `narrative_superseded` withdraws the answer, never interim text that is still in the flow (`interim`).
  *
- * Built from beats alone, so live, reloaded and replayed Turns agree.
+ * Built from beats and the terminal status alone, so live, reloaded and replayed Turns agree.
  */
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -31,7 +34,7 @@ export interface FoldedNote {
   text: string;
   /** The step that follows the note; the note sits right before it. */
   beforeStepId: string;
-  /** Followed by Lead's delivery check: a draft of the answer. */
+  /** Followed by Lead's delivery check: a draft of the answer. Otherwise interim text of a settled Turn. */
   draft: boolean;
   /** Repeats the answer, which is shown below. */
   replaced: boolean;
@@ -41,9 +44,14 @@ export interface FoldResult {
   notes: FoldedNote[];
   /** The narrative beats that are now notes; the text flow leaves them out. */
   folded: ReadonlySet<TurnBeat>;
+  /**
+   * Lead's interim text that stays in the text flow (the Turn is not settled): segments a later step follows that
+   * are not drafts. The withdrawn-narrative flag (`narrative_superseded`), which concerns the answer, never hides them.
+   */
+  interim: ReadonlySet<TurnBeat>;
 }
 
-const EMPTY_FOLD: FoldResult = { notes: [], folded: new Set() };
+const EMPTY_FOLD: FoldResult = { notes: [], folded: new Set(), interim: new Set() };
 
 export interface FoldAnswer {
   /**
@@ -55,13 +63,19 @@ export interface FoldAnswer {
   superseded: boolean;
   /** Whether a segment's text repeats the answer (the answer dedup's own test). */
   repeatsAnswer: (beat: Extract<TurnBeat, { kind: "narrative" }>) => boolean;
+  /**
+   * The Turn completed with an answer. Until then (running, waiting for the reader, failed, stopped, no answer)
+   * interim text stays in the flow; afterwards it folds into the card with the drafts.
+   */
+  settled: boolean;
 }
 
-/** Lead text segments followed by a later step become notes. */
+/** Drafts fold into the card at once; other interim text folds once the Turn has settled, and stays in the flow until then. */
 export function foldNarrative(beats: readonly TurnBeat[], steps: readonly StepView[], answer: FoldAnswer): FoldResult {
   const toolOf = new Map(steps.map((step) => [step.stepId, step.toolName]));
   const notes: FoldedNote[] = [];
   const folded = new Set<TurnBeat>();
+  const interim = new Set<TurnBeat>();
   for (let i = 0; i < beats.length; i += 1) {
     const beat = beats[i];
     if (beat.kind !== "narrative" || beat.text.trim() === "") continue;
@@ -75,6 +89,10 @@ export function foldNarrative(beats: readonly TurnBeat[], steps: readonly StepVi
     }
     if (!next) continue;
     const draft = toolOf.get(next.stepId) === "review_delivery";
+    if (!draft && !answer.settled) {
+      interim.add(beat);
+      continue;
+    }
     // Lead writing again after its delivery check is the rewrite that replaces the draft, before the Turn ends.
     const nextIndex = beats.indexOf(next);
     const rewritten = draft && beats.some((later, j) => j > nextIndex && later.kind === "narrative" && later.text.trim() !== "");
@@ -87,7 +105,7 @@ export function foldNarrative(beats: readonly TurnBeat[], steps: readonly StepVi
     });
     folded.add(beat);
   }
-  return notes.length > 0 ? { notes, folded } : EMPTY_FOLD;
+  return notes.length > 0 || interim.size > 0 ? { notes, folded, interim } : EMPTY_FOLD;
 }
 
 const FoldedNotesContext = createContext<readonly FoldedNote[]>([]);

@@ -271,16 +271,6 @@
 
 /* ═══ Page mappings: the pages' own containers yield width, gutters and header spacing to PageFrame ═══ */
 
-/* Skills & Workflows: no 812 cap; the toolbar follows the header 16 below */
-:root:root .ui-page-frame .sset {
-  max-width: none;
-  margin: 0;
-  gap: 16px;
-}
-:root:root .ui-page-frame .sset > .ui-page-header {
-  margin-bottom: 0;
-}
-
 /* Agents: Marketplace, My agents and Top Charts reserve two description lines so switching tabs never moves the
    tabs (116: tabs y 117 vs 137). */
 :root:root :is(.am-page, .ac-page) .ui-page-header .ui-page-desc {

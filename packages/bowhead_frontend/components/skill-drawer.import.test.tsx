@@ -101,11 +101,11 @@ async function answerConfirm(title: RegExp | string, button: string) {
 }
 
 describe("待处理导入状态区", () => {
-  it("pending：说清未生效、列出阻断项、给出两条出路", async () => {
+  it("explains that a pending Skill is visible but unavailable in chat and shows how to fix it", async () => {
     fetchSkillDetail.mockResolvedValue(detail("pending"));
     renderIntl(<SkillDrawer target={target} onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("有阻断项，未生效")).toBeTruthy());
-    expect(screen.getByText(/不能勾进智能体/)).toBeTruthy();
+    expect(screen.getByText(/对话里可见但不可选，也不能添加到智能体/)).toBeTruthy();
     expect(screen.getByText(/引用的文件 references\/x.md/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "去编辑" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "仍然启用" })).toBeTruthy();
@@ -315,5 +315,49 @@ describe("离开编辑器时取消 ⇒ 不发请求（re-review：突变去掉 l
     fireEvent.click(screen.getByRole("button", { name: "提交到团队" }));
     await waitFor(() => expect(promoteSkill).toHaveBeenCalledTimes(2));
     expect(vi.mocked(promoteSkill).mock.calls.map((call) => call[0].content)).toEqual(["# 旧正文", "# 新正文"]);
+  });
+});
+
+describe("which copy the owner's chats read (Skills page FR16, FR18)", () => {
+  const teamRow = (extra: Record<string, unknown> = {}) =>
+    ({
+      id: "oskill_onc", name: "onc-qbr", display_name: "团队版", description: "", visibility: "team_wide", status: "enabled",
+      verdict: null, size_bytes: 1, approval: "approved", created_by: "usr_me", approved_sha256: "a".repeat(64),
+      updated_at: "2026-11-22T08:00:00Z", ...extra,
+    }) as never;
+
+  it("says the owner's chats use their own copy and opens the team version", async () => {
+    fetchSkillDetail.mockResolvedValue({ ...detail(null), content_sha256: "a".repeat(64) });
+    const onOpenTeamSkill = vi.fn();
+    renderIntl(
+      <SkillDrawer target={target} onClose={vi.fn()} workflowCreatorEnabled meId="usr_me" teamRow={teamRow()} onOpenTeamSkill={onOpenTeamSkill} />,
+    );
+
+    expect((await screen.findByTestId("skill-which-copy")).textContent).toBe("你的对话使用你自己的这一份；团队其他成员使用团队版本。");
+    expect(screen.getByTestId("skill-team-version").textContent).toContain("团队版本 ·");
+    // Submitting is explained only until a team version exists.
+    expect(screen.queryByText(/若需将此技能配置给与同事共享的智能体/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "打开团队版本" }));
+    expect(onOpenTeamSkill).toHaveBeenCalledWith(expect.objectContaining({ id: "oskill_onc" }));
+    expect(screen.getByText("启用后，普通对话会在需要时读取它；用于自建智能体时需另行添加。")).toBeTruthy();
+    // A personal Skill's size reads in MB, as the storage line does (4200 bytes).
+    expect(screen.getByText("< 0.01 MB")).toBeTruthy();
+  });
+
+  it("names the colleague's same-name Team Skill the owner's chats cannot read", async () => {
+    fetchSkillDetail.mockResolvedValue({ ...detail(null), content_sha256: "a".repeat(64) });
+    renderIntl(<SkillDrawer target={target} onClose={vi.fn()} workflowCreatorEnabled meId="usr_me" teamRow={teamRow({ created_by: "usr_other" })} onOpenTeamSkill={vi.fn()} />);
+
+    expect((await screen.findByTestId("skill-which-copy")).textContent).toMatch(/^团队已有他人创建的同名技能，你的对话读不到它。/);
+    expect(screen.getByRole("button", { name: "打开团队版本" })).toBeTruthy();
+  });
+
+  it("keeps the submit explanation while the first submission waits", async () => {
+    fetchSkillDetail.mockResolvedValue({ ...detail(null), content_sha256: "a".repeat(64) });
+    renderIntl(<SkillDrawer target={target} onClose={vi.fn()} workflowCreatorEnabled meId="usr_me" teamRow={teamRow({ approval: "pending" })} />);
+
+    expect((await screen.findByTestId("skill-which-copy")).textContent).toBe("团队还没有这个技能；你的对话使用你自己的这一份。");
+    expect(screen.getByText(/若需将此技能配置给与同事共享的智能体/)).toBeTruthy();
+    expect(screen.queryByTestId("skill-team-version")).toBeNull();
   });
 });

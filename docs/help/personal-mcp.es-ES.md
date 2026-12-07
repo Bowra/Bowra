@@ -10,6 +10,8 @@ Conecte un servicio MCP remoto para que un Agent de su propiedad use herramienta
 4. Marque las herramientas que va a usar (con 12 o menos, todas quedan marcadas), escriba un nombre y seleccione **Añadir conexión**. Al guardar se vuelve a leer la lista; si una herramienta marcada desapareció del servicio entretanto, el último paso indica cuántas no se eligieron. Si cierra el asistente después de escribir una dirección o leer las herramientas, primero pregunta **¿Descartar estos cambios?**
 5. Si la conexión se guardó pero la elección de herramientas no, el último paso explica el motivo. Seleccione entonces **Elegir herramientas** en la fila de la conexión.
 
+Las herramientas que elija también aparecen en **Centro de capacidades → Tools** como **Mi conexión · <nombre>**, después de las conexiones del equipo; solo usted las ve allí. Cuando la conexión requiere atención, **Iniciar sesión** o **Gestionar** en ese grupo le trae de vuelta a su fila aquí, y **Volver a Tools** regresa a la lista.
+
 Las credenciales guardadas no se pueden volver a leer. Deje los campos vacíos al editar para conservarlas; el nombre de encabezado guardado de una clave API se muestra y puede cambiarse por separado; introduzca credenciales nuevas al cambiar de método de autenticación. Bowra admite servicios MCP remotos HTTP(S), no comandos locales. Las instalaciones en la nube requieren HTTPS público; las internas pueden usar direcciones internas. Use servicios confiables y credenciales con los privilegios mínimos.
 
 ## Iniciar sesión en un servicio con su cuenta

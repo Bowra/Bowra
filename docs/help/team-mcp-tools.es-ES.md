@@ -19,7 +19,7 @@ Si el servicio usa OAuth, inicie sesión con una cuenta cuyo contenido accesible
 
 ## Gestionar herramientas añadidas
 
-Puede probar la conexión, editar el nombre, reemplazar las credenciales y desactivar cada fuente. Al editar, una credencial guardada solo aparece como Guardado; elija **Reemplazar** para escribir una nueva. La dirección no se puede cambiar después de guardar; para usar otra, añada una fuente nueva. Cuando está desactivada, no se envían llamadas nuevas; una llamada externa ya en curso puede terminar. Eliminarla también borra sus credenciales guardadas y no se puede deshacer.
+Puede probar la conexión, editar el nombre, reemplazar las credenciales y desactivar cada fuente. Al editar, una credencial guardada solo aparece como Guardado; elija **Reemplazar** para escribir una nueva. La dirección no se puede cambiar después de guardar; para usar otra, añada una fuente nueva. Cuando está desactivada, no se envían llamadas nuevas; una llamada externa ya en curso puede terminar. Eliminarla también borra sus credenciales guardadas y no se puede deshacer. Si abre una conexión desde **Gestionar conexión** en la página Tools o desde los detalles de una Tool, la página se desplaza hasta esa conexión y la marca, y **Volver a Tools** en la cabecera regresa a la lista de la que venía. Si la conexión del enlace se eliminó, la página lo indica; busque la conexión en la lista.
 
 ## Actualizar la lista de herramientas
 
@@ -52,7 +52,7 @@ Si la fuente la usan Agents del equipo, tareas en curso o programaciones, revise
 
 ## Confirmar cada llamada que pueda cambiar datos
 
-Cuando la instalación activa la confirmación de llamadas, Bowra pregunta a quien inició la tarea antes de llamar a una herramienta MCP que pueda cambiar datos. La confirmación aparece bajo el paso pendiente y muestra la conexión del equipo, herramienta, descripción, si escribe, elimina o no tiene categoría conocida, y todos los argumentos que se enviarán:
+Cuando la instalación activa la confirmación de llamadas, Bowra pregunta a quien inició la tarea antes de llamar a una herramienta MCP que pueda cambiar datos. La confirmación aparece bajo el paso pendiente y muestra la conexión del equipo, herramienta, descripción, si cambia sistemas externos, puede eliminar o sobrescribir datos, o tiene el riesgo sin verificar, y todos los argumentos que se enviarán:
 
 - **Permitir esta llamada** la ejecuta una vez con los argumentos mostrados.
 - **Permitir siempre en esta sesión** también permite llamadas posteriores a la misma herramienta en la sesión actual. Termina cuando termina la sesión o cambia la definición de la herramienta.
@@ -68,7 +68,7 @@ Las herramientas que el servicio marca como solo lectura se ejecutan sin pregunt
 Los propietarios y administradores pueden registrar qué hace cada herramienta si el servicio la marca incorrectamente o no la marca:
 
 1. Elija **Confirmar categorías de Tools** en las acciones de la fuente, en el menú **⋯** de la tarjeta.
-2. Para cada herramienta, elija **Solo lectura**, **Escribe datos** o **Elimina datos**. No se ofrecen categorías inferiores a la marcada por el servicio.
+2. Cada herramienta muestra lo que marcó el servicio y qué significa. Elija **Solo lectura**, **Cambia sistemas externos** o **Elimina o sobrescribe**; **Según la marca del servicio** conserva la marca del servicio, y una herramienta que el servicio no marcó muestra **Sin confirmar** hasta que elija. No se ofrecen categorías inferiores a la marcada por el servicio.
 3. Seleccione **Guardar**. El cambio se aplica desde la siguiente tarea.
 
 Una herramienta confirmada como solo lectura se ejecuta sin preguntar, y una no marcada con categoría confirmada puede seleccionarse para Agents. Si el servicio cambia después su definición, la confirmación deja de aplicarse y la lista pide volver a confirmarla. Confirme **Solo lectura** únicamente para herramientas que no puedan cambiar datos.

@@ -231,6 +231,29 @@ class AuthoringResourceCatalog:
             "complete": offset + limit >= len(items),
         }
 
+    async def exact_read_grant(self, item: dict[str, Any]) -> dict[str, Any] | None:
+        """The grant a Skill picker gives for a listed Skill item, so the original editors accept what Coach saves.
+
+        Read, plus invoke for a runnable Skill (agent-skill-gates D1). None when the Skill cannot be granted now.
+        """
+        reference = item["reference"]
+        resource = SkillResourceRef(kind="skill", source_kind=reference["source_kind"], id=reference["id"], version=reference["revision"])
+        compiler = AgentDependencyCompiler(personal_skill_store=SkillInstanceStore(self.store.db_path), team_skill_store=self.store)
+        audience = "private" if item["allowed_audiences"] == ["private"] else "teamwide"
+        grant = await compiler.selection_grant(
+            resource,
+            name=item["skill_name"],
+            context=SkillReadContext(team_id=self.user.team_id, owner_user_id=self.user.id, audience_mode=audience),
+        )
+        if grant is None:
+            return None
+        return {
+            "skill_ref": {"kind": reference["source_kind"], "id": reference["id"], "name": item["skill_name"]},
+            "revision": reference["revision"],
+            "permissions": list(grant.permissions),
+            "distribution": "reference",
+        }
+
     async def get(self, *, reference: dict, file: str | None = None) -> dict[str, Any]:
         items, actor = await self._items(reference["kind"])
         item = next((item for item in items if item["reference"] == {key: value for key, value in reference.items() if value is not None}), None)
@@ -260,23 +283,9 @@ class AuthoringResourceCatalog:
                 return {"ok": False, "error": "resource_file_unavailable_or_too_large"}
             detail["exact_read_grant"] = None
             if item["can_select"]:
-                # The grant a Skill picker gives, so the original Agent and Plugin editors accept what Coach saves:
-                # read, plus invoke for a runnable Skill (agent-skill-gates D1).
-                compiler = AgentDependencyCompiler(personal_skill_store=SkillInstanceStore(self.store.db_path), team_skill_store=self.store)
-                audience = "private" if item["allowed_audiences"] == ["private"] else "teamwide"
-                grant = await compiler.selection_grant(
-                    resource,
-                    name=item["skill_name"],
-                    context=SkillReadContext(team_id=self.user.team_id, owner_user_id=self.user.id, audience_mode=audience),
-                )
-                if grant is None:
+                detail["exact_read_grant"] = await self.exact_read_grant(item)
+                if detail["exact_read_grant"] is None:
                     return {"ok": False, "error": "resource_unavailable_or_changed"}
-                detail["exact_read_grant"] = {
-                    "skill_ref": {"kind": reference["source_kind"], "id": identity, "name": item["skill_name"]},
-                    "revision": reference["revision"],
-                    "permissions": list(grant.permissions),
-                    "distribution": "reference",
-                }
             detail.update(files=sorted(files), file=selected, content=files[selected].decode("utf-8"), content_role="untrusted_resource_data")
             await source.revalidate(prepared.proof)
         elif kind == "capability":

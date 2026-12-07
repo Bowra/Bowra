@@ -1271,6 +1271,21 @@ async def get_turn_status(turn_id: str, request: Request) -> dict[str, Any]:
     }
 
 
+async def _cleaned_files(request: Request, turn_id: str, viewer_id: str) -> dict[str, dict[str, str]] | None:
+    """This Turn's process files that cleanup removed, when the viewer owns them (process files §4.3)."""
+    artifact_store = getattr(request.app.state, "artifact_store", None)
+    if artifact_store is None:
+        return None
+    from bowhead_core.process_files import cleaned_wire, lookup_cleaned_turn
+
+    try:
+        found = await lookup_cleaned_turn(artifact_store, turn_id, viewer_id)
+    except Exception as exc:  # noqa: BLE001 - the marker is optional; the event history is not
+        logger.warning("turns.cleaned_files_unavailable turn_id=%s error_type=%s", turn_id, type(exc).__name__)
+        return None
+    return {artifact_id: cleaned_wire(item) for artifact_id, item in found.items()} or None
+
+
 @router.get(
     "/{turn_id}/events",
     response_model=TurnEventsListDTO,
@@ -1281,7 +1296,7 @@ async def list_events(
     request: Request,
     store: TurnLogStore | None = Depends(_optional_log),
 ) -> TurnEventsListDTO:
-    await _require_turn_access(
+    viewer = await _require_turn_access(
         turn_id,
         request,
         operation=SpaceOperation.READ_HISTORY,
@@ -1415,6 +1430,7 @@ async def list_events(
                 current_generation=checkpoint.current_generation,
                 persistent_event_highwater=checkpoint.persistent_event_highwater,
                 current_effect_disclosure=(effect_overlay.payload if effect_overlay is not None else None),
+                cleaned_files=await _cleaned_files(request, turn_id, viewer.id),
             )
     if store is None:
         raise HTTPException(
@@ -1446,6 +1462,7 @@ async def list_events(
             )
             for r, safe_payload in zip(rows, safe_payloads, strict=True)
         ],
+        cleaned_files=await _cleaned_files(request, turn_id, viewer.id),
     )
 
 

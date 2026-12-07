@@ -1,6 +1,6 @@
 # Configure Agent capabilities
 
-In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team connections** on the Tools page, which opens **Capability Center → Connections → Team Connections** with **Connections** selected in the sidebar, or the **Team Plugins** tab on the Plugins page. Browsing does not grant execution access.
+In **Capability Center**, open **Tools** or **Plugins** to browse their catalogs. Eligible team administrators can choose **Manage team connections** on the Tools page, which opens **Capability Center → Connections → Team Connections** with **Connections** selected in the sidebar, and manage team Plugins on the Plugins page's rows, with **Create Plugin** in its head. Browsing does not grant execution access.
 
 Use this guide when a team needs to enable a built-in subagent or configure its supported behavior. Member-created Agents are maintained and published by their authors.
 
@@ -94,6 +94,8 @@ If choosing a row in the list opens that Agent's own page instead of a configura
 5. If needed, adjust **Primary responsibility** and **Model tier** under **Execution**, and **Team addendum** under **Team Guidance** (it is added after the Agent's original instructions and doesn't replace them).
 6. When the save bar appears at the bottom of the page, choose **Save**; **Discard** returns to the last saved values. If you leave the page with unsaved changes, it asks whether to discard them first.
 7. **Disable**, **Enable** and **Reset to Default** are in the **⋯** menu in the page head. Save or discard unsaved changes before resetting.
+
+The **Configuration Agent**'s page has one more section under **What It Can Use**: **Settings It Can Change** lists the kinds of settings it can change for members, such as appearance, answer language and Space preferences. Use a row's switch to turn one kind on or off for the team. Bowra asks first and lists the affected Agents and scheduled tasks; the change is saved as soon as you confirm, without the save bar at the bottom of the page. Once a kind is off, the Configuration Agent no longer changes it for anyone.
 
 Items left empty follow the system default, including future updates. If saving fails, the save bar says why; when one item needs changing, the explanation appears under it, for example when **When to call on it** uses words like "prefer" or "must" that push the main assistant toward the Agent.
 

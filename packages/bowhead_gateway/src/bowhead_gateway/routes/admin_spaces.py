@@ -135,8 +135,11 @@ async def resume_restored_space_jobs(
         )
 
 
-def _query_hash(status: str, q: str | None) -> str:
-    return hashlib.sha256(f"{status}\0{q or ''}".encode()).hexdigest()[:16]
+def _query_hash(status: str, q: str | None, date_range: tuple[str | None, str | None]) -> str:
+    key = f"{status}\0{q or ''}"
+    if any(date_range):
+        key += "\0" + json.dumps(date_range)
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
 def _encode_cursor(
@@ -145,10 +148,11 @@ def _encode_cursor(
     q: str | None,
     name_key: str,
     workspace_id: str,
+    date_range: tuple[str | None, str | None] = (None, None),
 ) -> str:
     raw = json.dumps(
         {
-            "filter": _query_hash(status, q),
+            "filter": _query_hash(status, q, date_range),
             "name_key": name_key,
             "workspace_id": workspace_id,
         },
@@ -163,6 +167,7 @@ def _decode_cursor(
     *,
     status: str,
     q: str | None,
+    date_range: tuple[str | None, str | None] = (None, None),
 ) -> tuple[str | None, str | None]:
     if not cursor:
         return None, None
@@ -171,7 +176,9 @@ def _decode_cursor(
         payload = json.loads(base64.urlsafe_b64decode(cursor + padding))
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise HTTPException(422, {"code": "invalid_cursor"}) from exc
-    if payload.get("filter") != _query_hash(status, q):
+    if not isinstance(payload, dict):
+        raise HTTPException(422, {"code": "invalid_cursor"})
+    if payload.get("filter") != _query_hash(status, q, date_range):
         raise HTTPException(422, {"code": "cursor_filter_mismatch"})
     name_key = payload.get("name_key")
     workspace_id = payload.get("workspace_id")
@@ -203,23 +210,40 @@ async def list_team_spaces(
     caller: User = Depends(_current_user),
     store: UserStore = Depends(_store),
 ) -> dict[str, Any]:
+    try:
+        return await list_team_spaces_page(store, team_id=caller.team_id, user_id=caller.id, status=status, q=q, page_size=page_size, cursor=cursor)
+    except SpaceGovernanceError as exc:
+        _raise_space_error(exc)
+
+
+async def list_team_spaces_page(
+    store: UserStore,
+    *,
+    team_id: str,
+    user_id: str,
+    status: str,
+    q: str | None = None,
+    page_size: int = 50,
+    cursor: str | None = None,
+    date_range: tuple[str | None, str | None] = (None, None),
+) -> dict[str, Any]:
     after_name_key, after_workspace_id = _decode_cursor(
         cursor,
         status=status,
         q=q,
+        date_range=date_range,
     )
-    try:
-        items, has_more = await store.list_team_workspaces_governance(
-            team_id=caller.team_id,
-            caller_user_id=caller.id,
-            status=status,
-            q=q,
-            page_size=page_size,
-            after_name_key=after_name_key,
-            after_workspace_id=after_workspace_id,
-        )
-    except SpaceGovernanceError as exc:
-        _raise_space_error(exc)
+    items, has_more = await store.list_team_workspaces_governance(
+        team_id=team_id,
+        caller_user_id=user_id,
+        status=status,
+        q=q,
+        page_size=page_size,
+        after_name_key=after_name_key,
+        after_workspace_id=after_workspace_id,
+        created_from=date_range[0],
+        created_before=date_range[1],
+    )
     next_cursor = None
     if has_more and items:
         last = items[-1]
@@ -228,6 +252,7 @@ async def list_team_spaces(
             q=q,
             name_key=normalize_space_name(str(last["name"]))[1],
             workspace_id=str(last["workspace_id"]),
+            date_range=date_range,
         )
     return {"items": items, "next_cursor": next_cursor}
 
@@ -321,18 +346,18 @@ async def archive_team_space(
     store: UserStore = Depends(_store),
 ) -> dict[str, Any]:
     try:
-        workspace = await store.archive_governed_workspace(
-            team_id=caller.team_id,
-            actor_user_id=caller.id,
-            workspace_id=workspace_id,
-            expected_revision=body.expected_revision,
+        return await archive_space_with_jobs(
+            request, store, team_id=caller.team_id, user_id=caller.id, workspace_id=workspace_id, revision=body.expected_revision
         )
     except SpaceGovernanceError as exc:
         _raise_space_error(exc)
-    await pause_archived_space_jobs(
-        request.app,
-        workspace_id=workspace_id,
-    )
+
+
+async def archive_space_with_jobs(
+    request: Request, store: UserStore, *, team_id: str, user_id: str, workspace_id: str, revision: int
+) -> dict[str, Any]:
+    workspace = await store.archive_governed_workspace(team_id=team_id, actor_user_id=user_id, workspace_id=workspace_id, expected_revision=revision)
+    await pause_archived_space_jobs(request.app, workspace_id=workspace_id)
     return workspace
 
 

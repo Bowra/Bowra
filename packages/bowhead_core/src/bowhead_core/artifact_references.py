@@ -47,6 +47,8 @@ from typing import TYPE_CHECKING
 from bowhead_core.sqlite_readable_schema import readable_table_exists
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import aiosqlite
 
 #: Literal artifact id shape (same as `_ref_allowlist` / `answer_decomposer`).
@@ -117,7 +119,7 @@ async def active_reference_sql(db: aiosqlite.Connection, *, alias: str = "artifa
     return "(" + " OR ".join(terms) + ")"
 
 
-async def canvas_referenced_artifact_ids(db: aiosqlite.Connection) -> set[str]:
+async def canvas_referenced_artifact_ids(db: aiosqlite.Connection, *, exclude_kinds: Sequence[str] = ()) -> set[str]:
     """扫 canvas_sections 全文，取出现过的所有 artifact id。
 
     **不枚举 JSON 路径**（理由见模块 docstring：会漏 40%）。一次全表扫，GC 每晚一轮，
@@ -125,11 +127,16 @@ async def canvas_referenced_artifact_ids(db: aiosqlite.Connection) -> set[str]:
 
     ⚠ 这是**保活**判据，不是权限判据：过度包含只会让某份数据多留一阵，
     不会让任何人看到不该看的东西。
+
+    ``exclude_kinds`` leaves out sections of those kinds: while process-file cleanup is on, a code run's record
+    no longer keeps the files it read and wrote (``process_files.RETENTION_IGNORED_SECTION_KINDS``).
     """
     referenced: set[str] = set()
     if not await _table_exists(db, "canvas_sections"):
         return referenced
-    async with db.execute("SELECT payload FROM canvas_sections") as cur:
+    kinds = tuple(dict.fromkeys(exclude_kinds))
+    where = f" WHERE kind NOT IN ({','.join('?' for _ in kinds)})" if kinds else ""
+    async with db.execute("SELECT payload FROM canvas_sections" + where, kinds) as cur:  # noqa: S608 - placeholders only
         async for (payload,) in cur:
             if not payload or "art_" not in payload:
                 continue

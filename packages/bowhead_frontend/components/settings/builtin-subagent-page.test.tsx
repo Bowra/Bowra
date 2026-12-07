@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   put: vi.fn(),
   clear: vi.fn(),
   catalog: vi.fn(),
+  builtinPlugins: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -26,6 +27,10 @@ vi.mock("@/lib/team-subagents-api", async (importOriginal) => ({
   listBuiltinSubagents: () => state.list(),
   putBuiltinSubagentOverride: (...args: unknown[]) => state.put(...args),
   clearBuiltinSubagentOverride: (...args: unknown[]) => state.clear(...args),
+}));
+vi.mock("@/lib/builtin-resources-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/builtin-resources-api")>()),
+  fetchBuiltinPlugins: () => state.builtinPlugins(),
 }));
 vi.mock("@/lib/agents-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents-api")>()),
@@ -83,7 +88,6 @@ const plugin = (id: string, zhName: string, tools: string[]) => ({
   selectable: true,
   locked_reason: null,
   team_disabled: false,
-  my_disabled: false,
 });
 const CATALOG = {
   kind: "agent_authoring_catalog",
@@ -122,6 +126,9 @@ const saveBar = () => screen.getByRole("region", { name: "有未保存的更改"
 beforeEach(() => {
   state.list.mockResolvedValue({ items: [item()], manageable: true });
   state.catalog.mockResolvedValue(CATALOG);
+  state.builtinPlugins.mockResolvedValue({
+    plugins: [{ name: "settings-space-preferences", family: "settings", listing: {}, team_disabled: false }],
+  });
   state.put.mockImplementation(async (_name: string, body: Record<string, unknown>) =>
     item({ override: { ...(body as BuiltinSubagent["override"])! }, row_version: 4, etag: '"builtin:consultant:4"' }));
 });
@@ -165,6 +172,34 @@ describe("built-in Agent page", () => {
     expect(within(details).getByText("deepseek-v4-pro")).toBeInTheDocument();
     expect(within(details).getByText("consultant")).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "复制标识" })).toBeInTheDocument();
+  });
+
+  it("lists the settings it can change only on the configuration Agent's page, after 它能用什么", async () => {
+    state.list.mockResolvedValue({
+      items: [
+        item({
+          name: "configuration-agent",
+          skills: [],
+          tools: ["configuration_read", "configuration_propose", "subagent_return"],
+          overridden_fields: [],
+          override: null,
+          team_overrides: ["enabled", "display_name", "description"],
+        }),
+      ],
+      manageable: true,
+    });
+    renderPage("configuration-agent");
+    expect(await screen.findByRole("heading", { level: 2, name: page.section_settings_plugins })).toBeInTheDocument();
+    const sections = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(sections.indexOf(page.section_settings_plugins)).toBe(sections.indexOf("它能用什么") + 1);
+    expect(await screen.findByRole("switch", { name: "为团队关闭或打开“空间偏好”" })).toBeInTheDocument();
+    cleanup();
+    // Other built-in Agents open no settings forms, so their pages have no such section.
+    state.list.mockResolvedValue({ items: [item()], manageable: true });
+    renderPage();
+    await screen.findByText(page.intro);
+    expect(screen.queryByRole("heading", { name: page.section_settings_plugins })).toBeNull();
+    expect(state.builtinPlugins).toHaveBeenCalledTimes(1);
   });
 
   it("saves the raw override as the full target state with the row's ETag", async () => {

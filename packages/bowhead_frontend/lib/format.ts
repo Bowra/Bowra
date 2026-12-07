@@ -13,6 +13,17 @@ const BYTE_UNITS: Record<string, readonly [string, string, string]> = {
   fr: ["o", "Ko", "Mo"],
 };
 
+export const BYTES_PER_MB = 1024 * 1024;
+
+/** Personal Skill sizes use MB in every locale, with localized decimal formatting. */
+export function formatMegabytes(bytes: number, locale: string = getCurrentLocale(), maximumFractionDigits = 2): string {
+  const size = bytes / BYTES_PER_MB;
+  const smallestDisplayedSize = 10 ** -maximumFractionDigits;
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits });
+  if (size > 0 && size < smallestDisplayedSize) return `< ${number.format(smallestDisplayedSize)} MB`;
+  return `${number.format(size)} MB`;
+}
+
 /** byte count → readable size for list-row metadata in the UI language: "944 B", "566 KB", "1.2 MB", de "1,2 MB",
  *  fr "1,2 Mo" (116 showed "566K" / "944B"). Whole kilobytes keep rows compact; knowledge base file sizes use
  *  `formatBytes` from `lib/kb-api.ts`. `locale` defaults to the current UI language. */

@@ -25,6 +25,7 @@ import {
   type AgentVersionCaseChanges,
   type AgentVersionWorkbench,
 } from "@/lib/agents-api";
+import { toolLabel } from "@/lib/tool-labels";
 import { appNavigationAllowed } from "@/lib/use-app-router";
 import { toast } from "@/lib/use-toast";
 import { AgentVersionWorkbenchPanel, deferDismissal } from "./agent-version-workbench";
@@ -930,12 +931,65 @@ describe("AgentVersionWorkbenchPanel · release check", () => {
     renderPanel();
     expect(await screen.findByRole("heading", { name: "已提交审批" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "测试这次修改" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "撤回候选版本…" }));
-    const dialog = await screen.findByRole("dialog", { name: "撤回候选？" });
-    expect(dialog.textContent).toContain("候选的对比结果和风险决定会作废，草稿内容保留。");
-    fireEvent.click(within(dialog).getByRole("button", { name: "撤回候选版本" }));
+    fireEvent.click(screen.getByRole("button", { name: "撤回提交…" }));
+    const dialog = await screen.findByRole("dialog", { name: "撤回这次提交？" });
+    expect(dialog.textContent).toContain("测试结果和接受的风险都会作废，草稿内容保留。");
+    fireEvent.click(within(dialog).getByRole("button", { name: "撤回提交" }));
     await waitFor(() => expect(withdrawAgentVersionCandidate).toHaveBeenCalledOnce());
-    expect(await screen.findByText(/候选已撤回/, { selector: "[role=status]" })).toBeTruthy();
+    expect(await screen.findByText(/已撤回这次提交/, { selector: "[role=status]" })).toBeTruthy();
+  });
+
+  it("names Tools that didn't run and read errors on the card and in the answers without changing the verdict", async () => {
+    // Design §3.10: the attempts kept their verdicts; the card says once which Tools didn't run or failed.
+    const quoted = (tool: string) => `「${toolLabel(tool).name}」`;
+    vi.mocked(getAgentVersionCaseChanges).mockResolvedValue({
+      kind: "agent_version_case_changes", schema_version: 1, execution_id: "aex_1",
+      snapshot: { id: "aevs_1", hash: "sha256:s", created_at: "2026-10-05T06:26:00Z" },
+      baseline: { release_id: "arl_1", release_sequence: 3 }, candidate: { candidate_id: "arc_1", release_sequence: null },
+      summary: { case_count: 2, worse: 1, unstable: 0, better: 0, not_comparable: 0, unchanged_required_failures: 0 },
+      items: [
+        { suite_revision_id: "aev_1", suite_name: "季度经营问答", case_revision_id: "aec_w", case_key: "quality.1", case_label: "渠道毛利率排名前五", change: "worse", classification: "regressed", reason_codes: [], key_case: false, baseline: { passed: 3, runs: 3 }, candidate: { passed: 1, runs: 3 } },
+      ],
+      next_offset: null,
+      tool_gaps: {
+        skipped_attempts: 3,
+        skipped: [{ tool: "python_sandbox", attempts: 3 }, { tool: "add_chart", attempts: 1 }],
+        error_attempts: 2,
+        errors: [{ tool: "skill_read", code: "skill_unavailable", attempts: 2 }],
+      },
+    });
+    vi.mocked(getAgentVersionCaseAnswers).mockResolvedValue({
+      kind: "agent_version_case_answers", schema_version: 1, execution_id: "aex_1", suite_revision_id: "aev_1",
+      case_revision_id: "aec_w", case_key: "quality.1", case_label: "渠道毛利率排名前五", task: "列出毛利率排名前五的渠道",
+      baseline: { attempts: [{ attempt: 1, status: "passed", failure_code: null, duration_ms: 12_000, answer: "直营、电商…", answer_truncated: false, tools_skipped: ["python_sandbox"], tool_errors: [] }] },
+      candidate: { attempts: [{ attempt: 1, status: "failed", failure_code: null, duration_ms: 9_000, answer: "电商第一", answer_truncated: false, tools_skipped: [], tool_errors: [{ tool: "skill_read", code: "skill_unavailable" }] }] },
+    });
+    vi.mocked(getAgentVersionWorkbench).mockResolvedValue({
+      ...WORKBENCH,
+      display_state: "blocked",
+      readiness: "blocked",
+      reason_codes: ["non_critical_regression"],
+      active_snapshot_identity: { id: "aevs_1", hash: "sha256:s", created_at: "2026-10-05T06:26:00Z" },
+      active_execution_summary: COMPLETED_EXECUTION,
+      primary_action: { kind: "fix_next_draft", enabled: true, disabled_reason_codes: ["non_critical_regression"] },
+    });
+    renderPanel();
+
+    const card = (await screen.findByRole("heading", { name: "有 1 条用例变差了" })).closest("section")!;
+    expect(await within(card).findByText(
+      `有 3 次尝试调用了测试里不运行的工具：${quoted("python_sandbox")}、${quoted("add_chart")}。这些尝试没拿到工具结果也答完了，照常打分；在对话里这些工具会真的运行。`,
+    )).toBeTruthy();
+    expect(within(card).getByText(
+      `有 2 次尝试里，工具在测试中返回了错误：${quoted("skill_read")}（skill_unavailable）。如果它在对话里正常，可能是测试环境的问题，可以把错误代码发给管理员。`,
+    )).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "渠道毛利率排名前五" }));
+    const dialog = await screen.findByRole("dialog", { name: "渠道毛利率排名前五" });
+    expect(await within(dialog).findByText(`这次没运行：${quoted("python_sandbox")}`)).toBeTruthy();
+    expect(within(dialog).getByText(`这次出错：${quoted("skill_read")}（skill_unavailable）`)).toBeTruthy();
+    // The verdicts are the stored ones: the skipped Tool doesn't turn the pass into "can't be tested".
+    expect(within(dialog).getByText("通过")).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/测不了|评测里测不了/);
   });
 
   it("lists changed cases worse first and opens both versions' answers", async () => {
@@ -990,6 +1044,8 @@ describe("AgentVersionWorkbenchPanel · release check", () => {
     expect(details.closest("section.am-ci-test")).toBeTruthy();
     expect(view.container.querySelectorAll("section.am-ci-card .am-ci-sum")).toHaveLength(1);
     expect(view.container.textContent).not.toContain("候选");
+    // No Tool gaps recorded (an older server): neither note appears.
+    expect(view.container.textContent).not.toMatch(/测试里不运行|在测试中返回了错误/);
 
     fireEvent.click(within(table).getByRole("button", { name: "渠道毛利率排名前五" }));
     const dialog = await screen.findByRole("dialog", { name: "渠道毛利率排名前五" });

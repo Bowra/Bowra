@@ -2,6 +2,7 @@
 
 Community-Quellstände haben eine eigene Historie. Eine Anwendungsversion bedeutet nicht, dass Images oder ein gehosteter Dienst veröffentlicht wurden.
 
+- [v1.8.40](releases/v1.8.40.de-DE.md) — Mitglieder und Bereiche über geprüfte Chat-Vorschläge verwalten, Ressourcen klarer durchsuchen und gestoppte Arbeit fortsetzen.
 - [v1.8.32](releases/v1.8.32.de-DE.md) — Größere Skills importieren, Office-Kommentare über Versionen behalten und verfügbare Tools klar erkennen.
 - [v1.8.31](releases/v1.8.31.de-DE.md) — Office-Dateien für KI-Änderungen kommentieren und Team-Verbindungen, Personen und integrierte Agents einfacher verwalten.
 - [v1.8.29](releases/v1.8.29.de-DE.md) — Teamressourcen und Spaces verwalten, Aufgabenzeiten prüfen und optionale Präsentationskommentare nutzen.

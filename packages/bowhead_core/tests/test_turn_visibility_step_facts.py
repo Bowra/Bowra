@@ -128,3 +128,59 @@ def test_a_listing_cursor_is_never_a_label() -> None:
 def test_other_tools_carry_no_input_facts() -> None:
     assert step_facts.input_facts("bi_query", {"queries": ["2025年 营业额"]}) is None
     assert step_facts.input_facts("python_sandbox", {"code": "print(1)", "intent": "x"}) is None
+
+
+def _created(**overrides: object) -> dict:
+    result: dict = {
+        "ok": True,
+        "job_id": "sj_1",
+        "name": "月度经营复盘",
+        "cron": "0 9 1 * *",
+        "tz": "Asia/Shanghai",
+        "next_run_at": "2027-01-01T01:00:00+00:00",
+        "session_strategy": "fresh",
+        "notify_email_count": 1,
+        "bound_form": None,
+        "bound_name": None,
+        "human_schedule": "每月 1 日 09:00",
+        "message": "已创建",
+    }
+    result.update(overrides)
+    return result
+
+
+def test_created_scheduled_task_facts_are_the_card_snapshot() -> None:
+    assert step_facts.output_facts("scheduled_job_create", _created(), succeeded=True) == {
+        "v": 1,
+        "kind": "scheduled_job_created",
+        "job_id": "sj_1",
+        "name": "月度经营复盘",
+        "cron": "0 9 1 * *",
+        "tz": "Asia/Shanghai",
+        "next_run_at": "2027-01-01T01:00:00+00:00",
+        "session_strategy": "fresh",
+        "notify_email_count": 1,
+    }
+
+
+def test_manual_and_bound_scheduled_task_facts() -> None:
+    manual = step_facts.output_facts("scheduled_job_create", _created(cron="@manual", next_run_at=None), succeeded=True)
+    assert manual is not None and "next_run_at" not in manual
+    skill = step_facts.output_facts("scheduled_job_create", _created(bound_form="team_skill", bound_name="季度复盘"), succeeded=True)
+    assert skill is not None and (skill["bound_form"], skill["bound_name"]) == ("team_skill", "季度复盘")
+    agent = step_facts.output_facts("scheduled_job_create", _created(bound_form="team_subagent", bound_name="tsa_1"), succeeded=True)
+    assert agent is not None and agent["bound_form"] == "team_subagent" and "bound_name" not in agent
+
+
+@pytest.mark.parametrize(
+    ("result", "succeeded"),
+    [
+        (_created(), False),
+        (_created(ok=False), True),
+        ({"ok": False, "error_code": "ws_access_denied", "error": "no"}, True),
+        (_created(job_id=""), True),
+        (_created(cron="0 9 1 *"), True),
+    ],
+)
+def test_no_card_facts_without_a_saved_task(result: dict, succeeded: bool) -> None:
+    assert step_facts.output_facts("scheduled_job_create", result, succeeded=succeeded) is None

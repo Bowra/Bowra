@@ -238,5 +238,5 @@ async def test_publication_validator_compiles_the_plugin_method_and_blocks_a_sta
 def test_catalog_reports_the_actual_method_count(method_plugin):
     from bowhead_gateway.routes.builtin_resources import _plugin_view
 
-    view = _plugin_view(method_plugin.plugin, team_disabled=frozenset(), my_disabled=frozenset(), unconfigured=frozenset())
+    view = _plugin_view(method_plugin.plugin, team_disabled=frozenset(), unconfigured=frozenset())
     assert view["skill_count"] == 1

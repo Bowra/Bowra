@@ -645,6 +645,21 @@ _COMMENT_OUTCOMES_DESCRIPTION = (
 OPEN_FOR_READER_DROPPED_FACT = "open_for_reader was not a delivered file of this Turn; nothing will open."
 
 
+def with_review_fields_inside(payload: Any) -> Any:
+    """``payload`` with delivery_review's optional fields moved into it when they were sent beside it.
+
+    116, 1.8.32: a review with ``comment_outcomes`` beside ``delivery_review`` was refused for its shape, and the
+    retry left the outcomes out, so every comment showed as not stated. The same field inside wins over a copy beside.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("delivery_review"), dict):
+        return payload
+    beside = {key: payload[key] for key in (OPEN_FOR_READER_FIELD, COMMENT_OUTCOMES_FIELD) if key in payload}
+    if not beside:
+        return payload
+    rest = {key: value for key, value in payload.items() if key not in beside}
+    return {**rest, "delivery_review": {**beside, **payload["delivery_review"]}}
+
+
 async def normalized_open_for_reader(value: Any, ctx: Any) -> tuple[str, bool]:
     """The delivered file to open, and whether a supplied value was dropped.
 
@@ -820,7 +835,7 @@ class LeadDeliveryReview:
                     + json.dumps({"artifacts": [{"artifact_id": aid} for aid in pending]})
                     + ". Use its observed result for the retained files. Preserve the failed source check separately."
                 )
-            payload = arguments.get("payload")
+            payload = with_review_fields_inside(arguments.get("payload"))
             if not isinstance(payload, dict) or set(payload) != {"delivery_review"} or not isinstance(payload["delivery_review"], dict):
                 return refuse(f"Call {self.name} with only payload.delivery_review as a JSON object.")
             payload = copy.deepcopy(payload)

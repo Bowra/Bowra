@@ -3,11 +3,12 @@
 /**
  * "Confirm Tool Categories" for a remote MCP Team tool source (FEATURE_TEAM_TOOL_CONFIRMATION).
  *
- * Lists each tool with what the service marked and lets an owner or administrator confirm a
- * category. A category below the service's marking is not offered; the server rejects it too.
- * Read-only tools then run without asking, and every other call waits for the requester's
- * confirmation. Only changed tools are sent; a confirmation applies until the service changes
- * the tool's definition, after which the list asks for it again.
+ * Lists each tool with what the service marked and what that does, and lets an owner or administrator confirm a
+ * category. A category below the service's marking is not offered; the server rejects it too. Tools the service
+ * marks read only run without asking, every other call waits for the requester's confirmation, and an unmarked
+ * tool can be added to Agents once its category is confirmed. Only changed tools are sent; a confirmation applies
+ * until the service changes the tool's definition, after which the list asks for it again. Category words are the
+ * Agent editor picker's (Tools page S6).
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
@@ -116,6 +117,11 @@ export function SourceToolCategoryDialog({
   };
 
   const categoryLabel = (category: TeamToolCategory | "unknown") => t(`category_${category}`);
+  /** What the service marked and what that means for a call; an unmarked Tool waits for a confirmed category. */
+  const markedText = (marked: TeamToolCategory | "unknown") =>
+    marked === "unknown"
+      ? t("category_marked_none")
+      : t("category_marked", { category: categoryLabel(marked), effect: t(marked === "read" ? "category_effect_read" : "category_effect_confirm") });
 
   const footer = (
     <>
@@ -164,7 +170,7 @@ export function SourceToolCategoryDialog({
                       {item.imported ? null : <span className="legacy-tools-choose-badge">{t("category_not_imported")}</span>}
                     </label>
                     {item.description ? <span className="legacy-tools-choose-desc">{item.description}</span> : null}
-                    <span className="legacy-tools-choose-desc">{t("category_marked", { category: categoryLabel(marked) })}</span>
+                    <span className="legacy-tools-choose-desc">{markedText(marked)}</span>
                     {item.needs_reconfirmation ? (
                       <span className="legacy-tools-refresh-note is-warn">
                         <AlertTriangle size={13} aria-hidden="true" /> {t("category_reconfirm")}
@@ -181,7 +187,8 @@ export function SourceToolCategoryDialog({
                       setDraft((current) => ({ ...current, [item.name]: event.target.value as TeamToolCategory | "" }))
                     }
                   >
-                    <option value="">{t("category_option_unset")}</option>
+                    {/* Leaving it empty follows the service's marking; only an unmarked Tool is then unconfirmed. */}
+                    <option value="">{marked === "unknown" ? t("category_option_unset") : t("category_option_service")}</option>
                     {ORDER.map((category) => (
                       <option
                         key={category}

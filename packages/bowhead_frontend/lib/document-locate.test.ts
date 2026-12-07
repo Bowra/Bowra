@@ -63,6 +63,22 @@ describe("locateParagraphs (docx inline edit design §8.2)", () => {
     expect(located.lines.map((line) => line.page)).toEqual([0, 1]);
   });
 
+  it("keeps a slanted run: CJK italics are drawn as an oblique on the paragraph's baseline", () => {
+    const slanted: PdfTextItemLike = { ...item("主要来自线上促销", 180, 100, 80), transform: [10, 0, 3.5, 10, 180, HEIGHT - 100] };
+    const pages = [page(item("毛利率同比下降，", 100, 100, 80), slanted, item("；线下持平。", 260, 100, 60))];
+    const [located] = locateParagraphs(pages, [{ key: "document:b5", text: "毛利率同比下降，主要来自线上促销；线下持平。" }]);
+    expect(located.status).toBe("exact");
+    expect(located.lines).toHaveLength(1);
+    expect(located.lines[0]).toMatchObject({ x0: 100, x1: 320 });
+  });
+
+  it("leaves out rotated text such as a watermark drawn across a line", () => {
+    const watermark: PdfTextItemLike = { str: "机密", transform: [7, 7, -7, 7, 150, HEIGHT - 100], width: 20, height: 10 };
+    const pages = [page(item("正文第一段写在这一行里", 100, 100, 110), watermark)];
+    const [located] = locateParagraphs(pages, [{ key: "document:b0", text: "正文第一段写在这一行里" }]);
+    expect(located.status).toBe("exact");
+  });
+
   it("reports text the render does not show, and paragraphs with nothing to match", () => {
     const pages = [page(item("页面上的文字", 100, 100, 60))];
     const located = locateParagraphs(pages, [{ key: "gone", text: "不在页面上的段落" }, { key: "image", text: "￼ " }]);

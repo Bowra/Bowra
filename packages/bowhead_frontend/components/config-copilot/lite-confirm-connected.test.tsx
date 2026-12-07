@@ -5,7 +5,7 @@
  * non-interactive; remount (F5) rehydrates terminal state; localized rows (unmapped fallback + workspace name).
  */
 
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -30,7 +30,7 @@ vi.mock("@/lib/use-theme-config", () => ({
 }));
 
 import { ApiError, apiJson } from "@/lib/api-client";
-import { _dropLiteStateCacheForTests, applyLiteProposal, refreshLiteState, resetLiteForTests } from "@/lib/config-copilot-lite";
+import { _dropLiteStateCacheForTests, applyLiteProposal, getLiteServerState, refreshLiteState, resetLiteForTests } from "@/lib/config-copilot-lite";
 import type { ConfigLiteProposePayload } from "@/lib/types";
 import { refreshEffectiveTheme } from "@/lib/use-theme-config";
 import { WORKSPACE_INSTRUCTIONS_SAVED_EVENT } from "@/lib/workspace-settings-notifications";
@@ -414,4 +414,266 @@ it("explains closed Team admission without offering an ineffective retry", async
   fireEvent.click(screen.getByText("应用"));
   expect((await screen.findByTestId("lite-fail")).textContent).toContain("请打开原设置页");
   expect(screen.queryByText("重试")).toBeNull();
+});
+
+it("shows the itemized membership receipt immediately and after reloading", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    rows: [
+      { field: "membership_space_member_add", label: "member@example.com · A", from: null, to: "viewer", from_unset: true },
+      { field: "membership_space_member_remove", label: "member@example.com · C", from: "admin", to: "removed", from_unset: true },
+    ],
+  };
+  const receipt = {
+    ...dto("applied"),
+    form_id: "team_membership",
+    membership_result: { rows: [
+      { label: proposal.rows[0].label, status: "space_added" },
+      { label: proposal.rows[1].label, status: "failed", code: "last_workspace_admin" },
+    ] },
+  };
+  apiMock.mockResolvedValueOnce({ ...receipt, status: "proposed", membership_result: undefined });
+  applyLiteProposal(proposal);
+  const view = renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1));
+  expect(screen.getByText("Review membership changes")).toBeTruthy();
+  apiMock.mockResolvedValueOnce(receipt);
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(await screen.findByText(/Assign another active administrator/)).toBeTruthy();
+  expect(screen.getByText(/Added to the Space/)).toBeTruthy();
+
+  view.unmount();
+  _dropLiteStateCacheForTests();
+  apiMock.mockResolvedValueOnce(receipt);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  expect(await screen.findByText(/Assign another active administrator/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+});
+
+it("reviews generated membership files once and displays completed batches and their own failures", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    notes: { membership_review: JSON.stringify({
+      mode: "sync",
+      source_records: 103,
+      source_sheet: "Directory",
+      counts: { team_enrollments: 1, space_grants: 2, space_removals: 1, space_retained: 1 },
+      seats: { available: 1, blocked: 10 },
+      batches: [
+        { number: 1, members: 100, artifact_id: "art_batch1", filename: "team-members-01.xlsx", added: 1, removed: 1, retained: 1, issues: 0 },
+        { number: 2, members: 1, artifact_id: "art_batch2", filename: "team-members-02.xlsx", added: 1, removed: 0, retained: 0, issues: 0 },
+      ],
+      issues: [{ line: 104, code: "invalid_email" }],
+    }) },
+    rows: [
+      { batch: 1, field: "membership_space_member_remove", label: "first@example.com · C · #2, #103", from: "admin", to: "removed", from_unset: true },
+      { batch: 2, field: "membership_space_member_add", label: "second@example.com · A · #102", from: null, to: "viewer", from_unset: true },
+    ],
+  };
+  const proposed = { ...dto("proposed"), form_id: "team_membership" };
+  apiMock.mockResolvedValueOnce(proposed);
+  applyLiteProposal(proposal);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1));
+  expect(screen.getByText(/Plan for 103 source rows in 2 batches · Team enrollments: 1 · Space grants: 2/)).toBeTruthy();
+  expect(screen.getByText(/Free Team seats at preview: 1. Excluded for lack of seats: 10/)).toBeTruthy();
+  expect(screen.getByText("Import mode: Synchronize from spreadsheet")).toBeTruthy();
+  fireEvent.click(screen.getByText("Batch 1 · Members: 100"));
+  const file = await screen.findByRole("link", { name: "Download batch file" });
+  expect(file.getAttribute("href")).toContain("/api/v1/files/art_batch1");
+  expect(await screen.findByText(/first@example.com · C · #2, #103/)).toBeTruthy();
+  apiMock.mockResolvedValueOnce({ ...proposed, status: "applying" });
+  fireEvent.click(screen.getByRole("button", { name: "Apply available changes" }));
+  await screen.findByRole("button", { name: "Refresh status" });
+  apiMock.mockResolvedValueOnce({
+    ...proposed,
+    status: "applied",
+    membership_result: { completed_batches: [1, 2], counts: { team_enrollments: 0, invitations_pending: 0, space_grants: 1, space_removals: 0 }, rows: [
+      { batch: 1, label: proposal.rows[0].label, status: "failed", code: "workspace_archived" },
+      { batch: 2, label: proposal.rows[1].label, status: "space_added" },
+    ] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  await screen.findByText("Membership results");
+  expect(screen.getByText(/Completed so far · Team enrollments: 0 · Invitations pending: 0 · Space grants: 1/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Batch 1 · Members: 100"));
+  expect(await screen.findByText(/The Space is archived. Restore it or choose an active Space/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Batch 2 · Members: 1"));
+  expect(await screen.findByText(/Added to the Space/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+});
+
+it("reviews a whole Team addition once and lists failures apart from the batch outcomes", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    rows: [
+      { batch: 1, field: "membership_space_member_add", label: "inactive@example.com · Bowhead Dev", from: null, to: "member", from_unset: true },
+      { batch: 2, field: "membership_space_member_add", label: "added@example.com · Bowhead Dev", from: null, to: "member", from_unset: true },
+    ],
+    notes: { space_member_add_review: JSON.stringify({
+      space: "Bowhead Dev", role: "member", added: 102, retained: 3,
+      batches: [{ number: 1, members: 100 }, { number: 2, members: 2 }], issues: [],
+    }) },
+  };
+  const proposed = { ...dto("proposed"), form_id: proposal.form_id };
+  apiMock.mockResolvedValueOnce(proposed);
+  applyLiteProposal(proposal);
+  const view = renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1));
+  expect(screen.getByText(/Space: Bowhead Dev · Role for new members: Member · To add: 102 · Already in the Space: 3/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Download batch file" })).toBeNull();
+  apiMock.mockResolvedValueOnce({ ...proposed, status: "applying" });
+  fireEvent.click(screen.getByRole("button", { name: /^Apply$/ }));
+  await screen.findByText("Check membership status");
+  const receipt = { ...proposed, status: "applied", membership_result: { completed_batches: [1, 2], rows: [
+    { batch: 1, label: proposal.rows[0].label, status: "failed", code: "inactive_member" },
+    { batch: 2, label: proposal.rows[1].label, status: "space_added" },
+  ] } };
+  apiMock.mockResolvedValueOnce({
+    ...receipt, status: "applying",
+    membership_result: { completed_batches: [1], rows: receipt.membership_result.rows.slice(0, 1) },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  await screen.findByText("Unsuccessful items (1)");
+
+  apiMock.mockRejectedValueOnce(new TypeError("network down"));
+  await act(() => refreshLiteState("ccd_p1"));
+  expect(getLiteServerState("ccd_p1")).toBe("applying");
+  expect(screen.getByText("Check membership status")).toBeTruthy();
+  expect(screen.getByText("Unsuccessful items (1)")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Apply$/ })).toBeNull();
+
+  apiMock.mockResolvedValueOnce(receipt);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  await screen.findByText("Membership results");
+  fireEvent.click(screen.getByText("Unsuccessful items (1)"));
+  expect(screen.getByText(/Check their status in People/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Batch 2 · Members: 2"));
+  expect(await screen.findByText(/Added to the Space/)).toBeTruthy();
+  expect(apiMock.mock.calls.filter(([url]) => url === "/api/v1/config-proposals/ccd_p1/apply")).toHaveLength(1);
+
+  view.unmount();
+  _dropLiteStateCacheForTests();
+  apiMock.mockResolvedValueOnce(receipt);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  expect(await screen.findByText("Unsuccessful items (1)")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Apply$/ })).toBeNull();
+});
+
+it("shows detected columns and groups missing Spaces on a preview with no Apply action", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    rows: [],
+    notes: { membership_review: JSON.stringify({
+      mode: "sync",
+      source_records: 3,
+      source_sheet: "Import Roster",
+      source_columns: { email: [4], nickname: [1], space: [3] },
+      missing_spaces: [{ name: "CM", rows: 2 }],
+      seats: { available: 0, blocked: 1 },
+      batches: [],
+      issues: [{ line: 4, space: "CM", code: "space_missing" }, { line: 5, code: "seat_full" }],
+    }) },
+  };
+  apiMock.mockResolvedValueOnce({ ...dto("proposed"), form_id: proposal.form_id });
+  applyLiteProposal(proposal);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  expect(screen.getByText("No membership changes to apply")).toBeTruthy();
+  expect(screen.getByText("Email column 4 · Nickname column 1 · Space column 3")).toBeTruthy();
+  expect(screen.getByText(/Excluded for lack of seats: 1. Free seats and ask for a fresh preview/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Spaces not found (1)"));
+  expect(await screen.findByText(/2 source rows/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Apply/ })).toBeNull();
+});
+
+it("shows the exact Spaces to archive and displays each archive outcome after confirmation", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    rows: [
+      { field: "membership_space_archive", label: "勿删 · ws_a", from: "space_status_active", to: "space_status_archived", from_unset: false },
+      { field: "membership_space_archive", label: "Revised · ws_b", from: "space_status_active", to: "space_status_archived", from_unset: false },
+    ],
+    notes: { space_archive_review: JSON.stringify([{ space: "Earlier · ws_c", code: "space_already_archived" }]) },
+  };
+  const proposed = { ...dto("proposed"), form_id: proposal.form_id };
+  apiMock.mockResolvedValueOnce(proposed);
+  applyLiteProposal(proposal);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  expect(screen.getByText("Review Space archiving")).toBeTruthy();
+  expect(screen.getByText("勿删 · ws_a").tagName).toBe("STRONG");
+  expect(screen.getByText(/Space already archived/)).toBeTruthy();
+  apiMock.mockResolvedValueOnce({ ...proposed, status: "applying" });
+  fireEvent.click(screen.getByRole("button", { name: "Archive Spaces" }));
+  await screen.findByText("Check Space archive status");
+  apiMock.mockResolvedValueOnce({
+    ...proposed, status: "applied", membership_result: { rows: [
+      { label: "勿删 · ws_a", status: "space_archived_success" },
+      { label: "Revised · ws_b", status: "failed", code: "stale_workspace_update" },
+      { label: "Earlier · ws_c", status: "skipped", code: "space_already_archived" },
+    ] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  await screen.findByText("Space archive results");
+  expect(screen.getByText(/Space archived\./)).toBeTruthy();
+  expect(screen.getByText(/Create a new preview before applying/)).toBeTruthy();
+  expect(screen.getByText(/Space already archived/)).toBeTruthy();
+});
+
+it("shows the confirming user will administer a newly created Space", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    rows: [{ field: "membership_space_create", label: "New Space", from: null, to: "space_creator_admin", from_unset: true }],
+  };
+  apiMock.mockResolvedValueOnce({ ...dto("proposed"), form_id: proposal.form_id });
+  applyLiteProposal(proposal);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  expect(screen.getByText("Review Space creation")).toBeTruthy();
+  expect(screen.getByText("You become the first Space administrator")).toBeTruthy();
+  apiMock.mockResolvedValueOnce({
+    ...dto("applied"), form_id: proposal.form_id,
+    membership_result: { rows: [{ status: "space_created", label: "New Space" }] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(await screen.findByText("Space creation result")).toBeTruthy();
+  expect(screen.getByText(/Space created. You are its administrator/)).toBeTruthy();
+});
+
+it("reviews several Spaces on one creation card and shows each outcome", async () => {
+  const proposal = {
+    ...PROPOSAL,
+    form_id: "team_membership",
+    rows: ["First", "Second"].map((label) => ({
+      field: "membership_space_create", label, from: null, to: "space_creator_admin", from_unset: true,
+    })),
+    notes: { space_create_review: JSON.stringify([{ space: "Old", code: "space_archived" }]) },
+  };
+  const proposed = { ...dto("proposed"), form_id: proposal.form_id };
+  apiMock.mockResolvedValueOnce(proposed);
+  applyLiteProposal(proposal);
+  renderIntl(<LiteConfirmConnected proposalId="ccd_p1" />, { locale: "en-US" });
+  expect(screen.getByText(/Create 2 Spaces. You become the first administrator/)).toBeTruthy();
+  expect(screen.getByText("First")).toBeTruthy();
+  expect(screen.getByText("Second")).toBeTruthy();
+  expect(screen.getByText(/The Space is archived/)).toBeTruthy();
+  apiMock.mockResolvedValueOnce({ ...proposed, status: "applying" });
+  fireEvent.click(screen.getByRole("button", { name: "Create Spaces" }));
+  await screen.findByText("Check membership status");
+  apiMock.mockResolvedValueOnce({
+    ...proposed, status: "applied", membership_result: { rows: [
+      { label: "First", status: "space_created" },
+      { label: "Second", status: "failed", code: "duplicate_workspace_name" },
+      { label: "Old", status: "skipped", code: "space_archived" },
+    ] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  await screen.findByText("Space creation result");
+  expect(screen.getByText(/You are its administrator/)).toBeTruthy();
+  expect(screen.getByText(/A Space with this name already exists/)).toBeTruthy();
+  expect(apiMock.mock.calls.filter(([url]) => url === "/api/v1/config-proposals/ccd_p1/apply")).toHaveLength(1);
 });

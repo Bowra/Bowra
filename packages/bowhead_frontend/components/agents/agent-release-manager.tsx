@@ -19,6 +19,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { CapabilityLink } from "@/components/capabilities/capability-link";
+import { toolsPageHref } from "@/lib/connections-paths";
 import { PersonalMcpAgentBindings, usePersonalConnectionsForAgent } from "@/components/settings/personal-mcp-settings";
 import { personalMcpApi, type PersonalMcpAgent } from "@/lib/personal-mcp-api";
 import { DatarcMark } from "@/components/settings/data-source-icons";
@@ -2080,7 +2081,7 @@ export function AgentReleaseManager({ agentId, returnHref = "/agents/manage/crea
                     <div className="am-config-library-heading"><span>{t("version_config_available_plugins", { count: libraryPlugins.length })}</span><CapabilityLink href="/capabilities/plugins/">{navT("capabilities_catalog")}</CapabilityLink></div>
                     <ResourcePluginPicker plugins={libraryPlugins} selected={selectedPluginIds} canManage={pluginCanManage} disabled={archived} onToggle={togglePlugin} />
                   </> : null}
-                  {availableToolConnections.length ? <><div className="am-config-library-heading"><span>{t("version_config_available_connections", { count: availableToolConnections.length })}</span><CapabilityLink href="/capabilities/tools/">{navT("tools_catalog")}</CapabilityLink></div>
+                  {availableToolConnections.length ? <><div className="am-config-library-heading"><span>{t("version_config_available_connections", { count: availableToolConnections.length })}</span><CapabilityLink href={toolsPageHref({ source: "team" })}>{navT("tools_catalog")}</CapabilityLink></div>
                     <div className="am-tool-connection-grid">{availableToolConnections.map((connection) => <ToolConnectionCard key={connection.id} group={connection} selected={false} disabled={archived || !connection.selectable} capabilityLabel={toolConnectionSummary(connection)} detailsLabel={t("version_config_connection_details")} typeLabel={t("release_team_connection")} removeHint={t("version_config_resource_remove_hint")} onToggle={() => toggleToolConnection(connection)} />)}</div></> : null}
                     {availableTools.length ? <><div className="am-config-library-heading am-config-native-tool-heading"><span>{t("version_config_available_tools", { count: availableTools.length })}</span></div>
                     <ResourceToolPicker

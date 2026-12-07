@@ -15,7 +15,6 @@ import "../../styles/kb-management.css";
 import "../../styles/plan-card.css";
 import "../../styles/plan-graph.css";
 import "../../styles/models-settings.css";
-import "../../styles/skills-settings.css";
 import "../../styles/brand-identity.css";
 
 const BUILD_LOCALE = buildLocale();

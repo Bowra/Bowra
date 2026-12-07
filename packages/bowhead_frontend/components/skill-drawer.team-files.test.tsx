@@ -7,7 +7,7 @@
  * not skill name—personal endpoints always return 404 for team rows.
  */
 
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -201,5 +201,79 @@ describe("SkillDrawer · 团队 skill 文件面", () => {
     await waitFor(() => expect(screen.getByText("五步拆解")).toBeTruthy());
     expect(fetchSkillFile).toHaveBeenCalledWith("dupont", "references", "dupont-5step.md");
     expect(getTeamSkillFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("SkillDrawer · 团队技能 management mode (Skills page S3 FR13)", () => {
+  const managed = (extra: Record<string, unknown> = {}): SkillDrawerTarget => ({
+    kind: "team",
+    skill: {
+      ...TEAM_ROW,
+      share_count: 0,
+      approved_by: "usr_cai",
+      approved_by_name: "Cai Wu",
+      approved_at: "2026-08-02T00:00:00Z",
+      last_changed_by_name: "Ann Lee",
+      last_changed_at: "2026-08-03T00:00:00Z",
+      ...extra,
+    } as never,
+    canManage: true,
+    canEdit: true,
+  });
+
+  it("puts the team switch and the row's team actions in the head, and says who it reaches and who approved it", async () => {
+    getTeamSkill.mockResolvedValue({ ...TEAM_ROW, body_md: "# 渠道毛利", references: [], scripts: [], evals_count: 0, has_evals: false });
+    const onToggleTeam = vi.fn();
+    const onShare = vi.fn();
+    renderIntl(
+      <SkillDrawer
+        target={managed({ candidate_state: "pending" })}
+        onClose={() => {}}
+        teamManage={{ onToggleTeam, actions: [{ id: "share", label: "分享…", onSelect: onShare }] }}
+      />,
+    );
+
+    const toggle = await screen.findByRole("switch", { name: "渠道毛利核对，影响全团队" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(onToggleTeam).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "渠道毛利核对 的更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "分享…" }));
+    expect(onShare).toHaveBeenCalled();
+
+    const info = screen.getByTestId("skill-drawer-team-info");
+    expect(info.textContent).toContain("受众全团队");
+    expect(info.textContent).toMatch(/审批Cai Wu 通过 · .+ · 有更新等待审批/);
+    expect(info.textContent).toMatch(/更新Ann Lee · /);
+  });
+
+  it("keeps the read-only state and no management lines without it", async () => {
+    getTeamSkill.mockResolvedValue({ ...TEAM_ROW, body_md: "# 渠道毛利", references: [], scripts: [], evals_count: 0, has_evals: false });
+    renderIntl(<SkillDrawer target={managed()} onClose={() => {}} />);
+
+    await waitFor(() => expect(getTeamSkill).toHaveBeenCalled());
+    expect(document.querySelector('[data-state="positive"]')?.textContent).toBe("启用中");
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByTestId("skill-drawer-team-info")).toBeNull();
+    expect(screen.queryByRole("button", { name: "渠道毛利核对 的更多操作" })).toBeNull();
+  });
+
+  it("is the shared drawer, named by the Skill, and a bottom sheet on narrow screens (Skills page S4)", async () => {
+    getTeamSkill.mockResolvedValue({ ...TEAM_ROW, body_md: "# 渠道毛利", references: [], scripts: [], evals_count: 0, has_evals: false });
+    const original = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    });
+    try {
+      const onClose = vi.fn();
+      renderIntl(<SkillDrawer target={managed()} onClose={onClose} />);
+      const dialog = await screen.findByRole("dialog", { name: "渠道毛利核对" });
+      await waitFor(() => expect(dialog.getAttribute("data-dialog-presentation")).toBe("sheet"));
+      fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "matchMedia", { configurable: true, value: original });
+    }
   });
 });

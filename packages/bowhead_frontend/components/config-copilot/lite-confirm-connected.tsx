@@ -10,6 +10,8 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
+import { ChatCard } from "@/components/ui/card";
+import { MembershipBatchReview, membershipBatchPreview } from "./membership-batch-review";
 import { LiteConfirm, type LiteConfirmState } from "@/components/config-copilot/lite-confirm";
 import { WorkspaceSettingsSuggestion } from "@/components/canvas/workspace-settings-suggestion";
 import { SpaceInstructionsDiff } from "@/components/settings/space-instructions";
@@ -21,6 +23,8 @@ import { teamSettingsPath } from "@/lib/team-settings-paths";
 import { configurationCanvasOpen } from "@/lib/configuration-canvas-events";
 import {
   getLiteProposal,
+  getMembershipResult,
+  refreshLiteState,
   getLiteServerState,
   hydrateLiteState,
   ignoreLiteProposal,
@@ -31,6 +35,15 @@ import {
   subscribeLite,
 } from "@/lib/config-copilot-lite";
 
+function spaceReviewIssues(note: string): { space: string; code: string }[] {
+  try {
+    const issues = JSON.parse(note);
+    return Array.isArray(issues) ? issues : [];
+  } catch {
+    return [];
+  }
+}
+
 export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   const t = useTranslations("settings.config_copilot_lite");
   const router = useAppRouter();
@@ -40,6 +53,10 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
   const proposal = getLiteProposal(proposalId);
   // A card the Configuration Agent already saved renders as saved until its authoritative receipt loads.
   const serverState = getLiteServerState(proposalId) ?? (proposal?.status === "applied" ? "applied" : null);
+  const batchNote = proposal?.form_id === "team_membership" ? proposal.notes.membership_review : undefined;
+  const archiveNote = proposal?.form_id === "team_membership" ? proposal.notes.space_archive_review : undefined;
+  const creationNote = proposal?.form_id === "team_membership" ? proposal.notes.space_create_review : undefined;
+  const spaceAddNote = proposal?.form_id === "team_membership" ? proposal.notes.space_member_add_review : undefined;
   const [busy, setBusy] = useState(false);
   const [failedOp, setFailedOp] = useState<"apply" | "undo" | null>(null);
   const [baselineConflict, setBaselineConflict] = useState(false);
@@ -50,6 +67,16 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
     // Terminal hydration (library handles memory-cache hits/in-flight deduplication; network errors leave propose retryable).
     void hydrateLiteState(proposalId);
   }, [proposalId]);
+
+  useEffect(() => {
+    if ((!batchNote && !archiveNote && !creationNote && !spaceAddNote) || serverState !== "applying") return;
+    let ticks = 0;
+    const timer = window.setInterval(() => {
+      if (!spaceAddNote && ++ticks >= 60) window.clearInterval(timer);
+      void refreshLiteState(proposalId);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [archiveNote, batchNote, creationNote, proposalId, serverState, spaceAddNote]);
 
   const run = useCallback(
     (op: "apply" | "undo") => {
@@ -77,11 +104,119 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
     && (bridge?.isToolTurn(proposal.turn_id) || configurationCanvasOpen(proposal.turn_id))))
     return <WorkspaceSettingsSuggestion proposal={proposal} />;
 
+  if (proposal.form_id === "team_membership") {
+    const result = getMembershipResult(proposalId);
+    const review = membershipBatchPreview(batchNote);
+    const batchPreview = review ?? membershipBatchPreview(spaceAddNote);
+    const batchDetails = batchPreview && <MembershipBatchReview review={batchPreview} rows={proposal.rows} result={result} />;
+    const creatingSpace = creationNote !== undefined || proposal.rows.some((row) => row.field === "membership_space_create");
+    const archivingSpaces = archiveNote !== undefined;
+    const creationDetails = creationNote !== undefined && (
+      <div className="ui-card-stack">
+        {proposal.rows.length > 0 && (
+          <>
+            <p className="ui-card__text">{t("membership.space_create_effect", { count: proposal.rows.length })}</p>
+            <ul className="ui-card-stack">
+              {proposal.rows.map((row) => <li key={row.label}>{row.label}</li>)}
+            </ul>
+          </>
+        )}
+        {spaceReviewIssues(creationNote).map(({ space, code }) => (
+          <p className="ui-card__text" key={space}><strong>{space}</strong> · {t(`membership.${code}`)}</p>
+        ))}
+      </div>
+    );
+    const archiveDetails = archivingSpaces && (
+      <div className="ui-card-stack">
+        {proposal.rows.length > 0 && (
+          <>
+            <p className="ui-card__text">{t("membership.space_archive_effect", { count: proposal.rows.length })}</p>
+            <ul className="ui-card-stack">
+              {proposal.rows.map(({ label }, index) => (
+                <li key={index}>{/(勿删|不要删除|do not delete)/i.test(label ?? "") ? <strong>{label}</strong> : label}</li>
+              ))}
+            </ul>
+          </>
+        )}
+        {spaceReviewIssues(archiveNote).map(({ space, code }) => (
+          <p className="ui-card__text" key={space}>
+            <strong>{space}</strong> · {t(t.has(`membership.${code}`) ? `membership.${code}` : "membership.space_archive_unknown")}
+          </p>
+        ))}
+      </div>
+    );
+    if (serverState === "applied" && result) {
+      const hasProblems = result.rows.some((row) => row.code || row.email_sent === false);
+      return (
+        <ChatCard intent={hasProblems ? "info" : "success"}
+          title={t(archivingSpaces ? "membership.space_archive_result" : creatingSpace ? "membership.space_creation_result" : "membership.results")}>
+          {batchDetails ?? <ul className="ui-card-stack">
+            {result.rows.map((row, index) => {
+              const code = archivingSpaces && row.code === "insufficient_role" ? "space_archive_forbidden" :
+                row.code === "workspace_archived" ? "space_archived" : row.code;
+              const outcome = code === "membership_write_unknown" ? (archivingSpaces ? "space_archive_unknown" : "unknown") : code ?? (row.email_sent === false ? "invitation_not_sent" : row.status);
+              return (
+                <li key={index}>
+                  <strong>{row.label}</strong>{" "}
+                  {t.has(`membership.${outcome}`) ? t(`membership.${outcome}`) : t(archivingSpaces ? "membership.space_archive_unknown" : row.status === "skipped" ? "membership.skipped" : "membership.unknown")}
+                </li>
+              );
+            })}
+          </ul>}
+        </ChatCard>
+      );
+    }
+    if (serverState === "applying" || serverState === "applied") {
+      return (
+        <ChatCard intent="info" title={t(archivingSpaces ? "membership.space_archive_check_status" : "membership.check_status")}
+          secondary={[{ label: t("membership.refresh"), onSelect: () => void refreshLiteState(proposalId) }]}
+        >
+          <p className="ui-card__text">{t(archivingSpaces ? "membership.space_archive_check_status_body" : "membership.check_status_body")}</p>
+          {batchDetails}
+        </ChatCard>
+      );
+    }
+    if (review && !proposal.rows.length) {
+      return <ChatCard intent="info" title={t("membership.no_batch_changes")}>{batchDetails}</ChatCard>;
+    }
+    if (archivingSpaces && !proposal.rows.length) {
+      return <ChatCard intent="info" title={t("membership.space_archive_no_changes")}>{archiveDetails}</ChatCard>;
+    }
+    if (creatingSpace && !proposal.rows.length) {
+      return <ChatCard intent="info" title={t("membership.space_create_no_changes")}>{creationDetails}</ChatCard>;
+    }
+    if (review && review.mode !== "add" && review.mode !== "sync") {
+      return <ChatCard intent="info" title={t("membership.review")}>
+        <p className="ui-card__text">{t("membership.mode_repreview")}</p>
+        {batchDetails}
+      </ChatCard>;
+    }
+    return (
+      <LiteConfirm
+        state={serverState === "ignored" || serverState === "stale" ? serverState : failedOp === "apply" ? "fail" : busy ? "busy" : "propose"}
+        rows={proposal.rows.map((row) => ({
+          label: `${row.label ?? ""} · ${t(`membership.${row.field}`)}`,
+          from: typeof row.from === "string" ? t(`membership.${row.from}`) : null,
+          to: t(`membership.${row.to}`),
+        }))}
+        title={t(archivingSpaces ? "membership.space_archive_review" : creatingSpace ? "membership.space_creation_review" : "membership.review")}
+        preview={archivingSpaces ? archiveDetails : creationDetails || batchDetails}
+        applyLabel={archivingSpaces ? t("membership.space_archive_apply") : creationNote !== undefined ? t("membership.space_create_apply") :
+          review?.seats?.blocked ? t("membership.import_apply_available") : undefined}
+        onApply={() => run("apply")}
+        onIgnore={() => ignoreLiteProposal(proposalId)}
+        onRetry={forbidden || unavailable ? undefined : () => run("apply")}
+        failBody={forbidden ? t(archivingSpaces ? "membership.space_archive_forbidden" : "membership.insufficient_role") : unavailable ? t("form_unavailable") :
+          t(archivingSpaces ? "membership.space_archive_check_status_body" : "membership.check_status_body")}
+      />
+    );
+  }
+
   if (proposal.form_id === "space_instructions") {
     // One long free text: the card shows its line diff and saves a new version; earlier versions restore it.
     const row = proposal.rows.find((item) => item.field === "content" && typeof item.to === "string" && (item.from === null || typeof item.from === "string"));
     const space = proposal.workspace_name ?? "";
-    const terminal = serverState && serverState !== "proposed" ? serverState : null;
+    const terminal = serverState && serverState !== "proposed" && serverState !== "applying" ? serverState : null;
     const state: LiteConfirmState =
       baselineConflict && serverState === "proposed"
         ? "conflict"
@@ -121,7 +256,7 @@ export function LiteConfirmConnected({ proposalId }: { proposalId: string }) {
 
   // The fail state means apply failed (“Couldn’t apply”); not for undo failures: stay applied,
   // allowing another Undo click (server replay guarantees idempotency). Stay applied during undo too.
-  const terminal = serverState && serverState !== "proposed" ? serverState : null;
+  const terminal = serverState && serverState !== "proposed" && serverState !== "applying" ? serverState : null;
   const state: LiteConfirmState =
     baselineConflict && (serverState === "proposed" || serverState === "applied")
       ? "conflict"

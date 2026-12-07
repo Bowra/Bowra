@@ -325,7 +325,7 @@ test("settings → tools reveals operation matches and keeps the create dialog a
   ).toBeVisible({ timeout: 30_000 });
   await manager.getByRole("searchbox").fill("upload");
   await expect(
-    manager.getByText(/命中 1 个操作|1 matching operations/i),
+    manager.getByText(/命中 1 个工具|1 matching tools/i),
   ).toBeVisible();
   await expect(manager.getByText("uploadFile")).toBeVisible();
   await expect(manager.getByText("listCustomers")).toHaveCount(0);

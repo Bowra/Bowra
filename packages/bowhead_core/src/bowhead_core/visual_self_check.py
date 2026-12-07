@@ -870,6 +870,10 @@ async def view_file(arguments: dict[str, Any], ctx: Any) -> dict[str, Any]:
     except PresentationStorageUnavailable:
         return _refusal("file_storage_unavailable", "The file could not be read from storage now. Continue without viewing it.")
     except PresentationUnavailable:
+        from bowhead_core.process_files import cleaned_for_ctx, cleaned_sentence
+
+        if cleaned := (await cleaned_for_ctx(ctx, [artifact_id])).get(artifact_id):
+            return _refusal("file_cleaned_up", cleaned_sentence(cleaned) + ".")
         return _refusal("file_unavailable", "No readable file has this artifact_id in this Space. Copy the ID from a Tool result.")
     kind = deliverable_kind(artifact.mime, artifact.filename)
     if kind is None:

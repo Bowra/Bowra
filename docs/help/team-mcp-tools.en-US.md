@@ -18,7 +18,7 @@ If the service uses OAuth, sign in with an account whose accessible content can 
 
 ## Manage added tools
 
-Each source card shows which Agents and scheduled tasks use it. An enabled source that offers at least one Tool also says **Built-in helpers can use it**: built-in helpers other than Lead, the configuration assistant and Coach can call its Tools in conversations, and lose them when the source is turned off. A source that offers no Tool yet, such as one still waiting for authorization, does not show this line. Usage lists each Agent once; **History only** lists Agents whose current version and draft no longer use the source.
+Each source card shows which Agents and scheduled tasks use it. An enabled source that offers at least one Tool also says **Built-in helpers can use it**: built-in helpers other than Lead, the configuration assistant and Coach can call its Tools in conversations, and lose them when the source is turned off. A source that offers no Tool yet, such as one still waiting for authorization, does not show this line. Usage lists each Agent once; **History only** lists Agents whose current version and draft no longer use the source. When you open a connection from **Manage connection** on the Tools page or from a Tool's details, the page scrolls to that connection and marks it, and **Back to Tools** in the page head returns to the Tools list you came from. If the connection in the link was deleted, the page says so; find the connection you want in the list.
 
 You can test each source's connection, edit its name, replace its credentials, or disable it. When you edit a source, a saved credential shows only as Saved; select **Replace** to enter a new one. The address can't be changed after saving; to use another address, add a new source. When a source is disabled, new calls no longer go to the service; an external call already in progress may finish. Deleting a source also removes its saved credentials and cannot be undone.
 
@@ -53,7 +53,7 @@ If the source is used by team Agents, running tasks, or schedules, review the im
 
 ## Confirm each call that can change data
 
-When your deployment turns on call confirmation, Bowra asks the member who started a task before it calls an MCP tool that may change data. The confirmation appears in the conversation under the waiting step and shows the team connection, the tool, its description, whether the tool writes data, deletes data or has no known category, and the complete arguments that will be sent:
+When your deployment turns on call confirmation, Bowra asks the member who started a task before it calls a team connection Tool that may change data. The confirmation appears in the conversation under the waiting step and shows the team connection, the tool, its description, whether the tool changes external systems, may delete or overwrite data, or has its risk unverified, and the complete arguments that will be sent:
 
 - **Allow This Call** runs this call once with the arguments shown.
 - **Always Allow in This Session** also allows later calls to the same tool in the current session. It ends when the session ends or the tool's definition changes.
@@ -69,7 +69,7 @@ Tools the service marks as read-only run without asking. A tool marked both read
 Owners and administrators can record what each tool of an MCP source does when the service marks it incorrectly or not at all:
 
 1. Choose **Confirm Tool Categories** from the source's actions (in the **⋯** menu on the right of the card).
-2. For each tool, choose **Read only**, **Writes data** or **Deletes data**. Categories below what the service marked are not offered.
+2. Each tool shows what the service marked and what that means. Choose **Read only**, **Changes external systems** or **Deletes or overwrites**; **As marked by the service** keeps the service's marking, and a tool the service did not mark shows **Not confirmed** until you choose. Categories below what the service marked are not offered.
 3. Select **Save**. The change applies from the next task.
 
 A tool confirmed as read-only runs without asking, and an unmarked tool with a confirmed category can be selected for Agents. If the service later changes a tool's definition, its confirmation stops applying and the list asks you to confirm it again. Confirm **Read only** only for tools that cannot change data.

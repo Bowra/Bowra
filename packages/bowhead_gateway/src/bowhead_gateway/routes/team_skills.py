@@ -566,6 +566,22 @@ def _public_enriched(
     return d
 
 
+def _last_change(sk: TeamSkill, changes: dict[str, tuple[str, str]] | None) -> tuple[str, str] | None:
+    """Who changed a team Skill last and when: the audit log's newest change, else the approval, else the creation.
+
+    ``changes`` is None when the audit read failed; then nothing is claimed.
+    """
+    if changes is None:
+        return None
+    if sk.id in changes:
+        return changes[sk.id]
+    if sk.approved_by and sk.approved_at:
+        return (sk.approved_by, sk.approved_at)
+    if sk.created_by and sk.created_at:
+        return (sk.created_by, sk.created_at)
+    return None
+
+
 @router.get("")
 async def list_team_skills_route(
     request: Request,
@@ -579,9 +595,21 @@ async def list_team_skills_route(
     roster = await _roster_counts(request, user)
     is_admin = await _is_team_admin(store, user)
     visible = [s for s in items if _visible_to(s, user, granted, is_admin=is_admin)]
+    # Skills page 团队技能 更新 column (S3): the newest user change per Skill from the audit log, falling back to the
+    # approval and then the creation. A failed read leaves the column empty and the list still answers.
+    changes: dict[str, tuple[str, str]] | None = None
+    try:
+        changes = await store.latest_team_skill_changes(user.team_id, [s.id for s in visible])
+    except Exception:  # noqa: BLE001 -- display-only facts; never fail the list over them
+        logger.warning("team_skills.last_change_unavailable team=%s", user.team_id, exc_info=True)
+    last_changes = {s.id: _last_change(s, changes) for s in visible}
     # Skills-page IA redesign (2026-07-10): From <name> badges require creator display names;
     # batch reverse lookup (same get_users_by_ids as 0708 ⑤, avoids N+1); unresolved creators get null, never the raw id.
-    names = await store.get_users_by_ids([s.created_by for s in visible if s.created_by])
+    names = await store.get_users_by_ids(
+        [s.created_by for s in visible if s.created_by]
+        + [s.approved_by for s in visible if s.approved_by]
+        + [change[0] for change in last_changes.values() if change]
+    )
     my_disabled = await _my_disabled_names(request, user)
     summaries = {}
     if visible:
@@ -611,6 +639,14 @@ async def list_team_skills_route(
         # no display name or email) is null and clients show a localized label.
         name = names.get(s.created_by or "")
         d["created_by_name"] = name if name and name != s.created_by else None
+        change = last_changes.get(s.id)
+        actor_name = names.get(change[0]) if change else None
+        d["last_changed_by_name"] = actor_name if actor_name and change and actor_name != change[0] else None
+        d["last_changed_at"] = change[1] if change else None
+        if "approved_by" in d:
+            # Review view only, like approved_by itself: the drawer's 审批 line names who approved it.
+            approver = names.get(s.approved_by or "")
+            d["approved_by_name"] = approver if approver and approver != s.approved_by else None
         d["my_enabled"] = f"team:{s.id}" not in my_disabled and s.name not in my_disabled
         if s.id in summaries:
             d["usage_summary"] = summaries[s.id].to_dict()

@@ -111,6 +111,7 @@ TOOL_KINDS: dict[str, ToolKind] = {
     "render_deck": "part",
     "review_delivery": "part",
     "routine_notify": "part",
+    "scheduled_job_create": "part",
     "send_email": "tool",
     "skill_invoke": "part",
     "skill_list": "part",

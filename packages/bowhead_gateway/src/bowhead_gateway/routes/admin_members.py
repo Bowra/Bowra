@@ -32,7 +32,6 @@ from bowhead_core.user_store import (
     TeamOwnerTransferError,
     User,
     UserStore,
-    WorkspaceTeamMismatchError,
     _id,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -686,7 +685,7 @@ async def import_team_members(
         counts[method if successful else "errors"] += 1
         if successful:
             counts["spaces"] += sum(status in {"space_added", "space_invited"} for status, _ in spaces.values())
-            counts["skipped_spaces"] += sum(workspace_id is None for _, workspace_id in spaces.values())
+            counts["skipped_spaces"] += sum(status not in {"space_added", "space_existing", "space_invited"} for status, _ in spaces.values())
         seen: set[str] = set()
         for entry in entries:
             literal = entry.literal_space
@@ -1074,32 +1073,18 @@ async def upsert_member_workspace_grant(
         active_only=True,
     ):
         raise HTTPException(409, {"code": "workspace_archived"})
-    current_role = await store.get_member_role(body.workspace_id, target_user_id)
-    if current_role in {"admin", "owner", "workspace_admin", "ws_admin"} and body.role != "admin":
-        admin_count = await store.count_active_workspace_admins(body.workspace_id)
-        if admin_count <= 1:
-            raise HTTPException(422, {"code": "last_workspace_admin"})
     try:
-        await store.add_member(
-            workspace_id=body.workspace_id,
-            user_id=target_user_id,
+        await store.change_managed_space_membership(
+            caller.team_id,
+            caller.id,
+            target_user_id,
+            body.workspace_id,
+            action="upsert",
             role=body.role,
-            invited_by=caller.id,
+            team_management=True,
         )
-    except WorkspaceTeamMismatchError as exc:
-        raise HTTPException(409, {"code": exc.code}) from exc
     except SpaceGovernanceError as exc:
-        raise HTTPException(409, {"code": exc.code}) from exc
-    await store.write_admin_audit_log(
-        actor_user_id=caller.id,
-        team_id=caller.team_id,
-        action="workspace_grant_upsert",
-        target_kind="user",
-        target_id=target_user_id,
-        target_team_id=caller.team_id,
-        scope="workspace",
-        payload={"workspace_id": body.workspace_id, "role": body.role},
-    )
+        raise _workspace_grant_error(exc) from exc
     from bowhead_gateway.space_assignment_notifications import (
         resolve_space_assignment_if_ready,
     )
@@ -1140,29 +1125,34 @@ async def revoke_member_workspace_grant(
         active_only=True,
     ):
         raise HTTPException(409, {"code": "workspace_archived"})
-    role = await store.get_member_role(workspace_id, target_user_id)
-    if role in {"admin", "owner", "workspace_admin", "ws_admin"}:
-        admin_count = await store.count_active_workspace_admins(workspace_id)
-        if admin_count <= 1:
-            raise HTTPException(422, {"code": "last_workspace_admin"})
-    ok = await store.remove_member(workspace_id, target_user_id)
-    if not ok:
-        raise HTTPException(404, {"code": "grant_not_found"})
-    await store.write_admin_audit_log(
-        actor_user_id=caller.id,
-        team_id=caller.team_id,
-        action="workspace_grant_revoke",
-        target_kind="user",
-        target_id=target_user_id,
-        target_team_id=caller.team_id,
-        scope="workspace",
-        payload={"workspace_id": workspace_id},
-    )
+    try:
+        await store.change_managed_space_membership(
+            caller.team_id,
+            caller.id,
+            target_user_id,
+            workspace_id,
+            action="remove",
+            team_management=True,
+        )
+    except SpaceGovernanceError as exc:
+        raise _workspace_grant_error(exc) from exc
     return {"ok": True, "user_id": target_user_id, "workspace_id": workspace_id, "status": "removed"}
+
+
+def _workspace_grant_error(error: SpaceGovernanceError) -> HTTPException:
+    code = {
+        "workspace_member_not_found": "grant_not_found",
+        "space_missing": "workspace_not_found",
+        "space_archived": "workspace_archived",
+        "inactive_member": "workspace_team_mismatch",
+    }.get(error.code, error.code)
+    status = {"grant_not_found": 404, "workspace_not_found": 404, "last_workspace_admin": 422, "insufficient_role": 403}.get(code, 409)
+    return HTTPException(status, {"code": code})
 
 
 # Core deactivation result → stable HTTP status/code.
 _DEACTIVATE_ERROR_RESPONSE: dict[str, tuple[int, str]] = {
+    "insufficient_role": (403, "insufficient_role"),
     "target_not_found": (404, "target_user_not_found"),
     "cannot_self_deactivate": (422, "cannot_self_deactivate"),
     "owner_immutable": (422, "owner_immutable"),
@@ -1227,6 +1217,7 @@ async def deactivate_member(
         ip=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
         delete_identity=delete_identity,
+        require_admin_actor=True,
     )
     if not result.changed:
         status, code = _DEACTIVATE_ERROR_RESPONSE.get(

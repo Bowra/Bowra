@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,6 +23,7 @@ import aiosqlite
 from bowhead_core._db import open_shared_ctx
 from bowhead_core.agent_change_proposal_store import _require_owner_conn
 from bowhead_core.agent_eval_attempt_failure import INCOMPLETE_ATTEMPT_REASONS, attempt_failure_detail
+from bowhead_core.agent_eval_effects import eval_tool_identity
 
 logger = logging.getLogger(__name__)
 
@@ -747,6 +748,8 @@ async def read_case_changes(
             attempt_failures: dict[str, list[dict[str, Any]]] = {}
             # Whether any attempt read the Team's Datarc live (FEATURE_AGENT_EVAL_DATARC_READ_ONLY).
             datarc_read = False
+            # Design §3.10: Tools that didn't run while the attempt kept its verdict, and read errors.
+            gaps = _ToolGaps()
             if run_sides:
                 async with db.execute(
                     """
@@ -755,6 +758,7 @@ async def read_case_changes(
                                     json_extract(result.deterministic_json,'$.tools_not_run')) AS tools_not_run,
                            json_extract(result.deterministic_json,'$.failure') AS failure_json,
                            json_extract(result.deterministic_json,'$.datarc_calls') AS datarc_calls,
+                           json_extract(result.deterministic_json,'$.scorers') AS scorers_json,
                            job.id AS job_id
                     FROM agent_eval_case_result result
                     LEFT JOIN agent_eval_case_job job
@@ -773,6 +777,13 @@ async def read_case_changes(
                         # Attempts that failed; the rest of the runs ended without a verdict.
                         bucket[2] += int(str(row["status"]) == "failed")
                         datarc_read = datarc_read or bool(isinstance(row["datarc_calls"], int) and row["datarc_calls"] > 0)
+                        gaps.add(
+                            *attempt_tool_gaps(
+                                status=str(row["status"]),
+                                failure_code=row["failure_code"],
+                                deterministic={"scorers": _json_list(row["scorers_json"])},
+                            )
+                        )
                         if row["failure_code"] in _TOOL_NOT_RUN_FAILURES:
                             not_run_tools.setdefault(str(row["case_revision_id"]), set()).update(_tool_names(row["tools_not_run"]))
                         detail = attempt_failure_detail(
@@ -900,6 +911,8 @@ async def read_case_changes(
                 "datarc_owner_access": await _datarc_owner_access_conn(db, team_id=team_id, agent_id=agent_id)
                 if datarc_read and _datarc_live()
                 else None,
+                # Design §3.10: said once on the test card, counted over both sides' attempts.
+                "tool_gaps": gaps.projection(),
                 "unfinished": [
                     {
                         key: item[key]
@@ -1305,6 +1318,8 @@ async def read_case_answers(
                             **_reader_case_answer(row["final_answer"]),
                             # The Tools the evaluation couldn't run, when that is why the attempt has no verdict.
                             "tools_not_run": _attempt_tools_not_run(row["failure_code"], row["deterministic_json"]),
+                            # Design §3.10: Tools that didn't run while the attempt kept its verdict, and read errors.
+                            **_attempt_gap_fields(row),
                             "run_id": str(link["run_id"]),
                             # Required actions are checked by rules, not the judge; listed beside the graded
                             # points so an unmet one is shown with why, not left out of "N points met".
@@ -1612,6 +1627,14 @@ def _json_object(value: object) -> dict[str, Any]:
     return decoded if isinstance(decoded, dict) else {}
 
 
+def _json_list(value: object) -> list[Any]:
+    try:
+        decoded = json.loads(str(value)) if value is not None else None
+    except (TypeError, ValueError):
+        return []
+    return decoded if isinstance(decoded, list) else []
+
+
 def _tool_names(value: object) -> set[str]:
     """Tool names from a stored "a|b" group list (the any-of form of a required action)."""
 
@@ -1703,6 +1726,72 @@ def _attempt_tools_not_run(failure_code: object, deterministic_json: object) -> 
     deterministic = _json_object(deterministic_json)
     names = _tool_names(json.dumps(deterministic.get("required_tools_not_run") or deterministic.get("tools_not_run") or []))
     return sorted(names)
+
+
+def attempt_tool_gaps(*, status: str, failure_code: object, deterministic: Mapping[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
+    """Design §3.10: the Tools an attempt called that didn't run although it kept its verdict, and its read errors.
+
+    Skipped Tools come only from attempts with a verdict (`passed`/`failed`) that weren't settled as
+    Tool-not-run, whose own reason already names them. Results stored before `not_run_tools` existed
+    give their raw `not_run_in_eval` call names, resolved the way calls are. Read errors are
+    `(tool, code)` pairs. Both are empty for results stored without the data.
+    """
+
+    data = _effect_policy_data(deterministic)
+    skipped: set[str] = set()
+    if status in {"passed", "failed"} and failure_code not in _TOOL_NOT_RUN_FAILURES:
+        refs = data.get("not_run_tools")
+        if not isinstance(refs, list):
+            refs = [eval_tool_identity(name) for name in data.get("not_run_in_eval") or () if isinstance(name, str) and name]
+        skipped = {ref for ref in refs if isinstance(ref, str) and ref}
+    errors = {
+        (str(entry["tool"]), str(entry["code"]))
+        for entry in data.get("read_errors") or ()
+        if isinstance(entry, Mapping) and entry.get("tool") and entry.get("code")
+    }
+    return sorted(skipped), [{"tool": tool, "code": code} for tool, code in sorted(errors)]
+
+
+def _attempt_gap_fields(row: Mapping[str, Any]) -> dict[str, Any]:
+    skipped, errors = attempt_tool_gaps(
+        status=str(row["status"]), failure_code=row["failure_code"], deterministic=_json_object(row["deterministic_json"])
+    )
+    return {"tools_skipped": skipped, "tool_errors": errors}
+
+
+def _effect_policy_data(deterministic: Mapping[str, Any]) -> Mapping[str, Any]:
+    for scorer in deterministic.get("scorers") or ():
+        if isinstance(scorer, Mapping) and scorer.get("name") == "effect_policy":
+            data = scorer.get("data")
+            return data if isinstance(data, Mapping) else {}
+    return {}
+
+
+class _ToolGaps:
+    """How many attempts of a comparison skipped each Tool or got each read error (design §3.10)."""
+
+    def __init__(self) -> None:
+        self.skipped_attempts = 0
+        self.error_attempts = 0
+        self.skipped: Counter[str] = Counter()
+        self.errors: Counter[tuple[str, str]] = Counter()
+
+    def add(self, skipped: list[str], errors: list[dict[str, str]]) -> None:
+        self.skipped_attempts += int(bool(skipped))
+        self.error_attempts += int(bool(errors))
+        self.skipped.update(skipped)
+        self.errors.update((entry["tool"], entry["code"]) for entry in errors)
+
+    def projection(self) -> dict[str, Any]:
+        return {
+            "skipped_attempts": self.skipped_attempts,
+            "skipped": [{"tool": tool, "attempts": count} for tool, count in sorted(self.skipped.items(), key=lambda item: (-item[1], item[0]))],
+            "error_attempts": self.error_attempts,
+            "errors": [
+                {"tool": tool, "code": code, "attempts": count}
+                for (tool, code), count in sorted(self.errors.items(), key=lambda item: (-item[1], item[0]))
+            ],
+        }
 
 
 def _reader_case_answer(value: object) -> dict[str, Any]:

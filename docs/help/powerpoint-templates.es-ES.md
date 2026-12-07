@@ -10,7 +10,7 @@ Use un PPTX existente cuando quiera conservar la estructura de sus diapositivas 
 
 ## Revisar y descargar
 
-Abra el PPTX terminado desde la respuesta o **Resultados**. Use las vistas previas y **Vista completa** para revisar el diseño y descargue el PPTX editable. En una conversación ordinaria el archivo se entrega directamente en Resultados. Para un borrador de documento existente o un Agent personalizado que use el Plugin **Borradores de plantillas PPTX**, siga los pasos de revisión y publicación de la [guía de la página de conversación](conversation-workbench.en-US.md).
+Abra el PPTX terminado desde la respuesta o **Resultados**. Use las vistas previas y **Vista completa** (en **⋯** en ordenador) para revisar el diseño y descargue el PPTX editable. En una conversación ordinaria el archivo se entrega directamente en Resultados. Para un borrador de documento existente o un Agent personalizado que use el Plugin **Borradores de plantillas PPTX**, siga los pasos de revisión y publicación de la [guía de la página de conversación](conversation-workbench.en-US.md).
 
 Compruebe el período, los totales, títulos de gráficos, ejes y formatos de porcentaje, además de cualquier texto o cifra de ejemplo restante. Una comprobación parcial solo abarca las diapositivas que nombra. Antes de distribuir la presentación, ábrala en la aplicación que vaya a utilizar, especialmente si la vista previa indica que se sustituyeron fuentes.
 

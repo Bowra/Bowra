@@ -25,3 +25,16 @@ export function shouldClearComposerCancellation(
     || outcome.status === "noop"
   );
 }
+
+/**
+ * What an exact Stop response means for this tab. A cancellation's own terminal frame can reach the tab before the
+ * response: the Stop still took effect (the question goes back to the composer) and there is nothing left to wait for.
+ * Treating that order as a lost Stop restored nothing on 116 (1.8.35), while the reverse order restored the question.
+ */
+export function composerStopResult(
+  outcome: ComposerCancelOutcome,
+  terminalSeen: boolean,
+): "took_effect" | "pending_terminal" | "not_applied" {
+  if (!shouldApplyComposerCancellation(outcome)) return "not_applied";
+  return terminalSeen ? "took_effect" : "pending_terminal";
+}

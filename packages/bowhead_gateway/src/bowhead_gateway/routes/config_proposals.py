@@ -29,7 +29,7 @@ from bowhead_core.config_draft_store import (
 )
 from bowhead_core.configuration_contracts import TEAM_FORMS
 from bowhead_core.user_store import User, UserStore
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from bowhead_gateway._entitlement_gate import require_not_readonly
 from bowhead_gateway.routes.auth import _current_user
@@ -97,6 +97,8 @@ def _dto(draft: ConfigDraft, *, replayed: bool | None = None) -> dict[str, Any]:
     }
     if replayed is not None:
         out["replayed"] = replayed
+    if draft.form_id == "team_membership" and "result" in draft.payload:
+        out["membership_result"] = draft.payload["result"]
     return out
 
 
@@ -334,10 +336,46 @@ async def get_settings_review(
 async def apply_proposal(
     proposal_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(_current_user),
     user_store: UserStore = Depends(_user_store_dep),
 ) -> dict[str, Any]:
     draft = await _owned_lite_proposal(request, user, proposal_id)
+    if draft.form_id == "team_membership":
+        from bowhead_gateway.configuration_membership import IMPORT_MODES, _scope, apply_operations, read_import_review
+
+        if draft.status == LITE_STATUS_APPLIED:
+            return _dto(draft, replayed=True)
+        if not draft.payload.get("rows"):
+            raise _error(409, "proposal_content_missing")
+        scope = await _scope(request.app, user.id, user.team_id, draft.workspace_id)
+        if scope is None or (draft.workspace_id is None and scope != "team"):
+            raise _error(403, "permission_denied")
+        review = read_import_review(draft.payload.get("notes", {}))
+        if review is not None and review.get("mode") not in IMPORT_MODES:
+            raise _error(409, "membership_import_mode_confirmation_required")
+        store = _draft_store(request)
+        claim = await store.transition(
+            draft.id,
+            team_id=user.team_id,
+            owner_user_id=user.id,
+            to_status="applying",
+            from_statuses=(LITE_STATUS_PROPOSED,),
+        )
+        if claim.outcome != "ok":
+            if claim.draft is not None and claim.draft.status == LITE_STATUS_APPLIED:
+                return _dto(claim.draft, replayed=True)
+            raise _error(409, "proposal_state_conflict", status=claim.draft.status if claim.draft else "stale")
+        if review is not None or {"space_archive_review", "space_member_add_review", "space_create_review"}.intersection(
+            draft.payload.get("notes", {})
+        ):
+            background_tasks.add_task(_apply_membership_in_background, request, user, draft)
+            return _dto(claim.draft)
+        result = await apply_operations(request, user, draft)
+        saved = await _save_membership_result(request, user, draft, result)
+        if saved.outcome != "ok" or saved.draft is None:
+            raise _error(503, "membership_receipt_unknown")
+        return _dto(saved.draft)
     return await _execute(
         request,
         user,
@@ -348,6 +386,43 @@ async def apply_proposal(
         to_status=LITE_STATUS_APPLIED,
         replay_status=LITE_STATUS_APPLIED,
     )
+
+
+async def _save_membership_result(request: Request, user: User, draft: ConfigDraft, result: dict[str, Any]):
+    return await _draft_store(request).transition(
+        draft.id,
+        team_id=user.team_id,
+        owner_user_id=user.id,
+        to_status=LITE_STATUS_APPLIED,
+        from_statuses=("applying",),
+        result_patch=result,
+    )
+
+
+async def _apply_membership_in_background(request: Request, user: User, draft: ConfigDraft) -> None:
+    from bowhead_gateway.configuration_membership import apply_operations
+
+    async def checkpoint(result):
+        try:
+            await _draft_store(request).transition(
+                draft.id,
+                team_id=user.team_id,
+                owner_user_id=user.id,
+                to_status="applying",
+                from_statuses=("applying",),
+                result_patch=result,
+                update_current_result=True,
+            )
+        except Exception:
+            logger.exception("config_proposal.membership_checkpoint_failed proposal=%s", draft.id)
+
+    try:
+        result = await apply_operations(request, user, draft, checkpoint=checkpoint)
+        saved = await _save_membership_result(request, user, draft, result)
+        if saved.outcome != "ok":
+            logger.warning("config_proposal.membership_receipt_unknown proposal=%s", draft.id)
+    except Exception:
+        logger.exception("config_proposal.membership_apply_interrupted proposal=%s", draft.id)
 
 
 @router.post("/{proposal_id}/undo", dependencies=[Depends(require_not_readonly)])

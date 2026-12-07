@@ -1124,8 +1124,9 @@ class ToolExecutionContext:
     report_read_access: Any | None = field(default=None, repr=False)
     material_recovery_readers: tuple[str, ...] = field(default=(), repr=False)
     material_read_token_budget: int | None = field(default=None, repr=False)
-    # ScheduledJobStore: used by the scheduled_job_create tool (flag-gated). None = gateway has not integrated it.
-    scheduled_store: Any | None = None
+    # The Gateway's scheduled job creation path (routes.scheduled.scheduled_job_creator), shared with the
+    # Scheduled tasks page; used by the scheduled_job_create tool (flag-gated). None = not integrated.
+    scheduled_job_creator: Any | None = field(default=None, repr=False)
     # SessionStore: subagent previous-work memo (peer_prior_run) reads the previous spawn with the same session/profile; None = memo absent.
     session_store: Any | None = None
     session_id: str = ""
@@ -1496,6 +1497,7 @@ class ToolSpec:
     # nor break a repeated-call chain (agent_repeat_guard). Team, MCP and personal MCP specs never
     # set it; their annotations stay display-only.
     status_poll: bool = False
+    runtime_access: Callable[[ToolExecutionContext], Awaitable[set[str] | frozenset[str]]] | None = None
 
 
 def _opened_to_role(name: str, role: str) -> bool:

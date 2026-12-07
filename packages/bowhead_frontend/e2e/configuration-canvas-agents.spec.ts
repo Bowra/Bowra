@@ -1281,9 +1281,9 @@ test("created Agent management preserves another draft's failed-save input", asy
   expect(fixture.creations).toEqual(["sad_a"]);
 });
 
-test("with the Configure form switch on, an Agent is created in the form and 打开配置 opens it on 配置", async ({ page }) => {
+test("with the release bar on, an Agent is created in the form and 打开配置 opens it on 配置", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const fixture = await mockDrafts(page, true, { agent_create_config_form: true, agent_release_bar: true });
+  const fixture = await mockDrafts(page, true, { agent_release_bar: true });
   const hash = `sha256:${"a".repeat(64)}`;
   const live = { release_id: "arl_created", release_sequence: 1, revision_id: "arv_created", revision_kind: "initial",
     definition: { system_prompt: "Use evidence", max_iterations: 12, tool_refs: ["bi_query"], skill_grants: [] },
@@ -1325,7 +1325,8 @@ test("with the Configure form switch on, an Agent is created in the form and 打
   await expect(receipt.getByRole("button").first()).toHaveText("打开配置");
   await expect(receipt.getByRole("button", { name: "管理智能体", exact: true })).toHaveCount(0);
   await receipt.getByRole("button", { name: "打开配置", exact: true }).click();
-  await expect(page).toHaveURL(/\/agents\/manage\/?\?agent_id=osa_sad_a&section=config$/);
+  // The first visit compiles /agents/manage in the dev server before the URL changes.
+  await expect(page).toHaveURL(/\/agents\/manage\/?\?agent_id=osa_sad_a&section=config$/, { timeout: 30_000 });
   // The same form in edit mode, on the 配置 tab.
   await expect(page.getByRole("tab", { name: /^配置/ })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   await expect(page.getByRole("textbox", { name: "展示名称", exact: true })).toHaveValue("Agent A");

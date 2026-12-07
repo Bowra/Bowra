@@ -1,12 +1,15 @@
 """Reusable current-scope dependency preflight for Agent and Plugin authoring."""
 
 import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import aiosqlite
 from bowhead_core.agent_dependency_compiler import (
     AgentDependencyCompiler,
     SkillReadContext,
+    exact_skill_grant_problem,
     parse_exact_skill_grants,
     with_python_sandbox_skill_grant,
 )
@@ -17,6 +20,7 @@ from bowhead_core.subagent_authoring_catalog import (
     TOOL_DISABLED_BY_TEAM,
     TOOL_NOT_IN_DEPLOYMENT,
     SubagentAuthoringCatalogService,
+    SubagentAuthoringCatalogSnapshot,
 )
 from bowhead_core.subagent_draft_store import SubagentDraft
 from bowhead_core.user_store import User
@@ -38,6 +42,122 @@ class AuthoringDependencyError(ValueError):
 _SAFE_CODE_RE = re.compile(r"^[a-z0-9_]{1,80}$")
 
 
+def missing_required_skills(request: Request, selected: Iterable[str], available: set[str]) -> dict[str, list[str]]:
+    """For each selected Skill, the Skills its built-in spec requires that `available` lacks (the pickers' rule)."""
+    catalog = getattr(request.app.state, "skill_catalog", None)
+    if catalog is None:
+        return {}
+    specs = {str(spec.name): spec for spec in catalog.list_specs()}
+    missing: dict[str, list[str]] = {}
+    for name in sorted(set(selected)):
+        spec = specs.get(name)
+        lacking = sorted(set(getattr(spec, "required_skills", ()) or ()) - available) if spec is not None else []
+        if lacking:
+            missing[name] = lacking
+    return missing
+
+
+@dataclass(frozen=True)
+class TeamConnectionTools:
+    """Team connections in an authoring catalog: which connection each Tool belongs to, and the Tools a new pick adds.
+
+    A picker adds a team connection with all of its Tools that can be selected; Coach's writers complete additions the
+    same way before validating.
+    """
+
+    connection_of: Mapping[str, str]
+    offered: Mapping[str, tuple[str, ...]]
+
+    def complete(self, tool_refs: Any, baseline: Iterable[str]) -> tuple[Any, list[dict[str, Any]]]:
+        """``tool_refs`` with each newly added connection's other selectable Tools, and what was added.
+
+        A connection counts as added when the candidate names one of its Tools that ``baseline`` lacks. A Tool that
+        ``baseline`` has and the candidate leaves out was removed by the caller and is not added back.
+        """
+        if not isinstance(tool_refs, list) or not all(isinstance(ref, str) for ref in tool_refs):
+            return tool_refs, []
+        before = set(baseline)
+        present = set(tool_refs)
+        added_connections = dict.fromkeys(self.connection_of[ref] for ref in tool_refs if ref not in before and ref in self.connection_of)
+        completed = list(tool_refs)
+        expanded: list[dict[str, Any]] = []
+        for connection in added_connections:
+            added = [ref for ref in self.offered.get(connection, ()) if ref not in present and ref not in before]
+            if added:
+                completed.extend(added)
+                present.update(added)
+                expanded.append({"connection_id": connection, "added_tool_refs": added})
+        return completed, expanded
+
+
+async def team_connection_tools(
+    resource: AuthoringResourceCatalog, catalog: SubagentAuthoringCatalogSnapshot, refs: Iterable[str]
+) -> TeamConnectionTools:
+    """The connections of ``refs`` and, for each, the Tools the caller can newly select, as the pickers add them.
+
+    Locked Tools, Tools the Team turned off or this deployment lacks, and Tools the caller has no access to are left out.
+    """
+    connection_of = {tool.stable_ref: tool.source_id for tool in catalog.team_tools if tool.source_kind == "team_mcp" and tool.source_id}
+    wanted = {connection_of[ref] for ref in refs if isinstance(ref, str) and ref in connection_of}
+    if not wanted:
+        return TeamConnectionTools({}, {})
+    actor = await resource._access()
+    offered: dict[str, list[str]] = {}
+    for tool in catalog.team_tools:
+        connection = connection_of.get(tool.stable_ref)
+        if connection not in wanted:
+            continue
+        picked = tool.for_selection()
+        if not picked.discoverable or not picked.selectable or picked.locked_reason or tool.kept_only_reason is not None:
+            continue
+        if await resource._allowed(actor, resource_grant_targets_for_tool(tool.stable_ref, include_argument_targets=False)):
+            offered.setdefault(connection, []).append(tool.stable_ref)
+    return TeamConnectionTools(connection_of, {connection: tuple(tools) for connection, tools in offered.items()})
+
+
+def expanded_connections_fact(expanded: list[dict[str, Any]]) -> str:
+    """The model-facing sentence for Tools a writer added to complete team connections; empty when none were added."""
+    if not expanded:
+        return ""
+    return (
+        "An Agent takes a team connection whole, so tool_refs also holds the other selectable Tools of each team connection "
+        "this candidate adds (listed in expanded_connections), while Tools removed from a connection the current definition "
+        "already has stay removed."
+    )
+
+
+def dependency_rule_fact(details: Mapping[str, Any] | None) -> str | None:
+    """A model-facing sentence for a dependency rule whose fix is in the candidate's own `skill_grants`."""
+    if not isinstance(details, Mapping):
+        return None
+    rule = details.get("rule")
+    if rule == "skill_grant_malformed":
+        item = f"skill_grants[{details['index']}]" if isinstance(details.get("index"), int) else "skill_grants"
+        return (
+            f"{item} is not an exact Skill grant. agent_resource_get returns a selectable Skill's grant as exact_read_grant; "
+            "that object, unchanged, is the item."
+        )
+    if rule == "skill_dependency_missing":
+        missing = ", ".join(str(name) for name in details.get("missing_skills") or [])
+        source = (
+            "missing_grants holds their exact grants; add them to skill_grants unchanged."
+            if details.get("missing_grants")
+            else "Each needs its own exact_read_grant from agent_resource_get in the same skill_grants array."
+        )
+        return f"Skill {details.get('skill_name')} requires Skills that have no grant in this candidate: {missing}. {source}"
+    not_runnable = [
+        str(item.get("name"))
+        for item in details.get("blocked_items") or []
+        if isinstance(item, Mapping) and item.get("kind") == "skill" and "skill_not_invokable" in (item.get("reason_codes") or [])
+    ]
+    if not_runnable:
+        return (
+            f"Skill {', '.join(not_runnable)} has no runnable scripts, so its grant gives read only, without invoke. "
+            "The Skill itself is available: agent_resource_get's exact_read_grant for it carries the permissions to send."
+        )
+    return None
+
+
 async def compile_authoring_resources(
     resource: AuthoringResourceCatalog,
     candidate: dict,
@@ -51,7 +171,13 @@ async def compile_authoring_resources(
     ``offered_skills_only`` refuses Skills the pickers do not offer for selection. Shared Plugins use it, because
     the original Plugin editor accepts only the Skills its picker offers.
     """
-    grants = parse_exact_skill_grants(candidate.get("skill_grants", []))
+    raw_grants = candidate.get("skill_grants", [])
+    try:
+        grants = parse_exact_skill_grants(raw_grants)
+    except ValueError:
+        # Name the item and the rule, so a caller can tell a malformed grant from an unavailable Skill.
+        problem = exact_skill_grant_problem(raw_grants) or {"rule": "skill_grant_malformed"}
+        raise AuthoringDependencyError("plugin_dependencies_unavailable", **problem) from None
     tools, actor = await resource._items("tool")
     skills = []
     if grants:
@@ -178,6 +304,18 @@ async def draft_dependency_preflight(
         if result["status"] != "ready":
             raise AuthoringDependencyError(
                 "dependency_compilation_blocked", reason_codes=result["reason_codes"], blocked_items=result["blocked_items"]
+            )
+        # A directly selected Skill brings the Skills it requires, as the pickers and an Agent save require; a
+        # Plugin's Skills count towards them.
+        selected = {grant["skill_ref"]["name"] for grant in definition.get("skill_grants") or []}
+        missing = missing_required_skills(request, selected, {grant["skill_ref"]["name"] for grant in result["skill_grants"]} | selected)
+        if missing:
+            name, lacking = next(iter(missing.items()))
+            # The exact grants the pickers would add for them, so the author can send them unchanged.
+            listed, _ = await resource._items("skill", skill_identities={("builtin", f"builtin:{skill}") for skill in lacking})
+            grants = [grant for item in listed if item["can_select"] and (grant := await resource.exact_read_grant(item))]
+            raise AuthoringDependencyError(
+                "plugin_dependencies_unavailable", rule="skill_dependency_missing", skill_name=name, missing_skills=lacking, missing_grants=grants
             )
     except (ValueError, PermissionError) as exc:
         raise TeamSubagentValidationError(

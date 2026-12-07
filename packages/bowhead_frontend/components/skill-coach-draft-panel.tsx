@@ -18,6 +18,11 @@ import { useTranslations } from "next-intl";
 import { lineDiff } from "@/lib/line-diff";
 import { bodySha256, degradeMessageKey, isDegraded, type SkillCoachDraft } from "@/lib/skill-coach-api";
 import type { SkillImportFinding } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+
+import styles from "./skill-coach-draft-panel.module.css";
 
 export function SkillCoachDraftPanel({
   draft,
@@ -75,15 +80,15 @@ export function SkillCoachDraftPanel({
 
   if (isDegraded(draft)) {
     return (
-      <section ref={rootRef} className="coach-panel" data-testid="skill-coach-degraded" aria-labelledby="skill-coach-title">
-        <div className="coach-banner" role="note">
-          <div id="skill-coach-title" className="coach-banner-t">
+      <section ref={rootRef} className={styles.panel} data-testid="skill-coach-degraded" aria-labelledby="skill-coach-title">
+        <div className={styles.banner} role="note">
+          <div id="skill-coach-title" className={styles.bannerTitle}>
             {t("degraded_title")}
           </div>
-          <div className="coach-banner-d">{t(degradeMessageKey(draft.degrade_reason))}</div>
-          {draft.rationale ? <p className="coach-notes-b">{draft.rationale}</p> : null}
+          <div className={styles.bannerText}>{t(degradeMessageKey(draft.degrade_reason))}</div>
+          {draft.rationale ? <p className={styles.notes}>{draft.rationale}</p> : null}
           {draft.degrade_reason === "invented_tool" && draft.invented?.length ? (
-            <ul className="coach-invented">
+            <ul className={styles.invented}>
               {draft.invented.map((n) => (
                 <li key={n}>
                   <code>{n}</code>
@@ -92,10 +97,10 @@ export function SkillCoachDraftPanel({
             </ul>
           ) : null}
         </div>
-        <div className="coach-actions">
-          <button type="button" className="btn sec sm" onClick={onDiscard}>
+        <div className={styles.actions}>
+          <Button variant="secondary" size="sm" onClick={onDiscard}>
             {t("close")}
-          </button>
+          </Button>
         </div>
       </section>
     );
@@ -105,79 +110,76 @@ export function SkillCoachDraftPanel({
   const changed = diff.some((l) => l.kind !== "ctx");
 
   return (
-    <section ref={rootRef} className="coach-panel" data-testid="skill-coach-panel" aria-labelledby="skill-coach-title">
-      <div className="coach-banner" role="note">
-        <div id="skill-coach-title" className="coach-banner-t">
+    <section ref={rootRef} className={styles.panel} data-testid="skill-coach-panel" aria-labelledby="skill-coach-title">
+      <div className={styles.banner} role="note">
+        <div id="skill-coach-title" className={styles.bannerTitle}>
           {banner}
         </div>
-        <div className="coach-banner-d">{t("banner_sub")}</div>
+        <div className={styles.bannerText}>{t("banner_sub")}</div>
       </div>
 
-      <div className="coach-difthead">
-        <span className="coach-difttitle">{t("diff_title")}</span>
-        <span className="coach-diftlegend">{changed ? t("diff_legend") : t("diff_no_change")}</span>
+      <div className={styles.diffHead}>
+        <span className={styles.sectionTitle}>{t("diff_title")}</span>
+        <span className={styles.legend}>{changed ? t("diff_legend") : t("diff_no_change")}</span>
       </div>
-      <pre className="coach-diff" data-testid="skill-coach-diff">
+      <pre className={styles.diff} data-testid="skill-coach-diff">
         {diff.map((line, i) => (
-          <div key={i} data-kind={line.kind} className={`coach-dl ${line.kind}`}>
-            <span aria-hidden className="g">
+          <div key={i} data-kind={line.kind} className={`${styles.line}${line.kind === "del" ? ` ${styles.del}` : line.kind === "add" ? ` ${styles.add}` : ""}`}>
+            <span aria-hidden className={styles.gutter}>
               {line.kind === "del" ? "−" : line.kind === "add" ? "+" : ""}
             </span>
-            <span className="c">{line.text}</span>
+            <span>{line.text}</span>
           </div>
         ))}
       </pre>
 
       {stale ? (
-        <div className="coach-stale" role="status" data-testid="skill-coach-stale">
+        <div className={styles.stale} role="status" data-testid="skill-coach-stale">
           {t("stale")}
         </div>
       ) : null}
 
       {addressed.length ? (
-        <div className="coach-addressed">
-          <div className="coach-sect-t">{t("addressed_title")}</div>
-          {draft.report.truncated ? <div className="coach-hint">{t("addressed_truncated")}</div> : null}
+        <div>
+          <div className={styles.sectionTitle}>{t("addressed_title")}</div>
+          {draft.report.truncated ? <p className={styles.hint}>{t("addressed_truncated")}</p> : null}
           {addressed.map((f) => (
-            <div key={f.id} className="coach-addr-row">
-              <span className={`imp-sev ${f.severity === "red" ? "red" : "yel"}`}>
+            <div key={f.id} className={styles.addressedRow}>
+              <Badge tone={f.severity === "red" ? "danger" : "warning"} size="sm">
                 {f.severity === "red" ? t("sev_red") : t("sev_yellow")}
-              </span>
-              <span className="coach-addr-msg">{locale.startsWith("zh") ? f.message_zh : f.message_en}</span>
+              </Badge>
+              <span className={styles.addressedMessage}>{locale.startsWith("zh") ? f.message_zh : f.message_en}</span>
             </div>
           ))}
         </div>
       ) : null}
 
       {draft.prefill.rationale ? (
-        <div className="coach-notes">
-          <div className="coach-sect-t">{t("notes_title")}</div>
+        <div>
+          <div className={styles.sectionTitle}>{t("notes_title")}</div>
           {/* Coach explanation has three parts (what changed / what did not and why / what user still needs to do), in server prefill.rationale,
               not report.notes (previous version copied a documented field server never sends, making this whole section dead code). */}
-          <p className="coach-notes-b">{draft.prefill.rationale}</p>
+          <p className={styles.notes}>{draft.prefill.rationale}</p>
         </div>
       ) : null}
 
       {draft.base?.import_status === "overridden" ? (
-        <div className="coach-warn" role="note" data-testid="skill-coach-overridden-warn">
+        <div className={styles.warn} role="note" data-testid="skill-coach-overridden-warn">
           {/* Charter alone cannot rely on model including this in rationale: omission would leave user uninformed.
               Saving always reruns inventory; remaining red findings revert overridden to pending, disabling a previously active skill. */}
           {t("overridden_warn")}
         </div>
       ) : null}
-      <label className="coach-reviewed">
-        <input type="checkbox" checked={reviewed} disabled={stale} onChange={(e) => setReviewed(e.target.checked)} />
-        <span>{t("reviewed")}</span>
-      </label>
-      <div className="coach-actions">
-        <button type="button" className="btn pri sm" disabled={!reviewed || !changed || stale} onClick={() => onApply(edited)}>
+      <Checkbox checked={reviewed} disabled={stale} label={t("reviewed")} onCheckedChange={setReviewed} />
+      <div className={styles.actions}>
+        <Button variant="primary" size="sm" disabled={!reviewed || !changed || stale} onClick={() => onApply(edited)}>
           {t("apply")}
-        </button>
-        <button type="button" className="btn ghost sm" onClick={onDiscard}>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onDiscard}>
           {t("discard")}
-        </button>
+        </Button>
       </div>
-      <p className="coach-hint">{t("apply_hint")}</p>
+      <p className={styles.hint}>{t("apply_hint")}</p>
     </section>
   );
 }

@@ -23,11 +23,11 @@ If the draft can't be tried yet, the page names the failed check, for example th
 
 ## What runs for real
 
-A trial is not a sandbox. Queries, web searches, code and Tools that write to other systems really run. Actions that need your confirmation still ask, the same as in any chat, with a reminder that confirming really runs them.
+A trial is not a sandbox. Queries, web searches, code and Tools that change external systems really run. Actions that need your confirmation still ask, the same as in any chat, with a reminder that confirming really runs them.
 
 ## What isn't available in a trial
 
-Plan mode, MCP tool and prompt references, optional read-only methods, adding to a running answer, handing the task to another copy of the same Agent and template document tools are unavailable in a trial, and the page says why. Trial answers can't be rated or shared with others, files made in a trial can't be shared by link, and a trial chat can't become a scheduled task.
+Plan mode, Connection Tool and Prompt references, optional read-only methods, adding to a running answer, handing the task to another copy of the same Agent and template document tools are unavailable in a trial, and the page says why. Trial answers can't be rated or shared with others, files made in a trial can't be shared by link, and a trial chat can't become a scheduled task.
 
 ## Find a trial again
 

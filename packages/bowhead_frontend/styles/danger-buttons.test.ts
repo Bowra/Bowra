@@ -472,11 +472,6 @@ const CONTROLS: Control[] = [
     html: '<div class="files-main"><div class="scrim"><div role="dialog" class="modal"><div class="mrow"><button data-probe class="btn danger">Delete</button></div></div></div></div>',
   },
   {
-    name: "skills confirm .sset .modal-foot .btn.danger",
-    look: "solid",
-    html: '<div class="sset"><div role="dialog" class="modal"><div class="modal-foot"><button data-probe class="btn danger sm">Delete</button></div></div></div>',
-  },
-  {
     name: "models confirm .mset .mset-modal .btn.danger",
     look: "solid",
     html: '<div class="mset"><div class="mset-scrim"><div role="dialog" class="mset-modal"><div class="modal-foot"><button data-probe class="btn danger sm">Delete</button></div></div></div></div>',

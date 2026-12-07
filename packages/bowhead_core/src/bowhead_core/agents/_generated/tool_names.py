@@ -102,6 +102,7 @@ REMOVE_REPORT_SECTION = "remove_report_section"
 RENDER_DECK = "render_deck"
 REVIEW_DELIVERY = "review_delivery"
 ROUTINE_NOTIFY = "routine_notify"
+SCHEDULED_JOB_CREATE = "scheduled_job_create"
 SEND_EMAIL = "send_email"
 SKILL_INVOKE = "skill_invoke"
 SKILL_LIST = "skill_list"
@@ -220,6 +221,7 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset({
     "render_deck",
     "review_delivery",
     "routine_notify",
+    "scheduled_job_create",
     "send_email",
     "skill_invoke",
     "skill_list",

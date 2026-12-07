@@ -66,7 +66,7 @@ describe("SkillImportFindings", () => {
 
   it("没有 findings 时什么都不渲染", () => {
     const { container } = renderIntl(<SkillImportFindings report={{ findings: [] }} locale="zh-CN" />);
-    expect(container.querySelector(".imp-list")).toBeNull();
+    expect(container.querySelector('[data-testid="skill-import-findings"]')).toBeNull();
   });
 });
 

@@ -15,6 +15,21 @@ from bowhead_core.artifact_store import Artifact, _parse_iso_utc, _row_to_artifa
 from bowhead_core.results_artifact_policy import results_internal_artifact_sql
 
 TURN_GENERATION = "CASE WHEN t.terminal_protocol_version=1 THEN t.current_generation ELSE COALESCE(NULLIF(t.execution_generation,0),1) END"
+
+
+def answer_generation_sql(alias: str) -> str:
+    """Whether event ``alias`` belongs to the current generation of its Turn ``t``.
+
+    A Terminal Protocol v1 Turn writes the generation on every event. A legacy Turn never does: a Turn resumed
+    after a question card raises ``execution_generation``, yet its events keep a NULL generation, and the chat
+    page shows the last answer among all of them. So every event of a legacy Turn counts.
+    """
+    return (
+        f"({alias}.generation={TURN_GENERATION} OR ({alias}.generation IS NULL"
+        f" AND (COALESCE(t.terminal_protocol_version,0)<>1 OR {TURN_GENERATION}=1)))"
+    )
+
+
 TRASH_DAYS = 30
 RUNTIME = frozenset({"tool_data", "sandbox_output", "web_clip"})
 FILE_KINDS = (*sorted(RUNTIME), "deliverable", "user_upload", "canvas_export")
@@ -59,7 +74,7 @@ async def deliveries(db: aiosqlite.Connection, owner: str, *, for_retention: boo
     select = f"SELECT s.id,s.workspace_id,s.title,e.occurred_at,e.payload_json,t.id,{TURN_GENERATION},w.team_id "
     finals = f""" AND e.event_type='lead.final.payload' AND e.seq=(
         SELECT x.seq FROM turn_events x WHERE x.turn_id=t.id AND x.event_type='lead.final.payload'
-        AND (x.generation={TURN_GENERATION} OR (x.generation IS NULL AND {TURN_GENERATION}=1))
+        AND {answer_generation_sql("x")}
         ORDER BY x.seq DESC LIMIT 1)"""
     async with db.execute(select + source + finals, (owner,)) as cur:
         async for sid, ws, title, stamp, raw, _, _, _ in cur:

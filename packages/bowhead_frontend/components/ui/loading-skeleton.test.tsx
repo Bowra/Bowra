@@ -40,4 +40,24 @@ describe("LoadingSkeleton", () => {
     expect(status.className).toContain("ui-skeleton--form");
     expect(status.querySelectorAll(".ui-skeleton-row .ui-skeleton-bar")).toHaveLength(6);
   });
+
+  it("draws one line-high bar for a cell, and a decorative one without a second status", () => {
+    const { container } = renderIntl(
+      <>
+        <LoadingSkeleton variant="line" label="正在读取使用情况" />
+        <LoadingSkeleton variant="line" decorative />
+      </>,
+    );
+    const status = screen.getByRole("status", { name: "正在读取使用情况" });
+    expect(status.className).toContain("ui-skeleton--line");
+    expect(status.querySelectorAll(".ui-skeleton-bar")).toHaveLength(1);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    const lines = container.querySelectorAll(".ui-skeleton--line");
+    expect(lines).toHaveLength(2);
+    expect(lines[1].getAttribute("aria-hidden")).toBe("true");
+    act(() => {
+      vi.advanceTimersByTime(SKELETON_DELAY_MS);
+    });
+    expect(lines[1].className).not.toContain("is-pending");
+  });
 });

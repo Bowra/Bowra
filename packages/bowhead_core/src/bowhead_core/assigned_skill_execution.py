@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import shutil
 import tempfile
 import time
@@ -48,9 +49,23 @@ from bowhead_core.skill_reference_metadata import BuiltinSkillMetadata, BuiltinS
 from bowhead_core.user_store import UserStore
 from bowhead_skill.catalog import SkillCatalog, builtin_catalog_dir
 
+logger = logging.getLogger(__name__)
 
-def _denied(name: str, tool_name: str, reason: str = "source_changed", cause: str | None = None) -> dict:
+
+def _denied(name: str, tool_name: str, reason: str, cause: str | None = None) -> dict:
+    """A denied call with the reason that is actually true; ``source_changed`` only for a real change.
+
+    ``source_changed`` is the one retryable reason, so using it for a check the platform can't make
+    sends the model into retries and makes a lasting fault look like a Skill update (every evaluation
+    ``skill_read`` from 2026-09-14 to 2026-12-06).
+    """
     return skill_unavailable(name, skill_operation_for_tool(tool_name), reason, cause=cause)  # type: ignore[arg-type]
+
+
+def _check_unavailable(name: str, tool_name: str, check: str) -> dict:
+    # The platform can't make one of the gate's checks for this call; the log names which one.
+    logger.warning("assigned_skill.check_unavailable check=%s skill=%s tool=%s", check, name, tool_name)
+    return _denied(name, tool_name, "check_unavailable")
 
 
 def _resolution_denial(exc: SkillReadResolutionError, name: str, tool_name: str) -> dict:
@@ -209,10 +224,11 @@ class _Material:
         except SkillReadResolutionError as exc:
             raise SkillUnavailableError(_resolution_denial(exc, self.proof.name, tool_name)) from None
         except SkillPackageMaterialError:
-            raise SkillUnavailableError(_denied(self.proof.name, tool_name)) from None
+            # The package no longer matches the captured revision (or can't be read): it changed.
+            raise SkillUnavailableError(_denied(self.proof.name, tool_name, "source_changed")) from None
         current = package.proof
         if (current.name, current.resource, current.scope) != (self.proof.name, self.proof.resource, self.proof.scope):
-            raise SkillUnavailableError(_denied(self.proof.name, tool_name))
+            raise SkillUnavailableError(_denied(self.proof.name, tool_name, "source_changed"))
         self.proof = current
 
 
@@ -234,11 +250,11 @@ async def execute_assigned_skill(handler: Callable[..., Awaitable[Any]], argumen
         grants = ctx.skill_runtime_grants
         name = _name(tool_name, arguments)
         if type(grants) is not tuple or any(type(grant) is not ExactSkillGrant for grant in grants):
-            return _denied(name, tool_name)
+            return _check_unavailable(name, tool_name, "grants_malformed")
         if parse_exact_skill_grants([grant.to_canonical_dict() for grant in grants]) != grants:
-            return _denied(name, tool_name)
+            return _check_unavailable(name, tool_name, "grants_not_canonical")
         if tool_name not in {"skill_read", "skill_invoke", "python_exec"} or reference_skill_active(ctx):
-            return _denied(name, tool_name)
+            return _check_unavailable(name, tool_name, "wrong_entry")
         if denial := skill_operation_denial(ctx, tool_name, arguments):
             return denial
         grant = next((item for item in grants if item.name == name), None)
@@ -250,11 +266,11 @@ async def execute_assigned_skill(handler: Callable[..., Awaitable[Any]], argumen
         # An evaluation passes its no-audit view; the gate reads with the real store behind it.
         access_store = authoritative_access_store(ctx.access_control_store)
         if access_store is None:
-            return _denied(name, tool_name)
+            return _check_unavailable(name, tool_name, "no_access_store")
         db_path = Path(access_store.db_path)
         instance_path = getattr(getattr(ctx, "skill_instance_store", None), "db_path", db_path)
         if Path(instance_path).resolve() != db_path.resolve():
-            return _denied(name, tool_name)
+            return _check_unavailable(name, tool_name, "store_mismatch")
 
         async def access_factory():
             async with open_shared_ctx(db_path) as db:
@@ -288,7 +304,8 @@ async def execute_assigned_skill(handler: Callable[..., Awaitable[Any]], argumen
         resource = SkillResourceRef(kind="skill", source_kind=grant.kind, id=grant.id, version=revision)
         package = await repeat_once_if_source_changed(lambda: sources.prepare_runtime_package(resource, scope=scope))
         if package.proof.name != name:
-            return _denied(name, tool_name)
+            # The granted Skill now resolves under another name: the Agent's configuration no longer names it.
+            return _denied(name, tool_name, "not_visible")
         files = package.material.files()
         temporary = await anyio.to_thread.run_sync(_exact_copy_directory, "bowhead-assigned-skill-")
         spec = await anyio.to_thread.run_sync(partial(_load_copy, _exact_copy_root(temporary), files))
@@ -311,7 +328,11 @@ async def execute_assigned_skill(handler: Callable[..., Awaitable[Any]], argumen
             return _resolution_denial(exc, name, tool_name)
         if isinstance(exc, SkillUnavailableError):
             return exc.result
-        return _denied(name, tool_name)
+        if isinstance(exc, SkillPackageMaterialError):
+            return _denied(name, tool_name, "source_changed")
+        # Unexpected: keep the generic "changed or couldn't be loaded" sentence, and log the cause.
+        logger.warning("assigned_skill.unexpected_denial skill=%s tool=%s error=%s", name, tool_name, type(exc).__name__, exc_info=True)
+        return _denied(name, tool_name, "source_changed")
     finally:
         if material is not None:
             material.active = False

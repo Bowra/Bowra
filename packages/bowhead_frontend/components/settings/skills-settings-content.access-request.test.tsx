@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { followHistoryWrites } from "@/__tests__/helpers/location-search-params";
 import { renderIntl } from "@/__tests__/intl-render";
 import { fetchSkills } from "@/lib/api";
 import { fetchMe } from "@/lib/auth-api";
@@ -8,6 +9,13 @@ import { listTeamSkills } from "@/lib/workflow-solidify-api";
 import type { TeamSkillPublic } from "@/lib/workflow-solidify-api";
 
 const acr = vi.hoisted(() => ({ getAccessRequestStatus: vi.fn(), requestAccess: vi.fn(), withdrawAccessRequest: vi.fn() }));
+vi.mock("next/navigation", async () => (await import("@/__tests__/helpers/location-search-params")).navigationMock());
+// The page writes its address through the history API; the mock above re-renders on those writes, as Next.js does.
+let restoreHistory: () => void = () => undefined;
+beforeEach(() => {
+  restoreHistory = followHistoryWrites();
+});
+afterEach(() => restoreHistory());
 vi.mock("@/lib/api", () => ({
   deleteSkill: vi.fn(),
   fetchSkills: vi.fn(),

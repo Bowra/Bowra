@@ -14,35 +14,55 @@ const narrative = (segId: string, text: string): TurnBeat => ({ kind: "narrative
 const stepBeat = (stepId: string): TurnBeat => ({ kind: "step", stepId });
 const view = (stepId: string, toolName: StepView["toolName"]): StepView =>
   ({ stepId, parentStepId: null, concurrencyGroupId: null, stepType: "tool_run", toolName, headerZh: "", state: "done" });
-const noAnswer: FoldAnswer = { hasAnswer: false, superseded: false, repeatsAnswer: () => false };
+const noAnswer: FoldAnswer = { hasAnswer: false, superseded: false, repeatsAnswer: () => false, settled: false };
+const settledAnswer: FoldAnswer = { hasAnswer: true, superseded: false, repeatsAnswer: () => false, settled: true };
 
 describe("foldNarrative (chat running state R1.9)", () => {
-  it("folds text a later step follows, and leaves the open and the final segment in the flow", () => {
-    const beats = [narrative("a", "我先查一下数据。"), stepBeat("q"), narrative("b", "数据查好了，开始汇总。"), stepBeat("c"), narrative("c2", "结论如下……")];
-    const { notes, folded } = foldNarrative(beats, [view("q", "bi_query"), view("c", "python_sandbox")], noAnswer);
-    expect(notes.map((note) => [note.text, note.beforeStepId])).toEqual([["我先查一下数据。", "q"], ["数据查好了，开始汇总。", "c"]]);
-    expect(folded.has(beats[4])).toBe(false);
+  const beats = [
+    narrative("a", "我先查一下数据。"), stepBeat("q"), narrative("b", "数据查好了，开始汇总。"), stepBeat("c"),
+    narrative("d", "初步结论……"), stepBeat("review"), narrative("e", "结论如下……"),
+  ];
+  const steps = [view("q", "bi_query"), view("c", "python_sandbox"), view("review", "review_delivery")];
+
+  it("keeps interim text in the flow until the Turn settles, and folds a draft at once", () => {
+    const { notes, folded, interim } = foldNarrative(beats, steps, noAnswer);
+    expect(notes.map((note) => [note.text, note.beforeStepId, note.draft])).toEqual([["初步结论……", "review", true]]);
+    expect([...folded]).toEqual([beats[4]]);
+    expect([...interim]).toEqual([beats[0], beats[2]]);
+    // The final segment is the answer: neither a note nor interim text.
+    expect(folded.has(beats[6]) || interim.has(beats[6])).toBe(false);
   });
 
-  it("labels text before Lead's delivery check as a draft", () => {
-    const beats = [narrative("a", "初步结论……"), stepBeat("review")];
-    const [note] = foldNarrative(beats, [view("review", "review_delivery")], noAnswer).notes;
-    expect(note.draft).toBe(true);
+  it("folds interim text into the card once the Turn completed with an answer", () => {
+    const { notes, interim } = foldNarrative(beats, steps, settledAnswer);
+    expect(notes.map((note) => [note.text, note.beforeStepId, note.draft])).toEqual([
+      ["我先查一下数据。", "q", false],
+      ["数据查好了，开始汇总。", "c", false],
+      ["初步结论……", "review", true],
+    ]);
+    expect(interim.size).toBe(0);
   });
 
-  it("marks a draft replaced once the answer exists and the narrative was withdrawn, but not an ordinary note", () => {
-    const beats = [narrative("a", "我先查一下数据。"), stepBeat("q"), narrative("b", "初步结论……"), stepBeat("review")];
-    const steps = [view("q", "bi_query"), view("review", "review_delivery")];
-    const withdrawn: FoldAnswer = { hasAnswer: true, superseded: true, repeatsAnswer: () => false };
-    expect(foldNarrative(beats, steps, withdrawn).notes.map((note) => note.replaced)).toEqual([false, true]);
+  it("marks a draft replaced once the answer exists and the narrative was withdrawn", () => {
+    const shortBeats = [narrative("a", "我先查一下数据。"), stepBeat("q"), narrative("b", "初步结论……"), stepBeat("review")];
+    const shortSteps = [view("q", "bi_query"), view("review", "review_delivery")];
+    const withdrawn: FoldAnswer = { hasAnswer: true, superseded: true, repeatsAnswer: () => false, settled: false };
+    const { notes, interim } = foldNarrative(shortBeats, shortSteps, withdrawn);
+    expect(notes.map((note) => note.replaced)).toEqual([true]);
+    // The withdrawn flag concerns the answer: the lead-in stays interim text.
+    expect(interim.has(shortBeats[0])).toBe(true);
+    // Settled, the lead-in folds as an ordinary note; the flag still only replaces the draft.
+    expect(foldNarrative(shortBeats, shortSteps, { ...withdrawn, settled: true }).notes.map((note) => note.replaced)).toEqual([false, true]);
     // Before the answer starts nothing is replaced yet.
-    expect(foldNarrative(beats, steps, { ...withdrawn, hasAnswer: false }).notes.map((note) => note.replaced)).toEqual([false, false]);
+    expect(foldNarrative(shortBeats, shortSteps, { ...withdrawn, hasAnswer: false }).notes.map((note) => note.replaced)).toEqual([false]);
   });
 
-  it("marks any note that repeats the answer as replaced", () => {
-    const beats = [narrative("a", "门店 A 营业额最高。"), stepBeat("q")];
-    const repeats: FoldAnswer = { hasAnswer: true, superseded: false, repeatsAnswer: (beat) => beat.text.includes("门店 A") };
-    expect(foldNarrative(beats, [view("q", "bi_query")], repeats).notes[0].replaced).toBe(true);
+  it("marks a note that repeats the answer as replaced", () => {
+    const repeats: FoldAnswer = { ...settledAnswer, repeatsAnswer: (beat) => beat.text.includes("门店 A") };
+    const draftBeats = [narrative("a", "门店 A 营业额最高。"), stepBeat("review")];
+    expect(foldNarrative(draftBeats, [view("review", "review_delivery")], repeats).notes[0].replaced).toBe(true);
+    const leadIn = [narrative("a", "门店 A 营业额最高，我再核对一下。"), stepBeat("q")];
+    expect(foldNarrative(leadIn, [view("q", "bi_query")], repeats).notes[0].replaced).toBe(true);
   });
 });
 

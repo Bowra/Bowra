@@ -738,10 +738,21 @@ async def test_shared_page_form_mismatch_explains_recovery_without_retargeting(s
     assert not settings[1] and not settings[2].proposals
 
 
-async def test_form_binding_without_canvas_does_not_invent_canvas_recovery(settings):
+async def test_lead_binding_reads_any_form_but_changes_only_its_own(settings):
+    # A Lead binding names the form to change: other forms stay readable, and changing them is refused with the reason.
+    unbound, _ = await prepare_configuration_agent(context())
+    everything = {form["form_id"] for form in (await call(unbound, "configuration_list", read_skill=False))["forms"]}
     child, _ = await prepare_configuration_agent(context(), form_id="workspace_i18n")
-    error = await call(child, "configuration_read", read_skill=False, form_id="workspace_metadata")
-    assert error == {"ok": False, "error": "configuration_form_not_admitted"}
+    listed = [form["form_id"] for form in (await call(child, "configuration_list", read_skill=False))["forms"]]
+    assert listed[0] == "workspace_i18n" and set(listed) == everything
+    for other in ("workspace_metadata", "user_language"):
+        assert (await call(child, "configuration_read", form_id=other)).get("error") != "configuration_form_not_admitted"
+    error = await call(child, "configuration_propose", read_skill=False, form_id="workspace_metadata", patch={"name": "Renamed"})
+    assert error["ok"] is False and error["error"] == "configuration_form_not_admitted"
+    assert error["bound_form_id"] == "workspace_i18n" and error["requested_form_id"] == "workspace_metadata"
+    assert "not a permission decision" in error["message"] and "can be read here" in error["message"]
+    assert "selected_form_id" not in error and "Canvas" not in error["message"]
+    assert not settings[1] and not settings[2].proposals
 
 
 async def test_disabled_settings_plugin_makes_its_form_unavailable(settings):
@@ -753,10 +764,10 @@ async def test_disabled_settings_plugin_makes_its_form_unavailable(settings):
     child, refusal = await prepare_configuration_agent(team_off, form_id="workspace_i18n")
     assert child is None and refusal["error"] == "configuration_form_unavailable"
 
-    # A personal disable without a preselected form: the form tools refuse that domain only.
-    mine_off = context()
-    mine_off.resource_disable_state = DisableState(user_builtin_plugins=frozenset({"settings-language-preferences"}))
-    child, _ = await prepare_configuration_agent(mine_off)
+    # Without a preselected form the form tools refuse the turned-off domain only.
+    language_off = context()
+    language_off.resource_disable_state = DisableState(team_builtin_plugins=frozenset({"settings-language-preferences"}))
+    child, _ = await prepare_configuration_agent(language_off)
     assert (await call(child, "configuration_read", form_id="user_language"))["error"] == "configuration_form_unavailable"
     assert (await call(child, "configuration_read", form_id="workspace_i18n")).get("ok") is True
     assert not writer.proposals and not applied and current["week_start_day"] == "monday"
@@ -1187,8 +1198,10 @@ def test_spawn_form_guidance_tracks_domain_catalog(monkeypatch):
     selector = registry.get("subagent_spawn").schema.input_schema["properties"]["configuration_form_id"]
 
     assert set(selector["enum"]) == set(DOMAINS)
+    # Each line names the form's page, so forms sharing one (both run-limit forms on /team/settings/run-limits/) show as such.
     for form_id, domain in DOMAINS.items():
-        assert f"{form_id}: {domain.description}" in selector["description"]
+        assert f"{form_id} (page {domain.page}): {domain.description}" in selector["description"]
+    assert "Forms that list the same page appear together on that settings page." in selector["description"]
 
 
 @pytest.mark.parametrize("form_id,fields", [("workspace_i18n", "default_data_language, week_start_day"), ("workspace_metadata", "description, name")])
@@ -1328,3 +1341,65 @@ async def test_configuration_empty_closeout_respects_the_runtime_decision_budget
     assert len(router.requests) == 2 and not result.ok
     assert result.stop_reason == "step_limit"
     assert not settings[1] and not settings[2].proposals
+
+
+async def test_lead_surfaces_membership_preview_issue_from_configuration_agent(settings, tmp_path):
+    from bowhead_core.tool_registry import ToolSpec
+    from bowhead_router.types import ToolSchema
+
+    message = "No membership changes were prepared. Row 76 needs a valid email address."
+
+    async def preview_tool(_args, _ctx):
+        return {"ok": True, "status": "no_changes", "issues": [{"line": 76, "code": "invalid_email"}]}
+
+    adapter = StreamingToolAdapter(provider_name="mock")
+    adapter.scripted_responses = [
+        LLMResponse(
+            content="",
+            tool_calls=[
+                ToolCall(
+                    id="delegate",
+                    name="subagent_spawn",
+                    arguments={
+                        "profile": AGENT_NAME,
+                        "task": "Review membership import.",
+                        "required_source_urls": [],
+                    },
+                )
+            ],
+        ),
+        LLMResponse(content="", tool_calls=[ToolCall(id="preview", name="membership_import_preview", arguments={})]),
+        LLMResponse(content="", tool_calls=[ToolCall(id="finish", name=TOOL_SUBMIT, arguments={"message": message})]),
+    ]
+    providers = ProviderRegistry()
+    providers.load([ProviderConfig(name="mock", type="mock")])
+    providers._adapters["mock"] = adapter
+    router = Router(providers)
+    for role in ("lead", "analyst"):
+        router.bind(AgentBinding(agent_type=role, primary=("mock", "model")))
+    registry = build_default_registry()
+    register_config_copilot_chat_tools(registry, configuration_access_resolver=access)
+    register_subagent_tool(registry)
+    registry.register(
+        ToolSpec(
+            schema=ToolSchema(name="membership_import_preview", description="Review a membership import.", input_schema={"type": "object"}),
+            handler=preview_tool,
+            allowed_for_roles=frozenset({"analyst"}),
+        )
+    )
+    lead = context()
+    fixture = await _setup(tmp_path)
+    lead.user_id = fixture.member_id
+    lead.member_uid = fixture.member_id
+    lead.team_id = fixture.team_id
+    lead.workspace_id = fixture.workspace_id
+    lead.turn_id = fixture.turn_id
+    lead.access_control_store = AccessControlStore(fixture.db_path)
+    runner = SubagentRunner(router=router, tool_registry=registry, team_subagent_store=fixture.users)
+    lead.subagent_runner = runner
+
+    result = await runner.run(
+        profile_name="lead", task="Review membership import.", parent_turn_id=lead.turn_id, parent_bus=lead.parent_bus, parent_ctx=lead
+    )
+    assert result.ok and result.final_answer == message
+    assert not any(event.event_type == "config.lite_propose" for event in lead.parent_bus.snapshot())

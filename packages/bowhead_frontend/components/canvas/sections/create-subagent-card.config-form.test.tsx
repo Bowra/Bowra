@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { renderIntl } from "@/__tests__/intl-render";
-import type { CanvasDraftSuggestion } from "@/lib/subagent-drafts-api";
+import zhMessages from "@/messages/zh-CN.json";
+import { formatSavedTime } from "@/components/canvas/object/toolbar";
+import type { CanvasDraftSuggestion, ManualSubagentDraftDetail } from "@/lib/subagent-drafts-api";
 
-// IA P3 F4: with FEATURE_AGENT_CREATE_CONFIG_FORM the Canvas creation section renders the Configure form in its new
-// mode; the draft, autosave and creation stay the card's. Off, the card is unchanged (create-subagent-card.test.tsx).
+// IA P3 F4: wherever the release bar is on (Configure shows the same form), the Canvas creation section renders the
+// Configure form in its new mode; the draft, autosave and creation stay the card's. With the release bar off, the card is
+// unchanged (create-subagent-card.test.tsx).
 
 vi.mock("@/lib/team-plugins-api", () => ({ listTeamPlugins: vi.fn(async () => []) }));
 const getToolsCatalogMock = vi.fn();
 const saveManualDraftMock = vi.fn();
+const getManualDraftMock = vi.fn();
 const getAgentAuthoringCatalogMock = vi.fn();
 vi.mock("@/lib/agents-api", () => ({
   getAgentAuthoringCatalog: () => getAgentAuthoringCatalogMock(),
@@ -35,14 +39,14 @@ vi.mock("@/lib/subagent-drafts-api", () => ({
   },
   createManualSubagentDraft: vi.fn(),
   saveManualSubagentDraft: (...a: unknown[]) => saveManualDraftMock(...a),
-  getManualSubagentDraft: vi.fn(),
+  getManualSubagentDraft: (...a: unknown[]) => getManualDraftMock(...a),
   validateManualSubagentDraft: vi.fn(),
   createSubagentFromManualDraft: vi.fn(),
 }));
 
-import { CreateSubagentCard } from "./create-subagent-card";
-import { validateManualSubagentDraft, createSubagentFromManualDraft } from "@/lib/subagent-drafts-api";
-import { setAgentCreateConfigFormCapabilityForTest } from "@/lib/use-agent-create-config-form-capability";
+import { CreateSubagentCard, type AgentDraftEditorPort } from "./create-subagent-card";
+import { validateManualSubagentDraft, createSubagentFromManualDraft, SubagentDraftApiError } from "@/lib/subagent-drafts-api";
+import { setAgentReleaseBarCapabilityForTest } from "@/lib/use-agent-release-bar-capability";
 
 const HASH = `sha256:${"a".repeat(64)}`;
 const CATALOG = {
@@ -69,21 +73,21 @@ const DRAFT = {
 const EMPTY = { ...DRAFT, purpose: "", definition: {} };
 
 beforeEach(() => {
-  setAgentCreateConfigFormCapabilityForTest(true);
+  setAgentReleaseBarCapabilityForTest(true);
   getToolsCatalogMock.mockResolvedValue({ team_tools: [{ tool_name: "teammcp.crm.lookup", operation_id: "lookup", description: "Read records", method: "GET", path: "/crm", is_write: false, risk: "read", selectable: true, locked_reason: null }], native_tools: ["bi_query"], text_only_allowed: false });
   getAgentAuthoringCatalogMock.mockResolvedValue(CATALOG);
   saveManualDraftMock.mockImplementation(async (_draft, purpose, definition) => ({ ...DRAFT, version: 2, etag: 'W/"sad_form:2"', purpose, definition }));
 });
 
 afterEach(() => {
-  setAgentCreateConfigFormCapabilityForTest(null);
+  setAgentReleaseBarCapabilityForTest(null);
   cleanup();
   vi.clearAllMocks();
 });
 
 const sectionTitles = () => [...document.querySelectorAll(".am-config-disclosure-toggle strong")].map((node) => node.textContent);
 
-describe("creation section with the Configure form (switch on)", () => {
+describe("creation section with the Configure form (release bar on)", () => {
   it("renders the Configure form in new mode", async () => {
     renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={DRAFT} onClose={vi.fn()} />);
     expect(await screen.findByRole("textbox", { name: "展示名称" })).toHaveProperty("value", "Sales helper");
@@ -111,6 +115,10 @@ describe("creation section with the Configure form (switch on)", () => {
     expect(await within(uses).findByText("团队连接")).toBeTruthy();
     await waitFor(() => expect(saveManualDraftMock).toHaveBeenLastCalledWith(expect.anything(), expect.anything(),
       expect.objectContaining({ tool_refs: ["bi_query", "teammcp.crm.lookup"], team_tool_connections: ["crm"] }), false), { timeout: 2500 });
+    // Removing the connection removes its Tools and the connection together.
+    fireEvent.click(within(uses).getByRole("button", { name: "移除 CRM" }));
+    await waitFor(() => expect(saveManualDraftMock).toHaveBeenLastCalledWith(expect.anything(), expect.anything(),
+      expect.not.objectContaining({ team_tool_connections: expect.anything() }), false), { timeout: 2500 });
   });
 
   it("names each missing field under it when 创建私有智能体 is clicked", async () => {
@@ -163,9 +171,56 @@ describe("creation section with the Configure form (switch on)", () => {
   });
 });
 
-describe("creation section with the switch off", () => {
+describe("saves and conflicts in the creation section (IA P3 §8.2 U2, U4)", () => {
+  const WRITTEN = { ...DRAFT, updated_at: "2026-12-06T01:05:00Z" };
+  const savedText = (at: string | number) => `已保存 ${formatSavedTime(at, "zh-CN")}`;
+
+  it("names the conflict without blaming the chat and shows no second notice beside the per-field choice", async () => {
+    // Another window saved the draft meanwhile; the browser cannot tell where the change came from.
+    const latest = { ...WRITTEN, version: 2, etag: 'W/"sad_form:2"', updated_at: "2026-12-06T02:17:00Z", definition: { ...DRAFT.definition, description: "只分析本周销售" } };
+    saveManualDraftMock.mockRejectedValueOnce(new SubagentDraftApiError(409, "subagent_draft_version_conflict", "version changed"));
+    getManualDraftMock.mockResolvedValue(latest);
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={WRITTEN} onClose={vi.fn()} />);
+    expect(await screen.findByText(savedText(WRITTEN.updated_at))).toBeTruthy();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "一句话介绍" }), { target: { value: "分析每周销售" } });
+    const resolver = await screen.findByRole("region", { name: "这份草稿刚在别处更新" }, { timeout: 2500 });
+    expect(within(resolver).getByText(zhMessages.create_subagent.conflict_description)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(zhMessages.create_subagent.draft_chat_conflict)).toBeNull());
+
+    fireEvent.click(within(resolver).getByRole("radio", { name: "用最新的" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认选择" }));
+    // Taking the latest version leaves nothing to save: the time is when that version was written.
+    expect(await screen.findByText(savedText(latest.updated_at))).toBeTruthy();
+    expect(screen.queryByText(zhMessages.create_subagent.draft_chat_conflict)).toBeNull();
+    expect(saveManualDraftMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves 已保存 HH:MM when a suggestion is applied", async () => {
+    getManualDraftMock.mockResolvedValue(WRITTEN);
+    const controllerRef: { current: AgentDraftEditorPort | null } = { current: null };
+    renderIntl(<CreateSubagentCard unifiedDraftEnabled continuous presentation="canvas" manualDraft={WRITTEN} controllerRef={controllerRef} onClose={vi.fn()} />);
+    expect(await screen.findByText(savedText(WRITTEN.updated_at))).toBeTruthy();
+
+    const appliedAt = Date.parse("2026-12-06T03:42:00Z");
+    const now = vi.spyOn(Date, "now").mockReturnValue(appliedAt);
+    try {
+      await act(async () => {
+        await controllerRef.current!.mutate(async (latest: ManualSubagentDraftDetail) => ({
+          ...latest, version: 2, etag: 'W/"sad_form:2"', definition: { ...latest.definition, description: "分析每周销售并写报告" },
+        }));
+      });
+    } finally {
+      now.mockRestore();
+    }
+    expect(screen.getByText(savedText(appliedAt))).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "一句话介绍" })).toHaveProperty("value", "分析每周销售并写报告");
+  });
+});
+
+describe("creation section with the release bar off", () => {
   it("keeps the F1–F3 card and its 管理智能体 receipt action", async () => {
-    setAgentCreateConfigFormCapabilityForTest(false);
+    setAgentReleaseBarCapabilityForTest(false);
     const reviewed = { ...DRAFT, actions: { ...DRAFT.actions, create: true } };
     vi.mocked(validateManualSubagentDraft).mockResolvedValue(reviewed);
     vi.mocked(createSubagentFromManualDraft).mockResolvedValue({ definition_id: "osa_created", replayed: false } as never);

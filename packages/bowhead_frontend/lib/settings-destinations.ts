@@ -158,7 +158,7 @@ const TEAM_TABS: ReadonlySet<SettingsTabId> = new Set([
 ]);
 /**
  * Team tabs that have their own route rather than a `teamSettingsPath` segment, mapped to that route's segment.
- * The Team Plugins tab keeps its `capabilities` id; its page lives at `/team/settings/plugins/`.
+ * The Team Plugins tab keeps its `capabilities` id; `/team/settings/plugins/` redirects to the Plugins list's Team group.
  */
 const TEAM_OWN_ROUTE_SEGMENTS: Partial<Record<SettingsTabId, string>> = {
   tools: "tools",

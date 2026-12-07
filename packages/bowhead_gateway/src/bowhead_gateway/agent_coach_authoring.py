@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import aiosqlite
@@ -26,7 +27,42 @@ from bowhead_gateway.routes.team_subagent_drafts import _draft_store
 from bowhead_gateway.subagent_draft_chat_editor import SubagentDraftChatEditor
 
 if TYPE_CHECKING:
+    from bowhead_gateway.agent_authoring_dependencies import TeamConnectionTools
     from bowhead_gateway.agent_coach_resources import AgentCoachResources
+
+
+def _sets_tool_refs(operation: Any) -> bool:
+    return isinstance(operation, Mapping) and operation.get("path") == "/definition/tool_refs" and operation.get("op") in {"add", "replace"}
+
+
+@dataclass
+class _CompleteToolConnections:
+    """Completes every operation that sets ``/definition/tool_refs`` against the document the change applies to.
+
+    The proposal store calls it with that base document, also for a replay, so a completed request compares equal to
+    the stored one. ``expanded`` names what the last call added.
+    """
+
+    tools: TeamConnectionTools
+    expanded: list[dict[str, Any]] = field(default_factory=list)
+
+    def __call__(self, base: Mapping[str, Any], patch: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], ...]:
+        from bowhead_core.agent_revision_store import selection_tool_refs
+
+        baseline = selection_tool_refs(base.get("definition") or {})
+        added: dict[str, list[str]] = {}
+        completed = []
+        for operation in patch:
+            if _sets_tool_refs(operation):
+                value, expanded = self.tools.complete(operation["value"], baseline)
+                if expanded:
+                    operation = {**operation, "value": value}
+                for item in expanded:
+                    refs = added.setdefault(item["connection_id"], [])
+                    refs.extend(ref for ref in item["added_tool_refs"] if ref not in refs)
+            completed.append(operation)
+        self.expanded = [{"connection_id": connection, "added_tool_refs": refs} for connection, refs in added.items()]
+        return tuple(completed)
 
 
 @dataclass(frozen=True)
@@ -95,6 +131,35 @@ class AgentCoachAuthoring:
         await adapter._current(check_version=False)
         return adapter
 
+    async def _tool_connections(self, operations: list[dict]) -> _CompleteToolConnections | None:
+        """The completion for the team connections that the change's Tool selections name, if any."""
+        from bowhead_core.subagent_authoring_catalog import SubagentAuthoringCatalogService
+
+        from bowhead_gateway._entitlement_gate import is_feature_licensed_request
+        from bowhead_gateway.agent_authoring_dependencies import team_connection_tools
+
+        refs = [ref for operation in operations if _sets_tool_refs(operation) and isinstance(operation["value"], list) for ref in operation["value"]]
+        if not refs:
+            return None
+        resource = self.resources
+        catalog = await SubagentAuthoringCatalogService().build(
+            store=resource.store,
+            team_id=resource.user.team_id,
+            actor_user_id=resource.user.id,
+            actor_active=True,
+            mcp_entitled=await is_feature_licensed_request(resource.request, "mcp"),
+        )
+        tools = await team_connection_tools(resource, catalog, refs)
+        return _CompleteToolConnections(tools) if tools.offered else None
+
+    @staticmethod
+    def _expanded(completion: _CompleteToolConnections | None) -> tuple[dict[str, Any], str]:
+        """``expanded_connections`` for a result and its fact sentence; both empty when nothing was added."""
+        from bowhead_gateway.agent_authoring_dependencies import expanded_connections_fact
+
+        expanded = completion.expanded if completion is not None else []
+        return ({"expanded_connections": expanded} if expanded else {}), expanded_connections_fact(expanded)
+
     @staticmethod
     def _baseline(target: dict[str, Any]) -> AgentProposalBaseline:
         return AgentProposalBaseline(target["working_copy_id"], target["version"], target["base_release_id"])
@@ -146,6 +211,7 @@ class AgentCoachAuthoring:
         from bowhead_gateway.builtin_plugin_fields import expand_selected_builtin_plugins
 
         store = AgentChangeProposalStore(resource.store.db_path)
+        completion = await self._tool_connections(operations)
         args = {
             "team_id": resource.user.team_id,
             "agent_id": target["agent_id"],
@@ -156,6 +222,7 @@ class AgentCoachAuthoring:
             "suggested_cases": suggested_cases,
             "authorize": self._authorize_agent,
             "include_candidate": True,
+            "complete_operations": completion,
         }
         result = await store.preview(**args)
         candidate = result.pop("candidate_document")
@@ -191,10 +258,13 @@ class AgentCoachAuthoring:
         if candidate_digest(after["candidate_document"]) != candidate_digest(candidate):
             raise ValueError("agent_working_copy_version_conflict")
         await resource._access()
+        expanded, fact = self._expanded(completion)
         return {
             "ok": True,
             "target": target,
             **result,
+            **expanded,
+            **({"message": fact} if fact else {}),
             "safety_check": "not_run",
             "evaluation": "not_run",
             "dependency_validation": {key: value for key, value in dependency.items() if key not in {"effective_tool_refs", "skill_grants"}},
@@ -249,6 +319,7 @@ class AgentCoachAuthoring:
                 }
             from bowhead_gateway.routes.agents import _revision_store
 
+            completion = await self._tool_connections(operations)
             revisions = await _revision_store(resource.request, user=resource.user, store=resource.store)
             proposal, version, written = await AgentChangeProposalStore(resource.store.db_path, revision_store=revisions).create_applied(
                 team_id=resource.user.team_id,
@@ -269,6 +340,7 @@ class AgentCoachAuthoring:
                     **({"resource_context": resource_context} if resource_context is not None else {}),
                 },
                 validate_candidate=validate_candidate if resource_context is not None else None,
+                complete_operations=completion,
             )
         except AgentRevisionForbiddenError as exc:
             if exc.code != "agent_owner_required":
@@ -285,8 +357,10 @@ class AgentCoachAuthoring:
         release_as = f"v{released + 1}" if released is not None else None
         draft = f"The change is in the draft (based on {based_on}); {based_on} is unchanged." if based_on else "The change is in the draft."
         release = f" To make it available, the user presses Release as {release_as} on the Release tab." if release_as else ""
+        expanded, fact = self._expanded(completion)
         return {
             **self._proposal_receipt(proposal),
+            **expanded,
             "effect": "draft_updated",
             "applied_by_this_call": written,
             "proposal_id": proposal.id,
@@ -299,7 +373,8 @@ class AgentCoachAuthoring:
             "test_change": {"kind": "accepted_agent_proposal", "agent_id": target["agent_id"], "proposal_id": proposal.id},
             "message": f"{draft} Nothing is released. The user can undo each changed field in Configure.{release} "
             "Use the returned target for any further edit in this Turn. To test the change, call agent_ci_request once with "
-            "test_change as its target after your last write. Never show working_copy_version, IDs or field names to the user.",
+            "test_change as its target after your last write. Never show working_copy_version, IDs or field names to the user."
+            + (f" {fact}" if fact else ""),
         }
 
     async def _released_sequence(self, agent_id: str) -> int | None:

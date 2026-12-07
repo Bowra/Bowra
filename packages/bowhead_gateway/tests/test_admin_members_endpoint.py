@@ -10,12 +10,12 @@ import aiosqlite
 import pytest
 from bowhead_core.access_control import AccessControlStore
 from bowhead_core.public_entries import PublicEntry, PublicEntryStore
+from bowhead_core.space_governance import SpaceGovernanceError
 from bowhead_core.team_subagent_store import TeamSubagentStore
 from bowhead_core.user_store import (
     MemberDeactivationResult,
     TeamOwnerTransferError,
     UserStore,
-    WorkspaceTeamMismatchError,
     _now,
     hash_password,
 )
@@ -1421,10 +1421,10 @@ async def test_workspace_grant_upsert_returns_stable_team_mismatch(
     await _seed_workspace(store, "ws_people")
     jwt = _jwt("u_creator", SECRET)
 
-    async def fail_add_member(**kwargs):
-        raise WorkspaceTeamMismatchError
+    async def fail_grant(*args, **kwargs):
+        raise SpaceGovernanceError("inactive_member")
 
-    monkeypatch.setattr(store, "add_member", fail_add_member)
+    monkeypatch.setattr(store, "change_managed_space_membership", fail_grant)
     response = client.put(
         "/api/v1/admin/members/u_member/workspace-grants",
         json={"workspace_id": "ws_people", "role": "viewer"},
@@ -2261,3 +2261,1065 @@ async def test_team_member_imported_account_can_sign_in_with_sso(client, store, 
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {callback.cookies['bowhead_jwt']}"})
     assert me.status_code == 200, me.text
     assert me.json()["id"] == user.id and me.json()["team_id"] == "team_g5"
+
+
+async def test_team_member_import_commits_next_space_after_single_grant_failure(client, store, monkeypatch):
+    client.app.state.deployment_mode = "saas"
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store)
+    await _seed_workspace(store, "ws_support", name="Support")
+    real_grant = store.add_import_space_grant
+    called = []
+
+    async def fail_first(*args):
+        called.append(args[3])
+        if len(called) == 1:
+            raise SpaceGovernanceError("space_write_failed")
+        return await real_grant(*args)
+
+    monkeypatch.setattr(store, "add_import_space_grant", fail_first)
+    response = client.post(
+        "/api/v1/admin/members/import/apply?team_id=team_g5&file_format=csv",
+        headers={"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"},
+        content=b"Email,Space\nnew@t.com,People Space; Support\n",
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["counts"]["created"] == 1
+    assert response.json()["counts"]["skipped_spaces"] == 1
+    assert {space["status"] for space in response.json()["rows"][0]["spaces"]} == {"space_write_failed", "space_added"}
+    target = await store.get_user_by_email("new@t.com")
+    assert await store.get_member_role(called[0], target.id) is None
+    assert await store.get_member_role(called[1], target.id) == "viewer"
+
+
+@pytest.mark.parametrize(
+    "mode, expected_actions", [("add", ["space_member_add"]), ("sync", ["space_member_add", "space_member_remove", "space_member_remove"])]
+)
+async def test_configuration_membership_applies_reviewed_diff_and_replays_receipt(client, store, mode, expected_actions):
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_gateway.configuration_membership import FORM, ImportInput, _card_row, _import_plan
+    from bowhead_gateway.routes import config_proposals
+    from bowhead_gateway.teams.member_import import read_import_rows
+
+    client.app.state.deployment_mode = "saas"
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_member", "member@t.com")
+    for key in "abcd":
+        await _seed_workspace(store, "ws_" + key, name=key.upper())
+    for key, role in (("b", "member"), ("c", "admin"), ("d", "viewer")):
+        await store.add_member(workspace_id="ws_" + key, user_id="u_member", role=role)
+    rows = read_import_rows(
+        b"Directory export\nFull name,Work email,Assigned spaces,Unrelated\nMember,member@t.com,A; B,x\nNew,new@t.com,D,x\n",
+        "csv",
+        columns={"email": 2, "nickname": 1, "space": 3},
+        header_line=2,
+    )
+    assert rows[0].line == 3
+    args = ImportInput(artifact_id="art_test", mode=mode)
+    operations, issues, retained = await _import_plan(store, "team_g5", "ws_b", "team", rows, args)
+    assert not issues
+    assert retained == [{"email": "member@t.com", "space": "B", "role": "member"}]
+    assert [row["action"] for row in operations] == [*expected_actions, "team_member_add", "space_member_add"]
+    await client.app.state.config_draft_store.create_lite_proposal(
+        draft_id="ccd_membership",
+        team_id="team_g5",
+        owner_user_id="u_creator",
+        form_id=FORM,
+        workspace_id=None,
+        turn_id=None,
+        session_id=None,
+        rows=[_card_row(operation) for operation in operations],
+        notes={},
+        workspace_name=None,
+    )
+    assert await store.get_member_role("ws_a", "u_member") is None
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    url = "/api/v1/config-proposals/ccd_membership"
+    applied = client.post(url + "/apply", headers=headers)
+    assert applied.status_code == 200, applied.text
+    result = applied.json()["membership_result"]
+    assert result == client.get(url, headers=headers).json()["membership_result"]
+    assert result == client.post(url + "/apply", headers=headers).json()["membership_result"]
+    assert await store.get_member_role("ws_a", "u_member") == "viewer"
+    assert await store.get_member_role("ws_b", "u_member") == "member"
+    assert await store.get_member_role("ws_c", "u_member") == "admin"
+    assert await store.get_member_role("ws_d", "u_member") == (None if mode == "sync" else "viewer")
+    added = await store.get_user_by_email("new@t.com")
+    assert added and await store.get_member_role("ws_d", added.id) == "viewer"
+    if mode == "sync":
+        assert any(row.get("code") == "last_workspace_admin" for row in result["rows"])
+
+
+async def test_membership_tools_filter_scope_and_apply_rechecks_revoked_access(client, store, tmp_path):
+    from io import BytesIO
+
+    import openpyxl
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.artifact_store import ArtifactStore, LocalBackend
+    from bowhead_core.chat_turn_source import ChatTurnUserSource
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_core.configuration_agent import prepare_configuration_agent
+    from bowhead_core.session_store import SessionStore
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+    from bowhead_gateway.routes import config_proposals
+
+    client.app.state.deployment_mode = "saas"
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    await _seed_team(store)
+    await _seed_workspace(store)
+    await _seed_user(store, "u_admin", "space-admin@t.com")
+    await _seed_user(store, "u_member", "member@t.com")
+    await store.add_member(workspace_id="ws_people", user_id="u_admin", role="admin")
+    workbook = openpyxl.Workbook()
+    workbook.active.append(["Company email", "First Space", "Second Space"])
+    workbook.active.append(["member@t.com", "People Space", None])
+    stream = BytesIO()
+    workbook.save(stream)
+    workbook.close()
+    artifacts = ArtifactStore(str(store.db_path), LocalBackend(tmp_path / "attachments"))
+    await artifacts.initialize()
+    sessions = SessionStore(store.db_path)
+    await sessions.initialize()
+    await sessions.ensure_session(session_id="s_test", workspace_id="ws_people", user_id="u_admin")
+    artifact = await artifacts.put_bytes(
+        content=stream.getvalue(),
+        filename="directory.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        created_by="u_admin",
+        workspace_id="ws_people",
+    )
+    source = ChatTurnUserSource(
+        turn_id="t_test",
+        session_id="s_test",
+        workspace_id="ws_people",
+        user_id="u_admin",
+        user_text="Should I add only or synchronize?",
+        attachment_ids=(artifact.id,),
+        attachment_refs=(),
+        parts=None,
+    )
+    await sessions.record_turn(turn_id=source.turn_id, session_id=source.session_id, user_text=source.user_text, user_source=source)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    common = {
+        "role": "lead",
+        "team_id": "team_g5",
+        "workspace_id": "ws_people",
+        "session_id": "s_test",
+        "turn_id": "t_test",
+        "parent_bus": SimpleNamespace(emit=emit),
+    }
+    common.update(session_store=sessions, artifact_store=artifacts)
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    spec = registry.get("space_member_add")
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        member, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_member", **common))
+        assert not await spec.runtime_access(member)
+        admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_admin", **common))
+        assert set(await spec.runtime_access(admin)) == {
+            "space_member_add",
+            "space_member_remove",
+            "space_member_list",
+            "membership_batch",
+            "membership_import_preview",
+        }
+        assert (await registry.get("team_member_remove").handler({"email": "member@t.com"}, admin))["error"] == "membership_access_denied"
+        preview = registry.get("membership_import_preview")
+        assert (await preview.handler({"artifact_id": "art_unrelated", "mode": "add"}, admin))["error"] == "membership_attachment_unavailable"
+        assert (await preview.handler({"mode": "add"}, admin))["error"] == "membership_import_mode_confirmation_required"
+        await sessions.complete_turn(
+            turn_id=source.turn_id, intent=None, final_answer="Add only or synchronize?", tokens_input=0, tokens_output=0, cost_usd=0.0
+        )
+        await sessions.finalize_turn(session_id=source.session_id, current_turn_id=source.turn_id, next_turn_id=None)
+        await sessions.record_turn(turn_id="t_sync", session_id=source.session_id, user_text="请用配置智能体按表同步空间归属。")
+        sync, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_admin", **{**common, "turn_id": "t_sync"}))
+        mismatch = await preview.handler({"mode": "add"}, sync)
+        assert mismatch["error"] == "membership_import_mode_mismatch"
+        assert mismatch["required_mode"] == "sync"
+        assert not events
+        assert (await preview.handler({"mode": "sync"}, sync))["error"] == "membership_access_denied"
+        await sessions.complete_turn(
+            turn_id="t_sync", intent=None, final_answer="Ask a Team administrator.", tokens_input=0, tokens_output=0, cost_usd=0.0
+        )
+        await sessions.finalize_turn(session_id=source.session_id, current_turn_id="t_sync", next_turn_id=None)
+        await sessions.record_turn(turn_id="t_followup", session_id=source.session_id, user_text="Add only")
+        followup, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_admin", **{**common, "turn_id": "t_followup"}))
+        prepared = await preview.handler({"mode": "add", "columns": {"email": 1}, "space_columns": [2, 3]}, followup)
+        assert prepared["status"] == "awaiting_confirmation", prepared
+        assert prepared["mode"] == "add"
+        assert len(events) == 1
+        assert await store.get_member_role("ws_people", "u_member") is None
+        await store.update_member_role("ws_people", "u_admin", "member")
+        result = client.post(
+            f"/api/v1/config-proposals/{prepared['proposal_id']}/apply", headers={"Authorization": f"Bearer {_jwt('u_admin', SECRET)}"}
+        )
+        assert result.status_code == 403, result.text
+        assert await store.get_member_role("ws_people", "u_member") is None
+    finally:
+        reset_current_peer_name(peer)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("请按照这个文件进行同步，找不到的空间不用处理。", "sync"),
+        ("现在请按照已上传的这个 Excel 文件进行同步。", "sync"),
+        ("请根据这份刚上传的 Excel 表格同步。", "sync"),
+        ("请依据已经上传的该 CSV 文件来同步。", "sync"),
+        ("Synchronize using this file.", "sync"),
+        ("不要按照这个文件进行同步。", None),
+        ("不要按照已上传的这个 Excel 文件进行同步，只添加。", None),
+        ("可以根据这个已上传的 Excel 文件来同步吗", None),
+        ("按照已上传的这个 Excel 文件进行同步，还是只添加？", None),
+    ],
+)
+def test_membership_import_mode_distinguishes_sync_from_its_qualifiers(message, expected):
+    from bowhead_gateway.configuration_membership import _confirmed_import_mode
+
+    assert _confirmed_import_mode([message]) == expected
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+async def test_membership_preview_detects_the_user_sync_request_and_workbook_layout(client, store, tmp_path, ambiguous):
+    import json
+    from io import BytesIO
+
+    import openpyxl
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.artifact_store import ArtifactStore, LocalBackend
+    from bowhead_core.chat_turn_source import ChatTurnUserSource
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_core.configuration_agent import TOOL_SUBMIT, prepare_configuration_agent, register_configuration_agent_tools
+    from bowhead_core.session_store import SessionStore
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+
+    await _seed_team(store)
+    await _seed_workspace(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    artifacts = ArtifactStore(str(store.db_path), LocalBackend(tmp_path / "attachments"))
+    sessions = SessionStore(store.db_path)
+    await artifacts.initialize()
+    await sessions.initialize()
+    await sessions.ensure_session(session_id="s_import", workspace_id="ws_people", user_id="u_creator")
+
+    workbook = openpyxl.Workbook()
+    workbook.active.title = "System Export"
+    workbook.active.append(["用户名称", "登录名", "空间配置", "邮箱", *([] if ambiguous else ["初始密码", "手机号"])])
+    workbook.active.append(["Other person", "other", "Other Space", "other@example.com"])
+    workbook.create_sheet("Summary").append(["空间", "合计"])
+    workbook.create_sheet("Blank Template").append(["邮箱", "空间"])
+    roster = workbook.create_sheet("Import Roster")
+    roster.append(["Member roster"])
+    roster.append(["用户名称", "登录名", "空间配置", "邮箱"])
+    roster.append(["First", "first", "CM", "first@example.com"])
+    roster.append(["Second", "second", "cm", "second@example.com"])
+    roster.append(["Invalid", "invalid", "CM", "invalid"])
+    stream = BytesIO()
+    workbook.save(stream)
+    workbook.close()
+    artifact = await artifacts.put_bytes(
+        content=stream.getvalue(),
+        filename="directory.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        created_by="u_creator",
+        workspace_id="ws_people",
+    )
+    source = ChatTurnUserSource(
+        turn_id="t_import",
+        session_id="s_import",
+        workspace_id="ws_people",
+        user_id="u_creator",
+        user_text="现在请按照已上传的这个 Excel 文件进行同步。",
+        attachment_ids=(artifact.id,),
+        attachment_refs=(),
+        parts=None,
+    )
+    await sessions.record_turn(turn_id=source.turn_id, session_id=source.session_id, user_text=source.user_text, user_source=source)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    common = {
+        "role": "lead",
+        "team_id": "team_g5",
+        "workspace_id": "ws_people",
+        "session_id": "s_import",
+        "user_id": "u_creator",
+        "parent_bus": SimpleNamespace(emit=emit),
+        "language_context": SimpleNamespace(output_language="zh-CN"),
+        "session_store": sessions,
+        "artifact_store": artifacts,
+    }
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    register_configuration_agent_tools(registry)
+    tool = registry.get("membership_import_preview")
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        ctx, _ = await prepare_configuration_agent(SimpleNamespace(**common, turn_id=source.turn_id))
+        result = await tool.handler({}, ctx)
+        if ambiguous:
+            assert result["error"] == "membership_import_sheet_ambiguous"
+            assert result["worksheets"] == ["System Export", "Import Roster"]
+            guessed = await tool.handler({"sheet": "System Export", "columns": {"email": 4, "space": 3}}, ctx)
+            assert guessed["error"] == "membership_import_sheet_ambiguous"
+            assert not events
+            await sessions.complete_turn(
+                turn_id=source.turn_id, intent=None, final_answer="Which worksheet?", tokens_input=0, tokens_output=0, cost_usd=0.0
+            )
+            await sessions.finalize_turn(session_id=source.session_id, current_turn_id=source.turn_id, next_turn_id=None)
+            await sessions.record_turn(turn_id="t_choice", session_id=source.session_id, user_text="用 Import Roster 这张表。")
+            ctx, _ = await prepare_configuration_agent(SimpleNamespace(**common, turn_id="t_choice"))
+            result = await tool.handler({"sheet": "Import Roster"}, ctx)
+        assert result["status"] == "no_changes", result
+        assert result["mode"] == "sync"
+        assert result["source_sheet"] == "Import Roster"
+        assert result["source_columns"] == {"nickname": [1], "space": [3], "email": [4]}
+        assert result["source_records"] == 3
+        assert result["missing_spaces"] == [{"name": "CM", "rows": 2}]
+        assert result["issue_count"] == 3
+        assert [(i["line"], i["code"]) for i in result["issues"] if i["code"] == "invalid_email"] == [(5, "invalid_email")]
+        assert len(events) == 1 and not events[0].payload["rows"]
+        assert json.loads(events[0].payload["notes"]["membership_review"])["missing_spaces"] == result["missing_spaces"]
+        reply = await registry.get(TOOL_SUBMIT).handler({"message": "同步待确认，请点击应用。"}, ctx)
+        assert "另有 1 个空间未匹配" in reply["message"]
+        assert reply["message"].endswith("本次没有可应用的成员变更，详情见预览卡片。")
+        assert reply["__terminal"] is True
+    finally:
+        reset_current_peer_name(peer)
+
+
+@pytest.mark.parametrize("apply_before_reply", [True, False])
+async def test_configuration_space_creation_uses_original_creator_and_current_confirmation(client, store, monkeypatch, apply_before_reply):
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_core.configuration_agent import (
+        TOOL_SUBMIT,
+        configuration_agent_result,
+        prepare_configuration_agent,
+        register_configuration_agent_tools,
+    )
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+    from bowhead_gateway.routes import config_proposals
+
+    from bowhead_core import config_copilot_chat_tools
+
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    monkeypatch.setattr(config_copilot_chat_tools, "_proposal_writer_provider", lambda: client.app.state.config_draft_store)
+    client.app.include_router(config_proposals.router)
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_admin", "space-admin@t.com")
+    await _seed_workspace(store)
+    await store.add_member(workspace_id="ws_people", user_id="u_admin", role="admin")
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    common = {
+        "role": "lead",
+        "team_id": "team_g5",
+        "workspace_id": "ws_people",
+        "session_id": "s_test",
+        "turn_id": "t_test",
+        "parent_bus": SimpleNamespace(emit=emit),
+        "language_context": SimpleNamespace(output_language="zh-CN"),
+    }
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    register_configuration_agent_tools(registry)
+    create = registry.get("space_create")
+    submit = registry.get(TOOL_SUBMIT)
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        space_admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_admin", **common))
+        assert "space_create" not in await create.runtime_access(space_admin)
+        assert (await create.handler({"name": "New Space"}, space_admin))["error"] == "membership_access_denied"
+        owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
+        assert "space_create" in await create.runtime_access(owner)
+        assert (await create.handler({"name": " people SPACE "}, owner))["error"] == "duplicate_workspace_name"
+        assert (await create.handler({"name": " "}, owner))["error"] == "invalid_space_name"
+        review = await create.handler({"name": " New Space "}, owner)
+        assert review["status"] == "awaiting_confirmation"
+        assert events[0].payload["rows"] == [
+            {"field": "membership_space_create", "label": "New Space", "from": None, "to": "space_creator_admin", "from_unset": True}
+        ]
+        assert {s["name"] for s in await store.list_team_workspace_grants_for_user(team_id="team_g5", user_id="u_creator")} == {"People Space"}
+        headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+        url = f"/api/v1/config-proposals/{review['proposal_id']}/apply"
+        stale_message = {"message": "空间待确认，请点击应用。"}
+        if not apply_before_reply:
+            reply = await submit.handler(stale_message, owner)
+            assert reply["message"] == "请查看空间创建卡片上的最新结果。"
+        saved = client.post(url, headers=headers)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["membership_result"]["rows"] == [{"label": "New Space", "status": "space_created"}]
+        if apply_before_reply:
+            reply = await submit.handler(stale_message, owner)
+            assert reply["message"] == "空间已创建，详情见卡片。"
+        assert reply.get("__terminal") is True
+        assert configuration_agent_result(owner)["message"] == reply["message"]
+        assert owner._m137_returned_payload["exec_summary"] == reply["message"]
+        assert client.post(url, headers=headers).json()["replayed"] is True
+        spaces = await store.list_team_workspace_grants_for_user(team_id="team_g5", user_id="u_creator")
+        new_space = next(space for space in spaces if space["name"] == "New Space")
+        assert (new_space["role"], new_space["admin_count"]) == ("admin", 1)
+        assert await store.get_member_role(new_space["workspace_id"], "u_admin") is None
+    finally:
+        reset_current_peer_name(peer)
+
+
+async def test_configuration_space_list_filters_creation_days_and_pages_within_the_team(client, store):
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.configuration_agent import prepare_configuration_agent
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+
+    await _seed_team(store)
+    await _seed_team(store, "team_other")
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_space_admin", "space-admin@t.com")
+    timestamps = [
+        ("ws_before", "A Before", "2026-09-01T15:59:59+00:00", "active", "team_g5"),
+        ("ws_first", "B First", "2026-09-01T16:00:00+00:00", "active", "team_g5"),
+        ("ws_last", "C Last", "2026-09-03T15:59:59+00:00", "archived", "team_g5"),
+        ("ws_after", "D After", "2026-09-03T16:00:00+00:00", "active", "team_g5"),
+        ("ws_other", "E Other Team", "2026-09-02T00:00:00+00:00", "active", "team_other"),
+    ]
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.executemany(
+            "INSERT INTO workspaces(id, name, created_at, status, team_id, updated_at) VALUES (?, ?, ?, ?, ?, '2026-12-07T00:00:00+00:00')",
+            timestamps,
+        )
+        await db.commit()
+    await store.add_member(workspace_id="ws_first", user_id="u_space_admin", role="admin")
+    common = {"role": "lead", "team_id": "team_g5", "workspace_id": "ws_first", "session_id": "s_test", "turn_id": "t_test"}
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    tool = registry.get("space_list")
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        space_admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
+        assert "space_list" not in await tool.runtime_access(space_admin)
+        assert (await tool.handler({}, space_admin))["error"] == "membership_access_denied"
+        owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
+        filters = {"created_from": "2026-09-02", "created_to": "2026-09-03", "timezone": "Asia/Shanghai", "page_size": 1}
+        first = await tool.handler(filters, owner)
+        assert first["timezone"] == "Asia/Shanghai"
+        assert first["items"] == [{"workspace_id": "ws_first", "name": "B First", "created_at": timestamps[1][2], "status": "active"}]
+        assert first["next_cursor"]
+        later = await tool.handler({**filters, "cursor": first["next_cursor"]}, owner)
+        assert [row["workspace_id"] for row in later["items"]] == ["ws_last"]
+        assert later["next_cursor"] is None
+        assert (await tool.handler({**filters, "created_to": "2026-09-02", "cursor": first["next_cursor"]}, owner))[
+            "error"
+        ] == "cursor_filter_mismatch"
+        assert (await tool.handler({**filters, "timezone": "Not/A_Zone"}, owner))["error"] == "invalid_space_timezone"
+        assert (await tool.handler({**filters, "created_to": "2026-09-01"}, owner))["error"] == "invalid_space_date_range"
+        archived = await tool.handler({**filters, "status": "archived"}, owner)
+        assert [row["workspace_id"] for row in archived["items"]] == ["ws_last"]
+    finally:
+        reset_current_peer_name(peer)
+
+
+async def test_configuration_space_archive_is_confirmed_once_and_reports_each_result(client, store):
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_core.configuration_agent import TOOL_SUBMIT, prepare_configuration_agent, register_configuration_agent_tools
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+    from bowhead_gateway.routes import config_proposals
+
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_space_admin", "space-admin@t.com")
+    for key, name in (("a", "Keep marker (勿删)"), ("b", "Revised"), ("c", "Next Space"), ("d", "Already archived")):
+        await _seed_workspace(store, f"ws_{key}", name=name)
+    await store.add_member(workspace_id="ws_b", user_id="u_space_admin", role="admin")
+    await store.archive_governed_workspace(team_id="team_g5", actor_user_id="u_creator", workspace_id="ws_d", expected_revision=1)
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    events, paused = [], []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    async def pause(workspace_id, *, reason):
+        paused.append((workspace_id, reason))
+        return 1
+
+    client.app.state.scheduled_store = SimpleNamespace(pause_active_for_workspace=pause)
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    register_configuration_agent_tools(registry)
+    tool = registry.get("space_archive")
+    common = {
+        "role": "lead",
+        "team_id": "team_g5",
+        "workspace_id": "ws_b",
+        "session_id": "s_test",
+        "turn_id": "t_test",
+        "parent_bus": SimpleNamespace(emit=emit),
+        "language_context": SimpleNamespace(output_language="en-US"),
+    }
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        space_admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
+        assert "space_archive" not in await tool.runtime_access(space_admin)
+        assert (await tool.handler({"space_ids": "ws_b"}, space_admin))["error"] == "membership_access_denied"
+        owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
+        preview = await tool.handler({"space_ids": ["ws_a", "ws_b", "ws_c", "ws_d", "ws_missing", "ws_a"]}, owner)
+        assert preview["status"] == "awaiting_confirmation"
+        assert len(events) == 1
+        assert [row["label"] for row in events[0].payload["rows"]] == ["Keep marker (勿删) · ws_a", "Revised · ws_b", "Next Space · ws_c"]
+        assert {issue["code"] for issue in preview["issues"]} == {"space_already_archived", "workspace_not_found"}
+        assert set(await store.list_active_workspace_ids("team_g5")) == {"ws_a", "ws_b", "ws_c"}
+        assert not paused
+
+        async with aiosqlite.connect(store.db_path) as db:
+            await db.execute("UPDATE workspaces SET revision=revision+1 WHERE id='ws_b'")
+            await db.commit()
+        headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+        url = f"/api/v1/config-proposals/{preview['proposal_id']}"
+        accepted = client.post(url + "/apply", headers=headers)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["status"] == "applying"
+        receipt = client.get(url, headers=headers).json()
+        assert receipt["status"] == "applied"
+        assert [(row["status"], row.get("code")) for row in receipt["membership_result"]["rows"]] == [
+            ("space_archived_success", None),
+            ("failed", "stale_workspace_update"),
+            ("space_archived_success", None),
+            ("skipped", "space_already_archived"),
+            ("skipped", "workspace_not_found"),
+        ]
+        assert paused == [("ws_a", "workspace_archived"), ("ws_c", "workspace_archived")]
+        assert client.post(url + "/apply", headers=headers).json()["replayed"] is True
+        assert len(paused) == 2
+        assert await store.list_active_workspace_ids("team_g5") == ["ws_b"]
+
+        last = await tool.handler({"space_ids": "ws_b"}, owner)
+        last_url = f"/api/v1/config-proposals/{last['proposal_id']}"
+        assert client.post(last_url + "/apply", headers=headers).status_code == 200
+        assert client.get(last_url, headers=headers).json()["membership_result"]["rows"][0]["code"] == "last_active_space"
+        assert await store.list_active_workspace_ids("team_g5") == ["ws_b"]
+        no_changes = await tool.handler({"space_ids": "ws_a"}, owner)
+        assert no_changes["status"] == "no_changes"
+        assert no_changes["issues"] == [{"space": "Keep marker (勿删) · ws_a", "code": "space_already_archived"}]
+        assert events[-1].payload["rows"] == []
+        reply = await registry.get(TOOL_SUBMIT).handler({"message": "Waiting for archive confirmation."}, owner)
+        assert reply["message"] == "See the Space archive card for the current results."
+    finally:
+        reset_current_peer_name(peer)
+
+
+async def test_configuration_batch_space_creation_confirms_once_and_reports_independent_results(client, store):
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_core.configuration_agent import prepare_configuration_agent
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+    from bowhead_gateway.routes import config_proposals
+
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_workspace(store)
+    await _seed_workspace(store, "ws_old", name="Old Space")
+    await store.archive_governed_workspace(team_id="team_g5", actor_user_id="u_creator", workspace_id="ws_old", expected_revision=1)
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    create = registry.get("space_create")
+    ctx, _ = await prepare_configuration_agent(
+        SimpleNamespace(
+            role="lead",
+            user_id="u_creator",
+            team_id="team_g5",
+            workspace_id="ws_people",
+            session_id="s_test",
+            turn_id="t_test",
+            parent_bus=SimpleNamespace(emit=emit),
+        )
+    )
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        assert (await create.handler({"name": "A", "names": ["B"]}, ctx))["error"] == "invalid_space_name"
+        review = await create.handler({"names": ["First", "Middle", "Last", " first ", "Old Space", "People Space", " "]}, ctx)
+        assert len(events) == 1
+        assert [row["label"] for row in events[0].payload["rows"]] == ["First", "Middle", "Last"]
+        assert [issue["code"] for issue in review["issues"]] == ["space_archived", "duplicate_workspace_name", "invalid_space_name"]
+        assert await store.list_active_workspace_ids("team_g5") == ["ws_people"]
+
+        await store.create_governed_workspace(team_id="team_g5", actor_user_id="u_creator", name="Middle")
+        headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+        url = f"/api/v1/config-proposals/{review['proposal_id']}"
+        assert client.post(url + "/apply", headers=headers).json()["status"] == "applying"
+        receipt = client.get(url, headers=headers).json()
+        assert receipt["status"] == "applied"
+        assert [(row["label"], row["status"], row.get("code")) for row in receipt["membership_result"]["rows"][:3]] == [
+            ("First", "space_created", None),
+            ("Middle", "failed", "duplicate_workspace_name"),
+            ("Last", "space_created", None),
+        ]
+        assert [row["status"] for row in receipt["membership_result"]["rows"][3:]] == ["skipped"] * 3
+        spaces = await store.list_team_workspace_grants_for_user(team_id="team_g5", user_id="u_creator")
+        assert {s["name"] for s in spaces if s["role"] == "admin"} >= {"First", "Last"}
+        assert client.post(url + "/apply", headers=headers).json()["replayed"] is True
+        assert (await create.handler({"names": ["First", "Old Space"]}, ctx))["status"] == "no_changes"
+        assert not events[-1].payload["rows"]
+    finally:
+        reset_current_peer_name(peer)
+
+
+async def test_configuration_member_lists_filter_page_and_enforce_boundaries(client, store):
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.configuration_agent import prepare_configuration_agent
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+
+    await _seed_team(store)
+    await _seed_team(store, "team_other")
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_space_admin", "admin@t.com")
+    await _seed_user(store, "u_audit", "audit@t.com")
+    await _seed_user(store, "u_inactive", "inactive@t.com")
+    await _seed_user(store, "u_foreign", "foreign@t.com", team_id="team_other")
+    await _seed_workspace(store)
+    await _seed_workspace(store, "ws_other")
+    await _seed_workspace(store, "ws_foreign", team_id="team_other")
+    await store.add_member(workspace_id="ws_people", user_id="u_space_admin", role="admin")
+    await store.add_member(workspace_id="ws_people", user_id="u_audit", role="viewer")
+    await store.add_member(workspace_id="ws_other", user_id="u_space_admin", role="admin")
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE team_members SET role='audit_admin' WHERE user_id='u_audit'")
+        await db.execute("UPDATE users SET status='inactive' WHERE id='u_inactive'")
+        await db.execute("UPDATE users SET display_name='刘管理员' WHERE id='u_space_admin'")
+        await db.execute("UPDATE workspaces SET datarc_workspace_id='42' WHERE id='ws_other'")
+        await db.commit()
+
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    team_list, space_list = registry.get("team_member_list"), registry.get("space_member_list")
+    common = {"role": "lead", "team_id": "team_g5", "workspace_id": "ws_people", "session_id": "s_test", "turn_id": "t_test"}
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
+        admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
+        audit, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_audit", **common))
+        assert "team_member_list" in await team_list.runtime_access(owner)
+        assert "team_member_list" not in await team_list.runtime_access(admin)
+        assert "space_member_list" in await space_list.runtime_access(admin)
+        assert "space_member_list" not in await space_list.runtime_access(audit)
+        assert (await team_list.handler({}, admin))["error"] == "membership_access_denied"
+        assert (await space_list.handler({"space_id": "ws_other"}, admin))["error"] == "membership_access_denied"
+        assert (await space_list.handler({"space_id": "ws_foreign"}, owner))["error"] == "space_not_found"
+        assert (await space_list.handler({"space_id": "42"}, owner))["error"] == "space_not_found"
+        assert (await space_list.handler({"space_id": "ws_other"}, owner))["items"][0]["user_id"] == "u_space_admin"
+        first = await team_list.handler({"limit": 2}, owner)
+        second = await team_list.handler({"limit": 2, "offset": first["next_offset"]}, owner)
+        assert first["total"] == second["total"] == 3
+        assert first["next_offset"] == 2
+        assert second["next_offset"] is None
+        assert [(item["user_id"], item["role"]) for item in first["items"] + second["items"]] == [
+            ("u_audit", "audit_admin"),
+            ("u_creator", "owner"),
+            ("u_space_admin", "member"),
+        ]
+        matching = await team_list.handler({"filter": {"query": "刘管", "role": "member"}}, owner)
+        assert [item["user_id"] for item in matching["items"]] == ["u_space_admin"]
+        space = await space_list.handler({"filter": {"query": " AUDIT@", "role": "viewer"}, "offset": None}, admin)
+        assert [item["user_id"] for item in space["items"]] == ["u_audit"]
+        assert (await space_list.handler({"limit": 101}, owner))["fields"] == ["limit"]
+        assert (await team_list.handler({"offset": 99}, owner))["items"] == []
+    finally:
+        reset_current_peer_name(peer)
+
+
+async def test_configuration_adds_entire_team_with_one_review_and_individual_outcomes(client, store, monkeypatch):
+    from bowhead_core.agents._lead_context import reset_current_peer_name, set_current_peer_name
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_core.configuration_agent import TOOL_SUBMIT, prepare_configuration_agent, register_configuration_agent_tools
+    from bowhead_core.tool_registry import ToolRegistry
+    from bowhead_gateway.configuration_membership import register_tools
+    from bowhead_gateway.routes import config_proposals
+
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_space_admin", "admin@t.com")
+    await _seed_workspace(store)
+    await store.add_member(workspace_id="ws_people", user_id="u_creator", role="viewer")
+    await store.add_member(workspace_id="ws_people", user_id="u_space_admin", role="admin")
+    member_ids = [f"u_person_{index:03d}" for index in range(102)]
+    now, password = _now(), hash_password("pwd123")
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.executemany(
+            "INSERT INTO users(id, team_id, email, password_hash, tier, credit_balance, credit_quota, status, created_at) "
+            "VALUES (?, 'team_g5', ?, ?, 'ultra', 0, 0, 'active', ?)",
+            [(user_id, f"{user_id}@t.com", password, now) for user_id in member_ids],
+        )
+        await db.executemany(
+            "INSERT INTO team_members(id, user_id, team_id, role, status, created_at) VALUES (?, ?, 'team_g5', 'member', 'active', ?)",
+            [(f"om_{user_id}", user_id, now) for user_id in member_ids],
+        )
+        await db.commit()
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    common = {
+        "role": "lead",
+        "team_id": "team_g5",
+        "workspace_id": "ws_people",
+        "session_id": "s_test",
+        "turn_id": "t_test",
+        "parent_bus": SimpleNamespace(emit=emit),
+        "language_context": SimpleNamespace(output_language="en-US"),
+    }
+    registry = ToolRegistry()
+    register_tools(registry, client.app)
+    register_configuration_agent_tools(registry)
+    tool = registry.get("membership_batch")
+    peer = set_current_peer_name("configuration-agent")
+    try:
+        owner, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **common))
+        admin, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_space_admin", **common))
+        request = {"add_all_to_space": {"space_id": "ws_people"}}
+        assert (await tool.handler(request, admin))["error"] == "membership_access_denied"
+        assert (await tool.handler({**request, "actions": []}, owner))["error"] == "invalid_membership_actions"
+        stale = await tool.handler({"add_all_to_space": {**request["add_all_to_space"], "expected_member_ids": member_ids[:100]}}, owner)
+        assert stale["error"] == "membership_selection_changed"
+        assert stale["missing_count"] == 102
+        assert not events
+
+        preview = await tool.handler(request, owner)
+        assert preview["status"] == "awaiting_confirmation"
+        assert (preview["added"], preview["retained"], preview["role"]) == (102, 2, "member")
+        assert preview["batches"] == [{"number": 1, "members": 100}, {"number": 2, "members": 2}]
+        assert len(events) == 1
+        assert events[0].payload["notes"].get("space_member_add_review")
+        assert [row["batch"] for row in events[0].payload["rows"]] == [1] * 100 + [2, 2]
+        assert await store.get_member_role("ws_people", member_ids[0]) is None
+
+        async with aiosqlite.connect(store.db_path) as db:
+            await db.execute("UPDATE users SET status='inactive' WHERE id=?", (member_ids[0],))
+            await db.execute("UPDATE users SET email='renamed@t.com' WHERE id=?", (member_ids[2],))
+            await db.commit()
+        await store.add_member(workspace_id="ws_people", user_id=member_ids[1], role="viewer")
+        await _seed_user(store, "u_joined_later", "later@t.com")
+
+        checkpoints = []
+        change_member = store.change_managed_space_membership
+
+        async def record_progress(team_id, actor_id, user_id, *args, **kwargs):
+            if user_id == member_ids[100]:
+                draft = await client.app.state.config_draft_store.get_draft(preview["proposal_id"], team_id=team_id, owner_user_id=actor_id)
+                checkpoints.append((draft.status, draft.payload["result"]))
+            return await change_member(team_id, actor_id, user_id, *args, **kwargs)
+
+        monkeypatch.setattr(store, "change_managed_space_membership", record_progress)
+        headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+        url = f"/api/v1/config-proposals/{preview['proposal_id']}"
+        accepted = client.post(url + "/apply", headers=headers)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["status"] == "applying"
+        receipt = client.get(url, headers=headers).json()
+        assert receipt["status"] == "applied"
+        result = receipt["membership_result"]
+        assert result["completed_batches"] == [1, 2]
+        assert len(result["rows"]) == 102
+        assert checkpoints == [("applying", {"completed_batches": [1], "rows": result["rows"][:100]})]
+        assert result["rows"][0]["code"] == "inactive_member"
+        assert "active Team membership" in result["rows"][0]["message"]
+        assert result["rows"][1]["status"] == "space_existing"
+        changed_account = result["rows"][2]
+        assert changed_account["status"] == "failed"
+        assert changed_account["code"] == "import_member_changed"
+        assert changed_account["message"] == "The account changed since review. Check the email and preview this person again."
+        assert all(row["status"] == "space_added" for row in result["rows"][3:])
+        assert (await tool.handler({"proposal_id": preview["proposal_id"]}, owner))["result"] == result
+        assert client.post(url + "/apply", headers=headers).json()["replayed"] is True
+        assert await store.get_member_role("ws_people", "u_creator") == "viewer"
+        assert await store.get_member_role("ws_people", member_ids[1]) == "viewer"
+        assert await store.get_member_role("ws_people", member_ids[2]) is None
+        assert await store.get_member_role("ws_people", member_ids[-1]) == "member"
+        assert await store.get_member_role("ws_people", "u_joined_later") is None
+        closeout = await registry.get(TOOL_SUBMIT).handler({"message": "Waiting for membership confirmation."}, owner)
+        assert closeout["message"] == "See the membership card for the current results."
+        await store.add_member(workspace_id="ws_people", user_id=member_ids[2], role="member")
+        await store.add_member(workspace_id="ws_people", user_id="u_joined_later", role="member")
+        next_turn, _ = await prepare_configuration_agent(SimpleNamespace(user_id="u_creator", **{**common, "turn_id": "t_next"}))
+        assert (await tool.handler(request, next_turn))["status"] == "no_changes"
+        closeout = await registry.get(TOOL_SUBMIT).handler({"message": "Review the preview."}, next_turn)
+        assert closeout["message"] == "All active Team members are already in the Space."
+        assert len(events) == 1
+    finally:
+        reset_current_peer_name(peer)
+
+
+async def test_concurrent_managed_space_removals_keep_one_admin(store):
+    await _seed_team(store)
+    await _seed_workspace(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    for user_id in ("u_admin1", "u_admin2"):
+        await _seed_user(store, user_id, user_id + "@t.com")
+        await store.add_member(workspace_id="ws_people", user_id=user_id, role="admin")
+
+    async def remove(user_id):
+        try:
+            return await store.change_managed_space_membership(
+                "team_g5",
+                "u_creator",
+                user_id,
+                "ws_people",
+                action="remove",
+                team_management=True,
+            )
+        except SpaceGovernanceError as exc:
+            return exc.code
+
+    assert sorted(await asyncio.gather(remove("u_admin1"), remove("u_admin2"))) == ["last_workspace_admin", "space_removed"]
+    assert await store.count_active_workspace_admins("ws_people") == 1
+
+
+async def test_membership_import_previews_only_available_seats_across_batches(client, store, tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from bowhead_core.artifact_store import ArtifactStore, LocalBackend
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_gateway.routes import config_proposals
+    from bowhead_gateway.teams.member_import import read_import_rows
+
+    from bowhead_gateway import configuration_membership as membership
+
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_existing", "existing@t.com")
+    await _seed_workspace(store)
+    client.app.state.entitlements = SimpleNamespace(
+        get=AsyncMock(return_value=SimpleNamespace(max_seats=3)),
+        assert_can_run_turn=AsyncMock(),
+    )
+    client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    monkeypatch.setattr(membership, "MAX_ROWS", 1)
+
+    data = b"Email,Nickname,Space\nfirst@t.com,First,People Space\nblocked@t.com,Blocked,People Space\nexisting@t.com,Existing,People Space\n"
+    artifacts = ArtifactStore(str(store.db_path), LocalBackend(tmp_path / "membership-seats"))
+    await artifacts.initialize()
+    source = await artifacts.put_bytes(content=data, filename="roster.csv", mime="text/csv", created_by="u_creator", workspace_id="ws_people")
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    ctx = SimpleNamespace(
+        user_id="u_creator",
+        team_id="team_g5",
+        workspace_id="ws_people",
+        session_id="s_test",
+        turn_id="t_test",
+        artifact_store=artifacts,
+        parent_bus=SimpleNamespace(emit=emit),
+    )
+    rows = read_import_rows(data, "csv")
+    preview = await membership._preview_import(client.app, ctx, "team", source, rows, membership.ImportInput(mode="sync"))
+    assert preview["seats"] == {"available": 1, "blocked": 1}
+    assert preview["counts"] == {"team_enrollments": 1, "space_grants": 2, "space_removals": 0, "space_retained": 0}
+    assert [batch["team_enrollments"] for batch in preview["batches"]] == [1, 0, 0]
+    assert preview["issues"] == [{"lines": [3], "email": "blocked@t.com", "code": "seat_full", "batch": 2}]
+    assert [row["batch"] for row in events[0].payload["rows"]] == [1, 1, 3]
+    assert await store.get_user_by_email("first@t.com") is None
+
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    url = f"/api/v1/config-proposals/{preview['proposal_id']}"
+    assert client.post(url + "/apply", headers=headers).json()["status"] == "applying"
+    result = client.get(url, headers=headers).json()["membership_result"]
+    assert result["counts"] == {"team_enrollments": 1, "invitations_pending": 0, "space_grants": 2, "space_removals": 0}
+    assert result["completed_batches"] == [1, 2, 3]
+    assert result["rows"][-1]["status"] == "skipped"
+    assert result["rows"][-1]["code"] == "seat_full"
+    assert await store.get_user_by_email("blocked@t.com") is None
+    assert await store.get_member_role("ws_people", "u_existing") == "viewer"
+    second = await membership._preview_import(client.app, ctx, "team", source, rows, membership.ImportInput(mode="sync"))
+    assert second["status"] == "no_changes"
+    assert second["seats"] == {"available": 0, "blocked": 1}
+    assert second["counts"]["space_retained"] == 2
+    assert not events[-1].payload["rows"]
+
+
+async def test_membership_import_splits_by_person_and_keeps_partial_batch_receipts(client, store, tmp_path):
+    import json
+    from io import BytesIO
+
+    import openpyxl
+    from bowhead_core.artifact_store import ArtifactStore, LocalBackend
+    from bowhead_core.config_draft_store import ConfigDraftStore
+    from bowhead_gateway.configuration_membership import ImportInput, _preview_import
+    from bowhead_gateway.routes import config_proposals
+    from bowhead_gateway.teams.member_import import MemberImportError, read_import_rows
+
+    client.app.state.deployment_mode = "saas"
+    drafts = client.app.state.config_draft_store = ConfigDraftStore(store.db_path)
+    client.app.include_router(config_proposals.router)
+    await _seed_team(store)
+    await _seed_user(store, "u_creator", "owner@t.com", is_creator=True)
+    await _seed_user(store, "u_first", "first@t.com")
+    await _seed_user(store, "u_second", "second@t.com")
+    for space in "abcd":
+        await _seed_workspace(store, f"ws_{space}", name=space.upper())
+    await store.add_member(workspace_id="ws_b", user_id="u_first", role="member")
+    await store.add_member(workspace_id="ws_c", user_id="u_first", role="admin")
+
+    book = openpyxl.Workbook()
+    book.active.title = "Directory"
+    book.active.append(("Account", "Assigned", "Display name", "Unused"))
+    book.active.append(("first@t.com", "A; D", "First", None))
+    for index in range(99):
+        book.active.append((f"missing-{index}@t.com", "Unknown", None, None))
+    book.active.append(("second@t.com", "A", "Second", None))
+    book.active.append(("FIRST@t.com", "B", "First", None))
+    book.active.append(("invalid", "A", None, None))
+    buffer = BytesIO()
+    book.save(buffer)
+    book.close()
+    data = buffer.getvalue()
+    columns = {"email": 1, "space": 2, "nickname": 3}
+    with pytest.raises(MemberImportError, match="^row_limit$"):
+        read_import_rows(data, "xlsx", columns=columns)
+    inspection = read_import_rows(data, "xlsx", inspect=True)
+    assert inspection == {
+        "columns": ["Account", "Assigned", "Display name", "Unused", *([""] * 28)],
+        "source_records": 103,
+        "batch_size": 100,
+        "source_sheet": "Directory",
+    }
+    rows = read_import_rows(data, "xlsx", columns=columns, max_rows=1000)
+
+    artifacts = ArtifactStore(str(store.db_path), LocalBackend(tmp_path / "membership-batches"))
+    await artifacts.initialize()
+    source = await artifacts.put_bytes(
+        content=data,
+        filename="directory.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        created_by="u_creator",
+        workspace_id="ws_a",
+    )
+    events = []
+
+    async def emit(event):
+        events.append(event)
+        return True
+
+    ctx = SimpleNamespace(
+        user_id="u_creator",
+        team_id="team_g5",
+        workspace_id="ws_a",
+        session_id="s_batches",
+        turn_id="t_batches",
+        artifact_store=artifacts,
+        parent_bus=SimpleNamespace(emit=emit),
+    )
+    original_transition = drafts.transition
+    checkpoints = []
+
+    async def transition(*args, **kwargs):
+        result = await original_transition(*args, **kwargs)
+        if kwargs.get("update_current_result"):
+            checkpoints.append(result.draft.payload["result"])
+        return result
+
+    drafts.transition = transition
+    preview = await _preview_import(client.app, ctx, "team", source, rows, ImportInput(mode="sync", columns=columns))
+    assert preview["source_records"] == 103
+    assert [batch["members"] for batch in preview["batches"]] == [100, 1]
+    assert preview["issue_count"] == 100
+    assert len(events) == 1
+    payload = events[0].payload
+    event_review = json.loads(payload["notes"]["membership_review"])
+    assert event_review["mode"] == "sync"
+    assert event_review["source_sheet"] == "Directory"
+    assert [row["batch"] for row in payload["rows"]] == [1, 1, 1, 2]
+    assert "#2, #103" in payload["rows"][0]["label"]
+    assert "membership_operation" not in payload["rows"][0]
+
+    first_file = await artifacts.get(preview["batches"][0]["artifact_id"], check_created_by="u_creator")
+    assert first_file.row_count == 100 and first_file.derived_from == source.id
+    assert await artifacts.get(first_file.id, check_created_by="u_first") is None
+    first_bytes = await artifacts.backend.read_bounded(first_file.path, limit=first_file.size)
+    generated = openpyxl.load_workbook(BytesIO(first_bytes), read_only=True)
+    try:
+        assert list(generated["Members"].values)[:2] == [("Email", "Nickname", "Space"), ("first@t.com", "First", "A; D; B")]
+        assert list(generated["Source rows"].values)[1] == (2, "Directory", "2, 103")
+    finally:
+        generated.close()
+    assert await store.get_member_role("ws_a", "u_first") is None
+    assert await store.get_member_role("ws_a", "u_second") is None
+
+    headers = {"Authorization": f"Bearer {_jwt('u_creator', SECRET)}"}
+    url = f"/api/v1/config-proposals/{preview['proposal_id']}"
+    draft = await drafts.get_draft(preview["proposal_id"], team_id="team_g5", owner_user_id="u_creator")
+    legacy_notes = {**draft.payload["notes"], "membership_review": json.dumps({key: value for key, value in event_review.items() if key != "mode"})}
+    await drafts.create_lite_proposal(
+        draft_id="ccd_unconfirmed_mode",
+        team_id=draft.team_id,
+        owner_user_id=draft.owner_user_id,
+        form_id=draft.form_id,
+        workspace_id=draft.workspace_id,
+        turn_id=draft.turn_id,
+        session_id=draft.session_id,
+        rows=draft.payload["rows"],
+        notes=legacy_notes,
+        workspace_name=None,
+    )
+    legacy = client.post("/api/v1/config-proposals/ccd_unconfirmed_mode/apply", headers=headers)
+    assert legacy.status_code == 409
+    assert legacy.json()["detail"]["error"]["code"] == "membership_import_mode_confirmation_required"
+    await store.archive_governed_workspace(team_id="team_g5", actor_user_id="u_creator", workspace_id="ws_d", expected_revision=1)
+    claimed = client.post(url + "/apply", headers=headers)
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["status"] == "applying"
+    final = client.get(url, headers=headers).json()
+    assert final["status"] == "applied"
+    assert [c["completed_batches"] for c in checkpoints] == [[1], [1, 2]]
+    assert final["membership_result"] == checkpoints[-1]
+    first_batch = {row["code"]: row for row in final["membership_result"]["rows"] if row.get("batch") == 1 and row.get("code")}
+    assert first_batch["space_archived"]["status"] == "failed"
+    assert "Restore the Space or choose an active Space" in first_batch["space_archived"]["message"]
+    assert first_batch["membership_dependency_failed"]["status"] == "skipped"
+    assert any(row["batch"] == 2 and row["status"] == "space_added" for row in final["membership_result"]["rows"])
+    assert await store.get_member_role("ws_a", "u_first") == "viewer"
+    assert await store.get_member_role("ws_c", "u_first") == "admin"
+    assert await store.get_member_role("ws_a", "u_second") == "viewer"
+    assert client.post(url + "/apply", headers=headers).json()["replayed"]

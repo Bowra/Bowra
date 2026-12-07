@@ -20,7 +20,6 @@ import "../../styles/knowledge-base-move.css";
 import "../../styles/plan-card.css";
 import "../../styles/plan-graph.css";
 import "../../styles/models-settings.css";
-import "../../styles/skills-settings.css";
 import "../../styles/config-copilot.css";
 import "../../styles/chart-style-settings.css";
 import "../../styles/brand-identity.css";

@@ -105,7 +105,23 @@ async def test_plugin_latest_revision_and_team_boundary(tmp_path):
             tool_refs=["web_search"],
             skill_grants=[],
         )
-    await catalog.set_enabled(team_id=first_team.id, plugin_id=item["id"], enabled=False, expected_row_version=updated["row_version"])
+    disabled = await catalog.set_enabled(team_id=first_team.id, plugin_id=item["id"], enabled=False, expected_row_version=updated["row_version"])
+    async with open_shared_ctx(str(path)) as db:
+        with pytest.raises(TeamPluginError, match="capability_unavailable"):
+            await expand_plugins_conn(db, team_id=first_team.id, definition={"tool_refs": [], "skill_grants": [], "capability_ids": [item["id"]]})
+    # A disabled Plugin saves a new revision and stays disabled; Turns still leave it out (plugins page D5).
+    edited = await catalog.update(
+        team_id=first_team.id,
+        plugin_id=item["id"],
+        actor_user_id=owner.id,
+        expected_row_version=disabled["row_version"],
+        name="Research",
+        description="Edited while off",
+        tool_refs=["web_search"],
+        skill_grants=[],
+    )
+    assert (edited["revision"], edited["status"], edited["tool_refs"]) == (3, "disabled", ["web_search"])
+    assert [plugin["id"] for plugin in await catalog.list(first_team.id)] == []
     async with open_shared_ctx(str(path)) as db:
         with pytest.raises(TeamPluginError, match="capability_unavailable"):
             await expand_plugins_conn(db, team_id=first_team.id, definition={"tool_refs": [], "skill_grants": [], "capability_ids": [item["id"]]})
@@ -279,3 +295,86 @@ async def test_skill_revision_differences_do_not_conflict_on_expansion_or_run_ad
     assert expanded["skill_grants"] == [_team_skill_grant(released)]
     assert admitted is not None and json.loads(admitted)["skill_grants"] == [_team_skill_grant(released)]
     assert plugins_only["skill_grants"] == [_team_skill_grant(released)]
+
+
+@pytest.mark.asyncio
+async def test_revision_history_reports_who_saved_what_and_pages_backwards(tmp_path):
+    """The Plugin detail page's change history: each revision against the one before it; on and off are not revisions."""
+    path = tmp_path / "bowhead.db"
+    upgrade(f"sqlite+aiosqlite:///{(path).with_name('bowhead.db')}", target="core")
+    users = UserStore(path)
+    await users.initialize()
+    team = await users.create_team(name="Team", max_seats=3)
+    other_team = await users.create_team(name="Other", max_seats=2)
+    owner = await users.create_user(team_id=team.id, email="owner@example.com")
+    editor = await users.create_user(team_id=team.id, email="editor@example.com")
+    first, second = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    catalog = TeamPluginStore(str(path))
+    item = await catalog.create(
+        team_id=team.id,
+        actor_user_id=owner.id,
+        name="Research",
+        description="Look things up",
+        tool_refs=["web_search"],
+        skill_grants=[_team_skill_grant(first)],
+    )
+
+    async def save(actor: str, **contents) -> dict:
+        current = await catalog.get(team.id, item["id"])
+        assert current is not None
+        values = {
+            "name": current["name"],
+            "description": current["description"],
+            "tool_refs": current["tool_refs"],
+            "skill_grants": current["skill_grants"],
+        }
+        return await catalog.update(
+            team_id=team.id, plugin_id=item["id"], actor_user_id=actor, expected_row_version=current["row_version"], **{**values, **contents}
+        )
+
+    await save(editor.id, name="Deep research", description="Look things up with sources", tool_refs=["web_map", "web_search"])
+    unchanged = await save(owner.id)
+    turned_off = await catalog.set_enabled(team_id=team.id, plugin_id=item["id"], enabled=False, expected_row_version=unchanged["row_version"])
+    await catalog.set_enabled(team_id=team.id, plugin_id=item["id"], enabled=True, expected_row_version=turned_off["row_version"])
+    await save(editor.id, tool_refs=["web_map"], skill_grants=[_team_skill_grant(second)])
+
+    saved = await catalog.get(team.id, item["id"])
+    assert saved is not None
+    assert saved["revision"] == 4
+    assert saved["revision_created_by"] == editor.id
+    assert saved["created_at"] <= saved["revision_created_at"]
+
+    history = await catalog.revisions(team.id, item["id"])
+    assert history is not None
+    assert [entry["revision"] for entry in history["items"]] == [4, 3, 2, 1]
+    assert [entry["current"] for entry in history["items"]] == [True, False, False, False]
+    assert [entry["created_by"] for entry in history["items"]] == [editor.id, owner.id, editor.id, owner.id]
+    assert history["next_before"] is None
+    changes = [entry["change"] for entry in history["items"]]
+    assert changes[0] == {
+        "kind": "changed",
+        "tools_added": [],
+        "tools_removed": ["web_search"],
+        "skills_added": [],
+        "skills_removed": [],
+        "skills_updated": ["tsk_sales"],
+        "renamed_from": None,
+        "description_changed": False,
+    }
+    assert changes[1] == {"kind": "unchanged"}
+    assert changes[2]["tools_added"] == ["web_map"]
+    assert changes[2]["renamed_from"] == "Research"
+    assert changes[2]["description_changed"] is True
+    assert changes[3] == {"kind": "created", "tools": 1, "skills": 1}
+
+    newest = await catalog.revisions(team.id, item["id"], limit=2)
+    assert newest is not None
+    assert [entry["revision"] for entry in newest["items"]] == [4, 3]
+    # The oldest shown revision is still compared with the one before it.
+    assert newest["items"][1]["change"] == {"kind": "unchanged"}
+    assert newest["next_before"] == 3
+    older = await catalog.revisions(team.id, item["id"], before=newest["next_before"], limit=2)
+    assert older is not None
+    assert [entry["revision"] for entry in older["items"]] == [2, 1]
+    assert older["next_before"] is None
+    assert await catalog.revisions(other_team.id, item["id"]) is None

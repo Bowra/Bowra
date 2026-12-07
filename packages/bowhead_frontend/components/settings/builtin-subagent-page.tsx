@@ -34,6 +34,7 @@ import {
   type DraftState,
 } from "@/components/settings/builtin-subagents-section";
 import { builtinToolGroups, teamWideSkills, visibleBuiltinTools } from "@/components/settings/builtin-subagent-tools";
+import { SettingsPluginsSection } from "@/components/settings/settings-plugins-section";
 import { SettingsHeaderHost, useSettingsHeaderSlot } from "@/components/shell/settings-header-slot";
 import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { BackLink } from "@/components/ui/back-link";
@@ -452,6 +453,9 @@ function BuiltinSubagentEditor({
           />
         ) : null}
       </section>
+
+      {/* The settings assistant's Plugins decide which settings forms this Agent may open (plugins page S5). */}
+      {item.name === "configuration-agent" ? <SettingsPluginsSection /> : null}
 
       {allows("primary_capability") || allows("model") ? (
         <ExecutionSection

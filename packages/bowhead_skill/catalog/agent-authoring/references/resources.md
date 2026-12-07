@@ -48,8 +48,9 @@ one Agent's change must not silently alter other consumers.
 
 For creation use a null target, a name and nonempty resources. For editing retain
 the target and `expected_impact`; supply only changed fields. Null fields are
-omitted, while arrays replace their selections. Preserve unrelated entries and
-exact Skill grant identity, revision, permissions and distribution.
+omitted, while arrays replace their selections. Preserve unrelated entries as
+read. A new Skill grant is the `exact_read_grant` that `agent_resource_get`
+returns, sent unchanged.
 
 `agent_plugin_validate` checks current dependencies, including implied wrappers.
 Personal/creator-private Skills cannot enter a shared Plugin. Read permission is

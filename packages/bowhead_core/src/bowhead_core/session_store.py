@@ -8985,6 +8985,33 @@ class SessionStore:
                         )
         return out
 
+    async def list_conversation_input_attachments(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        workspace_id: str,
+        through_turn_id: str,
+        artifact_id: str | None = None,
+    ) -> list[tuple[str, str]]:
+        """Find original input files from this owned conversation through the current Turn."""
+        async with (
+            open_pooled_read_ctx(self._db_path) as db,
+            db.execute(
+                "SELECT source.turn_id, attachment.value FROM chat_turn_user_sources source "
+                "JOIN turns earlier ON earlier.id=source.turn_id AND earlier.session_id=source.session_id "
+                "JOIN turns current ON current.id=? AND current.session_id=source.session_id AND current.seq>=earlier.seq "
+                "JOIN sessions session ON session.id=source.session_id AND session.deleted_at IS NULL "
+                "JOIN json_each(source.attachment_ids_json) attachment "
+                "WHERE source.session_id=? AND source.user_id=? AND source.workspace_id=? "
+                "AND session.user_id=source.user_id AND session.workspace_id=source.workspace_id "
+                "AND (? IS NULL OR attachment.value=?) "
+                "ORDER BY earlier.seq DESC, attachment.key LIMIT 100",
+                (through_turn_id, session_id, user_id, workspace_id, artifact_id, artifact_id),
+            ) as cursor,
+        ):
+            return [(row[0], row[1]) for row in await cursor.fetchall()]
+
     async def list_session_attachments(self, *, session_id: str) -> list[str]:
         """返 session 范围内所有 turn 上传的 artifact_ids（按 turn seq + 附件 seq 排）.
         用于 canvas export 找模板 / 未来跨轮引用.

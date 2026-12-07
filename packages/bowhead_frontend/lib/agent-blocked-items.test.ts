@@ -102,6 +102,18 @@ describe("dependencyIssueItems", () => {
     expect(item).toEqual({ kind: "skill", name: "weekly-report", identity: "weekly-report", reason_codes: ["skill_reference_audience_not_covered"] });
   });
 
+  it("says a selected Skill needs other Skills, or that its saved grant is malformed", () => {
+    const [missing] = dependencyIssueItems({
+      rule: "skill_dependency_missing", skill_name: "analyst-method-cohort-retention", missing_skills: ["analyst-framework"],
+    });
+    expect(missing.reason_codes).toEqual(["skill_dependency_missing"]);
+    expect(blockedItemLines([missing], t, () => "Cohort retention")).toEqual([
+      `Skill “Cohort retention”: ${t("blocked_reason_skill_dependency_missing")}`,
+    ]);
+    const [malformed] = dependencyIssueItems({ rule: "skill_grant_malformed", index: 0, skill_name: "weekly-report" });
+    expect(malformed.reason_codes).toEqual(["skill_grant_malformed"]);
+  });
+
   it("prefers the compiler's blocked items and returns nothing for an unnamed failure", () => {
     const blocked = { blocked_items: [{ kind: "tool", name: "python_sandbox", identity: "python_sandbox", reason_codes: ["precise_skill_scope_required"] }] };
     expect(dependencyIssueItems(blocked)).toHaveLength(1);

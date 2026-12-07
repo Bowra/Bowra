@@ -2869,7 +2869,7 @@ class SubagentRunner:
         db_path = getattr(self.team_subagent_store, "db_path", None)
         if not team_id or not db_path:
             return None
-        return await load_disable_state(str(db_path), str(team_id), getattr(parent_ctx, "user_id", None))
+        return await load_disable_state(str(db_path), str(team_id))
 
     async def _with_team_plugin_provenance(self, profile: SubagentProfile, binding: ExactAgentExecutionBinding) -> SubagentProfile:
         """Attach which Tools and Skills each team Plugin contributed (Capability Center §8.1).
@@ -3608,6 +3608,20 @@ class SubagentRunner:
         # review P0-1: production uses **per-run parameters** (Lead passes them, peer spawn does not);
         # constructor field only matters for custom/exclusive runners, unioned with run parameters.
         _run_tool_deny = self.tool_deny | tool_deny
+        view = parent_ctx.tool_view or self.tool_registry
+        runtime_permissions = {}
+        for name in profile.tool_whitelist:
+            if not view.has(name) or (admit := view.get(name).runtime_access) is None:
+                continue
+            if admit not in runtime_permissions:
+                try:
+                    runtime_permissions[admit] = await admit(parent_ctx)
+                except Exception:
+                    logger.warning("subagent.runtime_tool_admission_failed profile=%s", profile.name, exc_info=True)
+                    runtime_permissions[admit] = frozenset()
+            if name not in runtime_permissions[admit]:
+                _run_tool_deny |= {name}
+
         from bowhead_core import answer_cards
 
         parent_ctx.answer_card_entry = (
@@ -14980,9 +14994,11 @@ def register_subagent_tool(tool_registry: ToolRegistry) -> None:
             "enum": sorted(SUPPORTED_FORMS),
             "description": (
                 "Optional for configuration-agent. Select the domain matching the requested setting from this catalog:\n"
-                + "\n".join(f"{name}: {DOMAINS[name].description}" for name in sorted(SUPPORTED_FORMS))
-                + "\nDo not guess from a form ID or shared page path. If the domain is uncertain, omit this parameter so the specialist "
-                "can discover the caller's available contracts. A selected settings Canvas retains its original binding. "
+                + "\n".join(f"{name} (page {DOMAINS[name].page}): {DOMAINS[name].description}" for name in sorted(SUPPORTED_FORMS))
+                + "\nMatch the request against the descriptions, not the form IDs. Forms that list the same page appear together on "
+                "that settings page. If the domain is uncertain, omit this parameter so the specialist "
+                "can discover the caller's available contracts. Setting it names the form this run may open or change; the run can "
+                "still read the caller's other forms. A selected settings Canvas retains its original binding. "
                 "Other Agent definitions belong to Coach. This catalog grants no read or write permission."
             ),
         },

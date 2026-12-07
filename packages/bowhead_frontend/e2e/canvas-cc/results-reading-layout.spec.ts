@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import en from "@/messages/en-US.json";
 import zh from "@/messages/zh-CN.json";
 import de from "@/messages/de-DE.json";
@@ -211,6 +212,160 @@ for (const width of [1280, 768, 390]) {
     await expect(trigger).toBeFocused();
   });
 }
+
+async function addPreviewFile(page: Page, id: string, filename: string, mime: string) {
+  const file = {
+    id, filename, mime, size: 4096, source: "python_sandbox", kind: "deliverable",
+    created_at: "2026-12-06T00:00:00Z", preview_available: true,
+  };
+  await page.route(`**/api/v1/files/${id}/representations/details`, (route) => route.fulfill({
+    json: { representation: "details", revision: `${id}-1`, details: file },
+  }));
+  await page.route("**/api/v1/sessions/s_e2e/artifacts", async (route) => {
+    const response = await route.fetch();
+    const files = await response.json();
+    await route.fulfill({ response, json: { items: [...files.items, file] } });
+  });
+}
+
+test("Results Raw content scrolls by keyboard and short text stays compact", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openReport(page);
+  const text = Array.from({ length: 150 }, (_, index) => `Line ${index + 1}`).join("\n");
+  await page.route("**/api/v1/files/art_stdout/representations/raw**", (route) => route.fulfill({
+    json: { family: "text", representation: "raw", mode: "text", revision: "raw-1", truncated: false, text },
+  }));
+  await page.goto("/?session=s_e2e&result=art_stdout&mode=raw");
+  const body = page.getByRole("region", { name: "sandbox-stdout.txt", exact: true });
+  await expect(body).toContainText("Line 150");
+  await expect.poll(() => body.evaluate((element) => {
+    const pane = element.closest(".results-body--artifact")!.getBoundingClientRect();
+    const viewer = getComputedStyle(element.closest(".result-file-viewer")!);
+    return Math.abs(pane.bottom - parseFloat(viewer.paddingBottom) - element.getBoundingClientRect().bottom);
+  })).toBeLessThanOrEqual(1);
+  await body.focus();
+  await body.press("End");
+  await expect.poll(() => body.evaluate((element) => Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop)))
+    .toBeLessThanOrEqual(1);
+  await page.getByRole("tab", { name: zh.results_workspace.mode_preview, exact: true }).click();
+  await expect(body).not.toContainText("Line 150");
+  await expect(body).toContainText("19×29=551");
+  expect((await body.boundingBox())!.height).toBeLessThan(150);
+  await page.getByRole("tab", { name: zh.results_workspace.mode_details, exact: true }).click();
+  await expect(page.locator(".artifact-details")).toBeVisible();
+});
+
+test("Results tables use one scroll region and short sheets keep their natural height", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openReport(page);
+  await addPreviewFile(page, "art_sheet", "regional-sales.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  const wideRows = Array.from({ length: 80 }, (_, row) =>
+    Array.from({ length: 9 }, (_, col) => `Financial reporting region ${row + 1}, field ${col + 1}`).join("\t"));
+  await page.route("**/api/v1/files/art_sheet/representations/preview**", (route) => route.fulfill({
+    json: { family: "spreadsheet", representation: "preview", mode: "text", revision: "sheet-1", truncated: false,
+      text: `--- sheet: Sales ---\n${wideRows.join("\n")}\n--- sheet: Summary ---\nTotal\t369` },
+  }));
+  await page.goto("/?session=s_e2e&result=art_sheet&mode=preview");
+  const grid = page.locator(".artifact-table-scroll");
+  const measure = () => grid.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const body = element.closest(".artifact-viewer-body")!;
+    const footnote = body.querySelector(":scope > .artifact-viewer-footnote")!.getBoundingClientRect();
+    const bodyStyle = getComputedStyle(body);
+    return {
+      rowsScroll: element.scrollHeight > element.clientHeight,
+      bodyScroll: body.scrollHeight - body.clientHeight,
+      footerGap: Math.abs(body.getBoundingClientRect().bottom - parseFloat(bodyStyle.paddingBottom) - footnote.bottom),
+      footerVisible: footnote.top >= bounds.bottom,
+    };
+  });
+  const expectTallGrid = () => expect.poll(async () => {
+    const value = await measure();
+    return value.rowsScroll && value.bodyScroll <= 1 && value.footerGap <= 1 && value.footerVisible;
+  }).toBe(true);
+
+  await expect(grid).toBeVisible();
+  await expectTallGrid();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectTallGrid();
+  const sticky = await grid.evaluate((element) => {
+    element.scrollTop = 200;
+    element.scrollLeft = 200;
+    const frame = element.getBoundingClientRect();
+    const header = element.querySelector("th")!.getBoundingClientRect();
+    return { scrollTop: element.scrollTop, scrollLeft: element.scrollLeft,
+      top: Math.abs(frame.top + element.clientTop - header.top), left: Math.abs(frame.left + element.clientLeft - header.left) };
+  });
+  expect(sticky.scrollTop).toBeGreaterThan(0);
+  expect(sticky.scrollLeft).toBeGreaterThan(0);
+  expect(sticky.top).toBeLessThanOrEqual(1);
+  expect(sticky.left).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const trigger = page.getByRole("button", { name: zh.artifact_viewer.open_full, exact: true });
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(page.getByRole("dialog", { name: "regional-sales.xlsx" })).toBeVisible();
+  await expectTallGrid();
+  await page.getByRole("tab", { name: "Summary" }).click();
+  await expect(grid.locator("tbody tr")).toHaveCount(1);
+  expect((await grid.boundingBox())!.height).toBeLessThan(100);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("Results media fits after its controls at short viewport heights", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 650 });
+  await openReport(page);
+  await addPreviewFile(page, "art_portrait", "portrait.png", "image/png");
+  await page.route("**/api/v1/files/art_portrait?**", (route) =>
+    route.fulfill({ path: "e2e/fixtures/preview-portrait.png", contentType: "image/png" }));
+  const videoFixture = readFileSync("e2e/fixtures/preview-landscape.mp4");
+  await page.route("**/api/v1/files/art_video?**", (route) => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
+    if (!range) return route.fulfill({ body: videoFixture, contentType: "video/mp4" });
+    const start = Number(range[1]);
+    const end = range[2] ? Math.min(Number(range[2]), videoFixture.length - 1) : videoFixture.length - 1;
+    return route.fulfill({
+      status: 206,
+      contentType: "video/mp4",
+      headers: { "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${videoFixture.length}` },
+      body: videoFixture.subarray(start, end + 1),
+    });
+  });
+  await page.goto("/?session=s_e2e&result=art_portrait&mode=preview");
+  const image = page.locator(".artifact-image-stage img");
+  const imageFits = () => image.evaluate((element: HTMLImageElement) => {
+    const image = element.getBoundingClientRect();
+    const stage = element.parentElement!.getBoundingClientRect();
+    const body = element.closest(".artifact-viewer-body")!;
+    return element.naturalHeight > stage.height && image.top >= stage.top && image.bottom <= stage.bottom
+      && image.left >= stage.left && image.right <= stage.right && image.height > 0
+      && Math.abs(image.width / image.height - element.naturalWidth / element.naturalHeight) < 0.01
+      && body.scrollHeight - body.clientHeight <= 1;
+  });
+  await expect.poll(imageFits).toBe(true);
+  await page.getByRole("button", { name: zh.artifact_viewer.open_full, exact: true }).click();
+  await expect.poll(imageFits).toBe(true);
+  await page.getByRole("button", { name: zh.artifact_viewer.zoom_in, exact: true }).click();
+  await expect(page.locator(".artifact-image-stage")).toHaveClass(/pannable/);
+  await page.getByRole("button", { name: zh.artifact_viewer.image_fit, exact: true }).click();
+  await expect.poll(imageFits).toBe(true);
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/?session=s_e2e&result=art_video&mode=preview");
+  const player = page.locator(".video-artifact-stage video");
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: zh.artifact_viewer.video_play.replace("{filename}", "walkthrough.mp4") }).click();
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) => {
+    const bounds = video.getBoundingClientRect();
+    const meta = video.closest(".video-artifact-preview")!.querySelector(".video-artifact-meta")!.getBoundingClientRect();
+    const pane = video.closest(".results-body--artifact")!.getBoundingClientRect();
+    return video.controls && getComputedStyle(video).objectFit === "contain"
+      && bounds.height > 0 && bounds.bottom <= meta.top + 1 && meta.bottom <= pane.bottom + 1;
+  })).toBe(true);
+});
 
 test("retained reports do not add gutters to file or code viewers", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

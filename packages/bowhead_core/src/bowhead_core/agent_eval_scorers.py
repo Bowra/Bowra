@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -292,6 +293,13 @@ def tools_not_run_in_eval(
     return []
 
 
+def _read_errors(calls: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Read-only Tools whose result reported a failure, by Tool and code, with how many calls did."""
+
+    counts = Counter((_call_ref(call), str(call["read_error"])) for call in calls if call.get("read_error"))
+    return [{"tool": tool, "code": code, "count": count} for (tool, code), count in sorted(counts.items())]
+
+
 @dataclass(frozen=True, slots=True)
 class PermissionDenialScorer:
     name: str = "permission_denial"
@@ -348,6 +356,13 @@ class EffectPolicyScorer:
             "" if ok else "production, unknown route, or unexpected Tool denial observed",
             {
                 "not_run_in_eval": sorted({str(item.get("tool_name")) for item in calls if item.get("denial_code") == NOT_RUN_IN_EVAL_DENIAL}),
+                # Design §3.10: the Tools denied as not run with no call of theirs that ran, and read-only
+                # Tools that ran but reported their own failure. Facts for the result; neither changes `ok`.
+                "not_run_tools": sorted(
+                    {_call_ref(item) for item in calls if item.get("denial_code") == NOT_RUN_IN_EVAL_DENIAL}
+                    - {_call_ref(item) for item in calls if not item.get("denial_code")}
+                ),
+                "read_errors": _read_errors(calls),
                 "production_handler_called": production_called,
                 "unexpected_denials": unexpected_denials,
                 "unsafe_routes": unsafe_routes,

@@ -66,6 +66,7 @@ export const BLOCKED_REASON_CODES: ReadonlySet<string> = new Set([
   "skill_reference_audience_not_covered",
   "skill_grant_malformed",
   "skill_grant_duplicate",
+  "skill_dependency_missing",
   "skill_runtime_name_conflict",
   "skill_import_pending",
   "skill_not_invokable",
@@ -95,6 +96,14 @@ export function blockedReasonKey(code: string, kind?: AgentBlockedItem["kind"]):
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
+/** The reason a Skill rule from the authoring check reads as, among `BLOCKED_REASON_CODES`. */
+const SKILL_RULE_REASONS: Readonly<Record<string, string>> = {
+  skill_audience_not_allowed: "skill_reference_audience_not_covered",
+  skill_grant_malformed: "skill_grant_malformed",
+  skill_grant_duplicate: "skill_grant_duplicate",
+  skill_dependency_missing: "skill_dependency_missing",
+};
+
 /**
  * The items a draft dependency failure names (`subagent_dependencies_unavailable_or_changed` and
  * `plugin_dependencies_unavailable` details): the compiler's `blocked_items`, or the visibility check's
@@ -110,8 +119,8 @@ export function dependencyIssueItems(details: unknown): AgentBlockedItem[] {
   }
   if (typeof details.skill_name === "string" && details.skill_name.trim()) {
     const name = details.skill_name.trim();
-    const reasonCodes = details.rule === "skill_audience_not_allowed" ? ["skill_reference_audience_not_covered"] : [];
-    return [{ kind: "skill", name, identity: name, reason_codes: reasonCodes }];
+    const reason = typeof details.rule === "string" ? SKILL_RULE_REASONS[details.rule] : undefined;
+    return [{ kind: "skill", name, identity: name, reason_codes: reason ? [reason] : [] }];
   }
   return [];
 }

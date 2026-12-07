@@ -119,8 +119,14 @@ describe("styles/ui-refresh-canvas.css: every rule starts with the :root:root pr
     expect(RULES.filter((r) => "z-index" in decls(r.body)).map((r) => r.selector)).toEqual([]);
   });
 
-  it("模糊只给浮动功能层，且只经 --ui-material-filter（减少透明度 / 高对比度 / 不支持时退回实底）", () => {
-    const blurred = RULES.filter((r) => /backdrop-filter|blur\(/.test(r.body));
+  it("applies blur only to floating controls using the material filter token", () => {
+    const blurred = RULES.filter((r) => {
+      const declarations = decls(r.body);
+      return /blur\(/.test(r.body) || [
+        declarations["backdrop-filter"],
+        declarations["-webkit-backdrop-filter"],
+      ].some((value) => value !== undefined && value !== "none");
+    });
     expect(blurred.map((r) => norm(r.selector)).sort()).toEqual(
       [`${PREFIX} .rc-menu-pop`, `${PREFIX} .rc-prov`, `${PREFIX} .rc-sel-toolbar`].sort(),
     );
@@ -129,6 +135,14 @@ describe("styles/ui-refresh-canvas.css: every rule starts with the :root:root pr
       expect(decls(r.body)["backdrop-filter"]).toBe("var(--ui-material-filter)");
       expect(r.body).not.toMatch(/blur\(/);
     }
+  });
+
+  it("keeps the compact Results actions sheet solid above the artifact", () => {
+    expect(rule(".ui-menu-sheet:has(.result-object-actions-pop--compact)")).toMatchObject({
+      background: "var(--c-surface-2)",
+      "-webkit-backdrop-filter": "none",
+      "backdrop-filter": "none",
+    });
   });
 
   it("controls use system fonts while KPI labels and table counts inherit content fonts", () => {
@@ -158,10 +172,9 @@ describe("styles/ui-refresh-canvas.css: every rule starts with the :root:root pr
     expect(sharedTargetConflicts(RULES, WORKBENCH)).toEqual([]);
   });
 
-  it("写了 backdrop-filter 的规则都同时写 -webkit-backdrop-filter，且两者取值相同", () => {
+  it("declares matching standard and WebKit backdrop filters", () => {
     const missing = RULES.flatMap((r) => {
       const d = decls(r.body);
-      if (!("backdrop-filter" in d)) return [];
       return d["-webkit-backdrop-filter"] === d["backdrop-filter"] ? [] : [r.selector];
     });
     expect(missing).toEqual([]);
@@ -359,9 +372,8 @@ describe("第 4b 批余项", () => {
     expect(rule(".results-report-object-toolbar .ws-export:disabled")).toMatchObject({ opacity: "0.4" });
   });
 
-  it("手机阅读合并工具条：藏对象类型小标与成果区头部；返回 44；标题占剩余宽度、单行省略（原手机头部藏标题，这里显示）", () => {
+  it("phone reading bar: hides the object-type tag, Back is 44 px, the title takes the remaining width on one ellipsized line", () => {
     expect(rule('.results-report-object-toolbar[data-phone-reading="true"] > span:first-child')).toEqual({ display: "none" });
-    expect(rule('.v2-ws-right[data-phone-reading-bar="true"] > .v2-ws-right-head')).toEqual({ display: "none" });
     expect(rule(".results-report-phone-back")).toMatchObject({ "min-width": "44px", "min-height": "44px" });
     expect(rule(".results-report-object-toolbar .results-report-phone-title")).toMatchObject({
       display: "block",
@@ -384,4 +396,26 @@ describe("第 4b 批余项", () => {
     expect(text["text-overflow"]).toBeUndefined();
   });
 
+  it("report toolbar: the last fit step lets the title truncate instead of the row wrapping", () => {
+    expect(rule('.v2-ws-right-head.results-report-unified-toolbar[data-fit~="title-shrink"] > .results-head-context')).toEqual({
+      flex: "1 1 0",
+      "min-width": "auto",
+      "max-width": "max-content",
+    });
+  });
+
+  it("the code page keeps its inset when the pane fills the window", () => {
+    expect(rule(".v2-ws-right-body.results-body--code")).toEqual({ padding: "var(--space-4)" });
+  });
+
+  it("HTML Fit width lifts the frame out of the flow at 1280px and scales it to the stage", () => {
+    expect(rule('.safe-html-fit-stage[data-fitted="true"] > .safe-html-preview-frame')).toMatchObject({
+      position: "absolute",
+      width: "1280px",
+      height: "calc(100% / var(--html-fit-scale))",
+      transform: "scale(var(--html-fit-scale))",
+      "transform-origin": "0 0",
+    });
+    expect(rule('.artifact-viewer--results .safe-html-fit-stage[data-fitted="true"]')).toEqual({ "min-height": "0" });
+  });
 });

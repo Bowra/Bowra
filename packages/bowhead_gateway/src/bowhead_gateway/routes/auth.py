@@ -161,17 +161,6 @@ def _agent_release_bar_feature_on() -> bool:
     return os.environ.get("FEATURE_AGENT_RELEASE_BAR", "0").strip().lower() in {"1", "true", "yes"}
 
 
-def _agent_create_config_form_feature_on() -> bool:
-    """FEATURE_AGENT_CREATE_CONFIG_FORM (default on): creating an Agent uses the Configure form.
-
-    Configure shows the same form only with FEATURE_AGENT_RELEASE_BAR, so the creation form is reported only where that
-    switch is on too; elsewhere 打开配置 would land on Configure's original layout. `0` turns the form off (rollout
-    register: Agent creation form).
-    """
-    switch = os.environ.get("FEATURE_AGENT_CREATE_CONFIG_FORM", "1").strip().lower()
-    return switch in {"1", "true", "yes", "on"} and _agent_release_bar_feature_on()
-
-
 def _agent_draft_trial_feature_on() -> bool:
     """FEATURE_AGENT_DRAFT_TRIAL_V1: an Agent's Owner chats with the saved draft (rollout register: Owner draft trial)."""
     from bowhead_core.agent_owner_trial import agent_draft_trial_enabled
@@ -2735,7 +2724,6 @@ async def me(
             "local_directory": False,
             "subagent_management_v2": False,
             "agent_release_bar": False,
-            "agent_create_config_form": False,
             "agent_draft_trial": False,
             "file_library": False,
             "subagent_authoring": {
@@ -2857,8 +2845,6 @@ async def me(
         "agent_eval_alignment": _agent_eval_alignment_feature_on(),
         # Deployment switch for the Agent workbench release bar (replaces the release cards and summaries).
         "agent_release_bar": _agent_release_bar_feature_on(),
-        # Deployment switch for creating an Agent in the Configure form's new mode (IA P3 F4).
-        "agent_create_config_form": _agent_create_config_form_feature_on(),
         # Deployment switch for the Owner draft trial: try the saved draft in a chat (trial-tech-design §8).
         "agent_draft_trial": _agent_draft_trial_feature_on(),
         "local_directory": local_directory_enabled(),

@@ -104,7 +104,8 @@ import { ShareDialog } from "@/components/share/share-dialog";
 import { ShIcon } from "@/components/share/share-ui";
 import { useReportAutoExport } from "@/lib/use-report-auto-export";
 import { useDocumentTitle } from "@/lib/use-document-title";
-import { clearCanvas, deleteCanvas } from "@/lib/api";
+import { clearCanvas, deleteCanvas, fetchFileUsages } from "@/lib/api";
+import { cleanedFileError, cleanedFileMessage, type CleanedFileError } from "@/lib/file-error";
 import { resetCanvas, onCanvasDone } from "@/lib/canvas-store";
 import clsx from "clsx";
 import {
@@ -127,6 +128,7 @@ import { Tab as UiTab, TabList, Tabs } from "@/components/ui/tabs";
 import { useCopyFeedback } from "@/components/ui/copy-button";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
+import { Disclosure } from "@/components/ui/disclosure";
 import {
   useResultsCapabilities,
   retryResultsCapabilities,
@@ -193,6 +195,7 @@ import { viewerTimeZone } from "@/lib/time-zone";
 import {
   ArrowDown as LucideArrowDown,
   ArrowLeft as LucideArrowLeft,
+  ChevronLeft as LucideChevronLeft,
 } from "lucide-react";
 import { LucideGlyph } from "@/components/icon-refresh";
 import { CharIcon } from "@/components/char-icon";
@@ -206,7 +209,8 @@ const DESKTOP_SPLIT_QUERY = "(min-width: 1024px)";
  * Narrow desktop layout (design §4): what gives way on the desktop report toolbar, first to last. Results,
  * ⋯, Expand and Close never move; Share moves last (the phone reading bar keeps it too). A transient mode
  * (writing progress with Stop, a connection or interruption note, or the edit bar) first takes a
- * deliberate second row (`mode-status` / `mode-edit`).
+ * deliberate second row (`mode-status` / `mode-edit`). Last, the title truncates instead of the row wrapping:
+ * a wrapping flex row breaks before anything shrinks (results toolbar design D6).
  */
 const REPORT_TOOLBAR_FIT_STEPS: readonly FitStep[] = [
   "trust-short",
@@ -215,6 +219,7 @@ const REPORT_TOOLBAR_FIT_STEPS: readonly FitStep[] = [
   "figures-short",
   "export-menu",
   "share-menu",
+  "title-shrink",
 ];
 
 function reportToolbarSecondRow(bar: HTMLElement): string {
@@ -326,6 +331,16 @@ function sameResultsListMemory(a: ResultsListMemory, b: ResultsListMemory): bool
     && a.query === b.query
     && JSON.stringify(a.filters) === JSON.stringify(b.filters)
     && a.expandedGroups.join("\n") === b.expandedGroups.join("\n");
+}
+
+/** Whether cleanup removed this file: the Files API tells only its owner (410 with the facts); otherwise null. */
+async function cleanedFocusedFile(artifactId: string): Promise<CleanedFileError | null> {
+  try {
+    await fetchFileUsages(artifactId);
+    return null;
+  } catch (error) {
+    return cleanedFileError(error);
+  }
 }
 
 /** The object a closed Results pane showed, reopened with the pane. The list and the default view are not remembered:
@@ -645,6 +660,7 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     for (let i = 0; i < delta; i++) stick.notePendingProgress();
   }, [runner.traceSteps?.length, runner.answer, stick]);
   const resultsT = useTranslations("results_workspace");
+  const filesT = useTranslations("files_page");
   const viewerT = useTranslations("artifact_viewer");
   const commentsT = useTranslations("comments");
   const authSession = useOptionalAuthSession();
@@ -945,6 +961,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       setMoreMenuOpen(open);
     },
     placement: "bottom-end",
+    // Phone sheets carry their name, as the file's ⋯ does (results toolbar design D8).
+    sheetTitle: t("hdr_more_aria"),
   });
   // The share dialog returns focus to Share, or to ⋯ when a narrow toolbar moved Share there (narrow desktop layout §4.3).
   const reportShareInMenuRef = useRef(false);
@@ -1962,6 +1980,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
   const [missingFocus, setMissingFocus] = useState<{
     artifactId: string;
     latest: { artifactId: string; number: number } | null;
+    /** Cleanup removed it as a process file (told only to its owner by the Files API). */
+    cleaned?: CleanedFileError | null;
   } | null>(null);
   const locateFocusedArtifact = useCallback(async (
     artifactId: string,
@@ -1986,17 +2006,25 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           const versions = await listResultVersions({ sessionId: resultsArtifactSessionId, artifactId, signal });
           if (signal.aborted) return;
           const latest = versions[0];
-          setMissingFocus(!latest
-            ? { artifactId, latest: null }
-            : versions.some((version) => version.artifact_id === artifactId)
+          if (!latest) {
+            const cleaned = await cleanedFocusedFile(artifactId);
+            if (signal.aborted) return;
+            setMissingFocus({ artifactId, latest: null, cleaned });
+          } else {
+            setMissingFocus(versions.some((version) => version.artifact_id === artifactId)
               ? null
               : { artifactId, latest: { artifactId: latest.artifact_id, number: latest.version_no } });
+          }
         } catch (error) {
           if (signal.aborted) return;
           // A 404 means no live version of the file is left for this owner; any other failure stays unknown.
-          setMissingFocus(error instanceof ResultsApiError && error.code === "results_scope_unavailable"
-            ? { artifactId, latest: null }
-            : null);
+          if (error instanceof ResultsApiError && error.code === "results_scope_unavailable") {
+            const cleaned = await cleanedFocusedFile(artifactId);
+            if (signal.aborted) return;
+            setMissingFocus({ artifactId, latest: null, cleaned });
+          } else {
+            setMissingFocus(null);
+          }
         }
       }
       setFailedResultLocateKey(artifactId);
@@ -3470,10 +3498,17 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
           onCancel={onCancel ? async () => {
             const stopped = runner.user
               || (runner.messages.filter((m) => m.role === "user").slice(-1)[0]?.content ?? "");
+            // Its references come back with it, as in a replay restore: 「按批注修改」 alone, without the comments it
+            // carried, asks for nothing (116, 1.8.35).
+            const attachments = runner.userAttachments ?? [];
             const accepted = await onCancel();
-            if (accepted !== false && stopped) {
+            if (accepted === false) return;
+            if (attachments.length > 0) setReplayAttachmentPrefills(attachments);
+            if (stopped) {
               restoredPrefillPendingRef.current = "stopped";
               setComposerPrefill(stopped);
+            } else if (attachments.length > 0) {
+              setRestoredDraftNotice("stopped");
             }
           } : undefined}
           sessionTexts={runner.messages
@@ -3803,7 +3838,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
                 ref={resultsMobileBackRef}
                 className="results-report-phone-back"
                 label={resultsT("back_to_results")}
-                icon={<LucideGlyph icon={LucideArrowLeft} size={16} />}
+                // The same ‹ as every other Results viewer on a phone (results toolbar design D5).
+                icon={<LucideGlyph icon={LucideChevronLeft} size={16} />}
                 onClick={resultsListPane ? openResultsList : openResultsMobileList}
               />
               <strong
@@ -3886,9 +3922,25 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
     : resultArtifactsError;
   const missingForFocus = missingFocus && missingFocus.artifactId === dataFocusArtifactId ? missingFocus : null;
   const missingLatest = missingForFocus?.latest ?? null;
+  const missingCleaned = missingForFocus?.cleaned ?? null;
+  const cleanedMessage = missingCleaned ? cleanedFileMessage(missingCleaned) : null;
   const focusedMissing: FocusedMissing | null = !missingForFocus
     ? null
     : {
+        cleaned: missingCleaned && cleanedMessage
+          ? {
+              message: filesT(cleanedMessage.key, cleanedMessage.values),
+              resultFile: missingCleaned.resultArtifactId && missingCleaned.resultFilename
+                ? {
+                    filename: missingCleaned.resultFilename,
+                    onOpen: () => navigateToResult(
+                      { type: "artifact", artifactId: missingCleaned.resultArtifactId as string, mode: "preview" },
+                      "replace",
+                    ),
+                  }
+                : null,
+            }
+          : null,
         latestVersion: missingLatest
           ? {
               number: missingLatest.number,
@@ -4003,7 +4055,8 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
       ) : null}
       {reportPhoneBar || (resultsListColumnShown && resultsBackOrigin === "list") ? null : (
         <ResultsBackButton
-          compact={Boolean(compactArtifact)}
+          // Icon only on phones, for every viewer (results toolbar design D5).
+          compact={Boolean(compactArtifact) || isResultsMobile}
           origin={resultsBackOrigin}
           buttonRef={(node) => {
             resultsTriggerRef.current = node;
@@ -4318,7 +4371,9 @@ export function ChatWorkbench({ runner, onSend, onContinue, onResolveDraftSubmis
             segmented tabs · export dropdown (folds PDF/PPT/XLS) · fullscreen toggle ·
             collapse-to-chat (desktop) · "更多" menu (history / clear / delete).
             Chrome only — every export/clear/delete/history handler below is verbatim. */}
-        {compactArtifact ? null : <div ref={setResultsHead} className={clsx("v2-ws-right-head", { "results-report-object-toolbar results-report-unified-toolbar": reportUnifiedBar })}>
+        {/* The phone report's reading bar is its only header: the pane head would be an empty 44 px row above it, since
+            the redesigned pane nests it inside the viewer stack (results toolbar design §3.2). */}
+        {compactArtifact || reportPhoneBar ? null : <div ref={setResultsHead} className={clsx("v2-ws-right-head", { "results-report-object-toolbar results-report-unified-toolbar": reportUnifiedBar })}>
           {canvasObjectOpener ? <span ref={documentOpenerRef}>{canvasObjectOpener}</span> : null}
           {resultsWorkspaceShellEnabled ? (
             resultsHeadContext
@@ -4794,7 +4849,7 @@ export function CodeRunCard({
           {run.outputs[0] ? (
             <button
               type="button"
-              className="primary"
+              className="code-run-open-output"
               data-results-focus-token={run.outputs[0]!.artifactId}
               onClick={(event) => {
                 event.currentTarget.focus({ preventScroll: true });
@@ -4849,8 +4904,11 @@ export function CodeRunCard({
           })}
         </div>
       ) : null}
-      <details className="code-run-details" open={defaultOpen && run.status === "error"}>
-        <summary>{t("code_run_details")}</summary>
+      <Disclosure
+        className="code-run-details"
+        summary={t("code_run_details")}
+        defaultOpen={defaultOpen && run.status === "error"}
+      >
         <dl>
           <div><dt>{t("code_detail_status")}</dt><dd>{statusLabel}</dd></div>
           <div><dt>{t("code_detail_language")}</dt><dd>{run.language.toUpperCase()}</dd></div>
@@ -4867,7 +4925,7 @@ export function CodeRunCard({
             <pre>{run.stdout.slice(0, 2000)}</pre>
           </div>
         ) : null}
-      </details>
+      </Disclosure>
     </article>
   );
 }

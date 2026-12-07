@@ -156,6 +156,7 @@ import {
 import { terminalErrorDiagnostics } from "@/lib/chat-failure-diagnostics";
 import { reportSectionsSavedFromDone } from "@/lib/report-sections-saved";
 import {
+  composerStopResult,
   shouldApplyComposerCancellation,
   shouldClearComposerCancellation,
 } from "@/lib/composer-cancel-outcome";
@@ -298,6 +299,7 @@ import {
 } from "@/lib/terminal-chat-capability";
 import { restoreActiveSpace, SPACE_SWITCHED_EVENT, useSpace } from "@/lib/use-space";
 import { requestCanvasResultOpen } from "@/lib/canvas-workspace-focus";
+import { parseCleanedFiles, type CleanedFiles } from "@/lib/cleaned-files";
 import type {
   AttachmentRef,
   ChatMessage,
@@ -612,6 +614,7 @@ async function _hydrateTurnEventsOnce(
   effectDisclosure: import("@/lib/api").EffectDisclosureOverlayDTO | null;
   terminalProtocolVersion: number | null;
   currentGeneration: number | null;
+  cleanedFiles: CleanedFiles;
 }> {
   const history = envelope ?? await fetchTurnEventsEnvelope(turnId);
   const events = history.events;
@@ -625,6 +628,7 @@ async function _hydrateTurnEventsOnce(
     effectDisclosure: history.current_effect_disclosure ?? null,
     terminalProtocolVersion: history.terminal_protocol_version ?? null,
     currentGeneration: history.current_generation ?? null,
+    cleanedFiles: parseCleanedFiles(history.cleaned_files),
   };
 }
 
@@ -673,6 +677,7 @@ function _toArchivedTurn(
       ?? turn.terminal_protocol_version
       ?? null,
     effectDisclosure: hydrated?.effectDisclosure ?? null,
+    cleanedFiles: hydrated?.cleanedFiles,
     effectDisclosureDiscoveryPending: Boolean(
       disclosureReadPending && turn.terminal_protocol_version === 1,
     ),
@@ -2204,6 +2209,7 @@ function CanvasHomeInner() {
       lastEffectDisclosure: hydrated.effectDisclosure,
       terminalProtocolVersion: hydrated.terminalProtocolVersion,
       executionGeneration: hydrated.currentGeneration,
+      cleanedFiles: hydrated.cleanedFiles,
     });
   };
 
@@ -3169,12 +3175,14 @@ function CanvasHomeInner() {
         requestRecord.cancelRequestId,
       );
       if (!outcome.durable) throw new Error("turn cancellation was not durable");
-      cancellationApplied = shouldApplyComposerCancellation(outcome);
+      const stopResult = composerStopResult(outcome, cancelTerminalKeysRef.current.has(cancelKey));
+      cancellationApplied = stopResult !== "not_applied";
+      if (stopResult === "took_effect") {
+        // This Stop's own terminal frame arrived first: nothing to wait for, and the Stop took effect.
+        clearCancelRequest(requestRecord);
+        return true;
+      }
       if (cancellationApplied) {
-        if (cancelTerminalKeysRef.current.has(cancelKey)) {
-          clearCancelRequest(requestRecord);
-          return false;
-        }
         const accepted = compareAndSetCancelRequestState(
           requestRecord,
           "accepted_pending_terminal",

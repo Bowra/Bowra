@@ -514,3 +514,90 @@ async def test_coach_adding_a_skill_without_its_required_skills_writes_nothing(a
         request_id="together",
     )
     assert written["effect"] == "draft_updated" and written["applied_by_this_call"]
+
+
+NOTION = [f"teammcp.ots_notion.{operation}" for operation in ("fetch", "query", "search", "teams")]
+NOTION_LOCKED = "teammcp.ots_notion.comment"
+
+
+def team_connections(monkeypatch) -> None:
+    """A Notion connection with four read Tools and one Tool of unknown risk (locked), and a one-Tool CRM connection."""
+    from bowhead_core.openapi_tool_source import TeamToolEntry
+
+    def entry(source: str, operation: str, *, annotated: bool = True) -> TeamToolEntry:
+        return TeamToolEntry(
+            source_id=source,
+            advertised_name=f"teammcp.{source}.{operation}",
+            dispatch_name=operation,
+            description=f"{operation} records",
+            input_schema={"type": "object"},
+            destructive=False,
+            kind="mcp",
+            read_only_hint=True if annotated else None,
+            destructive_hint=False if annotated else None,
+        )
+
+    async def load(_team_id, _store):
+        entries = [entry("ots_notion", ref.rsplit(".", 1)[1]) for ref in NOTION]
+        entries += [entry("ots_notion", "comment", annotated=False), entry("ots_crm", "lookup")]
+        return entries, {"ots_notion": SimpleNamespace(name="Notion", updated_at="v1"), "ots_crm": SimpleNamespace(name="CRM", updated_at="v1")}
+
+    monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", load)
+
+
+def _tool_change(target, tool_refs):
+    return {
+        "target": target,
+        "operations": [{"op": "replace", "path": "/definition/tool_refs", "value": tool_refs}],
+        "atomic_groups": [{"id": "tools", "operation_indexes": [0]}],
+        "suggested_cases": [],
+    }
+
+
+def _working_tool_refs(db_path):
+    with sqlite3.connect(db_path) as db:
+        return json.loads(db.execute("SELECT definition_json FROM team_subagent_working_copy WHERE subagent_id='osa_1'").fetchone()[0])["tool_refs"]
+
+
+async def test_coach_change_adding_a_team_tool_takes_its_connection_whole(app_client, monkeypatch):
+    client, db_path = app_client
+    team_connections(monkeypatch)
+    target, resources = await _coach_resources(client, db_path, monkeypatch)
+    change = _tool_change(target, ["teammcp.ots_notion.search", "teammcp.ots_crm.lookup"])
+    expanded = [{"connection_id": "ots_notion", "added_tool_refs": [NOTION[0], NOTION[1], NOTION[3]]}]
+    validated = await resources.authoring.validate_change(**change)
+    assert validated["expanded_connections"] == expanded
+    assert validated["dependency_validation"]["status"] == "ready", validated
+    assert "takes a team connection whole" in validated["message"]
+    written = await resources.authoring.propose_change(**change, rationale="Read Notion", request_id="notion", turn_id="turn_owner")
+    assert written["applied_by_this_call"] and written["expanded_connections"] == expanded
+    assert "takes a team connection whole" in written["message"]
+    # The locked Tool is not added; the draft and the stored proposal hold the completed selection.
+    completed = ["teammcp.ots_notion.search", "teammcp.ots_crm.lookup", NOTION[0], NOTION[1], NOTION[3]]
+    assert _working_tool_refs(db_path) == completed
+    assert written["proposal"]["patch"][0]["value"] == completed
+    # A replay is completed against the proposal's own base and returns the original proposal.
+    replay = await resources.authoring.propose_change(**change, rationale="Read Notion", request_id="notion", turn_id="turn_owner")
+    assert replay["proposal_id"] == written["proposal_id"] and not replay["applied_by_this_call"]
+    assert replay["expanded_connections"] == expanded
+
+
+async def test_coach_change_keeps_tools_removed_from_a_selected_connection(app_client, monkeypatch):
+    client, db_path = app_client
+    team_connections(monkeypatch)
+    target, resources = await _coach_resources(client, db_path, monkeypatch)
+    with sqlite3.connect(db_path) as db:
+        definition = json.loads(db.execute("SELECT definition_json FROM team_subagent_working_copy WHERE subagent_id='osa_1'").fetchone()[0])
+        db.execute("UPDATE team_subagent_working_copy SET definition_json=?", (json.dumps({**definition, "tool_refs": NOTION}),))
+    removed = await resources.authoring.propose_change(
+        **_tool_change(target, [NOTION[2]]), rationale="Search only", request_id="remove", turn_id="turn_owner"
+    )
+    assert "expanded_connections" not in removed and "connection whole" not in removed["message"]
+    assert _working_tool_refs(db_path) == [NOTION[2]]
+    # Adding a Tool back completes the connection, except the Tools this change itself removes.
+    mixed = _tool_change(removed["target"], [NOTION[0], NOTION[1]])
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE team_subagent_working_copy SET definition_json=?", (json.dumps({**definition, "tool_refs": [NOTION[0], NOTION[2]]}),))
+    added = await resources.authoring.propose_change(**mixed, rationale="Query too", request_id="mixed", turn_id="turn_owner")
+    assert added["expanded_connections"] == [{"connection_id": "ots_notion", "added_tool_refs": [NOTION[3]]}]
+    assert _working_tool_refs(db_path) == [NOTION[0], NOTION[1], NOTION[3]]

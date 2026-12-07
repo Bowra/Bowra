@@ -1,0 +1,308 @@
+/* Team Plugin editor (plugins page S3): fields card, toolbar, selection tables and the sticky 已选 panel. */
+.form {
+  width: 100%;
+}
+.fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 24px;
+  align-items: start;
+}
+.main {
+  min-width: 0;
+}
+/* Narrow content, Canvas and phones: one column with the panel above the toolbar. */
+.compact .grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.compact .aside {
+  position: static;
+  order: -1;
+}
+@media (max-width: 959px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aside {
+    position: static;
+    order: -1;
+  }
+}
+
+.fieldsCard {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
+}
+.templateRow,
+.templateNote {
+  grid-column: 1 / -1;
+}
+.templateNote {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+@media (max-width: 959px) {
+  .fieldsCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.compact .fieldsCard {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.selection {
+  margin-top: 28px;
+}
+.sectionTitle {
+  margin: 0 0 4px;
+  color: var(--c-ink);
+  font-size: var(--fs-lg, 1rem);
+  font-weight: 600;
+}
+.sectionLead {
+  margin: 0 0 12px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  line-height: 1.5;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.toolbar > :first-child {
+  flex: 0 1 260px;
+}
+.toolbarEnd {
+  margin-inline-start: auto;
+}
+.tableSection + .tableSection {
+  margin-top: 20px;
+}
+.tableHeading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 16px 0 8px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.tableHeading small {
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 400;
+}
+.noMatch {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-md);
+}
+.selectTable td {
+  vertical-align: middle;
+}
+.lockedRow .cellMain {
+  color: var(--c-ink-4);
+}
+.cellMain {
+  display: block;
+}
+.cellSub {
+  display: block;
+  margin-top: 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  white-space: normal;
+}
+.mono {
+  font-family: var(--font-v2-mono, ui-monospace, monospace);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.nowrap {
+  white-space: nowrap;
+}
+.lockedState {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.refusedText {
+  display: block;
+  color: var(--c-err-ink);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.plainList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plainList li + li {
+  margin-top: 4px;
+}
+
+/* Group headings in the phone and Canvas lists. */
+.listGroup + .listGroup {
+  margin-top: 12px;
+}
+.listGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px 0 0;
+}
+.listGroupToggle {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.listGroupToggle:disabled {
+  cursor: default;
+}
+.listGroupTitle {
+  font-weight: 600;
+}
+.listGroupMeta {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+
+/* The 已选 panel: stays in view beside the tables. */
+.aside {
+  position: sticky;
+  top: 16px;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.card {
+  border-radius: var(--r-4);
+  background: var(--c-surface);
+  box-shadow: 0 0 0 var(--hairline) var(--c-separator);
+}
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.panelTitle {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.panelSummary {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.panelBody {
+  max-height: 60vh;
+  padding: 0 0 8px;
+  overflow-y: auto;
+}
+.compact .panelBody {
+  max-height: none;
+}
+.panelEmpty {
+  margin: 0;
+  padding: 4px 16px 8px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.panelKind {
+  padding-top: 4px;
+}
+.panelKindTitle {
+  margin: 0;
+  padding: 6px 16px 2px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-weight: 600;
+}
+.panelList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panelItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 6px 2px 16px;
+}
+.panelItemText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.panelItemName {
+  overflow-wrap: anywhere;
+}
+.panelGroup,
+.panelReason {
+  color: var(--c-ink-4);
+  font-size: var(--fs-sm, 0.75rem);
+}
+.panelItem[data-refused] .panelReason {
+  color: var(--c-err-ink);
+}
+.newBadge {
+  margin-inline-start: 6px;
+  vertical-align: middle;
+}
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 16px 14px;
+  list-style: none;
+}
+.check,
+.checkWarn {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm, 0.75rem);
+  line-height: 1.5;
+}
+.checkWarn {
+  color: var(--c-warn-ink);
+}
+.readOnly {
+  margin-top: 20px;
+}
+.readOnly > div + div {
+  margin-top: 12px;
+}

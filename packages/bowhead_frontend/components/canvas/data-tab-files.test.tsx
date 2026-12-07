@@ -352,6 +352,46 @@ describe("DataTabFiles runtime path prefix", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it("names a cleaned process file and opens the Turn's final file, with the way back beside it", () => {
+    const back = vi.fn();
+    const openResult = vi.fn();
+    const view = render(
+      <DataTabFiles
+        sessionId="s_cleaned"
+        focusArtifactId="art_cleaned"
+        viewerOnly
+        artifactItems={[]}
+        focusedMissing={{
+          latestVersion: null,
+          cleaned: { message: "cleaned draft.html", resultFile: { filename: "final.html", onOpen: openResult } },
+        }}
+        missingBackAction={{ label: "back_to_results", onSelect: back }}
+      />,
+    );
+
+    expect(screen.getByTestId("focused-file-cleaned")).toBeInTheDocument();
+    expect(screen.getByText("cleaned draft.html")).toBeInTheDocument();
+    expect(screen.queryByText("focused_gone_body")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "open_result_file" }));
+    expect(openResult).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "back_to_results" }));
+    expect(back).toHaveBeenCalledTimes(1);
+
+    // Without a final file left, the way back is the action.
+    view.rerender(
+      <DataTabFiles
+        sessionId="s_cleaned"
+        focusArtifactId="art_cleaned"
+        viewerOnly
+        artifactItems={[]}
+        focusedMissing={{ latestVersion: null, cleaned: { message: "cleaned draft.html", resultFile: null } }}
+        missingBackAction={{ label: "back_to_results", onSelect: back }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "open_result_file" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "back_to_results" })).toBeInTheDocument();
+  });
+
   it("offers exact-list retry when a deep focused artifact is not in the catalog", () => {
     const retry = vi.fn();
     render(
@@ -824,7 +864,9 @@ describe("DataTabFiles runtime path prefix", () => {
     expect(lastPage.tagName).toBe("CANVAS");
     expect(lastPage.closest(".artifact-pptx-thumbnails")).not.toBeNull();
     expect(getPage).toHaveBeenCalledTimes(9);
-    fireEvent.click(screen.getByRole("button", { name: "open_full" }));
+    // Full view is the first item of More actions on a wide header (results toolbar design D1).
+    fireEvent.click(screen.getByRole("button", { name: "more_actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "open_full" }));
     expect(screen.getByRole("dialog", { name: "board.pptx" })).toContainElement(lastPage);
     expect(lastPage.closest(".artifact-pptx-thumbnails")).toBeNull();
     expect(screen.queryByRole("tab", { name: "mode_raw" })).not.toBeInTheDocument();

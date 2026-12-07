@@ -40,13 +40,16 @@ def builtin_plugin_entries(
             latest[plugin.name] = plugin
     entries = []
     for plugin in latest.values():
-        ready, unavailable = _readiness(plugin.tools, unconfigured)
+        # A Tool this deployment does not run is not part of what the Plugin brings here: the Tools page and the
+        # editors' Tool lists leave it out the same way.
+        tools = [tool for tool in plugin.tools if tool not in absent]
+        ready, unavailable = _readiness(tools, unconfigured)
         if plugin.family == "settings" or not plugin.selectable:
             locked_reason = "settings_assistant_only"
-        elif plugin.tools and set(plugin.tools) <= absent:
+        elif plugin.tools and not tools:
             # Nobody can set it up here (a deployment switch is off): pickers hide it like its Tools.
             locked_reason = "not_in_deployment"
-        elif tools_all_turned_off(plugin.tools, team_off):
+        elif tools_all_turned_off(tools, team_off):
             # Every Tool is off for the team, so a run gets nothing from it, Skills included (resource_disable).
             locked_reason = "tools_disabled_by_team"
         elif not ready:
@@ -60,7 +63,7 @@ def builtin_plugin_entries(
                 "version": plugin.version,
                 "family": plugin.family,
                 "listing": builtin_plugin_listing(plugin),
-                "tools": list(plugin.tools),
+                "tools": tools,
                 "prompt_modules": list(plugin.prompt_modules),
                 "ready": ready,
                 "unavailable_tools": unavailable,
@@ -76,15 +79,19 @@ def team_plugin_entries(
     plugins: Iterable[Mapping[str, Any]],
     *,
     unconfigured: frozenset[str],
+    absent: frozenset[str] = frozenset(),
     team_off: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     entries = []
     for item in plugins:
-        tools = [str(ref) for ref in item.get("tool_refs") or []]
+        listed = [str(ref) for ref in item.get("tool_refs") or []]
+        tools = [ref for ref in listed if ref not in absent]
         ready, unavailable = _readiness(tools, unconfigured)
         active = item.get("status") == "active"
         if not active:
             locked_reason = "disabled_by_team"
+        elif listed and not tools and not item.get("skill_grants"):
+            locked_reason = "not_in_deployment"
         elif tools_all_turned_off(tools, team_off) and not item.get("skill_grants"):
             locked_reason = "tools_disabled_by_team"
         elif not ready:

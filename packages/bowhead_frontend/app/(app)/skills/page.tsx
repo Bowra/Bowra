@@ -8,7 +8,10 @@ import { useSearchParams } from "next/navigation";
 
 function SkillsContent() {
   const query = useSearchParams();
-  return <SkillsSettingsContent key={`${query.get("skill") ?? "list"}:${query.get("feedback_prefill") ?? ""}`} initialScope={query.get("scope") === "mine" ? "mine" : "all"} />;
+  // The page follows `skill` itself (Back closes the drawer, filters stay); only an adopted suggestion's link, which
+  // hands its draft over once on mount, starts it afresh.
+  const feedback = query.get("feedback_prefill") === "1" ? `feedback:${query.get("skill") ?? ""}` : "list";
+  return <SkillsSettingsContent key={feedback} />;
 }
 
 export default function SkillsPage() {

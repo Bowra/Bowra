@@ -96,7 +96,7 @@ describe("navigation ownership and authorization", () => {
     expect(centerActiveForRoute("/capabilities/", "type=plugins")).toBe("capabilities_catalog");
     expect(centerActiveForRoute("/capabilities/tools/", "")).toBe("tools_catalog");
     expect(centerActiveForRoute("/bowhead/capabilities/plugins/", "", "/bowhead")).toBe("capabilities_catalog");
-    for (const [path, expected] of [["/team/settings/tools/", "connections"], ["/team/settings/datasource/", "connections"], ["/connections/team/", "connections"], ["/team/settings/plugins/", "capabilities_catalog"], ["/capabilities/plugins/team/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"]]) {
+    for (const [path, expected] of [["/team/settings/tools/", "connections"], ["/team/settings/datasource/", "connections"], ["/connections/team/", "connections"], ["/team/settings/plugins/", "capabilities_catalog"], ["/capabilities/plugins/team/", "capabilities_catalog"], ["/capabilities/plugins/new/", "capabilities_catalog"], ["/capabilities/plugins/edit/", "capabilities_catalog"], ["/team/settings/workflows/", "skills"]]) {
       expect(centerActiveForRoute(`/bowhead${path}`, "", "/bowhead")).toBe(expected);
     }
   });

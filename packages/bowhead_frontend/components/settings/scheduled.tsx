@@ -32,7 +32,21 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { ErrorNotice } from "@/components/error-notice";
 import { entitlementErrorMessage } from "@/lib/entitlement-error";
-import { formatShortDateTime, formatTime, type Locale } from "@/lib/locale";
+import { formatShortDateTime, type Locale } from "@/lib/locale";
+import {
+  CRON_TO_WEEKDAY,
+  MANUAL_CRON,
+  QUARTER_MONTHS,
+  WEEKDAY_KEYS,
+  cadenceWithZone,
+  cronToHuman,
+  formatRelativeRun,
+  monthName,
+  quarterOf,
+  scheduleZoneLabel,
+  type ScheduleT,
+  type WeekdayKey,
+} from "@/lib/schedule-cadence";
 import {
   createScheduledJob,
   deleteScheduledJob,
@@ -50,7 +64,7 @@ import {
   type WorkspaceDTO,
 } from "@/lib/api";
 import { readSpaces } from "@/lib/use-space";
-import { viewerTimeZone } from "@/lib/time-zone";
+import { useViewerTimeZone, viewerTimeZone } from "@/lib/time-zone";
 import { humanizeSkillSlug } from "@/lib/skills-meta";
 import { ApiError } from "@/lib/api-client";
 import { getChatSendErrorMessage } from "@/lib/chat-send-errors";
@@ -81,6 +95,8 @@ import {
   Building,
   Calendar,
   CalendarClock,
+  CalendarDays,
+  CalendarRange,
   Check,
   ChevronDown,
   Clock,
@@ -110,7 +126,6 @@ const MAX_EMAILS = 5;
 const NAME_MAX = 60;
 const RUNNING_POLL_MS = 6000;
 
-type ScheduleT = (key: string, values?: Record<string, string | number>) => string;
 type ScheduledOperation =
   | "load"
   | "create"
@@ -348,17 +363,12 @@ function persistedRunFailure(
 
 // ─── preset ↔ cron ────────────────────────────────────────────────────────────
 // Backend concurrently adds weekdays 1-5 and manual @manual support; frontend maps accordingly, assuming backend acceptance.
-type Preset = "hourly" | "daily" | "weekday" | "weekly" | "manual" | "custom";
-const MANUAL_CRON = "@manual";
-
-// cron Sunday=0, Monday=1 … Saturday=6.
-const WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-type WeekdayKey = (typeof WEEKDAY_KEYS)[number];
+type Preset = "hourly" | "daily" | "weekday" | "weekly" | "monthly" | "quarterly" | "yearly" | "manual" | "custom";
+/** Day of the month a monthly, quarterly or yearly preset runs on: 1–28 exist in every month; "L" is the last day. */
+type MonthDay = string;
+const MONTH_DAYS: readonly MonthDay[] = [...Array.from({ length: 28 }, (_, i) => String(i + 1)), "L"];
 const WEEKDAY_TO_CRON: Record<WeekdayKey, number> = {
   mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 0,
-};
-const CRON_TO_WEEKDAY: Record<number, WeekdayKey> = {
-  0: "sun", 1: "mon", 2: "tue", 3: "wed", 4: "thu", 5: "fri", 6: "sat",
 };
 
 const TIME_OPTIONS = ["09:00", "08:00", "10:00", "12:00", "18:00", "21:00"];
@@ -367,8 +377,8 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
-/** preset + time/weekday → cron string. */
-function presetToCron(preset: Preset, time: string, weekday: WeekdayKey): string {
+/** preset + time/weekday/day/month → cron string. */
+function presetToCron(preset: Preset, time: string, weekday: WeekdayKey, day: MonthDay = "1", quarterMonth: 1 | 2 | 3 = 1, yearMonth = 1): string {
   const [hh, mm] = parseTime(time);
   switch (preset) {
     case "hourly":
@@ -379,6 +389,12 @@ function presetToCron(preset: Preset, time: string, weekday: WeekdayKey): string
       return `${mm} ${hh} * * 1-5`;
     case "weekly":
       return `${mm} ${hh} * * ${WEEKDAY_TO_CRON[weekday]}`;
+    case "monthly":
+      return `${mm} ${hh} ${day} * *`;
+    case "quarterly":
+      return `${mm} ${hh} ${day} ${QUARTER_MONTHS[quarterMonth].join(",")} *`;
+    case "yearly":
+      return `${mm} ${hh} ${day} ${yearMonth} *`;
     case "manual":
       return MANUAL_CRON;
     default:
@@ -403,64 +419,51 @@ interface CronShape {
   preset: Preset;
   time: string;
   weekday: WeekdayKey;
+  /** Monthly, quarterly and yearly: "1"–"28" or "L". */
+  day: MonthDay;
+  quarterMonth: 1 | 2 | 3;
+  yearMonth: number;
 }
+
+const DEFAULT_SHAPE: CronShape = { preset: "daily", time: "09:00", weekday: "mon", day: "1", quarterMonth: 1, yearMonth: 1 };
 
 /** cron → infer preset state (prefill edit drawer); unrecognized values use custom. */
 function cronToShape(cron: string): CronShape {
   const c = (cron || "").trim();
   if (c === MANUAL_CRON || c === "") {
-    return { preset: c === MANUAL_CRON ? "manual" : "daily", time: "09:00", weekday: "mon" };
+    return { ...DEFAULT_SHAPE, preset: c === MANUAL_CRON ? "manual" : "daily" };
   }
+  const custom: CronShape = { ...DEFAULT_SHAPE, preset: "custom" };
   const f = c.split(/\s+/).filter(Boolean);
-  if (f.length !== 5) return { preset: "custom", time: "09:00", weekday: "mon" };
+  if (f.length !== 5) return custom;
   const [min, hour, dom, mon, dow] = f;
   if (min === "0" && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    return { preset: "hourly", time: "09:00", weekday: "mon" };
+    return { ...DEFAULT_SHAPE, preset: "hourly" };
   }
   const minN = Number(min);
   const hourN = Number(hour);
-  const simpleTime = Number.isInteger(minN) && Number.isInteger(hourN)
+  const simpleTime = /^\d{1,2}$/.test(min) && /^\d{1,2}$/.test(hour)
     && minN >= 0 && minN <= 59 && hourN >= 0 && hourN <= 23;
-  if (simpleTime && dom === "*" && mon === "*") {
-    const time = `${pad2(hourN)}:${pad2(minN)}`;
-    if (dow === "*") return { preset: "daily", time, weekday: "mon" };
-    if (dow === "1-5") return { preset: "weekday", time, weekday: "mon" };
-    if (/^[0-6]$/.test(dow)) return { preset: "weekly", time, weekday: CRON_TO_WEEKDAY[Number(dow)] };
+  if (!simpleTime) return custom;
+  const time = `${pad2(hourN)}:${pad2(minN)}`;
+  if (dom === "*" && mon === "*") {
+    if (dow === "*") return { ...DEFAULT_SHAPE, preset: "daily", time };
+    if (dow === "1-5") return { ...DEFAULT_SHAPE, preset: "weekday", time };
+    if (/^[0-6]$/.test(dow)) return { ...DEFAULT_SHAPE, preset: "weekly", time, weekday: CRON_TO_WEEKDAY[Number(dow)] };
+    return custom;
   }
-  return { preset: "custom", time: "09:00", weekday: "mon" };
-}
-
-/**
- * A cron wall-clock time in the interface language's clock ("3:00 PM" / "15:00"). The hour and minute are the
- * schedule's own, so they are formatted as-is (UTC in, UTC out) and never shifted into the viewer's time zone.
- */
-function cronClock(hour: number, minute: number, locale: string): string {
-  return formatTime(Date.UTC(2000, 0, 1, hour, minute), locale, { timeZone: "UTC" });
-}
-
-/** cron → readable text in the interface language (list row + readout). @manual → manual. */
-export function cronToHuman(cron: string, t: ScheduleT, locale: string): string {
-  const c = (cron || "").trim();
-  if (c === MANUAL_CRON) return t("human_manual");
-  const f = c.split(/\s+/).filter(Boolean);
-  if (f.length !== 5) return t("human_cron", { cron: c || "—" });
-  const [min, hour, dom, mon, dow] = f;
-  if (min === "0" && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
-    return t("human_hourly");
+  // Day-of-month presets offer 1–28 and the last day; day 29–31, ranges, steps and weekday mixes stay custom.
+  const day = dom === "L" ? "L" : /^\d{1,2}$/.test(dom) && Number(dom) >= 1 && Number(dom) <= 28 ? String(Number(dom)) : null;
+  if (!day || dow !== "*") return custom;
+  if (mon === "*") return { ...DEFAULT_SHAPE, preset: "monthly", time, day };
+  if (/^\d{1,2}$/.test(mon) && Number(mon) >= 1 && Number(mon) <= 12) {
+    return { ...DEFAULT_SHAPE, preset: "yearly", time, day, yearMonth: Number(mon) };
   }
-  const minN = Number(min);
-  const hourN = Number(hour);
-  const simpleTime = Number.isInteger(minN) && Number.isInteger(hourN)
-    && minN >= 0 && minN <= 59 && hourN >= 0 && hourN <= 23;
-  if (!simpleTime || dom !== "*" || mon !== "*") return t("human_cron", { cron: c });
-  const time = cronClock(hourN, minN, locale);
-  if (dow === "*") return t("human_daily", { time });
-  if (dow === "1-5") return t("human_weekday", { time });
-  if (/^[0-6]$/.test(dow)) {
-    return t("human_weekly", { weekday: t(`weekday_${CRON_TO_WEEKDAY[Number(dow)]}`), time });
+  if (/^\d{1,2}(,\d{1,2})*$/.test(mon)) {
+    const quarter = quarterOf(mon.split(",").map(Number));
+    if (quarter) return { ...DEFAULT_SHAPE, preset: "quarterly", time, day, quarterMonth: quarter };
   }
-  // Multi-day lists (e.g. 1,3,5) fall back to generic display.
-  return t("human_cron", { cron: c });
+  return custom;
 }
 
 function presetIcon(cron: string): ReactNode {
@@ -471,6 +474,9 @@ function presetIcon(cron: string): ReactNode {
     case "hourly": return <Repeat size={14} />;
     case "weekday": return <Briefcase size={14} />;
     case "weekly": return <Calendar size={14} />;
+    case "monthly": return <CalendarDays size={14} />;
+    case "quarterly": return <CalendarRange size={14} />;
+    case "yearly": return <CalendarClock size={14} />;
     case "custom": return <Terminal size={14} />;
     default: return <Sun size={14} />;
   }
@@ -482,20 +488,6 @@ function formatAbsolute(iso: string | null | undefined, locale: string): string 
   return formatShortDateTime(iso, locale) || iso;
 }
 
-function formatRelative(iso: string | null | undefined, locale: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const diffMs = d.getTime() - Date.now();
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  const abs = Math.abs(diffMs);
-  const min = Math.round(diffMs / 60000);
-  const hr = Math.round(diffMs / 3_600_000);
-  const day = Math.round(diffMs / 86_400_000);
-  if (abs < 3_600_000) return rtf.format(min, "minute");
-  if (abs < 86_400_000) return rtf.format(hr, "hour");
-  return rtf.format(day, "day");
-}
 
 function runDurationLabel(run: ScheduledJobRunDTO, t: ScheduleT): string {
   if (run.status === "running") return t("run_duration_running");
@@ -513,7 +505,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // page
 // ════════════════════════════════════════════════════════════════════════════
 export function SettingsScheduled() {
-  const t = useTranslations("settings.scheduled") as ScheduleT;
+  const tRich = useTranslations("settings.scheduled");
+  const t = tRich as ScheduleT;
   const presentError = useScheduledErrorPresentation();
   const [jobs, setJobs] = useState<ScheduledJobDTO[]>([]);
   const [quota, setQuota] = useState({ max: LEGACY_JOB_LIMIT, activeOutsideList: 0 });
@@ -532,6 +525,10 @@ export function SettingsScheduled() {
   const [confirmDelete, setConfirmDelete] = useState<ScheduledJobDTO | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // `?job=<id>` (the chat card's link): the task to show once the list has loaded, then whether it was found.
+  const [linkedJobId, setLinkedJobId] = useState<string | null>(null);
+  const [focusJobId, setFocusJobId] = useState<string | null>(null);
+  const [linkedJobMissing, setLinkedJobMissing] = useState(false);
 
   const flash = (message: string) => {
     setErr(null);
@@ -588,6 +585,25 @@ export function SettingsScheduled() {
     if (ref) setDrawer({ mode: "new", bind: ref });
   }, []);
 
+  // The chat card's link: ?job=<id> shows that task's row (scrolled into view, history open, focused) once the list
+  // has loaded. Read once and removed like ?bind=, so a refresh lands on the plain list.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("job");
+    if (!raw) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("job");
+    window.history.replaceState({}, "", url.toString());
+    setLinkedJobId(raw.trim() || null);
+  }, []);
+  useEffect(() => {
+    if (!linkedJobId || loading) return;
+    setLinkedJobId(null);
+    if (loadError) return; // the load error already says what failed
+    if (jobs.some((job) => job.id === linkedJobId)) setFocusJobId(linkedJobId);
+    else setLinkedJobMissing(true);
+  }, [linkedJobId, loading, loadError, jobs]);
+
   const activeJobs = jobs.filter((job) => job.status === "active");
   const activeCount = activeJobs.length + quota.activeOutsideList;
   const atLimit = activeCount >= quota.max;
@@ -642,7 +658,10 @@ export function SettingsScheduled() {
       <SettingsHeaderSlot
         meta={!loading && !loadError ? (
           <span className="legacy-ai-sched-count ai-sched-count">
-            <b className="legacy-ai-sched-count-n">{activeCount}</b> / {quota.max}
+            <span aria-hidden="true">
+              {tRich.rich("count", { used: activeCount, max: quota.max, b: (chunks) => <b className="legacy-ai-sched-count-n">{chunks}</b> })}
+            </span>
+            <span className="sr-only">{t("count_label", { used: activeCount, max: quota.max })}</span>
           </span>
         ) : null}
         actions={
@@ -671,6 +690,7 @@ export function SettingsScheduled() {
       ) : null}
 
       {msg ? <Notice tone="success">{msg}</Notice> : null}
+      {linkedJobMissing ? <Notice tone="info">{t("job_not_found")}</Notice> : null}
       {err ? (
         <ErrorNotice
           message={err.message}
@@ -703,6 +723,7 @@ export function SettingsScheduled() {
               job={job}
               t={t}
               busy={busyId === job.id}
+              focusRequested={focusJobId === job.id}
               onToggle={() => void toggleStatus(job)}
               onEdit={() => setDrawer({ mode: "edit", job })}
               onRebind={() => setDrawer({ mode: "edit", job, focusWorkflow: true })}
@@ -746,11 +767,13 @@ export function SettingsScheduled() {
 // routine row (desktop + mobile via CSS)
 // ════════════════════════════════════════════════════════════════════════════
 function RoutineRow({
-  job, t, busy, onToggle, onEdit, onRebind, onDelete, reportError,
+  job, t, busy, focusRequested = false, onToggle, onEdit, onRebind, onDelete, reportError,
 }: {
   job: ScheduledJobDTO;
   t: ScheduleT;
   busy: boolean;
+  /** The page was opened at this task (`?job=`): scroll it into view, open its history and focus it. */
+  focusRequested?: boolean;
   onToggle: () => void;
   onEdit: () => void;
   onRebind: () => void;
@@ -771,7 +794,15 @@ function RoutineRow({
   const paused = job.status === "paused";
   const expired = job.status === "expired";
   const inactive = paused || expired;  // visually "off" — expired is not a healthy active job
-  const human = cronToHuman(job.cron, t, locale);
+  const viewerZone = useViewerTimeZone();
+  // The cadence is the task zone's wall clock; name that zone when it is not the viewer's (next-run times are the viewer's).
+  const human = cadenceWithZone(job.cron, job.tz, viewerZone, t, locale);
+  const zoneDiffers = job.cron !== MANUAL_CRON && scheduleZoneLabel(job.tz, viewerZone, locale) !== null;
+  const relativeNext = (() => {
+    const relative = formatRelativeRun(job.next_run_at, locale);
+    return relative && zoneDiffers ? t("next_relative_your_time", { relative }) : relative;
+  })();
+  const rowRef = useRef<HTMLDivElement | null>(null);
 
   const loadRuns = useCallback(async () => {
     setRunsError(null);
@@ -789,6 +820,17 @@ function RoutineRow({
     setOpen(next);
     if (next && runs === null) void loadRuns();
   };
+
+  const focusHandled = useRef(false);
+  useEffect(() => {
+    if (!focusRequested || focusHandled.current) return;
+    focusHandled.current = true;
+    setOpen(true);
+    void loadRuns();
+    const row = rowRef.current;
+    row?.scrollIntoView?.({ block: "center" });
+    row?.focus({ preventScroll: true });
+  }, [focusRequested, loadRuns]);
 
   // Run now: optimistically insert "运行中", then poll runs until no running state remains.
   // Poll awaiting_input too: users may answer in another browser tab; this history panel must refresh terminal state itself.
@@ -885,6 +927,7 @@ function RoutineRow({
 
   return (
     <div
+      ref={rowRef}
       id={`scheduled-row-${job.id}`}
       tabIndex={-1}
       role="group"
@@ -916,7 +959,7 @@ function RoutineRow({
             <span>{t("next_run")} <span className="legacy-sched-mono">{paused ? t("no_next_run") : formatAbsolute(job.next_run_at, locale)}</span></span>
           </div>
           <div className="legacy-sched-meta-ln-meta-sub">
-            {paused ? t("next_run_paused_hint") : formatRelative(job.next_run_at, locale)}
+            {paused ? t("next_run_paused_hint") : relativeNext}
           </div>
           {failBadge ? <div className="legacy-sched-meta-ln">{failBadge}</div> : null}
         </div>
@@ -969,7 +1012,7 @@ function RoutineRow({
           <div className={`legacy-sched-meta-ln${paused ? " is-dim" : ""}`}>
             <span className="legacy-sched-meta-ic"><Clock size={14} /></span>
             <span>{t("next_run")} <span className="legacy-sched-mono">{paused ? t("no_next_run") : formatAbsolute(job.next_run_at, locale)}</span>
-              {!paused && job.next_run_at ? ` · ${formatRelative(job.next_run_at, locale)}` : ""}</span>
+              {!paused && relativeNext ? ` · ${relativeNext}` : ""}</span>
           </div>
           {failBadge ? <div className="legacy-sched-meta-ln">{failBadge}</div> : null}
         </div>
@@ -987,6 +1030,7 @@ function RoutineRow({
             actions={[
               { id: "run", label: t("run_now"), disabled: running, disabledReason: running ? t("run_now_running_reason") : undefined, onSelect: () => void runNow() },
               { id: "edit", label: t("edit"), onSelect: onEdit },
+              { id: "delete", label: t("delete"), danger: true, onSelect: onDelete },
             ]}
           />
         </div>
@@ -1154,7 +1198,7 @@ export function RoutineDrawer({
   const tCopilot = useTranslations("settings.config_copilot") as ScheduleT;
   const tCommon = useTranslations("common");
   const fieldIdBase = useId();
-  const initialShape = job ? cronToShape(job.cron) : { preset: "daily" as Preset, time: "09:00", weekday: "mon" as WeekdayKey };
+  const initialShape = job ? cronToShape(job.cron) : DEFAULT_SHAPE;
 
   const [name, setName] = useState(job?.name ?? "");
   const [query, setQuery] = useState(job?.query ?? "");
@@ -1162,6 +1206,9 @@ export function RoutineDrawer({
   const [preset, setPreset] = useState<Preset>(initialShape.preset);
   const [time, setTime] = useState(initialShape.time);
   const [weekday, setWeekday] = useState<WeekdayKey>(initialShape.weekday);
+  const [monthDay, setMonthDay] = useState<MonthDay>(initialShape.day);
+  const [quarterMonth, setQuarterMonth] = useState<1 | 2 | 3>(initialShape.quarterMonth);
+  const [yearMonth, setYearMonth] = useState(initialShape.yearMonth);
   // New jobs default to the viewer's browser zone (UTC when the browser reports none); edits keep the job's zone.
   const [tz, setTz] = useState(() => job?.tz ?? viewerTimeZone());
   const [strategy, setStrategy] = useState<ScheduledSessionStrategy>(job?.session_strategy ?? "fresh");
@@ -1206,14 +1253,21 @@ export function RoutineDrawer({
   type FieldSnapshot =
     | { kind: "name"; name: string }
     | { kind: "query"; query: string }
-    | { kind: "schedule"; preset: Preset; time: string; weekday: WeekdayKey; customCron: string; advOpen: boolean }
+    | { kind: "schedule"; shape: CronShape; customCron: string; advOpen: boolean }
     | { kind: "tz"; tz: string }
     | { kind: "notify"; emails: string[]; sendEmail: boolean };
+
+  const applyShape = (shape: CronShape) => {
+    setPreset(shape.preset); setTime(shape.time); setWeekday(shape.weekday);
+    setMonthDay(shape.day); setQuarterMonth(shape.quarterMonth); setYearMonth(shape.yearMonth);
+  };
 
   const snapshotOf = (field: CopilotField): FieldSnapshot => {
     if (field === "name") return { kind: "name", name };
     if (field === "query") return { kind: "query", query };
-    if (field === "schedule") return { kind: "schedule", preset, time, weekday, customCron, advOpen };
+    if (field === "schedule") {
+      return { kind: "schedule", shape: { preset, time, weekday, day: monthDay, quarterMonth, yearMonth }, customCron, advOpen };
+    }
     if (field === "tz") return { kind: "tz", tz };
     return { kind: "notify", emails: [...emails], sendEmail };
   };
@@ -1222,7 +1276,7 @@ export function RoutineDrawer({
     if (snapshot.kind === "name") setName(snapshot.name);
     if (snapshot.kind === "query") setQuery(snapshot.query);
     if (snapshot.kind === "schedule") {
-      setPreset(snapshot.preset); setTime(snapshot.time); setWeekday(snapshot.weekday);
+      applyShape(snapshot.shape);
       setCustomCron(snapshot.customCron); setAdvOpen(snapshot.advOpen); setCronErr(null);
     }
     if (snapshot.kind === "tz") setTz(snapshot.tz);
@@ -1251,7 +1305,7 @@ export function RoutineDrawer({
     if (typeof fields.query === "string" && admit("query", "query")) setQuery(fields.query);
     if (typeof fields.cron === "string" && admit("schedule", "cron")) {
       const shape = cronToShape(fields.cron);
-      setPreset(shape.preset); setTime(shape.time); setWeekday(shape.weekday);
+      applyShape(shape);
       if (shape.preset === "custom") { setCustomCron(fields.cron); setAdvOpen(true); } else { setCustomCron(""); setAdvOpen(false); }
       setCronErr(null);
     }
@@ -1347,7 +1401,7 @@ export function RoutineDrawer({
   const usingCustom = preset === "custom";
   const effectiveCron = usingCustom
     ? customCron.trim()
-    : presetToCron(preset, time, weekday);
+    : presetToCron(preset, time, weekday, monthDay, quarterMonth, yearMonth);
 
   const humanReadout = cronToHuman(effectiveCron, t, locale);
   const isManual = effectiveCron === MANUAL_CRON;
@@ -1491,8 +1545,21 @@ export function RoutineDrawer({
     { key: "daily", label: t("preset_daily"), icon: <Sun size={15} /> },
     { key: "weekday", label: t("preset_weekday"), icon: <Briefcase size={15} /> },
     { key: "weekly", label: t("preset_weekly"), icon: <Calendar size={15} /> },
+    { key: "monthly", label: t("preset_monthly"), icon: <CalendarDays size={15} /> },
+    { key: "quarterly", label: t("preset_quarterly"), icon: <CalendarRange size={15} /> },
+    { key: "yearly", label: t("preset_yearly"), icon: <CalendarClock size={15} /> },
     { key: "manual", label: t("preset_manual"), icon: <Hand size={15} /> },
   ];
+  const timeSelect = (
+    <SelectBox value={time} onChange={(v) => { touchAiField("schedule"); setTime(v); }}>
+      {TIME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+    </SelectBox>
+  );
+  const daySelect = (
+    <SelectBox id={`${fieldIdBase}-month-day`} value={monthDay} onChange={(v) => { touchAiField("schedule"); setMonthDay(v); }} testId="schedule-month-day">
+      {MONTH_DAYS.map((d) => <option key={d} value={d}>{d === "L" ? t("day_last") : t("day_option", { day: d })}</option>)}
+    </SelectBox>
+  );
 
   // embedded (batch 1-b): host ConfigDrawer supplies scrim/position/title bar/close; render only body+footer here.
   const shell = (inner: ReactNode) =>
@@ -1669,9 +1736,7 @@ export function RoutineDrawer({
               <div className="legacy-sched-subpick">
                 <div className="legacy-sched-grow">
                   <div className="legacy-sched-seg-lab">{preset === "daily" ? t("subpick_time_daily") : t("subpick_time_weekday")}</div>
-                  <SelectBox value={time} onChange={(v) => { touchAiField("schedule"); setTime(v); }}>
-                    {TIME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
-                  </SelectBox>
+                  {timeSelect}
                 </div>
               </div>
             ) : null}
@@ -1694,10 +1759,59 @@ export function RoutineDrawer({
                 </div>
                 <div>
                   <div className="legacy-sched-seg-lab">{t("subpick_time")}</div>
-                  <SelectBox value={time} onChange={(v) => { touchAiField("schedule"); setTime(v); }}>
-                    {TIME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
-                  </SelectBox>
+                  {timeSelect}
                 </div>
+              </div>
+            ) : null}
+            {!usingCustom && (preset === "monthly" || preset === "quarterly" || preset === "yearly") ? (
+              <div className="legacy-sched-subpick-stack">
+                {preset === "quarterly" ? (
+                  <div>
+                    <div className="legacy-sched-seg-lab" id={`${fieldIdBase}-quarter-month`}>{t("subpick_quarter_month")}</div>
+                    <div className="legacy-sched-weekdays" role="group" aria-labelledby={`${fieldIdBase}-quarter-month`}>
+                      {([1, 2, 3] as const).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          aria-pressed={quarterMonth === k}
+                          className={`legacy-sched-weekday-btn${quarterMonth === k ? " is-on" : ""}`}
+                          onClick={() => { touchAiField("schedule"); setQuarterMonth(k); }}
+                        >
+                          {t("quarter_month_option", { n: k })}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="legacy-sched-help">
+                      {t("quarter_months_hint", {
+                        months: QUARTER_MONTHS[quarterMonth].join("、"),
+                        monthNames: QUARTER_MONTHS[quarterMonth].map((m) => monthName(m, locale)).join(", "),
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="legacy-sched-subpick-row">
+                  {preset === "yearly" ? (
+                    <div>
+                      <label className="legacy-sched-seg-lab" htmlFor={`${fieldIdBase}-year-month`}>{t("subpick_month")}</label>
+                      <SelectBox id={`${fieldIdBase}-year-month`} value={String(yearMonth)} onChange={(v) => { touchAiField("schedule"); setYearMonth(Number(v)); }} testId="schedule-year-month">
+                        {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                          <option key={m} value={String(m)}>{t("month_option", { month: m, monthName: monthName(m, locale) })}</option>
+                        ))}
+                      </SelectBox>
+                    </div>
+                  ) : null}
+                  <div>
+                    <label className="legacy-sched-seg-lab" htmlFor={`${fieldIdBase}-month-day`}>{t("subpick_day")}</label>
+                    {daySelect}
+                  </div>
+                  <div>
+                    <label className="legacy-sched-seg-lab" htmlFor={`${fieldIdBase}-day-time`}>{t("subpick_time")}</label>
+                    <SelectBox id={`${fieldIdBase}-day-time`} value={time} onChange={(v) => { touchAiField("schedule"); setTime(v); }}>
+                      {TIME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </SelectBox>
+                  </div>
+                </div>
+                <div className="legacy-sched-help">{t("day_hint")}</div>
               </div>
             ) : null}
 
@@ -1763,14 +1877,12 @@ export function RoutineDrawer({
               <RadioCard
                 on={strategy === "fresh"}
                 name={t("exec_fresh_name")}
-                pill="fresh"
                 desc={t("exec_fresh_desc")}
                 onClick={() => setStrategy("fresh")}
               />
               <RadioCard
                 on={strategy === "anchor"}
                 name={t("exec_anchor_name")}
-                pill="anchor"
                 desc={t("exec_anchor_desc")}
                 onClick={() => setStrategy("anchor")}
               />
@@ -2013,11 +2125,10 @@ function SelectBox({
 }
 
 function RadioCard({
-  on, name, pill, desc, onClick,
+  on, name, desc, onClick,
 }: {
   on: boolean;
   name: string;
-  pill?: string;
   desc: string;
   onClick: () => void;
 }) {
@@ -2027,10 +2138,7 @@ function RadioCard({
         {on ? <span className="legacy-sched-radio-dot" /> : null}
       </span>
       <span className="legacy-sched-rcard-text">
-        <span className="legacy-sched-rcard-name">
-          {name}
-          {pill ? <span className={`legacy-sched-pill${on ? " is-on" : ""}`}>{pill}</span> : null}
-        </span>
+        <span className="legacy-sched-rcard-name">{name}</span>
         <span className="legacy-sched-rcard-desc">{desc}</span>
       </span>
     </button>

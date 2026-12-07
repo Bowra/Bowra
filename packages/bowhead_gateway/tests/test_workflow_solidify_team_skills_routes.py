@@ -8,6 +8,7 @@ delete 删行+删盘 + best-effort audit。bare app 直挂 router（gate 默认�
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -199,3 +200,85 @@ def test_list_names_creators_without_leaking_raw_user_ids(tmp_path, monkeypatch)
         "email-recipe": "bob",
         "ghost-recipe": None,
     }
+
+
+def test_list_says_who_changed_each_team_skill_last(tmp_path, monkeypatch):
+    """Skills page S3 更新 column: the newest audited change, else the approval, else the creation; never a raw id."""
+    store = _store(tmp_path)
+    team = _run(store.create_team(name="Team A", max_seats=5))
+    owner = _run(store.create_user(team_id=team.id, email="ann@x.com", display_name="Ann Lee"))
+    editor = _run(store.create_user(team_id=team.id, email="bob@x.com", display_name="Bob Chen"))
+    approver = _run(store.create_user(team_id=team.id, email="cai@x.com", display_name="Cai Wu"))
+
+    def skill(name: str, **extra) -> str:
+        sid = _id("oskill")
+        record = TeamSkill(
+            id=sid,
+            team_id=team.id,
+            name=name,
+            source_path="/x",
+            created_by=owner.id,
+            created_at="2026-11-01T00:00:00+00:00",
+            updated_at=_now(),
+            **extra,
+        )
+        _run(store.create_team_skill(record))
+        return sid
+
+    edited = skill("edited-recipe")
+    approved = skill("approved-recipe", approved_by=approver.id, approved_at="2026-11-20T00:00:00+00:00")
+    created = skill("created-recipe")
+    ghost = skill("ghost-recipe")
+    # A user with neither a display name nor an email local part resolves to their raw id, which is never shown.
+    nameless = _run(store.create_user(team_id=team.id, email="@x.com"))
+    unnamed = skill("unnamed-recipe")
+
+    def audit(target: str, actor: str, action: str, ts: str) -> None:
+        # write_admin_audit_log stamps "now" and the table is append-only, so insert rows with explicit times.
+        with sqlite3.connect(store.db_path) as db:
+            db.execute(
+                "INSERT INTO admin_audit_log (id, actor_user_id, team_id, action, target_kind, target_id, target_team_id, scope, ts) "
+                "VALUES (?, ?, ?, ?, 'team_skill', ?, ?, 'team', ?)",
+                (_id("aud"), actor, team.id, action, target, team.id, ts),
+            )
+
+    audit(edited, owner.id, "team_skill_created", "2026-11-01T00:00:00+00:00")
+    audit(edited, editor.id, "team_skill_updated", "2026-12-02T00:00:00+00:00")
+    # A rejection does not change the team version.
+    audit(edited, approver.id, "team_skill_rejected", "2026-12-03T00:00:00+00:00")
+    audit(ghost, "usr_24f0f61b37bb", "team_skill_updated", "2026-12-04T00:00:00+00:00")
+    audit(unnamed, nameless.id, "team_skill_updated", "2026-12-05T00:00:00+00:00")
+    client = _client(store, User(id=owner.id, team_id=team.id, email="ann@x.com"), monkeypatch, tmp_path)
+
+    items = {i["id"]: i for i in client.get(_BASE).json()["items"]}
+
+    assert (items[edited]["last_changed_by_name"], items[edited]["last_changed_at"]) == ("Bob Chen", "2026-12-02T00:00:00+00:00")
+    assert (items[approved]["last_changed_by_name"], items[approved]["last_changed_at"]) == ("Cai Wu", "2026-11-20T00:00:00+00:00")
+    assert items[approved]["approved_by_name"] == "Cai Wu"
+    assert items[created]["approved_by_name"] is None
+    assert (items[created]["last_changed_by_name"], items[created]["last_changed_at"]) == ("Ann Lee", "2026-11-01T00:00:00+00:00")
+    assert (items[ghost]["last_changed_by_name"], items[ghost]["last_changed_at"]) == (None, "2026-12-04T00:00:00+00:00")
+    assert (items[unnamed]["last_changed_by_name"], items[unnamed]["last_changed_at"]) == (None, "2026-12-05T00:00:00+00:00")
+
+
+def test_list_still_answers_when_the_last_change_cannot_be_read(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    team = _run(store.create_team(name="Team A", max_seats=5))
+    owner = _run(store.create_user(team_id=team.id, email="ann@x.com", display_name="Ann Lee"))
+    _run(
+        store.create_team_skill(
+            TeamSkill(
+                id=_id("oskill"), team_id=team.id, name="any-recipe", source_path="/x", created_by=owner.id, created_at=_now(), updated_at=_now()
+            )
+        )
+    )
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("audit store unavailable")
+
+    monkeypatch.setattr(store, "latest_team_skill_changes", broken)
+    client = _client(store, User(id=owner.id, team_id=team.id, email="ann@x.com"), monkeypatch, tmp_path)
+
+    (item,) = client.get(_BASE).json()["items"]
+    assert item["name"] == "any-recipe"
+    assert (item["last_changed_by_name"], item["last_changed_at"]) == (None, None)

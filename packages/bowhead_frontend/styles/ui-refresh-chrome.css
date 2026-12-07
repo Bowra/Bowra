@@ -1168,7 +1168,7 @@
 :root:root .pp svg.bh-icon,
 :root:root .bact svg.bh-icon,
 :root:root :is(.pbadge, :where(.pcard) .vpill, .rc-badge, .legacy-ctool-source-auth, .legacy-preset-pill) svg.bh-icon,
-:root:root :is(.ui-badge, .cbadge, .kbbadge, .sset .sbadge, .legacy-badge-sched-fail, .mset .pill) svg.bh-icon,
+:root:root :is(.ui-badge, .cbadge, .kbbadge, .legacy-badge-sched-fail, .mset .pill) svg.bh-icon,
 :root:root .bh-step-list .ag-trace svg.agb-chev.bh-icon,
 :root:root .bh-step-list .ag-trace svg.stp-chev.bh-icon {
   width: 14px;

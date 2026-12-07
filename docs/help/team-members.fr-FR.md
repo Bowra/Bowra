@@ -32,6 +32,18 @@ Chaque nouveau compte rejoint l’équipe comme membre et occupe immédiatement 
 
 Les membres existants conservent leur nom affiché et leurs rôles. Les personnes disposant déjà d’un compte cloud doivent accepter l’invitation pour rejoindre l’équipe ; vous pouvez copier le lien d’invitation depuis leur ligne. Les nouveaux membres d’un espace reçoivent le rôle choisi. Les espaces inconnus ou archivés sont ignorés. Consultez les résultats et importez de nouveau les lignes corrigées.
 
+### Gérer les membres dans le chat à partir d’un tableau
+
+Joignez un tableau et demandez à l’agent de configuration de synchroniser les accès aux espaces. L’aperçu distingue les ajouts à l’équipe des accès aux espaces. S’il manque des places, vous pouvez appliquer les changements possibles ou libérer des places et demander un nouvel aperçu. Les propriétaires et administrateurs d’équipe peuvent confirmer ensemble, sur une carte distincte, la création de plusieurs espaces dont ils ont fourni les noms exacts. Demandez ensuite un nouvel aperçu de l’importation.
+
+### Consulter les membres ou ajouter toute l’équipe à un espace dans le chat
+
+Demandez la liste des membres à l’agent de configuration. Vous pouvez la filtrer par nom, adresse e-mail ou rôle. Les propriétaires et administrateurs d’équipe peuvent consulter les membres actifs de l’équipe et les membres de chacun de ses espaces. Les administrateurs d’espace peuvent consulter les membres de l’espace actuel.
+
+Si vous êtes propriétaire ou administrateur de l’équipe, vous pouvez dire « Ajoute tous les membres de l’équipe à Bowhead Dev ». Les personnes déjà présentes conservent leur rôle et les nouvelles reçoivent par défaut le rôle Membre. Si tout le monde est déjà dans l’espace, aucune confirmation n’est nécessaire.
+
+Vérifiez l’espace, le rôle et les nombres sur la carte, puis confirmez une seule fois. La carte affiche l’avancement et le résultat de chaque personne, même pour plusieurs lots. Si l’état tarde à s’afficher, actualisez-le sur la même carte. Après avoir corrigé un problème, vous pouvez soumettre uniquement les personnes concernées.
+
 ## Ouvrir le détail d’une personne
 
 Sélectionnez la ligne d’une personne, ou le nombre d’espaces qu’elle affiche, pour ouvrir son détail à côté de la liste ; **Gérer les espaces** dans **Plus** ouvre le même panneau. Il comporte deux onglets, **Espaces** et **Profil et compte**. Le lien de la page conserve la personne et l’onglet ouverts ; **Fermer** ou le bouton Retour du navigateur revient à la liste.

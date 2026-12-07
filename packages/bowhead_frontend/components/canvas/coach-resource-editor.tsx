@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AgentReleaseManager } from "@/components/agents/agent-release-manager";
-import { TeamPluginsContent } from "@/components/settings/team-plugins-content";
+import { PluginEditorForm } from "@/components/capabilities/plugin-editor-form";
 import { SkillDrawer } from "@/components/skill-drawer";
 import { ApiError } from "@/lib/api-client";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -22,7 +22,6 @@ import {
 } from "@/components/canvas/object";
 import { readCoachResourceEditor, type CoachResourceEditor as Projection, type CoachResourceParent } from "@/lib/coach-resource-editors";
 import type { CoachResourceObject } from "@/lib/use-coach-resource-editors";
-import "@/styles/skills-settings.css";
 
 /**
  * Hosted Agent / Skill / Plugin editors (decision D10): the original editors drop their own headers,
@@ -122,7 +121,7 @@ export function CoachResourceEditor({ object, active, onClose, onActivate, onTit
           readOnly: projection.read_only, controllerRef: object.editorRef, onActivate, onClose,
           onSaved: (value) => { if (currentAccess.current?.editor_kind === "agent") title.current(value); },
         }} /> : projection.editor_kind === "skill" ? <SkillDrawer hosted chatReference={projection.reference} readOnly={projection.read_only} target={projection.target} meId={object.pointer.userId}
-          controllerRef={object.editorRef} onActivate={onActivate} onClose={onClose} /> : <TeamPluginsContent hosted={{
+          controllerRef={object.editorRef} onActivate={onActivate} onClose={onClose} /> : <PluginEditorForm hosted={{
             plugin: projection.target.plugin, readOnly: projection.read_only, controllerRef: object.editorRef, onActivate, onClose,
             onSaved: (plugin) => { if (currentAccess.current?.editor_kind !== "plugin" || currentAccess.current.reference.id !== plugin.id) return;
               setProjection((current) => current?.editor_kind === "plugin"

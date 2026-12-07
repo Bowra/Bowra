@@ -28,7 +28,7 @@ describe("styles/ui-refresh.css: every rule starts with the :root:root prefix", 
   it("解析出按钮与输入控件的规则", () => {
     const all = RULES.map((rule) => rule.selector).join("\n");
     expect(RULES.length).toBeGreaterThan(20);
-    for (const family of [".settings-button", ".kb-btn", ".sset .btn", ".v2-icon-btn", ".settings-input", ".ui-input", ".f-search"]) {
+    for (const family of [".settings-button", ".kb-btn", ".mset .btn", ".v2-icon-btn", ".settings-input", ".ui-input", ".f-search"]) {
       expect(all, family).toContain(family);
     }
   });
@@ -215,15 +215,13 @@ describe("第三批：浮层（菜单、弹窗、抽屉、Toast、Tooltip）", (
       ".settings-dialog",
       ".kb-modal",
       ".mset-modal",
-      ".sset .modal",
       ".files-main .modal",
       ".v29-modal",
       ".settings-dialog-backdrop",
-      ".settings-dialog--drawer",
+      ".settings-dialog.settings-dialog--drawer",
       ".kb-drawer-panel",
       ".rc-exports-drawer",
       ".review-panel",
-      ".sset .drawer",
       ".rho-toast",
       ".legacy-toast-container",
       ".unified-sidebar-tooltip",
@@ -489,7 +487,6 @@ describe("base-layer classes moved from inline styles", () => {
 
     it.each([
       ["Dialog / ConfirmDialog 底栏", '<div role="dialog" class="settings-dialog"><div class="settings-dialog__footer"><button class="settings-button settings-button--secondary"></button><button data-probe class="settings-button settings-button--danger"></button></div></div>'],
-      ["技能设置自写确认框 .modal-foot", '<div class="sset"><div role="dialog" class="modal"><div class="modal-foot"><button data-probe class="btn danger sm"></button></div></div></div>'],
       ["模型设置删除提供方 .mset-modal .modal-foot", '<div class="mset"><div class="mset-scrim"><div role="dialog" class="mset-modal"><div class="modal-foot"><button data-probe class="btn danger sm"></button></div></div></div></div>'],
       ["文件页确认框 .modal .mrow", '<div class="files-main"><div class="scrim"><div role="dialog" class="modal"><div class="mrow"><button data-probe class="btn danger"></button></div></div></div></div>'],
       ["额度重置 .credits-modal-foot", '<div role="dialog"><div class="credits-modal-foot"><button data-probe class="credits-btn credits-btn--danger"></button></div></div>'],

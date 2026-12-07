@@ -1,8 +1,8 @@
 """Built-in Plugin and Tool state (Capability Center tech design §8.5, IA P1 tech design §2.3).
 
 Built-in Tools have one Team switch each, and a general built-in Plugin's Tools can be switched as a group.
-Only the settings assistant's Plugins keep a Team and a personal switch of their own (they decide which
-settings forms the assistant may open). Endpoints require their existing authorization and resource guards.
+Only the settings assistant's Plugins keep a Team switch of their own (it decides which settings forms the
+assistant may open); there is no personal switch. Endpoints require their existing authorization and resource guards.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ from bowhead_core.authoring_plugin_catalog import tools_all_turned_off
 from bowhead_core.resource_disable import (
     KEY_BUILTIN_PLUGINS_DISABLED,
     KEY_TEAM_TOOL_STATES,
+    REQUESTER_CONFIRMED_TOOLS,
+    builtin_tool_last_change,
     disabled_names,
     runtime_tool_name,
     tool_states,
@@ -31,7 +33,6 @@ from bowhead_gateway.routes.auth import _store as _user_store
 
 if TYPE_CHECKING:
     from bowhead_core.team_settings_store import TeamSettingsStore
-    from bowhead_core.user_settings_store import UserSettingsStore
     from bowhead_core.user_store import User, UserStore
 
 
@@ -58,13 +59,6 @@ def _team_store(request: Request) -> TeamSettingsStore:
     store = getattr(request.app.state, "team_settings_store", None)
     if store is None:
         raise HTTPException(503, "team_settings_store not configured")
-    return store
-
-
-def _user_settings(request: Request) -> UserSettingsStore:
-    store = getattr(request.app.state, "user_settings_store", None)
-    if store is None:
-        raise HTTPException(503, "user_settings_store not configured")
     return store
 
 
@@ -111,7 +105,6 @@ async def _audit(request: Request, user_store: UserStore, actor: User, key: str,
 def _plugin_view(
     plugin: BuiltinPlugin,
     team_disabled: frozenset[str],
-    my_disabled: frozenset[str],
     unconfigured: frozenset[str] = frozenset(),
     absent: frozenset[str] = frozenset(),
     team_off: frozenset[str] = frozenset(),
@@ -126,11 +119,12 @@ def _plugin_view(
         "tools": list(plugin.tools),
         "tool_count": len(plugin.tools) + len(plugin.parts),
         "skill_count": len(plugin.exact_skill_grants),
+        # The Skills it grants, so the Plugin detail page can name them from the authoring catalog.
+        "skill_ids": [grant.id for grant in plugin.exact_skill_grants],
         "prompt_modules": list(plugin.prompt_modules),
         "availability": list(plugin.availability),
-        # Only the settings assistant's Plugins have switches of their own.
+        # Only the settings assistant's Plugins have a switch of their own (Team only).
         "team_disabled": plugin.family == "settings" and plugin.name in team_disabled,
-        "my_disabled": plugin.family == "settings" and plugin.name in my_disabled,
         # Same readiness rule as the authoring catalog: ready while at least one Tool is available.
         "ready": not plugin.tools or len(unavailable) < len(plugin.tools),
         "unavailable_tools": unavailable,
@@ -149,8 +143,6 @@ async def list_builtin_plugins(
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store"
     team_disabled = disabled_names(await _team_store(request).get(user.team_id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
-    settings = _user_settings(request)
-    my_disabled = disabled_names(await settings.get(user.id, KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED)
     from bowhead_core.capability_resolver import deployment_absent_tools, resolve_capability_readiness, team_unavailable_tools
 
     # One readiness rule with the Tools page and the Agent editor (the team email service included).
@@ -163,7 +155,7 @@ async def list_builtin_plugins(
 
     team_off = await team_turned_off_tools(_user_store(request), user.team_id)
     return {
-        "plugins": [_plugin_view(plugin, team_disabled, my_disabled, unconfigured, absent, team_off) for plugin in _latest_plugins().values()],
+        "plugins": [_plugin_view(plugin, team_disabled, unconfigured, absent, team_off) for plugin in _latest_plugins().values()],
     }
 
 
@@ -180,21 +172,6 @@ async def put_builtin_plugin_team_state(
     before, after = await _team_update(_team_store(request), user.team_id, key, user.id, lambda raw: with_name(raw, key, name, body.disabled))
     await _audit(request, user_store, user, key, name, before, after)
     return {"name": name, "team_disabled": body.disabled}
-
-
-@router.put("/builtin-plugins/{name}/my-state", dependencies=[Depends(require_not_readonly)])
-async def put_builtin_plugin_my_state(
-    name: str,
-    body: DisabledBody,
-    request: Request,
-    user: User = Depends(_current_user),
-) -> dict[str, Any]:
-    _plugin(name, "settings")
-    key = KEY_BUILTIN_PLUGINS_DISABLED
-    if not body.disabled and name in disabled_names(await _team_store(request).get(user.team_id, key), key):
-        raise HTTPException(409, detail={"error": {"code": "disabled_by_team"}})
-    await _user_settings(request).update_value(user.id, key, lambda raw: with_name(raw, key, name, body.disabled))
-    return {"name": name, "my_disabled": body.disabled}
 
 
 @router.put("/builtin-plugins/{name}/tool-states", dependencies=[Depends(require_not_readonly)])
@@ -249,6 +226,8 @@ async def list_builtin_tools(
                 "risk": TOOL_RISKS[name],
                 **state,
                 "agent_selectable": runtime_tool_name(name) in selectable,
+                # Every call waits for the member who started the task (the send handler enforces it).
+                "requester_confirms": name in REQUESTER_CONFIRMED_TOOLS,
                 **({"readiness": readiness[name].to_dict()} if name in readiness else {}),
             }
             for name, state in states.items()
@@ -256,6 +235,20 @@ async def list_builtin_tools(
             if name not in readiness or readiness[name].state != "not_in_deployment"
         ]
     }
+
+
+@router.get("/builtin-tools/{name}/last-change")
+async def get_builtin_tool_last_change(
+    name: str,
+    response: Response,
+    user_store: UserStore = Depends(_user_store),
+    user: User = Depends(_REQUIRE_TEAM_ADMIN),
+) -> dict[str, Any]:
+    """Who last turned this built-in Tool on or off for the Team, and when (Tools page S4 tech design 3.2)."""
+    response.headers["Cache-Control"] = "private, no-store"
+    if name not in USER_VISIBLE_TOOLS:
+        raise HTTPException(404, detail={"error": {"code": "tool_not_found"}})
+    return {"change": await builtin_tool_last_change(str(user_store.db_path), user.team_id, name)}
 
 
 @router.put("/builtin-tools/{name}/team-state", dependencies=[Depends(require_not_readonly)])
@@ -292,26 +285,55 @@ async def get_usage_summary(
     user: User = Depends(_REQUIRE_TEAM_ADMIN),
 ) -> dict[str, Any]:
     """Per-row counts behind the Tools and Plugins tables' "In use" column: the same rule as the impact preview,
-    for every built-in Tool, built-in Plugin, team Plugin and selected external Tool at once; display only."""
-    from bowhead_core.resource_disable_impact import usage_summary
+    for every built-in Tool, built-in Plugin, team Plugin, external Tool and connection at once; display only."""
+    from bowhead_core.resource_disable_impact import team_tool_facts, usage_summary
 
     response.headers["Cache-Control"] = "private, no-store"
-    return await usage_summary(_user_store(request).db_path, user.team_id)
+    store = _user_store(request)
+    return await usage_summary(store.db_path, user.team_id, team_tools=await team_tool_facts(user.team_id, store))
 
 
-@router.get("/resources/impact")
-async def get_disable_impact(
+@router.get("/resources/usage")
+async def get_usage_detail(
     kind: Literal["builtin_plugin", "team_plugin", "builtin_tool"],
     request: Request,
     response: Response,
     resource_id: str = Query(alias="id", min_length=1, max_length=200),
     user: User = Depends(_REQUIRE_TEAM_ADMIN),
 ) -> dict[str, Any]:
-    """Agents and active scheduled tasks affected by a team-level disable (tech design §8.6); display only."""
-    from bowhead_core.resource_disable_impact import disable_impact
+    """Who uses one resource, for the Plugin detail page: the Agents the impact preview names with their owner, link,
+    runs in 30 days and scheduled tasks, and those tasks' cadence and last result. Display only."""
+    from bowhead_core.resource_disable_impact import usage_detail
 
     response.headers["Cache-Control"] = "private, no-store"
-    impact = await disable_impact(_user_store(request).db_path, user.team_id, kind, resource_id)
+    store = _user_store(request)
+    detail = await usage_detail(store.db_path, user.team_id, user.id, kind, resource_id)
+    if detail is None:
+        raise HTTPException(404, detail={"error": {"code": "resource_not_found"}})
+    owners = sorted({str(item["owner_user_id"]) for item in [*detail["agents"], *detail["schedules"]] if item.get("owner_user_id")})
+    labels = await store.get_team_member_labels(user.team_id, owners) if owners else {}
+    for item in [*detail["agents"], *detail["schedules"]]:
+        owner = item.get("owner_user_id")
+        item["owner_name"] = labels.get(owner) if owner else None
+    return detail
+
+
+@router.get("/resources/impact")
+async def get_disable_impact(
+    kind: Literal["builtin_plugin", "team_plugin", "builtin_tool", "external_tool"],
+    request: Request,
+    response: Response,
+    resource_id: str = Query(alias="id", min_length=1, max_length=240),
+    user: User = Depends(_REQUIRE_TEAM_ADMIN),
+) -> dict[str, Any]:
+    """Who uses a resource: the Agents and active scheduled tasks a team-level disable affects (tech design §8.6),
+    and for an external Tool (its catalog stable ref) the Agents that can call it; display only."""
+    from bowhead_core.resource_disable_impact import disable_impact, team_tool_facts
+
+    response.headers["Cache-Control"] = "private, no-store"
+    store = _user_store(request)
+    facts = await team_tool_facts(user.team_id, store) if kind == "external_tool" else None
+    impact = await disable_impact(store.db_path, user.team_id, kind, resource_id, actor_user_id=user.id, team_tools=facts)
     if impact is None:
         raise HTTPException(404, detail={"error": {"code": "resource_not_found"}})
     return impact

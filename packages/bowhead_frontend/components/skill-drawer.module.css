@@ -1,0 +1,391 @@
+/* Skill drawer content (Skills page S4, tech-design-s4.md §2). The shell is Dialog variant="drawer"; in Canvas the same
+ * content renders in `.hosted`. Ported from the deleted styles/skills-settings.css onto global tokens. Markdown rules use
+ * the prefix so they beat the global `.v2-md` defaults the Markdown root carries. */
+
+.drawer,
+.hosted {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.hosted {
+  gap: 16px;
+  width: 100%;
+}
+
+/* First row under the Dialog head: meta line, then the switch, ⋯ and delete (as the Spaces drawer). */
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.meta {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+.slug {
+  color: var(--c-ink-2);
+  font-family: var(--font-v2-mono);
+  overflow-wrap: anywhere;
+}
+.controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.readState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.note {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.toolsLabel {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+.tool {
+  font-family: var(--font-v2-mono);
+}
+
+/* Team status, team info and the copy bar: hairline-separated sections. */
+.team {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: var(--hairline) solid var(--c-separator);
+}
+.teamRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.teamLabel {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.teamState {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.teamState.rejected {
+  color: var(--c-err-ink);
+}
+.grow {
+  flex: 1;
+}
+.teamReason {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.teamDone {
+  color: var(--c-pos-ink);
+  font-size: var(--fs-sm);
+}
+.teamInfo {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.teamInfo > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.teamInfo dt {
+  color: var(--c-ink-3);
+}
+.teamInfo dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--c-ink-2);
+}
+
+/* Import status (pending or overridden) with its actions and findings. */
+.importBar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 13px;
+  border: var(--hairline) solid var(--c-warn-line);
+  border-radius: var(--r-2);
+  background: var(--c-warn-soft);
+}
+.importBar.pending {
+  border-color: var(--c-err-line);
+  background: var(--c-err-soft);
+}
+.importTitle {
+  color: var(--c-warn-ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.importBar.pending .importTitle {
+  color: var(--c-err-ink);
+}
+.importText {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+.importVerdict {
+  margin: 6px 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+}
+.importActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Description: the Markdown body. */
+:global(:root:root) .markdown {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+}
+:global(:root:root) .markdown :is(h1, h2, h3, h4) {
+  margin: 20px 0 8px;
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+:global(:root:root) .markdown :is(h1, h2, h3, h4):first-child {
+  margin-top: 0;
+}
+:global(:root:root) .markdown p {
+  margin: 0 0 12px;
+}
+:global(:root:root) .markdown :is(ul, ol) {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+:global(:root:root) .markdown code {
+  padding: 1px 5px;
+  border-radius: var(--r-1);
+  background: var(--c-accent-tint);
+  color: var(--c-accent-text);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+}
+:global(:root:root) .markdown pre {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-bg);
+}
+:global(:root:root) .markdown pre code {
+  padding: 0;
+  background: none;
+  color: var(--c-ink-2);
+}
+:global(:root:root) .markdown table {
+  display: block;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+:global(:root:root) .markdown th,
+:global(:root:root) .markdown td {
+  padding: 5px 9px;
+  border: var(--hairline) solid var(--c-separator);
+  text-align: left;
+}
+:global(:root:root) .markdown blockquote {
+  margin: 0 0 14px;
+  padding: 11px 14px;
+  border-left: 2px solid var(--c-accent-soft);
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--c-surface-2);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+/* Trigger examples. */
+.examples {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.example {
+  padding: 11px 14px;
+  border-left: 2px solid var(--c-accent-soft);
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
+}
+.example::before {
+  content: "“";
+  color: var(--c-ink-4);
+}
+.example::after {
+  content: "”";
+  color: var(--c-ink-4);
+}
+
+/* Files tab and the file view. */
+.fileSection {
+  display: grid;
+  gap: 8px;
+}
+.fileSectionLabel {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.fileList {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+}
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--control-h-lg);
+  padding: 8px 12px;
+  border: 0;
+  border-top: var(--hairline) solid var(--c-separator);
+  background: none;
+  color: var(--c-ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fileRow:first-child {
+  border-top: 0;
+}
+.fileRow:hover {
+  background: var(--row-hover-bg);
+}
+.fileRow:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+.fileIcon {
+  display: flex;
+  flex: none;
+  color: var(--c-ink-4);
+}
+.fileName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fileSize {
+  color: var(--c-ink-3);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.viewTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.viewName {
+  min-width: 0;
+  color: var(--c-ink-2);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.viewSize {
+  margin-left: auto;
+  color: var(--c-ink-3);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+}
+.saved {
+  color: var(--c-pos-ink);
+  font-size: var(--fs-sm);
+}
+.fileBody {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-bg);
+  color: var(--c-ink-2);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+  white-space: pre-wrap;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.actionsHint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+.actions > :global(.settings-field) {
+  flex: 1 1 180px;
+  min-width: 0;
+}

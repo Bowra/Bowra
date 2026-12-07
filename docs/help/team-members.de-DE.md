@@ -32,6 +32,18 @@ Neue Konten treten dem Team als Mitglieder bei und belegen sofort einen Platz. M
 
 Bestehende Teammitglieder behalten Anzeigenamen und Rollen. Wer bereits ein Cloud-Konto hat, aber noch nicht zum Team gehört, muss die Einladung annehmen; den Einladungslink können Sie in der Zeile kopieren. Neue Bereichsmitglieder erhalten die gewählte Rolle. Unbekannte und archivierte Bereiche werden übersprungen. Prüfen Sie die Ergebnisse und laden Sie korrigierte Zeilen erneut hoch.
 
+### Mitglieder per Tabelle im Chat verwalten
+
+Hängen Sie eine Tabelle an und bitten Sie den Konfigurationsagenten, die Bereichszugriffe zu synchronisieren. Die Vorschau zählt Teamaufnahmen und Bereichszugriffe getrennt. Reichen die Plätze im Team nicht aus, können Sie die verfügbaren Änderungen anwenden oder Plätze freigeben und eine neue Vorschau anfordern. Teamverantwortliche und Teamadmins können fehlende Bereiche mit ihren genauen Namen auf einer gemeinsamen, separaten Karte bestätigen. Fordern Sie anschließend eine neue Importvorschau an.
+
+### Mitglieder im Chat anzeigen oder das ganze Team zu einem Bereich hinzufügen
+
+Bitten Sie den Konfigurationsagenten um die Mitgliederliste und filtern Sie bei Bedarf nach Name, E-Mail-Adresse oder Rolle. Teamverantwortliche und Teamadmins können aktive Teammitglieder und die Mitglieder jedes Bereichs ihres Teams abrufen. Bereichsadmins können die Mitglieder des aktuellen Bereichs abrufen.
+
+Als Teamverantwortliche oder Teamadmin können Sie zum Beispiel sagen: „Füge alle Teammitglieder zum Bereich Bowhead Dev hinzu.“ Bereits zugewiesene Rollen bleiben erhalten. Neue Mitglieder erhalten standardmäßig die Rolle Mitglied. Sind schon alle im Bereich, ist keine Bestätigung nötig.
+
+Prüfen Sie Bereich, Rolle und Anzahl auf der Karte und bestätigen Sie einmal. Die Karte zeigt den aktuellen Stand und die Ergebnisse je Mitglied, auch bei mehreren Gruppen. Bei einer verzögerten Anzeige können Sie den Status auf derselben Karte aktualisieren. Beheben Sie Fehler und reichen Sie nur die betroffenen Personen erneut ein.
+
 ## Personendetails öffnen
 
 Wählen Sie die Zeile einer Person oder die Bereichsanzahl darin, um ihre Details neben der Liste zu öffnen; **Bereiche verwalten** im Menü **Mehr** der Zeile öffnet dieselbe Ansicht. Die Details haben zwei Registerkarten, **Bereiche** und **Profil und Konto**. Der Seitenlink behält die geöffnete Person und Registerkarte; **Schließen** oder die Zurück-Schaltfläche des Browsers führt zur Liste zurück.

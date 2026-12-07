@@ -390,10 +390,10 @@ async def _require_new_skill_dependency_closure(
     agent_id: str,
     definition: Mapping[str, Any],
 ) -> None:
-    catalog = getattr(request.app.state, "skill_catalog", None)
-    if catalog is None:
+    from bowhead_gateway.agent_authoring_dependencies import missing_required_skills
+
+    if getattr(request.app.state, "skill_catalog", None) is None:
         return
-    specs = {str(spec.name): spec for spec in catalog.list_specs()}
     selected = _definition_skill_names(definition)
     detail = await _read_store(store).working_copy(
         team_id=user.team_id,
@@ -402,16 +402,13 @@ async def _require_new_skill_dependency_closure(
     )
     previous = detail["working_copy"] or detail["live"]
     previous_names = _definition_skill_names(previous.get("definition") or {})
-    for name in selected - previous_names:
-        spec = specs.get(name)
-        if spec is None:
-            continue
-        required = set(getattr(spec, "required_skills", ()) or ())
-        if not required.issubset(selected):
-            raise AgentPublicationBlockedError(
-                "agent_skill_dependency_missing",
-                reason_codes=tuple(sorted(required - selected)),
-            )
+    # Only newly added Skills are checked, so an older Agent keeps saving.
+    missing = missing_required_skills(request, selected - previous_names, selected)
+    if missing:
+        raise AgentPublicationBlockedError(
+            "agent_skill_dependency_missing",
+            reason_codes=tuple(next(iter(missing.values()))),
+        )
 
 
 class CandidateReplacementBody(BaseModel):
@@ -2493,9 +2490,10 @@ async def _authoring_plugin_section(request: Request, store: UserStore, user: Us
     unconfigured = team_unavailable_tools(readiness)
     team_off = await team_turned_off_tools(store, user.team_id)
     team_plugins = await TeamPluginStore(store.db_path).list(user.team_id, include_disabled=True)
+    absent = deployment_absent_tools(readiness)
     return {
-        "builtin": builtin_plugin_entries(unconfigured=unconfigured, absent=deployment_absent_tools(readiness), team_off=team_off),
-        "team": team_plugin_entries(team_plugins, unconfigured=unconfigured, team_off=team_off),
+        "builtin": builtin_plugin_entries(unconfigured=unconfigured, absent=absent, team_off=team_off),
+        "team": team_plugin_entries(team_plugins, unconfigured=unconfigured, absent=absent, team_off=team_off),
         # Only people who can turn a Plugin on see the ones the team disabled or has not set up yet.
         "viewer_can_manage": await store.is_team_admin(user.id, user.team_id),
     }
@@ -2543,11 +2541,17 @@ async def agent_authoring_catalog(
                 "invokable": _skill_spec_invokable(spec),
                 "script_runtime": _skill_script_runtime(spec, source_kind="builtin"),
             }
-    for skill in await store.list_team_skills(
+    team_skills = await store.list_team_skills(
         user.team_id,
         only_enabled=True,
         only_approved=True,
-    ):
+    )
+    # Plugin detail page: who wrote each team Skill, by this team's member labels; the approval date only for owners and
+    # team administrators, as on the Skills page.
+    author_ids = sorted({skill.created_by for skill in team_skills if skill.created_by})
+    authors = await store.get_team_member_labels(user.team_id, author_ids) if author_ids else {}
+    reviewer = bool(team_skills) and await store.is_team_admin(user.id, user.team_id)
+    for skill in team_skills:
         if skill.visibility != "team_wide" or skill.name in skill_rows:
             continue
         try:
@@ -2566,6 +2570,8 @@ async def agent_authoring_catalog(
             "allowed_audiences": ["private", "custom", "teamwide"],
             "invokable": _skill_spec_invokable(spec),
             "script_runtime": _skill_script_runtime(spec, source_kind="team"),
+            "author_name": authors.get(skill.created_by) if skill.created_by else None,
+            **({"approved_at": skill.approved_at} if reviewer else {}),
         }
     skills: list[dict[str, Any]] = []
     for name in sorted(skill_rows):

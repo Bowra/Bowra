@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Ellipsis as LucideEllipsis, MessageSquarePlus as LucideMessageSquarePlus } from "lucide-react";
 
 import { LucideGlyph } from "@/components/icon-refresh";
-import { Chat, Edit, FileDown, Folder, MoreH, Pin, RefreshCw } from "@/components/icons";
+import { Chat, Edit, FileDown, Folder, Maximize, MoreH, Pin, RefreshCw } from "@/components/icons";
 import { FileShareAction } from "@/components/share/file-share-action";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -40,6 +40,8 @@ type CompactResultActions = {
     onPause: () => void;
     onModeChange: (mode: HtmlPreviewMode) => void;
     onReload: () => void;
+    fitWidth?: boolean;
+    onToggleFitWidth?: () => void;
   } | null;
 };
 
@@ -61,6 +63,7 @@ export function ResultObjectActions({
   onFeedbackUnsupported,
   onEditPresentation,
   onComment,
+  onOpenFullView,
 }: {
   artifactId: string;
   capabilities: ReadonlySet<ResultCapability>;
@@ -82,6 +85,8 @@ export function ResultObjectActions({
   onFeedbackUnsupported?: () => void;
   /** Open the deck editor (pptx-inline-edit design §7.1); on phones an icon button beside More actions. */
   onEditPresentation?: (trigger?: HTMLElement) => void;
+  /** 「全屏查看」 on wide toolbars: the first ⋯ item (results toolbar design D1); phones keep their own icon. */
+  onOpenFullView?: (trigger: HTMLElement) => void;
 }) {
   const t = useTranslations("artifact_viewer");
   const shareT = useTranslations("share");
@@ -129,14 +134,19 @@ export function ResultObjectActions({
   // Edit, reference and a primary download sit side by side on wide toolbars; only the last one shown is emphasized
   // (accent text), so each toolbar has one emphasis and the others are ordinary secondary buttons.
   const showEdit = canEditPresentation && !compact;
-  const showReference = canReference && !compact;
+  // At most three labelled actions (results toolbar design D2): beside Edit or Comment, the whole-file reference moves
+  // into ⋯, since each page keeps its own 「引用这一页」.
+  const referenceInMenu = canReference && !compact && (canEditPresentation || canComment);
+  const showReference = canReference && !compact && !referenceInMenu;
+  const showFullView = !compact && Boolean(onOpenFullView);
   const showDownload = downloadIsPrimary && canDownload;
   const emphasized = showDownload ? "download" : showReference ? "reference" : showEdit ? "edit" : null;
   const variantFor = (key: "edit" | "reference" | "download") => (emphasized === key ? "accent" : "secondary");
 
   const renderActions = (openShare?: () => void) => {
     const hasFileActions = downloadInMenu || canManage || canPin || canViewHistory || canSendFeedback || Boolean(openShare);
-    const hasMenuActions = hasFileActions || modes.length > 0 || returns.length > 0 || html || showRawAction || showDetailsAction;
+    const hasMenuActions = hasFileActions || modes.length > 0 || returns.length > 0 || html || showRawAction || showDetailsAction
+      || showFullView || referenceInMenu;
     return (
       <>
         {canEditPresentation && compact ? (
@@ -205,6 +215,17 @@ export function ResultObjectActions({
                   "aria-label": menuLabel,
                 })}
               >
+                {showFullView ? (
+                  <ResultMenuButton onSelect={() => {
+                    const trigger = menu.refs.domReference.current;
+                    if (trigger instanceof HTMLElement) onOpenFullView?.(trigger);
+                  }}>
+                    <Maximize size={13} aria-hidden="true" />
+                    {t("open_full")}
+                  </ResultMenuButton>
+                ) : null}
+                {showFullView && (hasFileActions || referenceInMenu || showRawAction || showDetailsAction)
+                  ? <div role="separator" className="ui-row-menu-sep" /> : null}
                 {returns.map((action) => (
                   <ResultMenuButton key={action.label} ariaLabel={action.ariaLabel} onSelect={action.onSelect}>
                     {action.label}
@@ -212,7 +233,7 @@ export function ResultObjectActions({
                 ))}
                 {returns.length && (hasFileActions || canReference || modes.length || html)
                   ? <div role="separator" className="ui-row-menu-sep" /> : null}
-                {compact && canReference && onReference ? (
+                {(compact || referenceInMenu) && canReference && onReference ? (
                   <ResultMenuButton onSelect={onReference}>
                     <Chat size={13} aria-hidden="true" />
                     {referenceLabel ?? t("reference_in_chat")}
@@ -293,6 +314,11 @@ export function ResultObjectActions({
                       <RefreshCw size={13} aria-hidden="true" />
                       {t("safe_html_reload")}
                     </ResultMenuButton>
+                    {html.onToggleFitWidth ? (
+                      <ResultMenuButton checkbox checked={Boolean(html.fitWidth)} onSelect={html.onToggleFitWidth}>
+                        {t("html_fit_width")}
+                      </ResultMenuButton>
+                    ) : null}
                   </>
                 ) : null}
               </div>
@@ -330,6 +356,7 @@ function ResultMenuButton({
   reason,
   ariaLabel,
   checked,
+  checkbox = false,
   onSelect,
   children,
 }: {
@@ -338,11 +365,13 @@ function ResultMenuButton({
   reason?: string;
   ariaLabel?: string;
   checked?: boolean;
+  /** An on/off item (menuitemcheckbox) rather than one of a set of choices (menuitemradio). */
+  checkbox?: boolean;
   onSelect: (event: MouseEvent<HTMLElement>) => void;
   children: ReactNode;
 }) {
   const itemProps = useMenuItem({
-    onSelect, disabled, role: checked === undefined ? undefined : "menuitemradio", checked,
+    onSelect, disabled, role: checked === undefined ? undefined : checkbox ? "menuitemcheckbox" : "menuitemradio", checked,
     label: typeof children === "string" ? children : undefined,
   });
   // Disabled items omit native disabled, remaining keyboard-highlightable so their reasons can be read.

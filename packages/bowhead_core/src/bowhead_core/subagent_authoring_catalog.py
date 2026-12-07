@@ -478,7 +478,7 @@ async def team_turned_off_tools(store: object, team_id: str) -> frozenset[str]:
     db_path = getattr(store, "db_path", None)
     if not db_path or not team_id:
         return frozenset()
-    state = await load_disable_state(str(db_path), team_id, None)
+    state = await load_disable_state(str(db_path), team_id)
     return frozenset(runtime_tool_name(name) for name in state.team_tools)
 
 

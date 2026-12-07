@@ -123,8 +123,14 @@ def unavailable_input_reason(value: str, ctx: Any) -> str:
     return "not_a_file_reference"
 
 
-def describe_unavailable_input(key: str, value: str, reason: str) -> str:
-    """One sentence naming an unusable input, its value and the reason."""
+def describe_unavailable_input(key: str, value: str, reason: str, *, cleaned: str | None = None) -> str:
+    """One sentence naming an unusable input, its value and the reason.
+
+    ``cleaned`` is ``process_files.cleaned_sentence`` for a process file cleanup removed (reason
+    ``cleaned_process_file``), which only the file's owner is told.
+    """
+    if reason == "cleaned_process_file" and cleaned:
+        return f"inputs.{key}: {cleaned}"
     number = m.group(1) if (m := _LIST_NUMBER_RE.match(value)) else value
     if reason == "knowledge_base_file":
         return f"inputs.{key}: '{value}' is a knowledge-base file id; inputs take a file's artifact_id"
@@ -184,7 +190,7 @@ def salvage_misnested_sandbox_args(args: dict[str, Any]) -> tuple[dict[str, Any]
 #: Runner fields that `skill_invoke` nests under `input`. A model used to the flat entry sometimes writes them
 #: beside `input` instead; `skill_invoke` reads only `input`, so those values used to vanish (116
 #: the regression case: `inputs` beside `input`, then "no inputs declared" five times in a row).
-SKILL_INVOKE_INPUT_FIELDS = ("code", "inputs", "timeout_sec", "purpose", "deliverable_outputs", "work_outputs", "revises", "intent")
+SKILL_INVOKE_INPUT_FIELDS = ("code", "inputs", "timeout_sec", "purpose", "deliverable_outputs", "work_outputs", "revises", "new_files", "intent")
 
 
 #: Fields that `skill_invoke` reads beside `input`. A model sometimes writes them inside it instead (116

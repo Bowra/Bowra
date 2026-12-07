@@ -1,6 +1,6 @@
-import { TeamPluginsPage } from "@/components/capabilities/team-plugins-page";
+import { LegacyTeamPluginsRedirect } from "@/components/capabilities/legacy-team-plugins-redirect";
 
-/** The Plugins page's 团队插件 tab (P1 S5). */
-export default function CapabilityTeamPluginsPage() {
-  return <TeamPluginsPage />;
+/** The former 团队插件 tab: Team Plugins are managed on the Plugins list's rows (plugins page S4). */
+export default function CapabilityTeamPluginsRedirect() {
+  return <LegacyTeamPluginsRedirect />;
 }

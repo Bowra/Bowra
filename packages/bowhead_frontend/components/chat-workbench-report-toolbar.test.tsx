@@ -228,6 +228,8 @@ describe("chart reference draft admission", () => {
     expect(JSON.parse(window.localStorage.getItem("bowhead.results_open.v1") ?? "{}").s_1?.state).toBe("open");
   });
   it("keeps the chat-only layout, so a follow-up from a chart in chat does not open Results", async () => {
+    // A desktop window: the default mock answers both the desktop and the phone query, a state no browser has.
+    media.matches = false;
     chartReferences.read.mockResolvedValue(reference);
     const { container } = renderWorkbench();
     fireEvent.click(await screen.findByRole("button", { name: /返回对话独占视图/ }));
@@ -417,9 +419,8 @@ describe("第 4b 批余项：写作中导出不可用、窄工具条、手机阅
     const title = toolbar()!.querySelector<HTMLElement>(".results-report-phone-title")!;
     expect(title.textContent).toBeTruthy();
     expect(title.getAttribute("title")).toBe(title.textContent);
-    // Header no longer duplicates Back/title (the same refs have a single host).
-    expect(document.querySelector(".v2-ws-right-head .results-mobile-back")).toBeNull();
-    expect(document.querySelector(".v2-ws-right-head .results-current-title")).toBeNull();
+    // The reading bar is the only header: no pane head above it, not even an empty row.
+    expect(document.querySelector(".v2-ws-right-head")).toBeNull();
     // Order: Back → title → status group → Share / More.
     const order = Array.from(toolbar()!.children).map((el) => el.className);
     expect(order.indexOf("ui-icon-btn results-report-phone-back")).toBeLessThan(order.indexOf("results-current-title results-report-phone-title"));

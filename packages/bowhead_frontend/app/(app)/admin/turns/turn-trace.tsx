@@ -82,7 +82,7 @@ export function TurnTrace({
     return (
       <span className="turn-trace-preview">
         {label ? <strong>{label}</strong> : null}
-        {text ? <span>{text}</span> : null}
+        {text ? <span className={row.result ? "turn-trace-arguments" : undefined}>{text}</span> : null}
         {row.result ? <span className="turn-trace-result">{t("tool_result", { value: row.result })}</span> : null}
       </span>
     );

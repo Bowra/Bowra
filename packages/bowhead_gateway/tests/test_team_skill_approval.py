@@ -740,13 +740,13 @@ def test_notifications_split_keys_and_recipients(tmp_path, monkeypatch):
     assert {x[2] for x in submitted} == {"u_owner", "u_admin"}  # → admins; no author/member.
     assert all(x[0].startswith(f"skill_approval:submitted:{rid}:") for x in submitted)
     # Canonical settings route (trailing slash) and the shared p1/p2/p3 priority vocabulary.
-    assert {x[3] for x in submitted} == {"/skills/team/"}
+    assert {x[3] for x in submitted} == {f"/skills/team/?skill={rid}"}
     assert {x[4] for x in submitted} == {"p2"}
     _client(app, ADMIN).post(f"{_BASE}/{rid}/approve", json={"source_sha256": sha})
     decided = [x for x in _items() if x[1] == "skill_approval_decided"]
     assert {x[2] for x in decided} == {"u_author"}  # → author.
     assert decided[0][0].startswith(f"skill_approval:decided:{rid}:")
-    assert decided[0][3] == "/skills/"  # The author's Skills page, not the legacy /settings/skills redirect.
+    assert decided[0][3] == f"/skills/?skill={rid}"  # Opens the Skill on the author's Skills page (PRD FR21).
     assert len({x[0] for x in _items()}) == 2  # Separate keys: decision never overwrites admin's pending item.
 
 
@@ -1284,3 +1284,31 @@ def test_audit_three_actions(tmp_path, monkeypatch):
 def _prepare_usage_projection_databases(tmp_path, initialize_migrated_core_database):
     for filename in ("u.db",):
         initialize_migrated_core_database(tmp_path / filename)
+
+
+def test_skill_list_reports_storage_and_fingerprints_only_own_team_copies(tmp_path, monkeypatch):
+    # Skills page S2: the storage line reads the quota's own numbers, and only a personal Skill whose name the
+    # caller's own Team Skill holds is hashed (synced vs behind); a colleague's same-name Team Skill needs no hash.
+    store = _store(tmp_path)
+    app = _promote_app(tmp_path, monkeypatch, store)
+    submitted = _personal_skill(tmp_path, app)
+    assert _promote(app, AUTHOR).status_code == 200
+    _personal_skill(tmp_path, app, name="solo-recipe", with_ref=False)
+    _create_pending(app, author=MEMBER, name="member-recipe")
+    _personal_skill(tmp_path, app, name="member-recipe", with_ref=False)
+    sis = app.state.skill_instance_store
+    for row in _run(sis.list_for_user(user_id="u_author")):
+        _run(sis.upsert(user_id="u_author", name=row.name, source_type=row.source_type, source_path=row.source_path, size_bytes=1000))
+
+    body = _client(app, AUTHOR).get("/api/v1/skills").json()
+
+    personal = {row["name"]: row for row in body["user_upload"] + body["user_generated"]}
+    assert personal["channel-gm-recipe"]["content_sha256"] == bundle_sha256(submitted)
+    assert personal["solo-recipe"]["content_sha256"] is None
+    assert personal["member-recipe"]["content_sha256"] is None
+    assert body["storage"] == {
+        "used_bytes": 3000,
+        "skill_count": 3,
+        "max_bytes": 100 * 1024 * 1024,
+        "max_skills": 30,
+    }

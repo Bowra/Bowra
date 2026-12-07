@@ -1409,6 +1409,19 @@ export function AgentVersionValidation({
           ? t("version_datarc_owner_access_note", { owner: changes.datarc_owner_access.owner_name })
           : t("version_datarc_owner_access_note_unnamed")}</p>
       ) : null}
+      {/* Design §3.10: Tools that didn't run while attempts kept their verdict, and read errors, said once. */}
+      {changes?.tool_gaps?.skipped_attempts ? (
+        <p className="am-ci-note">{t("version_tool_gaps_skipped", {
+          count: changes.tool_gaps.skipped_attempts,
+          tools: listedToolNames(changes.tool_gaps.skipped.map((entry) => entry.tool), t),
+        })}</p>
+      ) : null}
+      {changes?.tool_gaps?.error_attempts ? (
+        <p className="am-ci-note">{t("version_tool_gaps_errors", {
+          count: changes.tool_gaps.error_attempts,
+          tools: toolErrorNames(changes.tool_gaps.errors, t),
+        })}</p>
+      ) : null}
       {!evaluate && changes && candidate ? (
         <CaseChangesDetails
           ref={changesRef}
@@ -1694,6 +1707,13 @@ export function answerText(answer: string): string {
 /** Tools by the names the Owner knows them under, quoted and listed: 「查询数据」、「查看数据字段」. */
 export function listedToolNames(tools: readonly string[], t: ReturnType<typeof useTranslations>): string {
   return tools.map((tool) => t("version_quoted", { name: toolLabel(tool).name })).join(t("version_list_comma"));
+}
+
+/** Read-only Tools that returned an error in a test, each with its error code (design §3.10). */
+export function toolErrorNames(errors: readonly { tool: string; code: string }[], t: ReturnType<typeof useTranslations>): string {
+  return errors
+    .map((entry) => t("version_tool_with_code", { tool: t("version_quoted", { name: toolLabel(entry.tool).name }), code: entry.code }))
+    .join(t("version_list_comma"));
 }
 
 function unfinishedCaseNames(items: readonly AgentVersionUnfinishedCase[], t: ReturnType<typeof useTranslations>): string {
@@ -2310,6 +2330,9 @@ function CaseAnswersDialog({ agentId, candidateId, executionId, item, live, onCl
             <p className="am-ci-note">{t("version_answer_datarc_counts", { calls: entry.datarc.calls, queries: entry.datarc.queries, rows: entry.datarc.rows })}</p>
           ) : null}
           {entry.time_limit && entry.datarc?.calls ? <p className="am-ci-note" data-tone="warning">{t("version_answer_time_limit_datarc")}</p> : null}
+          {/* Design §3.10: the attempt kept its verdict, but these Tools didn't run or returned an error. */}
+          {entry.tools_skipped?.length ? <p className="am-ci-note">{t("version_answer_tools_skipped", { tools: listedToolNames(entry.tools_skipped, t) })}</p> : null}
+          {entry.tool_errors?.length ? <p className="am-ci-note">{t("version_answer_tool_errors", { tools: toolErrorNames(entry.tool_errors, t) })}</p> : null}
           {notTestable(entry) ? (
             // Not the Agent's failure: the answer depended on a Tool evaluation can't run yet. Testing again won't help.
             <p className="am-ci-note" data-tone="warning">

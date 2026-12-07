@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
@@ -104,4 +104,38 @@ it("without a chat composer, the draft button keeps the description form", () =>
   fireEvent.click(screen.getByRole("button", { name: "根据新的描述重新生成…" }));
   expect(generation.onOpen).toHaveBeenCalledOnce();
   expect(screen.queryByRole("button", { name: /Coach/ })).toBeNull();
+});
+
+it("shows an accepted field's value and says it is written once the suggestion's other fields are decided", async () => {
+  // IA P3 §8.2 U3: the server applies a suggestion in one step, so an accepted field waits for its siblings.
+  const definition: CanvasDraftSuggestion = {
+    ...clarification,
+    suggestion_id: "sas_000000000002",
+    suggestion_kind: "definition",
+    payload: { definition: { display_name: "周报助手", description: "汇总每周销售", system_prompt: "先读数据再写结论" } },
+  };
+  const value = model({ items: [definition], fieldsOf: () => ["display_name", "description", "system_prompt"] });
+  renderIntl(
+    <AgentDraftSuggestions
+      model={value}
+      idBase="draft"
+      label={(field) => field}
+      current={() => ""}
+      format={(_field, before, after) => ({ before: { kind: "text", text: String(before) }, after: { kind: "text", text: String(after) } })}
+    />,
+  );
+  const row = (field: string) => document.getElementById(`draft-suggestion-${field}`)!;
+
+  fireEvent.click(within(row("display_name")).getByRole("button", { name: "采用" }));
+  expect(within(row("display_name")).getByText("已采用")).toBeTruthy();
+  expect(within(row("display_name")).getByText("周报助手")).toBeTruthy();
+  expect(within(row("display_name")).getByText("已采用，其余 2 项处理完后一起写入")).toBeTruthy();
+
+  fireEvent.click(within(row("description")).getByRole("button", { name: "忽略" }));
+  expect(within(row("display_name")).getByText("已采用，其余 1 项处理完后一起写入")).toBeTruthy();
+  expect(value.onCommit).not.toHaveBeenCalled();
+
+  fireEvent.click(within(row("system_prompt")).getByRole("button", { name: "采用" }));
+  await waitFor(() => expect(value.onCommit).toHaveBeenCalledWith(definition, ["display_name", "system_prompt"]));
+  expect(screen.queryByText(/处理完后一起写入/)).toBeNull();
 });

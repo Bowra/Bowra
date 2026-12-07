@@ -44,6 +44,7 @@ import { buildOptionValueByLabel, relabelQuestions } from "@/lib/clarification-o
 import { clarificationDraftIdentity, clearClarificationDraft } from "@/lib/clarification-draft";
 import type { ComposerPersistenceScope } from "@/lib/composer-persistence-scope";
 import { ChatAnswerCard } from "./BreakEvenCard";
+import { ScheduledJobCards } from "./scheduled-job-card";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -156,6 +157,7 @@ import { PendingToolConfirmations } from "./tool-confirmation/PendingToolConfirm
 import { CollaborationTraceProvider } from "./step-list/collaboration-trace-state";
 import { FoldedNotesProvider, foldNarrative } from "./step-list/folded-notes";
 import { ContextActivityProvider, useContextActivities } from "./step-list/ContextActivity";
+import { CleanedFilesProvider } from "./step-list/cleaned-files";
 import { StepRecoveryProvider } from "./step-list/step-recovery";
 import { StepSummary } from "./step-list/StepSummary";
 import { formatModelRetry, RunningBand, useElapsedText } from "./step-list/RunningBand";
@@ -916,9 +918,11 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
   // the first step below the band, or live order is answer → band while replay is execution process →
   // answer, yielding two display orders for the same event set.
   // Pre-dispatch prose remains above the band (the segment meant by design 1e's prose-above-band rule).
-  // Chat running state R1.9: Lead's text followed by a later step folds into the running view as a note (band and
-  // trace, via FoldedNotesProvider) instead of staying in the text flow and vanishing at the end. The open segment
-  // and the final segment stay in the flow under the existing dedup and superseded rules.
+  // Chat running state R1.9 (revised 2026-12-06): while the Turn runs, waits for the reader or ends without an
+  // answer, Lead's interim text stays in the text flow at full size, above the band when written before the first
+  // step and below it after. Once the Turn completed with an answer it folds into the running view as notes (band and
+  // trace, via FoldedNotesProvider); a draft (text followed by Lead's delivery check) folds at once. The superseded
+  // flag withdraws the answer and never hides interim text still in the flow (`liveFold.interim`).
   // The runner's text is the final answer from `final_answer` on: that event overwrites it and adds the answer
   // beat. `done` ends the run a moment later (84 ms on 116), so waiting for the end showed the streamed segment and
   // the answer together for those frames, and the column grew by the answer's height (2,100 px for a long answer).
@@ -929,6 +933,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
     hasAnswer: finalAnswerKnown && Boolean(runner.answer),
     superseded: turnStoreState?.narrativeSuperseded === true,
     repeatsAnswer: (beat) => computeNarrativeDedupSegIds([beat], runner.answer ?? "").has(beat.segId),
+    settled: turnComplete && Boolean(runner.answer?.trim()),
   });
   const liveBeatSplit = splitBeatsAroundBand(
     (turnStoreState?.beats ?? []).filter((beat) => !liveFold.folded.has(beat)),
@@ -1688,6 +1693,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
         <CollaborationTraceProvider turnId={runner.turnId ?? ""}>
         <FoldedNotesProvider notes={liveFold.notes}>
         <ContextActivityProvider turnId={runner.turnId ?? ""}>
+        <CleanedFilesProvider files={runner.cleanedFiles}>
         <StepRecoveryProvider turnId={runner.turnId ?? ""}>
         <div
           className={`bh-bot-block rho-agent-block${runner.turnId === "t_rho_historical_1" ? " rho-historical-turn" : ""}`}
@@ -1772,6 +1778,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
                 finalAnswerKnown={finalAnswerKnown}
                 answerBeatBelowBand={liveBeatSplit.belowBand.some((b) => b.kind === "answer")}
                 narrativeSuperseded={turnStoreState?.narrativeSuperseded === true}
+                interimBeats={liveFold.interim}
                 planAllowed={(planId: string) => planFirstTurn.get(planId) === liveTurnIndex}
                 runner={runner}
                 stepsFolded={stepsFolded}
@@ -1891,6 +1898,8 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
           </div>
 
           {turnComplete && <ChatAnswerCard key={elapsedAnchorKey} payload={runner.finalPayload} generation={runner.executionGeneration} />}
+          {/* A task Lead created exists once its step succeeded, whether or not the Turn later completes. */}
+          <ScheduledJobCards jobs={turnStoreState?.scheduledJobs} />
 
           {runner.restoringResults && !runner.running && runner.answer ? (
             <div className="bh-working-indicator" role="status" data-testid="turn-results-loading">
@@ -2018,6 +2027,7 @@ export function TurnContainer({ runner, clarificationDraftScope = null, onSend, 
 
         </div>
         </StepRecoveryProvider>
+        </CleanedFilesProvider>
         </ContextActivityProvider>
         </FoldedNotesProvider>
         </CollaborationTraceProvider>
@@ -2101,6 +2111,8 @@ interface BeatStreamProps {
    *  Passed by parent from subscribed turn-store state, rather than direct getTurnSnapshot reads inside component; those do not
    *  trigger rerender, leaving the display unchanged when the flag persists. */
   narrativeSuperseded?: boolean;
+  /** Lead's interim text (`foldNarrative`): the superseded flag concerns the answer and leaves these in place. */
+  interimBeats?: ReadonlySet<TurnBeat>;
   /** Render each plan card only in its first-appearance turn (see `buildPlanFirstTurnIndex`). */
   planAllowed?: (planId: string) => boolean;
   beats: TurnBeat[];
@@ -2422,6 +2434,7 @@ function BeatStream({
   finalAnswerKnown,
   answerBeatBelowBand = false,
   narrativeSuperseded,
+  interimBeats,
   planAllowed,
   runner,
   stepsFolded,
@@ -2654,6 +2667,7 @@ function BeatStream({
     // A corrected question can resume before its final answer arrives. Running
     // again must not restore prose already rejected by the backend.
     narrativeSuperseded === true,
+    interimBeats,
   );
 
   return (
@@ -2910,11 +2924,13 @@ function computeNarrativeDedupSegIds(
    *  Similarity checks cannot detect conflicting values with different wording, so this
    *  explicit marker suppresses the narrative independently of textual overlap. */
   narrativeSuperseded?: boolean,
+  /** Lead's interim text (`foldNarrative`): the marker withdraws the answer, so these stay (chat running state R1.9). */
+  interimBeats?: ReadonlySet<TurnBeat>,
 ): Set<string> {
   const suppressed = new Set<string>();
   if (narrativeSuperseded) {
     for (const b of beats) {
-      if (b.kind === "narrative") suppressed.add(b.segId);
+      if (b.kind === "narrative" && !interimBeats?.has(b)) suppressed.add(b.segId);
     }
     return suppressed;
   }
@@ -3067,12 +3083,14 @@ function ArchivedTurnView({
   // archived.beats stays as the snapshot fallback for pre-r3 archived turns
   // that were captured before the replay wire landed.
   const beats = (storeState?.beats ?? archived.beats ?? []) as TurnBeat[];
-  // R1.9: the same fold as the live Turn, so a finished Turn shows Lead's interim text as notes in its trace.
+  // R1.9: the same fold as the live Turn: a Turn that completed with an answer shows Lead's interim text as notes in
+  // its trace; a failed, stopped or waiting Turn keeps it in the flow.
   const archivedSuperseded = getTurnSnapshot(archived.turnId ?? "")?.narrativeSuperseded === true;
   const archivedFold = foldNarrative(beats, steps, {
     hasAnswer: Boolean(archived.answer),
     superseded: archivedSuperseded,
     repeatsAnswer: (beat) => computeNarrativeDedupSegIds([beat], archived.answer ?? "").has(beat.segId),
+    settled: archivedTurnComplete(archived, storeState) && Boolean(archived.answer?.trim()),
   });
   const flowBeats = archivedFold.folded.size > 0 ? beats.filter((beat) => !archivedFold.folded.has(beat)) : beats;
 
@@ -3119,6 +3137,7 @@ function ArchivedTurnView({
     flowBeats,
     archived.answer ?? "",
     archivedSuperseded,
+    archivedFold.interim,
   );
 
   // chat-polish-r3 Phase 1.5 — legacy traceSteps fallback retired.
@@ -3211,6 +3230,7 @@ function ArchivedTurnView({
     <CollaborationTraceProvider turnId={archived.turnId ?? ""}>
     <FoldedNotesProvider notes={archivedFold.notes}>
     <ContextActivityProvider turnId={archived.turnId ?? ""}>
+    <CleanedFilesProvider files={archived.cleanedFiles}>
     <StepRecoveryProvider turnId={archived.turnId ?? ""}>
     <div
       className="bh-bot-block"
@@ -3330,6 +3350,7 @@ function ArchivedTurnView({
       )}
 
       {archivedComplete && <ChatAnswerCard key={elapsedAnchorKeyOf(archived.turnId, archived.executionGeneration)} payload={archived.finalPayload} generation={archived.executionGeneration} />}
+      <ScheduledJobCards jobs={storeState?.scheduledJobs} />
 
       {archived.errorReason ? (
         // Chat turn feedback D5: an older turn cannot be replayed from here, so a Retry
@@ -3409,6 +3430,7 @@ function ArchivedTurnView({
 
     </div>
     </StepRecoveryProvider>
+    </CleanedFilesProvider>
     </ContextActivityProvider>
     </FoldedNotesProvider>
     </CollaborationTraceProvider>

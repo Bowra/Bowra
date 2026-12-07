@@ -496,13 +496,6 @@
 :root:root .cbadge-popover__action {
   justify-self: start;
 }
-/* Skills-page group count (启用 3/5): original mono 11 → system font 12 with tabular numbers */
-:root:root .sset .sgroup-head .gcount {
-  font-family: var(--font-control);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-
 /* @section tail:states —— page-by-page acceptance finish · miscellaneous state pages (Page Layout Spec's page-level empty / loading / error states: replace only the content area;
  * empty: one icon, clear explanation, one next step; error: explain clearly, offer retry, no solid red block; no permission: explain who can act). */
 
@@ -1302,3 +1295,26 @@
   font-size: var(--fs-md);
 }
 
+/* ── 它能用什么 rows (ConfigRow in components/agents/agent-config-v2.tsx; IA P3 §8.2 U1): Configure and the creation form
+ * share them. The list measures its own width, so in a narrow container (the Canvas on a phone, a narrowed pane) the
+ * action area (移除 and its reason) moves under the name and description instead of taking a column beside them. ── */
+:root:root .am-cfg2-rows {
+  container: am-cfg2-rows / inline-size;
+}
+@container am-cfg2-rows (max-width: 479.98px) {
+  :root:root .am-cfg2-row,
+  :root:root .am-cfg2-row[data-kindless] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root:root .am-cfg2-row-action {
+    justify-self: start;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+  }
+  :root:root .am-cfg2-row-reason {
+    max-width: none;
+    text-align: start;
+  }
+}

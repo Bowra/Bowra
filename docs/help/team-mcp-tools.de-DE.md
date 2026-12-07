@@ -22,7 +22,7 @@ Wählen Sie in der Agent-Konfiguration die benötigten Team-Tools aus und veröf
 
 ## Zugriff und Verbindung verwalten
 
-Mitglieder können nur Tools verwenden, die für ihren Agent und ihre Rolle freigegeben wurden. Das Freigeben eines Team-Tools verleiht ihnen weder administrative Rechte für den MCP-Dienst noch persönliche Datenberechtigungen. Ändern oder deaktivieren Sie die Verbindung in den Team-Einstellungen, wenn Zugangsdaten erneuert werden müssen oder ein Dienst nicht mehr verwendet werden soll. Prüfen Sie danach betroffene Agents und deren Verfügbarkeit.
+Mitglieder können nur Tools verwenden, die für ihren Agent und ihre Rolle freigegeben wurden. Das Freigeben eines Team-Tools verleiht ihnen weder administrative Rechte für den MCP-Dienst noch persönliche Datenberechtigungen. Ändern oder deaktivieren Sie die Verbindung in den Team-Einstellungen, wenn Zugangsdaten erneuert werden müssen oder ein Dienst nicht mehr verwendet werden soll. Prüfen Sie danach betroffene Agents und deren Verfügbarkeit. Wenn Sie eine Verbindung über **Verbindung verwalten** auf der Tools-Seite oder aus den Details eines Tools öffnen, scrollt die Seite zu dieser Verbindung und hebt sie hervor; **Zurück zu Tools** im Seitenkopf führt zur ursprünglichen Liste zurück. Wurde die Verbindung aus dem Link gelöscht, weist die Seite darauf hin; suchen Sie die gewünschte Verbindung in der Liste.
 
 ## Tool-Liste aktualisieren
 
@@ -53,7 +53,7 @@ Wenn Sie derzeit importierte Tools abwählen, zeigt Bowra zuerst die Auswirkunge
 
 ## Jeden Aufruf bestätigen, der Daten ändern kann
 
-Wenn Ihre Bereitstellung die Aufrufbestätigung aktiviert, fragt Bowra das Mitglied, das eine Aufgabe gestartet hat, bevor ein MCP-Tool aufgerufen wird, das Daten ändern kann. Die Bestätigung erscheint in der Unterhaltung unter dem wartenden Schritt und zeigt die Team-Verbindung, das Tool, seine Beschreibung, ob das Tool Daten schreibt, Daten löscht oder keine bekannte Kategorie hat, und die vollständigen Argumente, die gesendet werden:
+Wenn Ihre Bereitstellung die Aufrufbestätigung aktiviert, fragt Bowra das Mitglied, das eine Aufgabe gestartet hat, bevor ein MCP-Tool aufgerufen wird, das Daten ändern kann. Die Bestätigung erscheint in der Unterhaltung unter dem wartenden Schritt und zeigt die Team-Verbindung, das Tool, seine Beschreibung, ob das Tool externe Systeme ändert, Daten löschen oder überschreiben kann oder sein Risiko ungeprüft ist, und die vollständigen Argumente, die gesendet werden:
 
 - **Diesen Aufruf erlauben** führt diesen Aufruf einmal mit den angezeigten Argumenten aus.
 - **In dieser Sitzung immer erlauben** erlaubt auch spätere Aufrufe desselben Tools in der aktuellen Sitzung. Die Freigabe endet mit der Sitzung oder wenn sich die Tooldefinition ändert.
@@ -69,7 +69,7 @@ Tools, die der Dienst als nur lesend kennzeichnet, laufen ohne Rückfrage. Ein T
 Inhaber und Administratoren können festhalten, was jedes Tool einer MCP-Quelle tut, wenn der Dienst es falsch oder gar nicht kennzeichnet:
 
 1. Wählen Sie in den Aktionen der Quelle (im Menü **⋯** rechts auf der Karte) **Toolkategorien bestätigen**.
-2. Wählen Sie für jedes Tool **Nur lesend**, **Schreibt Daten** oder **Löscht Daten**. Kategorien unterhalb der Kennzeichnung des Dienstes werden nicht angeboten.
+2. Jedes Tool zeigt, wie der Dienst es gekennzeichnet hat und was das bedeutet. Wählen Sie **Schreibgeschützt**, **Ändert externe Systeme** oder **Löscht oder überschreibt Daten**; **Wie vom Dienst gekennzeichnet** behält die Kennzeichnung des Dienstes, und ein Tool ohne Kennzeichnung zeigt **Nicht bestätigt**, bis Sie wählen. Kategorien unterhalb der Kennzeichnung des Dienstes werden nicht angeboten.
 3. Wählen Sie **Speichern**. Die Änderung gilt ab der nächsten Aufgabe.
 
 Ein als nur lesend bestätigtes Tool läuft ohne Rückfrage, und ein nicht gekennzeichnetes Tool mit bestätigter Kategorie kann für Agents ausgewählt werden. Ändert der Dienst später die Definition eines Tools, gilt dessen Bestätigung nicht mehr und die Liste fordert eine erneute Bestätigung an. Bestätigen Sie **Nur lesend** nur für Tools, die keine Daten ändern können.

@@ -66,7 +66,7 @@
     },
     "/space/settings/members/": {
       "status": "manual",
-      "reason": "Uses the original settings page; no Configuration Agent adapter is admitted."
+      "reason": "The page uses its original editor. Chat membership actions are admitted separately as confirmed operations, outside the settings field registry."
     },
     "/team/settings/": {
       "status": "redirect",
@@ -157,7 +157,7 @@
     },
     "/team/settings/people/": {
       "status": "manual",
-      "reason": "Team member administration, including the person drawer (Spaces and account actions), member imports, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. No Configuration Agent adapter is admitted."
+      "reason": "Team member administration, including the person drawer (Spaces and account actions), member imports, organization profiles and messaging channel bindings, uses its owner/admin editor. Rule-based rosters are managed in Access control. Chat membership actions use a separately authorized operation proposal outside the settings field registry."
     },
     "/team/settings/plugins/": {
       "status": "redirect",

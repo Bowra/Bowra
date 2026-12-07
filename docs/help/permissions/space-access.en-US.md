@@ -2,6 +2,12 @@
 
 Use this guide when a colleague needs to collaborate in a space. You need permission to manage the target space; being a team administrator does not by itself make you its space administrator.
 
+### Manage members in Chat
+
+Ask the Configuration Agent to add or remove members in the Space you administer. Include the person's email or attach the Team member import template. Review the affected people and roles before applying. Team owners and administrators can also synchronize Space assignments across the Team. Check the receipt for failed changes and submit only those items again after correcting them.
+
+You can also ask for a list of members in the Space you administer. Team owners and administrators can query any Space roster in the Team or add everyone who is still missing from a Space with one confirmation. See [Manage Team members](../team-members.en-US.md#list-members-or-add-the-entire-team-to-a-space-in-chat).
+
 ## Before you start
 
 Confirm the correct team and space, the colleague's account, and the work they need to do. Choose the least powerful role that covers that work. Adding someone to a space does not grant them access to external business data or private resources.

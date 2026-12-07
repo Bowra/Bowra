@@ -56,6 +56,10 @@ import { groupToolsByConnection, type NamedToolConnection } from "@/lib/agent-to
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
 import { useAppRouter } from "@/lib/use-app-router";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
+import { canManageTeamConnections } from "@/components/capabilities/connections-page-tabs";
+import { TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
+import { pluginsHref } from "@/lib/plugins-paths";
+import { canManageTeamPlugins } from "@/lib/team-plugin-access";
 import { handoffAgentToNewChat } from "@/lib/composer-handoff";
 import { confirmCanvasNavigation } from "@/lib/canvas-navigation-guard";
 import { randomUuid } from "@/lib/random-id";
@@ -118,7 +122,6 @@ import { AgentUsesGroups, ConfigRow, RemoveButton, UsesContents, UsesPluginConte
 import { PromptBudgetHint } from "@/components/agents/prompt-budget-hint";
 import { MAX_PROMPT_CHARS_TEAM } from "@/lib/agent-prompt-budget";
 import { useAgentReleaseBarCapability } from "@/lib/use-agent-release-bar-capability";
-import { useAgentCreateConfigFormCapability } from "@/lib/use-agent-create-config-form-capability";
 import { AgentConfigForm, agentConfigHasResources, type AgentConfigFieldKey, type AgentConfigFormValue, type AgentConfigSection } from "@/components/agents/agent-config-form";
 import { agentConfigValueFromDraft, draftDefinitionFromAgentConfigValue } from "@/lib/agent-config-draft-adapter";
 
@@ -227,6 +230,15 @@ function manualConflictValues(
     output_schema_text: definition.output_schema_text ?? (definition.output_schema ? JSON.stringify(definition.output_schema, null, 2) : ""),
     text_only_confirmed: String(textOnlyConfirmed),
   };
+}
+
+/**
+ * When a saved draft version was written, for 已保存 HH:MM when the write happened elsewhere (chat, another window or
+ * device); null when the server did not say.
+ */
+function draftWrittenAt(draft: Pick<ManualSubagentDraftDetail, "updated_at"> | null | undefined): number | null {
+  const at = draft?.updated_at ? Date.parse(draft.updated_at) : Number.NaN;
+  return Number.isFinite(at) ? at : null;
 }
 
 /** translation fn from useTranslations("create_subagent"), threaded into the module-level
@@ -534,7 +546,10 @@ export function CreateSubagentCard({
   const v2t = useTranslations("agent_config_v2");
   const locale = useLocale();
   const router = useAppRouter();
-  const canDirectUse = useOptionalAuthSession()?.me?.capabilities?.composer?.agent_start_use === true;
+  const session = useOptionalAuthSession();
+  const canDirectUse = session?.me?.capabilities?.composer?.agent_start_use === true;
+  // 管理团队连接 goes where owners and team administrators manage connections, as in the Agent editor.
+  const teamConnectionsHref = canManageTeamConnections(session?.me) ? TEAM_CONNECTIONS_PATH : undefined;
   const fieldId = useId();
   const slugId = `${fieldId}-slug`;
   const displayId = `${fieldId}-display`;
@@ -720,22 +735,23 @@ export function CreateSubagentCard({
   const [skillsCatErr, setSkillsCatErr] = useState<ShownError | null>(null);
   // Canvas presentation (Canvas Objects Spec part 2, screens 5–7).
   const canvasMode = presentation === "canvas" && !isEditing;
-  // FEATURE_AGENT_CREATE_CONFIG_FORM (IA P3 F4): the Canvas draft renders the Configure form in its new mode. Its draft,
-  // autosave, conflicts, suggestions and creation stay this card's.
-  const configFormOn = useAgentCreateConfigFormCapability() && canvasMode && unifiedDraftEnabled;
+  // IA P3 F4: wherever Configure shows the Agent config form (the release bar), the Canvas draft renders that form in its
+  // new mode. Its draft, autosave, conflicts, suggestions and creation stay this card's.
+  const releaseBarOn = useAgentReleaseBarCapability();
+  const configFormOn = releaseBarOn && canvasMode && unifiedDraftEnabled;
   const [closedConfigSections, setClosedConfigSections] = useState<ReadonlySet<AgentConfigSection>>(() => new Set(["more"]));
   const suggestionDecisions = useDraftSuggestionDecisions(configFormOn ? aiSuggestions : null);
   const canvasIdBase = useId().replace(/[^A-Za-z0-9_-]/g, "_");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolPickerOpen, setToolPickerOpen] = useState(false);
   // Capability design P4: with the Agent page redesign on, the card's 添加 opens the same picker as the workbench.
-  const sharedPickerOn = useAgentReleaseBarCapability() && unifiedDraftEnabled;
+  const sharedPickerOn = releaseBarOn && unifiedDraftEnabled;
   const [capabilityPickerOpen, setCapabilityPickerOpen] = useState(false);
   const [triedCreate, setTriedCreate] = useState(false);
-  const [savedAt, setSavedAt] = useState<number | null>(() => {
-    const at = initialManualDraft?.updated_at ? Date.parse(initialManualDraft.updated_at) : Number.NaN;
-    return Number.isFinite(at) ? at : null;
-  });
+  // 已保存 HH:MM moves on every successful write of the draft (IA P3 §8.2 U4): this editor's own writes (autosave, a
+  // suggestion apply) at the moment they complete, and a version written elsewhere at its saved time when it is loaded.
+  const [savedAt, setSavedAt] = useState<number | null>(() => draftWrittenAt(initialManualDraft));
+  const adoptSavedTime = (draft: ManualSubagentDraftDetail) => setSavedAt((current) => draftWrittenAt(draft) ?? current);
   // D9: the identifier follows the name until the user edits it (or one was already saved).
   const [slugEdited, setSlugEdited] = useState(() => Boolean(editing?.name || initialManualDraft?.definition.name || nameHint));
   const { confirmDiscard, dialog: guardDialog } = useCanvasCloseGuard();
@@ -914,6 +930,9 @@ export function CreateSubagentCard({
   const conflictFields = latestConflictValues
     ? MANUAL_CONFLICT_FIELDS.filter(({ key }) => localConflictValues[key] !== latestConflictValues[key])
     : [];
+  // While the per-field resolver is shown it is the conflict notice; an error line saying the draft changed elsewhere
+  // would repeat it (IA P3 §8.2 U2). Other errors stay.
+  const visibleError = latestConflictValues && error?.message === t("draft_chat_conflict") ? null : error;
   const manualDirtyRef = useRef(manualDirty);
   manualDirtyRef.current = manualDirty;
   const manualDraftVersionRef = useRef(manualDraft?.version ?? 0);
@@ -963,6 +982,7 @@ export function CreateSubagentCard({
       if (cancelled || manualDirtyRef.current || unknownSaveRef.current || finalizingRef.current || latest.version <= manualDraftVersionRef.current) return;
       if (manualSavesInFlightRef.current || externalMutationRef.current) return;
       installManualDraft(latest);
+      adoptSavedTime(latest);
       setError(null);
     }).catch((cause: unknown) => {
       if (!cancelled) showError(cause);
@@ -1059,11 +1079,14 @@ export function CreateSubagentCard({
         if (!mountedRef.current || manualDirtyRef.current || manualSnapshotRef.current !== snapshot) throw new CreateAgentNotice(t("suggestion_save_first"));
         if (latest.version !== baseline.version || !latest.actions.edit) {
           installManualDraft(latest);
+          adoptSavedTime(latest);
           throw new CreateAgentNotice(t("suggestion_version_changed"));
         }
         operationDispatched = true;
         const updated = await operation(latest);
         if (!mountedRef.current) return updated;
+        // A suggestion apply is a write of this draft: 已保存 HH:MM moves to when it completed.
+        setSavedAt(Date.now());
         if (manualSnapshotRef.current === snapshot && !manualDirtyRef.current) installManualDraft(updated);
         else setManualConflict({ latest: updated, choices: {} });
         onManualDraftSaved?.(updated.draft_id);
@@ -1116,6 +1139,8 @@ export function CreateSubagentCard({
     }
     setManualPurposeOverride(latest.purpose);
     setManualDraft(latest);
+    // The latest version is now the saved one; a choice of 保留我的 then autosaves, which moves the time again.
+    adoptSavedTime(latest);
     savedManualSnapshotRef.current = null;
     setManualConflict(null);
     setError(null);
@@ -1245,7 +1270,7 @@ export function CreateSubagentCard({
       const equal = latest.purpose === candidate.purpose && JSON.stringify(manualConflictValues(latest.definition,
         latest.warnings.some((warning) => warning.code === "subagent_text_only_confirmation")))
         === JSON.stringify(manualConflictValues(candidate.definition, candidate.textOnlyConfirmed));
-      if (equal) { installManualDraft(latest); setManualSaveFailed(false); setError(null); }
+      if (equal) { installManualDraft(latest); adoptSavedTime(latest); setManualSaveFailed(false); setError(null); }
       else { setManualConflict({ latest, choices: {} }); }
     } catch (cause) { if (mountedRef.current) showError(cause); }
     finally { if (mountedRef.current) setBusy(false); }
@@ -1796,10 +1821,10 @@ export function CreateSubagentCard({
             <Icon name="chevronLeft" s={15} />{t("back")}
           </Button> : null}
           <div style={{ flex: 1 }} />
-          {error ? (
-            <span style={{ fontSize: "0.71875rem", color: "var(--c-err)", maxWidth: 240, textAlign: "right", lineHeight: 1.4 }}>{error.message}</span>
+          {visibleError ? (
+            <span style={{ fontSize: "0.71875rem", color: "var(--c-err)", maxWidth: 240, textAlign: "right", lineHeight: 1.4 }}>{visibleError.message}</span>
           ) : null}
-          {error ? <ErrorDiagnosticsInline error={error.error} surface="settings" /> : null}
+          {visibleError ? <ErrorDiagnosticsInline error={visibleError.error} surface="settings" /> : null}
           <Button variant="primary" loading={busy}
             disabled={busy || !canSubmit || manualSaveStatus === "saving" || manualConflict !== null || unknownSave !== null || manualDraft?.actions.edit === false}
             onClick={doSubmit}>
@@ -2124,7 +2149,7 @@ export function CreateSubagentCard({
             secondaryActions={[{ label: t("draft_check_save"), onClick: () => void checkSavedDraft(), busy }]}
           />
         ) : null}
-        {error ? <Banner tone="error" layout="inline" actions={<ErrorDiagnosticsInline error={error.error} surface="settings" />}>{error.message}</Banner> : null}
+        {visibleError ? <Banner tone="error" layout="inline" actions={<ErrorDiagnosticsInline error={visibleError.error} surface="settings" />}>{visibleError.message}</Banner> : null}
         {manualConflict && latestConflictValues ? (
           <CanvasSection label={t("conflict_title")}>
             <ChangeRow state="conflict" location={<><AlertTriangle size={14} aria-hidden />{t("conflict_title")}</>}>
@@ -2219,7 +2244,7 @@ export function CreateSubagentCard({
                     connectionIds: new Set(teamConnections.filter((connection) => connection.tools.some((tool) => sel.has(tool.tool_name))).map((connection) => connection.id)),
                     skillNames: new Set(selectedSkillNames),
                   }}
-                  manageLinks={{ plugins: "/capabilities/plugins/", connections: "/capabilities/tools/", skills: "/skills/" }}
+                  manageLinks={{ plugins: pluginsHref(canManageTeamPlugins(session?.me) ? "team" : "all"), connections: teamConnectionsHref, skills: "/skills/" }}
                   hiddenToolCount={keptOnlyToolRefs(catalog).size}
                   onConfirm={applyCardPicks}
                   onClose={() => setCapabilityPickerOpen(false)}

@@ -59,6 +59,29 @@ describe("step facts", () => {
     expect(inLocale("fr-FR", () => stepFactsLabel(readStepFacts({ v: 1, kind: "arguments_retry" })))).toBe("Arguments non valides, nouvel essai");
   });
 
+  it("reads a created scheduled task strictly and names it in the step summary", () => {
+    const facts = readStepFacts({
+      v: 1, kind: "scheduled_job_created", job_id: "sj_1", name: "月度经营复盘", cron: "0 9 1 * *", tz: "Asia/Shanghai",
+      next_run_at: "2027-01-01T01:00:00+00:00", session_strategy: "anchor", notify_email_count: 2,
+      bound_form: "team_subagent", bound_name: "sa_should_not_show",
+    });
+    expect(facts).toMatchObject({ kind: "scheduled_job_created", job_id: "sj_1", session_strategy: "anchor", notify_email_count: 2, bound_form: "team_subagent" });
+    // A Team Agent binding is stored by id: the card never shows that id as a name.
+    expect(facts).not.toHaveProperty("bound_name");
+    expect(inLocale("zh-CN", () => stepFactsSummary(facts))).toBe("已创建「月度经营复盘」");
+    expect(inLocale("en-US", () => stepFactsSummary(facts))).toBe("Created “月度经营复盘”");
+    // Unknown strategy or count fall back to the defaults; a manual task has no next run.
+    expect(readStepFacts({ v: 1, kind: "scheduled_job_created", job_id: "sj_2", name: "n", cron: "@manual", tz: "UTC", session_strategy: "x", notify_email_count: -1 }))
+      .toMatchObject({ session_strategy: "fresh", notify_email_count: 0 });
+    for (const broken of [
+      { v: 1, kind: "scheduled_job_created", name: "n", cron: "0 9 1 * *", tz: "UTC" },
+      { v: 1, kind: "scheduled_job_created", job_id: "sj_3", name: "n", cron: "0 9 1 *", tz: "UTC" },
+      { v: 1, kind: "scheduled_job_created", job_id: "sj_3", name: "n", cron: "0 9 1 * *" },
+    ]) {
+      expect(readStepFacts(broken)).toBeNull();
+    }
+  });
+
   it("falls back to stored text for anything it does not recognise", () => {
     for (const value of [null, "text", { v: 2, kind: "attachment_read" }, { v: 1, kind: "new_kind" }, { v: 1, kind: "code_outputs", count: "2", types: [] }]) {
       const facts = readStepFacts(value);

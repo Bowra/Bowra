@@ -95,12 +95,21 @@ export interface TeamSkillPublic {
    * Null when the creator cannot be resolved; render it through `teamSkillOwnerName` (lib/team-skill-owner).
    */
   created_by_name?: string | null;
+  /**
+   * Who changed the team Skill last and when (list only; Skills page S3): the newest audited creation, approval or
+   * update, else the approval, else the creation. The name is null when the person cannot be resolved; both are null
+   * when the history could not be read.
+   */
+  last_changed_by_name?: string | null;
+  last_changed_at?: string | null;
   // ── skill-team-governance: two approval slots (PRD §3.1; member-visible rows are always approved) ──
   approval?: "pending" | "approved" | "rejected" | string;
   // Approval/candidate details below appear only for authors/admins (backend include_review).
   submitted_by?: string | null;
   approved_by?: string | null;
   approved_at?: string | null;
+  /** Display name of `approved_by` (list, review view only); null when the person cannot be resolved. */
+  approved_by_name?: string | null;
   approved_sha256?: string | null;
   rejected_reason?: string | null;
   rejected_at?: string | null;

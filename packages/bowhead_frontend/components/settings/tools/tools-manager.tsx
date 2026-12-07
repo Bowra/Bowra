@@ -27,10 +27,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { fetchMe } from "@/lib/auth-api";
+import type { UsageCounts } from "@/lib/builtin-resources-api";
 import { formatDateTime } from "@/lib/locale";
 import { DatarcMark, PowerBiMark, TavilyMark } from "@/components/settings/data-source-icons";
 import { SettingsDatarcConnections } from "@/components/settings/datarc-connections";
-import { TEAM_DATA_SOURCE_FOCUS } from "@/lib/connections-paths";
+import { TEAM_DATA_SOURCE_FOCUS, connectionLanding } from "@/lib/connections-paths";
+import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
+import { BackLink } from "@/components/ui/back-link";
 import { ShopifyToolSection } from "@/components/settings/tools/shopify-tool-section";
 import { PowerBiToolSection } from "@/components/settings/tools/powerbi-tool-section";
 import { GoogleMark, GoogleWorkspaceToolSection } from "@/components/settings/tools/google-workspace-tool-section";
@@ -107,6 +110,7 @@ import { teamSettingsPath } from "@/lib/team-settings-paths";
 import { randomUuid } from "@/lib/random-id";
 import { CharIconText } from "@/components/char-icon";
 import { withHttpFailureReason } from "@/lib/user-facing-error";
+import { builtinServiceCount, teamConnectionCount } from "@/lib/team-connection-count";
 
 // Semantic colors (mockup: MCP blue/OpenAPI purple, low-saturation strokes). All user-facing technical identifiers mono.
 // Kind badges (MCP --c-info, OpenAPI --c-accent) moved to styles/ui-controls-legacy.css .legacy-badge-tool-kind.
@@ -244,8 +248,14 @@ function AuthBadge({ source }: { source: TeamToolSourcePublic }) {
   );
 }
 
+/** The element id of a connection's row, for a landing link to scroll to. */
+function sourceAnchor(id: string): string {
+  return `team-connection-${id}`;
+}
+
 function SourceCard({
   source,
+  landed = false,
   expanded,
   matchingOperationIds,
   validateState,
@@ -286,8 +296,11 @@ function SourceCard({
   onAuthorize: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** The row a link from the Tools page opened. */
+  landed?: boolean;
 }) {
   const t = useTranslations("settings.tools");
+  const usageText = useTranslations("resource_usage");
   const off = source.status === "disabled";
   const isOauth = source.auth_type === "oauth";
   const neverAuthorized = isOauth && !(source.oauth_authorized ?? source.tools_count > 0);
@@ -306,6 +319,8 @@ function SourceCard({
   const menuTrigger = () => managementActionsRef.current?.querySelector<HTMLElement>(".ui-row-more") ?? null;
   return (
     <SourceRow
+      id={sourceAnchor(source.id)}
+      landed={landed}
       name={source.name}
       off={off}
       badges={
@@ -334,7 +349,7 @@ function SourceCard({
       ]}
       extra={
         <>
-          <UsageSummaryInline summary={source.usage_summary} onOpen={onOpenUsage} />
+          <UsageSummaryInline summary={source.usage_summary} onOpen={onOpenUsage} current={toolUsageParts(source.tool_usage, usageText)} />
           {validateState ? (
             <div className="legacy-ai-tools-validate">
               {validateState === "pending" ? (
@@ -840,9 +855,13 @@ const TOOLS_PAGE = "/capabilities/tools/";
  */
 export function ToolsSettingsHeader({ title }: { title: string }) {
   const t = useTranslations("settings.tools");
+  // Opened from the Tools page: 返回工具 goes back to that list with its filters (Tools management design §6).
+  const [toolsReturn, setToolsReturn] = useState<string | null>(null);
+  useEffect(() => setToolsReturn(connectionLanding(window.location.search).back), []);
   return (
     <SettingsPageHeader
       title={title}
+      crumb={toolsReturn ? <BackLink href={toolsReturn} label={t("back_to_tools")} /> : undefined}
       description={t.rich("subtitle", {
         tools: (chunks) => <AppLink className="legacy-tools-desc-link" href={TOOLS_PAGE}>{chunks}</AppLink>,
       })}
@@ -887,9 +906,14 @@ export function ToolsManager() {
         setShopifyEnabled(Boolean(me.capabilities?.shopify_plugin));
         setToolConfirmationEnabled(me.capabilities?.team_tool_confirmations === true);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setMeReady(true);
+      });
     return () => { active = false; };
   }, []);
+  // Whether the account's capabilities have been read (a landing link's 风险类别 dialog depends on them).
+  const [meReady, setMeReady] = useState(false);
   const [powerbiCreateRequest, setPowerbiCreateRequest] = useState(0);
   const [googleCreateRequest, setGoogleCreateRequest] = useState(0);
   // The team data source (`datarc_connection`) lists itself inside the 北极九章 family; null until it has loaded.
@@ -1005,6 +1029,40 @@ export function ToolsManager() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // A link from the Tools page names one connection and, optionally, the dialog to open: once the list and the
+  // account's capabilities are in, the row opens, scrolls into view and is marked, and the address forgets the
+  // request so a reload does not open the dialog again. `back` stays for the head's 返回工具.
+  const landingDone = useRef(false);
+  const [landedSource, setLandedSource] = useState<string | null>(null);
+  const [missingConnection, setMissingConnection] = useState(false);
+  useEffect(() => {
+    if (landingDone.current || data === null || !meReady) return;
+    landingDone.current = true;
+    // Read the address once the list is in, not while rendering: an in-app link renders this page before the
+    // router commits the new address, so the first render still sees the previous page's query.
+    const landing = connectionLanding(window.location.search);
+    if (!landing.connectionId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("connection");
+    url.searchParams.delete("action");
+    window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", url);
+    const source = data.find((item) => item.id === landing.connectionId);
+    if (!source) {
+      setMissingConnection(true);
+      return;
+    }
+    setKind("all");
+    setQuery("");
+    setExpanded(source.id);
+    setLandedSource(source.id);
+    window.requestAnimationFrame(() => document.getElementById(sourceAnchor(source.id))?.scrollIntoView?.({ block: "center" }));
+    if (landing.action === "tools") openChooseTools(source, null);
+    else if (landing.action === "category" && toolConfirmationEnabled) setCategoryTarget(source);
+    else if (landing.action === "test") void onValidate(source);
+    // The dialog openers are plain functions of this render; the list and capabilities are what the landing waits for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, meReady]);
 
   const openImpactConfirmation = async (
     s: TeamToolSourcePublic,
@@ -1217,7 +1275,7 @@ export function ToolsManager() {
 
   const importedOperations = useMemo(() => (data ?? []).reduce((total, source) => total + source.op_count, 0), [data]);
   const builtinLoaded = data !== null;
-  const servicesCount = builtinTools.filter((tool) => tool.provider !== "shopify" || shopifyEnabled).length + (googleConfigured ? 1 : 0);
+  const servicesCount = builtinServiceCount({ builtinTools, shopifyEnabled, googleConfigured });
   const tavily = builtinTools.find((tool) => tool.provider === "tavily");
   const datarcTools = builtinTools.filter((tool) => tool.provider === "datarc");
   const shopifyTools = builtinTools.filter((tool) => tool.provider === "shopify");
@@ -1387,8 +1445,19 @@ export function ToolsManager() {
             testId="team-connections-kind-filter"
           />
           <span className="legacy-tools-toolbar-count" aria-live="polite">
-            {t("connections_summary", { count: data.length + servicesCount + (dataSourceCount ?? 0), tools: importedOperations })}
+            {t("connections_summary", {
+              count: teamConnectionCount({ sources: data.length, builtinTools, shopifyEnabled, googleConfigured, dataSources: dataSourceCount ?? 0 }),
+              tools: importedOperations,
+            })}
           </span>
+        </div>
+      ) : null}
+
+      {missingConnection ? (
+        <div className="legacy-ai-mb12">
+          <Notice tone="warning" data-testid="team-connections-missing">
+            {t("landing_connection_missing")}
+          </Notice>
         </div>
       ) : null}
 
@@ -1478,6 +1547,7 @@ export function ToolsManager() {
             <SourceCard
               key={s.id}
               source={s}
+              landed={landedSource === s.id}
               expanded={expanded === s.id}
               matchingOperationIds={operationMatches.get(s.id) ?? []}
               validateState={validateStates[s.id]}
@@ -1796,10 +1866,30 @@ export function ToolsManager() {
   );
 }
 
+/**
+ * A connection's current use as the Tools page counts it (the union of its Tools): built-in helpers, enabled and
+ * disabled Agents and scheduled tasks. Undefined when that read is not available, so the projection's parts show.
+ */
+function toolUsageParts(usage: UsageCounts | null | undefined, t: ReturnType<typeof useTranslations>): string[] | undefined {
+  if (!usage) return undefined;
+  return [
+    ...(usage.builtin_helpers ? [t("summary_builtin_helpers")] : []),
+    ...(usage.team_agents ? [t("summary_enabled", { count: usage.team_agents })] : []),
+    ...(usage.disabled_team_agents ? [t("summary_disabled", { count: usage.disabled_team_agents })] : []),
+    ...(usage.scheduled_tasks ? [t("summary_schedules", { count: usage.scheduled_tasks })] : []),
+  ];
+}
+
 function ImpactDescription({ pending }: { pending: PendingImpact }) {
   const t = useTranslations("settings.tools");
   const { summary } = pending.impact;
-  const hasActiveImpact = summary.current_agent_count > 0
+  // Current Agents as the Tools page counts them, enabled and disabled apart; the projection keeps drafts, running
+  // tasks and the schedules this change pauses.
+  const usage = pending.impact.tool_usage;
+  const currentCells = usage
+    ? [t("impact_enabled_agents", { n: usage.team_agents }), t("impact_disabled_agents", { n: usage.disabled_team_agents ?? 0 })]
+    : [t("impact_current_agents", { n: summary.current_agent_count })];
+  const hasActiveImpact = (usage ? usage.team_agents + (usage.disabled_team_agents ?? 0) : summary.current_agent_count) > 0
     || summary.draft_agent_count > 0
     || summary.running_task_count > 0
     || summary.scheduled_binding_count > 0;
@@ -1817,7 +1907,7 @@ function ImpactDescription({ pending }: { pending: PendingImpact }) {
         <div className="legacy-tools-impact-grid"
         >
           {[
-            t("impact_current_agents", { n: summary.current_agent_count }),
+            ...currentCells,
             t("impact_draft_agents", { n: summary.draft_agent_count }),
             t("impact_running_tasks", { n: summary.running_task_count }),
             t("impact_schedules", { n: summary.scheduled_binding_count }),

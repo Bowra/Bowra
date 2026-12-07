@@ -1,5 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { mockAuthedApp } from "./_app-mocks";
+
+async function expectSchemaPreviewFits(scope: Locator) {
+  const argumentsPreview = scope.getByText("{}", { exact: true });
+  await expect(argumentsPreview).toBeVisible();
+  const layout = await argumentsPreview.evaluate((element) => {
+    const result = element.nextElementSibling;
+    if (!result) throw new Error("Expected a schema result after the arguments");
+    return {
+      argumentsFit: element.clientWidth >= element.scrollWidth,
+      resultTruncates: result.clientWidth > 0 && result.clientWidth < result.scrollWidth && getComputedStyle(result).textOverflow === "ellipsis",
+      sameLine: element.getBoundingClientRect().top === result.getBoundingClientRect().top,
+    };
+  });
+  expect(layout).toEqual({ argumentsFit: true, resultTruncates: true, sameLine: true });
+}
 
 test("Turn Replay follows a running model, a workspace wait, and a resumed query across reloads", async ({ page }) => {
   test.setTimeout(90_000);
@@ -25,8 +40,14 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
   push("turn.resumed", 17, { request_id: "workspace", execution_generation: 2 });
   push("llm.call_started", 17, { trace_call_id: "query", started_at: time(17) });
   push("llm.call_timing", 18, { trace_call_id: "query", started_at: time(17), ended_at: time(18), ok: true, tool_call_count: 1, text_chars: 0 });
-  push("step_started", 18, { step_id: "query", started_at: time(18), tool_name: "bi_query", input_preview: "销售额" });
-  push("step_done", 22, { step_id: "query", duration_ms: 4000, state: "success", output_preview: "找到一行" });
+  const schema = { call_id: "schema", tool_name: "bi_schema", parent_agent_id: "compute" };
+  const schemaResult = JSON.stringify({
+    measures: Array.from({ length: 12 }, (_, index) => ({ name: `Sales measure ${index + 1}`, unit: "CNY" })),
+    dimensions: [{ name: "Month" }],
+  });
+  push("step_started", 18, { ...schema, step_id: "schema", started_at: time(18), arguments_preview: "{}", input_preview: "商超零售场景" });
+  push("tool_result", 22, { ...schema, result_preview: schemaResult });
+  push("step_done", 22, { ...schema, step_id: "schema", duration_ms: 4000, state: "success", output_preview: "1 测度 + 1 维度" });
   push("final_answer", 23, { text: answer });
   push("done", 23, { status: "completed", ended_at: time(23) });
 
@@ -75,10 +96,10 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
   await expect(wait.locator("td").last()).toHaveText("14 秒");
   await expect(trace.locator("tr[data-kind=answer]")).toContainText("商超零售场景");
   await expect(trace.locator("tr[data-kind=resume]")).toContainText("继续执行");
-  const query = trace.locator("tr[data-kind=tool]");
-  await expect(query).toContainText("bi_query");
-  await expect(query).toContainText("找到一行");
-  await expect(query.locator("td").last()).toHaveText("4 秒");
+  const tool = trace.locator("tr[data-kind=tool]");
+  await expect(tool).toContainText("bi_schema");
+  await expect(tool).toContainText(schemaResult);
+  await expect(tool.locator("td").last()).toHaveText("4 秒");
   await expect(trace.locator("button, details")).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "下载本轮追踪" }).click();
@@ -86,8 +107,10 @@ test("Turn Replay follows a running model, a workspace wait, and a resumed query
   const beforeRefresh = await trace.innerText();
   await page.reload();
   await expect(trace).toHaveText(beforeRefresh, { useInnerText: true });
+  await expectSchemaPreviewFits(tool);
   await page.setViewportSize({ width: 360, height: 800 });
   const list = page.getByRole("list", { name: "运行追踪" });
   await expect(list).toContainText(answer);
+  await expectSchemaPreviewFits(list);
   expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });

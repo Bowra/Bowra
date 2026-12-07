@@ -1,29 +1,29 @@
 "use client";
 
 /**
- * The Skills page's 团队技能 tab (`/skills/team/`): team Skills (shared reusable recipes) for owners and team
- * administrators. `/team/settings/workflows/` redirects here (P1 S6, docs/sprints/agent-resource-ia-2026-11-30/
- * p1-tech-design.md §7).
+ * The Skills page's 团队技能 tab (`/skills/team/`): team Skills for owners and team administrators.
+ * `/team/settings/workflows/` redirects here (P1 S6).
  *
- * G12 consolidation (2026-07-03, docs/skills-tools-ssot.md §5-G12): a workflow is a Skill; personal solidified recipes
- * are managed in the 全部技能 tab, and the description points there.
+ * Skills page S3 (docs/sprints/skills-pages-2026-12-05/tech-design-s3.md): the 全部技能 page head, the approvals
+ * section, then one table with search and the 状态 / 受众 filters in the address. A row opens the team drawer in
+ * management mode; `?skill=<id>` names the open Skill (Back closes it), or marks a waiting approval card when a link
+ * names one.
  *
- * Data = listTeamSkills() (.data/team_skills/<team_id>/*; flag off → 404 silently treated as empty).
- * Actions (wired; high-impact protection first previews server impact, no optimistic toggle):
- *   - Enable/disable: patchTeamSkill(status enabled|disabled).
- *   - Delete: deleteTeamSkill(id) (also removes on-disk SKILL.md+scripts).
- *   - Share: ShareDialog(kind=team_skill) (content-permissions).
+ * Data = listTeamSkills() (flag off → 404, shown as “功能未开启”, not an empty list). Writes:
+ *   - Team switch: patchTeamSkill(status). Turning off with FEATURE_RESOURCE_IMPACT_GUARD on previews the impact first.
+ *   - Delete: deleteTeamSkill(id), after a confirmation or the impact confirmation.
+ *   - Share: ShareDialog(kind=team_skill). Copy: copyTeamSkillToPersonal, asking before overwriting.
  *
- * Access: owners and team administrators (the tab is not shown to others, and a direct visit says who may open it);
- * /me capabilities.workflow_creator (= sole BOWHEAD_CCA_WORKFLOW_CREATOR switch) off shows “功能未开启”, not an
- * empty list, avoiding the implication that nothing was ever solidified.
+ * Access: owners and team administrators (the tab is not shown to others, and a direct visit says who may open it).
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Plus as LucidePlus, Upload as LucideUpload } from "lucide-react";
 
 import {
   approveTeamSkill,
+  copyTeamSkillToPersonal,
   deleteTeamSkill,
   getTeamSkill,
   listTeamSkills,
@@ -38,18 +38,24 @@ import { teamSkillOwnerName } from "@/lib/team-skill-owner";
 import type { SkillResourceChangeImpact } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import type { ErrorPresentation } from "@/lib/error-presentation";
-import {
-  isWorkflowCreatorDisabled,
-  skillWorkflowErrorPresentation,
-} from "@/lib/skill-workflow-error";
+import { isWorkflowCreatorDisabled, skillWorkflowErrorPresentation } from "@/lib/skill-workflow-error";
 import { fetchMe, type MeUser } from "@/lib/auth-api";
-import { appPath } from "@/lib/base-path";
-import { PageHeader } from "@/components/shell/page-frame";
+import { PageActionButton, PageFrameMobileActions, PageHeader, PageMobileAction } from "@/components/shell/page-frame";
 import { SkillsPageTabs } from "@/components/capabilities/skills-page-tabs";
-import { skillsHref } from "@/lib/skills-paths";
+import { skillHref, skillsHref } from "@/lib/skills-paths";
+import { useSkillsAddress } from "@/lib/skills-address";
+import {
+  TEAM_SKILL_LIST_ADDRESS,
+  filterTeamSkills,
+  keepRowOrder,
+  teamSkillApproval,
+  teamSkillTitle,
+  waitingApprovals,
+} from "@/lib/team-skill-list";
 import { useAppRouter } from "@/lib/use-app-router";
-import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
+import { toast } from "@/lib/use-toast";
 import { ErrorNotice } from "@/components/error-notice";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
@@ -57,40 +63,21 @@ import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { Notice } from "@/components/ui/notice";
-import { RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { EmptyState } from "@/components/ui/state-block";
-import { formatDateYMD, formatByteSize } from "@/lib/format";
-import { FormBadge, VisBadge } from "@/components/workflow-solidify/wf-shared";
+import { formatDateYMD } from "@/lib/format";
 import { SkillVerificationBadge } from "@/components/settings/skill-verification-badge";
+import { TeamSkillsList } from "@/components/settings/team-skills-list";
 import { ShareDialog } from "@/components/share/share-dialog";
-import { ShAudienceBadge } from "@/components/share/share-ui";
-import type { Audience } from "@/lib/content-share-api";
+import { SkillDrawer } from "@/components/skill-drawer";
+import { SkillCreateModal } from "@/components/skill-create-modal";
+import { SkillUploadModal } from "@/components/skill-upload-modal";
 import { randomUuid } from "@/lib/random-id";
-
-type Row = {
-  key: string;
-  displayName: string;
-  name: string;
-  description: string;
-  verdict: string | null;
-  enabled: boolean;
-  sizeBytes: number;
-  updated: string | null;
-  visibility?: string;
-  by?: string;
-  teamId: string; // patch/delete key
-  // content-permissions: team-skill sharing state.
-  audience?: Audience;
-  shareCount?: number;
-  sharedBy?: string | null;
-  // skill-team-governance: approval state (suppress audience badge for pending rows, review P2-2).
-  approval: string;
-  candidateState?: string | null;
-  raw: TeamSkillPublic;
-};
+import pageStyles from "./skills-page.module.css";
+import styles from "./team-skills-list.module.css";
 
 type PendingImpact = {
-  row: Row;
+  skill: TeamSkillPublic;
   action: "disable" | "delete";
   impact: SkillResourceChangeImpact;
   idempotencyKey: string;
@@ -104,9 +91,9 @@ function ImpactDescription({ pending }: { pending: PendingImpact }) {
   const t = useTranslations("settings.workflows");
   const summary = pending.impact.summary;
   return (
-    <div style={{ display: "grid", gap: 10 }}>
+    <div className={pageStyles.impact}>
       <span>{t(pending.action === "delete" ? "impact_delete_lead" : "impact_disable_lead")}</span>
-      <span style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <span className={pageStyles.impactFacts}>
         <span>{t("impact_current_agents", { n: summary.current_agent_count })}</span>
         <span>{t("impact_draft_agents", { n: summary.draft_agent_count })}</span>
         <span>{t("impact_running_tasks", { n: summary.running_task_count })}</span>
@@ -118,42 +105,13 @@ function ImpactDescription({ pending }: { pending: PendingImpact }) {
   );
 }
 
-function teamToRow(s: TeamSkillPublic, ownerFallback: string): Row {
-  const owner = teamSkillOwnerName(s, ownerFallback);
-  return {
-    key: `o:${s.id}`,
-    displayName: s.display_name || s.name,
-    name: s.name,
-    description: s.description,
-    verdict: s.verdict,
-    enabled: s.status !== "disabled",
-    sizeBytes: s.size_bytes,
-    updated: s.updated_at ?? s.created_at ?? null,
-    visibility: s.visibility,
-    by: owner,
-    teamId: s.id,
-    audience: s.audience,
-    shareCount: s.share_count,
-    // shared_by is the creator's raw id (set only when someone else shared it with me).
-    sharedBy: s.shared_by ? owner : null,
-    approval: s.approval || "approved",
-    candidateState: s.candidate_state ?? null,
-    raw: s,
-  };
-}
-
 /* ───────── approval (skill-team-governance P3, PRD §3.6 C) ───────── */
 
-function ApprovalStateBadge({ state }: { state: "pending" | "rejected" | "update" }) {
+function ApprovalStateBadge({ state }: { state: "pending" | "update" }) {
   const t = useTranslations("settings.workflows");
-  const label = {
-    pending: t("badge_approval_pending"),
-    rejected: t("badge_approval_rejected"),
-    update: t("badge_candidate_pending"),
-  }[state];
   return (
-    <span className={`legacy-ai-wf-state ${state === "rejected" ? "is-danger ui-badge--danger" : "is-warn ui-badge--warning"} ui-badge`}>
-      {label}
+    <span className="legacy-ai-wf-state is-warn ui-badge--warning ui-badge">
+      {state === "pending" ? t("badge_approval_pending") : t("badge_candidate_pending")}
     </span>
   );
 }
@@ -171,7 +129,18 @@ function riskChips(src: Pick<TeamSkillPublic, "risk_report">): string[] {
   return chips.slice(0, 12);
 }
 
-function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdmin: boolean; onDecided: () => void }) {
+function ApprovalCard({
+  row,
+  isAdmin,
+  targeted,
+  onDecided,
+}: {
+  row: TeamSkillPublic;
+  isAdmin: boolean;
+  /** A link named this Skill (the 待审批 notification): the card scrolls into view, is marked and shows its content. */
+  targeted: boolean;
+  onDecided: () => void;
+}) {
   const t = useTranslations("settings.workflows");
   const te = useTranslations("errors");
   const ownerFallback = useTranslations("agents_marketplace")("team_member");
@@ -198,20 +167,33 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
   const [rejectOpen, setRejectOpen] = useState(false);
   const [reason, setReason] = useState("");
   const reasonId = useId();
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   // CAS keys (PRD §3.2: admin approves that specific content); 409 = author overwrote, refresh and review again.
   const keys: ApprovalCasKeys = isUpdate
     ? { candidate_submitted_at: row.candidate_submitted_at, candidate_sha256: row.candidate_sha256 }
     : { source_sha256: row.source_sha256 };
 
+  const loadDetail = useCallback(() => {
+    if (detail) return;
+    getTeamSkill(row.id)
+      .then(setDetail)
+      .catch((e) => setErr(presentError(e)));
+  }, [detail, presentError, row.id]);
+
   const toggleExpand = useCallback(() => {
     setExpanded((e) => !e);
-    if (!detail) {
-      getTeamSkill(row.id)
-        .then(setDetail)
-        .catch((e) => setErr(presentError(e)));
-    }
-  }, [detail, presentError, row.id]);
+    loadDetail();
+  }, [loadDetail]);
+
+  useEffect(() => {
+    if (!targeted) return;
+    cardRef.current?.scrollIntoView?.({ block: "center" });
+    setExpanded(true);
+    loadDetail();
+    // Once per arrival: the card stays marked while the address names it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targeted]);
 
   const run = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -249,8 +231,10 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
   const chips = riskChips(isUpdate ? { risk_report: reviewed.candidate_risk_report ?? null } : reviewed);
   return (
     <div
-      className="legacy-ai-wf-approval ai-wf-card is-approval"
+      ref={cardRef}
+      className={`legacy-ai-wf-approval ai-wf-card is-approval${targeted ? ` ${styles.approvalTarget}` : ""}`}
       data-testid={`wf-approval-${row.name}`}
+      data-targeted={targeted || undefined}
     >
       <div className="legacy-ai-sa-chips">
         <ApprovalStateBadge state={isUpdate ? "update" : "pending"} />
@@ -350,85 +334,12 @@ function ApprovalCard({ row, isAdmin, onDecided }: { row: TeamSkillPublic; isAdm
   );
 }
 
-function RecipeRow({
-  r,
-  onToggle,
-  onDelete,
-  onShare,
-}: {
-  r: Row;
-  onToggle: (r: Row, enabled: boolean) => void;
-  onDelete: (r: Row) => void;
-  onShare: (r: Row) => void;
-}) {
-  const t = useTranslations("settings.workflows");
-  return (
-    <div
-      className={`legacy-ai-sa-card ai-sa-card ai-wf-card${r.enabled ? "" : " is-off"}`}
-      data-testid={`wf-row-team-${r.name}`}
-    >
-      <div className="legacy-ai-sa-chips">
-        <FormBadge form="team-skill" />
-        {/* P1b review P2-2: nonapproved rows suppress audience badge (visibility=team_wide awaiting approval,
-            not broadcast), show approval badge; live rows with candidate under review add “更新审批中” badge. */}
-        {r.approval !== "approved" ? (
-          <ApprovalStateBadge state={r.approval === "rejected" ? "rejected" : "pending"} />
-        ) : r.audience ? (
-          <ShAudienceBadge level={r.audience} n={r.shareCount} />
-        ) : r.visibility ? (
-          <VisBadge vis={r.visibility} />
-        ) : null}
-        {r.approval === "approved" && r.candidateState === "pending" ? <ApprovalStateBadge state="update" /> : null}
-        {r.sharedBy ? (
-          <span className="legacy-ai-wf-shared ai-wf-by">{t("shared_by", { name: r.sharedBy })}</span>
-        ) : null}
-        <SkillVerificationBadge verdict={r.verdict} />
-        {!r.enabled ? (
-          <span className="legacy-ai-wf-off ai-sa-chip is-muted">
-            {t("status_disabled")}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="legacy-ai-sa-title-row ai-sa-title-row">
-        <h3 className="legacy-ai-sa-name ai-sa-name">{r.displayName}</h3>
-        <code className="bh-mono legacy-ai-sa-id ai-sa-id">
-          {r.name}
-        </code>
-      </div>
-
-      <p className="legacy-ai-sa-desc ai-sa-desc">
-        {r.description}
-      </p>
-
-      <div className="legacy-ai-sa-foot ai-sa-foot">
-        <span className="bh-mono legacy-ai-sa-meta ai-sa-meta">
-          {(r.by ? `${r.by} · ` : "") +
-            (r.sizeBytes ? `${formatByteSize(r.sizeBytes)} · ` : "") +
-            (r.updated ? t("row_updated", { date: formatDateYMD(r.updated) }) : "")}
-        </span>
-        <div className="legacy-ai-flex1" />
-        <RowActionsMenu
-          label={t("more_actions_for", { name: r.displayName || r.name })}
-          actions={[
-            ...(r.approval === "approved" ? [{ id: "share", label: t("action_share"), onSelect: () => onShare(r) }] : []),
-            { id: "toggle", label: r.enabled ? t("action_disable") : t("action_enable"), onSelect: () => onToggle(r, !r.enabled) },
-            { id: "delete", label: t("action_delete"), danger: true, onSelect: () => onDelete(r) },
-          ]}
-        />
-        {/* Unapproved rows omit sharing entry (server set_audience gate also 422; consolidated entry prevents accidental action). */}
-      </div>
-    </div>
-  );
-}
-
 export function TeamSkillsContent() {
   const t = useTranslations("settings.workflows");
   const sp = useTranslations("skills_page");
   const router = useAppRouter();
   const [me, setMe] = useState<MeUser | null>(null);
   const te = useTranslations("errors");
-  const ownerFallback = useTranslations("agents_marketplace")("team_member");
   const presentError = useCallback(
     (failure: unknown) =>
       skillWorkflowErrorPresentation(failure, {
@@ -451,12 +362,28 @@ export function TeamSkillsContent() {
   // True once the team list has arrived; until then the page shows loading, never "0" or the empty state.
   const [listLoaded, setListLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<ErrorPresentation | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
-  const [shareTarget, setShareTarget] = useState<Row | null>(null); // content-permissions: team_skill sharing-dialog target.
+  const [deleteTarget, setDeleteTarget] = useState<TeamSkillPublic | null>(null);
+  const [shareTarget, setShareTarget] = useState<TeamSkillPublic | null>(null);
+  const [copyConflict, setCopyConflict] = useState<TeamSkillPublic | null>(null);
   const [pendingImpact, setPendingImpact] = useState<PendingImpact | null>(null);
   const [deleting, setDeleting] = useState(false); // P2 (review): deletion in flight prevents double clicks (disables confirm button).
   const deletingRef = useRef(false); // Synchronous guard: state disables button next render, same-tick double click bypasses if(deleting).
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  // ── Address (PRD FR6, FR15): filters, and the open Skill as `?skill=<id>`. ──
+  const { filters, updateFilters, requestedSkill, openSkill, closeSkill } = useSkillsAddress(TEAM_SKILL_LIST_ADDRESS);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [openTab, setOpenTab] = useState<"usage" | undefined>(undefined);
+  // The Skill this page opened from a row; any other `skill` came from a link, which may name an approval card.
+  const [clickedId, setClickedId] = useState<string | null>(null);
+  useEffect(() => {
+    // The drawer follows `skill`: Back and Forward, and a link that names a Skill.
+    setOpenId(requestedSkill);
+    if (!requestedSkill) setClickedId(null);
+  }, [requestedSkill]);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -490,20 +417,45 @@ export function TeamSkillsContent() {
     }
   }, [presentError]);
 
-  // Approval section (PRD §3.6 C): L1 first-submission pending + L2 update-candidate pending; L1 pending absent from main list
-  // (not live asset yet); L2 live row remains in main list (team keeps using old approved version during review).
-  const pendingRows = rows.filter((r) => r.approval === "pending" || r.candidate_state === "pending");
-  const team: Row[] = rows
-    .filter((r) => (r.approval || "approved") !== "pending")
-    .map((r) => teamToRow(r, ownerFallback));
-
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const openImpactConfirmation = async (r: Row, action: PendingImpact["action"]) => {
+  // Approvals (PRD FR12): first submissions and update candidates. A waiting first submission is not in the table;
+  // an approved Skill with an update under review is, since the team keeps using the approved version.
+  const waiting = useMemo(() => waitingApprovals(rows), [rows]);
+  // Newest change first when the page loads or the filters change; after that rows keep their places, so the
+  // viewer's own switch or edit does not move the row it acted on.
+  const placed = useRef<{ filters: string; ids: string[] } | null>(null);
+  const listed = useMemo(() => {
+    const sorted = filterTeamSkills(rows, filters);
+    const key = JSON.stringify([filters.query, filters.state, filters.audience]);
+    const ordered = placed.current?.filters === key ? keepRowOrder(sorted, placed.current.ids) : sorted;
+    placed.current = { filters: key, ids: ordered.map((row) => row.id) };
+    return ordered;
+  }, [rows, filters]);
+  const hasSkills = rows.some((row) => teamSkillApproval(row) !== "pending");
+
+  const openRow = openId ? rows.find((row) => row.id === openId) : undefined;
+  const approvalTarget = openId && openRow && clickedId !== openId && waiting.includes(openRow) ? openId : null;
+  const drawerRow = openRow && !approvalTarget && teamSkillApproval(openRow) !== "pending" ? openRow : null;
+  const unknownRef = openId && listLoaded && !openRow ? openId : null;
+
+  const openDrawer = (skill: TeamSkillPublic, tab?: "usage") => {
+    setOpenTab(tab);
+    setClickedId(skill.id);
+    setOpenId(skill.id);
+    openSkill(skill.id);
+  };
+  const closeDrawer = () => {
+    setOpenId(null);
+    setClickedId(null);
+    closeSkill();
+  };
+
+  const openImpactConfirmation = async (skill: TeamSkillPublic, action: PendingImpact["action"]) => {
     try {
-      const impact = await previewTeamSkillImpact(r.teamId, {
+      const impact = await previewTeamSkillImpact(skill.id, {
         action: action === "delete" ? "delete" : "patch",
         proposed_change: action === "disable" ? { status: "disabled" } : {},
       });
@@ -515,12 +467,7 @@ export function TeamSkillsContent() {
         });
         return false;
       }
-      setPendingImpact({
-        row: r,
-        action,
-        impact,
-        idempotencyKey: newIdempotencyKey(),
-      });
+      setPendingImpact({ skill, action, impact, idempotencyKey: newIdempotencyKey() });
       setError(null);
       return true;
     } catch (e) {
@@ -529,34 +476,52 @@ export function TeamSkillsContent() {
     }
   };
 
-  const onToggle = async (r: Row, enabled: boolean) => {
+  const markBusy = (id: string, on: boolean) =>
+    setBusyIds((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const onToggle = async (skill: TeamSkillPublic, enabled: boolean) => {
+    if (busyIds.has(skill.id)) return;
     if (!enabled && impactGuard) {
-      await openImpactConfirmation(r, "disable");
+      await openImpactConfirmation(skill, "disable");
       return;
     }
-    // Optimistic toggle (team derived from rows → change source).
-    setRows((xs) => xs.map((x) => (x.id === r.teamId ? { ...x, status: enabled ? "enabled" : "disabled" } : x)));
+    // Optimistic: the table and an open drawer read the same rows.
+    markBusy(skill.id, true);
+    setRows((xs) => xs.map((x) => (x.id === skill.id ? { ...x, status: enabled ? "enabled" : "disabled" } : x)));
     try {
-      await patchTeamSkill(r.teamId, { status: enabled ? "enabled" : "disabled" });
+      await patchTeamSkill(skill.id, { status: enabled ? "enabled" : "disabled" });
+      await refresh();
     } catch (e) {
       await refresh(); // Roll back.
       setError(presentError(e));
+    } finally {
+      markBusy(skill.id, false);
     }
   };
 
-  const performDelete = async (r: Row) => {
+  const afterDelete = async (skill: TeamSkillPublic) => {
+    if (openId === skill.id) closeDrawer();
+    await refresh();
+  };
+
+  const performDelete = async (skill: TeamSkillPublic) => {
     if (deletingRef.current) return; // P2: prevent double click (ref synchronous, no next-render wait; confirm button additionally disabled by busy).
     deletingRef.current = true;
     setDeleting(true);
     try {
       if (impactGuard) {
         setDeleteTarget(null);
-        await openImpactConfirmation(r, "delete");
+        await openImpactConfirmation(skill, "delete");
         return;
       }
-      await deleteTeamSkill(r.teamId);
+      await deleteTeamSkill(skill.id);
       setDeleteTarget(null);
-      await refresh();
+      await afterDelete(skill);
     } catch (e) {
       setError(presentError(e));
       setDeleteTarget(null);
@@ -571,22 +536,21 @@ export function TeamSkillsContent() {
     if (!pendingImpact || !impactToken) return;
     setBusy(true);
     try {
-      const guard = {
-        impactToken,
-        idempotencyKey: pendingImpact.idempotencyKey,
-      };
+      const guard = { impactToken, idempotencyKey: pendingImpact.idempotencyKey };
       if (pendingImpact.action === "delete") {
-        await deleteTeamSkill(pendingImpact.row.teamId, guard);
+        await deleteTeamSkill(pendingImpact.skill.id, guard);
+        setPendingImpact(null);
+        await afterDelete(pendingImpact.skill);
       } else {
-        await patchTeamSkill(pendingImpact.row.teamId, { status: "disabled" }, guard);
+        await patchTeamSkill(pendingImpact.skill.id, { status: "disabled" }, guard);
+        setPendingImpact(null);
+        await refresh();
       }
-      setPendingImpact(null);
-      await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         const stale = pendingImpact;
         setPendingImpact(null);
-        const refreshed = await openImpactConfirmation(stale.row, stale.action);
+        const refreshed = await openImpactConfirmation(stale.skill, stale.action);
         if (refreshed) setError({ message: t("impact_changed") });
       } else {
         setError(presentError(e));
@@ -596,32 +560,73 @@ export function TeamSkillsContent() {
     }
   };
 
-  const allSkillsMine = `${skillsHref("all")}?scope=mine`;
+  const copyToMine = async (skill: TeamSkillPublic, overwrite: boolean) => {
+    try {
+      const copied = await copyTeamSkillToPersonal(skill.id, overwrite);
+      setCopyConflict(null);
+      toast({
+        kind: "success",
+        text: sp("team.copy_done", { name: teamSkillTitle(skill) }),
+        link: { label: sp("team.copy_open"), href: skillHref(copied.name || skill.name) },
+      });
+    } catch (e) {
+      if (!overwrite && e instanceof ApiError && e.code === "E_SKILL_NAME_EXISTS") {
+        setCopyConflict(skill);
+        return;
+      }
+      setCopyConflict(null);
+      setError(presentError(e));
+    }
+  };
+
+  const requestDelete = (skill: TeamSkillPublic) => {
+    if (impactGuard) void performDelete(skill);
+    else setDeleteTarget(skill);
+  };
+
+  /** The row's ⋯ menu. A rejected first submission can only be deleted (PRD FR10). */
+  const rowActions = (skill: TeamSkillPublic, options: { copy: boolean } = { copy: true }): RowAction[] => {
+    const remove: RowAction = { id: "delete", label: sp("team.action_delete"), danger: true, onSelect: () => requestDelete(skill) };
+    if (teamSkillApproval(skill) === "rejected") return [remove];
+    return [
+      { id: "share", label: sp("team.action_share"), onSelect: () => setShareTarget(skill) },
+      ...(options.copy ? [{ id: "copy", label: sp("team.action_copy"), onSelect: () => void copyToMine(skill, false) }] : []),
+      remove,
+    ];
+  };
+
+  const onApprovalDecided = (skill: TeamSkillPublic) => {
+    // The decided card leaves the section; drop its address so the drawer does not open in its place.
+    if (approvalTarget === skill.id) closeDrawer();
+    void refresh();
+  };
+
   const role = me ? me.team_role ?? (me.is_team_admin ? "team_admin" : "member") : null;
   const denied = role !== null && role !== "owner" && role !== "team_admin";
+  const mobileMoreActions = [{ id: "create-skill", label: sp("create.title"), onSelect: () => setCreateOpen(true) }];
   return (
-    <>
+    <div className={pageStyles.page}>
+      {/* The 全部技能 page head (S3 §3.1): one head for both tabs, so switching tabs never moves it. */}
       <PageHeader
         title={sp("title")}
-        description={
-          <>
-            {t("subtitle")}{" "}
-            <a
-              href={appPath(allSkillsMine)}
-              className="legacy-ai-wf-accent ai-wf-link"
-              onClick={(event) => {
-                if (!shouldHandleAppLinkClick(event)) return;
-                event.preventDefault();
-                router.push(allSkillsMine);
-              }}
-            >
-              {t("personal_hint_link")}
-            </a>
-          </>
-        }
+        description={sp("subtitle")}
+        secondary={(
+          <PageActionButton variant="secondary" icon={LucidePlus} onClick={() => setCreateOpen(true)}>
+            {sp("create.title")}
+          </PageActionButton>
+        )}
+        primary={(
+          <PageActionButton icon={LucideUpload} onClick={() => setUploadOpen(true)}>
+            {sp("upload_btn")}
+          </PageActionButton>
+        )}
       />
+      <PageFrameMobileActions>
+        <RowActionsMenu label={sp("more_actions")} actions={mobileMoreActions} />
+        <PageMobileAction label={sp("upload_btn")} icon={LucideUpload} onClick={() => setUploadOpen(true)} />
+      </PageFrameMobileActions>
       <SkillsPageTabs current="team" me={me} />
-      <div className="legacy-ai-tools-root ai-tools">
+      <div className={`legacy-ai-tools-root ai-tools ${pageStyles.body}`}>
 
         {denied ? (
           // Answer to a direct visit by someone who may not manage team Skills; the tab itself is not offered to them.
@@ -653,88 +658,139 @@ export function TeamSkillsContent() {
           <LoadingSkeleton label={t("loading")} />
         ) : enabledFlag && listLoaded ? (
           <>
-            {pendingRows.length > 0 ? (
+            {unknownRef ? (
+              <Banner
+                tone="warning"
+                title={sp("deep_link_missing_title")}
+                actions={
+                  <Button variant="secondary" size="sm" onClick={closeDrawer}>
+                    {sp("deep_link_missing_back")}
+                  </Button>
+                }
+                data-testid="team-skill-deep-link-missing"
+              >
+                {sp("team.deep_link_missing_body", { ref: unknownRef })}
+              </Banner>
+            ) : null}
+
+            {waiting.length > 0 ? (
               <section className="legacy-ai-wf-approvals ai-wf-approvals" data-testid="wf-approval-section">
                 <h2 className="legacy-ai-wf-h2 ui-section-title ai-section-title">
-                  {t("approval_section_title", { count: pendingRows.length })}
+                  {t("approval_section_title", { count: waiting.length })}
                 </h2>
                 <div className="legacy-ai-ds-list ai-card-list">
-                  {pendingRows.map((r) => (
-                    <ApprovalCard key={r.id} row={r} isAdmin={isAdmin} onDecided={() => void refresh()} />
+                  {waiting.map((r) => (
+                    <ApprovalCard key={r.id} row={r} isAdmin={isAdmin} targeted={approvalTarget === r.id} onDecided={() => onApprovalDecided(r)} />
                   ))}
                 </div>
               </section>
             ) : null}
 
-            <div className="legacy-ai-sa-toolbar is-wrap ai-count-row">
-              <div className="legacy-ai-flex1" />
-              <span className="bh-mono legacy-ai-sa-count ai-count">
-                {t("count", { count: team.length })}
-              </span>
-            </div>
-
-            {team.length === 0 ? (
-              // Loaded with nothing in it; shown on arrival, so it is not announced.
-              <EmptyState title={t("empty_title_team")} body={t("empty_body_team")} announce="off" />
-            ) : (
-              <div className="legacy-ai-ds-list ai-card-list">
-                {team.map((r) => (
-                  <RecipeRow
-                    key={r.key}
-                    r={r}
-                    onToggle={onToggle}
-                    onDelete={(row) => {
-                      if (impactGuard) void performDelete(row);
-                      else setDeleteTarget(row);
-                    }}
-                    onShare={setShareTarget}
-                  />
-                ))}
-              </div>
-            )}
+            <TeamSkillsList
+              skills={listed}
+              hasSkills={hasSkills}
+              filters={filters}
+              onFiltersChange={updateFilters}
+              busyIds={busyIds}
+              onOpen={openDrawer}
+              onToggle={(skill, enabled) => void onToggle(skill, enabled)}
+              rowActions={rowActions}
+            />
           </>
         ) : null}
-
-        {shareTarget ? (
-          <ShareDialog
-            kind="team_skill"
-            resourceId={shareTarget.teamId}
-            label={shareTarget.displayName || shareTarget.name}
-            // Broadcast locked: rows other than team_wide+approved always get 422 from put_audience(team_wide)
-            // (visibility change requires approval state machine); entry retains only idempotent selection of approved broadcast state.
-            teamWideLocked={!(shareTarget.approval === "approved" && shareTarget.visibility === "team_wide")}
-            onClose={() => setShareTarget(null)}
-            onChanged={() => { void refresh(); }}
-          />
-        ) : null}
-
-        {deleteTarget ? (
-          <ConfirmDialog
-            title={t("delete_title")}
-            description={t("delete_description", { label: deleteTarget.displayName, name: deleteTarget.name })}
-            confirmLabel={t("delete_confirm")}
-            cancelLabel={t("delete_cancel")}
-            busy={busy || deleting}
-            onCancel={() => setDeleteTarget(null)}
-            onConfirm={() => void performDelete(deleteTarget)}
-          />
-        ) : null}
-
-        {pendingImpact ? (
-          <ConfirmDialog
-            title={t(
-              pendingImpact.action === "delete" ? "impact_delete_title" : "impact_disable_title",
-              { name: pendingImpact.row.displayName },
-            )}
-            description={<ImpactDescription pending={pendingImpact} />}
-            confirmLabel={t(pendingImpact.action === "delete" ? "delete_confirm" : "impact_disable_confirm")}
-            cancelLabel={t("delete_cancel")}
-            busy={busy}
-            onCancel={() => setPendingImpact(null)}
-            onConfirm={() => void confirmImpact()}
-          />
-        ) : null}
       </div>
-    </>
+
+      {drawerRow ? (
+        <SkillDrawer
+          target={{
+            kind: "team",
+            skill: drawerRow,
+            canManage: true,
+            // Approved or submitted broadcast content is edited by administrators only (team_skill_content_admin_required).
+            canEdit: isAdmin || (drawerRow.visibility ?? "team_wide") !== "team_wide",
+            ...(openTab && clickedId === drawerRow.id ? { initialTab: openTab } : {}),
+          }}
+          meId={me?.id ?? null}
+          workflowCreatorEnabled={Boolean(me?.capabilities?.workflow_creator)}
+          coachEnabled={Boolean(me?.capabilities?.feedback_loop)}
+          onClose={closeDrawer}
+          onTeamStateChanged={() => void refresh()}
+          onNavigateAway={(href) => router.push(href)}
+          teamManage={{
+            onToggleTeam: (enabled) => void onToggle(drawerRow, enabled),
+            busy: busyIds.has(drawerRow.id),
+            actions: rowActions(drawerRow, { copy: false }),
+          }}
+        />
+      ) : null}
+
+      {createOpen ? (
+        <SkillCreateModal
+          presentError={presentError}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(skill) => router.push(skillHref(skill.name))}
+        />
+      ) : null}
+      <SkillUploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={(skill) => {
+          // A personal Skill: it opens on 全部技能, unless the upload receipt stays open to explain a blocked import.
+          if (skill.import_status !== "pending") router.push(skillHref(skill.name));
+        }}
+        onEdit={(skill) => router.push(skillHref(skill.name))}
+      />
+
+      {shareTarget ? (
+        <ShareDialog
+          kind="team_skill"
+          resourceId={shareTarget.id}
+          label={teamSkillTitle(shareTarget)}
+          // Broadcast locked: rows other than team_wide+approved always get 422 from put_audience(team_wide)
+          // (visibility change requires approval state machine); entry retains only idempotent selection of approved broadcast state.
+          teamWideLocked={!(teamSkillApproval(shareTarget) === "approved" && shareTarget.visibility === "team_wide")}
+          onClose={() => setShareTarget(null)}
+          onChanged={() => { void refresh(); }}
+        />
+      ) : null}
+
+      {copyConflict ? (
+        <ConfirmDialog
+          title={sp("team.copy_conflict_title")}
+          description={sp("team.copy_conflict_body", { name: copyConflict.name })}
+          confirmLabel={sp("team.copy_overwrite")}
+          cancelLabel={t("delete_cancel")}
+          onCancel={() => setCopyConflict(null)}
+          onConfirm={() => void copyToMine(copyConflict, true)}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          title={t("delete_title")}
+          description={t("delete_description", { label: teamSkillTitle(deleteTarget), name: deleteTarget.name })}
+          confirmLabel={t("delete_confirm")}
+          cancelLabel={t("delete_cancel")}
+          busy={busy || deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => void performDelete(deleteTarget)}
+        />
+      ) : null}
+
+      {pendingImpact ? (
+        <ConfirmDialog
+          title={t(
+            pendingImpact.action === "delete" ? "impact_delete_title" : "impact_disable_title",
+            { name: teamSkillTitle(pendingImpact.skill) },
+          )}
+          description={<ImpactDescription pending={pendingImpact} />}
+          confirmLabel={t(pendingImpact.action === "delete" ? "delete_confirm" : "impact_disable_confirm")}
+          cancelLabel={t("delete_cancel")}
+          busy={busy}
+          onCancel={() => setPendingImpact(null)}
+          onConfirm={() => void confirmImpact()}
+        />
+      ) : null}
+    </div>
   );
 }

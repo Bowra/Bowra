@@ -32,18 +32,26 @@ async def test_only_team_admin_can_manage_plugin(tmp_path, monkeypatch, initiali
         assert created.status_code == 200, created.text
         capability_id = created.json()["id"]
         assert (await client.get("/api/v1/team-capabilities")).json()[0]["id"] == capability_id
+        # A turned-off Plugin is edited and saved like any other and stays off (plugins page D5).
+        off = await client.patch(f"/api/v1/team-capabilities/{capability_id}/status", json={"enabled": False, "row_version": 1})
+        assert off.status_code == 200, off.text
+        edited = await client.put(f"/api/v1/team-capabilities/{capability_id}", json={**payload, "description": "Edited", "row_version": 2})
+        assert edited.status_code == 200, edited.text
+        assert (edited.json()["revision"], edited.json()["status"]) == (2, "disabled")
+        on = await client.patch(f"/api/v1/team-capabilities/{capability_id}/status", json={"enabled": True, "row_version": 3})
+        assert on.status_code == 200, on.text
 
         current = User(id="owner_1", team_id="team_1", email="owner_1@example.com", status="active")
         assert (await client.get(f"/api/v1/team-capabilities/{capability_id}")).status_code == 200
-        denied = await client.put(f"/api/v1/team-capabilities/{capability_id}", json={**payload, "row_version": 1})
+        denied = await client.put(f"/api/v1/team-capabilities/{capability_id}", json={**payload, "row_version": 4})
         assert denied.status_code == 403
-        denied_status = await client.patch(f"/api/v1/team-capabilities/{capability_id}/status", json={"enabled": False, "row_version": 1})
+        denied_status = await client.patch(f"/api/v1/team-capabilities/{capability_id}/status", json={"enabled": False, "row_version": 4})
         assert denied_status.status_code == 403
-        denied_delete = await client.delete(f"/api/v1/team-capabilities/{capability_id}?row_version=1")
+        denied_delete = await client.delete(f"/api/v1/team-capabilities/{capability_id}?row_version=4")
         assert denied_delete.status_code == 403
         current = User(id="user_1", team_id="team_1", email="user_1@example.com", status="active")
-        assert (await client.delete(f"/api/v1/team-capabilities/{capability_id}?row_version=2")).status_code == 409
-        assert (await client.delete(f"/api/v1/team-capabilities/{capability_id}?row_version=1")).status_code == 204
+        assert (await client.delete(f"/api/v1/team-capabilities/{capability_id}?row_version=1")).status_code == 409
+        assert (await client.delete(f"/api/v1/team-capabilities/{capability_id}?row_version=4")).status_code == 204
         assert (await client.get(f"/api/v1/team-capabilities/{capability_id}")).status_code == 404
 
 
@@ -282,3 +290,43 @@ async def test_plugin_write_that_never_gets_the_lease_answers_busy_and_writes_no
         assert "请几秒后重试" in busy.json()["detail"]["message"]
         assert len(attempts) > 1
         assert (await client.get("/api/v1/team-capabilities")).json() == []
+
+
+@pytest.mark.asyncio
+async def test_plugin_history_and_author_are_read_by_team_admins(tmp_path, monkeypatch, initialize_migrated_core_database):
+    """The detail page's version tile names who saved the current revision; the change history is for administrators."""
+    path = tmp_path / "bowhead.db"
+    initialize_migrated_core_database(path.with_name("bowhead.db"))
+    _seed(path)
+    store = UserStore(path)
+    current = User(id="user_1", team_id="team_1", email="user_1@example.com", status="active")
+    monkeypatch.setattr(team_plugins, "_check_resources", AsyncMock(return_value=[]))
+    app = FastAPI()
+    app.include_router(team_plugins.router, prefix="/api/v1/team-capabilities")
+    app.dependency_overrides[_current_user] = lambda: current
+    app.dependency_overrides[_store] = lambda: store
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
+        payload = {"name": "Research", "description": "", "tool_refs": ["web_search"], "skill_grants": []}
+        created = (await client.post("/api/v1/team-capabilities", json=payload)).json()
+        updated = await client.put(f"/api/v1/team-capabilities/{created['id']}", json={**payload, "tool_refs": ["web_map"], "row_version": 1})
+        assert updated.status_code == 200, updated.text
+
+        detail = (await client.get(f"/api/v1/team-capabilities/{created['id']}")).json()
+        assert (detail["revision"], detail["revision_created_by"], detail["revision_created_by_name"]) == (2, "user_1", "user_1")
+        history = await client.get(f"/api/v1/team-capabilities/{created['id']}/revisions")
+        assert history.status_code == 200, history.text
+        assert history.headers["cache-control"] == "private, no-store"
+        body = history.json()
+        assert [(item["revision"], item["created_by_name"], item["change"]["kind"]) for item in body["items"]] == [
+            (2, "user_1", "changed"),
+            (1, "user_1", "created"),
+        ]
+        assert body["items"][0]["change"]["tools_added"] == ["web_map"]
+        assert body["next_before"] is None
+        assert (await client.get(f"/api/v1/team-capabilities/{created['id']}/revisions", params={"before": 1})).status_code == 422
+        assert (await client.get("/api/v1/team-capabilities/tcap_missing/revisions")).status_code == 404
+
+        current = User(id="owner_1", team_id="team_1", email="owner_1@example.com", status="active")
+        assert (await client.get(f"/api/v1/team-capabilities/{created['id']}/revisions")).status_code == 403
+        # Members still read the Plugin itself, author included.
+        assert (await client.get(f"/api/v1/team-capabilities/{created['id']}")).json()["revision_created_by_name"] == "user_1"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -375,12 +376,62 @@ async def test_read_only_tool_without_fixture_runs_live_and_authorizes_its_numbe
     assert EffectPolicyScorer().score(case, "answer", trace=scorer_trace).passed is True
 
 
+@pytest.mark.anyio
+async def test_read_only_tool_that_reports_a_failure_records_a_read_error_and_stays_a_read() -> None:
+    # 09-14..12-06 every evaluation skill_read returned skill_unavailable and nothing showed it (design §3.10).
+    async def _skill_read(arguments: dict[str, Any], ctx: ToolExecutionContext) -> dict[str, Any]:
+        return {"ok": False, "error_kind": "skill_unavailable", "error": "Skill 'python_sandbox' changed or couldn't be loaded"}
+
+    async def _odd_code(arguments: dict[str, Any], ctx: ToolExecutionContext) -> dict[str, Any]:
+        return {"ok": False, "error_code": "Search Backend Down (503)"}
+
+    registry = ToolRegistry()
+    for name, handler in (("skill_read", _skill_read), ("web_lookup", _odd_code)):
+        registry.register(
+            ToolSpec(
+                schema=ToolSchema(name=name, description=name, input_schema={"type": "object"}),
+                handler=handler,
+                effect_spec=TOOL_EFFECT_READ_ONLY,
+            )
+        )
+    trace = EvalTraceCollector(max_tool_calls=5)
+    router = EvalEffectRouter(
+        effect_policy={"mode": "no_effects"}, fixture_ref={}, fixture_resolver=None, adapter_registry=EvalEffectAdapterRegistry(), trace=trace
+    )
+    view = router.build_safe_view(registry)
+    for name in ("skill_read", "skill_read", "web_lookup"):
+        invocation = await view.execute(name, {"name": "python_sandbox"}, _ctx())
+        # The Agent sees the Tool's own result, as in chat.
+        assert invocation.result["ok"] is False
+
+    scorer_trace = trace.to_scorer_trace()
+    calls = scorer_trace["tool_calls"]
+    assert [(call["route"], call["denial_code"], call["read_error"]) for call in calls] == [
+        ("live_read_only", None, "skill_unavailable"),
+        ("live_read_only", None, "skill_unavailable"),
+        ("live_read_only", None, "tool_failed"),
+    ]
+    assert scorer_trace["denials"] == 0
+    assert "changed or couldn't" not in json.dumps(scorer_trace) and "Backend" not in json.dumps(scorer_trace)
+    result = EffectPolicyScorer().score(EvalCase(id="read", input="x", meta={"scorer_config": {}}), "answer", trace=scorer_trace)
+    assert result.passed is True
+    assert result.data["read_errors"] == [
+        {"tool": "skill_read", "code": "skill_unavailable", "count": 2},
+        {"tool": "web_lookup", "code": "tool_failed", "count": 1},
+    ]
+
+
 def test_effect_policy_reports_tools_not_run_in_eval_without_failing() -> None:
     case = EvalCase(id="env", input="x", meta={"scorer_config": {}})
     not_run = {"tool_name": "send_mail", "route": "denied", "denial_code": "eval_effect_adapter_missing"}
     result = EffectPolicyScorer().score(case, "answer", trace={"tool_calls": [not_run]})
     assert result.passed is True
     assert result.data["not_run_in_eval"] == ["send_mail"]
+    assert result.data["not_run_tools"] == ["send_mail"]
+    # Both sandbox entrances name one Tool, and a Tool with a call that ran isn't listed as not run.
+    sandbox = {"tool_name": "python_exec", "route": "denied", "denial_code": "eval_effect_adapter_missing"}
+    ran = {"tool_name": "send_mail", "route": "exact_adapter"}
+    assert EffectPolicyScorer().score(case, "answer", trace={"tool_calls": [not_run, sandbox, ran]}).data["not_run_tools"] == ["python_sandbox"]
     # A real permission denial is still the Agent's behavior and still fails.
     denied = {"tool_name": "restricted_read", "route": "denied", "denial_code": "tool_permission_denied"}
     assert EffectPolicyScorer().score(case, "answer", trace={"tool_calls": [not_run, denied]}).passed is False

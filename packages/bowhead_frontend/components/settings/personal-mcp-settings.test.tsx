@@ -659,6 +659,27 @@ describe("signing in to a service with the member's own account", () => {
     render(<PersonalMcpSettings />);
     expect((await screen.findByText('oauthNotice.failed {"host":"","name":""}')).getAttribute("role")).toBe("alert");
   });
+  it("lands on a connection named by a Tools page link and focuses its sign-in without starting it", async () => {
+    window.history.replaceState({}, "", "/connections/?connection=pcm_needs_reauth&action=signin&back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dmine");
+    signInCatalog([oauthConnection("ready"), oauthConnection("needs_reauth")]);
+    render(<PersonalMcpSettings />);
+    await screen.findByText("Notes needs_reauth");
+    const row = rowOf("Notes needs_reauth");
+    await waitFor(() => expect(row.getAttribute("data-landed")).toBe("true"));
+    expect(rowOf("Notes ready").hasAttribute("data-landed")).toBe(false);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("signInAgain"));
+    // The way back to the Tools list stays; the landing itself is used up.
+    expect(window.location.search).toBe("?back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dmine");
+    expect(mocks.api.mock.calls.some(([path]) => path === "/oauth/authorize")).toBe(false);
+  });
+
+  it("says when the linked connection no longer exists", async () => {
+    window.history.replaceState({}, "", "/connections/?connection=pcm_gone&action=signin");
+    signInCatalog([oauthConnection("ready")]);
+    render(<PersonalMcpSettings />);
+    expect((await screen.findByTestId("personal-connection-missing")).textContent).toContain("linkedConnectionMissing");
+    expect(window.location.search).toBe("");
+  });
 });
 
 describe("choosing a connection's Tools", () => {

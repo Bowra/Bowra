@@ -99,7 +99,7 @@ describe("useTurnRunner failed-turn hydration", () => {
   it.each(["sse", "mock"] as const)(
     "keeps the last turn's persisted start and end as byline fallbacks, the end for the reply (%s)",
     async (mode) => {
-      // 116 t_7ab16f11ce9a: a resumed turn read its start 18:48 after reload instead of its end 18:49.
+      // the observed deployment an observed task: a resumed turn read its start 18:48 after reload instead of its end 18:49.
       const startedAt = Date.parse("2026-11-08T02:48:08+00:00");
       const endedAt = Date.parse("2026-11-08T02:49:21+00:00");
       const hydrate = {
@@ -303,6 +303,23 @@ describe("useTurnRunner failed-turn hydration", () => {
       ...patch,
       turnId: "t_followup",
     })).toBe(current);
+  });
+
+  it("carries the envelope's cleaned process files onto the finished current Turn", () => {
+    const current = {
+      sessionId: "s_current",
+      turnId: "t_current",
+      running: false,
+      answer: "persisted",
+      citations: [],
+    } as unknown as TurnRunnerState;
+    const cleanedFiles = { art_old: { filename: "page.html", resultArtifactId: "art_new", resultFilename: "page.html" } };
+    const enriched = mergeCurrentTurnHydration(current, { sessionId: "s_current", turnId: "t_current", cleanedFiles });
+    expect(enriched.cleanedFiles).toEqual(cleanedFiles);
+    // A patch without the field keeps what the Turn already has.
+    expect(mergeCurrentTurnHydration(enriched, { sessionId: "s_current", turnId: "t_current" }).cleanedFiles).toEqual(cleanedFiles);
+    // Another Turn's patch changes nothing.
+    expect(mergeCurrentTurnHydration(current, { sessionId: "s_current", turnId: "t_other", cleanedFiles }).cleanedFiles).toBeUndefined();
   });
 
   it("merges enriched history without dropping a newer archived Turn", () => {

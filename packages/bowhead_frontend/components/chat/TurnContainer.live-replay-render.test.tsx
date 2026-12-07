@@ -211,12 +211,13 @@ describe("同一组事件 · live 渲染与重放渲染一致", () => {
     expect(liveAnswerText).not.toContain("**");
   });
 
-  it("★ 流式中的答案排在产出它的执行过程之后，与重放顺序一致；派活前的旁白收进运行过程", () => {
+  it("★ 流式中的答案排在产出它的执行过程之后，与重放顺序一致；派活前的旁白运行中在上方，完成后收进过程", () => {
     // On 116, answer body rendered **above** the running band (step card), moving below execution only after submission.
     // Replay orders execution at the first step position → subsequent prose/answer; live must match.
     // Mutation: stop rendering post-step beats after band (leave all in BeatStream) → answer precedes band; this fails.
-    // Chat running state R1.9: the narration before the dispatch is followed by a step, so it folds into the running
-    // view as a Bowhead note, live and in replay, instead of staying in the text flow.
+    // Chat running state R1.9 (revised 2026-12-06): the narration before the dispatch is Lead talking to the reader;
+    // while the Turn runs it stays as text above the execution. The replayed Turn completed with an answer, so there
+    // it is a Bowhead note in the trace instead.
     const INTRO = "我请 Wiki 助手先读一下仓库文档。";
     const pos = (a: Element | null, b: Element | null) => {
       expect(a).toBeTruthy();
@@ -229,9 +230,9 @@ describe("同一组事件 · live 渲染与重放渲染一致", () => {
 
     const live = renderLive({ leadIntro: INTRO });
     const band = live.querySelector('[data-testid="running-band"]');
-    // Pre-dispatch narration is a note in the running card, not text above it.
-    expect(findText(live, INTRO)).toBeNull();
-    expect(band?.querySelector('[data-row-kind="note"]')?.textContent).toContain(INTRO);
+    // Pre-dispatch narration is text above the running card, not a note in it.
+    expect(pos(findText(live, INTRO), band)).toBeTruthy();
+    expect(band?.querySelector('[data-row-kind="note"]')).toBeNull();
     // Post-dispatch answer stays below band.
     expect(pos(band, findText(live, "Glossary"))).toBeTruthy();
 
@@ -240,7 +241,7 @@ describe("同一组事件 · live 渲染与重放渲染一致", () => {
     const trace = replay.querySelector(".bh-step-list");
     // Positive control: replay also puts execution before answer.
     expect(pos(trace, findText(replay, "Glossary"))).toBeTruthy();
-    // The same note sits in the replayed trace, and the text flow does not repeat it.
+    // The completed Turn shows the narration as a note in the replayed trace, and the text flow does not repeat it.
     expect(findText(replay, INTRO)).toBeNull();
     expect(trace?.querySelector('[data-row-kind="note"]')?.textContent).toContain(INTRO);
   });

@@ -2,6 +2,7 @@
 
 Les instantanés Community ont leur propre historique. Une version de l’application ne signifie pas que des images ou un service hébergé ont été publiés.
 
+- [v1.8.40](releases/v1.8.40.fr-FR.md) — Gérer membres et espaces avec des propositions à valider, mieux parcourir les ressources et reprendre le travail arrêté.
 - [v1.8.32](releases/v1.8.32.fr-FR.md) — Importer de plus grands Skills, conserver les commentaires Office entre versions et identifier les Tools disponibles.
 - [v1.8.31](releases/v1.8.31.fr-FR.md) — Commenter les fichiers Office pour les faire réviser par l’IA et mieux gérer les connexions, personnes et Agents intégrés.
 - [v1.8.29](releases/v1.8.29.fr-FR.md) — Gérez les ressources d’équipe et les Espaces, consultez les durées et les commentaires de présentation optionnels.

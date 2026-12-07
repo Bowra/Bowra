@@ -25,6 +25,17 @@ function preview(value: unknown): string | undefined {
   return value.length <= PREVIEW_LIMIT ? value : value.slice(0, PREVIEW_LIMIT - 1) + "…";
 }
 
+function toolCallKey(payload: Record<string, unknown>): string | undefined {
+  if (typeof payload.call_id !== "string" || !payload.call_id || typeof payload.tool_name !== "string") return undefined;
+  return JSON.stringify([payload.parent_agent_id ?? null, payload.call_id, payload.tool_name]);
+}
+
+function recordedToolResult(payload: Record<string, unknown>): string | undefined {
+  if (payload.result_inline != null) return preview(JSON.stringify(payload.result_inline));
+  if (payload.ok === false && payload.result_preview === "null") return undefined;
+  return preview(payload.result_preview);
+}
+
 export function traceTime(value: unknown): number | undefined {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
   const ms = Date.parse(value.split("#", 1)[0]!);
@@ -89,6 +100,14 @@ export function buildTurnExecutionTrace(events: readonly TurnEventDTO[]) {
   let start: number | undefined;
   let started = false;
   let finalAnswer: TraceRow | undefined;
+
+  const toolResults = new Map<string, string>();
+  for (const { event_type, payload } of events) {
+    if (event_type !== "tool_result") continue;
+    const key = toolCallKey(payload);
+    const result = recordedToolResult(payload);
+    if (key !== undefined && result !== undefined) toolResults.set(key, result);
+  }
 
   for (const event of events) {
     const { seq, event_type: type, payload } = event;
@@ -157,14 +176,17 @@ export function buildTurnExecutionTrace(events: readonly TurnEventDTO[]) {
       const step = steps.get(payload.step_id) ?? row("tool", { start: traceTime(payload.started_at) ?? at });
       steps.set(payload.step_id, step);
       step.label ??= preview(payload.tool_name) ?? preview(payload.step_type) ?? preview(payload.header_zh);
+      const key = toolCallKey(payload);
+      const result = key === undefined ? undefined : toolResults.get(key);
       if (type === "step_started") {
-        step.text = preview(payload.input_preview);
+        step.text = preview(payload.arguments_preview) ?? preview(payload.input_preview);
+        step.result = result;
         step.active = true;
       } else {
         step.durationMs = measuredDuration(payload.duration_ms);
         if (step.durationMs !== undefined && step.seq === seq && at !== undefined) step.start = at - step.durationMs;
         step.end = at;
-        step.result = preview(payload.output_preview);
+        step.result = recordedToolResult(payload) ?? result ?? step.result ?? preview(payload.output_preview);
         step.active = false;
         step.failed = payload.state === "failure" || payload.state === "failed" || payload.ok === false;
       }

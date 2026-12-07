@@ -1511,7 +1511,8 @@ class NotificationService:
                 title=f"{actor_name} 提交了技能「{skill_label}」待审批",
                 body=None,
                 dedupe_key=dedupe_key,
-                action_url="/skills/team/",
+                # The team tab marks this Skill's approval card (Skills pages S3).
+                action_url=f"/skills/team/?{urlencode({'skill': skill_id})}",
                 metadata={
                     "kind": "team_skill",
                     "resource_id": skill_id,

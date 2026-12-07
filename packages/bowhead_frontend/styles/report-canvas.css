@@ -153,6 +153,7 @@
 /* Align direct shell children to body width */
 .canvas-report-shell > .rc-trust { max-width: 720px; margin-left: auto; margin-right: auto; }
 .rc-trust .rc-trust-item { display: inline-flex; align-items: center; gap: 6px; }
+.rc-trust .rc-trust-tail { display: inline-flex; align-items: center; gap: inherit; white-space: nowrap; }
 .rc-trust .sep { width: 3px; height: 3px; border-radius: 99px; background: var(--c-line); flex: none; }
 .rc-trust b { font-weight: 600; color: var(--c-ink-2); font-variant-numeric: tabular-nums; }
 .rc-trust .citation-linkage svg,

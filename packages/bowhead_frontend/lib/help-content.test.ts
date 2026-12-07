@@ -167,6 +167,15 @@ describe("Help Center content", () => {
     expect(articles.slice(1).every(({ content }) => content === "# English\n")).toBe(true);
   });
 
+  it("serves the Tools page article in its own language and links it from Built-in services", () => {
+    const headings = { "zh-CN": "# 查看和管理工具", "en-US": "# Browse and manage Tools", "de-DE": "# Tools ansehen und verwalten", "fr-FR": "# Consulter et gérer les outils", "es-ES": "# Consultar y gestionar Tools" } as const;
+    for (const [locale, heading] of Object.entries(headings)) {
+      const articles = loadHelpArticles(undefined, locale as keyof typeof headings);
+      expect(articles.find(({ id }) => id === "tools-page")?.content).toContain(heading);
+      expect(articles.find(({ id }) => id === "builtin-tools")?.content).toContain("/help/?article=tools-page");
+    }
+  });
+
   it("loads translated Spanish help and rewrites links to registered articles", () => {
     const spanish = loadHelpArticles(undefined, "es-ES");
     expect(spanish.find(({ id }) => id === "builtin-tools")?.title).toBe("Servicios integrados");

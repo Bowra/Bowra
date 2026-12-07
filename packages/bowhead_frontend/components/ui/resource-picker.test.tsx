@@ -122,7 +122,8 @@ describe("ResourcePluginPicker", () => {
     unmount();
     renderIntl(<ResourcePluginPicker plugins={plugins} selected={new Set()} onToggle={() => {}} canManage />, { locale: "en-US" });
     expect(screen.getByText("Image generation")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Set it up" })).toBeTruthy();
+    // One Tool to set up: the link opens that Tool on the Tools page.
+    expect(screen.getByRole("link", { name: "Set it up" }).getAttribute("href")).toBe("/capabilities/tools/?tool=image_generate");
     expect(screen.getByText("Team Plugins")).toBeTruthy();
   });
 
@@ -155,7 +156,7 @@ describe("ResourcePluginPicker", () => {
     renderIntl(<ResourcePluginPicker plugins={plugins} selected={new Set()} onToggle={() => {}} canManage />);
     expect(screen.queryByText("数据分析")).toBeNull();
     expect(screen.getByText(/带来的工具已被团队关闭/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "去「工具」页开启" }).getAttribute("href")).toContain("/capabilities/tools/");
+    expect(screen.getByRole("link", { name: "去「工具」页开启" }).getAttribute("href")).toBe("/capabilities/tools/?state=team_off");
   });
 
   it("states the consequence once Email is checked", () => {

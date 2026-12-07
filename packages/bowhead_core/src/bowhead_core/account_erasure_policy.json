@@ -10709,6 +10709,27 @@
       "columns": ["artifact_id", "team_id", "user_id", "size", "expires_at"],
       "owner_columns": ["user_id"]
     },
+    "process_files": {
+      "columns": [
+        "artifact_id",
+        "turn_id",
+        "session_id",
+        "owner_id",
+        "filename",
+        "size",
+        "reason",
+        "result_artifact_id",
+        "purge_after",
+        "cleaned_at",
+        "held_reason",
+        "checked_at"
+      ],
+      "owner_columns": ["owner_id"]
+    },
+    "turn_file_settlements": {
+      "columns": ["turn_id", "rule_version", "turn_status", "clock_started_at", "settled_at", "process_count", "process_bytes"],
+      "owner_columns": []
+    },
     "user_result_pins": {
       "columns": [
         "user_id",

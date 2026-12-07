@@ -15,18 +15,27 @@ const GROUPS = ["current", "running", "draft", "history"] as const;
 export function UsageSummaryInline({
   summary,
   onOpen,
+  current,
 }: {
   summary?: ResourceUsageSummary | null;
   onOpen?: () => void;
+  /**
+   * Parts that replace the summary's built-in helper and current Agent parts, for a page that counts current use
+   * with its own read (the team Tools tab uses the Tools page's 使用中); drafts and running tasks still come from
+   * the summary.
+   */
+  current?: string[];
 }) {
   const t = useTranslations("resource_usage");
   if (!summary) return null;
   const parts = [
-    // Stated as a fact: usage edges record only what Agent definitions name.
-    summary.builtin_helpers === "can_use" ? t("summary_builtin_helpers") : null,
-    summary.current_agent_count > 0
-      ? t("summary_current", { count: summary.current_agent_count })
-      : null,
+    ...(current ?? [
+      // Stated as a fact: usage edges record only what Agent definitions name.
+      summary.builtin_helpers === "can_use" ? t("summary_builtin_helpers") : null,
+      summary.current_agent_count > 0
+        ? t("summary_current", { count: summary.current_agent_count })
+        : null,
+    ]),
     summary.running_task_count > 0
       ? t("summary_running", { count: summary.running_task_count })
       : null,

@@ -16,6 +16,8 @@ When your account has a file storage quota, **Manage storage** shows the space u
 
 Automatic cleanup moves eligible run data to Trash under the Team’s retention setting. Trash is kept for 30 days and space is freed after permanent removal. Uploads, deliverables, kept files and files protected by references are exempt from automatic run-data cleanup.
 
+Process files are removed for good 24 hours after their task ends: older copies left when a file was rewritten, drafts that were never delivered, and output a run printed. They skip Trash, stop counting against your storage and cannot be restored. A process file that is pinned, shared, kept, in a knowledge base, sent as an attachment, cited in a report or delivered in a later answer stays, and all process files stay while the Team's run-data cleanup is Off. The newest copy of a data file still follows the Team's run-data period, and a code run's record that names a file no longer keeps it. Opening a process file that was removed says so and names the task's final file.
+
 Team owners and administrators can open **Team settings → File retention and cleanup**, select 30 days, 90 days, Off or the deployment default, then preview the impact. Applying the reviewed change can include the eligible existing files shown in the preview. With that option selected, **Apply policy…** first asks you to confirm and says how many files, and how much space, will move to Trash; nothing changes until you confirm. Figures describe recoverable files moved to trash. Storage is reclaimed after permanent removal.
 
 ## File versions, recovery and knowledge bases

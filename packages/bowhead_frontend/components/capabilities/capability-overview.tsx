@@ -11,18 +11,24 @@ import { BookOpen, ChevronRight, Plug, Puzzle, Wrench, type LucideIcon } from "l
 
 import { LucideGlyph } from "@/components/icon-refresh";
 import { Badge } from "@/components/ui/badge";
+import { listConnections as listDataSources } from "@/lib/admin-datarc-connections-api";
 import type { MeUser } from "@/lib/auth-api";
 import { fetchBuiltinPlugins, fetchBuiltinTools, type BuiltinPluginsView, type BuiltinToolState } from "@/lib/builtin-resources-api";
 import { fetchCapabilityDiscoveryCatalog, type CapabilityDiscoveryCatalog } from "@/lib/capability-catalog-api";
+import { fetchGoogleConnection } from "@/lib/google-workspace-api";
 import type { Locale } from "@/lib/locale";
 import { MY_CONNECTIONS_PATH, TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
 import { personalMcpApi, type PersonalMcpConnection } from "@/lib/personal-mcp-api";
 import { teamRoleForUser } from "@/lib/settings-navigation";
-import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
+import { pluginsHref } from "@/lib/plugins-paths";
 import { TEAM_SKILLS_PATH } from "@/lib/skills-paths";
+import { listBuiltinTools, type TeamBuiltinTool } from "@/lib/team-builtin-tools-api";
+import { teamConnectionCount } from "@/lib/team-connection-count";
 import { listSources, sourceNeedsAuthorization, type TeamToolSourcePublic } from "@/lib/team-tool-sources-api";
 import { toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
 import { useSkills } from "@/lib/use-skills";
+import { teamSkillApproval, waitingApprovals } from "@/lib/team-skill-list";
+import { listTeamSkills, type TeamSkillPublic } from "@/lib/workflow-solidify-api";
 import { CapabilityLink } from "./capability-link";
 import { readinessFix } from "./tool-state-list";
 import styles from "./capability-center.module.css";
@@ -36,15 +42,38 @@ interface OverviewData {
   catalog: Loaded<CapabilityDiscoveryCatalog>;
   connections: Loaded<PersonalMcpConnection[]>;
   sources: Loaded<TeamToolSourcePublic[]>;
+  /** The team connection count's other inputs, read for owners and team administrators only (IA P2 §7.4). */
+  teamServices: Loaded<TeamServices>;
+  /** Team Skills the viewer can see, with waiting submissions for owners and administrators (Skills page S3 FR22). */
+  teamSkills: Loaded<TeamSkillPublic[]>;
 }
 
-function useOverviewData({ admin, personalMcp }: { admin: boolean; personalMcp: boolean }): OverviewData {
+/** Besides the sources, what the team connection count reads: built-in services, Google Workspace, 北极九章 data sources. */
+interface TeamServices {
+  builtinTools: TeamBuiltinTool[];
+  googleConfigured: boolean;
+  dataSources: number;
+}
+
+/** The same reads as the 团队连接 page: Google Workspace is read only while the deployment offers it. */
+async function readTeamServices(googleWorkspace: boolean): Promise<TeamServices> {
+  const [builtinTools, googleConfigured, dataSources] = await Promise.all([
+    listBuiltinTools(),
+    googleWorkspace ? fetchGoogleConnection().then((state) => Boolean(state?.connection)) : false,
+    listDataSources().then((items) => items.length),
+  ]);
+  return { builtinTools, googleConfigured, dataSources };
+}
+
+function useOverviewData({ admin, personalMcp, teamSkills, googleWorkspace }: { admin: boolean; personalMcp: boolean; teamSkills: boolean; googleWorkspace: boolean }): OverviewData {
   const [data, setData] = useState<OverviewData>({
     plugins: undefined,
     tools: undefined,
     catalog: undefined,
     connections: personalMcp ? undefined : null,
     sources: admin ? undefined : null,
+    teamServices: admin ? undefined : null,
+    teamSkills: teamSkills ? undefined : null,
   });
   useEffect(() => {
     let cancelled = false;
@@ -59,11 +88,15 @@ function useOverviewData({ admin, personalMcp }: { admin: boolean; personalMcp: 
     settle("tools", fetchBuiltinTools);
     settle("catalog", fetchCapabilityDiscoveryCatalog);
     if (personalMcp) settle("connections", () => personalMcpApi<{ connections: PersonalMcpConnection[] }>("").then((result) => result.connections));
-    if (admin) settle("sources", listSources);
+    if (admin) {
+      settle("sources", listSources);
+      settle("teamServices", () => readTeamServices(googleWorkspace));
+    }
+    if (teamSkills) settle("teamSkills", () => listTeamSkills().then((result) => result.items ?? []));
     return () => {
       cancelled = true;
     };
-  }, [admin, personalMcp]);
+  }, [admin, personalMcp, teamSkills, googleWorkspace]);
   return data;
 }
 
@@ -92,7 +125,8 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
   const personalMcp = Boolean(capabilities?.personal_mcp);
   const showConnections = personalMcp || Boolean(capabilities?.google_workspace);
   const googleWorkspace = Boolean(capabilities?.google_workspace);
-  const data = useOverviewData({ admin, personalMcp });
+  const teamSkillsOn = Boolean(capabilities?.workflow_creator);
+  const data = useOverviewData({ admin, personalMcp, teamSkills: teamSkillsOn, googleWorkspace });
   const skills = useSkills();
 
   const attention: AttentionItem[] = [];
@@ -105,6 +139,16 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
       title: h(copy.title, { name: connection.name }),
       detail: h(copy.detail),
       action: { label: h(copy.action), href: "/connections/" },
+    });
+  }
+  const waitingSkills = admin && data.teamSkills ? waitingApprovals(data.teamSkills).length : 0;
+  if (waitingSkills) {
+    attention.push({
+      key: "skills:approvals",
+      badge: h("badge_review"),
+      title: h("attention_skill_approvals", { count: waitingSkills }),
+      detail: h("attention_skill_approvals_detail"),
+      action: { label: h("action_review"), href: TEAM_SKILLS_PATH },
     });
   }
   for (const source of data.sources ?? []) {
@@ -144,13 +188,18 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
       title: t("skills"),
       description: h("desc_skills"),
       stats: skills.data
-        ? [stat(h, "stat_mine", mineSkills ?? 0), stat(h, "stat_builtin", skills.data.builtin.length)]
+        ? [
+            stat(h, "stat_mine", mineSkills ?? 0),
+            // Approved team Skills the viewer can see; omitted while they load or when they could not be read.
+            ...(data.teamSkills ? [stat(h, "stat_team", data.teamSkills.filter((skill) => teamSkillApproval(skill) === "approved").length)] : []),
+            stat(h, "stat_builtin", skills.data.builtin.length),
+          ]
         : skills.loading
           ? undefined
           : null,
       links: [
         { label: t("open", { name: t("skills") }), href: "/skills/" },
-        ...(admin && capabilities?.workflow_creator ? [{ label: t("manage_workflows_button"), href: TEAM_SKILLS_PATH }] : []),
+        ...(admin && teamSkillsOn ? [{ label: t("manage_workflows_button"), href: TEAM_SKILLS_PATH }] : []),
       ],
     },
     {
@@ -175,23 +224,27 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
       icon: Puzzle,
       title: t("capabilities_catalog"),
       description: h("desc_plugins"),
-      // Built-in Tool groups are counted on the Tools tile; this page lists team Plugins and the settings assistant's.
+      // The Plugins list's two groups (plugins page S4, FR10): the general built-in Plugins and the team's. The settings
+      // assistant's Plugins are switched on the configuration Agent's page (S5), so they are not counted. 团队已关闭
+      // appears only when something is off: a Team Plugin, or a built-in Plugin whose Tools are all off for the team.
       stats: plugins
-        ? [
-            ...(data.catalog ? [stat(h, "stat_team", data.catalog.capabilities.length)] : []),
-            stat(
-              h,
-              "stat_team_off",
-              plugins.filter((plugin) => plugin.family === "settings" && plugin.team_disabled).length
-                + (data.catalog?.capabilities.filter((plugin) => plugin.status === "disabled").length ?? 0),
-            ),
-          ]
+        ? (() => {
+            const general = plugins.filter((plugin) => plugin.family === "general");
+            const off =
+              general.filter((plugin) => plugin.tools_disabled_by_team).length +
+              (data.catalog?.capabilities.filter((plugin) => plugin.status === "disabled").length ?? 0);
+            return [
+              stat(h, "stat_builtin", general.length),
+              ...(data.catalog ? [stat(h, "stat_team", data.catalog.capabilities.length)] : []),
+              ...(off ? [stat(h, "stat_team_off", off)] : []),
+            ];
+          })()
         : data.plugins === undefined
           ? undefined
           : null,
       links: [
-        { label: t("open", { name: t("capabilities_catalog") }), href: "/capabilities/plugins/" },
-        ...(admin ? [{ label: t("manage_capabilities_button"), href: TEAM_PLUGINS_PATH }] : []),
+        { label: t("open", { name: t("capabilities_catalog") }), href: pluginsHref() },
+        ...(admin ? [{ label: t("manage_capabilities_button"), href: pluginsHref("team") }] : []),
       ],
     },
     // 连接: the team's connections for owners and team administrators, the account's own when the team offers them.
@@ -202,7 +255,12 @@ export function CapabilityOverview({ me }: { me: MeUser }) {
             icon: Plug,
             title: t("connections"),
             description: h(admin ? "desc_connections_team" : "desc_connections"),
-            stats: connectionStats(h, { admin, personalMcp, sources: data.sources, connections: data.connections }),
+            stats: connectionStats(h, {
+              admin,
+              personalMcp,
+              team: teamConnections(data.sources, data.teamServices, Boolean(capabilities?.shopify_plugin)),
+              connections: data.connections,
+            }),
             links: [
               ...(showConnections ? [{ label: t("open", { name: t("connections") }), href: MY_CONNECTIONS_PATH }] : []),
               ...(admin ? [{ label: t("manage_tools_button"), href: TEAM_CONNECTIONS_PATH }] : []),
@@ -274,25 +332,36 @@ function stat(h: ReturnType<typeof useTranslations>, key: string, count: number,
 }
 
 /**
- * The 连接 tile's counts: team connections (MCP and OpenAPI) for owners and team administrators, then the account's own
- * personal connections; `undefined` while either is loading, `null` when nothing could be read.
+ * The team connection count the 团队连接 page head shows (IA P2 §7.4): `undefined` while a read is still loading,
+ * `null` as soon as one failed, so a partial sum never reads as the team's count.
+ */
+function teamConnections(sources: Loaded<TeamToolSourcePublic[]>, services: Loaded<TeamServices>, shopifyEnabled: boolean): Loaded<number> {
+  if (sources === null || services === null) return null;
+  if (sources === undefined || services === undefined) return undefined;
+  return teamConnectionCount({ sources: sources.length, ...services, shopifyEnabled });
+}
+
+/**
+ * The 连接 tile's counts: the team's connections for owners and team administrators, counted like the 团队连接 page
+ * head, then the account's own personal connections; `undefined` while either is loading, `null` when nothing could be
+ * read.
  */
 function connectionStats(
   h: ReturnType<typeof useTranslations>,
-  { admin, personalMcp, sources, connections }: {
+  { admin, personalMcp, team: teamCount, connections }: {
     admin: boolean;
     personalMcp: boolean;
-    sources: Loaded<TeamToolSourcePublic[]>;
+    team: Loaded<number>;
     connections: Loaded<PersonalMcpConnection[]>;
   },
 ): ReactNode[] | null | undefined {
-  const team = admin ? sources : [];
+  const team = admin ? teamCount : 0;
   const mine = personalMcp ? connections : [];
   if (team === undefined || mine === undefined) return undefined;
   if (team === null && mine === null) return null;
   const signIn = (mine ?? []).filter((item) => item.status === "authorizing" || item.status === "needs_reauth").length;
   return [
-    ...(admin && team ? [stat(h, "stat_team", team.length)] : []),
+    ...(admin && team !== null ? [stat(h, "stat_team", team)] : []),
     ...(personalMcp && mine
       ? [
           admin ? stat(h, "stat_mine", mine.length) : stat(h, "stat_connections", mine.length),

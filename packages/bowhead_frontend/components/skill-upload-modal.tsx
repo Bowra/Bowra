@@ -7,21 +7,28 @@
  * dropzone → filecard (selected) → uploading (progress bar) → failed (inline error + retry).
  * Upload/overwrite unchanged: uploadSkill(file, {overwrite}); backend E_SKILL_NAME_EXISTS
  * triggers overwrite confirmation (error-code contract: gateway error_handler.py + config/i18n/errors/).
- * Must render within .sset scope (styles/skills-settings.css).
+ * The shared Dialog; styles in skill-upload-modal.module.css (Skills page S4).
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { uploadSkill, type SkillDetailDTO } from "@/lib/api";
 import { SkillImportFindings, skillImportSummary } from "@/components/skill-import-findings";
 import { ApiError } from "@/lib/api-client";
 import type { ErrorPresentation } from "@/lib/error-presentation";
+import { BYTES_PER_MB, formatMegabytes } from "@/lib/format";
 import { skillWorkflowErrorPresentation } from "@/lib/skill-workflow-error";
 import { ErrorNotice } from "@/components/error-notice";
-import { DialogShell } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { ProgressBar } from "@/components/ui/progress";
 import { FileDropzone } from "@/components/ui/file-dropzone";
-import { Package, Upload, X } from "@/components/icons";
+import { Package, X } from "@/components/icons";
+
+import styles from "./skill-upload-modal.module.css";
 
 interface Props {
   open: boolean;
@@ -32,14 +39,9 @@ interface Props {
 }
 
 const ACCEPTED = ".zip,.md,.markdown";
-const BYTES_PER_MB = 1024 * 1024;
 const MAX_UPLOAD_MB = 40;
 const MAX_UNPACKED_MB = 32;
 const MAX_SIZE = MAX_UPLOAD_MB * BYTES_PER_MB;
-
-function fileSizeMB(bytes: number): string {
-  return bytes > 0 && bytes < BYTES_PER_MB / 100 ? "< 0.01 MB" : `${(bytes / BYTES_PER_MB).toFixed(2)} MB`;
-}
 
 export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
   const t = useTranslations("skill_upload");
@@ -53,6 +55,10 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
   const [pending, setPending] = useState<SkillDetailDTO | null>(null);
   const ti = useTranslations("skill_import");
   const locale = useLocale();
+  const report = pending?.import_report;
+
+  const oversizedMessage = (bytes: number) =>
+    t("too_large", { limit: MAX_UPLOAD_MB, size: formatMegabytes(bytes, locale, 6) });
 
   const reset = () => {
     setFile(null);
@@ -69,7 +75,7 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
 
   const validateFile = (f: File): string | null => {
     if (f.size === 0) return t("empty_file");
-    if (f.size > MAX_SIZE) return t("too_large", { limit: MAX_UPLOAD_MB, size: (f.size / BYTES_PER_MB).toFixed(2) });
+    if (f.size > MAX_SIZE) return oversizedMessage(f.size);
     const lower = f.name.toLowerCase();
     if (!lower.endsWith(".zip") && !lower.endsWith(".md") && !lower.endsWith(".markdown")) {
       return t("bad_ext");
@@ -131,153 +137,116 @@ export function SkillUploadModal({ open, onClose, onUploaded, onEdit }: Props) {
 
   if (!open) return null;
 
+  const fileCard = (name: string | undefined, detail: string, trailing: ReactNode) => (
+    <div className={styles.file}>
+      <div className={styles.fileIcon} aria-hidden>
+        <Package size={16} />
+      </div>
+      <div className={styles.fileMain}>
+        <div className={styles.fileName}>{name}</div>
+        <div className={styles.fileSize}>{detail}</div>
+      </div>
+      {trailing}
+    </div>
+  );
+
+  const footer = pending ? (
+    <>
+      <Button variant="ghost" size="sm" onClick={close}>
+        {ti("done")}
+      </Button>
+      {onEdit ? (
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => {
+            const uploaded = pending;
+            reset();
+            onClose();
+            onEdit(uploaded);
+          }}
+        >
+          {ti("go_edit")}
+        </Button>
+      ) : null}
+    </>
+  ) : (
+    <>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={close}>
+        {t("cancel")}
+      </Button>
+      {askOverwrite ? (
+        <Button variant="primary" size="sm" loading={busy} disabled={busy} onClick={() => void doUpload(true)}>
+          {t("overwrite")}
+        </Button>
+      ) : (
+        <Button variant="primary" size="sm" loading={busy} disabled={busy || !file} onClick={() => void doUpload(false)}>
+          {error && file ? t("retry") : t("upload")}
+        </Button>
+      )}
+    </>
+  );
 
   return (
-    <DialogShell
-      onClose={close}
-      busy={busy}
-      label={t("title")}
-      mount="inline"
-      backdropClassName="scrim"
-      panelClassName="modal"
-    >
-      <span className={`modal-ico ${pending ? "danger" : "plat"}`}>
-        <Upload size={18} />
-      </span>
-      <h3 className="modal-title">{pending ? ti("pending_title") : t("title")}</h3>
-      <p className="modal-body">{pending ? ti("pending_sub") : t("format_hint")}</p>
+    <Dialog title={pending ? ti("pending_title") : t("title")} onClose={close} busy={busy} footer={footer}>
+      <div className={styles.body}>
+        <p className={styles.hint}>{pending ? ti("not_effective_note") : t("format_hint")}</p>
 
-      {pending ? (
-        <div className="imp-result">
-          <div className="filecard">
-            <div className="fc-ico">
-              <Package size={16} />
-            </div>
-            <div className="fc-main">
-              <div className="fc-n">{pending.name}</div>
-              <div className="fc-z">{fileSizeMB(pending.size_bytes)}</div>
-            </div>
-            <span className="sbadge skeleton">{ti("pending_badge")}</span>
-          </div>
-          {pending.import_report ? (
-            <>
-              <p className="imp-verdict">{skillImportSummary(pending.import_report, ti)}</p>
-              <SkillImportFindings report={pending.import_report} locale={locale} />
-            </>
-          ) : null}
-          <p className="imp-note">{ti("not_effective_note")}</p>
-        </div>
-      ) : busy ? (
-        <div className="filecard">
-          <div className="fc-ico">
-            <Package size={16} />
-          </div>
-          <div className="fc-main">
-            <div className="fc-n">{file?.name}</div>
-            <div className="fc-z">{t("upload_busy")}</div>
-          </div>
-          <div className="fc-prog">
-            <div className="p" />
-          </div>
-        </div>
-      ) : (
-        <>
-          <FileDropzone
-            accept={ACCEPTED}
-            maxBytes={MAX_SIZE}
-            inputTestId="skill-upload-file-input"
-            title={t("drop_hint")}
-            hint={t("limit_hint", { upload: MAX_UPLOAD_MB, unpacked: MAX_UNPACKED_MB })}
-            onFiles={(files) => onPickFile(files[0])}
-            onReject={(reason) => {
-              setFile(null);
-              setError({
-                message:
-                  reason.kind === "count"
-                    ? t("too_many")
-                    : reason.kind === "size" && reason.file
-                      ? t("too_large", { limit: MAX_UPLOAD_MB, size: (reason.file.size / BYTES_PER_MB).toFixed(2) })
-                      : t("bad_ext"),
-              });
-            }}
-            selected={
-              file ? (
-                <div className="filecard">
-                  <div className="fc-ico">
-                    <Package size={16} />
-                  </div>
-                  <div className="fc-main">
-                    <div className="fc-n">{file.name}</div>
-                    <div className="fc-z">{fileSizeMB(file.size)}</div>
-                  </div>
-                  <button type="button" className="fc-x" aria-label={t("cancel")} onClick={() => setFile(null)}>
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : undefined
-            }
-          />
-          {error ? (
-            <div className="upload-err">
-              <ErrorNotice
-                message={error.message}
-                diagnostics={error.diagnostics}
-                surface="upload"
-                diagnosticsEnabled
-              />
-            </div>
-          ) : null}
-        </>
-      )}
-
-      <div className="modal-foot">
         {pending ? (
-          <>
-            <button type="button" className="btn ghost sm" onClick={close}>
-              {ti("done")}
-            </button>
-            {onEdit ? (
-              <button
-                type="button"
-                className="btn pri sm"
-                onClick={() => {
-                  const uploaded = pending;
-                  reset();
-                  onClose();
-                  onEdit(uploaded);
-                }}
-              >
-                {ti("go_edit")}
-              </button>
+          <div className={styles.receipt}>
+            {fileCard(pending.name, formatMegabytes(pending.size_bytes, locale), (
+              <Badge tone="warning" size="sm">{ti("pending_badge")}</Badge>
+            ))}
+            {report ? (
+              <>
+                <p className={styles.verdict}>{skillImportSummary(report, ti)}</p>
+                <SkillImportFindings report={report} locale={locale} />
+              </>
             ) : null}
-          </>
+            {!report?.findings?.some((finding) => finding.severity === "red") ? (
+              <p className={styles.note}>{ti("pending_details_unavailable")}</p>
+            ) : null}
+          </div>
+        ) : busy ? (
+          fileCard(file?.name, t("upload_busy"), (
+            <div className={styles.progress}>
+              <ProgressBar decorative size={4} />
+            </div>
+          ))
         ) : (
           <>
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={close}>
-              {t("cancel")}
-            </button>
-        {askOverwrite ? (
-          <button
-            type="button"
-            className={`btn pri sm${busy ? " loading" : ""}`}
-            disabled={busy}
-            onClick={() => void doUpload(true)}
-          >
-            {t("overwrite")}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`btn pri sm${busy ? " loading" : ""}`}
-            disabled={busy || !file}
-            onClick={() => void doUpload(false)}
-          >
-            {error && file ? t("retry") : t("upload")}
-          </button>
-            )}
+            <FileDropzone
+              accept={ACCEPTED}
+              maxBytes={MAX_SIZE}
+              inputTestId="skill-upload-file-input"
+              title={t("drop_hint")}
+              hint={t("limit_hint", { upload: MAX_UPLOAD_MB, unpacked: MAX_UNPACKED_MB })}
+              onFiles={(files) => onPickFile(files[0])}
+              onReject={(reason) => {
+                setFile(null);
+                setError({
+                  message:
+                    reason.kind === "count"
+                      ? t("too_many")
+                      : reason.kind === "size" && reason.file
+                        ? oversizedMessage(reason.file.size)
+                        : t("bad_ext"),
+                });
+              }}
+              selected={
+                file
+                  ? fileCard(file.name, formatMegabytes(file.size, locale), (
+                      <IconButton size="sm" label={t("cancel")} icon={<X size={14} />} onClick={() => setFile(null)} />
+                    ))
+                  : undefined
+              }
+            />
+            {error ? (
+              <ErrorNotice message={error.message} diagnostics={error.diagnostics} surface="upload" diagnosticsEnabled />
+            ) : null}
           </>
         )}
       </div>
-    </DialogShell>
+    </Dialog>
   );
 }

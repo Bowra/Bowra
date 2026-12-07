@@ -3,8 +3,9 @@
 docs/drafts/agents/capability-center-plugins-tech-design.md §8, revised by
 docs/sprints/agent-resource-ia-2026-11-30/p1-tech-design.md §2: a Tool the Team turned off is removed from every
 source; a built-in Plugin has no switch of its own and contributes nothing once all its Tools are off; a team
-Plugin the Team turned off contributes nothing. Members have no personal switch on these Plugins; the settings
-assistant's Plugins keep Team and personal lists, read by ``configuration_agent.form_plugin_disabled``. This
+Plugin the Team turned off contributes nothing. Members have no personal switch on any Plugin; the settings
+assistant's Plugins keep one Team list, read by ``configuration_agent.form_plugin_disabled``. Members' old
+personal rows under the same key stay in ``user_settings`` unread (plugins page technical design 3.7). This
 module is pure: callers supply where each Tool came from (provenance) and the disable state read from settings.
 """
 
@@ -47,11 +48,10 @@ class ResourceProvenance:
 
 @dataclass(frozen=True)
 class DisableState:
-    """Disable settings that apply to one user in one team."""
+    """Disable settings that apply in one team."""
 
-    # The settings assistant's Plugins turned off for the Team and for the person (``form_plugin_disabled``).
+    # The settings assistant's Plugins turned off for the Team (``form_plugin_disabled``).
     team_builtin_plugins: frozenset[str] = frozenset()
-    user_builtin_plugins: frozenset[str] = frozenset()
     inactive_team_plugins: frozenset[str] = frozenset()
     # Built-in Tools whose team state is disabled, including default-off external_write Tools.
     team_tools: frozenset[str] = frozenset()
@@ -151,8 +151,14 @@ def attribute_system_tools(tools: Iterable[str]) -> ResourceProvenance:
 
 
 KEY_TEAM_TOOL_STATES = "builtin_tool_states"
-# Settings assistant Plugins only, for the Team (team_settings) and the person (user_settings).
+# Settings assistant Plugins turned off for the Team (team_settings). Members' old rows under the same key in
+# user_settings are no longer read.
 KEY_BUILTIN_PLUGINS_DISABLED = "builtin_plugins_disabled"
+# Built-in Tools whose every call waits for the member who started the task. The Tools page states it; the handler
+# enforces it (send_email_tool.py waits on the email confirmation queue before anything is sent).
+REQUESTER_CONFIRMED_TOOLS: frozenset[str] = frozenset({"send_email"})
+# How many of the newest Tool-state audit rows a last-change lookup reads.
+_LAST_CHANGE_SCAN = 200
 
 
 def _json_value(raw: str | None, expected: type, key: str) -> Any:
@@ -173,8 +179,8 @@ def _names(raw: str | None, key: str) -> frozenset[str]:
     return frozenset(item for item in _json_value(raw, list, key) if isinstance(item, str) and item)
 
 
-async def load_disable_state(db_path: str, team_id: str, user_id: str | None) -> DisableState:
-    """Read the team's and the user's disable settings once per turn.
+async def load_disable_state(db_path: str, team_id: str) -> DisableState:
+    """Read the team's disable settings once per turn.
 
     A setting that cannot be read or parsed falls back to its default and logs a warning; the
     defaults keep high-risk built-in Tools disabled.
@@ -191,13 +197,6 @@ async def load_disable_state(db_path: str, team_id: str, user_id: str | None) ->
                 (team_id, KEY_TEAM_TOOL_STATES, KEY_BUILTIN_PLUGINS_DISABLED),
             ) as cursor:
                 team = {str(key): str(value) for key, value in await cursor.fetchall()}
-            user: dict[str, str] = {}
-            if user_id:
-                async with db.execute(
-                    "SELECT key, value FROM user_settings WHERE user_id=? AND key=?",
-                    (user_id, KEY_BUILTIN_PLUGINS_DISABLED),
-                ) as cursor:
-                    user = {str(key): str(value) for key, value in await cursor.fetchall()}
             async with db.execute("SELECT id FROM team_capability WHERE team_id=? AND status!='active'", (team_id,)) as cursor:
                 inactive = frozenset(str(row[0]) for row in await cursor.fetchall())
     except Exception as exc:  # noqa: BLE001 — a settings read must never fail the turn.
@@ -205,7 +204,6 @@ async def load_disable_state(db_path: str, team_id: str, user_id: str | None) ->
         return DisableState(team_tools=default_disabled_tools())
     return DisableState(
         team_builtin_plugins=_names(team.get(KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED),
-        user_builtin_plugins=_names(user.get(KEY_BUILTIN_PLUGINS_DISABLED), KEY_BUILTIN_PLUGINS_DISABLED),
         inactive_team_plugins=inactive,
         team_tools=team_disabled_tools(_json_value(team.get(KEY_TEAM_TOOL_STATES), dict, KEY_TEAM_TOOL_STATES)),
     )
@@ -240,6 +238,43 @@ def tool_states(raw: str | None) -> dict[str, dict[str, bool]]:
     for name in sorted(USER_VISIBLE_TOOLS):
         states[name] = {"enabled": name not in disabled}
     return states
+
+
+async def builtin_tool_last_change(db_path: str, team_id: str, name: str) -> dict[str, Any] | None:
+    """The newest recorded Team switch change of one built-in Tool, ``{"enabled", "at", "actor_name"}``; None when none
+    is recorded.
+
+    Every write of ``builtin_tool_states`` (one Tool or a whole built-in Plugin) is audited with the stored value before
+    and after (routes/builtin_resources.py), so the newest row whose two values give this Tool a different state is its
+    last change. Rows whose payload cannot be read are skipped.
+    """
+    from bowhead_core._db import open_pooled_read_ctx
+
+    async with (
+        open_pooled_read_ctx(db_path) as db,
+        db.execute(
+            "SELECT a.ts, a.payload_json, u.display_name FROM admin_audit_log a LEFT JOIN users u ON u.id = a.actor_user_id "
+            "WHERE a.team_id=? AND a.target_kind='team_settings' AND a.target_id=? ORDER BY a.ts DESC, a.rowid DESC LIMIT ?",
+            (team_id, KEY_TEAM_TOOL_STATES, _LAST_CHANGE_SCAN),
+        ) as cursor,
+    ):
+        rows = await cursor.fetchall()
+    for ts, payload_json, actor_name in rows:
+        try:
+            payload = json.loads(payload_json or "")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict) or payload.get("_truncated"):
+            continue
+        before, after = payload.get("before"), payload.get("after")
+        if not isinstance(after, str) or not (before is None or isinstance(before, str)):
+            continue
+        was = tool_states(before).get(name, {}).get("enabled")
+        now = tool_states(after).get(name, {}).get("enabled")
+        if was is None or now is None or was == now:
+            continue
+        return {"enabled": now, "at": str(ts), "actor_name": str(actor_name) if actor_name else None}
+    return None
 
 
 def with_tool_state(raw: str | None, name: str, *, enabled: bool) -> str:

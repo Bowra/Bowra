@@ -57,8 +57,8 @@ import { createTranslator } from "next-intl";
 import {
   SCHEDULED_ERROR_MESSAGE_KEYS,
   SettingsScheduled,
-  cronToHuman,
 } from "./scheduled";
+import { cronToHuman, scheduleZoneLabel } from "@/lib/schedule-cadence";
 import { resetViewerTimeZoneForTests } from "@/lib/time-zone";
 import { SettingsPageHeader } from "@/components/shell/page-frame";
 import { SettingsHeaderHost } from "./settings-shell";
@@ -504,13 +504,14 @@ describe("SettingsScheduled 绑定固化流程选择器", () => {
     expect(screen.queryByText("运行中")).toBeNull();
   });
 
-  it("cron 任务的启用态维持原文案", async () => {
+  it("an enabled recurring task says 已启用: it is switched on, not running right now", async () => {
     fetchScheduledJobsMock.mockResolvedValue({ items: [JOB] });
     readSpacesMock.mockResolvedValue(SPACES);
 
     renderIntl(<HeadedScheduled />);
 
-    expect(await screen.findAllByText("运行中")).toBeTruthy();
+    expect(await screen.findAllByText("已启用")).toBeTruthy();
+    expect(screen.queryByText("运行中")).toBeNull();
   });
 
   it("解绑：编辑已绑定任务、清除后 PATCH 送 {unbind:true}", async () => {
@@ -711,7 +712,7 @@ describe("SettingsScheduled 行尾「⋯」（外观段第四批）", () => {
     expect(runScheduledJobNowMock).not.toHaveBeenCalled();
   });
 
-  it("offers Run now and Edit on the phone card; Edit opens the drawer without running", async () => {
+  it("offers Run now, Edit and Delete on the phone card; Edit opens the drawer without running", async () => {
     setup();
     const openMobileMenu = async () => {
       const mobileTrigger = (await screen.findAllByRole("button", { name: "Daily review 的更多操作", hidden: true }))
@@ -720,10 +721,30 @@ describe("SettingsScheduled 行尾「⋯」（外观段第四批）", () => {
       fireEvent.click(mobileTrigger!);
       return screen.getByRole("menu", { name: "Daily review 的更多操作", hidden: true });
     };
-    expect(menuItemNames(await openMobileMenu())).toEqual(["立即运行", "编辑"]);
+    expect(menuItemNames(await openMobileMenu())).toEqual(["立即运行", "编辑", "删除…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "编辑" }));
     expect((await screen.findAllByText("编辑定时任务")).length).toBeGreaterThan(0);
     expect(runScheduledJobNowMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes from the phone card only after the confirmation", async () => {
+    setup();
+    const mobileTrigger = (await screen.findAllByRole("button", { name: "Daily review 的更多操作", hidden: true }))
+      .find((el) => el.closest(".r-row-mobile"));
+    fireEvent.click(mobileTrigger!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除…", hidden: true }));
+    await expectConfirmGate({
+      action: deleteScheduledJobMock,
+      dialogName: "删除这个定时任务？",
+      confirmName: "删除",
+      reopen: () => {
+        const trigger = screen.getAllByRole("button", { name: "Daily review 的更多操作", hidden: true })
+          .find((el) => el.closest(".r-row-mobile"));
+        fireEvent.click(trigger!);
+        fireEvent.click(screen.getByRole("menuitem", { name: "删除…", hidden: true }));
+      },
+    });
+    await waitFor(() => expect(deleteScheduledJobMock).toHaveBeenCalledWith("job_1"));
   });
 
   it("only runs the job from Run now on the phone card", async () => {
@@ -797,6 +818,17 @@ describe("SettingsScheduled default time zone", () => {
 
 describe("cronToHuman", () => {
   it.each([
+    { locale: "zh-CN", messages: zhMessages, cron: "0 9 1 * *", expected: "每月 1 日 09:00" },
+    { locale: "zh-CN", messages: zhMessages, cron: "0 9 L * *", expected: "每月最后一天 09:00" },
+    { locale: "zh-CN", messages: zhMessages, cron: "0 9 1 1,4,7,10 *", expected: "每季度（1/4/7/10 月）1 日 09:00" },
+    { locale: "zh-CN", messages: zhMessages, cron: "0 18 L 3,6,9,12 *", expected: "每季度（3/6/9/12 月）最后一天 18:00" },
+    { locale: "zh-CN", messages: zhMessages, cron: "0 9 5 1 *", expected: "每年 1 月 5 日 09:00" },
+    { locale: "en-US", messages: enMessages, cron: "0 9 15 * *", expected: "Monthly on day 15 at 9:00 AM" },
+    { locale: "en-US", messages: enMessages, cron: "0 9 L 12 *", expected: "Yearly on the last day of December at 9:00 AM" },
+    { locale: "de-DE", messages: deMessages, cron: "0 9 1 * *", expected: "Monatlich am 1. um 09:00" },
+    // Forms the presets do not offer keep their cron instead of being guessed.
+    { locale: "zh-CN", messages: zhMessages, cron: "0 9 15 3,9 *", expected: "自定义 0 9 15 3,9 *" },
+    { locale: "zh-CN", messages: zhMessages, cron: "0 9 1 * 1", expected: "自定义 0 9 1 * 1" },
     { locale: "en-US", messages: enMessages, cron: "0 15 * * 1", expected: "Every Mon at 3:00 PM" },
     { locale: "en-US", messages: enMessages, cron: "5 9 * * 1-5", expected: "Weekdays at 9:05 AM" },
     { locale: "zh-CN", messages: zhMessages, cron: "0 15 * * 1", expected: "每周一 15:00" },
@@ -807,5 +839,117 @@ describe("cronToHuman", () => {
     >[1];
     // The cron hour is the schedule's wall clock: no viewer time-zone shift, only the locale's clock convention.
     expect(cronToHuman(cron, t, locale)).toBe(expected);
+  });
+});
+
+describe("SettingsScheduled monthly, quarterly and yearly presets", () => {
+  const timeSelect = () => screen.getByLabelText("时刻") as HTMLSelectElement;
+
+  it("saves a quarterly task on the last day of the quarter's third month", async () => {
+    fetchScheduledJobsMock.mockResolvedValue({ items: [] });
+    readSpacesMock.mockResolvedValue(SPACES);
+    createScheduledJobMock.mockResolvedValue({ ...JOB, id: "job_new" });
+    renderIntl(<HeadedScheduled />);
+    await openNewDrawer();
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "每季度" }));
+    fireEvent.click(screen.getByRole("button", { name: "第 3 个月" }));
+    expect(screen.getByText("即 3、6、9、12 月")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("schedule-month-day"), { target: { value: "L" } });
+    fireEvent.change(timeSelect(), { target: { value: "18:00" } });
+    expect(screen.getByText("每季度（3/6/9/12 月）最后一天 18:00")).toBeTruthy();
+    fireEvent.click(screen.getByText("保存"));
+    await waitFor(() => expect(createScheduledJobMock).toHaveBeenCalled());
+    expect(createScheduledJobMock.mock.calls[0][0].cron).toBe("0 18 L 3,6,9,12 *");
+  });
+
+  it("saves monthly and yearly choices as their crons", async () => {
+    fetchScheduledJobsMock.mockResolvedValue({ items: [] });
+    readSpacesMock.mockResolvedValue(SPACES);
+    createScheduledJobMock.mockResolvedValue({ ...JOB, id: "job_new" });
+    renderIntl(<HeadedScheduled />);
+    await openNewDrawer();
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "每月" }));
+    fireEvent.change(screen.getByTestId("schedule-month-day"), { target: { value: "15" } });
+    expect(screen.getByText("每月 15 日 09:00")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "每年" }));
+    fireEvent.change(screen.getByTestId("schedule-year-month"), { target: { value: "3" } });
+    expect(screen.getByText("每年 3 月 15 日 09:00")).toBeTruthy();
+    fireEvent.click(screen.getByText("保存"));
+    await waitFor(() => expect(createScheduledJobMock).toHaveBeenCalled());
+    expect(createScheduledJobMock.mock.calls[0][0].cron).toBe("0 9 15 3 *");
+  });
+
+  it("opens a saved quarterly task on its preset, and a day-31 task in custom cron as written", async () => {
+    const viewer = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    fetchScheduledJobsMock.mockResolvedValue({
+      items: [
+        { ...JOB, id: "job_q", name: "季度复盘", cron: "0 9 1 2,5,8,11 *", tz: viewer },
+        { ...JOB, id: "job_31", name: "月末对账", cron: "0 9 31 * *", tz: viewer },
+      ],
+    });
+    readSpacesMock.mockResolvedValue(SPACES);
+    renderIntl(<HeadedScheduled />);
+    expect((await screen.findAllByText("每季度（2/5/8/11 月）1 日 09:00")).length).toBeGreaterThan(0);
+    await chooseRowAction("季度复盘 的更多操作", "编辑");
+    expect((await screen.findByRole("button", { name: "第 2 个月" })).getAttribute("aria-pressed")).toBe("true");
+    expect((screen.getByTestId("schedule-month-day") as HTMLSelectElement).value).toBe("1");
+    cleanup();
+    renderIntl(<HeadedScheduled />);
+    await chooseRowAction("月末对账 的更多操作", "编辑");
+    expect(((await screen.findByPlaceholderText("0 9 * * *")) as HTMLInputElement).value).toBe("0 9 31 * *");
+    expect(screen.queryByTestId("schedule-month-day")).toBeNull();
+  });
+});
+
+describe("SettingsScheduled list wording", () => {
+  it("counts enabled tasks against the limit in words", async () => {
+    fetchScheduledJobsMock.mockResolvedValue({ items: [JOB], max_active: 20, active_count: 4 });
+    readSpacesMock.mockResolvedValue(SPACES);
+    renderIntl(<HeadedScheduled />);
+    expect(await screen.findByText("已启用 4 个，上限 20 个")).toBeTruthy();
+  });
+
+  it("names the task's zone when it is not the viewer's, and marks the relative next run as the viewer's time", async () => {
+    const viewer = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const other = viewer === "Asia/Tokyo" ? "Europe/Paris" : "Asia/Tokyo";
+    fetchScheduledJobsMock.mockResolvedValue({
+      items: [{ ...JOB, cron: "0 9 1 * *", tz: other, next_run_at: "2099-01-01T00:00:00+00:00" }],
+    });
+    readSpacesMock.mockResolvedValue(SPACES);
+    renderIntl(<HeadedScheduled />);
+    const label = scheduleZoneLabel(other, viewer, "zh-CN");
+    expect((await screen.findAllByText(`每月 1 日 09:00（${label}）`)).length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain("· 你的时间");
+  });
+});
+
+describe("SettingsScheduled ?job= link from the chat card", () => {
+  afterEach(() => {
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("opens the linked task's history, focuses its row and drops the parameter", async () => {
+    window.history.replaceState({}, "", "/scheduled/?job=job_2");
+    fetchScheduledJobsMock.mockResolvedValue({ items: [JOB, { ...JOB, id: "job_2", name: "月度经营复盘", cron: "0 9 1 * *" }] });
+    fetchScheduledJobRunsMock.mockResolvedValue({ items: [] });
+    readSpacesMock.mockResolvedValue(SPACES);
+    renderIntl(<HeadedScheduled />);
+    await waitFor(() => expect(document.activeElement?.id).toBe("scheduled-row-job_2"));
+    expect(fetchScheduledJobRunsMock).toHaveBeenCalledWith("job_2", 10);
+    expect(fetchScheduledJobRunsMock).not.toHaveBeenCalledWith("job_1", 10);
+    expect(window.location.search).toBe("");
+    expect(screen.queryByText(/找不到这个定时任务/)).toBeNull();
+  });
+
+  it("says the task can't be found when it is not in the list", async () => {
+    window.history.replaceState({}, "", "/scheduled/?job=job_gone");
+    fetchScheduledJobsMock.mockResolvedValue({ items: [JOB] });
+    readSpacesMock.mockResolvedValue(SPACES);
+    renderIntl(<HeadedScheduled />);
+    expect(await screen.findByText(/找不到这个定时任务/)).toBeTruthy();
+    expect(fetchScheduledJobRunsMock).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("");
   });
 });

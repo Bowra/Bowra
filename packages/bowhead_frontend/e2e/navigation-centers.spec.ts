@@ -51,7 +51,26 @@ async function prepare(page: Page, role = "member", marketplaceEnabled = true) {
       }),
     }),
   );
-  // The Plugins page lists its rows only once the Plugin state arrives; the Tools page lists built-in Tools from it.
+  // The Plugins list reads the Team Plugins and the built-in Plugins; the Tools page lists built-in Tools from their state.
+  await page.route("**/api/v1/team-capabilities", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "tcap_1",
+          team_id: "team_1",
+          name: "Research",
+          description: "Read sources",
+          status: "active",
+          revision: 1,
+          row_version: 1,
+          content_hash: "h",
+          tool_refs: ["web_search", "web_fetch"],
+          skill_grants: [],
+          agent_count: 0,
+        },
+      ],
+    }),
+  );
   await page.route("**/api/v1/builtin-plugins", (route) => route.fulfill({ json: { plugins: [] } }));
   await page.route("**/api/v1/builtin-tools", (route) => route.fulfill({ json: { tools: [{ name: "web_search", risk: "read", enabled: true }] } }));
   await page.route("**/api/v1/agents/catalog**", (route) => route.fulfill({ json: {
@@ -416,6 +435,8 @@ test("team connections are the Connections page's 团队连接 tab, reached from
   await prepare(page, "owner");
   await page.route("**/api/v1/team-tool-sources", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/v1/team-builtin-tools", (route) => route.fulfill({ json: [] }));
+  // The 团队连接 tab hosts the Datarc data sources and the overview counts them for admins.
+  await page.route("**/api/v1/datarc-connections**", (route) => route.fulfill({ json: { items: [] } }));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/capabilities/");
   const entry = page.getByTestId("capability-tile-connections").getByRole("link", { name: "管理团队连接", exact: true });
@@ -458,22 +479,22 @@ test("team Skills are the Skills page's 团队技能 tab, reached from the overv
   await expect(page).toHaveURL(/\/skills\/team\/?\?focus=oskill_a$/, { timeout: 30_000 });
 });
 
-test("team Plugins are the Plugins page's 团队插件 tab, reached from the overview, the tabs and the old route", async ({ page }) => {
+test("team Plugins are managed on the Plugins list's Team group, reached from the overview and the former addresses", async ({ page }) => {
   await prepare(page, "owner");
   await page.goto("/capabilities/");
   const entry = page.getByTestId("capability-center").getByRole("link", { name: "管理团队插件", exact: true });
-  await expect(entry).toHaveAttribute("href", "/capabilities/plugins/team/");
+  await expect(entry).toHaveAttribute("href", "/capabilities/plugins/?source=team");
   await entry.click();
-  await expect(page).toHaveURL(/\/capabilities\/plugins\/team\/?$/, { timeout: 30_000 });
-  const tabs = page.getByRole("navigation", { name: "插件视图" });
-  await expect(tabs.getByRole("link", { name: "团队插件" })).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL(/\/capabilities\/plugins\/\?source=team$/, { timeout: 30_000 });
+  await expect(page.getByTestId("plugins-table").getByRole("link", { name: "Research", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "插件视图" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "新建插件", exact: true })).toHaveAttribute("href", "/capabilities/plugins/new/?from=list");
   await expect(page.getByTestId("unified-nav-capabilities_catalog")).toHaveAttribute("aria-current", "page");
-  await tabs.getByRole("link", { name: "全部插件" }).click();
-  await expect(page).toHaveURL(/\/capabilities\/plugins\/?$/);
-  await expect(page.getByRole("navigation", { name: "插件视图" }).getByRole("link", { name: "全部插件" })).toHaveAttribute("aria-current", "page");
-  // Bookmarks and earlier links still carry the Team settings route; it opens the tab with its query.
-  await page.goto("/team/settings/plugins/?focus=tcap_a");
-  await expect(page).toHaveURL(/\/capabilities\/plugins\/team\/?\?focus=tcap_a$/, { timeout: 30_000 });
+  // Bookmarks and earlier links still carry the former addresses; they open the Team group with their query.
+  for (const old of ["/team/settings/plugins/?focus=tcap_a", "/capabilities/plugins/team/?focus=tcap_a"]) {
+    await page.goto(old);
+    await expect(page).toHaveURL(/\/capabilities\/plugins\/\?source=team&focus=tcap_a$/, { timeout: 30_000 });
+  }
 });
 
 test("native management links preserve the overview in a new browser tab", async ({ page }) => {

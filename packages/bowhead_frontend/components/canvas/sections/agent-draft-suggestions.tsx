@@ -197,17 +197,27 @@ function SuggestionFieldRow({ model, decisions, suggestion, field, idBase, label
   const t = useTranslations("create_subagent");
   const rowBusy = model.busy || decisions.committing(suggestion);
   const decision = decisions.decisionOf(suggestion, field);
-  if (decision === "accepted") return (
-    <ChangeRow id={suggestionRowId(idBase, field)} state="accepted" location={label(field)}
-      badge={<Badge tone="positive" size="sm">{t("suggestion_accepted")}</Badge>}
-      trailing={<Button size="sm" variant="plain" disabled={rowBusy} onClick={() => decisions.decide(suggestion, field, null)}>{t("suggestion_undo")}</Button>} />
-  );
+  const proposed = suggestion.payload.definition?.[field as keyof typeof suggestion.payload.definition];
+  if (decision === "accepted") {
+    // The server applies a suggestion in one step (D8), so the form field stays as it was until the suggestion's other
+    // fields are decided: the row shows the value it will write, and how many fields it still waits for (IA P3 §8.2 U3).
+    const undecided = model.fieldsOf(suggestion).filter((other) => other !== field && !decisions.decisionOf(suggestion, other)).length;
+    const values = format(field, current(field), proposed);
+    return (
+      <ChangeRow id={suggestionRowId(idBase, field)} state="accepted" location={label(field)}
+        badge={<Badge tone="positive" size="sm">{t("suggestion_accepted")}</Badge>}
+        trailing={<Button size="sm" variant="plain" disabled={rowBusy} onClick={() => decisions.decide(suggestion, field, null)}>{t("suggestion_undo")}</Button>}
+        after={values.after} afterLabel={t("suggestion_proposed")}>
+        {undecided > 0 ? <p className={styles.hint}>{t("suggestion_accepted_waiting", { count: undecided })}</p> : null}
+      </ChangeRow>
+    );
+  }
   if (decision === "dismissed") return (
     <ChangeRow id={suggestionRowId(idBase, field)} state="dismissed"
       location={t("suggestion_dismissed_row", { field: label(field) })}
       trailing={<Button size="sm" variant="plain" disabled={rowBusy} onClick={() => decisions.decide(suggestion, field, null)}>{t("suggestion_restore")}</Button>} />
   );
-  const values = format(field, current(field), suggestion.payload.definition?.[field as keyof typeof suggestion.payload.definition]);
+  const values = format(field, current(field), proposed);
   return (
     <ChangeRow
       id={suggestionRowId(idBase, field)}

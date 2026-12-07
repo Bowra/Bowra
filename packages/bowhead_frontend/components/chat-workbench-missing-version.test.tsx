@@ -104,7 +104,7 @@ vi.mock("@/lib/results-api", async (importOriginal) => {
     queryResults: vi.fn(async ({ request }: { request: ResultsQueryRequest }) => {
       queries.push(request);
       // Removed versions are outside every Results snapshot.
-      if (request.anchor_key === "artifact:art_v1" || request.anchor_key === "artifact:art_gone") {
+      if (["artifact:art_v1", "artifact:art_gone", "artifact:art_cleaned"].includes(request.anchor_key ?? "")) {
         throw new actual.ResultsApiError("results_anchor_not_in_view", 409);
       }
       return response(ITEMS);
@@ -113,6 +113,23 @@ vi.mock("@/lib/results-api", async (importOriginal) => {
       const rows = versions[artifactId];
       if (!rows) throw new actual.ResultsApiError("results_scope_unavailable", 404);
       return rows;
+    }),
+  };
+});
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  const { ApiError } = await import("@/lib/api-client");
+  return {
+    ...actual,
+    // The Files API tells only the owner that cleanup removed a process file (410 with its facts).
+    fetchFileUsages: vi.fn(async (fileId: string) => {
+      if (fileId === "art_cleaned") {
+        throw new ApiError(410, "UNTRUSTED", {
+          code: "file_cleaned_up",
+          body: { detail: { error: { code: "file_cleaned_up", filename: "draft.html", cleaned_at: "2026-12-08T10:00:00+00:00", result_artifact_id: "art_v3", result_filename: "final.html" } } },
+        });
+      }
+      throw new ApiError(404, "UNTRUSTED", { code: "file_not_found" });
     }),
   };
 });
@@ -139,16 +156,21 @@ vi.mock("@/lib/use-media-query", () => ({ useMediaQuery: (query: string) => !que
 vi.mock("./canvas/data-tab-files", () => ({
   DataTabFiles: ({ focusArtifactId, focusedMissing, missingBackAction }: {
     focusArtifactId?: string | null;
-    focusedMissing?: { latestVersion: { number: number; onOpen: () => void } | null } | null;
+    focusedMissing?: {
+      latestVersion: { number: number; onOpen: () => void } | null;
+      cleaned?: { message: string; resultFile: { filename: string; onOpen: () => void } | null } | null;
+    } | null;
     missingBackAction?: { label: string; onSelect: () => void } | null;
   }) => (
     <div
       data-testid="data-tab-files"
       data-focus={focusArtifactId ?? ""}
-      data-missing={focusedMissing ? String(focusedMissing.latestVersion?.number ?? "gone") : ""}
+      data-missing={focusedMissing ? String(focusedMissing.latestVersion?.number ?? (focusedMissing.cleaned ? "cleaned" : "gone")) : ""}
+      data-cleaned={focusedMissing?.cleaned?.message ?? ""}
       data-back={missingBackAction?.label ?? ""}
     >
       <button type="button" onClick={() => focusedMissing?.latestVersion?.onOpen()}>mock-open-latest</button>
+      <button type="button" onClick={() => focusedMissing?.cleaned?.resultFile?.onOpen()}>mock-open-result</button>
     </div>
   ),
   useArtifactItems: () => ({ items: [], error: null, loading: false, retry: vi.fn(), refresh: vi.fn(async () => []) }),
@@ -253,5 +275,22 @@ describe("a chat card naming a removed file version (critique D1)", () => {
     const viewer = await screen.findByTestId("data-tab-files");
     await waitFor(() => expect(viewer).toHaveAttribute("data-missing", "gone"));
     expect(viewer).toHaveAttribute("data-focus", "art_gone");
+    expect(viewer).toHaveAttribute("data-cleaned", "");
+  });
+
+  it("tells the owner a cleaned process file was removed and opens the Turn's final file on request", async () => {
+    render(workbench());
+    await screen.findByRole("button", { name: /门店结构\.csv/ });
+    act(() => {
+      requestCanvasDataFocus("art_cleaned", { entryPoint: "chat" });
+    });
+    const viewer = await screen.findByTestId("data-tab-files");
+    await waitFor(() => expect(viewer).toHaveAttribute("data-missing", "cleaned"));
+    expect(viewer).toHaveAttribute(
+      "data-cleaned",
+      "无法打开 draft.html：这是任务过程中的中间文件，已在任务结束 24 小时后清理。请打开这次任务的最终文件 final.html。",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "mock-open-result" }));
+    await waitFor(() => expect(window.location.search).toContain("result=art_v3"));
   });
 });

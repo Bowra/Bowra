@@ -325,7 +325,12 @@
   flex-shrink: 0;
   max-width: 45%;
 }
+:root:root .turn-trace-arguments {
+  flex: none;
+  max-width: 40%;
+}
 :root:root .turn-trace-result {
+  flex: 1 1 0;
   color: var(--c-ink-2);
 }
 :root:root .legacy-turns-content {

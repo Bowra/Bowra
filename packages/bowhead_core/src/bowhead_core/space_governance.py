@@ -55,6 +55,17 @@ def normalize_space_name(value: str) -> tuple[str, str]:
     return display_name, display_name.casefold()
 
 
+def import_space_resolution(matches: list) -> str | None:
+    """Return a stable error for a Space name that does not identify one active Space."""
+    if not matches:
+        return "space_missing"
+    if len(matches) != 1:
+        return "space_ambiguous"
+    if matches[0]["status"] != "active":
+        return "space_archived"
+    return None
+
+
 def member_import_space_check(spaces: dict[str, tuple[str, str | None]], role: str = "viewer") -> str:
     """Identify the names, Space IDs and Space role reviewed for one member.
 

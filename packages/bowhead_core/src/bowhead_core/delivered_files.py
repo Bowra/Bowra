@@ -266,7 +266,10 @@ async def resolve_revise_files(ctx: Any, raw: Any) -> tuple[list[FileTarget], di
         return [], refusal("revise_files_unavailable", ids=ids)
     if documents:
         return [], refusal("revise_files_document_flow", ids=documents, available=available)
-    return [], refusal("revise_files_not_found", ids=missing, available=available)
+    from bowhead_core.process_files import cleaned_for_ctx, cleaned_sentence
+
+    cleaned = await cleaned_for_ctx(ctx, missing)
+    return [], refusal("revise_files_not_found", ids=missing, available=available, cleaned=[cleaned_sentence(found) for found in cleaned.values()])
 
 
 async def _version_eligibility(store: Any, artifact: Artifact, *, session_id: str, user_id: str) -> tuple[bool, str | None]:
@@ -303,12 +306,16 @@ async def _inventory(store: Any, session_id: str, user_id: str, turn_id: str) ->
         return []
 
 
-def refusal(reason: str, *, ids: Sequence[str], available: Sequence[Artifact] = (), latest: str | None = None) -> dict[str, Any]:
+def refusal(
+    reason: str, *, ids: Sequence[str], available: Sequence[Artifact] = (), latest: str | None = None, cleaned: Sequence[str] = ()
+) -> dict[str, Any]:
     listed = "; ".join(f"{artifact.id} ({quoted(artifact.filename, 60)})" for artifact in available) or "none"
     named = ", ".join(quoted(item, 40) for item in ids)
+    # Process files cleanup removed: what each was and the file to use instead (process files design §4.3).
+    removed = "".join(f" {sentence}." for sentence in cleaned)
     messages = {
         "revise_files_invalid": f"revise_files must list 1-{MAX_REVISE_FILES} artifact IDs of files from this session.",
-        "revise_files_not_found": f"These IDs are not available files of this session or of the user's other conversations in this Space: {named}.",
+        "revise_files_not_found": f"These IDs are not available files of this session or of the user's other conversations in this Space: {named}.{removed}",
         "revise_files_document_flow": f"These files come from the template document flow and are revised there, not as file copies: {named}.",
         "revise_files_unavailable": "The session's files could not be checked right now. Nothing was dispatched.",
         "revise_files_not_latest": f"A newer version of {named} exists: {latest}. Nothing was dispatched.",
@@ -354,7 +361,8 @@ def file_target_context_line(targets: Sequence[FileTarget], parts: Iterable[Any]
         " In `python_exec`, a deliverable saved with the original's filename is recorded as its next version automatically; "
         "add `revises` only when the new file has a different name, e.g. "
         + ", ".join(f'`revises={{"<new name>": "{target.artifact_id}"}}`' for target in versioned)
-        + "."
+        + ". Earlier versions stay; nothing is overwritten. An output of the same file type under another name is refused "
+        "before it runs unless `revises` maps it or `new_files` lists it as a separate file."
         if versioned
         else ""
     )

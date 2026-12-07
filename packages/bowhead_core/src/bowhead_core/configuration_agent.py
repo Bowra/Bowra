@@ -10,13 +10,14 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from bowhead_router.types import ToolSchema
 
 from bowhead_core.config_copilot import POLICY_GENERATED, FormRegistration, LiteApplyError, get_form
 from bowhead_core.configuration_contracts import DOMAINS
 from bowhead_core.configuration_settings_target import validate_settings_target
+from bowhead_core.effective_language import effective_output_language
 from bowhead_core.events import make_event
 from bowhead_core.language_context import allowed_answer_language_preferences
 from bowhead_core.space_instructions import MAX_CONTENT_CHARS
@@ -40,6 +41,64 @@ _LIST_UNAVAILABLE_MESSAGE: Final = (
     "Some settings could not be checked because of a service problem; they are not denied. "
     "Ask the user to try again shortly and to give the diagnostic reference to an administrator if it keeps failing."
 )
+_SPACE_CREATION_MESSAGES: Final = {
+    "en-US": ("See the Space creation cards for the current results.", "Space creation is complete. See the cards for details."),
+    "zh-CN": ("请查看空间创建卡片上的最新结果。", "空间已创建，详情见卡片。"),
+    "de-DE": ("Die Karten zur Raumerstellung zeigen den aktuellen Stand.", "Die Raumerstellung ist abgeschlossen. Details stehen auf den Karten."),
+    "fr-FR": ("Les cartes de création d’espace affichent les résultats actuels.", "La création est terminée. Consultez les cartes pour les détails."),
+    "es-ES": (
+        "Consulta las tarjetas de creación para ver el estado actual.",
+        "La creación ha finalizado. Consulta las tarjetas para ver los detalles.",
+    ),
+}
+_MEMBERSHIP_NO_CHANGES_MESSAGES: Final = {
+    "en-US": "There are no membership changes to apply. The preview card shows the details.",
+    "zh-CN": "本次没有可应用的成员变更，详情见预览卡片。",
+    "de-DE": "Es gibt keine Änderungen an Mitgliedschaften. Details stehen auf der Vorschaukarte.",
+    "fr-FR": "Aucune modification des membres à appliquer. Consultez la carte d’aperçu pour les détails.",
+    "es-ES": "No hay cambios de miembros que aplicar. Consulta los detalles en la tarjeta de vista previa.",
+}
+_MEMBERSHIP_IMPORT_MESSAGES: Final = {
+    "en-US": (
+        "Preview: {team_enrollments} Team enrollments, {space_grants} Space grants, {space_removals} removals and {space_retained} retained grants. "
+        "{issue_count} issues, with {seat_blocked} people excluded by the seat limit and {missing_space_count} missing Spaces.",
+        "See the import card for the current status.",
+    ),
+    "zh-CN": (
+        "预览计划：新增团队成员 {team_enrollments} 人，新增空间授权 {space_grants} 项，移出空间 {space_removals} 项，保留授权 {space_retained} 项。"
+        "共 {issue_count} 个问题，其中 {seat_blocked} 人因席位不足不纳入本次导入，另有 {missing_space_count} 个空间未匹配。",
+        "请查看导入卡片上的最新状态。",
+    ),
+    "de-DE": (
+        "Vorschau: {team_enrollments} Teamaufnahmen, {space_grants} neue Bereichszugriffe, {space_removals} Entfernungen und "
+        "{space_retained} beibehaltene Zugriffe. {issue_count} Probleme, {seat_blocked} Personen ohne freien Platz und {missing_space_count} fehlende Bereiche.",
+        "Die Importkarte zeigt den aktuellen Stand.",
+    ),
+    "fr-FR": (
+        "Aperçu : {team_enrollments} ajouts à l’équipe, {space_grants} nouveaux accès, {space_removals} retraits et {space_retained} accès conservés. "
+        "{issue_count} problèmes, {seat_blocked} personnes sans place disponible et {missing_space_count} espaces introuvables.",
+        "Consultez la carte d’importation pour voir l’état actuel.",
+    ),
+    "es-ES": (
+        "Vista previa: {team_enrollments} incorporaciones al equipo, {space_grants} accesos nuevos, {space_removals} retiradas y "
+        "{space_retained} accesos conservados. {issue_count} incidencias, {seat_blocked} personas sin plaza y {missing_space_count} espacios no encontrados.",
+        "Consulta el estado actual en la tarjeta de importación.",
+    ),
+}
+_SPACE_ARCHIVE_MESSAGES: Final = {
+    "en-US": "See the Space archive card for the current results.",
+    "zh-CN": "请查看空间归档卡片上的最新结果。",
+    "de-DE": "Die Karte zur Bereichsarchivierung zeigt den aktuellen Stand.",
+    "fr-FR": "La carte d’archivage des espaces affiche les résultats actuels.",
+    "es-ES": "Consulta el estado actual en la tarjeta de archivado de espacios.",
+}
+_SPACE_MEMBER_ADD_MESSAGES: Final = {
+    "en-US": ("See the membership card for the current results.", "All active Team members are already in the Space."),
+    "zh-CN": ("请查看成员变更卡片上的最新结果。", "所有有效团队成员都已在该空间中。"),
+    "de-DE": ("Die Karte zur Mitgliedschaft zeigt den aktuellen Stand.", "Alle aktiven Teammitglieder sind bereits im Bereich."),
+    "fr-FR": ("Consultez la carte des membres pour voir les résultats actuels.", "Tous les membres actifs de l’équipe sont déjà dans l’espace."),
+    "es-ES": ("Consulta el resultado actual en la tarjeta de miembros.", "Todos los miembros activos del equipo ya están en el espacio."),
+}
 AccessResolver = Callable[[ToolExecutionContext, str, bool], Awaitable[dict[str, Any]]]
 
 
@@ -92,6 +151,10 @@ class ConfigurationAgentBinding:
     finished: bool = False
     message: str = ""
     read_skills: set[str] = field(default_factory=set)
+    space_creation_proposals: set[str] = field(default_factory=set)
+    membership_import_summary: dict[str, int] | None = None
+    space_archive_card_ready: bool = False
+    space_member_add_status: Literal["awaiting_confirmation", "no_changes"] | None = None
 
 
 def _saves_directly(binding: ConfigurationAgentBinding, form_id: str) -> bool:
@@ -115,7 +178,7 @@ def _save_policy(form_id: str, binding: ConfigurationAgentBinding) -> str:
 
 
 def form_plugin_disabled(ctx: object, form_id: str) -> bool:
-    """Whether the settings Plugin behind ``form_id`` is turned off for this caller (team or personal).
+    """Whether the settings Plugin behind ``form_id`` is turned off for the caller's Team (there is no personal switch).
 
     The turn's disable state is already on the context; without it (runs outside a Turn) nothing is disabled. Like any disabled resource, the form is simply unavailable.
     """
@@ -123,7 +186,7 @@ def form_plugin_disabled(ctx: object, form_id: str) -> bool:
     plugin = FORM_SKILLS.get(form_id)
     if state is None or plugin is None:
         return False
-    disabled = plugin in state.team_builtin_plugins or plugin in state.user_builtin_plugins
+    disabled = plugin in state.team_builtin_plugins
     if disabled:
         logger.info("resource_disable.settings_form_unavailable form=%s plugin=%s", form_id, plugin)
     return disabled
@@ -131,6 +194,24 @@ def form_plugin_disabled(ctx: object, form_id: str) -> bool:
 
 def _target(ctx: ToolExecutionContext) -> tuple[str, ...]:
     return tuple(str(getattr(ctx, name, "") or "") for name in ("user_id", "team_id", "workspace_id", "session_id", "turn_id"))
+
+
+def _bound_run_recovery(bound_form: str, requested_form: str) -> dict[str, str]:
+    """Why a run Lead started to change one form refuses to change another: the binding, not the caller's permission."""
+    return {
+        "bound_form_id": bound_form,
+        "requested_form_id": requested_form,
+        "message": (
+            f"This Configuration Agent run was started to change {bound_form}, so {requested_form} can be read here but not "
+            "opened or changed. This is not a permission decision. A new request can change that form."
+        ),
+    }
+
+
+def _canvas_bound(ctx: ToolExecutionContext, binding: ConfigurationAgentBinding) -> bool:
+    """True when the run's form comes from a selected settings Canvas, which keeps the whole run on that form."""
+    admitted = getattr(ctx, "configuration_settings_target", None)
+    return admitted is not None and admitted.target.form_id == binding.form_id
 
 
 def _selected_canvas_recovery(selected_form: str, requested_form: str) -> dict[str, str]:
@@ -406,6 +487,28 @@ async def _result(args: dict[str, Any], ctx: ToolExecutionContext, *, apply: boo
     return receipt
 
 
+async def _space_creation_message(ctx: ToolExecutionContext, proposal_ids: set[str]) -> str:
+    from bowhead_core.config_copilot_chat_tools import _proposal_writer_provider
+
+    language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
+    card_message, created_message = _SPACE_CREATION_MESSAGES[language]
+    try:
+        store = _proposal_writer_provider() if _proposal_writer_provider else None
+        if store is None:
+            return card_message
+        for proposal_id in proposal_ids:
+            draft = await store.get_draft(proposal_id, team_id=ctx.team_id, owner_user_id=ctx.user_id)
+            if draft is None or draft.status != "applied":
+                return card_message
+            rows = draft.payload.get("result", {}).get("rows", [])
+            if not rows or any(row.get("status") != "space_created" for row in rows):
+                return card_message
+    except Exception as exc:
+        _log_failure("configuration_agent.space_creation_receipt_read_failed", "team_membership", TOOL_SUBMIT, exc)
+        return card_message
+    return created_message
+
+
 async def _submit_handler(args: dict[str, Any], ctx: ToolExecutionContext) -> dict[str, Any]:
     from bowhead_core.subagent_return_tool import CTX_PAYLOAD_ATTR, TERMINAL_FLAG
 
@@ -445,6 +548,29 @@ async def _submit_handler(args: dict[str, Any], ctx: ToolExecutionContext) -> di
     for form_id in sorted(forms):
         if requirement := _require_skill(binding, form_id):
             return requirement
+    if binding.space_creation_proposals:
+        # Human confirmation can finish while the model is composing its reply.
+        # For any result still in flight, only the card can safely give live status.
+        message = await _space_creation_message(ctx, binding.space_creation_proposals)
+    if summary := binding.membership_import_summary:
+        language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
+        template, card_message = _MEMBERSHIP_IMPORT_MESSAGES[language]
+        has_changes = any(summary[key] for key in ("team_enrollments", "space_grants", "space_removals"))
+        next_step = card_message if has_changes else _MEMBERSHIP_NO_CHANGES_MESSAGES[language]
+        preview_message = f"{template.format(**summary)} {next_step}"
+        message = f"{message}\n\n{preview_message}" if binding.space_creation_proposals else preview_message
+    if binding.space_archive_card_ready:
+        language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
+        archive_message = _SPACE_ARCHIVE_MESSAGES[language]
+        message = f"{message}\n\n{archive_message}" if binding.space_creation_proposals or binding.membership_import_summary else archive_message
+    if binding.space_member_add_status:
+        language = effective_output_language(bus=getattr(ctx, "parent_bus", None), language_context=getattr(ctx, "language_context", None))
+        card_message, no_changes_message = _SPACE_MEMBER_ADD_MESSAGES[language]
+        add_message = no_changes_message if binding.space_member_add_status == "no_changes" else card_message
+        if binding.space_creation_proposals or binding.space_archive_card_ready or binding.membership_import_summary:
+            message = f"{message}\n\n{add_message}"
+        else:
+            message = add_message
     binding.finished = True
     binding.message = message
     setattr(ctx, CTX_PAYLOAD_ATTR, {"delivery_surface": "chat", "exec_summary": message})
@@ -501,7 +627,8 @@ def _log_failure(event: str, form_id: str, tool: str, exc: BaseException) -> str
 
 def register_configuration_agent_tools(registry: ToolRegistry, *, access_resolver: AccessResolver | None = None) -> None:
 
-    def guarded(handler, *, write=False, record=False, tool=""):
+    def guarded(handler, *, write=False, record=False, tool="", reads_any_form=False):
+        # `reads_any_form`: a read that a Lead binding does not limit; a selected settings Canvas still does.
         async def execute(args, ctx):
             binding = _binding(ctx)
             form_id = args.get("form_id")
@@ -509,10 +636,11 @@ def register_configuration_agent_tools(registry: ToolRegistry, *, access_resolve
                 return {"ok": False, "error": "configuration_execution_not_admitted"}
             if form_id not in SUPPORTED_FORMS:
                 return {"ok": False, "error": "configuration_form_not_admitted"}
-            if binding.form_id and binding.form_id != form_id:
-                admitted = getattr(ctx, "configuration_settings_target", None)
+            if binding.form_id and binding.form_id != form_id and (_canvas_bound(ctx, binding) or not reads_any_form):
                 recovery = (
-                    _selected_canvas_recovery(binding.form_id, form_id) if admitted is not None and admitted.target.form_id == binding.form_id else {}
+                    _selected_canvas_recovery(binding.form_id, form_id)
+                    if _canvas_bound(ctx, binding)
+                    else _bound_run_recovery(binding.form_id, form_id)
                 )
                 return {"ok": False, "error": "configuration_form_not_admitted", **recovery}
             if form_plugin_disabled(ctx, form_id):
@@ -568,8 +696,10 @@ def register_configuration_agent_tools(registry: ToolRegistry, *, access_resolve
             return {"ok": False, "error": "configuration_execution_not_admitted"}
         entries = []
         unavailable = []
-        for form_id, domain in DOMAINS.items():
-            if (binding.form_id and binding.form_id != form_id) or form_plugin_disabled(ctx, form_id):
+        # A Lead binding lists every form, the bound one first; a selected settings Canvas lists only its own.
+        ordered = sorted(DOMAINS.items(), key=lambda entry: entry[0] != binding.form_id)
+        for form_id, domain in ordered:
+            if (binding.form_id and binding.form_id != form_id and _canvas_bound(ctx, binding)) or form_plugin_disabled(ctx, form_id):
                 continue
             if get_form(form_id) is None:
                 continue
@@ -606,7 +736,7 @@ def register_configuration_agent_tools(registry: ToolRegistry, *, access_resolve
                     "actions": actions,
                 }
 
-            result = await guarded(describe, tool="configuration_list")({"form_id": form_id}, ctx)
+            result = await guarded(describe, tool="configuration_list", reads_any_form=True)({"form_id": form_id}, ctx)
             if result.get("ok"):
                 entries.append(result)
             elif result.get("error") == "configuration_access_unavailable" and "diagnostic_id" in result:
@@ -637,7 +767,7 @@ def register_configuration_agent_tools(registry: ToolRegistry, *, access_resolve
             "Do not read unrelated settings to handle an unsupported interface-language request or an unspecified language request.",
             {"form_id": form},
             ["form_id"],
-            guarded(_read, record=True, tool="configuration_read"),
+            guarded(_read, record=True, tool="configuration_read", reads_any_form=True),
         ),
         (
             "configuration_open",

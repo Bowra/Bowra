@@ -12,7 +12,8 @@
  * deleted there, never edited.
  * Team-shared skills use the same tabs (GET /team-skills/{id}, files via .../files/{kind}/{f});
  * team data has no trigger_examples field, so that tab is naturally absent.
- * Must render within .sset scope (styles/skills-settings.css).
+ * The shell is the shared Dialog drawer (a bottom sheet below 640 px); in Canvas (`hosted`) the same content renders
+ * without a shell. Styles: skill-drawer.module.css (Skills page S4).
  */
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -58,15 +59,24 @@ import {
 } from "@/lib/workflow-solidify-api";
 import { teamSkillOwnerName } from "@/lib/team-skill-owner";
 import { deriveTeamSyncStatus, type TeamSyncStatus } from "@/lib/team-skill-approval";
+import { useListDate } from "@/components/ui/list-time";
 import { skillTitle } from "@/lib/skills-meta";
 import { useAppRouter } from "@/lib/use-app-router";
-import { formatByteSize, formatDateYMD } from "@/lib/format";
+import { formatByteSize, formatDateYMD, formatMegabytes } from "@/lib/format";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SaveBar } from "@/components/ui/save-bar";
 import { CanvasToolbarActions, canvasCloseGuardOptions } from "@/components/canvas/object";
 import { registerSubagentDraftNavigationGuard } from "@/lib/canvas-navigation-guard";
-import { DialogShell } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { Badge, StatusDot } from "@/components/ui/badge";
+import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
+import { teamSkillAudienceLabel } from "@/lib/team-skill-list";
 import { Tab as UiTab, TabList, Tabs } from "@/components/ui/tabs";
 import { ResourceUsageDetails } from "@/components/settings/resource-usage";
 import { FeedbackPrefillPanel } from "@/components/agents/feedback-prefill-panel";
@@ -74,7 +84,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { SkillImportFindings, skillImportSummary } from "@/components/skill-import-findings";
 import { SkillCoachDraftPanel } from "@/components/skill-coach-draft-panel";
 import { requestSkillCoachDraft, type SkillCoachDraft } from "@/lib/skill-coach-api";
-import { ArrowLeft, ChevronRight, FileCode, FileText, Trash, X } from "@/components/icons";
+import { ArrowLeft, ChevronRight, FileCode, FileText, Trash } from "@/components/icons";
 import { Markdown } from "@/lib/md";
 import { clearFeedbackPrefill, type FeedbackPrefillHandoff } from "@/lib/feedback-candidates-api";
 import type { ResourceUsageResponse } from "@/lib/resource-usage";
@@ -82,6 +92,8 @@ import { skillVerificationState } from "@/lib/skill-verification";
 import type { CoachEditorPort, CoachEditorSnapshot } from "@/lib/coach-canvas-target";
 import type { CoachResourceReference } from "@/lib/coach-resource-editors";
 import { CharIconText } from "@/components/char-icon";
+
+import styles from "./skill-drawer.module.css";
 
 /* Drawer target: built-in/mine (skill name) or space-shared (team skill row). */
 export type SkillDrawerTarget =
@@ -124,14 +136,28 @@ interface Props {
   onTeamStateChanged?: () => void;
   /** "用对话修改" CTA (parent prefills composer and navigates). */
   onEditInChat?: (name: string) => void;
+  /** 打开团队版本: the parent opens the same-name Team Skill's drawer (Skills page FR16). */
+  onOpenTeamSkill?: (row: TeamSkillPublic) => void;
   /** Host may dismiss modal before leaving settings; standalone pages default to app router. */
   onNavigateAway?: (href: string) => void;
   /** skill-import batch 4: /me feedback_loop capability — off hides "让教练改";
    * server gate also returns 404, using the same bit on both sides; rendering an unusable action falsely promises execution. */
   coachEnabled?: boolean;
+  /**
+   * 团队技能 tab (Skills page S3 FR13): the team switch, the row's team actions and the 团队信息 block, for owners and
+   * administrators. Other pages leave it out and keep the per-user switch or the read-only state.
+   */
+  teamManage?: TeamManage;
   /** workflow_creator capability (/me capabilities) — off hides the entire team-status region
    * (review P2: otherwise flag-off shows an always-404 "提交到团队" button, violating zero behavior change). */
   workflowCreatorEnabled?: boolean;
+}
+
+export interface TeamManage {
+  onToggleTeam: (enabled: boolean) => void;
+  busy?: boolean;
+  /** The row menu's team actions without 复制为我的技能, which the drawer's copy bar already offers; shown as the head's ⋯ menu. */
+  actions: RowAction[];
 }
 
 function SkillErrorNotice({ error }: { error: ErrorPresentation }) {
@@ -191,10 +217,13 @@ function SkillDrawerInstance({
   teamRow,
   onTeamStateChanged,
   onEditInChat,
+  onOpenTeamSkill,
   onNavigateAway,
   coachEnabled,
   workflowCreatorEnabled,
+  teamManage,
 }: Props) {
+  const listDate = useListDate();
   const originalChatReference = useRef(chatReference);
   const captureEditor = useRef<() => CoachEditorSnapshot | null>(() => null);
   const tabIdentity = useId();
@@ -788,13 +817,13 @@ function SkillDrawerInstance({
       {saveErr ? <SkillErrorNotice error={saveErr} /> : null}
     </>
   ) : (
-    <div className="fileview-actions">
-      <button type="button" className="btn sec sm" disabled={saving || readOnly} onClick={onSave}>
+    <div className={styles.actions}>
+      <Button variant="secondary" size="sm" disabled={saving || readOnly} onClick={onSave}>
         {saving ? t("drawer.saving") : t("drawer.save")}
-      </button>
-      <button type="button" className="btn ghost sm" disabled={saving} onClick={cancelEdit}>
+      </Button>
+      <Button variant="ghost" size="sm" disabled={saving} onClick={cancelEdit}>
         {t("cancel")}
-      </button>
+      </Button>
       {saveErr ? <SkillErrorNotice error={saveErr} /> : null}
     </div>
   );
@@ -804,7 +833,7 @@ function SkillDrawerInstance({
   const enabled = target.kind === "skill" ? target.skill.enabled : target.skill.status === "enabled";
   const sizeBytes = (isTeam ? teamDetail?.size_bytes : detail?.size_bytes) ?? target.skill.size_bytes;
   const createdAt = target.kind === "skill" ? target.skill.created_at : (target.skill.created_at ?? null);
-  const sourceLabel = target.kind === "team" ? t("group.shared") : t(`source.${target.skill.source_type}` as Parameters<typeof t>[0]);
+  const sourceLabel = target.kind === "team" ? t("source.team") : t(`source.${target.skill.source_type}` as Parameters<typeof t>[0]);
   const deletable = target.kind === "skill" && target.skill.source_type !== "builtin" && !!onDelete;
 
   /* Both sources share detail UI (design brief §4.5 drawer is generic; team's previous description-only tab
@@ -853,23 +882,23 @@ function SkillDrawerInstance({
     const others = otherGroups.get(folder) ?? [];
     if (!listed.length && !others.length) return null;
     const row = (key: string, name: string, size: number, onClick: () => void, RowIcon: typeof FileText) => (
-      <button key={key} type="button" className="file-row" onClick={onClick}>
-        <span className="fi">
+      <button key={key} type="button" className={styles.fileRow} onClick={onClick}>
+        <span className={styles.fileIcon} aria-hidden>
           <RowIcon size={15} />
         </span>
-        <span className="fn">{name}</span>
-        <span className="fz">{formatByteSize(size)}</span>
-        <span className="fchev">
+        <span className={styles.fileName}>{name}</span>
+        <span className={styles.fileSize}>{formatByteSize(size)}</span>
+        <span className={styles.fileIcon} aria-hidden>
           <ChevronRight size={14} />
         </span>
       </button>
     );
     return (
-      <div className="fsec" key={`files-${folder}`}>
-        <div className="fsec-lab">
+      <div className={styles.fileSection} key={`files-${folder}`}>
+        <div className={styles.fileSectionLabel}>
           {folder || t("drawer.group_root")} · {listed.length + others.length}
         </div>
-        <div className="file-list">
+        <div className={styles.fileList}>
           {listed.map((f) => row(`list-${f.name}`, f.name, f.size, () => open(f.name), Icon))}
           {others.map((f) => row(`path-${f.path}`, f.name, f.size, () => void openPackageFile(f.path), f.path.endsWith(".py") ? FileCode : FileText))}
         </div>
@@ -882,48 +911,51 @@ function SkillDrawerInstance({
   if (target.kind === "skill" && onToggle) {
     headSwitch = (
       <Switch
-        className={`sw${enabled ? " on" : ""}`}
         checked={enabled}
         aria-label={t("toggle_aria", { name: title })}
         title={t("scope_user_tooltip")}
         onCheckedChange={(next) => onToggle(target.skill.name, next)}
-      >
-        <span className="knob" />
-      </Switch>
+      />
+    );
+  } else if (target.kind === "team" && (target.skill.approval || "approved") === "approved" && teamManage) {
+    // 团队技能 tab: the team switch, as on the row (Skills page S3 FR13).
+    headSwitch = (
+      <Switch
+        checked={enabled}
+        busy={teamManage.busy}
+        aria-label={t("team.switch_aria", { name: title })}
+        title={t("team.switch_tooltip")}
+        onCheckedChange={(next) => teamManage.onToggleTeam(next)}
+      />
     );
   } else if (target.kind === "team" && (target.skill.approval || "approved") === "approved" && onTeamPerUserToggle) {
     // Per-user switch (self only); team enable/disable in the 团队技能 tab /skills/team/ (admin governance).
     const perUserOn = target.skill.my_enabled !== false;
     headSwitch = (
       <Switch
-        className={`sw${perUserOn ? " on" : ""}`}
         checked={perUserOn}
         aria-label={t("toggle_aria", { name: title })}
         title={t("scope_user_tooltip")}
         onCheckedChange={(next) => onTeamPerUserToggle(target.skill, next)}
-      >
-        <span className="knob" />
-      </Switch>
+      />
     );
   } else if (target.kind === "team") {
+    // Read-only state for someone who cannot switch it here: approval first, then the team state.
     const appr = target.skill.approval || "approved";
-    headSwitch =
-      appr !== "approved" ? (
-        <span className={`ro-stat ${appr === "pending" ? "on" : "off"}`}>
-          <span className="d" />
-          {appr === "pending" ? t("team_status.pending") : t("team_status.rejected")}
-        </span>
-      ) : enabled ? (
-        <span className="ro-stat on">
-          <span className="d" />
-          {t("shared_ro_on")}
-        </span>
-      ) : (
-        <span className="ro-stat off">
-          <span className="d" />
-          {t("shared_ro_off")}
-        </span>
-      );
+    const [tone, label] =
+      appr === "pending"
+        ? (["warning", t("team_status.pending")] as const)
+        : appr !== "approved"
+          ? (["danger", t("team_status.rejected")] as const)
+          : enabled
+            ? (["positive", t("shared_ro_on")] as const)
+            : (["neutral", t("shared_ro_off")] as const);
+    headSwitch = (
+      <span className={styles.readState} data-state={tone}>
+        <StatusDot tone={tone} />
+        {label}
+      </span>
+    );
   }
 
   /* ── Team status (PRD §3.6 B): personal skill submit/withdraw/resubmit lifecycle (not rendered with flag off) ── */
@@ -933,6 +965,25 @@ function SkillDrawerInstance({
   // "用对话修改" CTA uses no backend (decision 4), retained with flag off; team status/submit require flag on (nonempty sync).
   if (isMineSource && (sync || onEditInChat)) {
     const stateLabel = sync ? t(`team_status.${sync.state}` as Parameters<typeof t>[0]) : "";
+    // Which copy this person's chats read (FR16): a personal Skill always hides the same-name Team Skill for its owner.
+    const state = sync?.state;
+    const whichCopy =
+      state === "synced"
+        ? t("team_status.which_copy.synced")
+        : state === "behind"
+          ? t("team_status.which_copy.behind", { action: t("team_status.action_update") })
+          : state === "pending" || state === "rejected"
+            ? t("team_status.which_copy.first_submission")
+            : state === "update_pending" || state === "update_rejected"
+              ? t("team_status.which_copy.update")
+              : state === "name_taken"
+                ? t("team_status.which_copy.name_taken")
+                : null;
+    const teamVersionRow =
+      sync?.row && (state === "synced" || state === "behind" || state === "update_pending" || state === "update_rejected" || state === "name_taken")
+        ? sync.row
+        : null;
+    const teamVersionDate = teamVersionRow?.updated_at ? (listDate(teamVersionRow.updated_at)?.label ?? null) : null;
     const rowId = sync?.row?.id;
     const actions: ReactNode[] = [];
     // A pending import cannot be shared (promote answers 409 skill_import_pending); the import bar above explains how to resolve it.
@@ -941,10 +992,10 @@ function SkillDrawerInstance({
       // Flag off: no status region / submit button, only "用对话修改".
     } else if (sync.state === "none") {
       actions.push(
-        <button
+        <Button
           key="submit"
-          type="button"
-          className="btn sec sm"
+          variant="secondary"
+          size="sm"
           disabled={teamBusy || editing || saving || !detail?.body_md || importBlocksSubmit}
           title={importBlocksSubmit ? t("team_status.submit_blocked_import_pending") : undefined}
           onClick={() =>
@@ -958,14 +1009,14 @@ function SkillDrawerInstance({
           }
         >
           {t("team_status.action_submit")}
-        </button>,
+        </Button>,
       );
     } else if (sync.state === "behind") {
       actions.push(
-        <button
+        <Button
           key="update"
-          type="button"
-          className="btn sec sm"
+          variant="secondary"
+          size="sm"
           disabled={teamBusy || editing || saving || !detail?.body_md || importBlocksSubmit}
           title={importBlocksSubmit ? t("team_status.submit_blocked_import_pending") : undefined}
           onClick={() =>
@@ -979,14 +1030,14 @@ function SkillDrawerInstance({
           }
         >
           {t("team_status.action_update")}
-        </button>,
+        </Button>,
       );
     } else if (sync.state === "rejected" || sync.state === "update_rejected") {
       actions.push(
-        <button
+        <Button
           key="resubmit"
-          type="button"
-          className="btn sec sm"
+          variant="secondary"
+          size="sm"
           disabled={teamBusy || editing || saving || !detail?.body_md || importBlocksSubmit}
           title={importBlocksSubmit ? t("team_status.submit_blocked_import_pending") : undefined}
           onClick={() =>
@@ -1000,7 +1051,7 @@ function SkillDrawerInstance({
           }
         >
           {t("team_status.action_resubmit")}
-        </button>,
+        </Button>,
       );
     }
     if (
@@ -1009,53 +1060,114 @@ function SkillDrawerInstance({
       rowId
     ) {
       actions.push(
-        <button
+        <Button
           key="withdraw"
-          type="button"
-          className="btn ghost sm"
+          variant="ghost"
+          size="sm"
           disabled={teamBusy}
           onClick={() => void runTeamAction(() => withdrawTeamSkill(rowId))}
         >
           {t("team_status.action_withdraw")}
-        </button>,
+        </Button>,
       );
     }
     teamStateBlock = (
-      <div
-        className="drawer-teamstate legacy-skill-drawer-team"
-      >
-        <div className="legacy-skill-drawer-team-row"
-        >
+      <div className={styles.team} data-testid="skill-drawer-team-state">
+        <div className={styles.teamRow}>
           {sync ? (
             <>
-              <span className="legacy-skill-drawer-team-label"
-              >
-                {t("team_status.label")}
-              </span>
+              <span className={styles.teamLabel}>{t("team_status.label")}</span>
               <span
                 title={sync.reason || undefined}
-                className={`legacy-skill-drawer-team-state${sync.state === "rejected" || sync.state === "update_rejected" ? " is-rejected" : ""}`}
+                className={`${styles.teamState}${sync.state === "rejected" || sync.state === "update_rejected" ? ` ${styles.rejected}` : ""}`}
               >
                 {stateLabel}
               </span>
             </>
           ) : null}
-          <span className="legacy-skill-drawer-grow" />
+          <span className={styles.grow} />
           {actions}
           {onEditInChat ? (
-            <button key="chat" type="button" className="btn ghost sm" onClick={() => leaveEditor(() => onEditInChat(skillName))}>
+            <Button key="chat" variant="ghost" size="sm" onClick={() => leaveEditor(() => onEditInChat(skillName))}>
               {t("team_status.action_edit_in_chat")}
-            </button>
+            </Button>
           ) : null}
         </div>
         {sync?.reason ? (
-          <div className="legacy-skill-drawer-team-reason">
+          <div className={styles.teamReason}>
             {t("team_status.reason_label")}: {sync.reason}
           </div>
         ) : null}
-        {sync ? <p className="drawer-note">{t("team_status.submit_hint")}</p> : null}
+        {whichCopy ? <p className={styles.note} data-testid="skill-which-copy">{whichCopy}</p> : null}
+        {teamVersionRow ? (
+          <div className={styles.teamRow} data-testid="skill-team-version">
+            <span className={styles.note}>
+              {teamVersionDate ? t("team_status.team_version", { date: teamVersionDate }) : null}
+            </span>
+            {onOpenTeamSkill ? (
+              <Button variant="ghost" size="sm" onClick={() => leaveEditor(() => onOpenTeamSkill(teamVersionRow))}>
+                {t("team_status.open_team_version")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {/* Submitting matters only until a team version exists. */}
+        {sync && (sync.state === "none" || sync.state === "pending" || sync.state === "rejected") ? (
+          <p className={styles.note}>{t("team_status.submit_hint")}</p>
+        ) : null}
         {teamErr ? <SkillErrorNotice error={teamErr} /> : null}
       </div>
+    );
+  }
+
+  /* ── 团队技能 tab: who the Skill reaches, its approval and its last change (Skills page S3 FR13) ── */
+  let teamInfoBlock: ReactNode = null;
+  if (target.kind === "team" && teamManage) {
+    const row = target.skill;
+    const approval = row.approval || "approved";
+    const approvedOn = listDate(row.approved_at);
+    const changedOn = listDate(row.last_changed_at);
+    const approver = row.approved_by_name?.trim();
+    const changer = row.last_changed_by_name?.trim();
+    const approvalText =
+      approval === "rejected"
+        ? t("team.info_rejected")
+        : approval === "pending"
+          ? t("team_status.pending")
+          : approvedOn
+            ? approver
+              ? t("team.info_approved_by", { name: approver, date: approvedOn.label })
+              : t("team.info_approved_on", { date: approvedOn.label })
+            : t("team.info_approved");
+    teamInfoBlock = (
+      <dl className={`${styles.team} ${styles.teamInfo}`} data-testid="skill-drawer-team-info">
+        {approval === "approved" ? (
+          <div>
+            <dt>{t("team.col_audience")}</dt>
+            <dd>
+              {teamSkillAudienceLabel(t, row)}
+            </dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>{t("team.info_approval")}</dt>
+          <dd>
+            {approvalText}
+            {approval === "approved" && row.candidate_state === "pending" ? ` · ${t("team.info_update_waiting")}` : null}
+          </dd>
+        </div>
+        {changedOn ? (
+          <div>
+            <dt>{t("team.col_updated")}</dt>
+            <dd>
+              {changer ? `${changer} · ` : null}
+              <time dateTime={changedOn.dateTime} title={changedOn.title}>
+                {changedOn.label}
+              </time>
+            </dd>
+          </div>
+        ) : null}
+      </dl>
     );
   }
 
@@ -1063,31 +1175,28 @@ function SkillDrawerInstance({
   let teamCopyBlock: ReactNode = null;
   if (target.kind === "team") {
     teamCopyBlock = (
-      <div
-        className="drawer-teamcopy legacy-skill-drawer-team"
-      >
-        <div className="legacy-skill-drawer-team-row"
-        >
+      <div className={styles.team} data-testid="skill-drawer-team-copy">
+        <div className={styles.teamRow}>
           {copyState === "confirm" ? (
             <>
-              <span className="legacy-skill-drawer-team-conflict">{t("team_status.copy_conflict")}</span>
-              <button type="button" className="btn sec sm" disabled={teamBusy} onClick={() => void doCopy(true)}>
+              <span className={styles.teamReason}>{t("team_status.copy_conflict")}</span>
+              <Button variant="secondary" size="sm" disabled={teamBusy} onClick={() => void doCopy(true)}>
                 {t("team_status.copy_overwrite")}
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => setCopyState("idle")}>
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setCopyState("idle")}>
                 {t("team_status.copy_cancel")}
-              </button>
+              </Button>
             </>
           ) : copyState === "done" ? (
-            <span className="legacy-skill-drawer-team-done">{t("team_status.copy_done")}</span>
+            <span className={styles.teamDone}>{t("team_status.copy_done")}</span>
           ) : (
-            <button type="button" className="btn sec sm" disabled={teamBusy} onClick={() => void doCopy(false)}>
+            <Button variant="secondary" size="sm" disabled={teamBusy} onClick={() => void doCopy(false)}>
               {t("team_status.action_copy")}
-            </button>
+            </Button>
           )}
         </div>
         {target.skill.rejected_reason ? (
-          <div className="legacy-skill-drawer-team-reason">
+          <div className={styles.teamReason}>
             {t("team_status.reason_label")}: {target.skill.rejected_reason}
           </div>
         ) : null}
@@ -1117,80 +1226,77 @@ function SkillDrawerInstance({
   } else if (err) {
     body = <SkillErrorNotice error={err} />;
   } else if (!loaded) {
-    body = (
-      <div className="drawer-loading">
-        <span className="spin" />
-        {t("loading")}
-      </div>
-    );
+    body = <LoadingSkeleton rows={3} label={t("loading")} />;
   } else if (fileView) {
     const isCode = fileView.path.endsWith(".py");
     body = (
       <>
-        <button type="button" className="fileview-back" onClick={() => leaveEditor(() => setFileView(null))}>
-          <ArrowLeft size={14} /> {t("drawer.back_to_files")}
-        </button>
-        <div className="fileview-top">
-          <span className="fi">{isCode ? <FileCode size={15} /> : <FileText size={15} />}</span>
-          <span className="fileview-name">{fileView.path}</span>
-          <span className="fileview-size">{formatByteSize(fileView.size)}</span>
+        <div>
+          <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => leaveEditor(() => setFileView(null))}>
+            {t("drawer.back_to_files")}
+          </Button>
+        </div>
+        <div className={styles.viewTop}>
+          <span className={styles.fileIcon} aria-hidden>{isCode ? <FileCode size={15} /> : <FileText size={15} />}</span>
+          <span className={styles.viewName}>{fileView.path}</span>
+          <span className={styles.viewSize}>{formatByteSize(fileView.size)}</span>
           {canEdit && !editing && !fileView.unavailable ? (
-            <button type="button" className="btn ghost sm" disabled={saving} onClick={() => beginEdit(fileView.path, fileView.content, fileView.content_sha256 ?? undefined)}>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => beginEdit(fileView.path, fileView.content, fileView.content_sha256 ?? undefined)}>
               {t("drawer.edit")}
-            </button>
+            </Button>
           ) : null}
-          {savedAt && !editing ? <span className="fileview-saved">{t("drawer.saved")}</span> : null}
+          {savedAt && !editing ? <span className={styles.saved}>{t("drawer.saved")}</span> : null}
         </div>
         {authoringEnabled && !editing ? (
-          <div className="fileview-actions">
+          <div className={styles.actions}>
             {renameTarget === null ? (
-              <button
-                type="button"
-                className="btn ghost sm"
+              <Button
+                variant="ghost"
+                size="sm"
                 disabled={saving}
                 // A folder-list file renames within its folder; a package file takes a new path from the Skill root.
                 onClick={() => setRenameTarget(fileView.packageFile ? fileView.path : fileView.path.slice(fileView.path.indexOf("/") + 1))}
               >
                 {t("drawer.rename_file")}
-              </button>
+              </Button>
             ) : (
               <>
-                <label>
-                  {fileView.packageFile ? t("drawer.file_path") : t("drawer.filename")}
-                  <input value={renameTarget} disabled={saving} onChange={(e) => setRenameTarget(e.target.value)} />
-                </label>
-                <button type="button" className="btn sec sm" disabled={saving || !renameTarget.trim()} onClick={() => void manageFile("rename")}>
+                <Field id={`${tabsId}-rename`} label={fileView.packageFile ? t("drawer.file_path") : t("drawer.filename")}>
+                  <Input mono size="sm" value={renameTarget} disabled={saving} onValueChange={setRenameTarget} />
+                </Field>
+                <Button variant="secondary" size="sm" disabled={saving || !renameTarget.trim()} onClick={() => void manageFile("rename")}>
                   {t("drawer.rename_file")}
-                </button>
-                <button type="button" className="btn ghost sm" disabled={saving} onClick={() => setRenameTarget(null)}>
+                </Button>
+                <Button variant="ghost" size="sm" disabled={saving} onClick={() => setRenameTarget(null)}>
                   {t("cancel")}
-                </button>
-                <span>{t("drawer.rename_hint")}</span>
+                </Button>
+                <span className={styles.actionsHint}>{t("drawer.rename_hint")}</span>
               </>
             )}
-            <button type="button" className="btn ghost sm" disabled={saving} onClick={() => void manageFile("delete")}>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => void manageFile("delete")}>
               {t("drawer.delete_file")}
-            </button>
+            </Button>
           </div>
         ) : null}
         {editing ? (
           <>
-            <textarea
+            <Textarea
+              mono
               aria-label={editingPath ?? ""}
               disabled={saving}
-              className="fileview-body"
+              rows={14}
               value={draft}
               spellCheck={false}
-              onChange={(e) => setDraft(e.target.value)}
+              onValueChange={setDraft}
             />
             {editBar(() => void saveFile())}
           </>
         ) : fileView.unavailable === "binary" ? (
-          <div className="drawer-note">{t("drawer.file_not_text", { mime: fileView.mime })}</div>
+          <p className={styles.note}>{t("drawer.file_not_text", { mime: fileView.mime })}</p>
         ) : fileView.unavailable === "too_large" ? (
-          <div className="drawer-note">{t("drawer.file_too_large")}</div>
+          <p className={styles.note}>{t("drawer.file_too_large")}</p>
         ) : (
-          <pre className="fileview-body">{fileView.content}</pre>
+          <pre className={styles.fileBody}>{fileView.content}</pre>
         )}
       </>
     );
@@ -1198,24 +1304,18 @@ function SkillDrawerInstance({
     body = editing ? (
       <>
         {hosted ? (
-          <label className="settings-field legacy-skill-drawer-body-field">
-            <span className="settings-field__label">{t("drawer.body_label")}</span>
-            <textarea
-              disabled={saving}
-              className="settings-input legacy-skill-drawer-body"
-              rows={8}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-          </label>
+          <Field id={`${tabsId}-body`} label={t("drawer.body_label")}>
+            <Textarea disabled={saving} rows={8} value={draft} onValueChange={setDraft} />
+          </Field>
         ) : (
-          <textarea
+          <Textarea
+            mono
             aria-label={editingPath ?? ""}
             disabled={saving}
-            className="fileview-body"
+            rows={14}
             value={draft}
             spellCheck={false}
-            onChange={(e) => setDraft(e.target.value)}
+            onValueChange={setDraft}
           />
         )}
         {editBar(() => void saveBody())}
@@ -1244,29 +1344,29 @@ function SkillDrawerInstance({
           />
         ) : null}
         {canEdit ? (
-          <div className="fileview-top">
-            <span className="fileview-name">SKILL.md</span>
-            <span className="fileview-size" />
-            <button type="button" className="btn ghost sm" disabled={saving} onClick={() => beginEdit("SKILL.md", bodyRaw, detailRevision)}>
+          <div className={styles.viewTop}>
+            <span className={styles.viewName}>SKILL.md</span>
+            <span className={styles.viewSize} />
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => beginEdit("SKILL.md", bodyRaw, detailRevision)}>
               {t("drawer.edit")}
-            </button>
-            {savedAt ? <span className="fileview-saved">{t("drawer.saved")}</span> : null}
+            </Button>
+            {savedAt ? <span className={styles.saved}>{t("drawer.saved")}</span> : null}
           </div>
         ) : null}
         {bodyMd ? (
-          <div className="dmd">
+          <div className={styles.markdown}>
             <Markdown markdown={bodyMd} />
           </div>
         ) : (
-          <div className="drawer-note">{t("drawer.body_empty")}</div>
+          <p className={styles.note}>{t("drawer.body_empty")}</p>
         )}
       </>
     );
   } else if (tab === "trig") {
-    body = !triggerExamples.length ? <div className="drawer-note">{t("drawer.trig_empty")}</div> : (
-      <div className="trig-list">
+    body = !triggerExamples.length ? <p className={styles.note}>{t("drawer.trig_empty")}</p> : (
+      <div className={styles.examples}>
         {triggerExamples.map((ex) => (
-          <div key={ex} className="trig">
+          <div key={ex} className={styles.example}>
             {ex}
           </div>
         ))}
@@ -1277,7 +1377,7 @@ function SkillDrawerInstance({
       <>
         {authoringEnabled ? (
           <form
-            className="fileview-actions"
+            className={styles.actions}
             onSubmit={(event) => {
               event.preventDefault();
               const path = newKind === "other" ? newFilename.trim() : `${newKind}/${newFilename.trim()}`;
@@ -1286,27 +1386,27 @@ function SkillDrawerInstance({
               beginEdit(path, "", detailRevision);
             }}
           >
-            <label>
-              {t("drawer.file_kind")}
-              <select value={newKind} onChange={(e) => setNewKind(e.target.value as SkillFileChange["kind"] | "other")}>
+            <Field id={`${tabsId}-new-kind`} label={t("drawer.file_kind")}>
+              <Select size="sm" value={newKind} onValueChange={(value) => setNewKind(value as SkillFileChange["kind"] | "other")}>
                 <option value="references">{t("drawer.group_references")}</option>
                 <option value="scripts">{t("drawer.group_scripts")}</option>
                 <option value="evals">{t("drawer.group_evals")}</option>
                 <option value="other">{t("drawer.file_kind_other")}</option>
-              </select>
-            </label>
-            <label>
-              {newKind === "other" ? t("drawer.file_path") : t("drawer.filename")}
-              <input
+              </Select>
+            </Field>
+            <Field id={`${tabsId}-new-name`} label={newKind === "other" ? t("drawer.file_path") : t("drawer.filename")}>
+              <Input
+                mono
+                size="sm"
                 required
                 value={newFilename}
                 placeholder={newKind === "other" ? "assets/example.json" : "nested/example.md"}
-                onChange={(e) => setNewFilename(e.target.value)}
+                onValueChange={setNewFilename}
               />
-            </label>
-            <button type="submit" className="btn sec sm" disabled={saving || !newFilename.trim()}>
+            </Field>
+            <Button type="submit" variant="secondary" size="sm" disabled={saving || !newFilename.trim()}>
               {t("drawer.create_file")}
-            </button>
+            </Button>
           </form>
         ) : null}
         {fileErr ? <SkillErrorNotice error={fileErr} /> : null}
@@ -1319,20 +1419,15 @@ function SkillDrawerInstance({
       </>
     );
   } else if (tab === "evals") {
-    body = !hasEvals ? <div className="drawer-note">{t("drawer.evals_empty")}</div> : (
+    body = !hasEvals ? <p className={styles.note}>{t("drawer.evals_empty")}</p> : (
       <>
-        <div className="drawer-note legacy-skill-drawer-evals-note">
-          {t("drawer.evals_count", { count: evalsCount })}
-        </div>
+        <p className={styles.note}>{t("drawer.evals_count", { count: evalsCount })}</p>
         {evalsErr ? (
           <SkillErrorNotice error={evalsErr} />
         ) : evalsContent === null ? (
-          <div className="drawer-loading">
-            <span className="spin" />
-            {t("loading")}
-          </div>
+          <LoadingSkeleton rows={2} label={t("loading")} />
         ) : (
-          <pre className="fileview-body">{evalsContent}</pre>
+          <pre className={styles.fileBody}>{evalsContent}</pre>
         )}
       </>
     );
@@ -1342,96 +1437,98 @@ function SkillDrawerInstance({
   const badges: ReactNode[] = [];
   if (target.kind === "team") {
     badges.push(
-      <span key="from" className="sbadge from">
+      <Badge key="from" tone="neutral" size="sm">
         {t("badge_from", {
           name: teamSkillOwnerName(target.skill, ownerFallback),
         })}
-      </span>,
+      </Badge>,
     );
     // A badge only when a check produced a result (PRD FR17): never 未验证 for a Skill nobody checked.
     const verification = skillVerificationState((teamDetail ?? target.skill).verdict);
     if (verification === "verified") {
       badges.push(
-        <span key="v" className="sbadge verified">
+        <Badge key="v" tone="positive" size="sm">
           <CharIconText ch="✓">{t("badge_verified")}</CharIconText>
-        </span>,
+        </Badge>,
       );
     } else if (verification === "check_failed") {
       badges.push(
-        <span key="v" className="sbadge unverified is-rejected">
+        <Badge key="v" tone="danger" size="sm">
           {t("badge_check_failed")}
-        </span>,
+        </Badge>,
       );
     }
   }
 
   const content = (
     <>
-      {hosted ? (headSwitch ? <CanvasToolbarActions>{headSwitch}</CanvasToolbarActions> : null) : <div className="drawer-head">
-        <div className="drawer-toprow">
-          <h2 className="drawer-title">{title}</h2>
-          <div className="drawer-headctrls">
-            {headSwitch}
-            {deletable ? (
-              <button
-                type="button"
-                className="srow-ib danger"
-                title={t("delete_title")}
-                aria-label={`${t("delete_title")} ${title}`}
-                onClick={() =>
-                  leaveEditor(() => {
-                    if (target.kind === "skill") onDelete!(target.skill);
-                  })
-                }
-              >
-                <Trash size={15} />
-              </button>
+      {hosted ? (headSwitch ? <CanvasToolbarActions>{headSwitch}</CanvasToolbarActions> : null) : (
+        <>
+          {/* The Dialog head holds the title and Close; the meta line and the Skill's controls come next (S4 §2.1). */}
+          <div className={styles.head}>
+            <span className={styles.meta} data-testid="skill-drawer-meta">
+              <span className={styles.slug}>{skillName}</span>
+              <span aria-hidden>·</span>
+              <span>{sourceLabel}</span>
+              {target.kind === "skill" && target.skill.version ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>v{target.skill.version}</span>
+                </>
+              ) : null}
+              {sizeBytes ? (
+                <>
+                  <span aria-hidden>·</span>
+                  {/* A personal Skill's size reads in MB, as the storage line and the upload limits do. */}
+                  <span>{isMineSource ? formatMegabytes(sizeBytes) : formatByteSize(sizeBytes)}</span>
+                </>
+              ) : null}
+              {createdAt ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{t("drawer.created_at", { date: formatDateYMD(createdAt) })}</span>
+                </>
+              ) : null}
+            </span>
+            {headSwitch || (target.kind === "team" && teamManage?.actions.length) || deletable ? (
+              <span className={styles.controls}>
+                {headSwitch}
+                {target.kind === "team" && teamManage?.actions.length ? (
+                  <RowActionsMenu label={t("more_actions_for", { name: title })} actions={teamManage.actions} />
+                ) : null}
+                {deletable ? (
+                  <IconButton
+                    tone="danger"
+                    label={`${t("delete_title")} ${title}`}
+                    icon={<Trash size={15} />}
+                    onClick={() =>
+                      leaveEditor(() => {
+                        if (target.kind === "skill") onDelete!(target.skill);
+                      })
+                    }
+                  />
+                ) : null}
+              </span>
             ) : null}
-            <button type="button" className="drawer-x" aria-label={t("drawer.close")} onClick={close}>
-              <X size={15} />
-            </button>
           </div>
-        </div>
-        <div className="drawer-metaline">
-          <span className="dm-slug">{skillName}</span>
-          <span>·</span>
-          <span>{sourceLabel}</span>
-          {target.kind === "skill" && target.skill.version ? (
-            <>
-              <span>·</span>
-              <span>v{target.skill.version}</span>
-            </>
-          ) : null}
-          {sizeBytes ? (
-            <>
-              <span>·</span>
-              <span>{formatByteSize(sizeBytes)}</span>
-            </>
-          ) : null}
-          {createdAt ? (
-            <>
-              <span>·</span>
-              <span>{t("drawer.created_at", { date: formatDateYMD(createdAt) })}</span>
-            </>
-          ) : null}
-        </div>
-        {badges.length ? <div className="drawer-badges">{badges}</div> : null}
-      </div>}
+          {badges.length ? <div className={styles.badges}>{badges}</div> : null}
+        </>
+      )}
 
       {importStatus === "pending" || importStatus === "overridden" ? (
-        <div className={`imp-bar${importStatus === "pending" ? " pend" : " ovr"}`}>
-          <div className="imp-bar-t">
+        <div className={`${styles.importBar}${importStatus === "pending" ? ` ${styles.pending}` : ""}`} data-testid="skill-import-bar">
+          <div className={styles.importTitle}>
             {importStatus === "pending" ? ti("drawer_pending_title") : ti("drawer_overridden_title")}
           </div>
-          <div className="imp-bar-d">
+          <div className={styles.importText}>
             {importStatus === "pending" ? ti("drawer_pending_desc") : ti("drawer_overridden_desc")}
           </div>
           {(importStatus === "pending" || importStatus === "overridden") && canEdit ? (
-            <div className="imp-bar-actions">
+            <div className={styles.importActions}>
               {coachEnabled ? (
-                <button
-                  type="button"
-                  className="btn pri sm"
+                <Button
+                  variant="primary"
+                  size="sm"
                   disabled={!loaded || coachBusy}
                   // Panel renders only on "说明" outside editing mode; without switching there, requests still run but panel stays hidden,
                   // consuming one of this button's 3 daily uses even when successful output is unseen (review P1-3).
@@ -1444,11 +1541,11 @@ function SkillDrawerInstance({
                   }
                 >
                   {coachBusy ? tc("asking") : tc("ask")}
-                </button>
+                </Button>
               ) : null}
-              <button
-                type="button"
-                className={coachEnabled ? "btn sec sm" : "btn pri sm"}
+              <Button
+                variant={coachEnabled ? "secondary" : "primary"}
+                size="sm"
                 // Do not open editor before details return; draft would be empty, so saving clears the body (review P2-1).
                 disabled={!loaded}
                 onClick={() =>
@@ -1462,58 +1559,55 @@ function SkillDrawerInstance({
                 }
               >
                 {ti("go_edit")}
-              </button>
+              </Button>
               {importStatus === "pending" ? (
-                <button type="button" className="btn ghost sm" disabled={overriding} onClick={() => void doOverride()}>
+                <Button variant="ghost" size="sm" disabled={overriding} onClick={() => void doOverride()}>
                   {overriding ? ti("override_busy") : ti("override")}
-                </button>
+                </Button>
               ) : null}
             </div>
           ) : null}
           {detail?.import_report ? (
             <>
-              <p className="imp-verdict">{skillImportSummary(detail.import_report, ti)}</p>
+              <p className={styles.importVerdict}>{skillImportSummary(detail.import_report, ti)}</p>
               <SkillImportFindings report={detail.import_report} locale={locale} />
             </>
           ) : null}
         </div>
       ) : null}
-      {coachErr ? (
-        <div className="imp-bar-err">
-          <SkillErrorNotice error={coachErr} />
-        </div>
-      ) : null}
+      {coachErr ? <SkillErrorNotice error={coachErr} /> : null}
 
       {(isTeam ? teamDetail?.script_execution : detail?.script_execution) === "disabled" ? (
-        <div className="drawer-note">{t("drawer.execution_disabled")}</div>
+        <p className={styles.note}>{t("drawer.execution_disabled")}</p>
       ) : null}
-      {isMineSource ? <p className="drawer-note">{t("drawer.personal_usage")}</p> : null}
+      {isMineSource ? <p className={styles.note}>{t("drawer.personal_usage")}</p> : null}
       {target.kind === "team" &&
       canEdit &&
       (teamDetail?.approval ?? target.skill.approval) === "approved" &&
       (teamDetail?.visibility ?? target.skill.visibility) === "team_wide" ? (
-        <div className="drawer-note">{t("drawer.team_live_edit_hint")}</div>
+        <p className={styles.note}>{t("drawer.team_live_edit_hint")}</p>
       ) : null}
+      {teamInfoBlock}
       {teamStateBlock}
       {teamCopyBlock}
 
       {!isTeam && detail?.allowed_tools.length ? (
-        <div className="drawer-toolrow">
+        <div className={styles.tools}>
           {/* ⚠ Say "使用的工具", never "允许": allowed_tools is declarative, not enforced (audit §3-4). */}
-          <span className="tl-lab">{t("drawer.tools_label")}</span>
+          <span className={styles.toolsLabel}>{t("drawer.tools_label")}</span>
           {detail.allowed_tools.map((tool) => (
-            <span key={tool} className="tool-chip">
+            <Badge key={tool} tone="outline" size="sm" className={styles.tool}>
               {tool}
-            </span>
+            </Badge>
           ))}
         </div>
       ) : null}
 
       {tabs.length > 1 && !fileView ? (
         <Tabs value={tab} onValueChange={(id) => leaveEditor(() => setTab(id))} idBase={tabsId}>
-          <TabList appearance={hosted ? "segmented" : "underline"} className="drawer-tabs" aria-label={title}>
+          <TabList appearance={hosted ? "segmented" : "underline"} aria-label={title}>
             {tabs.map(({ id, label }) => (
-              <UiTab key={id} value={id} aria-controls={`${tabsId}-tabpanel`} className={tab === id ? "on" : ""}>
+              <UiTab key={id} value={id} aria-controls={`${tabsId}-tabpanel`}>
                 {label}
               </UiTab>
             ))}
@@ -1525,7 +1619,7 @@ function SkillDrawerInstance({
         id={tabs.length > 1 && !fileView ? `${tabsId}-tabpanel` : undefined}
         role={tabs.length > 1 && !fileView ? "tabpanel" : undefined}
         aria-labelledby={tabs.length > 1 && !fileView ? `${tabsId}-tab-${tab}` : undefined}
-        className="drawer-body"
+        className={styles.panel}
       >
         {saveErr && !editing ? <SkillErrorNotice error={saveErr} /> : null}
         {body}
@@ -1534,10 +1628,10 @@ function SkillDrawerInstance({
       {confirmDialog}
     </>
   );
-  return hosted ? <section className="sset legacy-skill-drawer-hosted" aria-label={title}>{content}</section> : (
-    <DialogShell presentation="center" onClose={close} label={title} mount="inline" backdropClassName="drawer-scrim" panelClassName="drawer">
-      {content}
-    </DialogShell>
+  return hosted ? <section className={styles.hosted} aria-label={title}>{content}</section> : (
+    <Dialog variant="drawer" width={560} title={title} closeLabel={t("drawer.close")} onClose={close}>
+      <div className={styles.drawer}>{content}</div>
+    </Dialog>
   );
 }
 

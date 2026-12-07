@@ -214,11 +214,13 @@ describe("1e 带 · 与既有披露面的边界", () => {
     expect(band).toBeTruthy();
     expect(container.textContent).toContain("我先看下数据结构……");
 
-    // Chat running state R1.9: the prose a step followed is a note inside the band (its place in time), not text
-    //   above it. Mutation: stop folding (leave the segment in the text flow) → the note is missing; this fails.
-    const note = band!.querySelector('[data-row-kind="note"]');
-    expect(note?.textContent).toContain("我先看下数据结构……");
-    expect(container.querySelectorAll(".lead-narrative-md")).toHaveLength(0);
+    // Chat running state R1.9 (revised 2026-12-06): Lead's prose before the first step stays as text above the
+    //   band. Mutation: fold it into the band as a note again → the text flow loses it; this fails.
+    expect(band!.querySelector('[data-row-kind="note"]')).toBeNull();
+    const prose = container.querySelectorAll(".lead-narrative-md");
+    expect(prose).toHaveLength(1);
+    expect(prose[0].textContent).toContain("我先看下数据结构……");
+    expect(prose[0].compareDocumentPosition(band!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   /**

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -7,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { catalogText, expectRefreshedGlyph } from "@/__tests__/catalog-glyph";
+import { followHistoryWrites } from "@/__tests__/helpers/location-search-params";
 import { renderIntl } from "@/__tests__/intl-render";
 import { chooseRowAction, menuItemNames, openRowMenu } from "@/__tests__/row-actions";
 import {
@@ -18,9 +19,18 @@ import {
   previewSkillImpact,
   type SkillSummaryDTO,
 } from "@/lib/api";
+import { BYTES_PER_MB } from "@/lib/format";
 import { deleteTeamSkill, listTeamSkills } from "@/lib/workflow-solidify-api";
+import { fetchMe } from "@/lib/auth-api";
 import { SkillsSettingsContent } from "./skills-settings-content";
 
+vi.mock("next/navigation", async () => (await import("@/__tests__/helpers/location-search-params")).navigationMock());
+// The page writes its address through the history API; the mock above re-renders on those writes, as Next.js does.
+let restoreHistory: () => void = () => undefined;
+beforeEach(() => {
+  restoreHistory = followHistoryWrites();
+});
+afterEach(() => restoreHistory());
 vi.mock("@/lib/api", () => ({
   deleteSkill: vi.fn(),
   fetchSkills: vi.fn(),
@@ -42,10 +52,9 @@ vi.mock("@/lib/auth-api", () => ({
     is_team_admin: false,
   }),
 }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("@/lib/use-app-router", () => ({
-  useAppRouter: () => ({
-    push: vi.fn(),
-  }),
+  useAppRouter: () => router,
 }));
 vi.mock("@/components/skill-upload-modal", () => ({
   SkillUploadModal: () => null,
@@ -115,13 +124,22 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     return analysisGroup as HTMLButtonElement;
   }
 
+  it("offers 新建技能 in the page head before the list has loaded", () => {
+    vi.mocked(fetchSkills).mockReturnValue(new Promise(() => undefined));
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    renderIntl(<SkillsSettingsContent />);
+
+    expect(screen.getByRole("button", { name: "新建技能" })).toBeTruthy();
+  });
+
   it("keeps built-in groups collapsed until the user asks for them", async () => {
     const analysisGroup = await renderLoadedSkills({ expandAnalysis: false });
 
     expect(analysisGroup.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("示例分析技能")).toBeNull();
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索技能名称或描述…" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索技能" }), {
       target: { value: "示例分析" },
     });
     expect(await screen.findByText("示例分析技能")).toBeTruthy();
@@ -147,29 +165,30 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     expect(toggle).toBeTruthy();
     fireEvent.click(toggle!);
 
-    const guides = screen.getByRole("region", { name: "方法与写作参考" });
-    const creation = screen.getByRole("region", { name: "基础文档生成" });
-    const exports = screen.getByRole("region", { name: "已有报告导出" });
-    expect(within(guides).getByText("Presentation guide")).toBeTruthy();
-    expect(within(creation).getByText("Basic presentation")).toBeTruthy();
-    expect(within(exports).getByText("Report presentation")).toBeTruthy();
-    expect(within(exports).queryByText("Personal export")).toBeNull();
+    const groupBody = () => screen.getByRole("button", { name: /文档与导出/, expanded: true }).closest("tbody") as HTMLElement;
+    const order = within(groupBody()).getAllByRole("row").map((row) => row.textContent ?? "");
+    const at = (text: string) => order.findIndex((line) => line.includes(text));
+    expect(at("方法与写作参考")).toBeLessThan(at("Presentation guide"));
+    expect(at("Presentation guide")).toBeLessThan(at("基础文档生成"));
+    expect(at("基础文档生成")).toBeLessThan(at("Basic presentation"));
+    expect(at("Basic presentation")).toBeLessThan(at("已有报告导出"));
+    expect(at("已有报告导出")).toBeLessThan(at("Report presentation"));
+    expect(within(groupBody()).queryByText("Personal export")).toBeNull();
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索技能名称或描述…" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索技能" }), {
       target: { value: "existing report" },
     });
-    expect(screen.queryByRole("region", { name: "方法与写作参考" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "基础文档生成" })).toBeNull();
-    const report = screen.getByRole("region", { name: "已有报告导出" });
-    const catalogGroup = report.closest(".sgroup")! as HTMLElement;
-    fireEvent.click(within(catalogGroup).getByRole("button", { name: "全部停用" }));
+    expect(within(groupBody()).queryByText("方法与写作参考")).toBeNull();
+    expect(within(groupBody()).queryByText("基础文档生成")).toBeNull();
+    expect(within(groupBody()).getByText("已有报告导出")).toBeTruthy();
+    fireEvent.click(within(groupBody()).getByRole("button", { name: "全部停用 文档与导出" }));
     await waitFor(() => expect(patchSkillsBulk).toHaveBeenCalledWith([{ name: "canvas-pptx", enabled: false }]));
   });
 
   it("does not open details when the per-user switch is toggled", async () => {
     await renderLoadedSkills();
 
-    const toggle = screen.getByRole("switch", { name: "启停 示例分析技能" });
+    const toggle = screen.getByRole("switch", { name: "示例分析技能，只影响你自己的对话" });
     toggle.focus();
     fireEvent.click(toggle);
 
@@ -181,17 +200,13 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     expect(screen.queryByTestId("skill-drawer")).toBeNull();
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("switch", { name: "启停 示例分析技能" }),
+        screen.getByRole("switch", { name: "示例分析技能，只影响你自己的对话" }),
       ),
     );
   });
 
   it("targets a Team Skill preference by stable id", async () => {
-    vi.mocked(fetchSkills).mockResolvedValue({
-      builtin: [],
-      user_upload: [{ ...sampleSkill, name: "same-name", title: "个人同名", source_type: "user_upload" }],
-      user_generated: [],
-    });
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [], user_generated: [] });
     vi.mocked(listTeamSkills).mockResolvedValue({
       items: [{
         id: "oskill_team",
@@ -221,7 +236,7 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     });
 
     renderIntl(<SkillsSettingsContent />);
-    fireEvent.click(await screen.findByRole("switch", { name: "启停 团队同名" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "团队同名，只影响你自己的对话" }));
 
     await waitFor(() => expect(patchSkill).toHaveBeenCalledWith("same-name", {
       enabled: false,
@@ -247,7 +262,7 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     });
 
     renderIntl(<SkillsSettingsContent />);
-    const toggle = await screen.findByRole("switch", { name: "启停 团队关闭的技能" });
+    const toggle = await screen.findByRole("switch", { name: "团队关闭的技能，只影响你自己的对话" });
 
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.getAttribute("aria-disabled")).toBe("true");
@@ -306,7 +321,7 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     });
 
     renderIntl(<SkillsSettingsContent />);
-    fireEvent.click(await screen.findByRole("switch", { name: "启停 受保护团队技能" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "受保护团队技能，只影响你自己的对话" }));
 
     await waitFor(() => expect(previewSkillImpact).toHaveBeenCalledWith("guarded-team", {
       action: "patch",
@@ -370,7 +385,7 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     const analysisGroup = (await screen.findAllByRole("button", { name: /分析方法/ }))
       .find((button) => button.hasAttribute("aria-expanded"));
     if (analysisGroup?.getAttribute("aria-expanded") === "false") fireEvent.click(analysisGroup);
-    fireEvent.click(await screen.findByRole("switch", { name: "启停 示例分析技能" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "示例分析技能，只影响你自己的对话" }));
 
     expect(await screen.findByText("2 个当前智能体")).toBeTruthy();
     expect(patchSkill).not.toHaveBeenCalled();
@@ -431,18 +446,20 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     expect(vi.mocked(deleteSkill).mock.calls[0][1]?.impactToken).toBe("delete-impact-token");
   });
 
-  it("exposes one detail entry per skill row", async () => {
+  it("exposes one detail entry per skill row, named with its title and description", async () => {
     await renderLoadedSkills();
 
-    expect(
-      screen.getAllByRole("button", { name: "详情 示例分析技能" }),
-    ).toHaveLength(1);
+    const open = screen.getAllByRole("button", { name: /^示例分析技能/ });
+    expect(open).toHaveLength(1);
+    expect(open[0].textContent).toContain("用于验证技能列表交互");
+    fireEvent.click(open[0]);
+    expect((await screen.findByTestId("skill-drawer")).textContent).toBe("sample-analysis");
   });
 
   it("does not collapse the group when a bulk action is used", async () => {
     await renderLoadedSkills();
 
-    fireEvent.click(screen.getByRole("button", { name: "全部停用" }));
+    fireEvent.click(screen.getByRole("button", { name: "全部停用 分析方法" }));
 
     await waitFor(() =>
       expect(patchSkillsBulk).toHaveBeenCalledWith([
@@ -473,14 +490,14 @@ describe("SkillsSettingsContent interaction boundaries", () => {
       .find((button) => button.hasAttribute("aria-expanded")) as HTMLButtonElement;
     if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group);
 
-    fireEvent.click(await screen.findByRole("button", { name: "全部停用" }));
+    fireEvent.click(await screen.findByRole("button", { name: "全部停用 分析方法" }));
     const dialog = await screen.findByRole("dialog", { name: "同时停用骨架技能？" });
     expect(dialog.textContent).toContain("「分析方法」中包括骨架能力 「分析方法论骨架」");
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "同时停用骨架技能？" })).toBeNull());
     expect(patchSkillsBulk).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "全部停用" }));
+    fireEvent.click(screen.getByRole("button", { name: "全部停用 分析方法" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "同时停用骨架技能？" })).getByRole("button", { name: "仍要全部停用" }));
     await waitFor(() => expect(patchSkillsBulk).toHaveBeenCalledWith([
       { name: "sample-analysis", enabled: false },
@@ -506,8 +523,8 @@ describe("SkillsSettingsContent interaction boundaries", () => {
     window.history.replaceState({}, "", "/skills/?from_agent=osa_1&dependency=sample-analysis");
     await renderLoadedSkills({ expandAnalysis: false });
 
-    expect(screen.getByText("正在筛选必要依赖“sample-analysis”相关的 Skill。")).toBeTruthy();
-    expect(screen.getByRole("searchbox", { name: "搜索技能名称或描述…" }).getAttribute("value")).toBe("sample-analysis");
+    expect(screen.getByText("正在筛选必要依赖“sample-analysis”相关的技能。")).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "搜索技能" }).getAttribute("value")).toBe("sample-analysis");
     expect(screen.getByText("示例分析技能")).toBeTruthy();
     expect(screen.getByRole("link", { name: /返回智能体详情/ }).getAttribute("href")).toContain("id=osa_1");
   });
@@ -616,36 +633,6 @@ describe("team skill row “⋯” menu", () => {
   });
 });
 
-describe("SkillsSettingsContent verified badge glyph", () => {
-  afterEach(() => {
-    cleanup();
-    vi.clearAllMocks();
-  });
-
-  it("renders ✓ before the verified label", async () => {
-    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [], user_generated: [] });
-    vi.mocked(listTeamSkills).mockResolvedValue({
-      items: [{
-        id: "oskill_verified",
-        name: "verified-skill",
-        display_name: "已验证技能",
-        description: "团队 Skill",
-        visibility: "team_wide",
-        status: "enabled",
-        verdict: "pass",
-        size_bytes: 10,
-        approval: "approved",
-        my_enabled: true,
-      }],
-    });
-
-    renderIntl(<SkillsSettingsContent />);
-    const message = catalogText("zh-CN", "skills_page.badge_verified");
-    const badge = (await screen.findAllByText((_, el) => el?.classList.contains("verified") === true && el.classList.contains("sbadge")))[0];
-    expectRefreshedGlyph(badge, "✓", "start", message);
-  });
-});
-
 describe("SkillsSettingsContent verification badge only after a check (PRD FR17)", () => {
   afterEach(() => {
     cleanup();
@@ -669,7 +656,7 @@ describe("SkillsSettingsContent verification badge only after a check (PRD FR17)
     } as never);
 
     renderIntl(<SkillsSettingsContent />);
-    const rowOf = async (title: string) => (await screen.findByText(title)).closest(".srow") as HTMLElement;
+    const rowOf = async (title: string) => (await screen.findByText(title)).closest("tr") as HTMLElement;
 
     expect(within(await rowOf("通过的技能")).getByText("已验证")).toBeTruthy();
     expect(within(await rowOf("没通过的技能")).getByText("检查未通过")).toBeTruthy();
@@ -710,5 +697,188 @@ describe("SkillsSettingsContent ?skill= deep link (PRD FR21)", () => {
     const banner = await screen.findByTestId("skill-deep-link-missing");
     expect(banner.textContent).toContain("oskill_gone");
     expect(screen.queryByTestId("skill-drawer")).toBeNull();
+  });
+});
+
+describe("SkillsSettingsContent 全部技能 structure (Skills page S2)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    window.history.replaceState({}, "", "/skills/");
+  });
+
+  const team = (extra: Record<string, unknown>) => ({
+    id: "oskill_slides", name: "bowhead-slides", display_name: "团队版演示", description: "团队 Skill", visibility: "team_wide",
+    status: "enabled", verdict: null, size_bytes: 10, approval: "approved", my_enabled: true, created_by: "user_1",
+    approved_sha256: "sha-approved", updated_at: "2026-11-22T08:00:00Z", ...extra,
+  });
+
+  it("lists a personal Skill and its own Team Skill as one row with the team status (D4)", async () => {
+    const own = { ...sampleSkill, name: "bowhead-slides", title: "Bowhead slides", source_type: "user_upload", content_sha256: "sha-approved" } as SkillSummaryDTO;
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [own], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [team({})] } as never);
+
+    renderIntl(<SkillsSettingsContent />);
+    const row = (await screen.findByText("Bowhead slides")).closest("tr") as HTMLElement;
+
+    expect(within(row).getByText("已同步到团队")).toBeTruthy();
+    expect(screen.queryByText("团队版演示")).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "团队共享给我" })).toBeNull();
+  });
+
+  it("lists the settings assistant's Skills read-only at the end, with the administrator's link", async () => {
+    vi.mocked(fetchMe).mockResolvedValueOnce({ id: "user_1", email: "owner@example.com", display_name: "Owner", is_team_admin: true } as never);
+    vi.mocked(fetchSkills).mockResolvedValue({
+      builtin: [sampleSkill, { ...sampleSkill, name: "settings-configuration", title: "修改支持的设置", category: "platform" }],
+      user_upload: [],
+      user_generated: [],
+    });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    renderIntl(<SkillsSettingsContent />);
+    const toggle = await screen.findByRole("button", { name: /系统设置助手专用/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const group = toggle.closest("tbody") as HTMLElement;
+    expect(group.getAttribute("data-group")).toBe("settings_agent");
+    expect(within(group).getByText("1 个 · 只读")).toBeTruthy();
+    const link = await within(group).findByRole("link", { name: "内置智能体 › 系统设置助手" });
+    expect(link.getAttribute("href")).toBe("/agents/manage/builtin/configuration-agent/");
+
+    fireEvent.click(toggle);
+    const row = (await within(group).findByText("修改支持的设置")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("只读")).toBeTruthy();
+    expect(within(row).queryByRole("switch")).toBeNull();
+    expect(within(group).queryByRole("button", { name: /全部停用/ })).toBeNull();
+  });
+
+  it("tells members the settings Skills are only for the settings assistant", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({
+      builtin: [{ ...sampleSkill, name: "settings-configuration", title: "修改支持的设置", category: "platform" }],
+      user_upload: [],
+      user_generated: [],
+    });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    renderIntl(<SkillsSettingsContent />);
+    const group = (await screen.findByRole("button", { name: /系统设置助手专用/ })).closest("tbody") as HTMLElement;
+    expect(within(group).getByText("只供系统设置助手使用。")).toBeTruthy();
+    expect(within(group).queryByRole("link")).toBeNull();
+  });
+
+  it("reads search and filters from the URL and writes changes back without adding history", async () => {
+    window.history.replaceState({}, "", "/skills/?q=%E7%A4%BA%E4%BE%8B&state=enabled");
+    vi.mocked(fetchSkills).mockResolvedValue({
+      builtin: [sampleSkill, { ...sampleSkill, name: "other-off", title: "示例停用技能", enabled: false }],
+      user_upload: [],
+      user_generated: [],
+    });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    renderIntl(<SkillsSettingsContent />);
+    expect(await screen.findByText("示例分析技能")).toBeTruthy();
+    expect(screen.queryByText("示例停用技能")).toBeNull();
+    expect((screen.getByRole("searchbox", { name: "搜索技能" }) as HTMLInputElement).value).toBe("示例");
+
+    const entries = window.history.length;
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索技能" }), { target: { value: "" } });
+    expect(window.location.search).toBe("?state=enabled");
+    expect(window.history.length).toBe(entries);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("opens a row with one history entry naming the Skill, and Back closes it keeping the filters (FR15)", async () => {
+    window.history.replaceState({}, "", "/skills/?q=%E7%A4%BA%E4%BE%8B");
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [sampleSkill], user_upload: [], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+    renderIntl(<SkillsSettingsContent />);
+    const entries = window.history.length;
+
+    fireEvent.click(await screen.findByRole("button", { name: /^示例分析技能/ }));
+    expect((await screen.findByTestId("skill-drawer")).textContent).toBe("sample-analysis");
+    expect(window.location.search).toBe("?q=%E7%A4%BA%E4%BE%8B&skill=sample-analysis");
+    expect(window.history.length).toBe(entries + 1);
+
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByTestId("skill-drawer")).toBeNull());
+    expect((screen.getByRole("searchbox", { name: "搜索技能" }) as HTMLInputElement).value).toBe("示例");
+    // Forward reopens it: the drawer follows the address.
+    act(() => window.history.forward());
+    expect((await screen.findByTestId("skill-drawer")).textContent).toBe("sample-analysis");
+  });
+
+  it("reopens a built-in Skill named by its address", async () => {
+    window.history.replaceState({}, "", "/skills/?skill=sample-analysis");
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [sampleSkill], user_upload: [], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+    renderIntl(<SkillsSettingsContent />);
+
+    expect((await screen.findByTestId("skill-drawer")).textContent).toBe("sample-analysis");
+    expect(screen.queryByTestId("skill-deep-link-missing")).toBeNull();
+  });
+
+  it("shows the server's storage numbers as a meter", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({
+      builtin: [],
+      user_upload: [{ ...sampleSkill, source_type: "user_upload" }],
+      user_generated: [],
+      storage: { used_bytes: 42 * 1024 * 1024, skill_count: 8, max_bytes: 100 * 1024 * 1024, max_skills: 30 },
+    });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    renderIntl(<SkillsSettingsContent />);
+    const meter = await screen.findByRole("meter", { name: "存储用量" });
+    expect(meter.getAttribute("aria-valuetext")).toBe("已用 42 MB / 100 MB · 8 / 30 个技能");
+  });
+
+  it("writes personal storage in MB with decimals, as the upload limits are written", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({
+      builtin: [],
+      user_upload: [{ ...sampleSkill, source_type: "user_upload" }],
+      user_generated: [],
+      storage: { used_bytes: BYTES_PER_MB / 4, skill_count: 2, max_bytes: 100 * BYTES_PER_MB, max_skills: 30 },
+    });
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+
+    renderIntl(<SkillsSettingsContent />);
+    expect((await screen.findByTestId("skills-storage")).textContent).toContain("已用 0.25 MB / 100 MB · 2 / 30 个技能");
+  });
+
+  it.each(["table", "list"] as const)("shows each personal Skill's size in MB in the %s layout", async (layout) => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: layout === "list" }));
+    try {
+      vi.mocked(fetchSkills).mockResolvedValue({
+        builtin: [sampleSkill],
+        user_upload: [{ ...sampleSkill, name: "uploaded-skill", title: "Uploaded Skill", description: "Uploaded instructions", source_type: "user_upload", size_bytes: BYTES_PER_MB / 4 }],
+        user_generated: [{ ...sampleSkill, name: "generated-skill", title: "Generated Skill", description: "", source_type: "user_generated" }],
+      });
+      vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
+      renderIntl(<SkillsSettingsContent />);
+
+      const personalSkills = await screen.findByRole(layout === "table" ? "rowgroup" : "list", { name: "我的技能" });
+      expect(within(personalSkills).getByText("0.25 MB · Uploaded instructions")).toBeTruthy();
+      expect(within(personalSkills).getByText("< 0.01 MB")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /分析方法/ }));
+      expect(screen.getAllByText("< 0.01 MB")).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("turns on every listed team Skill for the viewer, skipping one the team turned off", async () => {
+    vi.mocked(fetchSkills).mockResolvedValue({ builtin: [], user_upload: [], user_generated: [] });
+    vi.mocked(listTeamSkills).mockResolvedValue({
+      items: [
+        team({ id: "oskill_a", name: "a", display_name: "甲", my_enabled: false, created_by: "u_other" }),
+        team({ id: "oskill_b", name: "b", display_name: "乙", my_enabled: false, status: "disabled", created_by: "u_other" }),
+        team({ id: "oskill_c", name: "c", display_name: "丙", created_by: "u_other" }),
+      ],
+    } as never);
+
+    renderIntl(<SkillsSettingsContent />);
+    fireEvent.click(await screen.findByRole("button", { name: "全部启用 团队共享给我" }));
+
+    await waitFor(() => expect(patchSkill).toHaveBeenCalledTimes(1));
+    expect(patchSkill).toHaveBeenCalledWith("a", { enabled: true, team_skill_id: "oskill_a" });
+    expect(patchSkillsBulk).not.toHaveBeenCalled();
   });
 });

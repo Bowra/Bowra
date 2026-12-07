@@ -129,6 +129,23 @@ async def test_delivery_and_reviewed_cleanup(library_ctx):
     assert await c.store.get(c.transient)
 
 
+@pytest.mark.anyio
+async def test_a_legacy_turn_resumed_after_a_question_card_keeps_its_answer(library_ctx):
+    """Answering a card raises the Turn's execution generation; its legacy events still carry none."""
+    c = library_ctx
+
+    async def resume(db):
+        await db.execute("UPDATE turns SET execution_generation=2 WHERE id='t_filelibrary0001'")
+
+    await run_sqlite_authority_write(domain_database_path(c.core, "execution"), resume)
+    async with open_pooled_read_ctx(c.store.db_path) as db:
+        assert [d.artifact_id for d in await file_library.deliveries(db, c.user)] == [c.delivered]
+        await db.execute("BEGIN")
+        decisions = {d.id: d.reason for d in await file_retention.evaluate(db, c.kb, ids=[c.delivered, c.transient])}
+        await db.rollback()
+    assert decisions == {c.delivered: "delivered", c.transient: "eligible"}
+
+
 def http_library(c):
     from bowhead_gateway.routes import file_library as routes
     from bowhead_gateway.routes import files

@@ -18,6 +18,8 @@ vi.mock("next-intl", () => ({
     more_actions: "More actions",
     comment: "Comment",
     comment_title: "Mark what should change",
+    open_full: "Full view",
+    html_fit_width: "Fit width",
   }[key] ?? key),
 }));
 
@@ -132,8 +134,10 @@ describe("ResultObjectActions", () => {
         onEditPresentation={() => {}}
       />,
     );
-    expect(screen.getByRole("button", { name: "edit_presentation" })).toHaveClass("settings-button--secondary");
-    expect(screen.getByRole("button", { name: "Reference in chat" })).toHaveClass("settings-button--accent");
+    // Beside Edit the whole-file reference moves into More actions (results toolbar design D2), so Edit is the last
+    // labelled action and takes the emphasis.
+    expect(screen.getByRole("button", { name: "edit_presentation" })).toHaveClass("settings-button--accent");
+    expect(screen.queryByRole("button", { name: "Reference in chat" })).toBeNull();
 
     rerender(
       <ResultObjectActions
@@ -147,6 +151,86 @@ describe("ResultObjectActions", () => {
     );
     expect(screen.getByRole("button", { name: "Reference in chat" })).toHaveClass("settings-button--secondary");
     expect(screen.getByRole("link", { name: /^Download/ })).toHaveClass("settings-button--accent");
+  });
+
+  it("keeps at most three labelled actions: beside Edit or Comment, Reference moves into More actions", async () => {
+    const onReference = vi.fn();
+    const { rerender } = render(
+      <ResultObjectActions
+        artifactId="art_deck"
+        capabilities={capabilities("download", "reference_in_chat", "edit_presentation", "comment_in_chat")}
+        role="deliverable"
+        mode="preview"
+        downloadHref="/api/v1/files/art_deck"
+        onReference={onReference}
+        onEditPresentation={() => {}}
+        onComment={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "edit_presentation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Download/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reference in chat" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reference in chat" }));
+    expect(onReference).toHaveBeenCalledTimes(1);
+
+    // With nothing to edit or comment on, Reference stays a labelled action.
+    rerender(
+      <ResultObjectActions
+        artifactId="art_csv"
+        capabilities={capabilities("download", "reference_in_chat")}
+        role="data"
+        mode="preview"
+        downloadHref="/api/v1/files/art_csv"
+        onReference={onReference}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Reference in chat" })).toBeInTheDocument();
+  });
+
+  it("opens Full view from the first item of More actions on wide toolbars, passing the menu trigger", async () => {
+    const onOpenFullView = vi.fn();
+    render(
+      <ResultObjectActions
+        artifactId="art_html"
+        capabilities={capabilities("download")}
+        role="deliverable"
+        mode="preview"
+        downloadHref="/api/v1/files/art_html"
+        onOpenFullView={onOpenFullView}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(trigger);
+    const items = await screen.findAllByRole("menuitem");
+    expect(items[0]).toHaveTextContent("Full view");
+    fireEvent.click(items[0]!);
+    expect(onOpenFullView).toHaveBeenCalledWith(trigger);
+  });
+
+  it("offers Fit width as an on/off item in the phone menu's HTML group", async () => {
+    const onToggleFitWidth = vi.fn();
+    render(
+      <ResultObjectActions
+        artifactId="art_html"
+        capabilities={capabilities("download")}
+        role="deliverable"
+        mode="preview"
+        downloadHref="/api/v1/files/art_html"
+        compact={{
+          modes: [],
+          returns: [],
+          html: { onPause: () => {}, onModeChange: () => {}, onReload: () => {}, fitWidth: true, onToggleFitWidth },
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const item = await screen.findByRole("menuitemcheckbox", { name: "Fit width" });
+    expect(item).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(item);
+    expect(onToggleFitWidth).toHaveBeenCalledTimes(1);
   });
 
   describe("more-actions menu behaviour", () => {

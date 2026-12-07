@@ -56,6 +56,8 @@ export const SPANISH_HELP_METADATA: Record<string, { title: string; description:
   "configure-capabilities": { title: "Configurar las capacidades de los agentes", description: "Activa agentes integrados y configura sus dependencias" },
   "agent-evaluation-with-coach": { title: "Mejorar un agente con Coach", description: "Describe el problema, revisa evaluaciones de respuestas reales y usa casos reservados" },
   "try-agent-draft": { title: "Probar el borrador de un agente en un chat", description: "Prueba antes de publicar y conoce las ejecuciones reales, los créditos y los límites" },
+  "skills": { title: "Usar Skills", description: "Cargue y cree Skills, y elija cuáles usan sus conversaciones" },
+  "tools-page": { title: "Consultar y gestionar Tools", description: "Entiende los riesgos y estados de la página Tools, activa o desactiva las Tools integradas y mira quién las usa" },
   "builtin-tools": { title: "Servicios integrados", description: "Conecta Tavily, Datarc y Power BI para los Agents del equipo" },
   "google-workspace": { title: "Conectar Google Workspace", description: "Configura la conexión del equipo, conecta tu cuenta y lee o escribe archivos de Google" },
   "team-mcp-tools": { title: "Añadir una herramienta MCP del equipo", description: "Conecta un servicio MCP externo para los agentes del equipo" },

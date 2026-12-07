@@ -49,6 +49,68 @@ _VALIDATION_SCOPE_GUIDANCE = (
 _SAFE_CODE = re.compile(r"^[a-z][a-z0-9_]{0,95}$")
 
 
+def _skill_grants_schema(base: dict[str, Any]) -> dict[str, Any]:
+    """`skill_grants` with the exact item shape: the draft body types it as free objects."""
+    from bowhead_core.agent_dependency_compiler import EXACT_SKILL_GRANT_JSON_SCHEMA
+
+    return {
+        **base,
+        "items": EXACT_SKILL_GRANT_JSON_SCHEMA,
+        "description": "Exact Skill grants. Each item is the exact_read_grant that agent_resource_get returns for a selectable "
+        "Skill, sent unchanged.",
+    }
+
+
+def _identifier_rule(pattern: str) -> str:
+    return (
+        f"name is the Agent's identifier and must match {pattern}: a lowercase letter first, then lowercase letters, digits, "
+        "- or _, 2-32 characters in all. The readable name belongs in display_name."
+    )
+
+
+def _name_schema(base: dict[str, Any]) -> dict[str, Any]:
+    """`name` with the identifier pattern: the draft body leaves it out so unfinished identifiers stay savable."""
+    from bowhead_core.custom_subagent_store import _NAME_RE
+
+    return {**base, "pattern": _NAME_RE.pattern, "description": _identifier_rule(_NAME_RE.pattern)}
+
+
+def _patch_property(key: str, value: dict[str, Any]) -> dict[str, Any]:
+    if key == "skill_grants":
+        return _skill_grants_schema(value)
+    if key == "name":
+        return _name_schema(value)
+    return value
+
+
+def _issue_fact(issue: dict[str, Any]) -> str | None:
+    from bowhead_gateway.agent_authoring_dependencies import dependency_rule_fact
+
+    details = issue.get("details")
+    if issue.get("code") == "subagent_name_invalid":
+        pattern = details.get("pattern") if isinstance(details, dict) else None
+        return _identifier_rule(pattern) if isinstance(pattern, str) else None
+    return dependency_rule_fact(details)
+
+
+def _issue_facts(issues: Any) -> str:
+    """Sentences for refusals the candidate itself can fix, from the issues' codes and details."""
+    facts = [fact for issue in issues or [] if isinstance(issue, dict) and (fact := _issue_fact(issue))]
+    return "".join(f" {fact}" for fact in dict.fromkeys(facts))
+
+
+def _expanded(expanded: list[dict[str, Any]]) -> dict[str, Any]:
+    """The Tools added to complete team connections, named in a result only when there are any."""
+    return {"expanded_connections": expanded} if expanded else {}
+
+
+def _expanded_fact(expanded: list[dict[str, Any]]) -> str:
+    from bowhead_gateway.agent_authoring_dependencies import expanded_connections_fact
+
+    fact = expanded_connections_fact(expanded)
+    return f" {fact}" if fact else ""
+
+
 class UnsupportedPatchFieldsError(ValueError):
     """A candidate patch names definition fields that a Coach patch cannot set."""
 
@@ -165,7 +227,7 @@ class AgentCoachDraftAdapter:
             "definition": draft.definition,
             "patch_schema": {
                 "type": "object",
-                "properties": {key: value for key, value in schema["properties"].items() if key in _FIELDS},
+                "properties": {key: _patch_property(key, value) for key, value in schema["properties"].items() if key in _FIELDS},
                 "required": [key for key in schema.get("required", []) if key in _FIELDS and key not in (draft.definition or {})],
                 "additionalProperties": False,
             },
@@ -207,6 +269,9 @@ class AgentCoachDraftAdapter:
         draft = await self._current()
         original = draft.definition or {}
         merged = {key: value for key, value in {**original, **patch}.items() if key != "skills"}
+        expanded: list[dict[str, Any]] = []
+        if "tool_refs" in patch:
+            merged["tool_refs"], expanded = await self._complete_connections(draft, patch["tool_refs"], original.get("tool_refs"))
         if "output_schema" in patch:
             merged["output_schema_text"] = json.dumps(patch["output_schema"], ensure_ascii=False) if patch["output_schema"] is not None else ""
         manual = ManualDefinitionBody.model_validate(merged, strict=True)
@@ -223,7 +288,20 @@ class AgentCoachDraftAdapter:
         if not isinstance(result, dict):
             raise ValueError("validation_unavailable")
         result["definition"] = manual.model_dump()
+        result["expanded_connections"] = expanded
         return draft, result
+
+    async def _complete_connections(self, draft: SubagentDraft, tool_refs: Any, saved: Any) -> tuple[Any, list[dict[str, Any]]]:
+        """Add the other selectable Tools of each team connection the patch adds, as the creation card's picker does."""
+        from bowhead_gateway.agent_authoring_dependencies import team_connection_tools
+        from bowhead_gateway.agent_coach_resources import AuthoringResourceCatalog
+
+        baseline = [ref for ref in saved if isinstance(ref, str)] if isinstance(saved, list) else []
+        if not isinstance(tool_refs, list) or all(ref in baseline for ref in tool_refs):
+            return tool_refs, []
+        resource = AuthoringResourceCatalog(self.editor.request, self.editor.user, str(draft.workspace_id or ""), "")
+        added = [ref for ref in tool_refs if ref not in baseline]
+        return (await team_connection_tools(resource, await self._catalog(), added)).complete(tool_refs, baseline)
 
     async def validate(self, patch: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -254,6 +332,7 @@ class AgentCoachDraftAdapter:
             "validation_status": review["validation_status"],
             "issues": review["validation_issues"],
             "warnings": review["warnings"],
+            **_expanded(review["expanded_connections"]),
             "persisted": False,
             "executed": False,
             "message": (
@@ -266,6 +345,8 @@ class AgentCoachDraftAdapter:
                 "Lead with the validation outcome, including the opening sentence; do not summarize it as a failed or unsuccessful save. "
                 "Describe this result as validation, not a rejected or attempted save. Earlier saved receipts remain separate. "
                 + (_VALIDATION_SCOPE_GUIDANCE if review["validation_status"] == "invalid" else "")
+                + _issue_facts(review["validation_issues"])
+                + _expanded_fact(review["expanded_connections"])
             ),
         }
 
@@ -330,7 +411,10 @@ class AgentCoachDraftAdapter:
                         "ok": False,
                         "error": "proposal_invalid",
                         "issues": review["validation_issues"],
-                        "message": _VALIDATION_SCOPE_GUIDANCE,
+                        **_expanded(review["expanded_connections"]),
+                        "message": _VALIDATION_SCOPE_GUIDANCE
+                        + _issue_facts(review["validation_issues"])
+                        + _expanded_fact(review["expanded_connections"]),
                     }
                 await assert_not_readonly(editor.request)
                 saved = await store.record_canvas_suggestion(
@@ -374,7 +458,9 @@ class AgentCoachDraftAdapter:
                 return rejection
         except (HTTPException, ValueError, PermissionError, SubagentDraftVersionConflictError) as exc:
             return _draft_failure("draft_unavailable_or_changed", exc)
-        return self._receipt(saved, replayed=False)
+        receipt = {**self._receipt(saved, replayed=False), **_expanded(review["expanded_connections"])}
+        receipt["message"] += _expanded_fact(review["expanded_connections"])
+        return receipt
 
     async def get_proposal(self, proposal_id: str) -> dict[str, Any]:
         try:

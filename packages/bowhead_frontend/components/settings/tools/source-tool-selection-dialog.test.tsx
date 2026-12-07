@@ -274,7 +274,7 @@ describe("SourceToolSelectionDialog", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /search/ }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /fetch/ }));
 
-    expect(dialog).toHaveTextContent("请至少选择一个工具。如需停用全部工具，请关闭这个来源。");
+    expect(dialog).toHaveTextContent("请至少选择一个工具。如需停用全部工具，请关闭这条连接。");
     expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
   });
 

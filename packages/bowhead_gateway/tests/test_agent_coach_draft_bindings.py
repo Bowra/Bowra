@@ -9,8 +9,11 @@ from bowhead_core.team_plugin_store import TeamPluginStore
 from bowhead_core.team_subagent_store import TeamSubagentStore
 from test_agent_coach_draft_adapter import saved_draft as saved_draft
 from test_agent_coach_plugins import exact_method
+from test_agent_coach_proposals import NOTION, NOTION_LOCKED, team_connections
 from test_agent_coach_resources import resources as resources
 from test_team_subagent_drafts_routes import _run
+
+from bowhead_skill import default_catalog
 
 pytestmark = pytest.mark.unit
 
@@ -240,3 +243,143 @@ def test_creation_binding_changes_shared_plugin_impact(resources, saved_draft):
                 turn_id="t_current",
             )
         )
+
+
+def _skill_grant_issue(result):
+    return next(issue for issue in result["issues"] if issue["field"] == "skill_grants")
+
+
+def test_coach_sees_the_grant_shape_and_a_rebuilt_grant_is_named_as_malformed(resources, saved_draft):
+    activate(resources)
+    adapter = saved_draft[0]
+    schema = _run(adapter.inspect())["patch_schema"]["properties"]["skill_grants"]
+    assert schema["items"]["required"] == ["skill_ref", "revision", "permissions", "distribution"]
+    assert "exact_read_grant" in schema["description"]
+    grant = exact_method(resources)
+    ref = grant["skill_ref"]
+    # The flat shape Coach wrote on 116: the right fields, rebuilt instead of copied.
+    rebuilt = {
+        "id": ref["id"],
+        "name": ref["name"],
+        "source_kind": ref["kind"],
+        **{key: grant[key] for key in ("revision", "permissions", "distribution")},
+    }
+    result = _run(adapter.validate({"skill_grants": [rebuilt]}))
+    details = _skill_grant_issue(result)["details"]
+    assert details["rule"] == "skill_grant_malformed" and details["index"] == 0 and details["skill_name"] == "doc-coauthoring"
+    assert "skill_grants[0] is not an exact Skill grant" in result["message"] and "exact_read_grant" in result["message"]
+    refused = _run(adapter.propose({"skill_grants": [rebuilt]}, request_id="rebuilt", turn_id="t_original"))
+    assert refused["error"] == "proposal_invalid" and "skill_grants[0] is not an exact Skill grant" in refused["message"]
+    assert _run(adapter.validate({"skill_grants": [grant]}))["validation_status"] != "invalid"
+
+
+def test_creation_requires_the_skills_a_selected_skill_needs(resources, saved_draft):
+    activate(resources)
+    adapter, client = saved_draft[0], saved_draft[-1]
+    client.app.state.skill_catalog = default_catalog()
+    cohort = exact_method(resources, "analyst-method-cohort-retention")
+    framework = exact_method(resources, "analyst-framework")
+    result = _run(adapter.validate({"skill_grants": [cohort]}))
+    details = _skill_grant_issue(result)["details"]
+    assert details["rule"] == "skill_dependency_missing"
+    assert details["skill_name"] == "analyst-method-cohort-retention" and details["missing_skills"] == ["analyst-framework"]
+    # The refusal carries the exact grant the picker would add, so Coach need not build one.
+    assert details["missing_grants"] == [framework]
+    assert "requires Skills that have no grant in this candidate: analyst-framework" in result["message"]
+    assert "missing_grants holds their exact grants" in result["message"]
+    assert _run(adapter.validate({"skill_grants": [cohort, framework]}))["validation_status"] != "invalid"
+    # A Plugin that brings the required Skill satisfies it.
+    bundle = _run(
+        TeamPluginStore(resources.store.db_path).create(
+            team_id=resources.user.team_id,
+            actor_user_id=resources.user.id,
+            name="Analysis framework",
+            description="Shared framework.",
+            tool_refs=[],
+            skill_grants=[framework],
+        )
+    )
+    with_plugin = _run(adapter.validate({"skill_grants": [cohort], "capability_ids": [bundle["id"]]}))
+    assert with_plugin["validation_status"] != "invalid", with_plugin["issues"]
+
+
+def test_a_rebuilt_grant_that_invokes_a_script_free_skill_is_explained(resources, saved_draft):
+    activate(resources)
+    adapter = saved_draft[0]
+    grant = exact_method(resources, "analyst-framework")
+    assert grant["permissions"] == ["read"]
+    # Coach copied another Skill's permissions on 116: invoke on a Skill without scripts.
+    result = _run(adapter.validate({"skill_grants": [{**grant, "permissions": ["invoke", "read"]}]}))
+    details = _skill_grant_issue(result)["details"]
+    assert any("skill_not_invokable" in item["reason_codes"] for item in details["blocked_items"])
+    assert "Skill analyst-framework has no runnable scripts" in result["message"] and "exact_read_grant" in result["message"]
+
+
+def test_coach_sees_the_identifier_rule_and_a_display_name_as_name_is_explained(resources, saved_draft):
+    adapter = saved_draft[0]
+    schema = _run(adapter.inspect())["patch_schema"]["properties"]["name"]
+    assert schema["pattern"] == "^[a-z][a-z0-9_-]{1,31}$" and "display_name" in schema["description"]
+    # Coach put the display name into name on 116 and was refused without the rule.
+    result = _run(adapter.validate({"name": "P3 复查 · 留存 1207", "display_name": "P3 复查 · 留存 1207"}))
+    issue = next(item for item in result["issues"] if item["code"] == "subagent_name_invalid")
+    assert issue["details"] == {"pattern": "^[a-z][a-z0-9_-]{1,31}$"}
+    assert "name is the Agent's identifier and must match ^[a-z][a-z0-9_-]{1,31}$" in result["message"]
+    refused = _run(adapter.propose({"name": "P3-retention-1207"}, request_id="upper", turn_id="t_original"))
+    assert refused["error"] == "proposal_invalid" and "The readable name belongs in display_name" in refused["message"]
+    assert _run(adapter.validate({"name": "p3-retention-1207"}))["validation_status"] != "invalid"
+
+
+def test_coach_suggestion_adding_a_team_tool_takes_its_connection_whole_into_v1(resources, saved_draft, monkeypatch):
+    team_connections(monkeypatch)
+    activate(resources)
+    adapter, client = saved_draft[0], saved_draft[-1]
+    patch = {"tool_refs": ["web_fetch", "teammcp.ots_notion.search", "teammcp.ots_crm.lookup"]}
+    expanded = [{"connection_id": "ots_notion", "added_tool_refs": [NOTION[0], NOTION[1], NOTION[3]]}]
+    validated = _run(adapter.validate(patch))
+    assert validated["validation_status"] != "invalid", validated["issues"]
+    assert validated["expanded_connections"] == expanded and "takes a team connection whole" in validated["message"]
+    receipt = _run(adapter.propose(patch, request_id="bindings", turn_id="t_original"))
+    assert receipt["expanded_connections"] == expanded and "takes a team connection whole" in receipt["message"]
+    # The suggestion holds the whole connection's selectable Tools; the locked one is not added.
+    completed = [*patch["tool_refs"], NOTION[0], NOTION[1], NOTION[3]]
+    assert receipt["proposal"]["payload"]["definition"]["tool_refs"] == completed
+    url, applied = accept(saved_draft, patch)
+    assert applied["definition"]["tool_refs"] == completed
+    created = create(client, url, review(client, url, applied))
+    assert created.status_code == 201, created.text
+    with sqlite3.connect(resources.store.db_path) as db:
+        stored = db.execute("SELECT definition_json FROM team_subagent_revision WHERE subagent_id=?", (created.json()["definition_id"],)).fetchone()
+    assert json.loads(stored[0])["tool_refs"] == completed and NOTION_LOCKED not in completed
+
+
+def test_coach_suggestion_keeps_tools_removed_from_a_selected_connection(resources, saved_draft, monkeypatch):
+    from bowhead_gateway.agent_coach_draft_adapter import AgentCoachDraftAdapter
+    from bowhead_gateway.subagent_draft_chat_editor import SubagentDraftChatEditor
+
+    team_connections(monkeypatch)
+    adapter, store, _, draft, owner, _, _ = saved_draft
+
+    def saved_with(tool_refs):
+        current = _run(store.get_draft(draft.id, team_id=owner.team_id, owner_user_id=owner.id))
+        saved = _run(
+            store.save_manual_draft(
+                draft.id,
+                team_id=owner.team_id,
+                owner_user_id=owner.id,
+                workspace_id="ws_a",
+                expected_version=current.row_version,
+                purpose=current.purpose_text,
+                definition={**current.definition, "tool_refs": tool_refs},
+                text_only_confirmed=False,
+            )
+        )
+        return AgentCoachDraftAdapter(SubagentDraftChatEditor(adapter.editor.request, owner, draft.id, saved.row_version, workspace_id="ws_a"))
+
+    removed = _run(saved_with(["web_fetch", *NOTION]).propose({"tool_refs": ["web_fetch", NOTION[2]]}, request_id="remove", turn_id="t_original"))
+    assert "expanded_connections" not in removed and "connection whole" not in removed["message"]
+    assert removed["proposal"]["payload"]["definition"]["tool_refs"] == ["web_fetch", NOTION[2]]
+    # Adding a Tool back completes the connection, except the Tools this suggestion itself removes.
+    mixed = saved_with([NOTION[0], NOTION[2]]).propose({"tool_refs": [NOTION[0], NOTION[1]]}, request_id="mixed", turn_id="t_original")
+    added = _run(mixed)
+    assert added["expanded_connections"] == [{"connection_id": "ots_notion", "added_tool_refs": [NOTION[3]]}]
+    assert added["proposal"]["payload"]["definition"]["tool_refs"] == [NOTION[0], NOTION[1], NOTION[3]]

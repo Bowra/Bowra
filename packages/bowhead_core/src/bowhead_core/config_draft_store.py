@@ -433,10 +433,11 @@ class ConfigDraftStore:
         to_status: str,
         from_statuses: tuple[str, ...],
         result_patch: dict[str, Any] | None = None,
+        update_current_result: bool = False,
     ) -> TransitionResult:
         """CAS 状态转移。replay=已在目标态（幂等成功，不重写）；conflict=非法前态。
 
-        result_patch（批 1-b）：仅 consumed 转移消费——保存回执写进 payload.result。
+        Store the result payload together with the successful state transition.
         """
         now_s = _timestamp(self._clock.now())
         async with open_shared_ctx(self.db_path) as db:
@@ -455,7 +456,7 @@ class ConfigDraftStore:
                     await db.rollback()
                     return TransitionResult("not_found", None)
                 current = str(row["status"])
-                if current == to_status:
+                if current == to_status and not (update_current_result and result_patch is not None):
                     await db.rollback()
                     outcome = "replay"
                 elif current not in from_statuses:

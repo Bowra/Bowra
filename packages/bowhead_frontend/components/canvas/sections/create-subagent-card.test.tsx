@@ -535,7 +535,7 @@ const PICKER_COPY = [
     count: (n: number) => `共 ${n} 项`,
     connections: (n: number) => `共 ${n} 条`,
     lockReason: "当前部署无法执行此工具所需的审批流程",
-    unknown: "风险未知", read: "只读", write: "修改外部系统", destructive: "破坏性操作",
+    unknown: "风险待确认", read: "只读", write: "修改外部系统", destructive: "删除或覆盖",
     retained: "已选工具中包含当前无法执行审批流程的工具。已有绑定可保留或移除；保留不代表可以执行。",
     guarded: "修改外部系统中的内容。",
   },
@@ -544,7 +544,7 @@ const PICKER_COPY = [
     count: (n: number) => `${n} ${n === 1 ? "tool" : "tools"}`,
     connections: (n: number) => `${n} ${n === 1 ? "connection" : "connections"}`,
     lockReason: "",
-    unknown: "Unknown risk", read: "Read only", write: "Modifies an external system", destructive: "Destructive operation",
+    unknown: "Risk unverified", read: "Read only", write: "Changes external systems", destructive: "Deletes or overwrites",
     retained: "Some selected tools cannot currently complete their approval flow. Existing bindings may be kept or removed; keeping them does not make them executable.",
     guarded: "change content in another system",
   },
@@ -760,8 +760,10 @@ describe("unified manual draft", () => {
 
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "my-name" } });
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    const conflict = await screen.findByRole("group", { name: "对话刚更新了这份草稿" });
+    const conflict = await screen.findByRole("group", { name: "这份草稿刚在别处更新" });
     expect(saveManualDraftMock).toHaveBeenCalledTimes(1);
+    // The per-field choice is the conflict notice; the error line does not repeat it (IA P3 §8.2 U2).
+    await waitFor(() => expect(screen.queryByText(zhMessages.create_subagent.draft_chat_conflict)).toBeNull());
     const rows = within(conflict).getAllByRole("group");
     expect(rows).toHaveLength(2);
     fireEvent.click(within(rows[0]).getByRole("radio", { name: /保留我的/ }));
@@ -811,7 +813,7 @@ describe("unified manual draft", () => {
 
     fireEvent.change(screen.getByPlaceholderText("sales-analysis"), { target: { value: "my-name" } });
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    const conflict = await screen.findByRole("group", { name: "对话刚更新了这份草稿" });
+    const conflict = await screen.findByRole("group", { name: "这份草稿刚在别处更新" });
     const rows = within(conflict).getAllByRole("group");
     expect(rows).toHaveLength(2);
     fireEvent.click(within(rows[0]).getByRole("radio", { name: /保留我的/ }));
@@ -901,63 +903,6 @@ describe("unified manual draft", () => {
     // The Chinese display name would generate "agent-6a10b2be"-style identifiers; the saved one stays.
     expect(saveManualDraftMock).not.toHaveBeenCalled();
     expect(onDraftChange).not.toHaveBeenCalledWith(expect.objectContaining({ version: 2, dirty: true }));
-  });
-
-  it("with the Agent page redesign on, 添加 opens the shared picker and a whole connection lands as its Tools", async () => {
-    setAgentReleaseBarCapabilityForTest(true);
-    try {
-      getToolsCatalogMock.mockResolvedValue({
-        team_tools: [
-          { tool_name: "teammcp.crm.lookup", operation_id: "lookup", description: "Read records", method: "GET", path: "/crm", is_write: false, risk: "read", selectable: true, locked_reason: null },
-          { tool_name: "teammcp.crm.update", operation_id: "update", description: "Update records", method: "POST", path: "/crm", is_write: true, risk: "external_write", selectable: true, locked_reason: null },
-        ],
-        native_tools: ["bi_query"],
-        text_only_allowed: true,
-      });
-      getAgentAuthoringCatalogMock.mockResolvedValue({
-        plugins: undefined,
-        tools: [
-          { stable_ref: "teammcp.crm.lookup", source_kind: "team_mcp", connection_id: "crm", source_display_name: "CRM", risk: "read" },
-          { stable_ref: "teammcp.crm.update", source_kind: "team_mcp", connection_id: "crm", source_display_name: "CRM", risk: "external_write" },
-        ],
-      } as never);
-      const started = {
-        schema_version: 2 as const, kind: "team_subagent_manual_draft_detail" as const,
-        draft_id: "sad_picker", draft_status: "editing" as const,
-        source_mode: "manual" as const, entry_mode: "canvas" as const, workspace_id: "ws_a",
-        etag: 'W/"sad_picker:1"', version: 1, purpose: "", definition: {}, warnings: [],
-        validation: { status: "unknown", issues: [] }, mutation_id: "11111111-1111-4111-8111-111111111111",
-        expires_at: "2026-12-01T00:00:00Z", result: null,
-        actions: { edit: true, validate: true, create: false, discard: true },
-      };
-      saveManualDraftMock.mockImplementation(async (_draft, purpose, definition) => ({ ...started, etag: 'W/"sad_picker:2"', version: 2, purpose, definition }));
-      renderIntl(<CreateSubagentCard unifiedDraftEnabled presentation="canvas" manualDraft={started} onClose={vi.fn()} />);
-      const heading = await screen.findByText("它能用什么");
-      const section = heading.closest("section")!;
-      // The card's own inline list is gone; 添加插件、工具或技能 opens the picker, as in Configure.
-      fireEvent.click(within(section).getByRole("button", { name: "添加插件、工具或技能" }));
-      const picker = await screen.findByRole("dialog", { name: "添加插件、工具或技能" });
-      // The same tabs as Configure's picker (IA P3 F2).
-      expect(within(picker).getByRole("tab", { name: /^技能/ })).toBeTruthy();
-      fireEvent.click(within(picker).getByRole("button", { name: /^CRM/ }));
-      fireEvent.click(within(within(picker).getByRole("region", { name: "详情" })).getByRole("button", { name: "加入整条连接" }));
-      fireEvent.click(within(picker).getByRole("button", { name: "加入 1 项" }));
-      // One connection row under 工具 › 团队连接, as Configure lists it.
-      const tools = await within(section).findByRole("region", { name: /^工具/ });
-      expect(within(tools).getByText("团队连接")).toBeTruthy();
-      expect(within(tools).getByText("CRM")).toBeTruthy();
-      expect(within(tools).getByText(/包含 2 项可调用能力/)).toBeTruthy();
-      // The connection is saved as a connection, next to its Tools, so v1 keeps it as one.
-      await waitFor(() => expect(saveManualDraftMock).toHaveBeenCalledWith(
-        expect.anything(), "", expect.objectContaining({ tool_refs: ["teammcp.crm.lookup", "teammcp.crm.update"], team_tool_connections: ["crm"] }), false,
-      ), { timeout: 2500 });
-      fireEvent.click(within(tools).getByRole("button", { name: "移除 CRM" }));
-      await waitFor(() => expect(saveManualDraftMock).toHaveBeenLastCalledWith(
-        expect.anything(), "", expect.not.objectContaining({ team_tool_connections: expect.anything() }), false,
-      ), { timeout: 2500 });
-    } finally {
-      setAgentReleaseBarCapabilityForTest(null);
-    }
   });
 
   it("saves a built-in Plugin picked in the compact picker as builtin_plugin_ids", async () => {

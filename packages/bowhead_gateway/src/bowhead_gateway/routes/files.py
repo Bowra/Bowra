@@ -259,6 +259,28 @@ def _file_not_found() -> HTTPException:
     return _file_error(status.HTTP_404_NOT_FOUND, "file_not_found")
 
 
+async def _missing_file(request: Request, artifact_id: str, user_id: str | None) -> HTTPException:
+    """The answer for an id with no file record (process files design §4.3).
+
+    The owner of a process file that cleanup removed learns what it was and which file to open instead (410).
+    Anyone else, and every other missing id, gets the usual not-found answer, so nothing reveals that a file
+    existed. Use only where the record does not exist, never where an existing file is concealed.
+    """
+    store = getattr(request.app.state, "artifact_store", None)
+    if store is None or not user_id:
+        return _file_not_found()
+    from bowhead_core.process_files import cleaned_wire, lookup_cleaned
+
+    try:
+        found = (await lookup_cleaned(store, [artifact_id], user_id)).get(artifact_id)
+    except Exception as exc:  # noqa: BLE001 - the explanation is optional; the not-found answer is not
+        log.warning("files.cleaned_lookup_failed aid=%s error_type=%s", artifact_id, type(exc).__name__)
+        return _file_not_found()
+    if found is None:
+        return _file_not_found()
+    return _file_error(status.HTTP_410_GONE, "file_cleaned_up", **cleaned_wire(found))
+
+
 def _file_denied(artifact_id: str, user_id: str, reason: str) -> HTTPException:
     """Record why an existing file was refused, then answer exactly like a missing one."""
     log.info("files.access_concealed aid=%s user=%s reason=%s", artifact_id, user_id, reason)
@@ -1765,7 +1787,7 @@ async def file_usages(artifact_id: str, request: Request) -> FileUsagesDTO:
     store = _store(request)
     art = await store.get(artifact_id, include_deleted=True)
     if art is None:
-        raise _file_not_found()
+        raise await _missing_file(request, artifact_id, _user_id(request))
     if art.created_by and art.created_by != _user_id(request):
         raise _file_denied(artifact_id, _user_id(request), "not_owner")
     await _require_artifact_visible(
@@ -1884,7 +1906,12 @@ async def _read_representation_artifact(request: Request, store: ArtifactStore, 
 
     user_id = _user_id(request)  # Authentication before object lookup.
     art = await store.get(artifact_id)
-    if art is None or art.deleted_at is not None:
+    if art is None:
+        missing = await _missing_file(request, artifact_id, user_id)
+        if missing.status_code == status.HTTP_410_GONE:
+            raise missing
+        raise representation_error("scope_unavailable")
+    if art.deleted_at is not None:
         raise representation_error("scope_unavailable")
     try:
         if art.created_by and art.created_by != user_id:
@@ -1951,7 +1978,7 @@ async def file_preview(
     user_id = _user_id(request)
     art = await store.get(artifact_id, include_deleted=True)
     if art is None:
-        raise _file_not_found()
+        raise await _missing_file(request, artifact_id, user_id)
     if art.created_by and art.created_by != user_id:
         # P3: share recipients also need preview, beyond owners; otherwise Shared-with-me opens 403 despite working downloads,
         # only half a feature. Use the same authorization as download.
@@ -2608,7 +2635,8 @@ async def download(artifact_id: str, request: Request):  # type: ignore[no-untyp
         ):
             art = await store.get(artifact_id)
     if art is None:
-        raise _file_not_found()
+        # A cleaned file has no record left, so an existing file the caller may not read is never explained.
+        raise await _missing_file(request, artifact_id, user_id)
     await _require_artifact_visible(
         request,
         store,

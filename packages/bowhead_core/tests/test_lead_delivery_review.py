@@ -922,3 +922,41 @@ async def test_the_review_keeps_well_formed_outcomes_and_never_refuses_for_them(
     kept = (await control.current(calls, ctx))["comment_outcomes"]
     assert [(item["n"], item["status"]) for item in kept] == [(1, "done"), (2, "partial")]
     assert kept[0]["explanation"] == "标题已改。" and len(kept[1]["explanation"]) == 200
+
+
+async def test_the_review_takes_outcomes_sent_beside_delivery_review(monkeypatch):
+    """116, 1.8.32: outcomes beside delivery_review were refused, and the retry dropped them."""
+    from bowhead_core.tool_delivery_review import LeadDeliveryReview
+
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "1")
+    calls = [ToolInvocation("subagent_spawn", {"profile": "compute"}, call_id="spawn", result={"ok": True})]
+    monkeypatch.setattr("bowhead_core.agents._lead_context.run_invocations", lambda ctx: calls)
+    ctx = _store_ctx([_deliverable("art_deck")])
+    review = {
+        "payload": {
+            "comment_outcomes": [{"file": "art_deck", "n": 1, "status": "done", "explanation": "汇报人已填上。"}],
+            "open_for_reader": "art_deck",
+            "delivery_review": {
+                "requirements": [{"requirement": "Apply the comments", "status": "fulfilled", "evidence_call_ids": ["spawn"]}],
+                "issues": [],
+            },
+        }
+    }
+
+    control = LeadDeliveryReview()
+    accepted = await control.tool_spec().handler(review, ctx)
+
+    assert accepted["ok"] is True
+    current = await control.current(calls, ctx)
+    assert [(item["n"], item["status"]) for item in current["comment_outcomes"]] == [(1, "done")]
+    assert current["open_for_reader"] == "art_deck"
+
+
+def test_review_fields_inside_delivery_review_win_over_a_copy_beside_it():
+    from bowhead_core.tool_delivery_review import with_review_fields_inside
+
+    inside = [{"file": "art_deck", "n": 1, "status": "done", "explanation": "inside"}]
+    payload = {"comment_outcomes": [], "delivery_review": {"comment_outcomes": inside}, "other": 1}
+    assert with_review_fields_inside(payload) == {"other": 1, "delivery_review": {"comment_outcomes": inside}}
+    assert with_review_fields_inside({"comment_outcomes": []}) == {"comment_outcomes": []}
+    assert with_review_fields_inside(None) is None

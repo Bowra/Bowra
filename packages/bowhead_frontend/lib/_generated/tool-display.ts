@@ -700,6 +700,13 @@ export const TOOL_DISPLAY: Record<string, GeneratedToolDisplay> = {
     category: "orchestrate",
     kind: "part",
   },
+  scheduled_job_create: {
+    label: { "zh-CN": "新建定时任务", "en-US": "Create Scheduled Task", "de-DE": "Geplante Aufgabe erstellen", "fr-FR": "Créer une tâche planifiée", "es-ES": "Crear tarea programada" },
+    blurb: { "zh-CN": "按你在对话里说的时间，把一段分析存成定时任务，到点自动运行。", "en-US": "Save an analysis from the chat as a scheduled task that runs automatically at the time you asked for.", "de-DE": "Eine Analyse aus dem Chat als geplante Aufgabe speichern, die zur gewünschten Zeit automatisch läuft.", "fr-FR": "Enregistrer une analyse de la conversation comme tâche planifiée, exécutée automatiquement à l’heure demandée.", "es-ES": "Guardar un análisis del chat como tarea programada que se ejecuta automáticamente a la hora indicada." },
+    sigil: "⏰",
+    category: "orchestrate",
+    kind: "part",
+  },
   send_email: {
     label: { "zh-CN": "发送邮件", "en-US": "Send Email", "de-DE": "E-Mail senden", "fr-FR": "Envoyer un e-mail", "es-ES": "Enviar correo electrónico" },
     blurb: { "zh-CN": "通过团队已配置的邮件服务发送一封邮件。", "en-US": "Send an email through the team's configured email service.", "de-DE": "Eine E-Mail über den vom Team eingerichteten E-Mail-Dienst senden.", "fr-FR": "Envoyer un e-mail via le service de messagerie configuré par l’équipe.", "es-ES": "Enviar un correo mediante el servicio configurado por el equipo." },

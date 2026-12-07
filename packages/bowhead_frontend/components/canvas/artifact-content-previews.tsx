@@ -13,7 +13,11 @@ import {
 } from "react";
 import { useTranslations } from "next-intl";
 
+import { Minus as LucideMinus, Plus as LucidePlus } from "lucide-react";
 import { Check, Search } from "@/components/icons";
+import { LucideGlyph } from "@/components/icon-refresh";
+import { IconButton } from "@/components/ui/icon-button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Tab, TabList, Tabs } from "@/components/ui/tabs";
 import { SearchField } from "@/components/ui/search-field";
 import { Markdown } from "@/lib/md";
@@ -111,6 +115,7 @@ export function ArtifactImagePreview({
         <button
           type="button"
           className={view.fit ? "active" : undefined}
+          aria-pressed={view.fit}
           onClick={() => onViewChange(DEFAULT_IMAGE_VIEW_STATE)}
         >
           {t("image_fit")}
@@ -118,13 +123,18 @@ export function ArtifactImagePreview({
         <button
           type="button"
           className={!view.fit && view.zoom === 1 ? "active" : undefined}
+          aria-pressed={!view.fit && view.zoom === 1}
           onClick={() => onViewChange({ zoom: 1, fit: false, offsetX: 0, offsetY: 0 })}
         >
           {t("image_actual")}
         </button>
-        <button type="button" onClick={() => changeZoom(view.zoom - 0.25)} aria-label={t("zoom_out")}>−</button>
-        <output aria-live="polite">{view.fit ? t("image_fit") : `${zoomPercent}%`}</output>
-        <button type="button" onClick={() => changeZoom(view.zoom + 0.25)} aria-label={t("zoom_in")}>＋</button>
+        <IconButton size="sm" label={t("zoom_out")} icon={<LucideGlyph icon={LucideMinus} size={14} />}
+          onClick={() => changeZoom(view.zoom - 0.25)} />
+        {/* The pressed Fit button already says the image is fitted; the readout shows only a zoom level, and keeps its
+            width so the zoom buttons stay put. */}
+        <output aria-live="polite">{view.fit ? "" : `${zoomPercent}%`}</output>
+        <IconButton size="sm" label={t("zoom_in")} icon={<LucideGlyph icon={LucidePlus} size={14} />}
+          onClick={() => changeZoom(view.zoom + 0.25)} />
       </div>
       <div
         className={view.fit ? "artifact-image-stage fit" : "artifact-image-stage pannable"}
@@ -285,6 +295,8 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
   const rowRefs = useRef(new Map<number, HTMLTableRowElement>());
   const detailCloseRef = useRef<HTMLButtonElement | null>(null);
   const shownColumns = columns.filter((column) => visibleColumns.has(column));
+  const shownRows = preview.shown_rows ?? rows.length;
+  const totalRows = preview.total_rows ?? rows.length;
   const sortedRows = useMemo(() => {
     const indexedRows = rows.map((row, sourceIndex) => ({ row, sourceIndex }));
     if (!sort) return indexedRows;
@@ -334,32 +346,29 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
     <div className="artifact-viewer-rows">
       <div className="artifact-table-head">
         <div className="artifact-viewer-footnote">
-          {t("rows_shown_total", {
-            shown: preview.shown_rows ?? rows.length,
-            total: preview.total_rows ?? rows.length,
-          })}
+          {/* "31 / 31 rows" says nothing; a count out of a larger total only when rows were left out. */}
+          {shownRows < totalRows
+            ? t("rows_shown_total", { shown: shownRows, total: totalRows })
+            : t("rows_total", { total: totalRows })}
           {preview.truncated ? ` · ${t("truncated_rows")}` : ""}
         </div>
-        <details className="artifact-column-chooser">
-          <summary>{t("table_columns")}</summary>
-          <div>
-            {columns.map((column) => (
-              <label key={column}>
-                <input
-                  type="checkbox"
-                  checked={visibleColumns.has(column)}
-                  onChange={() => setVisibleColumns((current) => {
-                    const next = new Set(current);
-                    if (next.has(column) && next.size > 1) next.delete(column);
-                    else next.add(column);
-                    return next;
-                  })}
-                />
-                <span>{column}</span>
-              </label>
-            ))}
-          </div>
-        </details>
+        <Disclosure className="artifact-column-chooser" summary={t("table_columns")}>
+          {columns.map((column) => (
+            <label key={column}>
+              <input
+                type="checkbox"
+                checked={visibleColumns.has(column)}
+                onChange={() => setVisibleColumns((current) => {
+                  const next = new Set(current);
+                  if (next.has(column) && next.size > 1) next.delete(column);
+                  else next.add(column);
+                  return next;
+                })}
+              />
+              <span>{column}</span>
+            </label>
+          ))}
+        </Disclosure>
       </div>
       <div className="artifact-table-scroll">
         <table>
@@ -488,7 +497,6 @@ export function ArtifactWorkbookPreview({ text }: { text: string }) {
           ))}
         </TabList>
       </Tabs>
-      <div className="artifact-workbook-notice">{t("workbook_sample_notice")}</div>
       <ArtifactRowsPreview
         key={`${active.label}:${activeIndex}`}
         preview={{

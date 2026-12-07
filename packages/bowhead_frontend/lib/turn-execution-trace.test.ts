@@ -38,6 +38,37 @@ describe("administrative Turn Replay", () => {
     expect(shouldPollTurnTrace(events)).toBe(false);
   });
 
+  it("shows the recorded schema call and matches the receipt to the right Agent", () => {
+    const call = { call_id: "schema", tool_name: "bi_schema", parent_agent_id: "compute" };
+    const recorded = '{"measures":[{"name":"Sales"}],"dimensions":[{"name":"Month"}]}';
+    const events = [
+      event(1, "step_started", 1, { ...call, step_id: "inspect", arguments_preview: '{"workspace_id":14}', input_preview: "Retail" }),
+      event(2, "tool_result", 2, { ...call, result_inline: null, result_preview: recorded }),
+      event(3, "tool_result", 2, { ...call, parent_agent_id: "other", result_preview: "Different Agent's schema" }),
+      event(4, "step_done", 3, { step_id: "inspect", output_preview: "1 measure + 1 dimension", duration_ms: 2000 }),
+    ];
+    expect(buildTurnExecutionTrace(events.slice(0, 3)).rows[0]).toMatchObject({
+      kind: "tool", text: '{"workspace_id":14}', result: recorded, active: true,
+    });
+    expect(buildTurnExecutionTrace(events).rows[0]).toMatchObject({
+      kind: "tool", text: '{"workspace_id":14}', result: recorded, durationMs: 2000, active: false,
+    });
+  });
+
+  it("serializes inline results and retains the stored summaries when call content is absent", () => {
+    const events = [
+      event(1, "step_done", 1, { step_id: "query", result_inline: { rows: [0, false] }, result_preview: "shorter preview" }),
+      event(2, "step_started", 2, { step_id: "legacy", arguments_preview: "", input_preview: "Saved input" }),
+      event(3, "step_done", 3, { step_id: "legacy", output_preview: "Saved output" }),
+      event(4, "step_done", 4, { step_id: "failure", ok: false, result_preview: "null", output_preview: "Request timed out" }),
+    ];
+    expect(buildTurnExecutionTrace(events).rows).toMatchObject([
+      { kind: "tool", result: '{"rows":[0,false]}' },
+      { kind: "tool", text: "Saved input", result: "Saved output" },
+      { kind: "tool", failed: true, result: "Request timed out" },
+    ]);
+  });
+
   it("keeps a clarification open during a pause and reuses the answer time when a later generation resumes", () => {
     const events = [
       event(1, "narrative.delta", 0, { delta: "superseded" }),

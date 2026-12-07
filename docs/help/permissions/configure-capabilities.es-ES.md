@@ -95,6 +95,8 @@ Si al elegir una fila de la lista se abre la página del agente en lugar de una 
 6. Cuando aparezca la barra de guardado al pie de la página, elige **Guardar**; **Descartar** vuelve a los últimos valores guardados. Si sales de la página con cambios sin guardar, primero te pregunta si quieres descartarlos.
 7. **Desactivar**, **Activar** y **Restablecer valores predeterminados** están en el menú **⋯** de la cabecera. Guarda o descarta los cambios pendientes antes de restablecer.
 
+La página del **Agent de configuración** tiene una sección más bajo **Qué puede usar**: **Ajustes que puede cambiar** enumera los tipos de ajustes que puede cambiar para los miembros, como la apariencia, el idioma de respuesta y las preferencias del espacio. Usa el interruptor de cada fila para activar o desactivar un tipo para el equipo. Bowra pide confirmación primero y enumera los Agents y tareas programadas afectados; el cambio se guarda en cuanto confirmas, sin pasar por la barra de guardado al pie de la página. Una vez desactivado un tipo, el Agent de configuración deja de cambiarlo para todos.
+
 Los campos vacíos siguen el valor predeterminado del sistema, también en futuras actualizaciones. Si falla el guardado, la barra de guardado indica el motivo; si hay que cambiar un campo concreto, la explicación aparece debajo de él, por ejemplo cuando **Cuándo recurrir a él** usa palabras como «prioridad» o «debe» que inclinan al asistente principal hacia el agente.
 
 ## Encontrar tus Skills guardados

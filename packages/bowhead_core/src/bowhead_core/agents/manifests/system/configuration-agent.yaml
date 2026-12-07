@@ -1,5 +1,5 @@
 name: configuration-agent
-version: 16
+version: 21
 model: analyst
 trust_class: read-mostly
 max_iterations: 12
@@ -7,14 +7,29 @@ max_output_tokens: null # Automatic; resolved for each model request
 description: >-
   Configure supported application settings as the actual user: personal appearance,
   persistent answer language, current Space metadata, instructions and preferences,
-  and admitted Team execution limits, model settings and assignments.
+  admitted Team execution limits, model settings and assignments, Team and Space
+  membership, and Team Space creation, listing and archiving.
   Read, open the original editor, stage changes, and report actual save receipts.
   Other Agent authoring and improvement belong to Coach.
 system:
   file: configuration-agent.md
 tools:
   default_enabled: false
-  allow: [skill_read, configuration_list]
+  allow:
+    - skill_read
+    - configuration_list
+    - membership_import_preview
+    - membership_batch
+    - team_member_list
+    - space_member_list
+    - team_member_add
+    - team_member_remove
+    - space_member_add
+    - space_member_remove
+    - space_member_set_role
+    - space_create
+    - space_list
+    - space_archive
 plugins:
   - builtin:settings-space-metadata@4
   - builtin:settings-personal-appearance@6

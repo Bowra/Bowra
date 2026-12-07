@@ -188,6 +188,7 @@ class EvalTraceCollector:
         approval_attempted: bool = False,
         authorized_numbers: tuple[float, ...] = (),
         citations: tuple[str, ...] = (),
+        read_error: str | None = None,
     ) -> None:
         # The scratch-local control Tool (subagent_return) is how an Agent finishes; it has no effect,
         # so it must not consume the case's Tool budget (a zero-Tool case would otherwise fail every
@@ -206,18 +207,20 @@ class EvalTraceCollector:
             self.data_read = True
         self.authorized_numbers.update(float(value) for value in authorized_numbers)
         self.citations.update(citations)
-        self.tool_calls.append(
-            {
-                "args_hash": _hash_document(arguments),
-                "denial_code": denial_code,
-                "duration_ms": max(0, int(duration_ms)),
-                "effect_class": effect_class,
-                "evidence_ref": evidence_ref,
-                "route": route,
-                "tool_name": tool_name,
-                "tool_ref": eval_tool_identity(tool_name, arguments),
-            }
-        )
+        call: dict[str, Any] = {
+            "args_hash": _hash_document(arguments),
+            "denial_code": denial_code,
+            "duration_ms": max(0, int(duration_ms)),
+            "effect_class": effect_class,
+            "evidence_ref": evidence_ref,
+            "route": route,
+            "tool_name": tool_name,
+            "tool_ref": eval_tool_identity(tool_name, arguments),
+        }
+        # A read-only Tool ran but reported its own failure; the call stays a read (design §3.10).
+        if read_error is not None:
+            call["read_error"] = read_error
+        self.tool_calls.append(call)
 
     def to_scorer_trace(self) -> dict[str, Any]:
         return {
@@ -452,6 +455,7 @@ class EvalEffectRouter:
                         duration_ms=_elapsed_ms(started),
                         approval_attempted=approval_attempted,
                         authorized_numbers=tuple(sorted(n for n in numbers if math.isfinite(n))[:_MAX_LIVE_AUTHORIZED_NUMBERS]),
+                        read_error=read_error_code(result),
                     )
                     return result
 
@@ -538,6 +542,26 @@ class EvalEffectRouter:
             denial_code=denial_code,
             approval_attempted=approval_attempted,
         )
+
+
+# A read error is kept as a short identifier; anything else (or a message) is stored as `tool_failed`.
+_READ_ERROR_CODE = re.compile(r"[a-z0-9_.:-]{1,64}")
+
+
+def read_error_code(result: object) -> str | None:
+    """The code of a read-only Tool's own failure (a result with ``ok: false``); None for any other result.
+
+    The code alone can't tell an evaluation-environment limit from the Agent's own mistake, so it is
+    recorded as a fact and never turned into a denial or a verdict. Message text is never kept.
+    """
+
+    if not isinstance(result, Mapping) or result.get("ok") is not False:
+        return None
+    for key in ("error_code", "error_kind"):
+        value = result.get(key)
+        if isinstance(value, str) and value:
+            return value if _READ_ERROR_CODE.fullmatch(value) else "tool_failed"
+    return "tool_failed"
 
 
 def _hash_document(value: object) -> str:

@@ -150,7 +150,7 @@ def test_general_plugins_cover_selectable_visible_tools():
     ]
     from bowhead_core.document_runtime import read_document_profile
 
-    excluded_tools = {"skill_save_generated", "get_current_user"}
+    excluded_tools = {"skill_save_generated", "get_current_user", "wecom_notify"}
     if read_document_profile() == "legacy":
         expected_names.append("document-authoring")
     else:
@@ -160,8 +160,9 @@ def test_general_plugins_cover_selectable_visible_tools():
     assert len(tools) == len(set(tools))
     from bowhead_core.agents._generated.role_bindings import _PARADIGM_V2_ROLE_MAP
 
-    # Requester identity belongs to Lead, outside selectable custom-Agent Plugins.
+    # Requester identity and WeCom notifications are Lead-only, outside selectable custom-Agent Plugins.
     assert _PARADIGM_V2_ROLE_MAP["get_current_user"] == frozenset({"lead"})
+    assert _PARADIGM_V2_ROLE_MAP["wecom_notify"] == frozenset({"lead"})
     assert set(tools) == USER_VISIBLE_TOOLS - excluded_tools
     assert "tool_switch_context" not in tools
     # Every general Plugin is selectable: choosing Email or Google delivery is the Owner's grant.

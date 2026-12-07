@@ -874,6 +874,8 @@ export interface SkillSummaryDTO {
   /** skill-import batch 1: pending-import state, null | pending | cleared | overridden.
    *  effective = enabled ∧ import_status !== "pending"; pending skills excluded from chat catalog / Agent selection. */
   import_status?: SkillImportStatus | null;
+  /** Whole-package fingerprint, listed only when a Team Skill the viewer created has this name (synced vs behind). */
+  content_sha256?: string | null;
 }
 
 export type SkillImportStatus = "pending" | "cleared" | "overridden";
@@ -1110,9 +1112,19 @@ export async function putSkillBody(
   return result;
 }
 
+/** The viewer's personal Skill usage, counted as the upload quota counts it. */
+export interface SkillStorageDTO {
+  used_bytes: number;
+  skill_count: number;
+  max_bytes: number;
+  max_skills: number;
+}
+
 export interface SkillListDTO {
   authoring_enabled?: boolean;
   impact_guard_enabled?: boolean;
+  /** Absent from an older server: the page then shows no storage line. */
+  storage?: SkillStorageDTO | null;
   builtin: SkillSummaryDTO[];
   user_upload: SkillSummaryDTO[];
   user_generated: SkillSummaryDTO[];
@@ -3158,6 +3170,8 @@ export interface TurnEventsEnvelopeDTO {
   current_generation?: number | null;
   persistent_event_highwater?: number | null;
   current_effect_disclosure?: EffectDisclosureOverlayDTO | null;
+  /** The Turn's process files cleanup removed, for its owner only; read with `parseCleanedFiles`. */
+  cleaned_files?: Record<string, { filename: string; result_artifact_id?: string; result_filename?: string }>;
 }
 
 export interface TurnPromptPreviewDTO {

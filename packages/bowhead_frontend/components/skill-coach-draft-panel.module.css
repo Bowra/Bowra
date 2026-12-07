@@ -1,0 +1,130 @@
+/* Coach revision panel (Skills page S4): banner, line diff, addressed findings, notes and the review checkbox.
+ * Ported from styles/skills-settings.css onto global tokens. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.banner {
+  padding: 12px 14px;
+  border: var(--hairline) solid var(--c-warn-line);
+  border-radius: var(--r-2);
+  background: var(--c-warn-soft);
+}
+.bannerTitle {
+  color: var(--c-warn-ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.bannerText {
+  margin-top: 4px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+.invented {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+.invented code {
+  font-family: var(--font-v2-mono);
+}
+.diffHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sectionTitle {
+  margin-bottom: 6px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.diffHead .sectionTitle {
+  margin-bottom: 0;
+}
+.legend {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+.diff {
+  max-height: 34vh;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+  background: var(--c-surface);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  line-height: 1.75;
+}
+.line {
+  display: flex;
+  gap: 10px;
+  padding: 0 12px;
+  color: var(--c-ink-3);
+  white-space: pre-wrap;
+}
+.line.del {
+  background: var(--c-err-soft);
+  color: var(--c-err-ink);
+}
+.line.add {
+  background: var(--c-pos-soft);
+  color: var(--c-pos-ink);
+}
+.gutter {
+  flex: none;
+  width: 12px;
+  opacity: 0.7;
+}
+.stale,
+.warn {
+  padding: 10px 12px;
+  border: var(--hairline) solid var(--c-err-line);
+  border-radius: var(--r-2);
+  background: var(--c-err-soft);
+  color: var(--c-err-ink);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+.warn {
+  border-color: var(--c-warn-line);
+  background: var(--c-warn-soft);
+  color: var(--c-warn-ink);
+}
+.addressedRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 5px 0;
+}
+.addressedMessage {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.notes {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+  white-space: pre-wrap;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hint {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}

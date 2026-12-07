@@ -57,6 +57,21 @@ describe("Confirm Tool Categories", () => {
     expect(screen.getByText(/category_reconfirm/)).toBeTruthy();
   });
 
+  it("says what each marking means and what leaving the choice empty does", async () => {
+    const read = { ...categories.items[1], name: "list", description: "List contacts", annotation_category: "read", effective_category: "read" };
+    mocks.get.mockResolvedValue({ ...categories, items: [...categories.items, read] });
+    render(<SourceToolCategoryDialog source={source} onClose={() => undefined} onSaved={() => undefined} />);
+    const row = async (tool: string) => (await screen.findByLabelText(`category_select_label {"tool":"${tool}"}`)).closest("li") as HTMLElement;
+    const lookup = await row("lookup");
+    expect(lookup.textContent).toContain("category_marked_none");
+    expect(lookup.querySelector("option")?.textContent).toBe("category_option_unset");
+    const remove = await row("remove");
+    expect(remove.textContent).toContain('category_marked {"category":"category_destructive","effect":"category_effect_confirm"}');
+    expect(remove.querySelector("option")?.textContent).toBe("category_option_service");
+    const list = await row("list");
+    expect(list.textContent).toContain('category_marked {"category":"category_read","effect":"category_effect_read"}');
+  });
+
   it("sends only the changed tools and reports success", async () => {
     mocks.get.mockResolvedValue(categories);
     mocks.save.mockResolvedValue(categories);

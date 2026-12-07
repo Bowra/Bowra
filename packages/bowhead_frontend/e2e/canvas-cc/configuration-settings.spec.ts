@@ -93,3 +93,99 @@ for (const width of [412, 1440]) {
   });
   }
 }
+
+for (const width of [412, 1440]) {
+  test(`membership review shows the same partial receipt after reload at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "nextjs-portal { display: none !important; }";
+      document.head.appendChild(style);
+    }));
+    await mockAuthedApp(page);
+    const proposal = {
+      proposal_id: "ccd_membership_browser", turn_id: "t_membership", form_id: "team_membership", team_id: "team_smoke",
+      workspace_id: null, notes: { membership_review: JSON.stringify({
+        mode: "sync",
+        source_records: 102,
+        source_sheet: "Directory",
+        source_columns: { email: [4], nickname: [1], space: [3] },
+        missing_spaces: [{ name: "CM", rows: 1 }],
+        batches: [
+          { number: 1, members: 100, artifact_id: "art_batch_one", filename: "team-members-01.xlsx", added: 1, removed: 0, retained: 99, issues: 0 },
+          { number: 2, members: 1, artifact_id: "art_batch_two", filename: "team-members-02.xlsx", added: 0, removed: 1, retained: 0, issues: 0 },
+        ],
+        issues: [{ line: 103, code: "invalid_email" }],
+      }) },
+      rows: [
+        { batch: 1, field: "membership_space_member_add", label: "member@example.com · A", from: null, to: "viewer", from_unset: true },
+        { batch: 2, field: "membership_space_member_remove", label: "member@example.com · C", from: "admin", to: "removed", from_unset: true },
+      ],
+    };
+    let writes = 0;
+    const receipt = () => ({
+      ...proposal,
+      status: writes ? "applied" : "proposed",
+      ...(writes ? { membership_result: { completed_batches: [1, 2], rows: [
+        { batch: 1, label: proposal.rows[0].label, status: "space_added" },
+        { batch: 2, label: proposal.rows[1].label, status: "failed", code: "space_archived" },
+      ] } } : {}),
+    });
+    await page.route("**/api/v1/config-proposals/ccd_membership_browser", (route) => route.fulfill({ json: receipt() }));
+    await page.route("**/api/v1/config-proposals/ccd_membership_browser/apply", (route) => {
+      writes += 1;
+      return route.fulfill({ json: { ...proposal, status: "applying" } });
+    });
+    await page.route("**/api/v1/chat/send", (route) => route.fulfill({ json: {
+      turn_id: "t_membership", session_id: "s_membership", stream_url: "/api/v1/chat/stream/t_membership",
+    } }));
+    const frames: [string, Record<string, unknown>][] = [
+      ["turn_started", { seq: 1, turn_id: "t_membership", session_id: "s_membership", user_text: "同步空间归属" }],
+      ["config.lite_propose", { seq: 2, ...proposal }],
+      ["final_answer", { seq: 3, turn_id: "t_membership", text: "请核对成员变更。" }],
+      ["done", { seq: 4, turn_id: "t_membership" }],
+    ];
+    await page.route("**/api/v1/chat/stream/t_membership*", (route) => route.fulfill({
+      contentType: "text/event-stream",
+      body: frames.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(""),
+    }));
+    await page.route("**/api/v1/turns/t_membership/events*", (route) => route.fulfill({ json: {
+      events: frames.map(([event_type, payload]) => ({ seq: payload.seq, event_type, payload })),
+    } }));
+    await page.route("**/api/v1/sessions/s_membership", (route) => route.fulfill({ json: {
+      session: { id: "s_membership", workspace_id: "ws_smoke", title: "成员变更", status: "completed" },
+      turns: [{ id: "t_membership", seq: 1, user_text: "同步空间归属", status: "completed", final_answer: "请核对成员变更。", attachments: [] }],
+      chat_execution: { write_protocol: "legacy_v0", config_generation: "test", readiness_generation: "test" },
+    } }));
+
+    await page.goto("/");
+    const composer = page.locator("textarea").first();
+    await expect(composer).toBeVisible();
+    await composer.fill("同步空间归属");
+    await composer.press("Enter");
+    const card = page.getByTestId("lite-propose");
+    await expect(card.getByText("审阅成员变更")).toBeVisible();
+    await expect(card.getByText("导入模式：按表同步")).toBeVisible();
+    await expect(card.getByText("邮箱列 4 · 昵称列 1 · 空间列 3")).toBeVisible();
+    await expect(card.getByText(/原表 102 行 · 2 批/)).toBeVisible();
+    await card.getByText("找不到的空间（1 个）").click();
+    await expect(card.getByText("CM", { exact: true })).toBeVisible();
+    await card.getByText("第 1 批 · 100 名成员").click();
+    await expect(card.getByRole("link", { name: "下载本批文件" })).toHaveAttribute("download", "team-members-01.xlsx");
+    expect(writes).toBe(0);
+    await card.getByRole("button", { name: "应用", exact: true }).click();
+    await page.getByRole("button", { name: "刷新状态" }).click();
+    await expect(page.getByText("成员变更结果")).toBeVisible();
+    await page.getByText("第 2 批 · 1 名成员").click();
+    await expect(page.getByText(/空间已归档，请恢复空间或选择启用中的空间/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("成员变更结果")).toBeVisible();
+    await expect(page.getByText("导入模式：按表同步")).toBeVisible();
+    await expect(page.getByText("找不到的空间（1 个）")).toBeVisible();
+    await page.getByText("第 1 批 · 100 名成员").click();
+    await expect(page.getByText(/已加入空间/)).toBeVisible();
+    await page.getByText("第 2 批 · 1 名成员").click();
+    await expect(page.getByText(/空间已归档，请恢复空间或选择启用中的空间/)).toBeVisible();
+    expect(writes).toBe(1);
+  });
+}

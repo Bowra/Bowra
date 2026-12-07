@@ -426,6 +426,10 @@ export interface AgentAuthoringSkill {
   grant: AgentExactSkillGrant;
   /** "none" without scripts; "disabled" when the Skill has scripts but this deployment does not run them. */
   script_runtime?: "none" | "enabled" | "disabled";
+  /** Team Skills: the author's name in this team, null when unknown. */
+  author_name?: string | null;
+  /** Team Skills, owners and team administrators only: when the current revision was approved. */
+  approved_at?: string | null;
 }
 
 export interface AgentAuthoringPrimaryCapability {
@@ -1046,6 +1050,8 @@ export interface AgentVersionCaseChanges {
   unfinished?: AgentVersionUnfinishedCase[];
   /** Set when data cases read the Team's Datarc live: they used the Owner's Datarc access. */
   datarc_owner_access?: { owner_name: string | null } | null;
+  /** Tools that didn't run while attempts kept their verdict, and read errors, over both sides (design §3.10). Absent on older servers. */
+  tool_gaps?: AgentVersionToolGaps | null;
   /**
    * Unchanged cases whose attempts disagreed on a side but were decided by their majority (for example 2 of 3
    * passed), with both sides' attempts. Shown as information, never as unstable. Absent on older servers.
@@ -1108,6 +1114,20 @@ export interface AgentEvalGradedPoint {
   reason: string | null;
 }
 
+export interface AgentVersionToolError {
+  tool: string;
+  code: string;
+}
+
+export interface AgentVersionToolGaps {
+  /** Attempts that called at least one Tool that doesn't run in tests. */
+  skipped_attempts: number;
+  skipped: { tool: string; attempts: number }[];
+  /** Attempts in which at least one read-only Tool returned an error. */
+  error_attempts: number;
+  errors: { tool: string; code: string; attempts: number }[];
+}
+
 export interface AgentVersionCaseAnswerAttempt {
   attempt: number;
   status: string;
@@ -1142,6 +1162,10 @@ export interface AgentVersionCaseAnswerAttempt {
   datarc?: { calls: number; queries: number; rows: number; rows_shown?: number } | null;
   /** Tools the evaluation couldn't run, when that is why the attempt has no verdict. Absent on older servers. */
   tools_not_run?: string[];
+  /** Tools the attempt called that don't run in tests while it kept its verdict (design §3.10). Absent on older servers. */
+  tools_skipped?: string[];
+  /** Read-only Tools that ran but returned an error, with the error code (design §3.10). Absent on older servers. */
+  tool_errors?: AgentVersionToolError[];
   /**
    * Set when the stored answer is an internal instruction (the Agent stopped after repeated Tool failures),
    * which is withheld; the view says what happened in plain words instead. Absent on older servers.

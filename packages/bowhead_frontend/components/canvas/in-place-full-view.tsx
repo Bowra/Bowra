@@ -2,6 +2,7 @@
 
 import { FloatingFocusManager, FloatingNode, FloatingTree, useDismiss, useFloating, useFloatingNodeId, useFloatingTree, useInteractions } from "@floating-ui/react";
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
+import clsx from "clsx";
 import { cycleTabWithin, focusFirstWithin } from "@/components/ui/dialog";
 import { lockBodyScroll } from "@/lib/body-scroll-lock";
 
@@ -22,6 +23,7 @@ export function useFullscreenMarker(active: boolean) {
 type FullViewProps = {
   active: boolean; label: string; onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>; children: ReactNode;
+  className?: string;
   /** False while a hosted editor owns Escape (it clears a selection before it leaves). */
   closeOnEscape?: boolean;
 };
@@ -32,7 +34,7 @@ export function InPlaceFullView(props: FullViewProps) {
   return tree ? <FullViewNode {...props} /> : <FloatingTree><FullViewNode {...props} /></FloatingTree>;
 }
 
-function FullViewNode({ active, label, onClose, returnFocusRef, children, closeOnEscape = true }: FullViewProps) {
+function FullViewNode({ active, label, onClose, returnFocusRef, children, className, closeOnEscape = true }: FullViewProps) {
   const nodeId = useFloatingNodeId();
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const { refs, context } = useFloating({ nodeId, open: active, onOpenChange: (open) => { if (!open) onClose(); } });
@@ -50,7 +52,7 @@ function FullViewNode({ active, label, onClose, returnFocusRef, children, closeO
   }, [active, element]);
   return <FloatingNode id={nodeId}><FloatingFocusManager context={context} disabled={!active} modal guards={false}
     outsideElementsInert initialFocus={-1} returnFocus={returnFocusRef}>
-    <div ref={setRef} className={active ? "artifact-viewer artifact-viewer-modal-panel artifact-viewer--fullscreen" : "artifact-viewer"}
+    <div ref={setRef} className={clsx("artifact-viewer", active && "artifact-viewer-modal-panel artifact-viewer--fullscreen", className)}
       role={active ? "dialog" : undefined} aria-modal={active || undefined}
       aria-label={active ? label : undefined} tabIndex={active ? -1 : undefined}
       {...getFloatingProps({ onKeyDown: (event) => {

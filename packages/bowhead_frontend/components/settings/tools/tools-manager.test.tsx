@@ -163,7 +163,7 @@ describe("ToolsManager interaction boundaries", () => {
       target: { value: "upload" },
     });
 
-    expect(screen.getByText("命中 1 个操作")).toBeTruthy();
+    expect(screen.getByText("命中 1 个工具")).toBeTruthy();
     expect(screen.getByText("uploadFile")).toBeTruthy();
     expect(screen.queryByText("listCustomers")).toBeNull();
 
@@ -177,7 +177,7 @@ describe("ToolsManager interaction boundaries", () => {
   it("describes selected operations as imported rather than claiming they are executable", async () => {
     await renderLoadedTools();
 
-    expect(screen.getByText("已导入 2 个操作")).toBeTruthy();
+    expect(screen.getByText("已导入 2 个工具")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "展开工具清单" }));
     expect(screen.getByText("已导入的操作 · 2")).toBeTruthy();
   });
@@ -558,13 +558,35 @@ describe("ToolsManager interaction boundaries", () => {
     expect(failure.textContent).toBeTruthy();
   });
 
+  it("counts current use as the Tools page does, enabled and disabled Agents apart", async () => {
+    const usage = { team_agents: 0, disabled_team_agents: 2, system_agents: 0, scheduled_tasks: 0, builtin_helpers: true };
+    vi.mocked(listSources).mockResolvedValue([
+      {
+        ...SOURCE,
+        usage_summary: { ...IMPACT.summary, current_agent_count: 2, running_task_count: 0, builtin_helpers: null },
+        tool_usage: usage,
+      },
+    ]);
+    vi.mocked(previewSourceImpact).mockResolvedValue({ ...IMPACT, tool_usage: usage });
+    renderIntl(<ManagerInHead />);
+    // The card says what the Tools page says: no enabled Agent, 2 disabled, and the built-in helper fact.
+    expect(await screen.findByText("内置助手可直接使用 · 2 个已停用的智能体")).toBeTruthy();
+    expect(screen.queryByText(/个当前智能体/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("switch", { name: "启停连接 CRM" }));
+    expect(await screen.findByText("0 个已启用的智能体")).toBeTruthy();
+    expect(screen.getByText("2 个已停用的智能体")).toBeTruthy();
+    // Running tasks still come from the projection that guards the change.
+    expect(screen.getByText("1 个运行中任务")).toBeTruthy();
+  });
+
   it("does not delete a source until the server-computed impact is confirmed", async () => {
     await renderLoadedTools();
     vi.mocked(previewSourceImpact).mockResolvedValue({ ...IMPACT, action: "delete" });
     vi.mocked(deleteSource).mockResolvedValue(undefined);
 
     await chooseRowAction("CRM 的更多操作", "删除…");
-    expect(await screen.findByText(/将从整个团队删除这个来源、凭据/)).toBeTruthy();
+    expect(await screen.findByText(/将从整个团队删除这条连接、凭据/)).toBeTruthy();
     expect(deleteSource).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
@@ -635,7 +657,7 @@ describe("ToolsManager interaction boundaries", () => {
     expect(previewSourceImpact).not.toHaveBeenCalled();
 
     await chooseRowAction("CRM 的更多操作", "删除…");
-    expect(await screen.findByText(/已导入操作和已保存凭据/)).toBeTruthy();
+    expect(await screen.findByText(/已导入工具和已保存凭据/)).toBeTruthy();
     expect(deleteSource).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
     await waitFor(() => expect(deleteSource).toHaveBeenCalledWith("source_1"));
@@ -648,7 +670,7 @@ describe("ToolsManager interaction boundaries", () => {
 
     expect(screen.getByText("正在筛选必要依赖“uploadFile”相关的 Tool。")).toBeTruthy();
     expect(screen.getByRole("searchbox", { name: "按名称或工具过滤…" }).getAttribute("value")).toBe("uploadFile");
-    expect(screen.getByText("命中 1 个操作")).toBeTruthy();
+    expect(screen.getByText("命中 1 个工具")).toBeTruthy();
     expect(screen.getByRole("link", { name: /返回智能体详情/ }).getAttribute("href")).toContain("id=osa_1");
   });
 
@@ -828,7 +850,7 @@ describe("ToolsManager ended OAuth sign-in", () => {
     const card = (await screen.findByText("Ended OAuth")).closest(".ai-tools-card") as HTMLElement;
     expect(within(card).getByText("待授权")).toBeTruthy();
     expect(within(card).getByRole("button", { name: "授权" })).toBeTruthy();
-    expect(within(card).getByText("已导入 2 / 共 3 个操作")).toBeTruthy();
+    expect(within(card).getByText("已导入 2 / 共 3 个工具")).toBeTruthy();
     expect(within(card).queryByText("尚未授权 · 工具清单待同步")).toBeNull();
     expect(within(card).getByText("已启用")).toBeTruthy();
     expect(within(card).getByRole("switch", { name: "启停连接 Ended OAuth" })).not.toBeDisabled();
@@ -888,6 +910,42 @@ describe("ToolsManager Choose Tools", () => {
     expect(patchSource).toHaveBeenCalledWith("ots_mcp", { selected_op_ids: ["keep", "search_docs"] });
     expect(previewSourceImpact).not.toHaveBeenCalled();
     await waitFor(() => expect(listSources).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the connection and the dialog a Tools page link names, and offers the way back", async () => {
+    window.history.replaceState({}, "", "/connections/team/?connection=ots_mcp&action=tools&back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dots_mcp");
+    renderIntl(<ManagerInHead />);
+
+    expect(await screen.findByRole("dialog", { name: "选择源「Remote MCP」导入的工具" })).toBeTruthy();
+    expect(document.getElementById("team-connection-ots_mcp")?.hasAttribute("data-landed")).toBe(true);
+    // A reload does not open the dialog again; the way back stays.
+    expect(window.location.search).toBe("?back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dots_mcp");
+    // The open dialog hides the page from assistive tech, so the head link is looked up with hidden ones.
+    expect(screen.getByRole("link", { name: "返回工具", hidden: true }).getAttribute("href")).toBe("/capabilities/tools/?source=ots_mcp");
+  });
+
+  it("lands on the connection after an in-app link, whose address arrives after the first render", async () => {
+    // The router renders the new page while the address still shows the Tools page it came from.
+    window.history.replaceState({}, "", "/capabilities/tools/?source=ots_mcp");
+    let resolveList: (sources: TeamToolSourcePublic[]) => void = () => undefined;
+    vi.mocked(listSources).mockReturnValueOnce(new Promise((resolve) => { resolveList = resolve; }));
+    renderIntl(<ManagerInHead />);
+    window.history.replaceState({}, "", "/connections/team/?connection=ots_mcp&action=tools&back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dots_mcp");
+    resolveList([{ ...MCP }]);
+
+    expect(await screen.findByRole("dialog", { name: "选择源「Remote MCP」导入的工具" })).toBeTruthy();
+    expect(document.getElementById("team-connection-ots_mcp")?.hasAttribute("data-landed")).toBe(true);
+    expect(window.location.search).toBe("?back=%2Fcapabilities%2Ftools%2F%3Fsource%3Dots_mcp");
+  });
+
+  it("explains a link whose connection is gone and opens nothing", async () => {
+    window.history.replaceState({}, "", "/connections/team/?connection=ots_gone&action=tools&back=https%3A%2F%2Fexample.com%2F");
+    renderIntl(<ManagerInHead />);
+
+    expect(await screen.findByTestId("team-connections-missing")).toHaveTextContent("链接里的连接已不在团队连接中");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Only the app's own Tools page is a return target.
+    expect(screen.queryByRole("link", { name: "返回工具" })).toBeNull();
   });
 
   it("offers Choose Tools after a refresh adds tools to a source that imports a subset", async () => {
@@ -1004,7 +1062,7 @@ describe("ToolsManager task tabs", () => {
     expect(screen.getByText("Tavily")).toBeVisible();
     expect(screen.getByRole("heading", { level: 2, name: /MCP 服务和 OpenAPI 文档/ })).toBeVisible();
     expect(screen.getByRole("heading", { level: 2, name: /内置服务/ })).toBeVisible();
-    expect(screen.getByText("3 个连接 · 2 个已导入操作")).toBeTruthy();
+    expect(screen.getByText("3 个连接 · 2 个已导入工具")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("team-connections-kind-filter"));
     fireEvent.click(within(await screen.findByTestId("team-connections-kind-filter-menu")).getByRole("menuitemradio", { name: "内置服务" }));

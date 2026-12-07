@@ -510,7 +510,7 @@ describe("SkillDrawer verified badge glyph", () => {
     const { container } = renderIntl(<SkillDrawer target={teamTarget(false)} onClose={() => {}} />);
     const message = catalogText("zh-CN", "skills_page.badge_verified");
     await screen.findAllByText(message, { exact: false });
-    const badge = container.querySelector(".sbadge.verified") as HTMLElement;
+    const badge = container.ownerDocument.querySelector(".ui-badge--positive") as HTMLElement;
     expectRefreshedGlyph(badge, "✓", "start", message);
   });
 });
@@ -557,7 +557,7 @@ it("keeps the original edit buffer when acknowledgement readback fails", async (
   await waitFor(() => expect((screen.getByRole("textbox") as HTMLTextAreaElement).disabled).toBe(false));
   expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Saved instructions");
   expect(putSkillBody).toHaveBeenCalledTimes(1);
-  expect(document.querySelector(".fileview-saved")).toBeNull();
+  expect(screen.queryByText("已保存")).toBeNull();
 });
 
 

@@ -55,6 +55,8 @@ from bowhead_core.skill_upload import (
     MAX_DESC_LEN,
     MAX_SKILL_SIZE,
     MAX_SKILL_UPLOAD_BYTES,
+    MAX_USER_SKILLS,
+    MAX_USER_STORAGE,
     NAME_PATTERN,
     SkillUploadError,
     _check_user_quota,
@@ -84,6 +86,7 @@ from bowhead_gateway.dtos import (
     ResourceUsageSummaryDTO,
     SkillDetailDTO,
     SkillListDTO,
+    SkillStorageDTO,
     SkillSummaryDTO,
     SkillUsedByDTO,
 )
@@ -1235,7 +1238,37 @@ async def list_skills(
         user,
         (out.builtin, out.user_upload, out.user_generated),
     )
+    # Counted like `_check_user_quota`: every own record, including one the list hides.
+    own = [inst for inst in overrides.values() if _is_user_skill_instance(inst)]
+    out.storage = SkillStorageDTO(
+        used_bytes=sum(inst.size_bytes or 0 for inst in own),
+        skill_count=len(own),
+        max_bytes=MAX_USER_STORAGE,
+        max_skills=MAX_USER_SKILLS,
+    )
+    await _attach_own_team_copy_fingerprints(request, user, [*out.user_upload, *out.user_generated], {inst.name: inst for inst in own})
     return out
+
+
+async def _attach_own_team_copy_fingerprints(request: Request, user: User, summaries: list[SkillSummaryDTO], own: dict[str, Any]) -> None:
+    """Fingerprint personal Skills whose name a Team Skill created by the caller holds.
+
+    Only those can read as synced or behind; hashing reads every file, so the other Skills are left out.
+    """
+    from bowhead_core.workflow_creator_trigger import workflow_creator_enabled
+
+    user_store = getattr(request.app.state, "user_store", None)
+    if not summaries or user_store is None or not user.team_id or not workflow_creator_enabled():
+        return
+    rows = await user_store.list_team_skills(user.team_id, only_enabled=False, only_approved=False)
+    names = {row.name for row in rows if row.created_by == user.id}
+    for summary in summaries:
+        inst = own.get(summary.name)
+        source = Path(str(getattr(inst, "source_path", "") or "")) if inst is not None else None
+        if summary.name not in names or source is None or not source.is_dir():
+            continue
+        with contextlib.suppress(OSError):
+            summary.content_sha256 = await anyio.to_thread.run_sync(bundle_sha256, source)
 
 
 @router.post(

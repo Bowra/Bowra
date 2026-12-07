@@ -1,0 +1,25 @@
+/* Skills page tabs (Skills page S4): the column both tabs share, and the impact facts in their confirmations. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+/* (0,5,0), as the deleted `.ui-page-frame .sset > .ui-page-header` rule: beats the page frame's 16 px header margin. */
+:global(:root:root) :global(.ui-page-frame) .page > :global(.ui-page-header) {
+  margin-bottom: 0;
+}
+/* 团队技能's content. Its legacy wrapper's `margin: 0 auto` makes a flex item size to its content: narrow while loading
+   or empty, 2000 px wide on phones. Full width keeps it on the page column. */
+.body {
+  width: 100%;
+}
+.impact {
+  display: grid;
+  gap: 10px;
+}
+.impactFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

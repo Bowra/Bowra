@@ -67,14 +67,16 @@ afterEach(() => {
 });
 
 describe("RoutineDrawer × config-copilot", () => {
-  it("applyDraft 映射：值落位 + ai/warn 态 + 月度 cron 走自定义 + tz 越界 fallback option", async () => {
+  it("applyDraft 映射：值落位 + ai/warn 态 + 月度 cron 落到每月预设 + tz 越界 fallback option", async () => {
     setup();
     await generateWith(FULL);
     expect(nameInput().value).toBe("月度经营月报");
     expect(document.querySelectorAll(".fld.ai").length).toBeGreaterThanOrEqual(3);
     expect(document.querySelector(".fld.warn")).toBeTruthy(); // cron needs_confirm
     expect(screen.getAllByText("平台暂不支持原周期").length).toBeGreaterThanOrEqual(1);
-    expect((screen.getByPlaceholderText("0 9 * * *") as HTMLInputElement).value).toBe("0 10 1 * *");
+    // A monthly cron fills the Monthly preset's pickers instead of opening the custom cron field.
+    expect((screen.getByTestId("schedule-month-day") as HTMLSelectElement).value).toBe("1");
+    expect(screen.queryByPlaceholderText("0 9 * * *")).toBeNull();
     // review P1-3: Asia/Tokyo outside hardcoded four options must remain visible.
     const tzSelect = Array.from(document.querySelectorAll("select")).find((s) => s.value === "Asia/Tokyo");
     expect(tzSelect).toBeTruthy();

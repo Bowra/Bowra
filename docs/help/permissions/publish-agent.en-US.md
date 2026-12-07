@@ -6,7 +6,7 @@ Use this guide when you created an Agent and want colleagues to use it. Saving a
 
 Confirm that you are editing an Agent you own, its instructions and dependencies are ready, and any required Skills, models, tools, and data paths are available for the intended audience. Do not claim that an Agent can access data merely because its author can.
 
-Personal MCP tools can remain bound when you share the Agent. They are available only when you run it; colleagues' runs do not include them. Make sure the Agent can still do the work you promise colleagues without those tools.
+Tools from My Connections can remain bound when you share the Agent. They are available only when you run it; colleagues' runs do not include them. Make sure the Agent can still do the work you promise colleagues without those tools.
 
 Having no custom cases does not prevent release and does not require an acceptance reason. The page and shared-Agent review state that answer quality has not been evaluated. Other safety checks, actual test failures and shared-Agent review still apply.
 
@@ -30,6 +30,8 @@ When reviewing, answer quality says **Only the basic safety check ran; answer qu
 If a required case fails in both the released version and this change, the test result names the evaluation suite and case and shows how many attempts of this change passed. Open **View case** to compare the answers, then review the case's evaluation requirements, update the draft and test again; an unchanged failure still blocks a shared release, while an Agent only you use can still be released.
 
 On the new Agent page the only test button is **Test this change** on the release bar, and **Latest test** at the top of **Test cases** summarizes it. **Test on released vN** in the suite's "⋯" runs your cases on the released version alone and doesn't count as a test of this change. With unsaved case changes, **Test this change** first asks whether to save and test or to test with the saved cases only.
+
+Some Tools don't run for real in tests (for example running code or drawing charts). When an Agent calls one and finishes without its result, the attempt is scored as usual and the test result names the Tools that didn't run; in chats these Tools run for real, so answers may differ. When a Tool returns an error during a test, the result names the Tool and the error code. If the Tool works in chats, the test environment may be at fault: send the error code to your administrator.
 
 After a test finishes, the **Evaluate** tab shows the same result. Missing tests or an infrastructure failure do not mean its evidence is ready; resolve the issue and test again.
 

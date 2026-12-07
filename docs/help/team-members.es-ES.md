@@ -36,6 +36,18 @@ Cada cuenta nueva se incorpora como miembro y ocupa una plaza de inmediato. La p
 
 Los miembros existentes conservan su nombre visible y sus roles. Si la persona ya tiene una cuenta en la nube y todavía no pertenece al equipo, debe aceptar la invitación; puede copiar el enlace de invitación desde su fila. Los nuevos miembros de un espacio reciben el rol elegido. Los espacios desconocidos o archivados se omiten. Revise los resultados y vuelva a subir las filas corregidas.
 
+### Gestionar miembros desde una hoja de cálculo en el chat
+
+Adjunte una hoja de cálculo y pida al agente de configuración que sincronice los accesos a espacios. La vista previa cuenta por separado las incorporaciones al equipo y los accesos a espacios. Si faltan plazas, puede aplicar los cambios posibles o liberar plazas y pedir otra vista previa. Los propietarios y administradores del equipo pueden confirmar en una tarjeta aparte la creación de varios espacios con los nombres exactos. Después, pida otra vista previa de la importación.
+
+### Consultar miembros o añadir todo el equipo a un espacio desde el chat
+
+Pida al agente de configuración la lista de miembros y, si hace falta, filtre por nombre, correo o rol. Los propietarios y administradores del equipo pueden consultar los miembros activos del equipo y los miembros de cualquiera de sus espacios. Los administradores de espacio pueden consultar los miembros del espacio actual.
+
+Si es propietario o administrador del equipo, puede decir «Añade a todos los miembros del equipo a Bowra Dev». Quienes ya están en el espacio conservan su rol y las nuevas incorporaciones reciben el rol de Miembro por defecto. Si todos están ya en el espacio, no hace falta confirmar.
+
+Revise el espacio, el rol y las cantidades en la tarjeta y confirme una vez. La tarjeta muestra el progreso y el resultado de cada persona, aunque haya varios lotes. Si el estado tarda en aparecer, actualícelo en la misma tarjeta. Tras corregir un problema, puede volver a enviar solo a las personas afectadas.
+
 ## Abrir los detalles de una persona
 
 Seleccione la fila de una persona, o el número de espacios que aparece en ella, para abrir sus detalles junto a la lista; **Administrar espacios** en el menú **Más** de la fila abre lo mismo. Los detalles tienen dos pestañas, **Espacios** y **Perfil y cuenta**. El enlace de la página conserva la persona y la pestaña abiertas; **Cerrar** o el botón Atrás del navegador vuelve a la lista.

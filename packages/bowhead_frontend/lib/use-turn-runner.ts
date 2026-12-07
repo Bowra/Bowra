@@ -261,6 +261,7 @@ export function snapshotArchivedTurn(s: TurnRunnerState): import("./types").Arch
     effectDisclosure: s.effectDisclosure ?? null,
     effectDisclosureDiscoveryPending:
       s.effectDisclosureDiscoveryPending ?? false,
+    ...(s.cleanedFiles ? { cleanedFiles: s.cleanedFiles } : {}),
     user: s.user ?? "",
     userAttachments: s.userAttachments ?? [],
     answer: s.answer ?? "",
@@ -487,6 +488,7 @@ function archiveAndFreshTurn(
     reportSectionsSaved: null,
     effectDisclosure: null,
     effectDisclosureDiscoveryPending: false,
+    cleanedFiles: undefined,
     sendErrorReason: null,
     intent: null,
     complexity: null,
@@ -4035,6 +4037,8 @@ export interface CurrentTurnHydrationPatch {
   lastEffectDisclosure?: import("./api").EffectDisclosureOverlayDTO | null;
   terminalProtocolVersion?: number | null;
   executionGeneration?: number | null;
+  /** The Turn's process files cleanup removed (owner only). */
+  cleanedFiles?: import("./cleaned-files").CleanedFiles;
 }
 
 export function resolveHydratedClarificationPending(
@@ -4131,6 +4135,7 @@ export function mergeCurrentTurnHydration(
     ),
     headline: patch.lastHeadline,
     citations: patch.lastCitations ?? [],
+    cleanedFiles: patch.cleanedFiles ?? current.cleanedFiles,
     effectDisclosure: mergedEffectDisclosure,
     effectDisclosureDiscoveryPending:
       current.effectDisclosureDiscoveryPending,

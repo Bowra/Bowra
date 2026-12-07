@@ -57,6 +57,31 @@
   font-size: 0.75rem;
   line-height: 1.45;
 }
+/* The Tools page drawer (S4): the Team switch row in the head, then one block per question. */
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: var(--hairline, 0.5px) solid var(--c-separator);
+}
+.drawerSection {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.drawerSection p {
+  margin: 0;
+}
+/* A connection's own description, quoted as the service wrote it (also what the Agent reads). */
+.serviceText {
+  margin: 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--c-separator-strong);
+  color: var(--c-ink-2);
+  overflow-wrap: anywhere;
+}
 
 /* Tools page (product logic: docs/sprints/tools-page-2026-11-27/product-logic.md §5.1). */
 .lockedReason {
@@ -271,6 +296,12 @@
 .subgroupItem {
   padding-inline-start: 28px;
 }
+/* 管理连接 after a team connection group's note: the exact connection on the team tab. */
+.groupLink {
+  margin-left: 12px;
+  color: var(--c-accent-text);
+  font-weight: 400;
+}
 .groupNoteInline {
   margin-left: 12px;
   color: var(--c-ink-4);
@@ -311,45 +342,33 @@
   font-size: var(--fs-sm, 0.75rem);
 }
 
-/* Plugins table (S4): one open row lists what a Plugin brings and who uses it. */
+/* Plugins list (plugins page S4): the name links to the Plugin's page, like the whole row; a chevron ends the row. */
 .nowrap {
   white-space: nowrap;
 }
-.detailRow td {
-  padding: 10px 12px 14px;
-  background: var(--c-fill-1);
+.rowLink {
+  color: inherit;
+  text-decoration: none;
 }
-.pluginDetail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.rowLink:hover {
+  text-decoration: underline;
 }
-.tagLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+.openCell {
+  color: var(--c-ink-3);
+  text-align: end;
 }
-.tagLabel {
+/* A line under a list (a failed read with Retry, where something else is set): spaced from the table, links in the link colour. */
+.listNote {
+  margin: 12px 0 0;
   color: var(--c-ink-3);
   font-size: var(--fs-sm, 0.75rem);
 }
-.tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-1, 6px);
-  background: var(--c-surface);
-  box-shadow: inset 0 0 0 var(--hairline, 0.5px) var(--c-separator);
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm, 0.75rem);
+.listNote a {
+  color: var(--c-accent-text, var(--c-accent));
+  text-decoration: none;
 }
-.detailUsage h4 {
-  margin: 4px 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm, 0.75rem);
-  font-weight: 600;
+.listNote a:hover {
+  text-decoration: underline;
 }
 /* A failed "who uses it" read: the line with Retry, then Copy diagnostics when the server sent any. */
 .impactFailed {
@@ -357,25 +376,53 @@
   justify-items: start;
   gap: 6px;
 }
-.groupToggle {
+/* How an Agent got a Tool, or why it is not linked, after its name in "who uses it". */
+.impactNote {
+  color: var(--c-ink-3);
+}
+/* 使用中 when no enabled Agent uses it (the disabled count stays below). */
+.cellMuted {
+  color: var(--c-ink-3);
+}
+
+/* Plugin editor pages (plugins page S3): the note under the head of a turned-off Plugin. */
+.editorNote {
+  margin: 0 0 20px;
+}
+
+/* Plugin detail page (plugins page S2): tiles under the head, then one section per table. */
+.headBadges {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  margin-left: -6px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--r-2, 8px);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.groupToggle:hover {
-  background: var(--c-fill-1);
+.detailTiles {
+  margin-bottom: 24px;
 }
-@media (pointer: coarse) {
-  .groupToggle {
-    min-height: 44px;
-  }
+.detailSection {
+  margin-top: 28px;
+}
+.sectionLead {
+  margin: 0 0 12px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  line-height: 1.5;
+}
+.detailBlock + .detailBlock {
+  margin-top: 20px;
+}
+.numeric {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.warningText {
+  color: var(--c-warn-ink);
+}
+.plainList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plainList li + li {
+  margin-top: 4px;
 }

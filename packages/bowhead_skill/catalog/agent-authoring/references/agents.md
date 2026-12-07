@@ -62,9 +62,11 @@ Safety Check or evaluation. Use canonical paths:
 Inspect the baseline before choosing `add`, `replace` or `remove`. Each operation
 belongs to one explicit atomic group; dependent groups declare `depends_on`.
 For example, a one-operation group is `{"id":"behavior","operation_indexes":[0]}`.
-Replacing a selection array must preserve unrelated selections. Exact Skill grants
-retain source kind, ID, name, revision, permissions and distribution; do not add
-aliases for imported legacy fields.
+Replacing a selection array must preserve unrelated selections. A Skill grant is
+the `exact_read_grant` object that `agent_resource_get` returns for that Skill,
+sent unchanged; existing grants are kept as read. Do not rebuild a grant or add
+aliases for imported legacy fields. A Skill that requires other Skills needs their
+grants in the same array.
 
 `agent_change_propose` writes an already-authored patch into the existing draft
 as the user. On success, use the receipt's next `target` for further edits in this

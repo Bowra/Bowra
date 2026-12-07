@@ -861,7 +861,7 @@ describe("AgentReleaseManager", () => {
     )) as HTMLInputElement;
     // Needed by the selected method: it stays focusable with its reason, and removing it is ignored.
     expect(frameworkCheckbox.getAttribute("aria-disabled")).toBe("true");
-    expect(frameworkCheckbox.closest("label")?.textContent).toContain("被这些 Skill 使用：ROE 杜邦归因");
+    expect(frameworkCheckbox.closest("label")?.textContent).toContain("被这些技能使用：ROE 杜邦归因");
     fireEvent.click(frameworkCheckbox);
     expect(frameworkCheckbox.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
@@ -897,7 +897,7 @@ describe("AgentReleaseManager", () => {
     expect(connectionCheckbox.closest("article")?.querySelector('[data-source-icon="datarc"]')).toBeTruthy();
     fireEvent.click(screen.getByText("查看包含的能力"));
     expect(screen.getByText("查询数据")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "工具" }).getAttribute("href")).toBe("/capabilities/tools/");
+    expect(screen.getByRole("link", { name: "工具" }).getAttribute("href")).toBe("/capabilities/tools/?source=team");
     fireEvent.click(connectionCheckbox);
     closeResourceCatalog();
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));

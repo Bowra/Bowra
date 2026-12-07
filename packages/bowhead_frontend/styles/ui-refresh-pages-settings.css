@@ -433,6 +433,21 @@
   border-radius: 5px;
   background: var(--c-fill-2);
 }
+/* `line`: one bar in a table cell or a line of text, as tall as the text it stands for. */
+:root:root .ui-skeleton--line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 8rem;
+  min-height: 1.25rem;
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root:root .ui-skeleton--line > .ui-skeleton-bar {
+  flex: 1 1 auto;
+}
 :root:root .ui-skeleton-row:nth-child(3n + 2) > .ui-skeleton-bar:first-of-type {
   width: 70%;
 }
@@ -2898,6 +2913,12 @@
   background: var(--c-surface);
   box-shadow: 0 0 0 var(--hairline) var(--c-separator);
 }
+/* The connection a link from the Tools page opened. */
+:root:root .ai-tools-card[data-landed] {
+  box-shadow:
+    0 0 0 1px var(--c-accent),
+    0 0 0 4px var(--c-accent-soft);
+}
 :root:root .ai-tools-card .tool-source-card-top {
   gap: 12px;
   padding: 12px 12px 12px 16px;
@@ -3672,7 +3693,7 @@
 
 
 /* @section style-tail:tools-mobile —— style finish · mobile tools cards (<640).
- * Legacy mobile section in styles/skills-settings.css uses !important to arrange actions in two rows (manage alone,
+ * Legacy mobile section in styles/ui-controls-legacy.css uses !important to arrange actions in two rows (manage alone,
  * enable + expand below); management now has only ⋯, taking a whole row. The legacy rules stay as the base layer;
  * higher-specificity rules here, also using !important to override properties (gap) already marked !important:
  * actions become one row — enable left, ⋯/expand right, hairline above, touch row height 44. */

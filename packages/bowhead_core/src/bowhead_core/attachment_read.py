@@ -9,7 +9,7 @@ from bowhead_router.types import ToolSchema
 from bowhead_core._db import open_shared_ctx
 from bowhead_core.attachments_injector import extract_attachment_bounded
 from bowhead_core.documents.package_io import OFFICE_MIMES, OFFICE_TEXT_MIMES
-from bowhead_core.documents.upload_confirmation import confirmed_content_hash
+from bowhead_core.documents.upload_confirmation import confirmed_content_hash, receipt_content_hash
 from bowhead_core.pptx_reading import (
     MAX_ATTACHMENT_PPTX_PAGES,
     AttachmentReadQueryError,
@@ -39,7 +39,15 @@ class AttachmentReadLimit(ValueError):
         )
 
 
-async def _original_attachment(ctx, artifact_id, *, expected_hash=None):
+async def _original_attachment(
+    ctx,
+    artifact_id,
+    *,
+    expected_hash=None,
+    allowed_mimes=OFFICE_TEXT_MIMES,
+    require_receipt=True,
+    max_bytes=MAX_READ_BYTES,
+):
     if not isinstance(artifact_id, str) or not artifact_id or ctx.session_store is None or ctx.artifact_store is None:
         raise ValueError("attachment_read_unavailable")
     async with open_shared_ctx(ctx.session_store.db_path) as db:
@@ -49,22 +57,26 @@ async def _original_attachment(ctx, artifact_id, *, expected_hash=None):
     if source is None or source.session_id != ctx.session_id or artifact_id not in source.attachment_ids:
         raise ValueError("attachment_read_unavailable")
     artifact = await ctx.artifact_store.get(artifact_id, check_created_by=ctx.user_id, reject_null_owner=True)
-    if artifact is None or artifact.mime not in OFFICE_TEXT_MIMES or artifact.size <= 0:
+    if artifact is None or artifact.mime not in allowed_mimes or artifact.size <= 0:
         raise ValueError("attachment_read_unavailable")
-    digest = await confirmed_content_hash(ctx.artifact_store, artifact, user_id=ctx.user_id, workspace_id=ctx.workspace_id)
+    if artifact.workspace_id != ctx.workspace_id or artifact.status != "ready":
+        raise ValueError("attachment_read_unavailable")
+    read_hash = confirmed_content_hash if require_receipt else receipt_content_hash
+    digest = await read_hash(ctx.artifact_store, artifact, user_id=ctx.user_id, workspace_id=ctx.workspace_id)
     if expected_hash is not None and digest != expected_hash:
         raise ValueError("attachment_read_changed")
-    if artifact.size > MAX_READ_BYTES:
+    if artifact.size > max_bytes:
         raise AttachmentReadLimit(artifact.size)
     return artifact, digest
 
 
-async def _read_original_bytes(ctx, artifact_id, *, expected_hash=None):
-    artifact, digest = await _original_attachment(ctx, artifact_id, expected_hash=expected_hash)
+async def _read_original_bytes(ctx, artifact_id, **options):
+    artifact, digest = await _original_attachment(ctx, artifact_id, **options)
     content = await ctx.artifact_store.backend.read_bounded(artifact.path, limit=artifact.size)
-    if len(content) != artifact.size or "sha256:" + hashlib.sha256(content).hexdigest() != digest:
+    actual = "sha256:" + hashlib.sha256(content).hexdigest()
+    if len(content) != artifact.size or (digest is not None and actual != digest):
         raise ValueError("attachment_read_changed")
-    return artifact, digest, content
+    return artifact, actual, content
 
 
 async def validate_saved_attachment_reads(checkpoint, ctx):

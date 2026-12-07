@@ -188,6 +188,25 @@ async def test_unusable_files_are_refused_before_dispatch(store: CanvasStore, fi
         assert "art_html (rbu_operating_report_2026_detailed.html)" in result["hint"]
 
 
+async def test_a_cleaned_process_file_is_refused_with_the_file_to_revise_instead(
+    store: CanvasStore, files_enabled, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Process files §4.3: Lead learns the id was a removed process file and which result file to name."""
+    from bowhead_core.process_files import CleanedFile
+
+    async def cleaned(_ctx, ids):  # type: ignore[no-untyped-def]
+        return {aid: CleanedFile(aid, "draft.html", "2026-12-06T00:00:00+00:00", "art_html", "report.html") for aid in ids}
+
+    monkeypatch.setattr("bowhead_core.process_files.cleaned_for_ctx", cleaned)
+    await _seed_plan_report(store)
+    result, captured = await _spawn(store, _Bus(), {"revise_files": ["art_other"], "canvas_mode": "revise"}, files=_Files(HTML), batch=1)
+    assert result["reason_code"] == "revise_files_not_found" and not captured
+    assert result["error"].endswith(
+        ": art_other. 'art_other' (draft.html) was a process file of an earlier Turn and was removed 24 hours after that Turn "
+        "ended; use its result file 'art_html' (report.html) or produce the data again."
+    )
+
+
 async def test_profile_without_a_file_producer_is_refused(store: CanvasStore, files_enabled, monkeypatch: pytest.MonkeyPatch) -> None:
     from dataclasses import replace
 

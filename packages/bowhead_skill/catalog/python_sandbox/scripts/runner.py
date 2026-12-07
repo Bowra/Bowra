@@ -2685,6 +2685,8 @@ def main() -> int:
     # Saved work files the call neither declared as work (work_outputs, purpose='analysis') nor listed as results:
     # the Tool tells the model the user does not receive them (an observed task).
     undeclared_work: list[str] = []
+    # Documents saved as result files by their extension alone, without a declaration: the Tool states what that means.
+    undeclared_results: list[str] = []
     for p in sorted(workdir.iterdir()):
         if p.name in pre_existing:
             continue
@@ -2755,6 +2757,8 @@ def main() -> int:
             outputs.append(rec)
             if _out_kind is None and not _analysis_declared and p.name not in _work_outputs:
                 undeclared_work.append(p.name)
+            elif _out_kind == "deliverable" and _output_purpose != "deliverable":
+                undeclared_results.append(p.name)
         else:
             not_saved.append((p.name, f"sandbox file {p.name} Data artifact upload failed"))
 
@@ -2838,6 +2842,8 @@ def main() -> int:
     }
     if _saved_as_new_file:
         result["saved_as_new_file"] = _saved_as_new_file
+    if undeclared_results and not _skill_mode:
+        result["undeclared_result_files"] = {"files": undeclared_results}
     if undeclared_work and not _skill_mode:
         result["undeclared_work_files"] = {
             "files": undeclared_work,

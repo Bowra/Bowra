@@ -42,6 +42,9 @@ if TYPE_CHECKING:
     from bowhead_core.agent_coach_generation import CoachGenerationClaim
 
 ProposalSource = Literal["coach", "feedback", "regression", "dependency", "upstream", "git"]
+# Rewrites a patch against the document it applies to before anything is checked or stored (Coach completes the
+# team connections a change adds). Called with the base document and the validated patch; returns the patch to use.
+CompleteOperations = Callable[[Mapping[str, Any], tuple[dict[str, Any], ...]], tuple[dict[str, Any], ...]]
 
 _MAX_PATCH_BYTES = 512 * 1024
 _MAX_GROUP_BYTES = 256 * 1024
@@ -264,6 +267,7 @@ class AgentChangeProposalStore:
         patch: tuple[dict[str, Any], ...],
         groups: tuple[dict[str, Any], ...],
         cases: tuple[dict[str, Any], ...],
+        complete_operations: CompleteOperations | None = None,
     ) -> tuple[AgentChangeProposal, bool]:
         timestamp = _now()
         if authorize is not None:
@@ -285,8 +289,10 @@ class AgentChangeProposalStore:
             await _require_owner_conn(db, team_id=team_id, agent_id=agent_id, actor_user_id=effective_owner_user_id)
             existing = await _proposal_by_source_conn(db, team_id=team_id, agent_id=agent_id, source_type=source_type, source_ref=source_ref)
             if existing is not None:
+                # A replay is completed against the proposal's own base, so it compares equal to what was stored.
+                replayed = complete_operations(json.loads(str(existing["base_document_json"])), patch) if complete_operations else patch
                 if (
-                    existing["patch_json"] != _canonical_json(patch)
+                    existing["patch_json"] != _canonical_json(replayed)
                     or existing["atomic_groups_json"] != _canonical_json(groups)
                     or existing["suggested_cases_json"] != _canonical_json(cases)
                     or existing["rationale"] != rationale
@@ -348,6 +354,8 @@ class AgentChangeProposalStore:
         ):
             raise AgentChangeProposalError("agent_working_copy_version_conflict")
         base = _document_from_working(working)
+        if complete_operations is not None:
+            patch = complete_operations(base, patch)
         result = apply_operations(base, patch)
         from bowhead_core.agent_runtime_extensions import require_extension_policy_preserved
 
@@ -448,6 +456,7 @@ class AgentChangeProposalStore:
         suggested_cases: Sequence[Mapping[str, Any]] = (),
         authorize: Callable[[aiosqlite.Connection], Awaitable[None]] | None = None,
         include_candidate: bool = False,
+        complete_operations: CompleteOperations | None = None,
     ) -> dict[str, Any]:
         """Validate proposal structure against an exact base, without saving or running it."""
         patch, _, _ = validate_proposal_payload(operations, atomic_groups, suggested_cases)
@@ -464,6 +473,8 @@ class AgentChangeProposalStore:
             ):
                 raise AgentChangeProposalError("agent_working_copy_version_conflict")
             base = _document_from_working(working)
+            if complete_operations is not None:
+                patch = complete_operations(base, patch)
             result = apply_operations(base, patch)
             from bowhead_core.agent_runtime_extensions import require_extension_policy_preserved
 
@@ -761,6 +772,7 @@ class AgentChangeProposalStore:
         provenance: Mapping[str, Any] | None = None,
         authorize: Callable[[aiosqlite.Connection], Awaitable[None]] | None = None,
         validate_candidate: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        complete_operations: CompleteOperations | None = None,
     ) -> tuple[AgentChangeProposal, int, bool]:
         """Create a Coach proposal and write all of its groups into the draft atomically.
 
@@ -797,6 +809,7 @@ class AgentChangeProposalStore:
                     patch=patch,
                     groups=groups,
                     cases=cases,
+                    complete_operations=complete_operations,
                 )
                 written = proposal.status == "open"
                 if written:

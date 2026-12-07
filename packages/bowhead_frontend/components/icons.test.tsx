@@ -25,8 +25,8 @@ function svgOf(C: IconComponent, props: Record<string, unknown>): SVGSVGElement 
 }
 
 describe("icons.tsx", () => {
-  it("exports 94 icons", () => {
-    expect(entries).toHaveLength(94);
+  it("exports 97 icons", () => {
+    expect(entries).toHaveLength(97);
   });
 
   it.each(entries.filter(([name]) => name !== "Mark"))("%s is Lucide on a tier box with the caller's aria", (_name, C) => {

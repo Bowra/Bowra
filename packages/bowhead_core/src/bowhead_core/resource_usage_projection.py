@@ -230,16 +230,19 @@ class ResourceUsageProjectionService:
         except (aiosqlite.Error, OSError) as exc:
             raise ResourceUsageUnavailableError("resource_usage_unavailable") from exc
 
+        # Indexed once, so each selector reads only its own edges and the actor's tasks on the subjects it sees: a
+        # scan of every team edge and execution per selector cost the Skills list 67 x 5,534 rows on 116 (2026-12-06).
+        edge_index = _EdgeIndex(edges)
+        own_tasks = _own_tasks_by_subject(executions, actor_user_id=actor_user_id)
         result: dict[str, ResourceUsageView] = {}
         for key, selector in unique.items():
-            matched = [row for row in edges if selector.matches(row)]
+            matched = [row for row in edge_index.candidates(selector) if selector.matches(row)]
             view = _build_view(
                 selector=selector,
                 rows=matched,
-                executions=executions,
+                own_tasks=own_tasks,
                 decisions=decisions,
                 system_assignments=system_assignments,
-                actor_user_id=actor_user_id,
                 actor_is_governor=actor_is_governor and governance_action_allowed,
                 base_completeness_reasons=completeness_reasons,
                 include_groups=include_groups,
@@ -252,10 +255,9 @@ def _build_view(
     *,
     selector: ResourceUsageSelector,
     rows: Sequence[Mapping[str, Any]],
-    executions: Sequence[Mapping[str, Any]],
+    own_tasks: Mapping[tuple[str, str], Sequence[tuple[int, Mapping[str, Any]]]],
     decisions: Mapping[str, TeamSubagentAccessDecision],
     system_assignments: frozenset[str],
-    actor_user_id: str,
     actor_is_governor: bool,
     base_completeness_reasons: set[str],
     include_groups: bool,
@@ -324,17 +326,15 @@ def _build_view(
                 scheduled_count += int(row["scheduled_binding_count"])
                 scheduled_subjects.add(subject_key)
 
-    for execution in executions:
-        subject_key = (
-            "system_agent_revision" if str(execution["agent_source_kind"]) == "system" else "agent_revision",
-            str(execution["revision_ref"]),
-        )
-        source = visible_subjects.get(subject_key)
-        if source is None:
-            continue
-        if str(execution["session_user_id"] or "") != actor_user_id:
-            continue
-        execution_group: UsageGroup = "running" if str(execution["status"]) in {"admitted", "running"} else "history"
+    # The actor's own tasks on the subjects these visible rows name, in the order the query returned them.
+    tasks = sorted(
+        ((position, subject_key, execution) for subject_key in visible_subjects for position, execution in own_tasks.get(subject_key, ())),
+        key=lambda task: task[0],
+    )
+    for _position, subject_key, execution in tasks:
+        source = visible_subjects[subject_key]
+        running = str(execution["status"]) in {"admitted", "running"} and bool(execution["turn_can_continue"])
+        execution_group: UsageGroup = "running" if running else "history"
         groups[execution_group][(str(execution["id"]), str(execution["revision_ref"]))] = ResourceUsageItem(
             kind="task",
             id=str(execution["turn_id"]),
@@ -390,6 +390,40 @@ def _agent_visibility(
     return resolution.catalog_visible or (actor_is_governor and resolution.can_govern), resolution.can_consume
 
 
+class _EdgeIndex:
+    """Team edges grouped by what a selector compares, in query order; `ResourceUsageSelector.matches` still decides."""
+
+    def __init__(self, edges: Sequence[Mapping[str, Any]]) -> None:
+        self._by_ref: dict[tuple[Any, Any], list[Mapping[str, Any]]] = {}
+        self._by_parent: dict[tuple[Any, Any], list[Mapping[str, Any]]] = {}
+        for row in edges:
+            self._by_ref.setdefault((row["resource_kind"], row["resource_ref"]), []).append(row)
+            self._by_parent.setdefault((row["resource_kind"], row["resource_parent_ref"]), []).append(row)
+
+    def candidates(self, selector: ResourceUsageSelector) -> Sequence[Mapping[str, Any]]:
+        if selector.kind in ("skill", "tool_operation"):
+            return self._by_ref.get((selector.kind, selector.resource_ref), ())
+        return self._by_parent.get(("tool_operation", selector.parent_ref), ())
+
+
+def _own_tasks_by_subject(
+    executions: Sequence[Mapping[str, Any]],
+    *,
+    actor_user_id: str,
+) -> dict[tuple[str, str], list[tuple[int, Mapping[str, Any]]]]:
+    """The actor's own executions by the subject they ran, each with its position in the query result."""
+    tasks: dict[tuple[str, str], list[tuple[int, Mapping[str, Any]]]] = {}
+    for position, execution in enumerate(executions):
+        if str(execution["session_user_id"] or "") != actor_user_id:
+            continue
+        subject_key = (
+            "system_agent_revision" if str(execution["agent_source_kind"]) == "system" else "agent_revision",
+            str(execution["revision_ref"]),
+        )
+        tasks.setdefault(subject_key, []).append((position, execution))
+    return tasks
+
+
 def _relation(row: Mapping[str, Any]) -> UsageGroup:
     if row["subject_kind"] == "agent_working_copy" or bool(row["is_pending_candidate"]):
         return "draft"
@@ -422,8 +456,20 @@ def _display_name(row: Mapping[str, Any]) -> str:
 
 
 async def _team_edges(db: aiosqlite.Connection, *, team_id: str) -> list[aiosqlite.Row]:
+    # Each Agent's latest system revision is found once and joined: as a subquery per edge it sorted the Agent's
+    # revisions again for every edge (on 116, 2026-12-06: 3,977 edges took 0.93 s of the 0.95 s query).
     async with db.execute(
         """
+        WITH latest_system_revision AS (
+          SELECT team_id,agent_id,id
+          FROM (
+            SELECT team_id,agent_id,id,
+                   ROW_NUMBER() OVER (PARTITION BY agent_id ORDER BY created_at DESC,id DESC) AS position
+            FROM system_agent_effective_revision
+            WHERE team_id=?
+          )
+          WHERE position=1
+        )
         SELECT edge.*,
                projection.status AS projection_status,
                projection.reason_code AS projection_reason,
@@ -438,14 +484,7 @@ async def _team_edges(db: aiosqlite.Connection, *, team_id: str) -> list[aiosqli
                    AND candidate.state='pending'
                ) AS is_pending_candidate,
                CASE WHEN edge.subject_kind='system_agent_revision' THEN
-                 edge.subject_ref=(
-                   SELECT system_revision.id
-                   FROM system_agent_effective_revision system_revision
-                   WHERE system_revision.team_id=edge.team_id
-                     AND system_revision.agent_id=edge.agent_id
-                   ORDER BY system_revision.created_at DESC,system_revision.id DESC
-                   LIMIT 1
-                 )
+                 edge.subject_ref=latest_system_revision.id
                ELSE 0 END AS is_latest_system_revision,
                (
                  SELECT COUNT(*)
@@ -463,9 +502,12 @@ async def _team_edges(db: aiosqlite.Connection, *, team_id: str) -> list[aiosqli
          AND projection.subject_ref=edge.subject_ref
         LEFT JOIN team_subagent agent
           ON agent.team_id=edge.team_id AND agent.id=edge.agent_id
+        LEFT JOIN latest_system_revision
+          ON latest_system_revision.team_id=edge.team_id
+         AND latest_system_revision.agent_id=edge.agent_id
         WHERE edge.team_id=?
         """,
-        (team_id,),
+        (team_id, team_id),
     ) as cursor:
         return await cursor.fetchall()
 
@@ -473,7 +515,13 @@ async def _team_edges(db: aiosqlite.Connection, *, team_id: str) -> list[aiosqli
 async def _team_executions(db: aiosqlite.Connection, *, team_id: str) -> list[aiosqlite.Row]:
     async with db.execute(
         """
-        SELECT execution.*,session.user_id AS session_user_id
+        SELECT execution.*,session.user_id AS session_user_id,
+               -- A task runs only while its Turn can continue: running, or paused on a question card that is still
+               -- pending. A paused Turn keeps its executions open for the answer, so they stay open when the card
+               -- expires or is dismissed; a plan card is approved in a new Turn.
+               (turn_row.status='running' OR (turn_row.status='clarification_pending' AND EXISTS (
+                 SELECT 1 FROM clarification_requests card WHERE card.turn_id=turn_row.id AND card.status='pending'
+               ))) AS turn_can_continue
         FROM turn_agent_execution execution
         JOIN turns turn_row ON turn_row.id=execution.turn_id
         JOIN sessions session ON session.id=turn_row.session_id

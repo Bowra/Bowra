@@ -17,6 +17,7 @@ from bowhead_core._db import open_pooled_read_ctx, run_sqlite_authority_write
 from bowhead_core.artifact_purge import SNAPSHOT_PIN_SQL
 from bowhead_core.artifact_references import active_reference_sql, canvas_referenced_artifact_ids
 from bowhead_core.artifact_store import ARTIFACT_WORKSPACE_PROVENANCE_SQL, TEAM_SCOPE_WORKSPACE_ID, _parse_iso_utc
+from bowhead_core.process_files import retention_ignored_section_kinds
 from bowhead_core.sqlite_domains import domain_database_path, domain_layout_active
 from bowhead_core.user_store import _read_team_role_in_tx
 
@@ -85,7 +86,7 @@ async def evaluate(db, kb, *, team=None, owner=None, ids=None, proposal=False, d
         EXISTS(SELECT 1 FROM turns busy WHERE busy.session_id=COALESCE(t.session_id,b.session_id)
             AND busy.status IN ('running','pending','queued','paused','suspended','awaiting_user','waiting_for_user')) AS busy,
         EXISTS(SELECT 1 FROM turn_events e WHERE e.turn_id=t.id AND e.event_type='lead.final.payload'
-              AND (e.generation={file_library.TURN_GENERATION} OR (e.generation IS NULL AND {file_library.TURN_GENERATION}=1))) AS has_final,
+              AND {file_library.answer_generation_sql("e")}) AS has_final,
         st.kept, {refs} AS referenced,{SNAPSHOT_PIN_SQL} AS snapshot,
         artifacts.id IN (SELECT artifact_id FROM turn_attachments) AS sent,
         EXISTS(SELECT 1 FROM resource_grants g WHERE g.resource_kind='artifact' AND g.revoked_at IS NULL
@@ -111,7 +112,7 @@ async def evaluate(db, kb, *, team=None, owner=None, ids=None, proposal=False, d
     memberships = {}
     for tid, who in {(r["team_id"], r["created_by"]) for r in rows if r["team_id"] and r["created_by"]}:
         memberships[tid, who] = await _read_team_role_in_tx(db, team_id=tid, user_id=who, require_active_principal=True)
-    canvas = await canvas_referenced_artifact_ids(db)
+    canvas = await canvas_referenced_artifact_ids(db, exclude_kinds=retention_ignored_section_kinds())
     in_kb = set()
     if kb:
         for start in range(0, len(rows), 500):

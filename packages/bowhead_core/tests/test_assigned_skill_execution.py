@@ -541,6 +541,23 @@ async def test_an_object_that_is_not_the_access_store_is_still_refused(assigned_
         case.ctx.access_control_store = store
         result = await invoke(case, tool="skill_read", args={"name": "method"})
         assert result.get("ok") is False and "body" not in result
+        # The platform can't check this call: said as such, never as a Skill that changed and should be retried.
+        assert (result["reason"], result["retryable"]) == ("check_unavailable", False)
+        assert "platform problem" in result["error"] and "Retry" not in result["error"]
+    assert case.calls == []
+
+
+@pytest.mark.parametrize("fault", ["grants_malformed", "store_mismatch"])
+async def test_a_check_the_platform_cannot_make_is_not_reported_as_a_changed_skill(assigned_case, fault, caplog):
+    case = assigned_case
+    if fault == "grants_malformed":
+        case.ctx.skill_runtime_grants = list(case.ctx.skill_runtime_grants)
+    else:
+        case.ctx.skill_instance_store = SimpleNamespace(db_path=case.ctx.access_control_store.db_path + ".other")
+    with caplog.at_level("WARNING", logger="bowhead_core.assigned_skill_execution"):
+        result = await invoke(case, tool="skill_read", args={"name": "method"})
+    assert (result["error_kind"], result["reason"], result["retryable"]) == ("skill_unavailable", "check_unavailable", False)
+    assert f"check={fault}" in caplog.text
     assert case.calls == []
 
 
@@ -620,7 +637,8 @@ async def test_raw_dispatch_and_list_cannot_discard_the_published_scope(assigned
     for tool, args in [("skill_invoke", {"name": "method"}), ("skill_read", {"name": "method"}), ("skill_list", {})]:
         result = await invoke(case, tool=tool, args=args, raw=True)
         assert result["error_kind"] == "skill_unavailable"
-        assert result["reason"] == ("not_granted" if tool == "skill_list" else "source_changed")
+        # Without the gate's checked package the handler can't be used: a platform fault, not a change.
+        assert result["reason"] == ("not_granted" if tool == "skill_list" else "check_unavailable")
     assert not case.calls
 
 

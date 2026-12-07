@@ -27,6 +27,8 @@ import {
   Building2 as LucideBuilding2,
   Calendar as LucideCalendar,
   CalendarClock as LucideCalendarClock,
+  CalendarDays as LucideCalendarDays,
+  CalendarRange as LucideCalendarRange,
   Check as LucideCheck,
   ChevronDown as LucideChevronDown,
   ChevronLeft as LucideChevronLeft,
@@ -178,6 +180,8 @@ export const Palette = /* @__PURE__ */ lucideIcon(LucidePalette, 16);
 export const CalendarClock = /* @__PURE__ */ lucideIcon(LucideCalendarClock, 16);
 export const Clock = /* @__PURE__ */ lucideIcon(LucideClock, 16);
 export const Calendar = /* @__PURE__ */ lucideIcon(LucideCalendar, 16);
+export const CalendarDays = /* @__PURE__ */ lucideIcon(LucideCalendarDays, 16);
+export const CalendarRange = /* @__PURE__ */ lucideIcon(LucideCalendarRange, 16);
 export const Briefcase = /* @__PURE__ */ lucideIcon(LucideBriefcase, 16);
 export const Repeat = /* @__PURE__ */ lucideIcon(LucideRepeat, 16);
 export const Hand = /* @__PURE__ */ lucideIcon(LucideHand, 16);

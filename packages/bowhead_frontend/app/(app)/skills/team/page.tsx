@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import { useTranslations } from "next-intl";
 
 import { PersonalCapabilityPage } from "@/components/capabilities/personal-capability-page";
@@ -10,7 +11,10 @@ export default function TeamSkillsPage() {
   const t = useTranslations("skills_page");
   return (
     <PersonalCapabilityPage mobileTitle={t("title")}>
-      <TeamSkillsContent />
+      {/* The tab reads its filters and open Skill from the address (useSearchParams). */}
+      <Suspense>
+        <TeamSkillsContent />
+      </Suspense>
     </PersonalCapabilityPage>
   );
 }

@@ -6,12 +6,12 @@ import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { teamRoleForUser } from "@/lib/settings-navigation";
 import { withCapabilityReturn, type CapabilityReturnOrigin } from "@/lib/navigation-centers";
 import { TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
-import { TEAM_PLUGINS_PATH } from "@/lib/plugins-paths";
+import { pluginsHref } from "@/lib/plugins-paths";
 import { CapabilityLink } from "./capability-link";
 
 const DESTINATIONS = {
   tools: { route: TEAM_CONNECTIONS_PATH, label: "manage_tools", button: "manage_tools_button" },
-  plugins: { route: TEAM_PLUGINS_PATH, label: "manage_capabilities", button: "manage_capabilities_button" },
+  plugins: { route: pluginsHref("team"), label: "manage_capabilities", button: "manage_capabilities_button" },
 } as const;
 
 type ManagedResource = keyof typeof DESTINATIONS;

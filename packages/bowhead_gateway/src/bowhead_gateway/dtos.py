@@ -843,6 +843,9 @@ class TurnEventsListDTO(BaseModel):
     current_generation: int | None = None
     persistent_event_highwater: int | None = None
     current_effect_disclosure: dict[str, Any] | None = None
+    #: Process files of this Turn that cleanup removed, for the Turn's owner only: artifact id → filename,
+    #: cleaned_at and, while it exists, the file to open instead. Omitted when empty.
+    cleaned_files: dict[str, dict[str, str]] | None = None
 
 
 class TurnIdsDTO(BaseModel):
@@ -1164,6 +1167,9 @@ class SkillSummaryDTO(BaseModel):
     # skill-import batch 1 (tech-design r3 §2): pending import state: null | pending | cleared | overridden;
     # `effective = enabled ∧ import_status != "pending"`; FE displays enabled-but-pending-import as ineffective.
     import_status: str | None = None
+    # Whole-package fingerprint, listed only for a personal Skill whose name a Team Skill created by the caller holds,
+    # so the page can tell a synced copy from one changed after approval without hashing every Skill.
+    content_sha256: str | None = None
 
 
 class SkillScriptInfoDTO(BaseModel):
@@ -1213,9 +1219,19 @@ class SkillDetailDTO(SkillSummaryDTO):
     import_report: dict[str, Any] | None = None
 
 
+class SkillStorageDTO(BaseModel):
+    """The caller's personal Skill usage, counted as the upload quota counts it."""
+
+    used_bytes: int = 0
+    skill_count: int = 0
+    max_bytes: int
+    max_skills: int
+
+
 class SkillListDTO(BaseModel):
     authoring_enabled: bool = True
     impact_guard_enabled: bool = False
+    storage: SkillStorageDTO | None = None
     builtin: list[SkillSummaryDTO] = Field(default_factory=list)
     user_upload: list[SkillSummaryDTO] = Field(default_factory=list)
     user_generated: list[SkillSummaryDTO] = Field(default_factory=list)

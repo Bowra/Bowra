@@ -229,6 +229,7 @@ describe("per-reason Skill denial copy", () => {
     "pending_reapproval",
     "not_visible",
     "use_denied",
+    "check_unavailable",
     "source_changed",
   ] as const;
   const SERVER_SENTENCE = "Skill 'sales-report' was edited and is waiting for re-approval by a team admin.";

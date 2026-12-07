@@ -120,7 +120,7 @@ describe("CreateToolCard source step", () => {
     fireEvent.click(screen.getByRole("tab", { name: "MCP 服务器" }));
     typeAddress("https://mcp.example.com/mcp");
     fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
-    fireEvent.change(await screen.findByLabelText("来源名称"), {
+    fireEvent.change(await screen.findByLabelText("连接名称"), {
       target: { value: "Prompt server" },
     });
     fireEvent.click(screen.getByRole("button", { name: "添加连接" }));
@@ -227,7 +227,7 @@ describe("CreateToolCard source step", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     typeAddress("https://api.example.com/openapi.json");
     fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
-    fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
+    fireEvent.change(await screen.findByLabelText("连接名称"), { target: { value: "Widgets" } });
 
     expect(screen.getByText("写 · 当前不可执行")).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "选择要导入的操作: createWidget" }));
@@ -242,8 +242,8 @@ describe("CreateToolCard source step", () => {
       draft_source_token: "signed-preview-token",
       selected_op_ids: expect.arrayContaining(["listWidgets", "createWidget"]),
     })));
-    expect(await screen.findByText(/1 个操作现在可供智能体使用/)).toBeTruthy();
-    expect(screen.getByText(/另有 1 个写操作当前不可执行/)).toBeTruthy();
+    expect(await screen.findByText(/1 个工具现在可供智能体使用/)).toBeTruthy();
+    expect(screen.getByText(/另有 1 个会修改外部系统的工具当前不可执行/)).toBeTruthy();
   });
 
   it("requires acknowledgement only for writes the approval executor can run", async () => {
@@ -264,7 +264,7 @@ describe("CreateToolCard source step", () => {
     renderIntl(<CreateToolCard onClose={() => {}} />);
     typeAddress("https://api.example.com/openapi.json");
     fireEvent.click(screen.getByRole("button", { name: /读取工具|Read tools/ }));
-    fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
+    fireEvent.change(await screen.findByLabelText("连接名称"), { target: { value: "Widgets" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "选择要导入的操作: updateWidget" }));
 
     expect(screen.getByText("写 · 需审批")).toBeTruthy();
@@ -336,7 +336,7 @@ describe("CreateToolCard source step", () => {
     typeAddress("https://api.example.com/openapi.json");
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "读取工具" }));
-    fireEvent.change(await screen.findByLabelText("来源名称"), { target: { value: "Widgets" } });
+    fireEvent.change(await screen.findByLabelText("连接名称"), { target: { value: "Widgets" } });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "添加连接" }));
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));

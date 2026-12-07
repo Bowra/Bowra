@@ -217,7 +217,7 @@ describe("real React reference editor and catalog", () => {
     render(ui(props, locale));
     await type("@");
     const options = await screen.findAllByRole("option");
-    expect(options.map((option) => option.querySelector(".composer-reference-menu__source")?.textContent)).toEqual(locale === "zh-CN" ? ["团队智能体", "系统智能体"] : ["Team Agent", "System Agent"]);
+    expect(options.map((option) => option.querySelector(".composer-reference-menu__source")?.textContent)).toEqual(locale === "zh-CN" ? ["团队智能体", "内置智能体"] : ["Team Agent", "Built-in Agent"]);
     expect(options.every((option) => option.getAttribute("aria-disabled") === "true")).toBe(true);
     expect(props.onSubmitIntent).not.toHaveBeenCalled();
   });

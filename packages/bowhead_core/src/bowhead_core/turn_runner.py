@@ -1402,7 +1402,7 @@ async def _builtin_override_prefetch(orch: Any, request: Any) -> dict[str, Any] 
 
 
 async def _resource_disable_prefetch(orch: Any, request: Any) -> Any | None:
-    """Read the team's and user's disable settings once per turn (tech design §8.3).
+    """Read the team's disable settings once per turn (tech design §8.3).
 
     Returns ``None`` when no team/database is available; the
     runner then removes nothing, matching today's behaviour.
@@ -1413,7 +1413,7 @@ async def _resource_disable_prefetch(orch: Any, request: Any) -> Any | None:
     db_path = getattr(getattr(orch, "session_store", None), "db_path", None)
     if not team_id or not db_path:
         return None
-    return await load_disable_state(str(db_path), team_id, getattr(request, "user_id", None))
+    return await load_disable_state(str(db_path), team_id)
 
 
 async def _owner_trial_prefetch(orch: Any, request: Any) -> Any | None:
@@ -1504,7 +1504,7 @@ def build_tool_exec_ctx(
         team_skill_store=_team_skill_store(orch),  # workflow-solidify S4c (flag-gated)
         skill_catalog=getattr(orch, "skill_catalog", None),
         artifact_store=getattr(orch, "artifact_store", None),
-        scheduled_store=getattr(orch, "scheduled_store", None),  # scheduled_job_create tool (flag-gated)
+        scheduled_job_creator=getattr(orch, "scheduled_job_creator", None),  # scheduled_job_create tool (flag-gated)
         canvas_store=getattr(orch, "canvas_store", None),
         chart_authoring_projection=getattr(request, "chart_authoring_projection", None),
         report_read_access=getattr(request, "report_read_access", None),
@@ -2719,9 +2719,9 @@ class TurnRunner:
             report_read_access=getattr(request, "report_read_access", None),
             # scheduled_job_create tool (flag-gated). This inline Lead-path ctx — NOT the
             # build_tool_execution_context factory — is what the Lead actually runs with; the
-            # factory copy alone leaves ctx.scheduled_store=None at runtime (caught by dogfood,
+            # factory copy alone leaves ctx.scheduled_job_creator=None at runtime (caught by dogfood,
             # same retrofit pattern as kb_retriever / kb_doc_type_store below).
-            scheduled_store=getattr(orch, "scheduled_store", None),
+            scheduled_job_creator=getattr(orch, "scheduled_job_creator", None),
             session_store=getattr(orch, "session_store", None),  # Subagent prior-work memo reads previous spawn.
             session_id=request.session_id or "",
             user_text=request.text or "",  # template-refresh: verbatim user msg for deck intent

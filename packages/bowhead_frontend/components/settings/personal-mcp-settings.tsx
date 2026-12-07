@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   personalMcpApi,
@@ -9,6 +9,7 @@ import {
 } from "@/lib/personal-mcp-api";
 import { Dialog, DialogShell } from "@/components/ui/dialog";
 import { useDirtyCloseGuard } from "@/components/ui/use-dirty-close";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -16,6 +17,8 @@ import { SourceKindBadge, SourceRow, SourceStatusToggle } from "@/components/set
 import { SourceToolSelectionDialog, type ToolSelectionBackend } from "@/components/settings/tools/source-tool-selection-dialog";
 import { ChevronDown } from "@/components/icons";
 import { appPath } from "@/lib/base-path";
+import { myConnectionLanding } from "@/lib/connections-paths";
+import { withoutNextRouterHistoryMarkers } from "@/lib/url-session-nav";
 import { formatDateTime } from "@/lib/locale";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { codedErrorMessage } from "@/lib/user-facing-error";
@@ -140,6 +143,10 @@ export function PersonalMcpSettings() {
   const [changes, setChanges] = useState<Record<string, string[]> | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<PersonalMcpConnection | null>(null);
+  // A link from the Tools page names one connection, and may ask to sign in again (Tools page S5).
+  const landingDone = useRef(false);
+  const [landed, setLanded] = useState<string | null>(null);
+  const [missingConnection, setMissingConnection] = useState(false);
   const load = useCallback(async () => {
     const data = await personalMcpApi<{ connections: PersonalMcpConnection[] }>(
       "",
@@ -183,6 +190,33 @@ export function PersonalMcpSettings() {
       active = false;
     };
   }, [t]);
+  useEffect(() => {
+    if (landingDone.current || !connectionsLoaded) return;
+    landingDone.current = true;
+    // Read the address once the list is in: an in-app link renders this page before the address changes. The
+    // OAuth return also carries `connection` and is handled above.
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("mcp_oauth") || params.has("slack")) return;
+    const landing = myConnectionLanding(window.location.search);
+    if (!landing.connectionId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("connection");
+    url.searchParams.delete("action");
+    window.history.replaceState(withoutNextRouterHistoryMarkers(window.history.state), "", url);
+    const connection = connections.find((item) => item.id === landing.connectionId);
+    if (!connection) {
+      setMissingConnection(true);
+      return;
+    }
+    setTab("connections");
+    setLanded(connection.id);
+    window.requestAnimationFrame(() => {
+      const row = document.getElementById(personalConnectionAnchor(connection.id));
+      row?.scrollIntoView?.({ block: "center" });
+      // Signing in leaves for the service's page, so it waits for the person's click on the focused button.
+      if (landing.action === "signin") row?.querySelector<HTMLButtonElement>("[data-sign-in]")?.focus();
+    });
+  }, [connections, connectionsLoaded]);
   async function act(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setError(null);
@@ -342,6 +376,11 @@ export function PersonalMcpSettings() {
             </p>
           ) : null}
           {notice ? <p role="status">{notice}</p> : null}
+          {missingConnection ? (
+            <Banner tone="warning" onDismiss={() => setMissingConnection(false)} data-testid="personal-connection-missing">
+              {t("linkedConnectionMissing")}
+            </Banner>
+          ) : null}
           {changes ? (
             <ul>
               {["added", "removed", "changed"].map((kind) => (
@@ -359,6 +398,7 @@ export function PersonalMcpSettings() {
                 <div role="listitem" key={`${connection.id}:${connection.version}`}>
                   <PersonalConnectionRow
                     connection={connection}
+                    landed={landed === connection.id}
                     busy={busy}
                     expanded={expanded === connection.id}
                     onToggleExpand={() => setExpanded((current) => (current === connection.id ? null : connection.id))}
@@ -595,8 +635,14 @@ function personalToolSelection(
 }
 
 /** One personal connection on the shared source row. */
+/** The row's anchor, for a link that names the connection. */
+function personalConnectionAnchor(connectionId: string): string {
+  return `personal-connection-${connectionId}`;
+}
+
 function PersonalConnectionRow({
   connection,
+  landed = false,
   busy,
   expanded,
   onToggleExpand,
@@ -607,6 +653,8 @@ function PersonalConnectionRow({
   onSave,
 }: {
   connection: PersonalMcpConnection;
+  /** A link from the Tools page named this connection: marked like a landed team connection. */
+  landed?: boolean;
   busy: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
@@ -660,6 +708,8 @@ function PersonalConnectionRow({
   return (
     <>
       <SourceRow
+        id={personalConnectionAnchor(connection.id)}
+        landed={landed}
         name={connection.name}
         off={off}
         badges={
@@ -679,7 +729,7 @@ function PersonalConnectionRow({
         ]}
         primaryAction={
           waitingForSignIn ? (
-            <Button className="tool-source-card-action" size="sm" variant="primary" onClick={onSignIn} disabled={busy}>
+            <Button className="tool-source-card-action" size="sm" variant="primary" onClick={onSignIn} disabled={busy} data-sign-in="">
               {authorizing ? t("continueSignInAction") : t("signInAgain")}
             </Button>
           ) : canChoose && selected.length === 0 ? (

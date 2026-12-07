@@ -11,12 +11,16 @@
  * - `TableRow` with `href` or `onOpen` opens from a plain click anywhere on the row; `TableActionsCell` and
  *   the row's own controls never open it.
  *
+ * - `TableGroupRow` heads a group of rows inside the group's own `tbody`: title, kind, count, note, actions, and
+ *   optionally opens and closes.
+ *
  * Phones (< 640) keep `ListRows`; callers switch with `useListRowsLayout()`.
  */
 
 import clsx from "clsx";
 import type { HTMLAttributes, MouseEvent, ReactNode, TableHTMLAttributes, TdHTMLAttributes } from "react";
 
+import { DisclosureChevron } from "@/components/ui/disclosure";
 import { TableFrame } from "@/components/ui/table-frame";
 import { shouldHandleAppLinkClick } from "@/lib/navigation-click";
 import { useAppRouter } from "@/lib/use-app-router";
@@ -155,5 +159,69 @@ export function TableActionsCell({ className, onClick, ...rest }: TdHTMLAttribut
         onClick?.(event);
       }}
     />
+  );
+}
+
+/**
+ * The head row of a group of rows: put it first in the group's own `tbody` (name the `tbody` with the title). One
+ * header cell spans the table; it holds the title, then the kind, count and note in small text, then `actions` at
+ * the end (全选, a group switch). With `onOpenChange` the title becomes a button with `aria-expanded`; the caller
+ * leaves the group's rows out while it is closed. Clicks on `actions` never open or close the group.
+ */
+export function TableGroupRow({
+  colSpan,
+  title,
+  kind,
+  count,
+  note,
+  actions,
+  open,
+  onOpenChange,
+  className,
+}: {
+  /** The number of columns the row spans. */
+  colSpan: number;
+  title: ReactNode;
+  /** What kind of group this is, after the title ("团队连接"). */
+  kind?: ReactNode;
+  /** "已选 2/6". */
+  count?: ReactNode;
+  /** A short note after the count ("团队已关闭 4 个，不能新选"). */
+  note?: ReactNode;
+  actions?: ReactNode;
+  /** Whether the group is open; used with `onOpenChange`. */
+  open?: boolean;
+  /** Makes the group collapsible from its title. */
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+}) {
+  const details = [kind, count, note].filter((part) => part !== undefined && part !== null && part !== false && part !== "");
+  return (
+    <tr className={clsx("ui-table-group-row", className)}>
+      <th scope="rowgroup" colSpan={colSpan}>
+        <div className="ui-table-group-row__line">
+          {onOpenChange ? (
+            <button type="button" className="ui-table-group-row__toggle" aria-expanded={Boolean(open)} onClick={() => onOpenChange(!open)}>
+              <DisclosureChevron open={Boolean(open)} />
+              <span className="ui-table-group-row__title">{title}</span>
+            </button>
+          ) : (
+            <span className="ui-table-group-row__title">{title}</span>
+          )}
+          {details.length ? (
+            <span className="ui-table-group-row__meta">
+              {details.map((part, index) => (
+                <span key={index}>{part}</span>
+              ))}
+            </span>
+          ) : null}
+          {actions ? (
+            <span className="ui-table-group-row__actions" onClick={(event) => event.stopPropagation()}>
+              {actions}
+            </span>
+          ) : null}
+        </div>
+      </th>
+    </tr>
   );
 }

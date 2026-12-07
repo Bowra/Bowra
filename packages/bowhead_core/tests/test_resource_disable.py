@@ -53,8 +53,8 @@ def test_team_plugins_follow_their_status():
 
 
 def test_plugin_lists_only_serve_the_settings_assistant():
-    # Revision 0249 moved general names onto their Tools; a name left in either list changes no Agent resources.
-    state = DisableState(team_builtin_plugins=frozenset({"web-research"}), user_builtin_plugins=frozenset({"web-research"}))
+    # Revision 0249 moved general names onto their Tools; a name left in the list changes no Agent resources.
+    state = DisableState(team_builtin_plugins=frozenset({"web-research"}))
     result = compute_turn_resources(ResourceProvenance(plugins=(WEB,)), state)
     assert result.tools == {"web_search", "web_fetch"} and result.removed == ()
 
@@ -105,7 +105,7 @@ async def _seed(db_path, *, team=None, user=None, plugins=()):
         await db.commit()
 
 
-async def test_disable_state_reads_team_user_and_plugin_status(tmp_path):
+async def test_disable_state_reads_team_settings_and_plugin_status(tmp_path):
     from bowhead_core.resource_disable import load_disable_state
 
     db_path = str(tmp_path / "bowhead.db")
@@ -115,11 +115,9 @@ async def test_disable_state_reads_team_user_and_plugin_status(tmp_path):
         user={"builtin_plugins_disabled": '["settings-personal-appearance"]', "team_plugins_disabled": '["tcap_a"]'},
         plugins=[("tcap_a", "active"), ("tcap_b", "disabled")],
     )
-    state = await load_disable_state(db_path, "t1", "u1")
-    assert state.team_builtin_plugins == {"designs"}
-    assert state.user_builtin_plugins == {"settings-personal-appearance"}
-    assert state.inactive_team_plugins == {"tcap_b"}
-    assert state.team_tools == set()
+    state = await load_disable_state(db_path, "t1")
+    # Members' old personal rows stay stored but no longer turn anything off (plugins page S5).
+    assert state == DisableState(team_builtin_plugins=frozenset({"designs"}), inactive_team_plugins=frozenset({"tcap_b"}))
 
 
 async def test_bad_settings_fall_back_to_defaults(tmp_path):
@@ -127,10 +125,10 @@ async def test_bad_settings_fall_back_to_defaults(tmp_path):
 
     db_path = str(tmp_path / "bowhead.db")
     await _seed(db_path, team={"builtin_plugins_disabled": "{not json", "builtin_tool_states": "[]"})
-    state = await load_disable_state(db_path, "t1", "u1")
+    state = await load_disable_state(db_path, "t1")
     assert state.team_builtin_plugins == set()
     assert state.team_tools == default_disabled_tools()
-    missing = await load_disable_state(str(tmp_path / "missing" / "x.db"), "t1", "u1")
+    missing = await load_disable_state(str(tmp_path / "missing" / "x.db"), "t1")
     assert missing == DisableState(team_tools=default_disabled_tools())
 
 

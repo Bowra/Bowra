@@ -103,6 +103,7 @@ _PARADIGM_V2_ROLE_MAP: dict[str, frozenset[str]] = {
     "remove_chart": frozenset({"analyst"}),
     "remove_report_section": frozenset({"analyst"}),
     "routine_notify": frozenset({"lead"}),
+    "scheduled_job_create": frozenset({"lead"}),
     "send_email": frozenset({"lead"}),
     "skill_invoke": frozenset({"analyst"}),
     "skill_list": frozenset({"analyst", "lead"}),

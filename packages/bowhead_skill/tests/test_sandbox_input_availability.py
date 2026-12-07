@@ -108,3 +108,38 @@ async def test_an_art_number_read_as_a_list_entry_is_reported_and_not_passed_on(
         {"input": "rows", "written": "art_17", "read_as_entry": "17", "artifact_id": "art_5bd45dfc3d40", "filename": "monthly_revenue.csv"}
     ]
     assert "_read_as" not in runtime.calls[0]["inputs"]["rows"]
+
+
+@pytest.mark.anyio
+async def test_a_cleaned_process_file_is_refused_with_the_file_to_use_instead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Process files §4.3: the owner's run learns the input was a removed process file and which file replaced it."""
+    from bowhead_core.process_files import CleanedFile
+    from test_sandbox_workdir_contract import _FakeResult, _FixedRuntime, _flat_tool, _mk_skill
+
+    from bowhead_skill import SkillCatalog
+
+    looked_up: list[tuple[list[str], str]] = []
+
+    async def lookup(_store, ids, owner):  # type: ignore[no-untyped-def]
+        looked_up.append((list(ids), owner))
+        return {"art_0a1b2c3d4e5f": CleanedFile("art_0a1b2c3d4e5f", "page.html", "2026-12-06T00:00:00+00:00", "art_9f8e7d6c5b4a", "page.html")}
+
+    monkeypatch.setattr("bowhead_core.process_files.lookup_cleaned", lookup)
+    _mk_skill(tmp_path, "python_sandbox", script="runner.py")
+    catalog = SkillCatalog(roots=[tmp_path])
+    catalog.refresh()
+    runtime = _FixedRuntime(_FakeResult(result_json={"outputs": []}))
+    store = _Store({})
+    store.db_path = str(tmp_path / "bowhead.db")  # type: ignore[attr-defined]
+    out = await _flat_tool(catalog, runtime).handler(
+        {"code": "print(1)", "intent": "read", "inputs": {"page": {"artifact_id": "art_0a1b2c3d4e5f"}}},
+        _ctx(store),
+    )
+    assert out["error"].startswith(
+        "inputs.page: 'art_0a1b2c3d4e5f' (page.html) was a process file of an earlier Turn and was removed 24 hours after that "
+        "Turn ended; use its result file 'art_9f8e7d6c5b4a' (page.html) or produce the data again. "
+    )
+    assert out["unavailable_inputs"][0]["reason"] == "cleaned_process_file"
+    assert out["unavailable_inputs"][0]["result_artifact_id"] == "art_9f8e7d6c5b4a"
+    assert looked_up == [(["art_0a1b2c3d4e5f"], "u")]
+    assert runtime.calls == []

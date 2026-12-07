@@ -122,10 +122,7 @@ async def read_document_caller_in_tx(
             if binding.agent_source_kind == "team"
             else attribute_system_tools(tools)
         )
-        if (
-            provenance is None
-            or DOCUMENT_TOOL not in compute_turn_resources(provenance, await load_disable_state(str(path), scope.team_id, scope.user_id)).tools
-        ):
+        if provenance is None or DOCUMENT_TOOL not in compute_turn_resources(provenance, await load_disable_state(str(path), scope.team_id)).tools:
             raise DocumentRequestError("document_capability_unavailable")
         return binding
     except AgentExecutionBindingError as exc:
@@ -185,8 +182,7 @@ async def require_word_method_in_tx(db, *, path, scope, binding):
     provenance = await team_plugin_provenance(str(path), binding.authored_definition or binding.definition, binding.definition)
     if (
         provenance is None
-        or "builtin:docx-authoring"
-        not in compute_turn_resources(provenance, await load_disable_state(str(path), scope.team_id, scope.user_id)).skills
+        or "builtin:docx-authoring" not in compute_turn_resources(provenance, await load_disable_state(str(path), scope.team_id)).skills
     ):
         raise DocumentRequestError("document_word_method_unavailable")
 

@@ -2,6 +2,8 @@
 
 Les propriétaires et administrateurs d’équipe peuvent connecter les services pris en charge dans **Centre des capacités → Connexions → Connexions d’équipe** : choisissez **Ajouter une connexion** en haut à droite, puis le service sous **Services intégrés**. Les services connectés figurent dans la même liste que les serveurs MCP et les documents OpenAPI, dans le groupe **Services intégrés** ; choisissez **Type : Services intégrés** pour n’afficher qu’eux. Tavily, Datarc et Power BI sont disponibles. Shopify et Google Workspace apparaissent lorsque votre déploiement les active ; chacun a son propre article d’aide. Leur icône apparaît dans le sélecteur et la liste des outils configurés pour les distinguer.
 
+Une fois un service connecté et activé, ses outils sont listés avec tous les autres dans **Centre des capacités → Outils** ; pour lire cette page et activer ou désactiver des outils pour l’équipe, voir [Consulter et gérer les outils](tools-page.fr-FR.md).
+
 ## Tavily
 
 Choisissez **＋ Ajouter une connexion**, sélectionnez Tavily sous **Services intégrés**, collez la clé API, puis **Tester et enregistrer**. Bowra teste la clé avant de la conserver chiffrée. Vous pouvez ensuite la modifier ou activer et désactiver l’outil.

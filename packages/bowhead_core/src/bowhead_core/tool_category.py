@@ -74,6 +74,8 @@ _TOOL_KIND_MAP: Final[dict[str, str]] = {
     "wecom_notify": "write",
     # Flags a scheduled run for its owner; no numeric result to summarize.
     "routine_notify": "write",
+    # Saves a scheduled task; its receipt has no numbers to summarize.
+    "scheduled_job_create": "write",
     "google_doc_write": "write",
     "google_slides_write": "write",
     # Removed on 2026-11-24; kept for the results of earlier Turns. It delivered a PPTX file; no numbers to summarize.

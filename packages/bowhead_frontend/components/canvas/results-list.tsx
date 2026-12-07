@@ -361,7 +361,9 @@ export function ResultsList(props: Props) {
       ].filter(Boolean).join(" · ");
     }
     if (item.object_type === "code") {
-      return [t("code"), item.execution?.label ?? null].filter(Boolean).join(" · ");
+      // The title already says "Code and runs"; the meta says which run and when, as report rows do.
+      return [item.execution?.label ?? null, listDate(item.display_context.occurred_at)?.label]
+        .filter(Boolean).join(" · ");
     }
     const context = item.display_context;
     const format = fileExtensionLabel(item.title);

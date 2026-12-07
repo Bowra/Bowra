@@ -86,6 +86,7 @@ import {
   pushSteerBeat,
   applyTurnBlockedPlan,
   applyTurnDocumentRevision,
+  applyTurnScheduledJob,
   clearModelRetry,
   parseDocumentRevisionReceipt,
   type ModelRetryStatus,
@@ -480,17 +481,21 @@ export function dispatchToTurnStore(
       // shape; fall through to existing pass-through `detail` field for any
       // already-typed payloads.
       const detail = _deriveDetailFromInline(payload) ?? (payload.detail as StepDetail | null | undefined) ?? null;
+      const doneFacts = readStepFacts(payload.facts);
       applyStepDone({
         turnId: ev.card_id,
         stepId: ev.step_id,
         state: normalizeStepState(ev.state) as Extract<StepState, "done" | "failed" | "partial">,
-        summary: stepFactsSummary(readStepFacts(payload.facts)) ?? ev.output_preview ?? null,
+        summary: stepFactsSummary(doneFacts) ?? ev.output_preview ?? null,
         detail,
         subSteps: mapSubSteps(ev.sub_steps),
         outputArtifacts: mapOutputArtifacts(payload),
+        artifactSelection: mapArtifactSelection(payload),
         durationMs: ev.duration_ms ?? null,
         error: mapError(ev.error ?? null),
       });
+      // The chat card for a task Lead created reads this persisted snapshot, live and on replay alike.
+      if (doneFacts?.kind === "scheduled_job_created") applyTurnScheduledJob(ev.card_id, doneFacts);
       return true;
     }
 
@@ -1341,6 +1346,32 @@ function mapOutputArtifacts(
     if (refs.length >= OUTPUT_ARTIFACT_REF_CAP) break;
   }
   return refs.length > 0 ? refs : null;
+}
+
+const SELECTION_ORIGINS = new Set(["producer_declared", "explicit_tool"]);
+
+/**
+ * The files a call selected for the answer, from `result_meta.artifact_presentation`: a sandbox call that declared
+ * its deliverables (`producer_declared`) or `present_artifacts` (`explicit_tool`). Other origins select nothing.
+ * Mirrors `unselected_sandbox_file_ids` in bowhead_core/final_deliverables.py; live SSE and replay share it.
+ */
+function mapArtifactSelection(payload: Record<string, unknown>): string[] | null {
+  const meta = payload.result_meta;
+  const declaration = meta && typeof meta === "object"
+    ? (meta as Record<string, unknown>).artifact_presentation
+    : null;
+  if (!declaration || typeof declaration !== "object") return null;
+  const { origin, items } = declaration as Record<string, unknown>;
+  if (typeof origin !== "string" || !SELECTION_ORIGINS.has(origin) || !Array.isArray(items)) return null;
+  const ids: string[] = [];
+  for (const item of items) {
+    const id = item && typeof item === "object" ? (item as Record<string, unknown>).artifact_id : null;
+    if (typeof id === "string" && id.startsWith("art_") && id.length <= OUTPUT_ARTIFACT_TEXT_CAP && !ids.includes(id)) {
+      ids.push(id);
+    }
+    if (ids.length >= OUTPUT_ARTIFACT_REF_CAP) break;
+  }
+  return ids.length > 0 ? ids : null;
 }
 
 function mapError(wire: WireStepError | null | undefined): import("./turn-store").Step["error"] | null {

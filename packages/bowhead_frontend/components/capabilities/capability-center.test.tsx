@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextIntlClientProvider } from "next-intl";
 import messages from "@/messages/en-US.json";
 import { renderIntl } from "@/__tests__/intl-render";
+import { listConnections as listDataSources, type DatarcConnection } from "@/lib/admin-datarc-connections-api";
 import { fetchScheduledJobs } from "@/lib/api";
 import type { MeUser } from "@/lib/auth-api";
 import type { AuthSessionValue } from "@/lib/auth/auth-session-context";
@@ -11,8 +12,11 @@ import {
   type CapabilityDiscoveryCatalog,
 } from "@/lib/capability-catalog-api";
 import { fetchBuiltinPlugins, fetchBuiltinTools } from "@/lib/builtin-resources-api";
+import { fetchGoogleConnection, type GoogleConnectionState } from "@/lib/google-workspace-api";
 import { personalMcpApi } from "@/lib/personal-mcp-api";
+import { listBuiltinTools, type TeamBuiltinTool } from "@/lib/team-builtin-tools-api";
 import { listSources, type TeamToolSourcePublic } from "@/lib/team-tool-sources-api";
+import { listTeamSkills, type TeamSkillPublic } from "@/lib/workflow-solidify-api";
 import { CapabilityCatalogPage } from "./capability-catalog-page";
 import { CapabilityCenter, catalogRedirect } from "./capability-center";
 
@@ -49,6 +53,22 @@ vi.mock("@/lib/personal-mcp-api", async (importOriginal) => ({
 vi.mock("@/lib/team-tool-sources-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/team-tool-sources-api")>()),
   listSources: vi.fn(),
+}));
+vi.mock("@/lib/team-builtin-tools-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/team-builtin-tools-api")>()),
+  listBuiltinTools: vi.fn(),
+}));
+vi.mock("@/lib/google-workspace-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/google-workspace-api")>()),
+  fetchGoogleConnection: vi.fn(),
+}));
+vi.mock("@/lib/admin-datarc-connections-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/admin-datarc-connections-api")>()),
+  listConnections: vi.fn(),
+}));
+vi.mock("@/lib/workflow-solidify-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/workflow-solidify-api")>()),
+  listTeamSkills: vi.fn(),
 }));
 vi.mock("@/lib/use-skills", () => ({
   useSkills: () => ({
@@ -110,11 +130,42 @@ describe("Capability Center overview", () => {
     vi.mocked(fetchScheduledJobs).mockResolvedValue({ items: [] } as never);
     vi.mocked(personalMcpApi).mockResolvedValue({ connections: [] });
     vi.mocked(listSources).mockResolvedValue([]);
+    vi.mocked(listBuiltinTools).mockResolvedValue([]);
+    vi.mocked(fetchGoogleConnection).mockResolvedValue(null);
+    vi.mocked(listDataSources).mockResolvedValue([]);
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [] });
   });
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
     delete window.__BOWHEAD_BASE_PATH__;
+  });
+
+  const teamSkill = (name: string, extra: Partial<TeamSkillPublic> = {}) =>
+    ({ id: `oskill_${name}`, name, display_name: name, description: "", visibility: "team_wide", status: "enabled", verdict: null, size_bytes: 1, approval: "approved", ...extra }) as TeamSkillPublic;
+
+  it("counts team Skills on the Skills tile and sends administrators to waiting approvals (Skills page S3 FR22)", async () => {
+    authenticate(owner);
+    vi.mocked(listTeamSkills).mockResolvedValue({
+      items: [teamSkill("a"), teamSkill("b", { candidate_state: "pending" }), teamSkill("c", { approval: "pending" }), teamSkill("d", { approval: "rejected" })],
+    });
+    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+
+    const tile = await screen.findByTestId("capability-tile-skills");
+    await waitFor(() => expect(within(tile).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1 mine", "2 team", "2 built-in"]));
+    const attention = await screen.findByTestId("capability-attention");
+    expect(within(attention).getByText("2 Skills are waiting for approval")).toBeTruthy();
+    expect(within(attention).getByRole("link", { name: "Review" }).getAttribute("href")).toBe("/skills/team/");
+  });
+
+  it("shows a member the team Skills they can use, without approvals to handle", async () => {
+    authenticate({ ...member, capabilities: { ...member.capabilities, workflow_creator: true } } as MeUser);
+    vi.mocked(listTeamSkills).mockResolvedValue({ items: [teamSkill("a"), teamSkill("mine", { approval: "pending" })] });
+    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+
+    const tile = await screen.findByTestId("capability-tile-skills");
+    await waitFor(() => expect(within(tile).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1 mine", "1 team", "2 built-in"]));
+    expect(screen.queryByText(/waiting for approval/)).toBeNull();
   });
 
   it("shows one tile per resource in sidebar order, with personal links and no team management for members", async () => {
@@ -136,6 +187,51 @@ describe("Capability Center overview", () => {
     // Personal counts live in the tile instead of an "Only mine" switch.
     await waitFor(() => expect(within(screen.getByTestId("capability-tile-skills")).getByText(/mine/).textContent).toBe("1 mine"));
     expect(listSources).not.toHaveBeenCalled();
+    // The team connection count's other reads are for owners and team administrators too.
+    expect(listBuiltinTools).not.toHaveBeenCalled();
+    expect(fetchGoogleConnection).not.toHaveBeenCalled();
+    expect(listDataSources).not.toHaveBeenCalled();
+  });
+
+  const builtin = (provider: TeamBuiltinTool["provider"]) => ({ id: `tbt_${provider}`, provider }) as TeamBuiltinTool;
+
+  it("counts team connections on the 连接 tile the way the 团队连接 page head does (IA P2 §7.4)", async () => {
+    authenticate({ ...owner, capabilities: { ...owner.capabilities, google_workspace: true } } as MeUser);
+    vi.mocked(listSources).mockResolvedValue([source({ id: "tts_1" }), source({ id: "tts_2", kind: "openapi", status: "disabled" })]);
+    // Shopify rows count only with the Shopify switch, which this account does not have.
+    vi.mocked(listBuiltinTools).mockResolvedValue([builtin("tavily"), builtin("datarc"), builtin("powerbi"), builtin("shopify")]);
+    vi.mocked(fetchGoogleConnection).mockResolvedValue({ connection: { id: "gwc_1" } } as GoogleConnectionState);
+    vi.mocked(listDataSources).mockResolvedValue([{ id: "dc_1" } as DatarcConnection]);
+    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    const tile = await screen.findByTestId("capability-tile-connections");
+    // 2 sources + 3 built-in services + Google Workspace + 1 data source.
+    await waitFor(() => expect(within(tile).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["7 team", "0 mine", "0 connected"]));
+  });
+
+  it("counts Shopify with its switch, and leaves Google unread while the deployment does not offer it", async () => {
+    authenticate({ ...owner, capabilities: { ...owner.capabilities, shopify_plugin: true } } as MeUser);
+    vi.mocked(listBuiltinTools).mockResolvedValue([builtin("tavily"), builtin("shopify")]);
+    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    const tile = await screen.findByTestId("capability-tile-connections");
+    await waitFor(() => expect(within(tile).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 team", "0 mine", "0 connected"]));
+    expect(fetchGoogleConnection).not.toHaveBeenCalled();
+  });
+
+  it("shows no team count when one of its reads fails, as for a failed team source read", async () => {
+    authenticate(owner);
+    vi.mocked(listSources).mockResolvedValue([source({ id: "tts_1" })]);
+    vi.mocked(listBuiltinTools).mockResolvedValue([builtin("tavily")]);
+    vi.mocked(listDataSources).mockRejectedValue(new Error("secret transport detail"));
+    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    const tile = await screen.findByTestId("capability-tile-connections");
+    await waitFor(() => expect(within(tile).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["0 mine", "0 connected"]));
+    cleanup();
+    // With the personal read failing too, the tile says its counts cannot be read.
+    vi.mocked(personalMcpApi).mockRejectedValue(new Error("secret transport detail"));
+    renderIntl(<CapabilityCenter />, { locale: "en-US" });
+    const retried = await screen.findByTestId("capability-tile-connections");
+    await waitFor(() => expect(within(retried).getByText("Counts can't be read right now.")).toBeTruthy());
+    expect(screen.queryByText("secret transport detail")).toBeNull();
   });
 
   it("gives administrators the team management links of each resource", async () => {
@@ -146,7 +242,7 @@ describe("Capability Center overview", () => {
     const connections = screen.getByTestId("capability-tile-connections");
     expect(within(connections).getByRole("link", { name: "Manage team connections" }).getAttribute("href")).toBe("/connections/team/");
     expect(within(screen.getByTestId("capability-tile-tools")).queryByRole("link", { name: "Manage team connections" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Manage team Plugins" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Manage team Plugins" }).getAttribute("href")).toBe("/capabilities/plugins/?source=team");
   });
 
   it("lists only what the viewer can fix now under Needs attention", async () => {
@@ -193,10 +289,11 @@ describe("Capability Center overview", () => {
     });
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({
       plugins: [
-        { name: "web-research", family: "general", team_disabled: false, my_disabled: false },
-        // The settings assistant's Plugins keep a team switch; one the team turned off counts as off.
-        { name: "settings-space-preferences", family: "settings", team_disabled: true, my_disabled: false },
-        { name: "settings-space-metadata", family: "settings", team_disabled: false, my_disabled: true },
+        { name: "web-research", family: "general", team_disabled: false },
+        // A built-in Plugin whose Tools are all off for the team counts as off.
+        { name: "email", family: "general", team_disabled: false, tools_disabled_by_team: true },
+        // The settings assistant's Plugins are switched on the configuration Agent's page, so the tile leaves them out.
+        { name: "settings-space-preferences", family: "settings", team_disabled: true },
       ] as never,
     });
     // Google Workspace Tools are left out while the feature is off, as on the Tools page.
@@ -207,10 +304,10 @@ describe("Capability Center overview", () => {
     ]);
     renderIntl(<CapabilityCenter />, { locale: "en-US" });
     const tools = await screen.findByTestId("capability-tile-tools");
-    await waitFor(() => expect(within(tools).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 built-in", "3 external · 2 sources", "1 turned off by the team"]));
+    await waitFor(() => expect(within(tools).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 built-in", "3 external · 2 connections", "1 turned off by the team"]));
     const plugins = screen.getByTestId("capability-tile-plugins");
-    // Built-in Tool groups are counted on the Tools tile.
-    expect(within(plugins).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 team", "2 turned off by the team"]);
+    // The Plugins list's two groups, then what is off: a Team Plugin and a built-in Plugin with all its Tools off.
+    expect(within(plugins).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2 built-in", "2 team", "2 turned off by the team"]);
   });
 
   it("hides Needs attention when nothing needs the viewer, and says when counts cannot be read", async () => {
@@ -250,11 +347,11 @@ describe("Capability Center overview", () => {
   });
 });
 
-describe("Tools and Plugins pages", () => {
+describe("Tools page", () => {
   beforeEach(() => {
     authenticate(member);
     vi.mocked(fetchCapabilityDiscoveryCatalog).mockReset();
-    // The Plugin catalog lists its rows from the Plugin state; the Tool catalog keeps its read-only list without it.
+    // The Tool catalog keeps its read-only list without the built-in Tools' state.
     vi.mocked(fetchBuiltinPlugins).mockResolvedValue({ plugins: [] });
     vi.mocked(fetchBuiltinTools).mockResolvedValue(null);
   });
@@ -265,60 +362,13 @@ describe("Tools and Plugins pages", () => {
   it("supports catalog failure and retry without showing transport diagnostics", async () => {
     vi.mocked(fetchCapabilityDiscoveryCatalog)
       .mockRejectedValueOnce(new Error("secret transport detail"))
-      .mockResolvedValueOnce({
-        tools: [],
-        capabilities: [
-          {
-            id: "tcap_1",
-            name: "Research",
-            description: "Read sources",
-            tool_count: 2,
-            skill_count: 1,
-          },
-        ],
-      });
-    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
+      .mockResolvedValueOnce({ tools: [], capabilities: [] });
+    renderIntl(<CapabilityCatalogPage type="tools" />, { locale: "en-US" });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Unable to load"));
     expect(screen.queryByText("secret transport detail")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getByText("Research")).toBeTruthy());
-    expect(screen.getByRole("rowgroup", { name: "Team" })).toBeTruthy();
-    expect(screen.getByText("2 tools · 1 skill")).toBeTruthy();
-  });
-
-  it("discards late catalog results after changing teams", async () => {
-    let finish!: (value: CapabilityDiscoveryCatalog) => void;
-    vi.mocked(fetchCapabilityDiscoveryCatalog)
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finish = resolve;
-          }),
-      )
-      .mockResolvedValueOnce({ tools: [], capabilities: [] });
-    const rendered = renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    authenticate({ ...member, team_id: "team_2" });
-    rendered.rerender(
-      <NextIntlClientProvider locale="en-US" messages={messages}>
-        <CapabilityCatalogPage type="plugins" />
-      </NextIntlClientProvider>,
-    );
-    await waitFor(() => expect(fetchCapabilityDiscoveryCatalog).toHaveBeenCalledTimes(2));
-    await act(async () =>
-      finish({
-        tools: [],
-        capabilities: [
-          {
-            id: "tcap_old",
-            name: "Old team data",
-            description: "Private",
-            tool_count: 1,
-            skill_count: 0,
-          },
-        ],
-      }),
-    );
-    expect(screen.queryByText("Old team data")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(fetchCapabilityDiscoveryCatalog).toHaveBeenCalledTimes(2);
   });
 
   it("keeps unconfigured third-party operations out of discovery", async () => {
@@ -355,19 +405,6 @@ describe("Tools and Plugins pages", () => {
     // Equal text lets the large-title pattern show the title once.
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
     expect(screen.getByTestId("bar-title").textContent).toBe(title);
-  });
-
-  it("lists a disabled team Plugin with the team's state instead of hiding it", async () => {
-    authenticate(owner);
-    vi.mocked(fetchCapabilityDiscoveryCatalog).mockResolvedValue({
-      tools: [],
-      builtin_plugins: [],
-      capabilities: [{ id: "tcap_off", name: "Paused pack", description: "", tool_count: 1, skill_count: 0, status: "disabled" }],
-    });
-    renderIntl(<CapabilityCatalogPage type="plugins" />, { locale: "en-US" });
-    const row = (await screen.findByText("Paused pack")).closest("tr");
-    expect(row).toBeTruthy();
-    expect(within(row as HTMLElement).getByText("Off for the team")).toBeTruthy();
   });
 
   it("puts team management in the page header for administrators only", async () => {

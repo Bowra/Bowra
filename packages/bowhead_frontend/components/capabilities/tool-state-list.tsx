@@ -2,25 +2,46 @@
 
 /**
  * Built-in Tool pieces of the Tools page: its rows (Team state, or the declared Tools when that state cannot be
- * read), the Team switch of a Tool and of a built-in Plugin's group, readiness notes, risk tags and the details drawer.
+ * read), the row states, the Team switch of a Tool and of a built-in Plugin's group and what a failed save says,
+ * readiness notes and risk tags. The details drawer is `tool-drawer.tsx`.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 
+import { ErrorNotice } from "@/components/error-notice";
 import { Badge } from "@/components/ui/badge";
-import { Dialog } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MY_CONNECTIONS_PATH, TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
 import { fetchDisableImpact, setBuiltinPluginToolStates, setBuiltinToolTeamState, type BuiltinToolState } from "@/lib/builtin-resources-api";
+import { errorDiagnosticsFrom } from "@/lib/error-presentation";
 import type { Locale } from "@/lib/locale";
 import { TOOL_DISPLAY_TABLE, toolDisplay, visibleBuiltinToolStates } from "@/lib/tool-display";
 import { toast } from "@/lib/use-toast";
 import { CapabilityLink } from "./capability-link";
-import { ImpactBody, ImpactSection } from "./impact-body";
+import { ImpactBody } from "./impact-body";
 import styles from "./capability-center.module.css";
 
 export type ToolRow = BuiltinToolState & { label: string; blurb: string };
+
+/**
+ * One state per Tools page row, in the design's precedence (Tools management interaction design 5): team off ›
+ * cannot be added › needs setup › connection needs attention › needs reconfirmation › waits for the requester ›
+ * built-in helpers only. `ready` carries no mark; `always_on` is a system capability.
+ */
+export const TOOL_STATES = ["needs_setup", "team_off", "locked", "connection", "reconfirm", "confirm_each_call", "helper_only", "ready"] as const;
+export type ToolState = (typeof TOOL_STATES)[number] | "always_on";
+/** The states someone has to act on: the 需要处理 filter. Waiting for the requester and helpers-only work as designed. */
+export const ATTENTION_STATES: ReadonlySet<ToolState> = new Set(["needs_setup", "team_off", "locked", "connection", "reconfirm"]);
+
+/** A Team switch save that failed, kept so the page can say why where the switch was used (S4 tech design 4.5). */
+export interface SwitchFailure {
+  /** The Tool's or group's name. */
+  name: string;
+  /** The Tool's name or the built-in Plugin's name, to place the notice. */
+  target: string;
+  error: unknown;
+  retry: () => void;
+}
 
 /** Every user-visible built-in Tool with its declared risk, for the read-only list shown without the Team state. */
 function declaredTools(): BuiltinToolState[] {
@@ -49,23 +70,33 @@ export function useHeadingCount() {
   return (shown: number, total: number, filtering: boolean) => (filtering ? r("filtered_count", { shown, total }) : String(total));
 }
 
+/** `notice`: the page shows a failed save where the switch was used (`SwitchFailureNotice`); otherwise a toast says it. */
+export interface SwitchFailureOptions {
+  notice?: boolean;
+}
+
 /**
  * The Team switch of a built-in Tool. Both directions ask first and list the Agents and scheduled tasks that include
  * it: turning on says it becomes available to the team's Agents (a Tool that writes externally adds its risks to the
  * same confirmation, which the save acknowledges), turning off says who loses it.
  */
-export function useBuiltinToolToggle(onChanged: () => void) {
+export function useBuiltinToolToggle(onChanged: () => void, options: SwitchFailureOptions = {}) {
   const r = useTranslations("sidebar.centers.resources");
   const { confirm, dialog } = useConfirmDialog();
   const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<SwitchFailure | null>(null);
+  const [savedVersion, setSavedVersion] = useState(0);
 
-  const save = async (tool: BuiltinToolState, enabled: boolean, acknowledgeRisk: boolean) => {
+  const save = async (tool: ToolRow, enabled: boolean, acknowledgeRisk: boolean) => {
     setBusy(tool.name);
+    setFailure(null);
     try {
       await setBuiltinToolTeamState(tool.name, { enabled, acknowledge_risk: acknowledgeRisk });
+      setSavedVersion((value) => value + 1);
       onChanged();
-    } catch {
-      toast({ kind: "error", text: r("save_failed") });
+    } catch (error) {
+      if (options.notice) setFailure({ name: tool.label, target: tool.name, error, retry: () => void save(tool, enabled, acknowledgeRisk) });
+      else toast({ kind: "error", text: r("save_failed") });
     } finally {
       setBusy(null);
     }
@@ -106,7 +137,7 @@ export function useBuiltinToolToggle(onChanged: () => void) {
     await save(tool, false, false);
   };
 
-  return { busy, toggle, dialog };
+  return { busy, toggle, dialog, failure, clearFailure: () => setFailure(null), savedVersion };
 }
 
 /** A general built-in Plugin's Tools as one group on the Tools page. */
@@ -124,19 +155,22 @@ export interface ToolGroupSwitch {
  * Like a single Tool it asks first with who includes any of them; turning on a group with a Tool that writes externally
  * lists those risks, which the save acknowledges.
  */
-export function useBuiltinGroupToggle(onChanged: () => void) {
+export function useBuiltinGroupToggle(onChanged: () => void, options: SwitchFailureOptions = {}) {
   const r = useTranslations("sidebar.centers.resources");
   const tt = useTranslations("sidebar.centers.tools_table");
   const { confirm, dialog } = useConfirmDialog();
   const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<SwitchFailure | null>(null);
 
   const save = async (group: ToolGroupSwitch, enabled: boolean, acknowledgeRisk: boolean) => {
     setBusy(group.plugin);
+    setFailure(null);
     try {
       await setBuiltinPluginToolStates(group.plugin, { enabled, acknowledge_risk: acknowledgeRisk });
       onChanged();
-    } catch {
-      toast({ kind: "error", text: r("save_failed") });
+    } catch (error) {
+      if (options.notice) setFailure({ name: group.label, target: group.plugin, error, retry: () => void save(group, enabled, acknowledgeRisk) });
+      else toast({ kind: "error", text: r("save_failed") });
     } finally {
       setBusy(null);
     }
@@ -185,7 +219,49 @@ export function useBuiltinGroupToggle(onChanged: () => void) {
     await save(group, false, false);
   };
 
-  return { busy, toggle, dialog };
+  return { busy, toggle, dialog, failure, clearFailure: () => setFailure(null) };
+}
+
+/**
+ * Why a Team switch was not saved and what to do (S4 tech design 4.5): no permission, changed by someone else
+ * (Refresh), the risk not acknowledged, or anything else (Retry, with the request ID in the diagnostics).
+ */
+export function SwitchFailureNotice({ failure, onRefresh }: { failure: SwitchFailure; onRefresh: () => void }) {
+  const tt = useTranslations("sidebar.centers.tools_table");
+  const error = failure.error as { status?: number; code?: string } | null;
+  const status = typeof error?.status === "number" ? error.status : 0;
+  const code = typeof error?.code === "string" ? error.code : "";
+  const diagnostics = errorDiagnosticsFrom(failure.error);
+  if (status === 403) return <ErrorNotice surface="settings" message={tt("switch_failed_forbidden", { name: failure.name })} diagnostics={diagnostics} />;
+  if (code === "setting_changed_concurrently")
+    return (
+      <ErrorNotice
+        surface="settings"
+        message={tt("switch_failed_changed", { name: failure.name })}
+        action={{ kind: "refresh", label: tt("switch_refresh") }}
+        onAction={onRefresh}
+        diagnostics={diagnostics}
+      />
+    );
+  if (code === "risk_acknowledgement_required")
+    return <ErrorNotice surface="settings" message={tt("switch_failed_risk", { name: failure.name })} diagnostics={diagnostics} />;
+  return (
+    <ErrorNotice
+      surface="settings"
+      message={tt("switch_failed_other", { name: failure.name })}
+      action={{ kind: "retry", label: tt("switch_retry") }}
+      onAction={failure.retry}
+      diagnostics={diagnostics}
+    />
+  );
+}
+
+const LOCKED_REASONS = new Set(["approval_executor_unavailable", "risk_metadata_unknown", "mcp_feature_unlicensed"]);
+
+/** Why a team connection's Tool cannot be added to Agents, in the Tools page's words (`resources.locked.*`). */
+export function lockedReason(r: ReturnType<typeof useTranslations>, tool: { locked_reason?: string | null }): string {
+  const code = tool.locked_reason ?? "";
+  return LOCKED_REASONS.has(code) ? r(`locked.${code}`) : r("locked.other", { code: code || "unavailable" });
 }
 
 // Where the reason can be fixed; team setup links are for administrators, a person's own setup is for everyone.
@@ -234,56 +310,16 @@ export function ReadinessNote({ readiness, admin }: { readiness?: BuiltinToolSta
   );
 }
 
-/** The warning tag for Tools that write externally, destroy content or have an unknown risk; nothing for the rest. */
+/**
+ * The row tag for Tools that change external systems or delete and overwrite (warning) or whose risk is unverified
+ * (neutral); nothing for the rest, which the drawer names (Tools management interaction design 3).
+ */
 export function RiskTag({ risk }: { risk: string | null | undefined }) {
   const r = useTranslations("sidebar.centers.resources");
   if (risk !== "external_write" && risk !== "destructive" && risk !== "unknown") return null;
   return (
-    <Badge tone="warning" size="sm" className={styles.badge}>
+    <Badge tone={risk === "unknown" ? "neutral" : "warning"} size="sm" className={styles.badge}>
       {r(`risk.${risk}`)}
     </Badge>
-  );
-}
-
-/** Tool details: what it does, its risk, and for administrators the Team switch and who uses it. */
-export function ToolDetails({
-  tool,
-  admin,
-  busy,
-  onToggle,
-  onClose,
-}: {
-  tool: ToolRow;
-  admin: boolean;
-  busy: boolean;
-  onToggle: (enabled: boolean) => void;
-  onClose: () => void;
-}) {
-  const r = useTranslations("sidebar.centers.resources");
-  return (
-    <Dialog title={tool.label} onClose={onClose} variant="drawer">
-      <div className={styles.details}>
-        <p>{tool.blurb}</p>
-        {tool.agent_selectable === false ? <p className={styles.hint}>{r("helper_only_note")}</p> : null}
-        {tool.risk === "external_write" || tool.risk === "destructive" ? (
-          <p>
-            <RiskTag risk={tool.risk} />
-          </p>
-        ) : null}
-        {admin ? (
-          <>
-            <label className={styles.switchLabel}>
-              <Switch checked={tool.enabled} busy={busy} aria-label={r("tool_switch", { name: tool.label })} onCheckedChange={onToggle} />
-              <span>{tool.enabled ? r("enabled") : r("not_enabled")}</span>
-            </label>
-            <p className={styles.hint}>{r("tool_off_effect")}</p>
-            <h3>{r("tool_usage")}</h3>
-            <ImpactSection kind="builtin_tool" id={tool.name} />
-          </>
-        ) : (
-          <small>{tool.enabled ? r("enabled") : r("team_off")}</small>
-        )}
-      </div>
-    </Dialog>
   );
 }

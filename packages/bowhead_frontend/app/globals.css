@@ -9518,31 +9518,6 @@ textarea {
   max-width: none;
   padding: 0;
 }
-/* Standalone HTML uses the Results pane's remaining height at every level. */
-.v2-ws-right-body.results-body--artifact:has(.safe-html-preview) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.results-body--artifact > .results-object-surface--artifact:has(.safe-html-preview),
-.results-body--artifact .result-file-viewer.standalone:has(.safe-html-preview),
-.results-body--artifact .artifact-viewer:has(> .safe-html-preview):not(.artifact-viewer--fullscreen) {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-}
-.results-body--artifact .safe-html-preview {
-  flex: 1;
-  min-height: 0;
-}
-.results-body--artifact .safe-html-preview-frame {
-  min-height: 0;
-}
-.results-body--artifact .safe-html-preview-status,
-.results-body--artifact .safe-html-preview-hint {
-  flex-shrink: 0;
-}
 .v2-ws-right-body.results-body--code {
   max-width: none;
   padding: 16px;
@@ -9692,7 +9667,7 @@ textarea {
   cursor: pointer;
   font: 0.6875rem var(--font-v2-sans);
 }
-.code-run-actions button.primary {
+.code-run-actions button.code-run-open-output {
   border-color: color-mix(in srgb, var(--c-accent) 44%, var(--c-line));
   color: var(--c-accent);
   font-weight: 600;
@@ -10104,6 +10079,27 @@ textarea {
   overflow: hidden;
   border: var(--border-w, 1px) solid var(--c-line);
   border-radius: 0 0 var(--r-1) var(--r-1);
+  touch-action: none;
+}
+.artifact-viewer-body.expanded .artifact-image-preview,
+.artifact-viewer-body.expanded .artifact-image-stage {
+  height: 100%;
+}
+.artifact-image-stage.pannable {
+  cursor: grab;
+}
+.artifact-image-stage.pannable:active {
+  cursor: grabbing;
+}
+.artifact-image-stage.pannable img {
+  max-width: none;
+  max-height: none;
+}
+.artifact-image-stage img {
+  max-width: 100%;
+  max-height: min(68vh, 900px);
+  object-fit: contain;
+  /* The checkerboard marks the image's own transparent pixels, not the empty stage around it. */
   background:
     linear-gradient(
       45deg,
@@ -10131,26 +10127,6 @@ textarea {
     8px -8px,
     -8px 0;
   background-size: 16px 16px;
-  touch-action: none;
-}
-.artifact-viewer-body.expanded .artifact-image-preview,
-.artifact-viewer-body.expanded .artifact-image-stage {
-  height: 100%;
-}
-.artifact-image-stage.pannable {
-  cursor: grab;
-}
-.artifact-image-stage.pannable:active {
-  cursor: grabbing;
-}
-.artifact-image-stage.pannable img {
-  max-width: none;
-  max-height: none;
-}
-.artifact-image-stage img {
-  max-width: 100%;
-  max-height: min(68vh, 900px);
-  object-fit: contain;
   transform-origin: center;
   user-select: none;
 }
@@ -10203,8 +10179,7 @@ textarea {
 .artifact-workbook-preview {
   min-height: 320px;
 }
-.artifact-document-status,
-.artifact-workbook-notice {
+.artifact-document-status {
   padding: 8px 10px;
   border-bottom: var(--rule-w, 1px) solid var(--c-line);
   background: var(--c-surface-2);
@@ -10567,21 +10542,8 @@ textarea {
 .artifact-column-chooser {
   position: relative;
   color: var(--c-ink-3);
-  font: 0.65625rem var(--font-v2-mono);
-}
-.artifact-column-chooser summary {
-  min-height: 30px;
-  padding: 4px 8px;
-  display: flex;
-  align-items: center;
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: var(--r-1);
-  background: var(--c-surface);
-  cursor: pointer;
-  list-style: none;
-}
-.artifact-column-chooser summary::-webkit-details-marker {
-  display: none;
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
 }
 .artifact-column-chooser > div {
   position: absolute;
@@ -10615,10 +10577,13 @@ textarea {
   border: var(--hairline) solid var(--c-separator);
   border-radius: var(--r-3);
 }
+/* Cells read in the interface font; tabular figures keep number columns aligned (monospace is for code). */
 .artifact-viewer-rows table {
   border-collapse: separate;
   border-spacing: 0;
-  font: 0.6875rem var(--font-v2-mono);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
   width: 100%;
 }
 .artifact-viewer-rows :is(th, td):not(:last-child) {
@@ -10780,14 +10745,6 @@ textarea {
     width: 100%;
     padding: 10px;
   }
-  .result-viewer-modes {
-    width: 100%;
-  }
-  .result-viewer-modes button {
-    min-height: 44px;
-    flex: 1;
-    padding: 0 8px;
-  }
   .artifact-viewer-actions a,
   .artifact-viewer-actions button,
   .result-object-actions-trigger,
@@ -10861,9 +10818,6 @@ textarea {
     align-items: stretch;
     flex-direction: column;
     padding-bottom: 7px;
-  }
-  .artifact-column-chooser summary {
-    min-height: 44px;
   }
   .artifact-column-chooser > div {
     right: auto;

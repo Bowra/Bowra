@@ -106,6 +106,39 @@ async def test_list_and_replay(app_ctx) -> None:
 
 
 @pytest.mark.integration
+async def test_events_carry_the_viewers_cleaned_process_files_and_omit_them_otherwise(app_ctx, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Process files §4.3: the trace marks a cleaned file only for the Turn's owner."""
+    from bowhead_core.process_files import CleanedFile
+
+    store: TurnLogStore = app_ctx.state.turn_log_store
+    await store.record(turn_id="t1", event_type="turn_started", payload={"user_text": "hi"})
+    app_ctx.state.artifact_store = object()
+    seen: list[tuple[str, str]] = []
+
+    async def lookup(_store, turn_id, owner):  # type: ignore[no-untyped-def]
+        seen.append((turn_id, owner))
+        if owner != "u_owner":
+            return {}
+        return {"art_old": CleanedFile("art_old", "page.html", "2026-12-06T00:00:00+00:00", "art_new", "page.html")}
+
+    monkeypatch.setattr("bowhead_core.process_files.lookup_cleaned_turn", lookup)
+    transport = httpx2.ASGITransport(app=app_ctx)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://gw") as c:
+        owner = (await c.get("/api/v1/turns/t1/events", headers={"X-Bowhead-User-Id": "u_owner"})).json()
+        other = (await c.get("/api/v1/turns/t1/events", headers={"X-Bowhead-User-Id": "u_other"})).json()
+    assert owner["cleaned_files"] == {
+        "art_old": {
+            "filename": "page.html",
+            "cleaned_at": "2026-12-06T00:00:00+00:00",
+            "result_artifact_id": "art_new",
+            "result_filename": "page.html",
+        }
+    }
+    assert "cleaned_files" not in other
+    assert seen == [("t1", "u_owner"), ("t1", "u_other")]
+
+
+@pytest.mark.integration
 async def test_v1_history_keeps_reader_reserved_marker_sequence_contiguous(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

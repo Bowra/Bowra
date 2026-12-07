@@ -17,7 +17,7 @@ import { notifyWorkspaceInstructionsSaved, notifyWorkspaceMetadataSaved, notifyW
 import { refreshRunningViewStyle } from "./running-view-style";
 
 export type LiteTerminalState = "applied" | "reverted" | "ignored";
-export type LiteServerState = LiteTerminalState | "proposed" | "stale";
+export type LiteServerState = LiteTerminalState | "proposed" | "stale" | "applying";
 
 export interface LiteActionReceipt {
   proposal_id: string;
@@ -27,11 +27,17 @@ export interface LiteActionReceipt {
   replayed?: boolean;
   team_id?: string;
   owner_user_id?: string;
+  membership_result?: {
+    rows: Array<{ label: string; status: string; code?: string; email_sent?: boolean; batch?: number }>;
+    completed_batches?: number[];
+    counts?: { team_enrollments: number; invitations_pending: number; space_grants: number; space_removals: number };
+  };
 }
 type ProposalDto = LiteActionReceipt;
 
 const _proposals = new Map<string, ConfigLiteProposePayload>();
 const _states = new Map<string, LiteServerState>();
+const _membershipResults = new Map<string, NonNullable<LiteActionReceipt["membership_result"]>>();
 const _hydrating = new Map<string, Promise<void>>();
 const _listeners = new Set<() => void>();
 let _version = 0;
@@ -69,9 +75,14 @@ export function getLiteServerState(proposalId: string): LiteServerState | null {
   return _states.get(proposalId) ?? null;
 }
 
+export function getMembershipResult(proposalId: string) {
+  return _membershipResults.get(proposalId);
+}
+
 export function resetLiteForTests(): void {
   _proposals.clear();
   _states.clear();
+  _membershipResults.clear();
   _hydrating.clear();
   _notify();
 }
@@ -79,6 +90,7 @@ export function resetLiteForTests(): void {
 /** Test-only: clear state cache (simulate hydration after F5); replay reconstructs payload store. */
 export function _dropLiteStateCacheForTests(): void {
   _states.clear();
+  _membershipResults.clear();
   _hydrating.clear();
 }
 
@@ -88,7 +100,7 @@ function _setState(proposalId: string, state: LiteServerState): void {
 }
 
 function _toState(status: string): LiteServerState {
-  return status === "applied" || status === "reverted" || status === "ignored" ? status : "proposed";
+  return status === "applied" || status === "reverted" || status === "ignored" || status === "applying" ? status : "proposed";
 }
 
 function _isStructuredNotFound(error: unknown): boolean {
@@ -101,16 +113,21 @@ function _isStructuredNotFound(error: unknown): boolean {
 
 /** Mount-time terminal hydration (deduplicate in-flight requests). Structured 404 → stale (true orphan card);
  *  plain 404 (flag off)/network errors → do not cache (retry on next mount). */
-export function hydrateLiteState(proposalId: string): Promise<void> {
-  if (_states.has(proposalId)) return Promise.resolve();
+export function hydrateLiteState(proposalId: string, refresh = false): Promise<void> {
+  const previousState = _states.get(proposalId);
+  if (!refresh && previousState !== undefined) return Promise.resolve();
   const inflight = _hydrating.get(proposalId);
   if (inflight) return inflight;
   // A late read cannot replace a newer operation receipt or a reset cache's current request.
-  const canHydrate = () => _hydrating.get(proposalId) === task && !_states.has(proposalId);
+  const canHydrate = () => _hydrating.get(proposalId) === task && _states.get(proposalId) === previousState;
   const task = apiJson<ProposalDto>(`/api/v1/config-proposals/${proposalId}`, {
     cache: "no-store",
   })
-    .then((dto) => { if (canHydrate()) _setState(proposalId, _toState(dto.status)); })
+    .then((dto) => {
+      if (!canHydrate()) return;
+      if (dto.membership_result) _membershipResults.set(proposalId, dto.membership_result);
+      _setState(proposalId, _toState(dto.status));
+    })
     .catch((error: unknown) => {
       if (canHydrate() && _isStructuredNotFound(error)) {
         _setState(proposalId, "stale");
@@ -123,11 +140,10 @@ export function hydrateLiteState(proposalId: string): Promise<void> {
   return task;
 }
 
-/** An original settings editor saved this proposal; re-read the authoritative receipt. */
+/** Re-read the authoritative receipt while retaining the last verified state. */
 export async function refreshLiteState(proposalId: string): Promise<void> {
   await _hydrating.get(proposalId);
-  _states.delete(proposalId);
-  await hydrateLiteState(proposalId);
+  await hydrateLiteState(proposalId, true);
 }
 
 function _conflictStatus(error: unknown): string | null {
@@ -159,16 +175,22 @@ export async function performLiteAction(proposal: ConfigLiteProposePayload, op: 
   let receipt: LiteActionReceipt;
   try {
     const dto = await apiJson<ProposalDto>(`/api/v1/config-proposals/${proposal.proposal_id}/${op}`, { method: "POST" });
-    if (dto.proposal_id !== proposal.proposal_id || dto.form_id !== proposal.form_id || dto.status !== (op === "apply" ? "applied" : "reverted")) {
+    const applyingMembership = proposal.form_id === "team_membership" && op === "apply" && dto.status === "applying";
+    if (
+      dto.proposal_id !== proposal.proposal_id || dto.form_id !== proposal.form_id ||
+      (!applyingMembership && dto.status !== (op === "apply" ? "applied" : "reverted"))
+    ) {
       throw new Error("The settings save outcome could not be verified.");
     }
     receipt = dto;
+    if (dto.membership_result) _membershipResults.set(proposal.proposal_id, dto.membership_result);
     _setState(proposal.proposal_id, _toState(dto.status));
   } catch (error) {
     const conflictStatus = _conflictStatus(error);
     if (conflictStatus) {
       // Cross-device healing: other device already undid/ignored; immediately render correct current state here.
       _setState(proposal.proposal_id, _toState(conflictStatus));
+      if (proposal.form_id === "team_membership") void refreshLiteState(proposal.proposal_id);
       return null;
     }
     throw error;

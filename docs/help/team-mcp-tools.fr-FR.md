@@ -18,7 +18,7 @@ Si le service utilise OAuth, connectez un compte dont les contenus accessibles p
 
 ## Gérer les outils ajoutés
 
-Vérifiez la connexion, modifiez nom et identifiants ou désactivez la source. Une désactivation bloque les nouveaux appels ; un appel externe en cours peut se terminer. Supprimer la source efface aussi ses identifiants et ne peut pas être annulé.
+Vérifiez la connexion, modifiez nom et identifiants ou désactivez la source. Une désactivation bloque les nouveaux appels ; un appel externe en cours peut se terminer. Supprimer la source efface aussi ses identifiants et ne peut pas être annulé. Si vous ouvrez une connexion depuis **Gérer la connexion** sur la page Outils ou depuis le détail d’un outil, la page défile jusqu’à cette connexion et la met en évidence, et **Retour aux outils** dans l’en-tête ramène à la liste d’origine. Si la connexion du lien a été supprimée, la page l’indique ; retrouvez la connexion voulue dans la liste.
 
 Si des Agents, tâches en cours ou planifications l’utilisent, vérifiez les conséquences et résolvez les dépendances avant désactivation ou suppression. Les services externes peuvent exécuter des actions irréversibles : vérifiez les règles d’utilisation des données de l’équipe et les autorisations du service avant activation.
 
@@ -51,7 +51,7 @@ Si vous décochez des outils actuellement importés, Bowra affiche d’abord l�
 
 ## Confirmer chaque appel pouvant modifier des données
 
-Lorsque votre déploiement active la confirmation des appels, Bowra demande au membre qui a lancé une tâche de confirmer avant d’appeler un outil MCP susceptible de modifier des données. La confirmation apparaît dans la conversation sous l’étape en attente et affiche la connexion d’équipe, l’outil, sa description, si l’outil écrit des données, en supprime ou n’a pas de catégorie connue, et tous les arguments qui seront envoyés :
+Lorsque votre déploiement active la confirmation des appels, Bowra demande au membre qui a lancé une tâche de confirmer avant d’appeler un outil MCP susceptible de modifier des données. La confirmation apparaît dans la conversation sous l’étape en attente et affiche la connexion d’équipe, l’outil, sa description, si l’outil modifie des systèmes externes, peut supprimer ou remplacer des données, ou si son risque n’est pas vérifié, et tous les arguments qui seront envoyés :
 
 - **Autoriser cet appel** exécute cet appel une fois avec les arguments affichés.
 - **Toujours autoriser dans cette conversation** autorise aussi les appels suivants au même outil dans la conversation actuelle. L’autorisation prend fin avec la conversation ou lorsque la définition de l’outil change.
@@ -67,7 +67,7 @@ Les outils que le service indique comme en lecture seule s’exécutent sans dem
 Les propriétaires et administrateurs peuvent indiquer ce que fait chaque outil d’une source MCP lorsque le service l’indique mal ou pas du tout :
 
 1. Choisissez **Confirmer les catégories d’outils** dans les actions de la source (menu **⋯** à droite de la carte).
-2. Pour chaque outil, choisissez **Lecture seule**, **Écrit des données** ou **Supprime des données**. Les catégories inférieures à l’indication du service ne sont pas proposées.
+2. Chaque outil indique ce que le service a marqué et ce que cela signifie. Choisissez **Lecture seule**, **Modifie des systèmes externes** ou **Supprime ou remplace** ; **Comme indiqué par le service** conserve l’indication du service, et un outil que le service n’a pas marqué affiche **Non confirmée** jusqu’à votre choix. Les catégories inférieures à l’indication du service ne sont pas proposées.
 3. Sélectionnez **Enregistrer**. La modification s’applique à partir de la tâche suivante.
 
 Un outil confirmé en lecture seule s’exécute sans demande, et un outil sans indication dont la catégorie est confirmée peut être sélectionné pour les Agents. Si le service modifie ensuite la définition d’un outil, sa confirmation ne s’applique plus et la liste demande de la confirmer à nouveau. Ne confirmez **Lecture seule** que pour les outils qui ne peuvent pas modifier de données.

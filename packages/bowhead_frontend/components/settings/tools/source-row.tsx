@@ -63,6 +63,8 @@ export function SourceRow({
   expand,
   detail,
   off = false,
+  id,
+  landed = false,
 }: {
   name: string;
   /** Kind, sign-in and state badges after the name. */
@@ -81,9 +83,13 @@ export function SourceRow({
   /** Shown under the row; the caller decides when (expanded, or while a search matches inside). */
   detail?: ReactNode;
   off?: boolean;
+  /** Element id, for a link that scrolls to this row. */
+  id?: string;
+  /** The row a link opened, outlined in the accent colour until the page is left. */
+  landed?: boolean;
 }) {
   return (
-    <div className={`legacy-ai-tools-card ai-tools-card${off ? " is-off" : ""}`}>
+    <div id={id} data-landed={landed || undefined} className={`legacy-ai-tools-card ai-tools-card${off ? " is-off" : ""}`}>
       <div className="tool-source-card-top legacy-ai-tools-card-top">
         <div className="tool-source-card-main legacy-ai-tools-card-main">
           <div className="legacy-ai-tools-card-head">

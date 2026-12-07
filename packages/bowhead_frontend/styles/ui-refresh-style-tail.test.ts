@@ -29,10 +29,8 @@ import {
 const LEGACY_FILE = "styles/ui-controls-legacy.css";
 const LEGACY_SECTIONS = [
   "style-tail:tools",
-  "style-tail:spaces",
   "style-tail:usage",
   "style-tail:scheduled",
-  "style-tail:skills",
   "style-tail:settings-dialogs",
   "style-tail:credits",
   "style-tail:share",
@@ -144,9 +142,6 @@ describe("调用点：原内联样式已移走", () => {
     const usage = read("components/settings/resource-usage.tsx");
     expect(usage).toContain('`legacy-usage-summary${summary.completeness === "partial" ? " is-partial" : ""}`');
     expect(usage).toContain("className={`legacy-usage-readiness is-${item.readiness}`}");
-    expect(read("components/skill-drawer.tsx")).toContain(
-      '`legacy-skill-drawer-team-state${sync.state === "rejected" || sync.state === "update_rejected" ? " is-rejected" : ""}`',
-    );
     expect(read("components/admin/credits/edit-user-modal.tsx")).toContain('className={`legacy-credits-edit-check${disabled ? " is-disabled" : ""}`}');
     const sched = read("components/settings/scheduled.tsx");
     for (const snippet of [
@@ -167,7 +162,6 @@ describe("调用点：原内联样式已移走", () => {
       'className={`legacy-sched-select${disabled ? " is-disabled" : ""}`}',
       'className={`legacy-sched-rcard${on ? " is-on" : ""}`}',
       'className={`legacy-sched-radio${on ? " is-on" : ""}`}',
-      'className={`legacy-sched-pill${on ? " is-on" : ""}`}',
     ]) {
       expect(sched, snippet).toContain(snippet);
     }
@@ -310,7 +304,7 @@ describe("智能体页卡片", () => {
 
 describe("工具页手机卡片（< 640）", () => {
   it("the original !important rules stay as the base layer", () => {
-    expect(read("styles/skills-settings.css")).toContain(
+    expect(read("styles/ui-controls-legacy.css")).toContain(
       '.tool-source-card-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"manage manage" "availability expand";align-items:center!important;align-self:stretch!important;gap:10px 8px!important;',
     );
   });

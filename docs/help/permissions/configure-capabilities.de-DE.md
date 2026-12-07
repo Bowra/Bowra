@@ -83,6 +83,8 @@ Wenn sich beim Auswählen einer Zeile in der Liste die eigene Seite des Agents �
 6. Wenn unten die Speicherleiste erscheint, wählen Sie **Speichern**; **Verwerfen** stellt die zuletzt gespeicherten Werte wieder her. Wenn Sie die Seite mit ungespeicherten Änderungen verlassen, werden Sie zuerst gefragt, ob Sie sie verwerfen möchten.
 7. **Deaktivieren**, **Aktivieren** und **Auf Standard zurücksetzen** finden Sie im **⋯**-Menü im Seitenkopf. Speichern oder verwerfen Sie ungespeicherte Änderungen, bevor Sie zurücksetzen.
 
+Die Seite des **Konfigurationsagenten** hat unter **Was er nutzen kann** einen weiteren Abschnitt: **Einstellungen, die er ändern kann** listet die Arten von Einstellungen, die er für Mitglieder ändern kann, etwa Darstellung, Antwortsprache und Bereichseinstellungen. Mit dem Schalter einer Zeile schalten Sie eine Art für das Team ein oder aus. Bowra fragt vorher nach und zeigt die betroffenen Agents und geplanten Aufgaben; die Änderung wird gespeichert, sobald Sie bestätigen, ohne die Speicherleiste unten auf der Seite. Ist eine Art aus, ändert der Konfigurationsagent sie für niemanden mehr.
+
 Leere Felder folgen dem Systemstandard, auch bei künftigen Updates. Wenn das Speichern fehlschlägt, nennt die Speicherleiste den Grund; muss ein einzelnes Feld geändert werden, steht die Erklärung darunter, etwa wenn **Wann er gefragt wird** Wörter wie „bevorzugt“ oder „muss“ enthält, die den Hauptassistenten zu diesem Agent lenken.
 
 ## Zuständige Stelle für weitere Freigaben finden

@@ -12,6 +12,7 @@ from bowhead_core.agent_dependency_compiler import (
     AgentDependencyContext,
     ExactSkillRuntimeScope,
     compare_agent_dependencies,
+    exact_skill_grant_problem,
 )
 from bowhead_core.skill_upload import bundle_sha256
 from bowhead_core.subagent_authoring_catalog import (
@@ -1299,3 +1300,18 @@ async def test_pending_import_personal_skill_is_blocked_and_cannot_be_granted(
         tool_catalog=_catalog(_tool("skill_read"), _tool("skill_invoke")),
     )
     assert ready.status == "ready"
+
+
+def test_exact_skill_grant_problem_names_the_first_refused_item() -> None:
+    good = _grant(kind="builtin", skill_id="builtin:alpha", name="alpha", revision="sha256:" + "a" * 64)
+    other = _grant(kind="builtin", skill_id="builtin:beta", name="beta", revision="sha256:" + "b" * 64)
+    flat = {"id": "builtin:beta", "name": "beta", "source_kind": "builtin", "revision": "sha256:" + "b" * 64}
+    assert exact_skill_grant_problem([good, other]) is None
+    assert exact_skill_grant_problem([good, flat]) == {"rule": "skill_grant_malformed", "index": 1, "skill_name": "beta"}
+    assert exact_skill_grant_problem([good, {**other, "permissions": ["invoke"]}]) == {
+        "rule": "skill_grant_malformed",
+        "index": 1,
+        "skill_name": "beta",
+    }
+    assert exact_skill_grant_problem([good, good]) == {"rule": "skill_grant_duplicate", "index": 1, "skill_name": "alpha"}
+    assert exact_skill_grant_problem("alpha") == {"rule": "skill_grant_malformed"}

@@ -233,3 +233,78 @@ async def test_the_models_own_mapping_is_never_overridden() -> None:
     store = _Lineage(names={"art_other": "summary.html"})
     ctx = _revise_ctx(store, ("art_v1", "art_other"))
     assert await _same_name_revisions(ctx, ["report.html"], {"report.html": "art_other"}) == {}
+
+
+# ─── A renamed revision is refused before it runs (116, 1.8.32: …-v9.pptx saved beside …-v8.pptx) ──────────────
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("outputs", "revises", "new_files", "targets", "refused"),
+    [
+        (["report_v2.html"], {}, set(), ("art_v1",), True),
+        (["report_v2.html"], {}, {"report_v2.html"}, ("art_v1",), False),
+        (["report_v2.html"], {"report_v2.html": "art_v1"}, set(), ("art_v1",), False),
+        (["report.pdf"], {}, set(), ("art_v1",), False),
+        (["input_v2.html"], {}, set(), ("art_upload",), False),
+        (["report_v2.html"], {}, set(), (), False),
+    ],
+    ids=["renamed", "listed_as_new_file", "mapped", "other_type", "target_not_versionable", "not_a_file_revision"],
+)
+async def test_an_unmapped_output_of_the_targets_type_is_refused_before_it_runs(
+    outputs: list[str], revises: dict[str, str], new_files: set[str], targets: tuple[str, ...], refused: bool
+) -> None:
+    from bowhead_skill.tools import _unmapped_revision_outputs
+
+    out = await _unmapped_revision_outputs(_revise_ctx(_Lineage(), targets), outputs, revises, {}, new_files)
+    if not refused:
+        assert out is None
+        return
+    assert out is not None and out["error_kind"] == "invalid_args" and out["reason_code"] == "revision_output_not_mapped"
+    # The refusal names the target, the output and both ways to proceed.
+    for needle in ("Nothing ran", "《report.html》 (art_v1)", "《report_v2.html》", 'revises={"report_v2.html": "art_v1"}', "new_files"):
+        assert needle in out["error"]
+
+
+@pytest.mark.anyio
+async def test_a_target_this_turn_already_versioned_takes_further_files_of_its_type() -> None:
+    """After the run saved the target's next version, another file of the same type is a separate file on purpose."""
+    from bowhead_skill.tools import _unmapped_revision_outputs
+
+    class _VersionedHere(_Lineage):
+        async def get(self, artifact_id: str) -> Any:
+            found = await super().get(artifact_id)
+            return SimpleNamespace(**vars(found), created_by_turn="t_run" if artifact_id == "art_v2" else "t_old") if found else None
+
+    ctx = SimpleNamespace(**vars(_revise_ctx(_VersionedHere(latest="art_v2"))), turn_id="t_run")
+    assert await _unmapped_revision_outputs(ctx, ["summary.html"], {}, {}, set()) is None
+
+
+def test_new_files_takes_entries_by_name_and_ignores_the_rest() -> None:
+    from bowhead_skill.tools import _listed_new_files
+
+    outputs = ["deck_v2.pptx", "build/report.pdf"]
+    assert _listed_new_files("deck_v2.pptx", outputs) == {"deck_v2.pptx"}
+    assert _listed_new_files(["report.pdf", 3, "", "other.pptx"], outputs) == {"build/report.pdf"}
+    for raw in (None, {}, 7):
+        assert _listed_new_files(raw, outputs) == set()
+
+
+async def test_python_exec_refuses_a_renamed_revision_without_running_and_saves_a_listed_new_file(tmp_path: Path) -> None:
+    from test_sandbox_workdir_contract import _FakeResult, _FixedRuntime, _flat_tool, _mk_skill
+
+    from bowhead_skill import SkillCatalog
+
+    _mk_skill(tmp_path, "python_sandbox", script="runner.py")
+    cat = SkillCatalog(roots=[tmp_path])
+    cat.refresh()
+    saved = {"outputs": [{"artifact_id": "art_new", "name": "report_v2.html", "mime": "text/html", "size": 10}]}
+    call = {"code": "open('report_v2.html','w').write('x')", "purpose": "deliverable", "deliverable_outputs": ["report_v2.html"]}
+
+    rt = _FixedRuntime(_FakeResult(result_json=saved))
+    refused = await _flat_tool(cat, rt).handler(dict(call), _revise_ctx(_Lineage()))
+    assert refused["reason_code"] == "revision_output_not_mapped" and rt.calls == []
+
+    rt2 = _FixedRuntime(_FakeResult(result_json=saved))
+    out = await _flat_tool(cat, rt2).handler({**call, "new_files": ["report_v2.html"]}, _revise_ctx(_Lineage()))
+    assert "error_kind" not in out and "_revises" not in rt2.calls[0] and "new_files" not in rt2.calls[0]

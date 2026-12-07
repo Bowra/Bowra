@@ -1,0 +1,47 @@
+/* 团队技能 table (Skills page S3): the columns 全部技能 does not have. Tokens only; shared cells use skills-list.module.css. */
+.count {
+  margin-left: auto;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.audienceCol {
+  width: 132px;
+}
+.audience {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm, 0.75rem);
+  white-space: nowrap;
+}
+.updatedCol {
+  width: 168px;
+}
+.updated {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+  font-variant-numeric: tabular-nums;
+}
+.updatedName {
+  overflow: hidden;
+  color: var(--c-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phoneMeta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+/* The approval card a notification named. */
+.approvalTarget {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+  border-radius: var(--r-4);
+}

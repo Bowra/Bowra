@@ -1203,6 +1203,55 @@ def parse_exact_skill_grants(raw: object) -> tuple[ExactSkillGrant, ...]:
         raise ValueError("exact_skill_grants_unavailable") from None
 
 
+# The JSON shape `parse_exact_skill_grants` accepts for one item, for model-facing schemas.
+EXACT_SKILL_GRANT_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "skill_ref": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["builtin", "team", "user"]},
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+            },
+            "required": ["kind", "id", "name"],
+            "additionalProperties": False,
+        },
+        "revision": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "permissions": {"type": "array", "items": {"type": "string", "enum": ["read", "invoke"]}, "minItems": 1, "maxItems": 2},
+        "distribution": {"type": "string", "enum": ["reference", "embedded_agent_scope"]},
+    },
+    "required": ["skill_ref", "revision", "permissions", "distribution"],
+    "additionalProperties": False,
+}
+
+
+def exact_skill_grant_problem(raw: object) -> dict[str, Any] | None:
+    """The first item `parse_exact_skill_grants` refuses, as `rule`, `index` and the item's name when it has a safe one.
+
+    None when the list is accepted. A duplicate is `skill_grant_duplicate`; any other refusal is `skill_grant_malformed`.
+    """
+    if not isinstance(raw, list) or len(raw) > _MAX_SKILL_GRANTS:
+        return {"rule": "skill_grant_malformed"}
+    identities: set[str] = set()
+    names: set[str] = set()
+    for index, item in enumerate(raw):
+        grant = _parse_skill_grant(item)
+        if grant is None or "read" not in grant.permissions:
+            problem: dict[str, Any] = {"rule": "skill_grant_malformed", "index": index}
+            if isinstance(item, dict):
+                ref = item.get("skill_ref")
+                name = ref.get("name") if isinstance(ref, dict) else item.get("name")
+                if isinstance(name, str) and _SAFE_TOKEN_RE.fullmatch(name):
+                    problem["skill_name"] = name
+            return problem
+        if grant.identity in identities or grant.name in names:
+            return {"rule": "skill_grant_duplicate", "index": index, "skill_name": grant.name}
+        identities.add(grant.identity)
+        names.add(grant.name)
+    return None
+
+
 def _parse_skill_grant(raw: Any) -> ExactSkillGrant | None:
     if not isinstance(raw, dict) or set(raw) != {"skill_ref", "permissions", "revision", "distribution"}:
         return None

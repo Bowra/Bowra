@@ -25,7 +25,8 @@ export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLite
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [applyFailed, setApplyFailed] = useState(false);
-  const status = getLiteServerState(proposal.proposal_id);
+  const serverStatus = getLiteServerState(proposal.proposal_id);
+  const status = serverStatus === "applying" ? "proposed" : serverStatus;
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +87,7 @@ export function WorkspaceSettingsSuggestion({ proposal }: { proposal: ConfigLite
   const reviewedStatus = status && status !== "proposed" ? status : review.status;
   // A field without a display name can be neither shown nor silently applied (see LiteConfirmConnected).
   const unreviewable = review.proposal.rows.some((row) => !labels.has(`field.${row.field}`));
-  const state: LiteConfirmState = conflict ? "conflict" : reviewedStatus !== "proposed" ? reviewedStatus
+  const state: LiteConfirmState = conflict ? "conflict" : reviewedStatus === "applying" ? "busy" : reviewedStatus !== "proposed" ? reviewedStatus
     : unreviewable ? "stale" : actionPending ? "busy" : applyFailed ? "fail" : "propose";
   // Name and description edits cannot be restored by the suggestion service: no Undo, explained instead (D11).
   const restorable = proposal.form_id !== "workspace_metadata";

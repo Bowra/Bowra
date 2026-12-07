@@ -40,6 +40,26 @@ New accounts join as Team members and use a seat immediately. They start without
 
 Existing Team members keep their nickname and roles. If an existing cloud account belongs to another Team, the person receives an invitation to accept; you can copy the invitation link from their row. A person new to a Space joins with the role you chose. An unknown or archived Space is skipped and the Team member can still be imported. Check the results by row, fix any issues, and upload the corrected file again.
 
+### Use a spreadsheet in Chat
+
+Attach an Excel or CSV file and ask the Configuration Agent to update Team members' Space assignments. Use the existing Email, Nickname and Space template or your original spreadsheet. You can say “Synchronize using this file.” The Agent identifies the worksheet and columns and shows them in the preview. If more than one worksheet fits, or a required column is unclear, answer the question in the same conversation using the attachment you already uploaded.
+
+Choose **Add only** to grant the listed Spaces, or **Synchronize to the spreadsheet** to also remove listed people from their other active Spaces in this Team. For example, a row listing A and B for someone currently in B and C adds A and, in synchronization mode, removes C. A blank list needs separate confirmation before it can clear someone's assignments. Existing roles are retained in Spaces the person keeps. The review card shows the selected mode. If the Agent asks again, reply with **Add only** or **Synchronize**.
+
+The chat preview reads up to 1,000 data rows from the selected worksheet. It combines duplicate email addresses and produces standard Excel files with at most 100 members each. Open a batch to see its changes and download its file. The **Source rows** worksheet gives the original row numbers. If abbreviations such as ALL or OBU+RBU refer to existing Spaces, tell the Agent the exact names to use. Synchronization skips people whose requested Space is missing or ambiguous and keeps their existing assignments. The preview groups missing Space names with a count of affected rows. If you need new Spaces, a Team owner or administrator can give the Agent their exact names and approve them together on a separate creation card. Each Space has its own result, and the person confirming becomes the first administrator of the Spaces that are created. Ask for a fresh import preview in the same conversation after creation.
+
+The preview counts Team enrollments separately from Space grants. If seats are limited, it shows how many people are excluded and keeps their dependent Space grants out of the proposed changes. Choose **Apply available changes** to proceed with the remaining items, or free seats and ask for a fresh preview. The card has no Apply button when nothing can be applied. Seats are checked again when the changes run.
+
+Confirm the combined preview once. The batches run in order, and the card reports completed Team enrollments, pending invitations, Space grants and removals separately. Successful actions take effect individually. Fix failed rows and submit just those rows, or update them in Settings. If removing the last administrator of a Space fails, first appoint another administrator. If a destination was archived, restore it or select an active Space, then preview the affected rows again. A pending invitation takes effect after acceptance.
+
+### List members or add the entire Team to a Space in Chat
+
+Ask the Configuration Agent for the Team roster or the members of a Space. You can narrow the list by name, email or role. Team owners and administrators can see the active Team roster and look up members of any Space in the Team. Space administrators can look up members of the Space they are working in.
+
+As a Team owner or administrator, say “Add all Team members to Bowhead Dev,” using your Space’s name. The Agent finds which active Team members still need to join. People already in the Space keep their roles. New members get the Member role unless you request another Space role. If everyone is already there, there is nothing to apply.
+
+Check the target Space, role and counts on the review card, then select **Apply** once. The card shows the latest status even if you apply while the Agent is still replying. For large Teams, the card shows the batches as they finish. If the status does not update, use **Refresh status** on the same card. Expand a batch to see individual results, or open **Unsuccessful items** to see what needs attention. After fixing an issue, you can submit just the affected people or update them in Settings. Someone who joins the Team after the preview can be included in a fresh request.
+
 ## Open a person's details
 
 Select a person's row, or the Spaces count in it, to open their details beside the list; **Manage Spaces** in the row's **More** menu opens the same place. The details have two tabs, **Spaces** and **Profile and account**. The page link keeps the open person and tab, and **Close** or the browser's Back button returns to the list.

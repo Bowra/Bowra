@@ -102,8 +102,10 @@ def validate_name(name: str, *, reserved_names: set[str]) -> None:
     if not _NAME_RE.match(name):
         raise TeamSubagentValidationError(
             "subagent_name_invalid",
-            "name must match ^[a-z][a-z0-9_-]{1,31}$",
+            f"name must match {_NAME_RE.pattern}",
             field="name",
+            # The rule itself, so a writer that cannot read the exception text (Coach) can fix the identifier.
+            details={"pattern": _NAME_RE.pattern},
         )
     if name in reserved_names:
         raise TeamSubagentValidationError(

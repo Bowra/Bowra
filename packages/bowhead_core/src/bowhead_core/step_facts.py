@@ -16,6 +16,10 @@ Every facts object is ``{"v": 1, "kind": <kind>, ...}``. Kinds:
   saving order) of the files it saved, its stdout record excluded.
 - ``result_lookup``: a ``find_results`` call. ``result_kind`` and/or ``name``.
 - ``arguments_retry``: the model's arguments could not be parsed; the call is sent back for repair.
+- ``scheduled_job_created``: Lead's ``scheduled_job_create`` saved a task. ``job_id``, ``name``, ``cron``,
+  ``tz``, ``next_run_at`` (null for a manual task), ``session_strategy``, ``notify_email_count``, and for a bound
+  task ``bound_form`` plus ``bound_name`` when the form stores a skill name. The chat card under the answer is
+  built from this snapshot (docs/sprints/scheduled-tasks-optimization-2026-12-07/tech-design.md §2).
 """
 
 from __future__ import annotations
@@ -26,6 +30,9 @@ from typing import Any
 FACTS_VERSION = 1
 _MAX_TYPES = 4
 _MAX_NAME_CHARS = 80
+_MAX_JOB_NAME_CHARS = 60
+_STRATEGIES = frozenset({"fresh", "anchor"})
+_BOUND_FORMS = frozenset({"personal_skill", "team_skill", "team_subagent"})
 
 
 def _facts(kind: str, **fields: Any) -> dict[str, Any]:
@@ -87,6 +94,8 @@ def output_facts(tool_name: str, result: Any, *, succeeded: bool) -> dict[str, A
         if result.get("skipped"):
             return _facts("canvas_not_added", reason=str(result["skipped"]))
         return _facts("canvas_added", section_kind=str(kind)) if kind else None
+    if tool_name == "scheduled_job_create":
+        return _scheduled_job_created(result)
     if tool_name == "python_sandbox":
         outputs = _saved_outputs(result)
         if outputs is None:
@@ -102,3 +111,34 @@ def output_facts(tool_name: str, result: Any, *, succeeded: bool) -> dict[str, A
                 types.append(suffix)
         return _facts("code_outputs", count=count, types=types)
     return None
+
+
+def _text(value: Any, limit: int) -> str | None:
+    return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+
+
+def _scheduled_job_created(result: dict[str, Any]) -> dict[str, Any] | None:
+    """The saved task as the chat card shows it; None unless the result is a complete success."""
+    if result.get("ok") is not True:
+        return None
+    job_id, name, cron, tz = (_text(result.get(key), 200) for key in ("job_id", "name", "cron", "tz"))
+    if not (job_id and name and cron and tz):
+        return None
+    if cron != "@manual" and len(cron.split()) != 5:
+        return None
+    strategy = result.get("session_strategy")
+    count = result.get("notify_email_count")
+    form = result.get("bound_form")
+    bound_form = form if isinstance(form, str) and form in _BOUND_FORMS else None
+    return _facts(
+        "scheduled_job_created",
+        job_id=job_id,
+        name=name[:_MAX_JOB_NAME_CHARS],
+        cron=cron,
+        tz=tz,
+        next_run_at=_text(result.get("next_run_at"), 64),
+        session_strategy=strategy if strategy in _STRATEGIES else "fresh",
+        notify_email_count=count if type(count) is int and count >= 0 else 0,
+        bound_form=bound_form,
+        bound_name=_text(result.get("bound_name"), _MAX_NAME_CHARS) if bound_form in {"personal_skill", "team_skill"} else None,
+    )

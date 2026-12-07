@@ -5,6 +5,41 @@
  * :root:root) restyle them. Declarations those rules always override have been deleted; what remains is still used.
  * ───────────────────────────────────────────────────────────── */
 
+/* Moved verbatim from the deleted styles/skills-settings.css (Skills page S4): rules for the Agent repair context
+ * (Skills and Tools) and the Tools source cards and create-tool wizard, which never depended on that sheet's `.sset` scope.
+ * They sit first in this file so their place in the cascade is unchanged. */
+/* Cross-page context for Agent Capability dependency repair. Skills and Tools share it, without duplicating banners. */
+.cap-repair-context{margin-bottom:14px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  border:var(--border-w, 1px) solid var(--c-line);border-radius:var(--radius-xl);background:var(--c-surface-2);color:var(--c-ink-2);font-size:0.71875rem;line-height:1.5}
+.cap-repair-context>span{min-width:0;overflow-wrap:anywhere}
+.cap-repair-context>a{flex:none;color:var(--c-accent);font-weight:750;text-decoration:none}
+.cap-repair-context>a:hover{text-decoration:underline;text-underline-offset:3px}
+.cap-repair-context>a:focus-visible{outline:2px solid var(--c-accent);outline-offset:3px;border-radius:3px}
+
+@media (max-width:640px){
+  .cap-repair-context{align-items:flex-start;flex-direction:column;gap:7px}
+}
+
+.tool-source-card-management-actions{display:flex;align-items:center;gap:8px}
+.tool-source-card-action{flex:none;white-space:nowrap}
+.create-tool-compound-field:focus-within{border-color:var(--c-accent)!important;box-shadow:var(--focus-ring)}
+.create-tool-compound-field input:focus-visible{outline:none}
+/* Create-tool wizard (config-form S8): a missing or invalid value is named under its field; the selection list names its two lines once. */
+.create-tool-field-error{margin-top:5px;font-size:.6875rem;line-height:1.45;color:var(--c-err)}
+.create-tool-op-head{display:flex;align-items:baseline;gap:6px;padding:8px 12px 2px 39px;font-size:.6875rem;font-weight:600;color:var(--c-ink-3)}
+.create-tool-op-head>span+span::before{content:"·";margin-right:6px;color:var(--c-ink-4)}
+[data-testid="create-tool-card"] :is(input,textarea,select):focus-visible{outline:2px solid var(--c-focus);outline-offset:2px}
+
+@media (max-width: 640px){
+  .tool-source-card-top{flex-direction:column}
+  .tool-source-card-main,.tool-source-card-actions{width:100%}
+  .tool-source-card-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"manage manage" "availability expand";align-items:center!important;align-self:stretch!important;gap:10px 8px!important;box-sizing:border-box;padding-top:10px;border-top:var(--rule-w, 1px) solid var(--c-line)}
+  .tool-source-card-management-actions{grid-area:manage;flex-wrap:wrap;width:100%}
+  .tool-source-card-metadata>span:first-child{max-width:100%!important}
+  .tool-source-card-availability{grid-area:availability;align-self:center!important;min-width:0!important;margin:0;padding-left:0!important;border-left:0!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important}
+  .tool-source-card-expand{grid-area:expand;justify-self:end}
+}
+
 /* Composer model trigger: original inline styles moved to legacy layer for refresh overrides. */
 .composer-v2__model-trigger {
   all: unset;
@@ -4074,7 +4109,7 @@
 }
 .legacy-sched-preset-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 7px;
 }
 .legacy-sched-subpick {
@@ -4085,6 +4120,19 @@
   background: var(--c-surface-2);
   border-radius: var(--radius-lg);
   border: var(--border-w, 1px) solid var(--c-line-2);
+}
+/* Monthly, quarterly and yearly: month, day and time selects side by side (base layer, also for the form embedded
+ * in chat, which the .routine-drawer refresh rules leave alone) */
+.legacy-sched-subpick-row {
+  display: flex;
+  gap: 9px;
+}
+.legacy-sched-subpick-row > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+label.legacy-sched-seg-lab {
+  display: block;
 }
 .legacy-sched-seg-lab {
   font-family: var(--font-v2-mono);
@@ -4691,88 +4739,6 @@
 }
 .legacy-sched-radio.is-on {
   border-color: var(--c-accent);
-}
-.legacy-sched-pill {
-  font-family: var(--font-v2-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: var(--c-ink-4);
-  border: var(--border-w, 1px) solid var(--c-line);
-  border-radius: 999px;
-  padding: 2px 7px;
-}
-.legacy-sched-pill.is-on {
-  color: var(--c-accent);
-  border-color: var(--c-accent-soft);
-}
-
-/* @section style-tail:skills —— style finish · skill drawer (components/skill-drawer.tsx) team state/copy bar/evaluation-count note: legacy classes ported verbatim from inline styles.
- * Evaluation-count note originally used inline padding-bottom to beat .sset .drawer-note padding; use compound selector
- * (0,2,0, imported after skills-settings.css). */
-.legacy-skill-drawer-team {
-  padding: 10px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.legacy-skill-drawer-team-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.legacy-skill-drawer-team-label {
-  font-weight: 600;
-}
-.legacy-skill-drawer-grow {
-  flex: 1;
-}
-.legacy-skill-drawer-team-reason {
-  font-size: 0.75rem;
-  color: var(--c-ink-3);
-  line-height: 1.5;
-}
-.legacy-skill-drawer-team-conflict {
-  font-size: 0.75rem;
-  color: var(--c-ink-3);
-}
-.drawer-note.legacy-skill-drawer-evals-note {
-  padding-bottom: 10px;
-}
-/* Canvas-hosted editor section: may shrink inside the Canvas flex column (formerly inline min-width: 0). */
-.sset.legacy-skill-drawer-hosted {
-  min-width: 0;
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  gap: 16px;
-}
-/* Hosted instructions field (D10): a labelled ordinary text area, not the monospace file view. */
-.sset.legacy-skill-drawer-hosted .legacy-skill-drawer-body-field {
-  display: grid;
-  gap: 6px;
-}
-.sset.legacy-skill-drawer-hosted textarea.legacy-skill-drawer-body {
-  width: 100%;
-  min-height: 160px;
-  resize: vertical;
-  font-family: var(--f-sans);
-}
-/* The Canvas body already supplies the object padding and reading width. */
-.sset.legacy-skill-drawer-hosted .drawer-body {
-  padding: 0;
-  overflow: visible;
-}
-/* Team skill review state: danger for rejected / update_rejected, otherwise --c-ink-2 */
-.legacy-skill-drawer-team-state {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--c-ink-2);
-}
-.legacy-skill-drawer-team-state.is-rejected {
-  color: var(--c-err, #b3261e);
 }
 
 /* @section style-tail:settings-dialogs —— style finish · built-in agent settings dialogs: legacy classes ported verbatim from inline styles.

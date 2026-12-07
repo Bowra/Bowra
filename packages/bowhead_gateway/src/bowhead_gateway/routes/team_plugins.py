@@ -44,7 +44,7 @@ def _error(exc: Exception) -> HTTPException:
         # Nothing was written; the same request can succeed once running work releases the lease.
         return HTTPException(503, detail={"code": exc.code}, headers={"Retry-After": "2"})
     if isinstance(exc, TeamPluginError):
-        status = 404 if exc.code == "capability_not_found" else 409 if exc.code in {"capability_version_conflict", "capability_disabled"} else 422
+        status = 404 if exc.code == "capability_not_found" else 409 if exc.code == "capability_version_conflict" else 422
         return _coded_error(status, exc.code)
     if isinstance(exc, sqlite3.IntegrityError):
         return _coded_error(409, "capability_name_conflict")
@@ -107,7 +107,31 @@ async def get_plugin(capability_id: str, user: User = Depends(_current_user), st
     item = await TeamPluginStore(store.db_path).get(user.team_id, capability_id)
     if item is None or item["status"] != "active" and not await store.is_team_admin(user.id, user.team_id):
         raise _coded_error(404, "capability_not_found")
-    return item
+    author = item.get("revision_created_by")
+    labels = await store.get_team_member_labels(user.team_id, [author]) if author else {}
+    # The detail page's version tile: a member of this team by name, else null (the tile shows the date alone).
+    return {**item, "revision_created_by_name": labels.get(author) if author else None}
+
+
+@router.get("/{capability_id}/revisions", name="list_capability_revisions")
+async def list_plugin_revisions(
+    capability_id: str,
+    response: Response,
+    before: int | None = Query(default=None, ge=2),
+    limit: int = Query(default=10, ge=1, le=50),
+    user: User = Depends(require_team_admin),
+    store: UserStore = Depends(_store),
+) -> dict[str, Any]:
+    """Change history of one Team Plugin for owners and team administrators: who saved each revision, when, and what
+    it changed against the one before it. Read only; turning a Plugin on or off is not a revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    history = await TeamPluginStore(store.db_path).revisions(user.team_id, capability_id, before=before, limit=limit)
+    if history is None:
+        raise _coded_error(404, "capability_not_found")
+    authors = sorted({item["created_by"] for item in history["items"] if item["created_by"]})
+    labels = await store.get_team_member_labels(user.team_id, authors) if authors else {}
+    history["items"] = [{**item, "created_by_name": labels.get(item["created_by"]) if item["created_by"] else None} for item in history["items"]]
+    return history
 
 
 @router.post("", name="create_capability", dependencies=[Depends(require_not_readonly)])

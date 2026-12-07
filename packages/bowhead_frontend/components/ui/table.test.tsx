@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const push = vi.fn();
 vi.mock("@/lib/use-app-router", () => ({ useAppRouter: () => ({ push }) }));
 
-import { Table, TableActionsCell, TableRow } from "./table";
+import { Table, TableActionsCell, TableGroupRow, TableRow } from "./table";
 
 function PortaledItem() {
   return createPortal(<div data-testid="portaled-item">Remove</div>, document.body);
@@ -151,5 +151,52 @@ describe("TableRow", () => {
     expect(row.className).toBe("row--creator");
     fireEvent.click(screen.getByTestId("text"));
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("TableGroupRow", () => {
+  it("heads a group with its title, details and actions, and opens or closes only from its title", () => {
+    const onOpenChange = vi.fn();
+    const selectAll = vi.fn();
+    render(
+      <Table label="Tools">
+        <tbody aria-label="Shopify">
+          <TableGroupRow
+            colSpan={4}
+            title="Shopify"
+            kind="Team connection"
+            count="2 of 6 selected"
+            note={null}
+            open={false}
+            onOpenChange={onOpenChange}
+            actions={<button type="button" onClick={selectAll}>Select all</button>}
+          />
+        </tbody>
+      </Table>,
+    );
+    const header = screen.getByRole("rowheader");
+    expect(header.getAttribute("scope")).toBe("rowgroup");
+    expect(header.getAttribute("colspan")).toBe("4");
+    expect(header.textContent).toContain("Team connection");
+    expect(header.textContent).toContain("2 of 6 selected");
+    const toggle = screen.getByRole("button", { name: "Shopify" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(selectAll).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+  });
+
+  it("has no button when the group does not open and close", () => {
+    render(
+      <Table label="Skills">
+        <tbody>
+          <TableGroupRow colSpan={3} title="Team Skills" />
+        </tbody>
+      </Table>,
+    );
+    expect(screen.getByRole("rowheader").textContent).toBe("Team Skills");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

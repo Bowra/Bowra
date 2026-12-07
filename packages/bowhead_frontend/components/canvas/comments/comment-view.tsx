@@ -116,6 +116,7 @@ export function CommentView({
   initialPage,
   onExit,
   fromFullView = false,
+  agentRunning = false,
   ...modeProps
 }: {
   sessionId: string;
@@ -129,6 +130,8 @@ export function CommentView({
   onExit: (exit: CommentViewExit) => void;
   /** The view started in the full view: it can also be closed from here. */
   fromFullView?: boolean;
+  /** A Turn of this conversation is running and may save a newer version. */
+  agentRunning?: boolean;
 } & CommentViewMode) {
   const t = useTranslations("comments");
   const locale = useLocale();
@@ -177,6 +180,28 @@ export function CommentView({
       });
     return () => controller.abort();
   }, [attempt, deck, sessionId, shown.artifactId]);
+
+  // The view stays open while a Turn saves a newer version, so the version it opened with no longer says which is newest:
+  // when a Turn ends, read it again. Only `latest` is taken, so the pages and what is being written stay as they are.
+  const ranRef = useRef(agentRunning);
+  const latestIdRef = useRef<string | undefined>(undefined);
+  latestIdRef.current = anchors?.latest?.artifact_id;
+  useEffect(() => {
+    const ended = ranRef.current && !agentRunning;
+    ranRef.current = agentRunning;
+    if (!ended) return;
+    const controller = new AbortController();
+    fetchCommentAnchors({ sessionId, artifactId: shown.artifactId, signal: controller.signal })
+      .then((value) => {
+        // A newer version than the one 「先不挪」 dismissed is offered again.
+        if (value.latest?.artifact_id !== latestIdRef.current) setNewerDismissed(false);
+        setAnchors((current) => (current && current.kind === value.kind && current.artifact_id === value.artifact_id
+          ? { ...current, latest: value.latest }
+          : current));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [agentRunning, sessionId, shown.artifactId]);
 
   useEffect(() => {
     if (pdfData) return;

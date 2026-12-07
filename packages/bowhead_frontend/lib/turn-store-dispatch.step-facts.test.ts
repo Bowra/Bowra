@@ -62,6 +62,30 @@ describe("turn-store-dispatch — step facts", () => {
     expect(step("step_code")).toMatchObject({ label: "生成单文件离线交互式 HTML 看板", summary: "Ran OK · 2 outputs (HTML, JSON)" });
   });
 
+  it("records one scheduled-task card per created job, live or replayed", () => {
+    const done = {
+      card_id: T,
+      step_id: "step_sched",
+      step_type: "tool_run",
+      tool_name: "scheduled_job_create",
+      state: "success",
+      output_preview: "已创建",
+      facts: { v: 1, kind: "scheduled_job_created", job_id: "sj_1", name: "月度经营复盘", cron: "0 9 1 * *", tz: "Asia/Shanghai", session_strategy: "fresh", notify_email_count: 1 },
+    };
+    dispatchToTurnStore("step_started", { card_id: T, step_id: "step_sched", step_type: "tool_run", tool_name: "scheduled_job_create", header_zh: "创建定时任务" });
+    dispatchToTurnStore("step_done", done);
+    // The same persisted event applied again (a replay after the live stream) adds no second card.
+    dispatchToTurnStore("step_done", done);
+    expect(getTurnSnapshot(T)?.scheduledJobs).toEqual([
+      expect.objectContaining({ job_id: "sj_1", name: "月度经营复盘", cron: "0 9 1 * *", notify_email_count: 1 }),
+    ]);
+  });
+
+  it("records no card when the creation was refused", () => {
+    dispatchToTurnStore("step_done", { card_id: T, step_id: "step_sched", step_type: "tool_run", tool_name: "scheduled_job_create", state: "success", output_preview: "未创建" });
+    expect(getTurnSnapshot(T)?.scheduledJobs).toBeUndefined();
+  });
+
   it("keeps the stored text of events without facts", () => {
     document.documentElement.lang = "en-US";
     dispatchToTurnStore("step_started", {

@@ -228,6 +228,29 @@
   color: var(--c-ink-3);
 }
 
+/* ── A step output that cleanup removed (sandbox process files §4.3): the chip stays as a record, opens nothing,
+ *    and keeps one look at rest and on hover; the name truncates before the 已清理 badge ── */
+:root:root .stp-output-artifact[aria-disabled="true"],
+:root:root .stp-output-artifact[aria-disabled="true"]:hover,
+:root:root .stp-output-artifact[aria-disabled="true"]:focus-visible {
+  cursor: default;
+  border-color: var(--c-separator);
+  color: var(--c-ink-3);
+}
+:root:root .stp-output-artifact[aria-disabled="true"]:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: 1px;
+}
+:root:root .stp-output-artifact[aria-disabled="true"] > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root:root .stp-output-artifact[aria-disabled="true"] > .ui-badge {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
 /* ── Opened failed step (StepFailureDetail): a reason line and a reference line in the row's detail slot,
  *    no panel or extra inset; 12 secondary text, reference 11 with a 24-square copy button ── */
 :root:root .ag-trace .stp-fail {

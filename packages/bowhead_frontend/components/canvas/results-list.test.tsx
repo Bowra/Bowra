@@ -123,6 +123,23 @@ function view(overrides: Partial<ComponentProps<typeof ResultsList>> = {}) {
 afterEach(() => cleanup());
 
 describe("ResultsList sections", () => {
+  it("says which run and when on the Code and runs row, instead of repeating its title", () => {
+    const base = item("code:run_1", "代码与运行", "evidence", "code");
+    const code: ResultItemDTO = {
+      ...base,
+      object_type: "code",
+      viewer_profile: "code",
+      route: { type: "code" },
+      artifact_metadata: null,
+      execution: { key: "run_1", kind: "code_run", label: "数据清洗", sequence: 1 },
+      display_context: { ...base.display_context, occurred_at: "2026-11-29T10:00:00Z" },
+    };
+    const { container } = view({ items: [code], groupCounts: { deliverables: 0, evidence: 1, data: 0, code: 1, input: 0 } });
+    const meta = Array.from(container.querySelectorAll("button [class*='meta']"))
+      .find((node) => node.closest("button")?.textContent?.includes("数据清洗"));
+    expect(meta?.textContent).toMatch(/^数据清洗 · /);
+    expect(meta?.textContent).not.toContain("代码与运行");
+  });
   it("shows the report, the deliverables and five data rows, with each section's total", () => {
     view();
     expect(screen.getByRole("heading", { name: "报告" })).toBeInTheDocument();

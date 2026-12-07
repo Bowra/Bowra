@@ -176,6 +176,48 @@ function unsavedStatus(editor: Locator, count: number): Locator {
   return editor.getByRole("status").filter({ hasText: `${count} 处未保存的修改` });
 }
 
+test("a long deck uses the available height in split, maximized, full and compact Results", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await openDeck(page, { pages: 13 });
+  const pane = page.locator(".results-body--artifact");
+  const preview = pane.locator(".artifact-viewer-body");
+  const remainingGap = () => preview.evaluate((element) => {
+    const viewer = element.closest(".result-file-viewer")!;
+    const bottomInset = parseFloat(getComputedStyle(viewer).paddingBottom);
+    const paneBottom = element.closest(".results-body--artifact")!.getBoundingClientRect().bottom;
+    return Math.abs(paneBottom - bottomInset - element.getBoundingClientRect().bottom);
+  });
+
+  await expect(preview.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
+  await expect.poll(remainingGap).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: /^放大成果/ }).click();
+  await expect.poll(remainingGap).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 650 });
+  await expect.poll(remainingGap).toBeLessThanOrEqual(1);
+
+  const fullscreen = page.getByRole("button", { name: messages.artifact_viewer.open_full, exact: true });
+  await fullscreen.focus();
+  await fullscreen.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Board.pptx" });
+  const fullPreview = dialog.locator(".artifact-viewer-body");
+  await expect(fullPreview.locator("canvas").first()).toBeVisible();
+  await expect.poll(() => fullPreview.evaluate((element) => Math.abs(innerHeight - element.getBoundingClientRect().bottom)))
+    .toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+  await expect(fullscreen).toBeFocused();
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(remainingGap).toBeLessThanOrEqual(1);
+    await expect(preview.getByRole("button", { name: messages.artifact_viewer.document_load_more })).toBeAttached();
+    const bounds = (await preview.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.wheel(0, 8000);
+    await expect(preview.getByRole("button", { name: messages.artifact_viewer.document_load_more })).toBeInViewport();
+  }
+  expect(state.renders.art_deck_1).toBe(1);
+});
+
 test("a deck is edited in place, saved as version 2, checked for overflow and reopened without a second render", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await openDeck(page);

@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
+import de from "@/messages/de-DE.json";
 import en from "@/messages/en-US.json";
+import es from "@/messages/es-ES.json";
+import fr from "@/messages/fr-FR.json";
 import zh from "@/messages/zh-CN.json";
 
 /**
@@ -36,6 +39,14 @@ const RETIRED = {
     固化流程: "技能",
     固化此流程: "存为技能",
     可复用流程: "可复用的技能",
+    // Tools page S6: one risk vocabulary (the Agent editor picker's), Tools counted as 工具, connections called 连接.
+    写成果: "生成产物",
+    写外部: "修改外部系统",
+    风险未知: "风险待确认",
+    未标注: "服务没有标注",
+    系统智能体: "内置智能体",
+    "MCP 工具": "连接的工具",
+    已导入操作: "已导入工具",
   },
   "en-US": {
     "Skills and Workflows": "Skills",
@@ -59,8 +70,45 @@ const RETIRED = {
     "My workflows": "My Skills",
     "Bound workflow": "Bound Skill or Agent",
     Solidify: "Save as Skill",
+    // Tools page S6.
+    "Writes externally": "Changes external systems",
+    "Writes results": "Creates artifacts",
+    "Unknown risk": "Risk unverified",
+    "System Agent": "Built-in Agent",
+    "MCP Tool": "Connection Tool",
+    "imported operations": "imported tools",
+    "operations imported": "tools imported",
   },
 } as const;
+
+/**
+ * Words retired only in Tools and Connections copy, where 来源 meant a team connection and 「{n} 个操作」 counted Tools
+ * (Tools page S6). Elsewhere 来源 is a citation or model source and 操作 an action. The confirm-categories labels
+ * (写入数据, 删除数据) are held by the risk label check below.
+ */
+const TOOLS_COPY_PREFIXES = ["settings.tools.", "sidebar.centers.", "create_tool."];
+const TOOLS_COPY_RETIRED = { "} 个操作": "} 个工具", 来源: "连接" } as const;
+/** Keys where 来源 means where a Tool comes from, and wizard keys that name an API operation. */
+const TOOLS_COPY_KEPT = new Set([
+  "sidebar.centers.tools_table.filter_source",
+  "sidebar.centers.tools_table.menu_source",
+  "sidebar.centers.plugin_detail.col_source",
+  "sidebar.centers.plugin_editor.search_placeholder",
+  "create_tool.op_count",
+  "create_tool.large_warn_pre",
+]);
+
+/** Settings search aliases keep old words on purpose, so people searching for them still find the page. */
+const SEARCH_ALIAS_PREFIX = "sidebar.settings_nav.search_aliases.";
+
+/** The risk label families that must read exactly like the Agent editor picker (`capability_picker.risk_*`). */
+const RISK_LABEL_FAMILIES: Record<string, readonly string[]> = {
+  "sidebar.centers.tools_table.risk_": ["read", "compute", "artifact_write", "external_write", "destructive", "unknown"],
+  "sidebar.centers.resources.risk.": ["external_write", "destructive", "unknown"],
+  "settings.tools.category_": ["read", "external_write", "destructive", "unknown"],
+  "settings.subagents.draft_risk_": ["read", "compute", "artifact_write", "external_write", "destructive", "unknown"],
+  "agents_marketplace.release_risk_": ["read", "compute", "artifact_write", "external_write", "destructive", "unknown"],
+};
 
 /**
  * Agent page copy that the Agent page work owns and has not reworded yet. Remove a key once it is
@@ -85,6 +133,7 @@ type Catalog = { [key: string]: Catalog | string | number | boolean | null };
 // The JSON imports are typed per key; read them as plain catalogs.
 const zhCatalog = zh as unknown as Catalog;
 const enCatalog = en as unknown as Catalog;
+const CATALOGS = { "zh-CN": zhCatalog, "en-US": enCatalog, "de-DE": de, "fr-FR": fr, "es-ES": es } as unknown as Record<string, Catalog>;
 
 function strings(value: Catalog, prefix = "", out: [string, string][] = []): [string, string][] {
   for (const [key, child] of Object.entries(value)) {
@@ -97,7 +146,7 @@ function strings(value: Catalog, prefix = "", out: [string, string][] = []): [st
 
 function retiredUses(catalog: Catalog, retired: Record<string, string>): string[] {
   return strings(catalog).flatMap(([path, text]) =>
-    PENDING.has(path) || PROTOTYPE_PREFIXES.some((prefix) => path.startsWith(prefix))
+    PENDING.has(path) || path.startsWith(SEARCH_ALIAS_PREFIX) || PROTOTYPE_PREFIXES.some((prefix) => path.startsWith(prefix))
       ? []
       : Object.entries(retired)
           .filter(([word]) => text.includes(word))
@@ -111,6 +160,27 @@ describe("interface vocabulary", () => {
     ["en-US", enCatalog, RETIRED["en-US"]],
   ] as const)("%s copy uses the current words for resources and their states", (_locale, catalog, retired) => {
     expect(retiredUses(catalog, retired)).toEqual([]);
+  });
+
+  it("calls team connections 连接 and counts Tools as 工具 in Tools and Connections copy", () => {
+    const uses = strings(zhCatalog).flatMap(([path, text]) =>
+      TOOLS_COPY_PREFIXES.some((prefix) => path.startsWith(prefix)) && !TOOLS_COPY_KEPT.has(path)
+        ? Object.entries(TOOLS_COPY_RETIRED)
+            .filter(([word]) => text.includes(word))
+            .map(([word, use]) => `${path}: "${word}" → use "${use}"`)
+        : [],
+    );
+    expect(uses).toEqual([]);
+  });
+
+  it.each(Object.keys(CATALOGS))("%s risk labels read like the Agent editor picker", (locale) => {
+    const all = Object.fromEntries(strings(CATALOGS[locale]));
+    const mismatches = Object.entries(RISK_LABEL_FAMILIES).flatMap(([prefix, risks]) =>
+      risks
+        .filter((risk) => all[`${prefix}${risk}`] !== all[`capability_picker.risk_${risk}`])
+        .map((risk) => `${prefix}${risk}: "${all[`${prefix}${risk}`]}" → use "${all[`capability_picker.risk_${risk}`]}"`),
+    );
+    expect(mismatches).toEqual([]);
   });
 
   it("keeps the pending list to keys that still need rewording", () => {

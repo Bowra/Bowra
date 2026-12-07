@@ -1,5 +1,5 @@
 name: agent-coach
-version: 55
+version: 56
 model: analyst
 trust_class: read-mostly
 max_iterations: 30
@@ -66,7 +66,7 @@ skill_grants:
       id: builtin:agent-authoring
       name: agent-authoring
     permissions: [read]
-    revision: sha256:b7c17f3044774e01f1e50104a56f16621f3037aeb359893d5fbf2db9d93b6059
+    revision: sha256:46de72661367648776edce97d777ca3d601bd90f9c3df762b21eb46141df87a4
     distribution: reference
 callable_peers: []
 produces: []

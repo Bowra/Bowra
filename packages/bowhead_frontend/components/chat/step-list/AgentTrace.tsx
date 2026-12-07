@@ -55,6 +55,9 @@ import { Chunks, Code, Hits, ParallelRail, ResultTable } from "./tool-results";
 import { stepDisplayToolName, writingDisplayKey } from "./tool-catalog";
 import type { StepView } from "./types";
 import { CharIcon } from "@/components/char-icon";
+import { Badge } from "@/components/ui/badge";
+import { Tooltip } from "@/components/ui/tooltip";
+import { useCleanedFiles } from "./cleaned-files";
 import { ToolConfirmationCard, useIsConfirmationRequester } from "@/components/chat/tool-confirmation/ToolConfirmationCard";
 import { appPath } from "@/lib/base-path";
 import { personalSettingsPath } from "@/lib/personal-settings-paths";
@@ -161,6 +164,7 @@ const SKILL_UNAVAILABLE_REASON_KEYS = {
   pending_reapproval: "skill_unavailable_reason_pending_reapproval",
   not_visible: "skill_unavailable_reason_not_visible",
   use_denied: "skill_unavailable_reason_use_denied",
+  check_unavailable: "skill_unavailable_reason_check_unavailable",
   source_changed: "skill_unavailable_reason_source_changed",
 } as const;
 
@@ -419,6 +423,7 @@ function StepFromView({ s, agentName }: StepFromViewProps) {
   const tStep = useTranslations("step_list");
   const tReasons = useTranslations("error_messages.reasons");
   const tResults = useTranslations("results_workspace");
+  const cleanedFiles = useCleanedFiles();
   const detail = renderStepDetail(s, tStep) ?? (
     s.toolName && MEMORY_SAVE_TOOLS.has(s.toolName) && s.state === "done" ? (
       <p className="stp-memory-note">
@@ -432,6 +437,29 @@ function StepFromView({ s, agentName }: StepFromViewProps) {
     <div className="stp-output-artifacts">
       {s.outputArtifacts.map((artifact, index) => {
         const filename = artifact.filename || `${tResults("evidence")} ${index + 1}`;
+        const cleaned = cleanedFiles[artifact.artifactId];
+        if (cleaned) {
+          // A process file cleanup removed: nothing left to open or download, so the chip only says so. The name
+          // carries the hint too, since the tooltip never shows on touch.
+          const hint = cleaned.resultFilename
+            ? tResults("cleaned_output_hint_with_result", { result_filename: cleaned.resultFilename })
+            : tResults("cleaned_output_hint");
+          const shownName = artifact.dataRole === "stdout" ? tResults("run_output") : filename;
+          return (
+            <Tooltip key={artifact.artifactId} content={hint}>
+              <span
+                className="stp-output-artifact"
+                aria-disabled="true"
+                tabIndex={0}
+                aria-label={`${filename} · ${hint}`}
+                data-cleaned="true"
+              >
+                <span>{shownName}</span>
+                <Badge tone="neutral" size="sm">{tResults("cleaned_output")}</Badge>
+              </span>
+            </Tooltip>
+          );
+        }
         // Historical receipts may contain crossed model-authored labels. Use the
         // native filename for every file action, including replay and tooltips.
         if (artifact.dataRole === "stdout") {

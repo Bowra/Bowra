@@ -44,6 +44,7 @@ import type {
 import type { ThetaClarificationState } from "./types";
 import type { TrialAttribution } from "./agent-trial";
 import type { StepOutcome } from "./turn-feedback";
+import type { ScheduledJobCreatedFacts } from "./step-facts";
 
 // ───────────────────────────────────────────────────────────────
 // Types
@@ -101,6 +102,11 @@ export interface Step {
   subSteps: SubStepResult[] | null;
   /** Stable object refs produced by this step; content stays in Results. */
   outputArtifacts: StepOutputArtifact[] | null;
+  /**
+   * Files this call selected for the answer: the ids of its `result_meta.artifact_presentation` when the origin is
+   * `producer_declared` (a sandbox call declared them) or `explicit_tool` (`present_artifacts`). Absent otherwise.
+   */
+  artifactSelection?: string[] | null;
   /** Bounded executable source persisted on step_started for Results > Code. */
   codeInput: StepCodeInput | null;
   /** Declared language of code being written (`code_language` on a writing step); null otherwise. */
@@ -407,6 +413,9 @@ export interface TurnState {
   /** Revision Turn: the draft it revises (`turn_started.document_revision`, persisted with the event,
    *  so the live receipt and its replay read the same title and draft number). */
   documentRevision?: DocumentRevisionReceipt;
+  /** Scheduled tasks Lead created in this Turn (`step_done.facts` of kind `scheduled_job_created`), in creation
+   *  order, one per job. Live SSE and replay apply the same persisted step event, so the cards agree. */
+  scheduledJobs?: ScheduledJobCreatedFacts[];
   /** Plan this Turn left blocked (`plan_blocked.plan_id`). The failure card uses it to offer
    *  resuming that plan; live and replayed Turns read the same persisted event. */
   blockedPlanId?: string;
@@ -1758,6 +1767,8 @@ export interface ApplyStepDoneInput {
   subSteps?: SubStepResult[] | null;
   /** Stable refs for stdout/Markdown/files produced by this step. */
   outputArtifacts?: StepOutputArtifact[] | null;
+  /** Files this call selected for the answer (see `Step.artifactSelection`). */
+  artifactSelection?: string[] | null;
   /** Backend ms duration. */
   durationMs?: number | null;
   error?: StepError | null;
@@ -1793,6 +1804,7 @@ export function applyStepDone(input: ApplyStepDoneInput): void {
     detail: input.detail ?? step.detail,
     subSteps: input.subSteps ?? step.subSteps,
     outputArtifacts: input.outputArtifacts ?? step.outputArtifacts,
+    ...(input.artifactSelection ? { artifactSelection: input.artifactSelection } : {}),
     durationMs: typeof input.durationMs === "number" ? input.durationMs : step.durationMs,
     error: input.error ?? step.error,
   };
@@ -2209,6 +2221,13 @@ export function applyTurnDocumentRevision(turnId: string, receipt: DocumentRevis
   const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
   if (prev.documentRevision) return;
   _commit(turnId, { ...prev, documentRevision: receipt });
+}
+
+/** Record a scheduled task created in this Turn. A replayed or repeated event for the same job adds nothing. */
+export function applyTurnScheduledJob(turnId: string, job: ScheduledJobCreatedFacts): void {
+  const prev = _states.get(turnId) ?? _emptyTurnState(turnId);
+  if (prev.scheduledJobs?.some((item) => item.job_id === job.job_id)) return;
+  _commit(turnId, { ...prev, scheduledJobs: [...(prev.scheduledJobs ?? []), job] });
 }
 
 /** Record the plan a Turn left blocked (`plan_blocked`). Idempotent; the latest plan wins. */

@@ -23,11 +23,11 @@ Si todavía no se puede probar, la página identifica la comprobación fallida, 
 
 ## Qué se ejecuta realmente
 
-Una prueba no es un entorno aislado. Las consultas, búsquedas web, código y Tools que escriben en otros sistemas se ejecutan realmente. Las acciones que necesitan su confirmación siguen solicitándola como en cualquier conversación, con un recordatorio de que confirmar las ejecuta de verdad.
+Una prueba no es un entorno aislado. Las consultas, búsquedas web, código y Tools que cambian sistemas externos se ejecutan realmente. Las acciones que necesitan su confirmación siguen solicitándola como en cualquier conversación, con un recordatorio de que confirmar las ejecuta de verdad.
 
 ## Qué no está disponible en una prueba
 
-El modo de plan, las referencias a herramientas e instrucciones MCP, los métodos opcionales de solo lectura, añadir instrucciones a una respuesta en curso, delegar a otra copia del mismo Agent y las herramientas de documentos con plantilla no están disponibles; la página explica por qué. Las respuestas de prueba no se pueden valorar ni compartir, los archivos creados en una prueba no se pueden compartir mediante enlace y una conversación de prueba no puede convertirse en tarea programada.
+El modo de plan, las referencias a Tools y Prompts de una conexión, los métodos opcionales de solo lectura, añadir instrucciones a una respuesta en curso, delegar a otra copia del mismo Agent y las herramientas de documentos con plantilla no están disponibles; la página explica por qué. Las respuestas de prueba no se pueden valorar ni compartir, los archivos creados en una prueba no se pueden compartir mediante enlace y una conversación de prueba no puede convertirse en tarea programada.
 
 ## Volver a encontrar una prueba
 

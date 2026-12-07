@@ -1,0 +1,46 @@
+/* Import findings (Skills page S4): blockers first on a tinted row, hints after. Ported from styles/skills-settings.css. */
+.list {
+  max-height: 40vh;
+  overflow-y: auto;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-2);
+}
+.row {
+  display: flex;
+  gap: 10px;
+  padding: 9px 11px;
+  border-bottom: var(--hairline) solid var(--c-separator);
+  background: var(--c-surface);
+}
+.row:last-child {
+  border-bottom: 0;
+}
+.row.blocking {
+  background: var(--c-err-soft);
+}
+.severity {
+  flex: none;
+  height: fit-content;
+}
+.main {
+  min-width: 0;
+}
+.message {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  overflow-wrap: anywhere;
+}
+.where {
+  margin-top: 3px;
+  color: var(--c-ink-3);
+  font-family: var(--font-v2-mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.more {
+  display: flex;
+  padding: 4px 6px;
+  border-top: var(--hairline) solid var(--c-separator);
+  background: var(--c-surface-2);
+}

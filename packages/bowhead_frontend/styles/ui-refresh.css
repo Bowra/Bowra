@@ -80,14 +80,14 @@
  * Text-button families:
  *   .settings-button (components/ui/button.tsx), .btn-primary/-secondary/-danger,
  *   .profile-security-page .btn,
- *   files .btn (.files-main / .dr / .modal / .bulkbar), .sset .btn, .mset .btn,
+ *   files .btn (.files-main / .dr / .modal / .bulkbar), .mset .btn,
  *   .kb-btn*, .memory-v2-button, .memory-v2-text-button, .credits-btn (credits dialogs), .ui-btn (admin in-page buttons, acceptance B),
  *   .report-edit-btn (report edit / done / exit), .ws-export (workbench export)
  * Icon-button families:
  *   .v2-icon-btn, .mset .iconbtn
  */
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export) {
   /* Default secondary: filled background, body-text color */
   --ui-btn-bg: var(--c-fill-2);
   --ui-btn-bg-hover: var(--c-fill-3);
@@ -130,7 +130,7 @@
 
 /* Primary buttons */
 :root:root
-  :is(.settings-button--primary, .btn-primary, .profile-security-page .btn--primary, .files-main .btn.pri, .dr .btn.pri, .modal .btn.pri, .sset .btn.pri, .mset .btn.pri, .kb-btn-primary, .memory-v2-button.primary, .credits-btn--primary, .ui-btn--primary, .report-edit-btn--active) {
+  :is(.settings-button--primary, .btn-primary, .profile-security-page .btn--primary, .files-main .btn.pri, .dr .btn.pri, .modal .btn.pri, .mset .btn.pri, .kb-btn-primary, .memory-v2-button.primary, .credits-btn--primary, .ui-btn--primary, .report-edit-btn--active) {
   --ui-btn-bg: var(--c-accent);
   --ui-btn-bg-hover: var(--c-accent-hover);
   --ui-btn-bg-press: var(--c-accent-press);
@@ -148,7 +148,6 @@
     .dr .btn.ghost,
     .modal .btn.ghost,
     .bulkbar .btn.ghost,
-    .sset .btn.ghost,
     .mset .btn.ghost,
     .kb-btn-ghost,
     .memory-v2-text-button
@@ -193,7 +192,6 @@
     .btn-danger,
     .profile-security-page .btn--danger,
     .modal .btn.danger,
-    .sset .btn.danger,
     .mset .btn.danger,
     .kb-btn-danger,
     .memory-v2-button:is(.is-danger, .danger),
@@ -223,7 +221,6 @@
     .settings-button--danger,
     .btn-danger,
     .modal .btn.danger,
-    .sset .btn.danger,
     .mset .btn.danger,
     .kb-btn-danger,
     .memory-v2-button:is(.is-danger, .danger),
@@ -248,7 +245,6 @@
 :root:root
   :is(
     .settings-button--sm,
-    .sset .btn.sm,
     .mset .btn.sm,
     .mset .btn.tiny,
     .kb-btn-sm
@@ -474,7 +470,7 @@
 
 /* ── States: hover / press / focus / disabled / loading (shared by text/icon buttons) ── */
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):hover:not(:disabled, [aria-disabled="true"], .dis) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):hover:not(:disabled, [aria-disabled="true"], .dis) {
   background: var(--ui-btn-bg-hover);
   border-color: transparent;
   color: var(--ui-btn-fg-hover, var(--ui-btn-fg));
@@ -483,20 +479,20 @@
   opacity: 1;
 }
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):active:not(:disabled, [aria-disabled="true"], .dis) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):active:not(:disabled, [aria-disabled="true"], .dis) {
   background: var(--ui-btn-bg-press);
   box-shadow: var(--ui-btn-press-shadow);
   filter: var(--ui-btn-press-filter);
   transform: none;
 }
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):focus-visible {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):focus-visible {
   outline: 2px solid var(--c-focus, var(--c-accent));
   outline-offset: 2px;
   box-shadow: none;
 }
 :root:root
-  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):is(:disabled, [aria-disabled="true"], .dis) {
+  :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export, .v2-icon-btn, .mset .iconbtn):is(:disabled, [aria-disabled="true"], .dis) {
   background: var(--ui-btn-bg);
   color: var(--ui-btn-fg);
   cursor: not-allowed;
@@ -527,7 +523,7 @@
 /* Touch: buttons 44 high, radius --r-3, text 15px */
 @media (pointer: coarse) {
   :root:root
-    :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .sset .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export) {
+    :is(.settings-button, .btn-primary, .btn-secondary, .btn-danger, .profile-security-page .btn, .files-main .btn, .dr .btn, .modal .btn, .bulkbar .btn, .mset .btn, .kb-btn, .memory-v2-button, .memory-v2-text-button, .credits-btn, .ui-btn, .report-edit-btn, .ws-export) {
     padding: 0 18px;
     border-radius: var(--r-3);
     font-size: 0.9375rem;
@@ -716,8 +712,7 @@
 /* ── Search: filled background, no border; focus solid background + focus halo ──
  * Containers (icon/input within same border): .f-search, .reports-search, .memory-v2-search,
  *   .verification-selector-search
- * Inputs (absolutely positioned icon over input): .v2-sr-search input, .kb-search input,
- *   .sset .searchbox input
+ * Inputs (absolutely positioned icon over input): .v2-sr-search input, .kb-search input
  */
 :root:root
   :is(
@@ -776,7 +771,7 @@
   cursor: not-allowed;
 }
 :root:root
-  :is(.v2-sr-search input, .kb-search input, .sset .searchbox input) {
+  :is(.v2-sr-search input, .kb-search input) {
   box-sizing: border-box;
   height: var(--control-h-md);
   min-height: var(--control-h-md);
@@ -795,7 +790,7 @@
     box-shadow var(--dur-fast) linear;
 }
 :root:root
-  :is(.v2-sr-search input, .kb-search input, .sset .searchbox input):is(
+  :is(.v2-sr-search input, .kb-search input):is(
     :focus,
     :focus-visible
   ) {
@@ -839,7 +834,7 @@
 }
 
 /* ── Switches: 34×20, one size ─────────────────────────────────
- * .ui-switch (components/ui/switch.tsx) covers skills .sset .sw, skill drawer .sw, Feishu .switch (original 44 target,
+ * .ui-switch (components/ui/switch.tsx) covers Feishu .switch (original 44 target,
  * 42×24 pseudo-element track), chart styles .cs-switch-row > button, scheduled .legacy-switch-sched (original 38×22,
  * green when enabled), tools .legacy-switch-tools (original 38×22), feedback .legacy-switch-coach.
  * Thumb: caller's first child; with no child (Feishu), drawn on ::after.
@@ -1404,8 +1399,6 @@
     .legacy-badge-sched-fail,
     .legacy-badge-tool-kind,
     .legacy-badge-tool-scope,
-    .sset .sbadge,
-    .sset .tool-chip,
     .kb-pill,
     .kb-page-v2 .tcard .tag,
     .cbadge,
@@ -1463,7 +1456,7 @@
 }
 /* Icon badges: 12px icon, text color */
 :root:root
-  :is(.ui-badge, .cbadge, .kbbadge, .sset .sbadge, .legacy-badge-sched-fail, .mset .pill)
+  :is(.ui-badge, .cbadge, .kbbadge, .legacy-badge-sched-fail, .mset .pill)
   svg {
   width: 12px;
   height: 12px;
@@ -1483,8 +1476,6 @@
   :where(
     .ui-badge--sm,
     .legacy-badge-tool-kind,
-    .sset .sbadge,
-    .sset .tool-chip,
     .mset .pill,
     .mset .cap-chip,
     .mset .proto-chip,
@@ -1523,7 +1514,6 @@
     .cbadge.upload,
     .legacy-badge-sched.is-paused,
     .legacy-badge-tool-kind.is-openapi,
-    .sset .sbadge:is(.upload, .gen, .auto, .from),
     .am-status,
     .am-team-tag-row span,
     .notification-row__chip.quiet
@@ -1568,7 +1558,6 @@
     .legacy-badge-sched.is-active,
     .kb-pill.avail,
     .kbbadge.avail,
-    .sset .sbadge.verified,
     .am-status-active,
     .am-management-status > span:is([data-status="relationship-hired"], [data-status="relationship-team"]),
     .kb-otpl-tag.copied,
@@ -1585,7 +1574,6 @@
     .legacy-badge-sched-fail,
     .kb-pill.review,
     .kbbadge.sugg,
-    .sset .sbadge:is(.unverified, .skeleton),
     .mset .mset-outbound__chip.is-adapted,
     .am-limited-chip,
     .am-status-warning,
@@ -1604,7 +1592,6 @@
 :root:root
   :where(
     .ui-badge--danger,
-    .sset .sbadge.unverified.is-rejected,
     .legacy-badge-sched-fail.is-crit,
     .kb-pill.failed,
     .kbbadge.failed,
@@ -2364,10 +2351,10 @@
 
 /* ── Dialogs: solid surface, r4 radius 14, overlay shadow, title 15/650, body 13 ink2, right footer gap 8 ──
  * Families: Dialog / ConfirmDialog / PromptDialog (.settings-dialog), KB .kb-modal, models .mset-modal,
- * skills .sset .modal (including create/upload), files .files-main .modal, rule conflict .v29-modal.
+ * files .files-main .modal, rule conflict .v29-modal.
  * Family padding/width unchanged (content layout in page batches); only shell/title/description/footer unified. */
 :root:root
-  :is(.settings-dialog, .kb-modal, .mset-modal, .sset .modal, .files-main .modal, .v29-modal) {
+  :is(.settings-dialog, .kb-modal, .mset-modal, .files-main .modal, .v29-modal) {
   border: 0;
   border-radius: var(--r-4);
   background: var(--c-surface);
@@ -2380,7 +2367,7 @@
   animation: ui-overlay-in var(--dur-base) var(--ease-standard);
 }
 :root:root
-  :is(.settings-dialog__title, .kb-modal-head h3, .mset-modal .modal-title, .sset .modal-title, .files-main .modal h3, .v29-modal-title) {
+  :is(.settings-dialog__title, .kb-modal-head h3, .mset-modal .modal-title, .files-main .modal h3, .v29-modal-title) {
   color: var(--c-ink);
   font-family: var(--font-control);
   font-size: var(--fs-dialog-title);
@@ -2419,7 +2406,6 @@
   :is(
     .settings-dialog__description,
     .mset-modal .modal-body,
-    .sset .modal-body,
     .files-main .modal p,
     .v29-modal-hint,
     .kb-modal-head .sub
@@ -2429,7 +2415,7 @@
   line-height: 1.55;
 }
 :root:root
-  :is(.settings-dialog__footer, .kb-modal-foot, .sset .modal-foot, .mset-modal .modal-foot, .files-main .modal .mrow, .v29-modal-foot) {
+  :is(.settings-dialog__footer, .kb-modal-foot, .mset-modal .modal-foot, .files-main .modal .mrow, .v29-modal-foot) {
   justify-content: flex-end;
   gap: 8px;
 }
@@ -2441,13 +2427,13 @@
   background: transparent;
   border-top: var(--hairline) solid var(--c-separator);
 }
-:root:root :is(.sset .modal-foot, .mset-modal .modal-foot) {
+:root:root .mset-modal .modal-foot {
   border-top: 0;
 }
 
 /* ── Backdrops: unified --c-scrim (light rgba(6,18,35,.28), dark rgba(0,0,0,.45)), no blur ── */
 :root:root
-  :is(.settings-dialog-backdrop, .kb-overlay, .kb-drawer-overlay, .kb-upload-overlay, .mset-scrim, .sset .scrim, .sset .drawer-scrim, .files-main .scrim, .v29-modal-backdrop, .rc-drawer-scrim, .rc-inspect-backdrop, .reference-parameter-overlay) {
+  :is(.settings-dialog-backdrop, .kb-overlay, .kb-drawer-overlay, .kb-upload-overlay, .mset-scrim, .files-main .scrim, .v29-modal-backdrop, .rc-drawer-scrim, .rc-inspect-backdrop, .reference-parameter-overlay) {
   background: var(--c-scrim);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -2455,9 +2441,10 @@
 
 /* ── Drawers: solid surface, left r4 corners, overlay shadow; header title 15/650, hairline separator; right footer gap 8 ──
  * Families: Dialog variant="drawer" (.settings-dialog--drawer), KB file .kb-drawer-panel,
- * report exports .rc-exports-drawer, model review .review-panel, skills .sset .drawer. */
+ * report exports .rc-exports-drawer, model review .review-panel. The Dialog drawer is written as
+ * .settings-dialog.settings-dialog--drawer so the list keeps (0,2,0) and these rules still beat the dialog rules above. */
 :root:root
-  :is(.settings-dialog--drawer, .kb-drawer-panel, .rc-exports-drawer, .review-panel, .sset .drawer) {
+  :is(.settings-dialog.settings-dialog--drawer, .kb-drawer-panel, .rc-exports-drawer, .review-panel) {
   border: 0;
   border-radius: var(--r-4) 0 0 var(--r-4);
   background: var(--c-surface);
@@ -2466,12 +2453,12 @@
 }
 @media (max-width: 720px) {
   :root:root
-    :is(.settings-dialog--drawer, .kb-drawer-panel, .rc-exports-drawer, .review-panel, .sset .drawer) {
+    :is(.settings-dialog.settings-dialog--drawer, .kb-drawer-panel, .rc-exports-drawer, .review-panel) {
     border-radius: 0;
   }
 }
 :root:root
-  :is(.settings-dialog__drawer-head, .kb-drawer-panel .dr-hd, .rc-exports-head, .review-head, .sset .drawer-head) {
+  :is(.settings-dialog__drawer-head, .kb-drawer-panel .dr-hd, .rc-exports-head, .review-head) {
   border-bottom: var(--hairline) solid var(--c-separator);
 }
 :root:root .settings-dialog__drawer-head {
@@ -2482,8 +2469,7 @@
     .settings-dialog__drawer-head .settings-dialog__title,
     .kb-drawer-panel .dr-name,
     .rc-exports-title,
-    .review-head h2,
-    .sset .drawer-title
+    .review-head h2
   ) {
   color: var(--c-ink);
   font-family: var(--font-control);
@@ -2930,6 +2916,65 @@
 }
 :root:root .ui-table.ui-table tbody tr.ui-table-row--openable {
   cursor: pointer;
+}
+/* Group rows (TableGroupRow): one spanning header cell on the page background like the Tools page's group rows (the
+   --c-surface-2 fill reads accent-blue in light palettes); title, then kind · count · note in
+   small ink-3, actions at the end. A collapsible group's title is a plain button with the disclosure chevron. */
+:root:root .ui-table.ui-table tbody tr.ui-table-group-row > th {
+  height: 40px;
+  padding: 0 12px;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: 400;
+  white-space: normal;
+}
+:root:root .ui-table.ui-table tbody tr.ui-table-group-row:hover {
+  background: transparent;
+}
+:root:root .ui-table-group-row__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 40px;
+}
+:root:root .ui-table-group-row__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  margin-inline-start: -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:root:root .ui-table-group-row__toggle:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 1px;
+}
+:root:root .ui-table-group-row__title {
+  font-weight: 600;
+}
+:root:root .ui-table-group-row__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm, 0.75rem);
+}
+:root:root .ui-table-group-row__meta > span + span::before {
+  content: "· ";
+}
+:root:root .ui-table-group-row__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
 }
 /* Selection cells (components/ui/table-select-cell.tsx): the label fills the cell so the whole cell toggles. */
 :root:root .ui-table.ui-table :is(th, td).ui-table-select {
@@ -5065,7 +5110,7 @@
 }
 
 /* ── FilterChip / FilterChipGroup (components/ui/filter-chip.tsx; controls standard 筛选与身份 · 筛选 chip) ──
- * The former .sset .fchip contract (skills page), now one family: 28 high (24 sm, 44 coarse), fill-2, selected accent-soft with
+ * The former skills-page .fchip contract, now one family: 28 high (24 sm, 44 coarse), fill-2, selected accent-soft with
  * accent-text (>= 4.5:1, see ui-refresh-filter-chip-contrast.test.ts), count in ink-2 (ink-3 is 4.0:1 on fill-2 in dark).
  * A leading 16 check box or icon sits 6 before the label. */
 :root:root .ui-filter-chip-group {

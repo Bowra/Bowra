@@ -2820,6 +2820,27 @@ async def test_authoring_catalog_team_skill_script_runtime_follows_the_switch(ap
 
 
 @pytest.mark.asyncio
+async def test_authoring_catalog_names_team_skill_authors_and_shows_approval_dates_to_admins(app_client, tmp_path) -> None:
+    """The Plugin detail page names each team Skill's author; only owners and team administrators see its approval date."""
+    client, db_path = app_client
+    store = UserStore(str(db_path))
+    skill_path = tmp_path / "team-notes"
+    skill_path.mkdir()
+    (skill_path / "SKILL.md").write_text("---\nname: team-notes\ndescription: Notes\n---\n\n# Notes\n", encoding="utf-8")
+    await _insert_approved_team_skill(store, skill_path, skill_id="oskill_notes")
+
+    owner_view = next(item for item in (await client.get("/api/v1/agents/authoring-catalog")).json()["skills"] if item["name"] == "team-notes")
+    assert owner_view["author_name"] == "user_1"
+    assert owner_view["approved_at"] == "2026-10-17T00:00:00+00:00"
+    # user_1 owns the team; once another member owns it, user_1 is an ordinary member.
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("UPDATE teams SET created_by_user_id='owner_1' WHERE id='team_1'")
+    member_view = next(item for item in (await client.get("/api/v1/agents/authoring-catalog")).json()["skills"] if item["name"] == "team-notes")
+    assert member_view["author_name"] == "user_1"
+    assert "approved_at" not in member_view
+
+
+@pytest.mark.asyncio
 async def test_working_copy_requires_new_builtin_skill_dependency_closure(app_client) -> None:
     client, db_path = app_client
     _enable_revisioned_agent(db_path)
@@ -4084,8 +4105,14 @@ async def test_authoring_catalog_stops_offering_a_tool_the_team_turned_off(app_c
     assert "web_search" not in {tool["stable_ref"] for tool in body["tools"]}
     assert body["team_disabled_tools"] == ["web_search"]
     assert "bi_query" in {tool["stable_ref"] for tool in body["tools"]}
-    # Google Workspace is switched off in this deployment: its write Tools are hidden and named the same way.
-    assert set(body["deployment_unavailable_tools"]) == {"google_doc_write", "google_sheet_write", "google_slides_write"}
-    assert not {"google_doc_write", "google_sheet_write", "google_slides_write"} & {tool["stable_ref"] for tool in body["tools"]}
+    # Google Workspace and the Tavily web Tools are switched off in this deployment: they are hidden and named the same way.
+    from bowhead_core.web_tavily_tools import TAVILY_TOOL_NAMES
+
+    switched_off = {"google_doc_write", "google_sheet_write", "google_slides_write", *TAVILY_TOOL_NAMES}
+    assert set(body["deployment_unavailable_tools"]) == switched_off
+    assert not switched_off & {tool["stable_ref"] for tool in body["tools"]}
     google_plugin = next(item for item in body["plugins"]["builtin"] if item["name"] == "google-delivery")
     assert google_plugin["locked_reason"] == "not_in_deployment"
+    # A Plugin lists only what it brings here, so pickers do not show the switched-off Tools under it.
+    web_plugin = next(item for item in body["plugins"]["builtin"] if item["name"] == "web-research")
+    assert web_plugin["tools"] and not switched_off & set(web_plugin["tools"])

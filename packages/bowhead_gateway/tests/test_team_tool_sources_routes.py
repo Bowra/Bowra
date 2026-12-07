@@ -193,6 +193,8 @@ def test_impact_guard_requires_preview_and_replays_delete_receipt(tmp_path, monk
     impact = preview.json()
     assert impact["blocking"] is False
     assert impact["impact_token"]
+    # The confirmation also carries 使用中 as the Tools page counts it.
+    assert impact["tool_usage"]["team_agents"] == 0 and impact["tool_usage"]["disabled_team_agents"] == 0
     headers = {
         "X-Bowhead-Impact-Token": impact["impact_token"],
         "Idempotency-Key": "delete-source-request-0001",
@@ -1772,8 +1774,11 @@ def test_usage_projection_lists_source_and_operation_dependencies(
     assert listed["usage_summary"]["current_agent_count"] == 0
     # Built-in helpers receive every enabled source's run-time tools; usage states it instead of "unused".
     assert listed["usage_summary"]["builtin_helpers"] == "can_use"
+    # 使用中 as the Tools page counts it: the union of the connection's Tools, with the same helper fact.
+    assert listed["tool_usage"] == {"team_agents": 0, "disabled_team_agents": 0, "system_agents": 0, "scheduled_tasks": 0, "builtin_helpers": True}
     assert items[unauthorized.id]["status"] == "enabled"
     assert items[unauthorized.id]["usage_summary"]["builtin_helpers"] is None
+    assert items[unauthorized.id]["tool_usage"]["builtin_helpers"] is False
     assert client.get(f"/api/v1/team-tool-sources/{unauthorized.id}/usage").json()["summary"]["builtin_helpers"] is None
     # A team whose Agents are all projected (here: none) reads as complete, not "may be incomplete".
     assert listed["usage_summary"]["completeness"] == "complete"
@@ -1797,6 +1802,7 @@ def test_usage_projection_lists_source_and_operation_dependencies(
     assert disabled.status_code == 200, disabled.text
     items = {item["id"]: item for item in client.get("/api/v1/team-tool-sources").json()["items"]}
     assert items[src.id]["usage_summary"]["builtin_helpers"] is None
+    assert items[src.id]["tool_usage"]["builtin_helpers"] is False
 
 
 def test_impact_guard_replays_disable_after_source_is_already_disabled(

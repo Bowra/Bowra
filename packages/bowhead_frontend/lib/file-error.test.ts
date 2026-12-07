@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import enUS from "../messages/en-US.json";
 import zhCN from "../messages/zh-CN.json";
 import { ApiError } from "./api-client";
-import { fileError, fileErrorFromCode } from "./file-error";
+import { cleanedFileError, fileError, fileErrorFromCode, fileErrorMessage } from "./file-error";
 import { UploadHttpError, UploadTerminalError } from "./upload-xhr";
 
 type Bundle = {
@@ -17,6 +17,8 @@ const expectedKeys = [
   "sign_in_again",
   "access_denied",
   "file_not_found",
+  "file_cleaned_up",
+  "file_cleaned_up_with_result",
   "file_in_knowledge_base",
   "file_too_large",
   "file_type_unsupported",
@@ -114,5 +116,42 @@ describe("fileError", () => {
     expect(fileErrorFromCode("future_preview_code", "preview")).toBe(
       "errors.preview_failed",
     );
+  });
+});
+
+
+describe("fileErrorMessage for a cleaned process file", () => {
+  const cleaned = (extra: Record<string, unknown>) => new ApiError(410, "UNTRUSTED", {
+    code: "file_cleaned_up",
+    body: { detail: { error: { code: "file_cleaned_up", filename: "page.html", cleaned_at: "2026-12-08T10:00:00+00:00", ...extra } } },
+  });
+
+  it("names the file and the Turn's final file when it still exists", () => {
+    const error = cleaned({ result_artifact_id: "art_new", result_filename: "final.html" });
+    expect(fileErrorMessage(error, "preview")).toEqual({
+      key: "errors.file_cleaned_up_with_result",
+      values: { filename: "page.html", result_filename: "final.html" },
+    });
+    expect(cleanedFileError(error)).toEqual({
+      filename: "page.html",
+      cleanedAt: "2026-12-08T10:00:00+00:00",
+      resultArtifactId: "art_new",
+      resultFilename: "final.html",
+    });
+    const bundle = zhCN as Bundle;
+    expect(bundle.files_page.errors.file_cleaned_up_with_result).toContain("{result_filename}");
+    expect((enUS as Bundle).files_page.errors.file_cleaned_up).toContain("{filename}");
+  });
+
+  it("names only the file when no final file is left", () => {
+    expect(fileErrorMessage(cleaned({}), "preview")).toEqual({ key: "errors.file_cleaned_up", values: { filename: "page.html" } });
+    // A result name without its id is not offered.
+    expect(fileErrorMessage(cleaned({ result_filename: "final.html" }), "preview").key).toBe("errors.file_cleaned_up");
+  });
+
+  it("keeps everyone else, and callers that cannot name the file, on not-found", () => {
+    expect(fileErrorMessage(new ApiError(404, "UNTRUSTED", { code: "file_not_found" }), "preview")).toEqual({ key: "errors.file_not_found" });
+    expect(fileError(cleaned({}), "preview")).toBe("errors.file_not_found");
+    expect(fileErrorMessage(new ApiError(410, "UNTRUSTED", { code: "file_cleaned_up" }), "preview")).toEqual({ key: "errors.file_not_found" });
   });
 });

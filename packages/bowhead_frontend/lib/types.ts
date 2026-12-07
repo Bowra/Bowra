@@ -614,6 +614,8 @@ export interface TurnRunnerState {
   effectDisclosure?: import("./api").EffectDisclosureOverlayDTO | null;
   /** Keep the first authoritative disclosure read alive across terminal archive. */
   effectDisclosureDiscoveryPending?: boolean;
+  /** Process files of this Turn that cleanup removed (owner only), from the events envelope's `cleaned_files`. */
+  cleanedFiles?: import("./cleaned-files").CleanedFiles;
   /** Persist a monotonic disclosure poll result before live→archived remount. */
   updateEffectDisclosure?: (
     turnId: string,
@@ -806,6 +808,8 @@ export interface ArchivedTurn {
   effectDisclosure?: import("./api").EffectDisclosureOverlayDTO | null;
   /** The live Turn ended before its first generation-fenced disclosure read. */
   effectDisclosureDiscoveryPending?: boolean;
+  /** Process files of this Turn that cleanup removed (owner only), from the events envelope's `cleaned_files`. */
+  cleanedFiles?: import("./cleaned-files").CleanedFiles;
   user: string;
   userAttachments: AttachmentRef[];
   answer: string;
@@ -1067,6 +1071,7 @@ export interface ConfigLiteProposeRow {
   operation?: "set" | "reset";
   reset_all?: boolean;
   label?: string;
+  batch?: number;
 }
 
 export interface ConfigLiteProposePayload {

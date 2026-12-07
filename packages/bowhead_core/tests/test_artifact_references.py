@@ -108,12 +108,16 @@ async def test_cited_artifact_is_kept(store: ArtifactStore) -> None:
         ("code_block", '{{"code": "df = pd.read_csv(INPUTS[{aid}])"}}'),
     ],
 )
-async def test_canvas_reference_in_any_shape_keeps_it(store: ArtifactStore, kind: str, payload_template: str) -> None:
+async def test_canvas_reference_in_any_shape_keeps_it(
+    store: ArtifactStore, kind: str, payload_template: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """★ 判据是全文扫，不是枚举 JSON 路径。
 
     116 全量核：`art_` id 散落在 ~20 条路径、8 种 section kind 里，只取
     input/output_artifact_ids 会漏 40%（4,328 个）。这条把各种真实形态逐个钉住。
+    With process-file cleanup off, a code run's record still counts, as before.
     """
+    monkeypatch.setenv("FEATURE_PROCESS_FILE_CLEANUP", "off")
     aid = await _run_datum(store, "in_canvas.csv")
     async with aiosqlite.connect(store.db_path) as db:
         await db.execute(
@@ -122,6 +126,29 @@ async def test_canvas_reference_in_any_shape_keeps_it(store: ArtifactStore, kind
         )
         await db.commit()
     assert await store.stale_run_data_ids(days=30) == [], f"{kind} 的 {payload_template} 形态没被认出来"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "payload", "kept"),
+    [
+        ("code_block", '{{"input_artifact_ids": ["{aid}"], "code": "pd.read_csv(INPUTS[{aid}])"}}', False),
+        ("sources", '{{"entries": [{{"artifact_id": "{aid}"}}]}}', True),
+        ("sql_block", '{{"output_artifact_ids": ["{aid}"]}}', True),
+    ],
+)
+async def test_with_process_file_cleanup_a_code_run_record_no_longer_keeps_run_data(
+    store: ArtifactStore, kind: str, payload: str, kept: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Process files §4.2: on 116, 99% of old run data stayed only because a code block named it."""
+    monkeypatch.delenv("FEATURE_PROCESS_FILE_CLEANUP", raising=False)
+    aid = await _run_datum(store, "in_canvas.csv")
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("INSERT INTO canvas_sections(id,canvas_id,seq,kind,payload) VALUES ('cs_1','cv_1',0,?,?)", (kind, payload.format(aid=aid)))
+        await db.commit()
+        assert (aid in await canvas_referenced_artifact_ids(db, exclude_kinds=("code_block",))) is kept
+    assert await store.stale_run_data_ids(days=30) == ([] if kept else [aid])
+    assert await store.expire_run_data_ids([aid]) == (0 if kept else 1)
 
 
 @pytest.mark.asyncio

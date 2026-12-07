@@ -203,11 +203,17 @@ export function SourceLinkageStrip({
     );
   }
 
+  // The last count and the ⓘ wrap as one unit, so a narrow strip never leaves the ⓘ alone on its own line.
+  const last = tokens.pop();
   return (
     <div className="rc-trust" data-testid="source-linkage-strip" role="group">
       {renderTokens(tokens)}
-      <span className="sep" aria-hidden />
-      <SourceLinkageInfo />
+      {tokens.length > 0 ? <span className="sep" aria-hidden /> : null}
+      <span className="rc-trust-tail">
+        {last}
+        {last ? <span className="sep" aria-hidden /> : null}
+        <SourceLinkageInfo />
+      </span>
     </div>
   );
 }

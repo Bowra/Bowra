@@ -44,10 +44,11 @@ _UNPROTECTED_UPDATES = {
 # before or after the change, is listed. No cross-file trigger or view reads ``user_settings`` and its
 # readers are core-file or single-statement snapshots, so a preference such as the knowledge-base scope
 # filter or the interface language cannot race a revocation; a running Turn's shared core lease starved
-# such a save for 9.7 s on 116 (1.7.59). The kept keys pause memory consolidation (privacy) and turn the
-# settings assistant's Plugins off for the person (access), so a later cross-file admission reading them stays
-# protected. Revision ``0231_user_settings_key_fence`` applied this to deployed databases; ``0249_tool_switch_only``
-# dropped ``team_plugins_disabled`` when personal switches on team Plugins were removed.
+# such a save for 9.7 s on 116 (1.7.59). The kept keys pause memory consolidation (privacy) and held the
+# settings assistant's personal Plugin switch, which is no longer written or read (plugins page S5); keeping
+# it fenced avoids a trigger revision for rows nothing touches. Revision ``0231_user_settings_key_fence``
+# applied this to deployed databases; ``0249_tool_switch_only`` dropped ``team_plugins_disabled`` when
+# personal switches on team Plugins were removed.
 _FENCED_KEYS = {
     "user_settings": ("key", ("builtin_plugins_disabled", "memory_dreaming_paused")),
 }

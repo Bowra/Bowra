@@ -271,7 +271,7 @@ describe("SourceRefreshDialog", () => {
       selected_dropped: ["keep", "gone_selected"],
     }));
     renderDialog();
-    expect(await screen.findByText("这个来源导入的工具已全部从服务器移除，更新后会自动停用该来源。")).toBeInTheDocument();
+    expect(await screen.findByText("这条连接导入的工具已全部从服务器移除，更新后会自动停用这条连接。")).toBeInTheDocument();
   });
 
   it("re-runs the preview when the confirmed impact went stale", async () => {

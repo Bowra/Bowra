@@ -4,6 +4,8 @@ Use esta guía si creó un Agent y quiere que sus compañeros lo utilicen. Guard
 
 En la nueva página del Agent, el único botón de prueba es **Probar este cambio** en la barra de publicación; **Última prueba** en **Casos de prueba** resume el resultado. **Probar en la versión publicada vN** en el menú **⋯** solo ejecuta los casos en la versión publicada y no cuenta como prueba del cambio. Si hay cambios de casos sin guardar, primero se pregunta si desea guardarlos y probar o usar solo los casos guardados.
 
+Algunas Tools no se ejecutan de verdad en las pruebas (por ejemplo, ejecutar código o dibujar gráficos). Cuando un Agent llama a una y responde sin su resultado, el intento se puntúa como de costumbre y el resultado de la prueba indica qué Tools no se ejecutaron; en los chats estas Tools se ejecutan de verdad, así que las respuestas pueden ser distintas. Cuando una Tool devuelve un error durante una prueba, el resultado indica la Tool y el código de error. Si la Tool funciona en los chats, puede que el problema esté en el entorno de pruebas: envíe el código de error al administrador.
+
 ## Antes de empezar
 
 Confirme que edita un Agent de su propiedad, que sus instrucciones y dependencias están listas y que los Skills, modelos, herramientas y vías de datos necesarios están disponibles para la audiencia prevista. No afirme que un Agent puede acceder a datos solo porque su autor pueda hacerlo.

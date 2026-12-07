@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
+import clsx from "clsx";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { LucideGlyph } from "@/components/icon-refresh";
+import { FoldHorizontal as LucideFoldHorizontal } from "lucide-react";
 import { ChevronLeft, Chat, FileDown, Maximize, RefreshCw, X } from "@/components/icons";
 import { RowActionsMenu, type RowAction } from "@/components/ui/row-actions-menu";
 import { copyTextWithFallback } from "@/lib/clipboard";
@@ -58,7 +62,13 @@ import {
   VideoArtifactPreview,
   type VideoPlaybackState,
 } from "./video-artifact-preview";
-import { HtmlPreviewModeControl, useHtmlPreviewMode, type HtmlPreviewMode } from "./html-preview-mode";
+import {
+  HtmlFitWidthStage,
+  HtmlPreviewModeControl,
+  useHtmlFitWidth,
+  useHtmlPreviewMode,
+  type HtmlPreviewMode,
+} from "./html-preview-mode";
 import { InPlaceFullView } from "./in-place-full-view";
 import type { HtmlPreviewIssue, InteractiveHtmlDocument } from "@/lib/html-preview-contract";
 import { ResultObjectActions, type CompactResultToolbar } from "./result-object-actions";
@@ -119,6 +129,7 @@ interface FileReaderToolbar {
 export function ArtifactPreview({
   fileId,
   filename,
+  resultsLayout = false,
   mime,
   sizeLabel,
   preview,
@@ -153,6 +164,7 @@ export function ArtifactPreview({
 }: {
   fileId: string;
   filename: string;
+  resultsLayout?: boolean;
   mime?: string | null;
   sizeLabel?: string | null;
   preview: PreviewLike | null;
@@ -225,6 +237,7 @@ export function ArtifactPreview({
   const videoActive = mode === "preview" && isVideoPreviewMime(mime) && !loading && !error;
   const inlineHref = withInlineDisposition(href);
   const htmlMode = useHtmlPreviewMode(fileId);
+  const htmlFit = useHtmlFitWidth();
   const safeHtml = useSafeHtmlDocument({
     presentation: htmlMode.mode,
     enabled: safeHtmlActive && !htmlMode.paused,
@@ -283,6 +296,8 @@ export function ArtifactPreview({
         onPause: htmlMode.togglePaused,
         onModeChange: htmlMode.select,
         onEscape: () => setExpanded(false),
+        fitWidth: htmlFit.on,
+        onToggleFitWidth: htmlFit.toggle,
         trust,
         onReload: onContentVersionChanged ?? (() => setReloadToken((value) => value + 1)),
       }
@@ -307,6 +322,7 @@ export function ArtifactPreview({
     pagesHref: docxPages ? `${href.split(/[?#]/, 1)[0]}/representations/docx-pdf` : undefined,
     inlineHref,
     alt: filename,
+    resultsLayout,
     sizeBytes,
     safeHtml: safeHtmlBody,
     compactHtml: Boolean(compactToolbar),
@@ -345,6 +361,8 @@ export function ArtifactPreview({
       onPause: safeHtmlBody.onPause,
       onModeChange: safeHtmlBody.onModeChange,
       onReload: safeHtmlBody.onReload,
+      fitWidth: safeHtmlBody.fitWidth,
+      onToggleFitWidth: safeHtmlBody.onToggleFitWidth,
     },
   };
   // The host stays the one editing started with: a list refresh can drop it (or the capability) for a moment.
@@ -528,14 +546,26 @@ export function ArtifactPreview({
     onViewerModeChange: compactToolbar && onViewerModeChange ? leaveFullViewThen(onViewerModeChange) : onViewerModeChange,
     onOpenHistory: compactToolbar && onOpenHistory ? leaveFullViewThen(onOpenHistory) : onOpenHistory,
   };
+  const readingLayoutClass = resultsLayout && !editingPresentation && !editingDocument && !commentingPresentation
+    ? "artifact-viewer--results"
+    : undefined;
+  const closeFullView = () => {
+    setExpanded(false);
+    // The desktop Results header moves out of its portal in full view and remounts on return; full view opens from
+    // its ⋯ menu there (results toolbar design D1), so focus returns to ⋯.
+    if (resultsLayout && inPlaceFullView && headerHost && !compactToolbar) {
+      requestAnimationFrame(() => headerHost.querySelector<HTMLButtonElement>('button[data-fit-key="more"]')
+        ?.focus({ preventScroll: true }));
+    }
+  };
   return (
     <>
-      <InPlaceFullView active={inPlaceFullView && expanded} label={filename} closeOnEscape={!editingPresentation && !editingDocument && !commentingPresentation}
+      <InPlaceFullView active={inPlaceFullView && expanded} label={filename} className={readingLayoutClass} closeOnEscape={!editingPresentation && !editingDocument && !commentingPresentation}
         onClose={() => {
           if (editingPresentation) editorRef.current?.requestExit(true);
           else if (editingDocument) documentEditorRef.current?.requestExit(true);
           else if (commentingPresentation) finishCommenting({ page: documentPreviewCacheRef.current.visiblePage ?? 1, artifactId: fileId, close: true });
-          else setExpanded(false);
+          else closeFullView();
         }} returnFocusRef={returnFocusRef}>
         {commentingPresentation && commentKind && editHost?.comments ? (
           <CommentView
@@ -548,6 +578,7 @@ export function ArtifactPreview({
             initialPage={editStartPage}
             onExit={finishCommenting}
             fromFullView={editOriginRef.current === "full"}
+            agentRunning={editHost.agentRunning}
             {...(commentReview
               ? { mode: "review" as const, review: commentReview }
               : {
@@ -610,8 +641,12 @@ export function ArtifactPreview({
             compactText={profile === "text" || profile === "markdown" || profile === "json"}
             compactTitle={inPlaceFullView && expanded ? undefined : compactToolbar?.title}
             onExpand={(trigger) => {
+              if (expanded) {
+                closeFullView();
+                return;
+              }
               returnFocusRef.current = trigger;
-              setExpanded((value) => !value);
+              setExpanded(true);
             }}
             fullViewActive={inPlaceFullView && expanded}
             allowFileShare={allowFileShare && isSafeHtmlMime(mime)}
@@ -634,7 +669,7 @@ export function ArtifactPreview({
           backdropStyle={{ zIndex: 240 }}
           panelClassName="artifact-viewer-modal"
         >
-          <div className="artifact-viewer-modal-panel" tabIndex={-1}>
+          <div className={clsx("artifact-viewer-modal-panel", readingLayoutClass)} tabIndex={-1}>
             <ArtifactPreviewHeader
               {...sharedHeaderProps}
               onClose={() => setExpanded(false)}
@@ -725,7 +760,7 @@ function ArtifactPreviewHeader({
   filename: string;
   meta: string;
   href: string;
-  onExpand?: (trigger: HTMLButtonElement) => void;
+  onExpand?: (trigger: HTMLElement) => void;
   onReference?: () => void;
   /** The reference action's label where 「在对话中引用」 would be ambiguous (a deck's whole file). */
   referenceLabel?: string;
@@ -798,21 +833,33 @@ function ArtifactPreviewHeader({
       </header>
     );
   }
-  const tools = onExpand || onClose ? (
+  // Wide headers with result actions open full view from ⋯ (results toolbar design D1); the phone toolbar keeps its
+  // icon, and full view keeps its own way out.
+  const fullViewInMenu = Boolean(onExpand && capabilities && resultRole && !readerActions && !compact && !fullViewActive);
+  const showExpand = Boolean(onExpand) && !fullViewInMenu;
+  const ExpandIcon = fullViewActive ? X : Maximize;
+  const tools = showExpand || onClose ? (
     <div className="artifact-viewer-tools">
-      {onExpand ? (
-        <button type="button" aria-label={expandLabel} title={expandLabel} data-fit-key="full"
-          onClick={(event) => onExpand(event.currentTarget)}>
-          {fullViewActive ? <X size={13} aria-hidden="true" /> : <Maximize size={13} aria-hidden="true" />}
-          {compact ? null : <span className="result-action-label">{expandLabel}</span>}
-        </button>
+      {showExpand && onExpand ? (
+        compact ? (
+          <IconButton className="result-object-actions-trigger" label={expandLabel} icon={<ExpandIcon size={16} />}
+            data-fit-key="full" onClick={(event) => onExpand(event.currentTarget)} />
+        ) : (
+          <Button variant="secondary" icon={ExpandIcon} aria-label={expandLabel} title={expandLabel} data-fit-key="full"
+            onClick={(event) => onExpand(event.currentTarget)}>
+            <span className="result-action-label">{expandLabel}</span>
+          </Button>
+        )
       ) : null}
       {onClose ? (
-        <button type="button" aria-label={t("close")} title={compact ? t("close") : undefined}
-          onClick={onClose} data-dialog-initial-focus={modalClose || undefined}>
-          <X size={13} aria-hidden="true" />
-          {compact ? null : t("close")}
-        </button>
+        compact ? (
+          <IconButton className="result-object-actions-trigger" label={t("close")} icon={<X size={16} />}
+            onClick={onClose} data-dialog-initial-focus={modalClose || undefined} />
+        ) : (
+          <Button variant="secondary" icon={X} onClick={onClose} data-dialog-initial-focus={modalClose || undefined}>
+            {t("close")}
+          </Button>
+        )
       ) : null}
     </div>
   ) : null;
@@ -846,6 +893,7 @@ function ArtifactPreviewHeader({
               onFeedbackUnsupported={onFeedbackUnsupported}
               onEditPresentation={onEditPresentation}
               onComment={onComment}
+              onOpenFullView={fullViewInMenu ? onExpand : undefined}
             />
           ) : (
             <>
@@ -883,6 +931,7 @@ function ArtifactPreviewBody({
   inlineHref,
   alt,
   sizeBytes,
+  resultsLayout,
   expanded = false,
   safeHtml,
   compactHtml,
@@ -911,6 +960,7 @@ function ArtifactPreviewBody({
   inlineHref: string;
   alt: string;
   sizeBytes?: number | null;
+  resultsLayout: boolean;
   expanded?: boolean;
   safeHtml: {
     document: string | null;
@@ -925,6 +975,8 @@ function ArtifactPreviewBody({
     onPause: () => void;
     onModeChange: (mode: HtmlPreviewMode) => void;
     onEscape: () => void;
+    fitWidth?: boolean;
+    onToggleFitWidth?: () => void;
   } | null;
   compactHtml: boolean;
   video: {
@@ -975,6 +1027,7 @@ function ArtifactPreviewBody({
   }
 
   const bodyClass = expanded ? "artifact-viewer-body expanded" : "artifact-viewer-body";
+  const readingRegion = resultsLayout ? { tabIndex: 0, role: "region", "aria-label": alt } : {};
   if (mode === "preview" && profile === "image") {
     return (
       <div className={bodyClass}>
@@ -987,7 +1040,7 @@ function ArtifactPreviewBody({
       return <div className="artifact-viewer-note loading">{t("loading")}</div>;
     }
     return (
-      <div className={bodyClass}>
+      <div className={bodyClass} {...readingRegion}>
         <ArtifactDocumentPreview
           profile={profile}
           href={href}
@@ -1006,12 +1059,14 @@ function ArtifactPreviewBody({
   if (!preview && loading) return <div className="artifact-viewer-note loading">{t("loading")}</div>;
   if (!preview) return <div className="artifact-viewer-note">{t("no_preview")}</div>;
 
+  const showsRows = mode === "preview" && profile === "table" && preview.columns && preview.rows;
+  const workbookText = mode === "preview" && profile === "xlsx" ? preview.text : undefined;
   return (
-    <div className={bodyClass}>
-      {mode === "preview" && profile === "table" && preview.columns && preview.rows ? (
+    <div className={bodyClass} {...(showsRows || workbookText ? {} : readingRegion)}>
+      {showsRows ? (
         <ArtifactRowsPreview preview={preview} />
-      ) : mode === "preview" && profile === "xlsx" && preview.text ? (
-        <ArtifactWorkbookPreview text={preview.text} />
+      ) : workbookText ? (
+        <ArtifactWorkbookPreview text={workbookText} />
       ) : preview.text != null ? (
         <ArtifactTextPreview
           reader={reader}
@@ -1066,6 +1121,8 @@ function SafeHtmlPreviewBody({
     onPause: () => void;
     onModeChange: (mode: HtmlPreviewMode) => void;
     onEscape: () => void;
+    fitWidth?: boolean;
+    onToggleFitWidth?: () => void;
   };
   alt: string;
   expanded: boolean;
@@ -1089,13 +1146,19 @@ function SafeHtmlPreviewBody({
           <RefreshCw size={13} aria-hidden="true" />
           {t("safe_html_reload")}
         </button>
+        {state.onToggleFitWidth ? (
+          <IconButton size="sm" label={t("html_fit_width")} pressed={Boolean(state.fitWidth)}
+            icon={<LucideGlyph icon={LucideFoldHorizontal} size={14} />} onClick={state.onToggleFitWidth} />
+        ) : null}
       </div>}
       {state.paused ? <div role="status" className="artifact-viewer-note">{t("html_paused")}</div> : message ? (
         <div className="artifact-viewer-note error" role="alert">{message}</div>
       ) : state.loading || state.document === null ? (
         <div className="artifact-viewer-note loading">{t("safe_html_loading")}</div>
       ) : (
-        <SafeHtmlFrame document={state.document} interactive={state.interactive} onEscape={state.onEscape} onIssue={setIssue} title={alt} className="safe-html-preview-frame" />
+        <HtmlFitWidthStage enabled={Boolean(state.fitWidth)}>
+          <SafeHtmlFrame document={state.document} interactive={state.interactive} onEscape={state.onEscape} onIssue={setIssue} title={alt} className="safe-html-preview-frame" />
+        </HtmlFitWidthStage>
       )}
       <div className="safe-html-preview-hint">
         {compact ? (

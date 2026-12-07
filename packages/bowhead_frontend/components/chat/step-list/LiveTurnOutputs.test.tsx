@@ -33,8 +33,8 @@ describe("LiveTurnOutputs (chat running state R2.1, R2.3)", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]).toHaveTextContent("季度复盘.pptx");
     expect(cards[0]).toHaveTextContent("已更新到第 2 版");
-    // While running the line states no verdict about deliveries.
-    expect(screen.getByTestId("turn-work-files")).toHaveTextContent("本轮还保存了 1 个工作文件");
+    // While running the line states no verdict about deliveries. The replaced first version counts, as at the end.
+    expect(screen.getByTestId("turn-work-files")).toHaveTextContent("本轮还保存了 2 个工作文件");
   });
 
   it("says only how many work files were saved before anything is delivered", () => {

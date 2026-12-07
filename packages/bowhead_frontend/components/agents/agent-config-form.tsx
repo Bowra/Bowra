@@ -28,6 +28,7 @@ import { pluginToolOwners, pluginsFromCatalog, visiblePlugins, type PickerPlugin
 import { canManageTeamConnections } from "@/components/capabilities/connections-page-tabs";
 import { useOptionalAuthSession } from "@/lib/auth/auth-session-context";
 import { TEAM_CONNECTIONS_PATH } from "@/lib/connections-paths";
+import { pluginsHref } from "@/lib/plugins-paths";
 import { MAX_PROMPT_CHARS_TEAM } from "@/lib/agent-prompt-budget";
 import { KNOWLEDGE_PLUGIN_ID } from "@/lib/agent-knowledge-sources";
 import { optionalSkillsNeedPrivateAudience } from "@/lib/agent-runtime-extensions";
@@ -429,8 +430,10 @@ export function AgentConfigForm({
   const pickerT = useTranslations("resource_picker");
   const createT = useTranslations("create_subagent");
   const locale = useLocale();
-  // 管理团队连接 opens the Connections page's team tab, which only owners and team administrators may use.
-  const teamConnectionsHref = canManageTeamConnections(useOptionalAuthSession()?.me) ? TEAM_CONNECTIONS_PATH : undefined;
+  // 管理团队连接 opens the Connections page's team tab, which only owners and team administrators may use; the same
+  // people manage team Plugins, so their Plugins link opens where Plugins are managed.
+  const teamManager = canManageTeamConnections(useOptionalAuthSession()?.me);
+  const teamConnectionsHref = teamManager ? TEAM_CONNECTIONS_PATH : undefined;
   // "Advanced" under What it does (Item 4): the Owner's own toggle wins; until then it stays folded.
   const [advancedOpen, setAdvancedOpen] = useState<boolean | null>(null);
   const isNew = mode === "new";
@@ -813,7 +816,7 @@ export function AgentConfigForm({
           skillNames: new Set(value.skillNames),
         }}
         personal={edit?.pickerPersonal}
-        manageLinks={{ plugins: "/capabilities/plugins/", connections: teamConnectionsHref, skills: "/skills/", personal: "/connections/" }}
+        manageLinks={{ plugins: pluginsHref(teamManager ? "team" : "all"), connections: teamConnectionsHref, skills: "/skills/", personal: "/connections/" }}
         hiddenToolCount={keptOnlyToolRefs(catalog).size}
         onConfirm={applyStaged}
         onClose={() => picker.onOpenChange(false)}

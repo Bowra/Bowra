@@ -59,7 +59,8 @@ for (const width of [412, 1440]) {
     await expect(page.getByText(copy.presentation_preview_failed, { exact: true })).toBeHidden();
     await expect(page.getByText("Private worker diagnostics", { exact: true })).toBeHidden();
     expect(conversions).toBe(1);
-    await page.getByRole("button", { name: copy.retry, exact: true }).click();
+    await page.getByRole("region", { name: "Board.pptx", exact: true })
+      .getByRole("button", { name: copy.retry, exact: true }).click();
     await expect(page.getByLabel("Board.pptx · 9", { exact: true })).toBeVisible();
     expect(conversions).toBe(2);
     await page.getByRole("button", { name: copy.open_full, exact: true }).click();

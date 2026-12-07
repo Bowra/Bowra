@@ -197,6 +197,22 @@ describe("CommentView, a newer version (design §11.5)", () => {
     }]);
   });
 
+  it("offers a version a Turn saved while the view was open, and keeps the note being written", async () => {
+    const props = {
+      sessionId: "s_1", kind: "deck" as const, file: opened, pdfHrefFor: (id: string) => `/pdf/${id}`, initialPdfData: new ArrayBuffer(8),
+      onExit: vi.fn(), mode: "write" as const, batchFor: () => null, onChange: vi.fn(), onHandOff: vi.fn(),
+    };
+    const { rerender } = render(<CommentView {...props} agentRunning />);
+    fireEvent.click(await screen.findByRole("button", { name: `comment_on:${title}` }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "note_label" }), { target: { value: "还没点添加" } });
+
+    // The Turn saves version 4 and ends. The view stays open (116, 1.8.32: it no longer remounts), so it asks again.
+    anchorsFor.current.set("art_deck", deckAnchors("art_deck", 3, head("art_v4", 4)));
+    rerender(<CommentView {...props} agentRunning={false} />);
+    expect(await screen.findByRole("button", { name: "newer_move_empty:4" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "note_label" })).toHaveValue("还没点添加");
+  });
+
   it("leaves the comments where they are with 先不挪", async () => {
     anchorsFor.current.set("art_deck", deckAnchors("art_deck", 3, head("art_v4", 4)));
     write({ art_deck: one });

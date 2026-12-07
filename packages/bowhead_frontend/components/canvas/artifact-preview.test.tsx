@@ -82,6 +82,7 @@ vi.mock("next-intl", () => ({
       safe_html_network_off: "Network disabled",
       safe_html_loading: "Preparing safe preview",
       safe_html_reload: "Reload",
+      html_fit_width: "Fit width",
       safe_html_hint: "Reading view",
       safe_html_unsupported: "No safely readable static HTML content, or the file type is unsupported.",
       video_ready: "Click to play",
@@ -162,6 +163,28 @@ describe("ArtifactPreview", () => {
     expect(within(dialog).getByText(/line one/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]!);
     expect(screen.queryByRole("dialog", { name: "analysis.txt" })).not.toBeInTheDocument();
+  });
+
+  it("opens Full view from More actions when the header has result actions, and closing returns focus there", async () => {
+    render(
+      <ArtifactPreview
+        fileId="art_notes"
+        filename="notes.txt"
+        mime="text/plain"
+        sizeLabel="1 KB"
+        resultRole="deliverable"
+        capabilities={new Set(["download"] as const)}
+        preview={{ family: "text", mode: "text", text: "line one" }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Full view" })).not.toBeInTheDocument();
+    const more = screen.getByRole("button", { name: "more_actions" });
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Full view" }));
+    const dialog = await screen.findByRole("dialog", { name: "notes.txt" });
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]!);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "notes.txt" })).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(more));
   });
 
   it("renders row previews with the supplied columns", () => {
@@ -303,6 +326,44 @@ describe("ArtifactPreview", () => {
     download.focus();
     fireEvent.keyDown(download, { key: "Tab", shiftKey: true });
     expect(dialog.querySelector("iframe[title='result.html']")).toHaveFocus();
+  });
+
+  it("scales a desktop-width page to a narrow stage with Fit width, without reloading the frame, and remembers it", async () => {
+    window.localStorage.removeItem("bowhead.html_preview.fit_width.v1");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response("<html><body><h1>Wide report</h1></body></html>", { status: 200, headers: { "content-type": "text/html" } }),
+    ));
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("safe-html-fit-stage") ? 640 : 0;
+    });
+    try {
+      render(
+        <ArtifactPreview fileId="art_wide" filename="wide.html" mime="text/html" sizeBytes={64} preview={null}
+          downloadHref="/api/v1/files/art_wide" contentHref="/api/v1/sessions/s_1/artifacts/art_wide/content" />,
+      );
+      await waitFor(() => expect(document.querySelector("iframe[title='wide.html']")).toBeInTheDocument());
+      const frame = document.querySelector("iframe[title='wide.html']");
+      const stage = frame?.parentElement;
+      expect(stage).toHaveClass("safe-html-fit-stage");
+      expect(stage).not.toHaveAttribute("data-fitted");
+
+      const toggle = screen.getByRole("button", { name: "Fit width" });
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(stage).toHaveAttribute("data-fitted", "true"));
+      expect(stage?.style.getPropertyValue("--html-fit-scale")).toBe("0.5");
+      // The same frame stays mounted: turning Fit width on reflows the page, it does not reload it.
+      expect(document.querySelector("iframe[title='wide.html']")).toBe(frame);
+      expect(window.localStorage.getItem("bowhead.html_preview.fit_width.v1")).toBe("1");
+
+      fireEvent.click(toggle);
+      await waitFor(() => expect(stage).not.toHaveAttribute("data-fitted"));
+      expect(window.localStorage.getItem("bowhead.html_preview.fit_width.v1")).toBe("0");
+    } finally {
+      width.mockRestore();
+      window.localStorage.removeItem("bowhead.html_preview.fit_width.v1");
+    }
   });
 
   it("shows the served HTML limit and preserves download access after rejection", async () => {
@@ -660,7 +721,10 @@ describe("ArtifactPreview", () => {
     await waitFor(() => expect(screen.queryByTestId("presentation-editor-stub")).not.toBeInTheDocument());
     expect(screen.queryByRole("dialog", { name: "deck.pptx" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Full view" }));
+    // With result actions, a wide header opens Full view from More actions (results toolbar design D1).
+    expect(screen.queryByRole("button", { name: "Full view" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "more_actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Full view" }));
     fireEvent.click(await within(screen.getByRole("dialog", { name: "deck.pptx" })).findByRole("button", { name: "edit_presentation" }));
     fireEvent.click(within(await screen.findByTestId("presentation-editor-stub")).getByRole("button", { name: "leave" }));
     await waitFor(() => expect(screen.queryByTestId("presentation-editor-stub")).not.toBeInTheDocument());

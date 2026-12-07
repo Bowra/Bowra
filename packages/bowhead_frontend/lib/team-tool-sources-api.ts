@@ -10,6 +10,7 @@ import type { ConnectorPreset } from "@/components/canvas/sections/preset-direct
 import { attachHttpCause } from "./user-facing-error";
 
 import { apiFetch, readApiError } from "./api-client";
+import type { UsageCounts } from "./builtin-resources-api";
 import type { ResourceUsageResponse, ResourceUsageSummary } from "./resource-usage";
 
 // ── types (match the gateway response shapes) ──────────────────────────────
@@ -115,6 +116,8 @@ export interface TeamToolSourcePublic {
   updated_at: string;
   query_auth_warnings?: QueryAuthWarning[];
   usage_summary?: ResourceUsageSummary | null;
+  /** 使用中 as the Tools page counts it (the union of the connection's Tools); null when it could not be read. */
+  tool_usage?: UsageCounts | null;
   /** Present on Impact Guard patches: schedules paused until their dependencies are confirmed again. */
   paused_schedule_ids?: string[];
 }
@@ -187,6 +190,8 @@ export interface ResourceChangeImpact {
   expires_in_seconds: number;
   command: { action: string; proposed_change: Record<string, unknown> };
   reason_codes: string[];
+  /** 使用中 as the Tools page counts it; the projection above still decides whether the change is safe. */
+  tool_usage?: UsageCounts | null;
 }
 
 export interface ResourceChangeGuard {

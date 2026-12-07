@@ -597,6 +597,71 @@ async def test_cases_left_without_a_result_are_listed_with_their_cause_and_refer
     }
 
 
+@pytest.mark.asyncio
+async def test_results_name_tools_that_did_not_run_and_read_errors_without_changing_verdicts(tmp_path: Path) -> None:
+    # Design §3.10: an attempt that kept its verdict says which Tools didn't run and which reads failed.
+    db_path = tmp_path / "bowhead.db"
+    _upgrade(db_path)
+    _seed(db_path)
+    _plan, comparison, started = await _start(db_path)
+    args = {**_OWNER, "execution_id": started.id, "actor_user_id": "user_owner"}
+    await comparison.mark_running(started.id)
+    eval_store = AgentEvalStore(db_path)
+    runs = _runs(started)
+    for run_id in runs.values():
+        await eval_store.mark_run_running(run_id)
+
+    def effect_policy(**data: Any) -> dict[str, Any]:
+        return {"passed": True, "critical_failure": False, "scorers": [{"name": "effect_policy", "passed": True, "data": data}]}
+
+    # Stored before `not_run_tools` existed: raw call names, resolved the way calls are.
+    legacy = effect_policy(not_run_in_eval=["python_exec"])
+    current = effect_policy(
+        not_run_in_eval=["add_chart"], not_run_tools=["add_chart"], read_errors=[{"tool": "skill_read", "code": "skill_unavailable", "count": 2}]
+    )
+    # Settled without a verdict because of the denied Tool: its own reason names it, so it isn't counted again.
+    no_verdict = effect_policy(not_run_tools=["bi_query"]) | {"passed": False, "tools_not_run": ["bi_query"]}
+    for attempt in range(3):
+        await _settle(db_path, runs[("aev_owner", "baseline")], status="passed", usage=None, deterministic=legacy)
+        if attempt < 2:
+            await _settle(db_path, runs[("aev_owner", "candidate")], status="passed", usage=None, deterministic=current)
+        else:
+            await _settle(
+                db_path,
+                runs[("aev_owner", "candidate")],
+                status="infra_failed",
+                usage=None,
+                failure_code="agent_eval_tool_not_run_in_eval",
+                deterministic=no_verdict,
+            )
+        await _settle(db_path, runs[("aev_platform", "baseline")], status="passed", usage=None)
+        await _settle(db_path, runs[("aev_platform", "candidate")], status="passed", usage=None)
+    for run_id in runs.values():
+        await eval_store.mark_run_terminal(run_id, status="passed", summary={"schema_version": 1})
+    assert (await comparison.finalize(started.id)).snapshot is not None
+
+    changes = await read_case_changes(str(db_path), **args)
+    assert changes["tool_gaps"] == {
+        "skipped_attempts": 5,
+        "skipped": [{"tool": "python_sandbox", "attempts": 3}, {"tool": "add_chart", "attempts": 2}],
+        "error_attempts": 2,
+        "errors": [{"tool": "skill_read", "code": "skill_unavailable", "attempts": 2}],
+    }
+
+    answers = await read_case_answers(str(db_path), **args, case_revision_id="aec_aes_owner")
+    assert {attempt["status"] for attempt in answers["baseline"]["attempts"]} == {"passed"}
+    assert [attempt["tools_skipped"] for attempt in answers["baseline"]["attempts"]] == [["python_sandbox"]] * 3
+    candidate = sorted(answers["candidate"]["attempts"], key=lambda attempt: attempt["attempt"])
+    assert [(attempt["status"], attempt["tools_skipped"], attempt["tool_errors"]) for attempt in candidate] == [
+        ("passed", ["add_chart"], [{"tool": "skill_read", "code": "skill_unavailable"}]),
+        ("passed", ["add_chart"], [{"tool": "skill_read", "code": "skill_unavailable"}]),
+        ("infra_failed", [], []),
+    ]
+    assert candidate[2]["tools_not_run"] == ["bi_query"]
+    platform = await read_case_answers(str(db_path), **args, case_revision_id="aec_aes_platform")
+    assert all(attempt["tools_skipped"] == [] and attempt["tool_errors"] == [] for attempt in platform["candidate"]["attempts"])
+
+
 @pytest.mark.parametrize(
     ("failure_code", "evidence", "reason_code"),
     [

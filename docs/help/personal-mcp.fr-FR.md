@@ -10,6 +10,8 @@ Un service MCP distant permet à votre Agent privé d’utiliser des outils exte
 4. Cochez les outils à utiliser (tous sont cochés s’il y en a 12 ou moins), saisissez un nom et choisissez **Ajouter la connexion**. La liste des outils est relue à l’enregistrement ; si un outil coché a disparu du service entre-temps, la dernière étape indique combien n’ont pas été choisis. Si vous fermez l’assistant après avoir saisi une adresse ou lu les outils, il demande d’abord **Abandonner ces modifications ?**
 5. Si la connexion est enregistrée mais pas le choix des outils, la dernière étape en donne la raison. Choisissez alors **Choisir les outils** sur la ligne de la connexion.
 
+Les outils choisis apparaissent aussi dans **Centre des capacités → Outils** sous **Ma connexion · <nom>**, après les connexions d’équipe ; vous seul les voyez. Lorsque la connexion demande votre attention, **Se connecter** ou **Gérer** dans ce groupe vous ramène à sa ligne ici, et **Retour aux outils** revient à la liste.
+
 Les identifiants enregistrés ne sont pas relisibles. Laissez les champs vides pour les conserver lors d’une modification ; le nom d’en-tête enregistré d’une clé API est affiché et peut être modifié seul ; fournissez de nouveaux identifiants si vous changez la méthode. Bowra prend en charge MCP distant en HTTP(S), pas les commandes locales. Le cloud exige HTTPS public ; les déploiements internes acceptent les adresses internes. Utilisez des services de confiance et des identifiants aux droits minimaux.
 
 ## Vous authentifier sur un service avec votre propre compte

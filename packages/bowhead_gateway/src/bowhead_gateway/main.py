@@ -1275,6 +1275,20 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     if artifact_store is not None:
         _artifact_gc_task = asyncio.create_task(_artifact_gc_loop())
 
+    # Process files of finished Turns (docs/sprints/sandbox-intermediate-files-2026-12-07): every minute, so a
+    # Turn is settled shortly after it ends and its due files go 24 hours later, not up to a day after that.
+    async def _process_file_loop() -> None:
+        from bowhead_gateway.process_file_cleanup import process_file_pass
+
+        await asyncio.sleep(90)
+        while True:
+            await process_file_pass(app)
+            await asyncio.sleep(60)
+
+    _process_file_task: asyncio.Task[None] | None = None
+    if artifact_store is not None:
+        _process_file_task = asyncio.create_task(_process_file_loop())
+
     # V3 PRD-B memory GC task is registered later — needs user_store dep.
     _memory_gc_task: asyncio.Task[None] | None = None
 
@@ -1492,6 +1506,10 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         proposal_writer_provider=lambda: getattr(app.state, "config_draft_store", None),
         configuration_access_resolver=configuration_access_resolver(app),
     )
+
+    from bowhead_gateway.configuration_membership import register_tools as register_membership_tools
+
+    register_membership_tools(tool_registry, app)
 
     # agent-feedback-loop batch 3c: Lead feedback_escalate tool (chat-named targets enter inbox). Registration-time reads;
     # target names resolve server-side (model supplies only user-recognizable names).
@@ -2414,7 +2432,10 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.approval_gate = approval_gate
     app.state.notification_center_enabled = notification_enabled
     orchestrator.notification_service = notification_service
-    orchestrator.scheduled_store = scheduled_store  # scheduled_job_create tool reads ctx.scheduled_store
+    from bowhead_gateway.routes.scheduled import scheduled_job_creator
+
+    # scheduled_job_create creates through the Scheduled tasks page's creation path.
+    orchestrator.scheduled_job_creator = scheduled_job_creator(app)
     orchestrator.approval_gate = approval_gate
     if notification_enabled:
 
@@ -3721,6 +3742,10 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             _artifact_gc_task.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await _artifact_gc_task
+        if _process_file_task is not None:
+            _process_file_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await _process_file_task
         # V3 PRD-B: cancel memory GC task.
         if _memory_gc_task is not None:
             _memory_gc_task.cancel()

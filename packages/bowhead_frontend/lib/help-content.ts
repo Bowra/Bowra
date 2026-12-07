@@ -726,6 +726,18 @@ export const HELP_ARTICLE_DEFINITIONS: readonly HelpArticleDefinition[] = [
     source: "permissions/use-agent.zh-CN.md",
   },
   {
+    id: "skills",
+    title: { "zh-CN": "使用技能", "en-US": "Use Skills", "de-DE": "Skills verwenden", "fr-FR": "Utiliser les Skills" },
+    description: {
+      "zh-CN": "上传和新建技能，决定自己的对话用哪些",
+      "en-US": "Upload and create Skills, and choose which your chats use",
+      "de-DE": "Skills hochladen und erstellen und festlegen, welche Ihre Chats verwenden",
+      "fr-FR": "Importer et créer des Skills, et choisir ceux que vos conversations utilisent",
+    },
+    group: "agents_skills",
+    source: "skills.zh-CN.md",
+  },
+  {
     id: "publish-skill",
     title: { "zh-CN": "发布团队 Skill", "en-US": "Publish a team Skill", "fr-FR": "Publier un Skill d’équipe", },
     description: {
@@ -792,6 +804,21 @@ export const HELP_ARTICLE_DEFINITIONS: readonly HelpArticleDefinition[] = [
      "fr-FR": "Connecter Tavily, Datarc et Power BI et les affecter aux Agents", },
     group: "agents_skills",
     source: "builtin-tools.zh-CN.md",
+  },
+  {
+    id: "tools-page",
+    title: {
+      "zh-CN": "查看和管理工具",
+      "en-US": "Browse and manage Tools",
+      "fr-FR": "Consulter et gérer les outils",
+    },
+    description: {
+      "zh-CN": "看懂工具页的风险和状态，按团队开关内置工具，看谁在用",
+      "en-US": "Read the Tools page's risks and states, turn built-in Tools on or off for the team and see who uses them",
+      "fr-FR": "Comprendre les risques et états de la page Outils, activer ou désactiver les outils intégrés et voir qui les utilise",
+    },
+    group: "agents_skills",
+    source: "tools-page.zh-CN.md",
   },
   {
     id: "google-workspace",
@@ -1012,6 +1039,11 @@ const GERMAN_HELP_METADATA: Record<
     title: "Google Workspace verbinden",
     description:
       "Team-Verbindung einrichten, eigenes Google-Konto verbinden und Google-Dateien lesen oder schreiben",
+  },
+  "tools-page": {
+    title: "Tools ansehen und verwalten",
+    description:
+      "Risiken und Status der Tools-Seite verstehen, integrierte Tools für das Team schalten und sehen, wer sie nutzt",
   },
   "builtin-tools": {
     title: "Integrierte Drittanbieter-Tools",

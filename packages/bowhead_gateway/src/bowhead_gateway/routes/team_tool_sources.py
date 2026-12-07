@@ -40,6 +40,7 @@ from bowhead_core.openapi_tool_source import (
     ssrf_get_text,
     tool_name_conflicts,
 )
+from bowhead_core.resource_disable_impact import TeamToolFacts, team_tool_facts, usage_summary
 from bowhead_core.resource_impact import (
     ResourceChangeIdempotencyConflict,
     ResourceImpactKeyUnavailable,
@@ -1411,9 +1412,11 @@ async def list_sources(
 ) -> dict[str, Any]:
     rows = await store.list_team_tool_sources(user.team_id, only_enabled=only_enabled)
     summaries = {}
-    offered: frozenset[tuple[str, str]] = frozenset()
+    facts = TeamToolFacts()
+    tool_usage: dict[str, dict[str, Any]] | None = {}
     if rows:
-        offered = await _builtin_helper_tools(user.team_id, store)
+        facts = await team_tool_facts(user.team_id, store)
+        tool_usage = await _connection_tool_usage(store, user.team_id, facts)
         try:
             summaries = await ResourceUsageProjectionService(str(store.db_path)).summaries(
                 team_id=user.team_id,
@@ -1435,10 +1438,13 @@ async def list_sources(
             raise HTTPException(503, {"code": "resource_usage_unavailable"}) from exc
     return {
         "items": [
-            _public(
-                row,
-                usage_summary=({**summaries[row.id].to_dict(), "builtin_helpers": _builtin_helpers(row, offered)} if row.id in summaries else None),
-            )
+            {
+                **_public(
+                    row,
+                    usage_summary=({**summaries[row.id].to_dict(), "builtin_helpers": _builtin_helpers(row, facts)} if row.id in summaries else None),
+                ),
+                "tool_usage": tool_usage.get(row.id, _NO_TOOL_USAGE) if tool_usage is not None else None,
+            }
             for row in rows
         ]
     }
@@ -1468,26 +1474,23 @@ async def list_connector_presets(
     return {"items": presets_for(mcp_licensed=licensed, oauth_callback_https=callback_https)}
 
 
-async def _builtin_helper_tools(team_id: str, store: UserStore) -> frozenset[tuple[str, str]]:
-    """``(source_id, advertised_name)`` of every Team tool built-in helpers are offered at run time.
+# A connection no Agent uses and built-in helpers are not offered.
+_NO_TOOL_USAGE: dict[str, Any] = {"team_agents": 0, "disabled_team_agents": 0, "system_agents": 0, "scheduled_tasks": 0, "builtin_helpers": False}
 
-    Built-in helpers (every built-in Agent except Lead, the configuration assistant and Coach) receive the
-    loader's tools of every enabled Team Tool source (agents/agent_runner_adapter.py, ``team_tool_bundle=None``).
-    Reading the same loader keeps the statement true: a source it yields nothing for (an OAuth source never
-    authorized, no imported operation) offers helpers nothing. A failed read states nothing rather than guess."""
-    from bowhead_core.team_tool_loader import load_team_tool_entries
 
+async def _connection_tool_usage(store: UserStore, team_id: str, facts: TeamToolFacts) -> dict[str, dict[str, Any]] | None:
+    """使用中 per connection from the Tools page's usage read (the union of its Tools); None when it cannot be read,
+    so the governance projection's own lines still show."""
     try:
-        entries, _ = await load_team_tool_entries(team_id, store)
-    except Exception:
-        logger.warning("team_tool_sources.builtin_helper_tools_failed team=%s", team_id, exc_info=True)
-        return frozenset()
-    return frozenset((entry.source_id, entry.advertised_name) for entry in entries)
+        return (await usage_summary(store.db_path, team_id, team_tools=facts))["connections"]
+    except (aiosqlite.Error, OSError):
+        logger.warning("team_tool_sources.tool_usage_failed team=%s", team_id, exc_info=True)
+        return None
 
 
 def _builtin_helpers(
     src: TeamToolSource,
-    offered: frozenset[tuple[str, str]],
+    facts: TeamToolFacts,
     *,
     operation_ref: str | None = None,
 ) -> str | None:
@@ -1496,8 +1499,8 @@ def _builtin_helpers(
     if src.status != "enabled":
         return None
     if operation_ref is not None:
-        return "can_use" if (src.id, operation_ref) in offered else None
-    return "can_use" if any(source_id == src.id for source_id, _name in offered) else None
+        return "can_use" if operation_ref in facts.helper_refs and facts.source_of.get(operation_ref) == src.id else None
+    return "can_use" if any(facts.source_of.get(ref) == src.id for ref in facts.helper_refs) else None
 
 
 @router.get("/{source_id}/usage")
@@ -1543,8 +1546,8 @@ async def get_source_usage(
     except ResourceUsageUnavailableError as exc:
         raise HTTPException(503, {"code": "resource_usage_unavailable"}) from exc
     usage = view.to_dict()
-    offered = await _builtin_helper_tools(user.team_id, store)
-    usage["summary"] = {**usage["summary"], "builtin_helpers": _builtin_helpers(src, offered, operation_ref=resource_ref)}
+    facts = await team_tool_facts(user.team_id, store)
+    usage["summary"] = {**usage["summary"], "builtin_helpers": _builtin_helpers(src, facts, operation_ref=resource_ref)}
     return usage
 
 
@@ -1796,14 +1799,18 @@ async def preview_source_impact(
             )
         except ResourceImpactKeyUnavailable as exc:
             raise _impact_http_error(exc) from exc
-    offered = await _builtin_helper_tools(user.team_id, store)
-    summary = {**view.summary.to_dict(), "builtin_helpers": _builtin_helpers(src, offered)}
+    facts = await team_tool_facts(user.team_id, store)
+    summary = {**view.summary.to_dict(), "builtin_helpers": _builtin_helpers(src, facts)}
+    tool_usage = await _connection_tool_usage(store, user.team_id, facts)
     return {
         "kind": "resource_change_impact",
         "schema_version": 1,
         "action": body.action,
         "blocking": blocking,
         "summary": summary,
+        # 使用中 as the Tools page counts it (enabled and disabled Agents apart); the projection above still decides
+        # whether the change is safe.
+        "tool_usage": tool_usage.get(source_id, _NO_TOOL_USAGE) if tool_usage is not None else None,
         "new_admission": "blocked_for_affected_agents",
         "running_execution": "future_dispatch_blocked",
         "already_sent_effect": "not_reversible",

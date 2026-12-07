@@ -15,7 +15,6 @@ from bowhead_core.space_governance import SpaceGovernanceError
 from bowhead_core.user_store import (
     User,
     UserStore,
-    WorkspaceTeamMismatchError,
 )
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -119,11 +118,19 @@ async def add_member(
 ) -> dict:
     """Grant a Space role to an existing active Team member only."""
     try:
-        await store.add_member(workspace_id=workspace_id, user_id=body.user_id, role=body.role)
-    except WorkspaceTeamMismatchError as exc:
-        raise HTTPException(409, {"code": exc.code}) from exc
+        team_management = await store.get_team_role(caller.id, caller.team_id) in {"owner", "team_admin"}
+        await store.change_managed_space_membership(
+            caller.team_id,
+            caller.id,
+            body.user_id,
+            workspace_id,
+            action="upsert",
+            role=body.role,
+            team_management=team_management,
+        )
     except SpaceGovernanceError as exc:
-        raise HTTPException(409, {"code": exc.code}) from exc
+        code = "workspace_team_mismatch" if exc.code == "inactive_member" else exc.code
+        raise HTTPException({"insufficient_role": 403, "last_workspace_admin": 422}.get(code, 409), {"code": code}) from exc
     await resolve_space_assignment_if_ready(
         request,
         store=store,
@@ -375,17 +382,18 @@ async def update_role(
     caller: User = Depends(_require_workspace_admin),  # Sprint α G9 SEC P0
     store: UserStore = Depends(_store),
 ) -> dict:
-    # followup-context-deck #2: last-admin protection. Target must be a current member (None→404, also rejecting
-    # user_ids outside this ws); never demote the last admin, leaving the workspace with zero admins and
-    # no management access (also blocks the sole admin's self-demotion).
-    target_role = await store.get_member_role(workspace_id, user_id)
-    if target_role is None:
-        raise HTTPException(404, {"code": "workspace_member_not_found"})
-    if target_role == "admin" and body.role != "admin" and await store.count_active_workspace_admins(workspace_id) <= 1:
-        raise HTTPException(422, {"code": "last_workspace_admin"})
-    ok = await store.update_member_role(workspace_id, user_id, body.role)
-    if not ok:
-        raise HTTPException(404, {"code": "workspace_member_not_found"})
+    try:
+        await store.change_managed_space_membership(
+            caller.team_id,
+            caller.id,
+            user_id,
+            workspace_id,
+            action="role",
+            role=body.role,
+            team_management=False,
+        )
+    except SpaceGovernanceError as exc:
+        raise _membership_http_error(exc) from exc
     return {"ok": True, "user_id": user_id, "new_role": body.role}
 
 
@@ -396,14 +404,21 @@ async def remove_member(
     caller: User = Depends(_require_workspace_admin),  # Sprint α G9 SEC P0
     store: UserStore = Depends(_store),
 ) -> dict:
-    # followup-context-deck #2: last-admin protection. Target must be a current member (None→404); never remove
-    # the last admin, leaving zero admins and no management access (also blocks the sole admin's self-removal).
-    target_role = await store.get_member_role(workspace_id, user_id)
-    if target_role is None:
-        raise HTTPException(404, {"code": "workspace_member_not_found"})
-    if target_role == "admin" and await store.count_active_workspace_admins(workspace_id) <= 1:
-        raise HTTPException(422, {"code": "last_workspace_admin"})
-    ok = await store.remove_member(workspace_id, user_id)
-    if not ok:
-        raise HTTPException(404, {"code": "workspace_member_not_found"})
+    try:
+        await store.change_managed_space_membership(
+            caller.team_id,
+            caller.id,
+            user_id,
+            workspace_id,
+            action="remove",
+            team_management=False,
+        )
+    except SpaceGovernanceError as exc:
+        raise _membership_http_error(exc) from exc
     return {"ok": True, "user_id": user_id}
+
+
+def _membership_http_error(error: SpaceGovernanceError) -> HTTPException:
+    code = "workspace_member_not_found" if error.code == "inactive_member" else error.code
+    status = {"workspace_member_not_found": 404, "last_workspace_admin": 422, "insufficient_role": 403}.get(code, 409)
+    return HTTPException(status, {"code": code})

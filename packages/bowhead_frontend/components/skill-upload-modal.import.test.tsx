@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderIntl } from "@/__tests__/intl-render";
 import { uploadSkill, type SkillDetailDTO } from "@/lib/api";
+import { BYTES_PER_MB } from "@/lib/format";
 import { SkillUploadModal } from "./skill-upload-modal";
 
 vi.mock("@/lib/api", () => ({ uploadSkill: vi.fn() }));
@@ -127,16 +128,22 @@ describe("关闭", () => {
 });
 
 describe("SkillUploadModal drop zone", () => {
-  it("shows distinct ZIP and unpacked limits and rejects a file over 40 MB", () => {
+  it.each(["picker", "drop"])("shows a one-byte excess over 40 MB from the %s", (source) => {
     renderIntl(<SkillUploadModal open onClose={vi.fn()} onUploaded={vi.fn()} />);
     expect(screen.getByText(/ZIP 最高 40 MB · 解压后最高 32 MB/)).toBeTruthy();
     const file = new File(["x"], "large.zip");
-    Object.defineProperty(file, "size", { value: 41 * 1024 * 1024 });
-    fireEvent.change(screen.getByTestId<HTMLInputElement>("skill-upload-file-input"), { target: { files: [file] } });
-    expect(screen.getByText(/文件超过 40 MB（当前 41.00 MB）/)).toBeTruthy();
+    Object.defineProperty(file, "size", { value: 40 * BYTES_PER_MB + 1 });
+    if (source === "picker") {
+      fireEvent.change(screen.getByTestId("skill-upload-file-input"), { target: { files: [file] } });
+    } else {
+      fireEvent.drop(screen.getByRole("button", { name: "拖到这里，或点击选择文件" }), {
+        dataTransfer: { types: ["Files"], items: [], files: [file], dropEffect: "" },
+      });
+    }
+    expect(screen.getByText(/文件超过 40 MB（当前 40\.000001 MB）/)).toBeTruthy();
   });
 
-  it("explains how to fix a Skill whose required chat text is too large", async () => {
+  it("shows the actual blocker and explains that the Skill is visible but unavailable in chat", async () => {
     const finding = {
       ...PENDING.import_report!.findings![0],
       code: "skill_chat_entry_too_large",
@@ -147,7 +154,17 @@ describe("SkillUploadModal drop zone", () => {
     const { onClose } = await upload();
     await waitFor(() => expect(screen.getByText(/对话入口和必需文本共 0.300000 MB，上限为 0.25 MB/)).toBeTruthy());
     expect(screen.getByText(/改为按需读取/)).toBeTruthy();
+    expect(screen.getByText(/对话的技能列表中可见，暂不可选/)).toBeTruthy();
+    expect(screen.queryByText(/引用了这里不存在的东西/)).toBeNull();
+    expect(screen.queryByText(/暂时无法显示具体原因/)).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("directs users to Skill details when the upload has no blocking details to show", async () => {
+    vi.mocked(uploadSkill).mockResolvedValue({ ...PENDING, import_report: null });
+    await upload();
+    expect(await screen.findByText(/暂时无法显示具体原因。请打开技能详情查看导入状态/)).toBeTruthy();
+    expect(screen.getByText(/对话的技能列表中可见，暂不可选/)).toBeTruthy();
   });
 
   it("refuses two dropped files with what to do, instead of quietly taking the first", () => {

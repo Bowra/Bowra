@@ -20,6 +20,7 @@ from bowhead_core.published_diagnostics import (
     publish_scheduled_failure,
 )
 from bowhead_core.scheduled_agent_binding import ScheduledAgentBindingError
+from bowhead_core.scheduled_job_tool import ScheduledJobCreateRefused
 from bowhead_core.scheduled_store import (
     MAX_ACTIVE_JOBS_PER_USER,
     ActiveRunExistsError,
@@ -34,13 +35,15 @@ from bowhead_core.scheduler_loop import (
 )
 from bowhead_core.space_governance import SpaceOperation
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from bowhead_gateway._entitlement_gate import require_feature_licensed, require_not_readonly
+from bowhead_gateway._entitlement_gate import feature_license_checker, require_feature_licensed, require_not_readonly
 from bowhead_gateway.access_context import AccessContextError, build_access_context
 from bowhead_gateway.public_entry_context import current_public_access_context
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from bowhead_core.scheduled_agent_binding import (
         ScheduledAgentBinding,
         ScheduledAgentBindingSeed,
@@ -63,9 +66,9 @@ def _coded_failure(status_code: int, code: str) -> HTTPException:
     return HTTPException(status_code, detail=detail)
 
 
-async def _refuse_trial_anchor(request: Request, anchor_session_id: str | None) -> None:
+async def _refuse_trial_anchor(app: FastAPI, anchor_session_id: str | None) -> None:
     """A schedule runs the released Agent, never the draft an Owner trial chats with (trial-tech-design §5)."""
-    store = getattr(request.app.state, "session_store", None)
+    store = getattr(app.state, "session_store", None)
     if not anchor_session_id or store is None:
         return
     from bowhead_core.agent_owner_trial import session_is_owner_trial
@@ -269,14 +272,23 @@ async def _require_workspace_access(
     workspace_id: str,
     operation: SpaceOperation,
 ) -> None:
-    user_store = getattr(request.app.state, "user_store", None)
+    await _require_space_access(request.app, _user_id(request), workspace_id, operation)
+
+
+async def _require_space_access(
+    app: FastAPI,
+    user_id: str,
+    workspace_id: str,
+    operation: SpaceOperation,
+) -> None:
+    user_store = getattr(app.state, "user_store", None)
     if user_store is None:
         return
     try:
         await build_access_context(
             user_store=user_store,
-            access_store=getattr(request.app.state, "access_control_store", None),
-            user_id=_user_id(request),
+            access_store=getattr(app.state, "access_control_store", None),
+            user_id=user_id,
             workspace_id=workspace_id,
             operation=operation,
         )
@@ -320,7 +332,7 @@ async def _owned_job(
     return job
 
 
-async def _bind_recipe_ref(request: Request, raw: dict[str, Any] | None, *, user_id: str) -> str | None:
+async def _bind_recipe_ref(app: FastAPI, raw: dict[str, Any] | None, *, user_id: str) -> str | None:
     """把请求里的 recipe_ref 过绑定单点，返回要落库的 JSON（None = 不绑/解绑）。
 
     校验、flag 闸、可绑性判定全在 ``workflow_binding.validate_and_bind`` —— 路由、对话工具、
@@ -334,7 +346,7 @@ async def _bind_recipe_ref(request: Request, raw: dict[str, Any] | None, *, user
     from bowhead_core.user_store import TeamSkillStoreAdapter
     from bowhead_core.workflow_binding import WorkflowBindingError, validate_and_bind
 
-    app_state = request.app.state
+    app_state = app.state
     user_store = getattr(app_state, "user_store", None)
     team_id = None
     if user_store is not None:
@@ -416,7 +428,7 @@ async def _stored_recipe_check(
 
 
 async def _prepare_agent_binding(
-    request: Request,
+    app: FastAPI,
     recipe_ref: str | None,
     *,
     user_id: str,
@@ -429,7 +441,7 @@ async def _prepare_agent_binding(
     parsed = parse_ref(recipe_ref)
     if parsed is None or parsed["form"] != FORM_TEAM_SUBAGENT:
         return None
-    user_store = getattr(request.app.state, "user_store", None)
+    user_store = getattr(app.state, "user_store", None)
     if user_store is None:
         raise _coded_failure(
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -712,28 +724,54 @@ async def create_job(
     # fallback used by _user_id), so in local an team-less/dev caller is denied (SEC-8). 101 saas = no-op.
     _feat: None = Depends(require_feature_licensed("scheduling")),
 ) -> ScheduledJobDTO:
+    job = await create_owner_job(request.app, user_id=_user_id(request), body=body)
+    return _job_to_dto(
+        job,
+        agent_binding=await _read_agent_binding(store, job.id),
+    )
+
+
+async def create_owner_job(app: FastAPI, *, user_id: str, body: ScheduledJobCreateDTO) -> ScheduledJob:
+    """Create a scheduled job for its owner: the one creation path for every entry point.
+
+    The Scheduled tasks page's create route and Lead's ``scheduled_job_create`` both call this, so a
+    job stores the same facts whichever way it was made: Space write access, the scheduling licence of
+    the Space's Team, the owner's current Datarc workspace and the request's public entry as snapshots,
+    and a validated workflow binding. Raises the coded ``HTTPException`` the route returns.
+    """
+    store: ScheduledJobStore | None = getattr(app.state, "scheduled_store", None)
+    if store is None:
+        raise _coded_failure(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "scheduled_store_unavailable",
+        )
     _validate_cron(body.cron)
-    await _require_workspace_access(
-        request,
+    await _require_space_access(
+        app,
+        user_id,
         body.workspace_id,
         SpaceOperation.WRITE,
     )
-    await _refuse_trial_anchor(request, body.anchor_session_id)
+    await _refuse_trial_anchor(app, body.anchor_session_id)
     # Batch 2/c9 (PRD §3.9 decision 10): per-user mode **snapshots at creation** the owner's current Datarc
     # workspace into the job, explicitly fixing the routine's data domain so it cannot drift with owner preferences.
     _snapshot_ws: str | None = None
 
     try:
-        _umem = getattr(request.app.state, "user_memory_store", None)
+        _umem = getattr(app.state, "user_memory_store", None)
         from bowhead_core.datarc_selection import DatarcPreferenceScope
 
         from bowhead_gateway.datarc_context import resolve_team_datarc_binding
 
-        source_space = await request.app.state.user_store.get_workspace(body.workspace_id)
+        source_space = await app.state.user_store.get_workspace(body.workspace_id)
         source_team = source_space.get("team_id") if source_space else None
-        binding = await resolve_team_datarc_binding(request, source_team)
+        # The route's dependency checks the caller's Team; Lead's tool has no route, so the
+        # Space's Team is checked here for every entry point.
+        if source_team and not await feature_license_checker(app, "scheduling")(source_team):
+            raise _coded_failure(status.HTTP_403_FORBIDDEN, "feature_unlicensed")
+        binding = await resolve_team_datarc_binding(app, source_team)
         _chosen = (
-            await _umem.get_datarc_workspace(_user_id(request), DatarcPreferenceScope(binding.team_id, binding.connection_id))
+            await _umem.get_datarc_workspace(user_id, DatarcPreferenceScope(binding.team_id, binding.connection_id))
             if _umem is not None and binding is not None
             else None
         )
@@ -741,10 +779,8 @@ async def create_job(
         public_context = current_public_access_context()
         public_entry_id = public_context.entry_id if public_context else None
         if public_entry_id:
-            public_entry_store = getattr(request.app.state, "public_entry_store", None)
-            user_store = getattr(request.app.state, "user_store", None)
-            workspace = await user_store.get_workspace(body.workspace_id) if user_store is not None else None
-            team_id = workspace.get("team_id") if workspace else None
+            public_entry_store = getattr(app.state, "public_entry_store", None)
+            team_id = source_team
             try:
                 entry = await public_entry_store.get(public_entry_id) if public_entry_store is not None else None
             except Exception:
@@ -752,14 +788,14 @@ async def create_job(
                 entry = None
             if entry is None or entry.status != "active" or entry.team_id != team_id:
                 public_entry_id = None
-        _recipe_ref = await _bind_recipe_ref(request, body.recipe_ref, user_id=_user_id(request))
+        _recipe_ref = await _bind_recipe_ref(app, body.recipe_ref, user_id=user_id)
         _agent_binding = await _prepare_agent_binding(
-            request,
+            app,
             _recipe_ref,
-            user_id=_user_id(request),
+            user_id=user_id,
         )
         job = await store.create(
-            user_id=_user_id(request),
+            user_id=user_id,
             workspace_id=body.workspace_id,
             name=body.name,
             cron=body.cron,
@@ -795,8 +831,6 @@ async def create_job(
             "scheduled_job_create_failed",
         ) from exc
     # #126 Step 2: calculate next_run_at on creation for immediate scheduler pickup (interpret cron in job.tz).
-    from datetime import datetime
-
     nxt = next_run_for_job(body.cron, body.tz, datetime.now(tz=UTC))
     if nxt is not None:
         try:
@@ -812,10 +846,64 @@ async def create_job(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "scheduled_job_create_failed",
             ) from exc
-    return _job_to_dto(
-        job,
-        agent_binding=await _read_agent_binding(store, job.id),
-    )
+    return job
+
+
+def _refusal_code(detail: Any) -> str:
+    if isinstance(detail, dict):
+        nested = detail.get("error")
+        code = nested.get("code") if isinstance(nested, dict) else detail.get("code")
+        if isinstance(code, str) and code:
+            return code
+    return "scheduled_job_create_failed"
+
+
+def scheduled_job_creator(app: FastAPI) -> Callable[..., Awaitable[ScheduledJob]]:
+    """Bind ``create_owner_job`` for Lead's ``scheduled_job_create`` (``ToolContext.scheduled_job_creator``).
+
+    A refusal becomes ``ScheduledJobCreateRefused`` with the code and catalog text the page shows
+    for it; the text is English because the model relays it in the user's language.
+    """
+
+    def _refused(code: str) -> ScheduledJobCreateRefused:
+        catalog = getattr(app.state, "error_catalog", None)
+        message = catalog.render(code, "en-US") if catalog is not None else code
+        return ScheduledJobCreateRefused(code, message)
+
+    async def create(
+        *,
+        user_id: str,
+        workspace_id: str,
+        name: str,
+        cron: str,
+        query: str,
+        tz: str,
+        session_strategy: str,
+        notify_channels: dict[str, Any],
+        recipe_ref: dict[str, Any] | None,
+    ) -> ScheduledJob:
+        try:
+            body = ScheduledJobCreateDTO(
+                name=name,
+                cron=cron,
+                query=query,
+                workspace_id=workspace_id,
+                tz=tz,
+                session_strategy=session_strategy,
+                notify_channels=notify_channels,
+                recipe_ref=recipe_ref,
+            )
+        except ValidationError as exc:
+            fields = sorted({str(err["loc"][0]) for err in exc.errors() if err.get("loc")})
+            refusal = _refused("scheduled_job_create_failed")
+            refusal.message = f"{refusal.message} Invalid fields: {', '.join(fields) or 'unknown'}."
+            raise refusal from exc
+        try:
+            return await create_owner_job(app, user_id=user_id, body=body)
+        except HTTPException as exc:
+            raise _refused(_refusal_code(exc.detail)) from exc
+
+    return create
 
 
 @router.get("/bindable-workflows", response_model=BindableWorkflowListDTO)
@@ -1030,10 +1118,10 @@ async def patch_job(
     )
     if body.cron is not None:
         _validate_cron(body.cron)
-    await _refuse_trial_anchor(request, body.anchor_session_id)
+    await _refuse_trial_anchor(request.app, body.anchor_session_id)
     # Binding changes share create's single validation entry. ⚠ Omitting this means DTO accepts recipe_ref but server
     # silently drops it: edit-page rebinding/unbinding/reconfirmation all fail while FE appears successful.
-    _recipe_ref = await _bind_recipe_ref(request, body.recipe_ref, user_id=_user_id(request))
+    _recipe_ref = await _bind_recipe_ref(request.app, body.recipe_ref, user_id=_user_id(request))
     effective_recipe_ref = job.recipe_ref if body.recipe_ref is None else (_recipe_ref or None)
     from bowhead_core.workflow_binding import FORM_TEAM_SUBAGENT, parse_ref
 
@@ -1044,7 +1132,7 @@ async def patch_job(
     # bound_sha reject the newly confirmed release on this PATCH or next fire.
     if body.status == "active" and body.recipe_ref is None and effective_parsed is not None and effective_parsed["form"] == FORM_TEAM_SUBAGENT:
         _recipe_ref = await _bind_recipe_ref(
-            request,
+            request.app,
             {
                 "form": FORM_TEAM_SUBAGENT,
                 "id_or_name": effective_parsed["id_or_name"],
@@ -1056,7 +1144,7 @@ async def patch_job(
     _agent_binding = None
     if body.recipe_ref is not None or body.status == "active":
         _agent_binding = await _prepare_agent_binding(
-            request,
+            request.app,
             effective_recipe_ref,
             user_id=_user_id(request),
         )

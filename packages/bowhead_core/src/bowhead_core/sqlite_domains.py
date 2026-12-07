@@ -456,6 +456,8 @@ DOMAIN_TABLES: dict[str, tuple[str, ...]] = {
         "design_flatten_exports",
         "file_retention_state",
         "member_storage_reservations",
+        "process_files",
+        "turn_file_settlements",
     ),
     "notifications": (
         "notification_deliveries",
@@ -477,6 +479,8 @@ TABLE_DOMAINS = {table: domain for domain, tables in DOMAIN_TABLES.items() for t
 # earlier revision does not have them yet.
 APPENDED_TABLES: dict[str, tuple[str, str]] = {
     "member_storage_reservations": ("content", "0242_member_storage"),
+    "process_files": ("content", "0250_process_files"),
+    "turn_file_settlements": ("content", "0250_process_files"),
     "kb_matrix_cell_events": ("matrix", "0240_matrix_cell_events"),
     "kb_knowledge_bases": ("files", "0239_knowledge_bases"),
     "kb_knowledge_base_members": ("files", "0239_knowledge_bases"),

@@ -15,6 +15,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { CapabilityLink } from "@/components/capabilities/capability-link";
 import { teamSettingsPath } from "@/lib/team-settings-paths";
+import { toolsPageHref } from "@/lib/connections-paths";
 import type { AgentAuthoringPluginLockedReason, AgentAuthoringPluginSection, AgentAuthoringSkill } from "@/lib/agents-api";
 import { authoringSkillDescription, authoringSkillTitle } from "@/lib/skills-meta";
 import { toolDisplay } from "@/lib/tool-display";
@@ -171,7 +172,10 @@ function PluginReason({ plugin, checked }: { plugin: PickerPlugin; checked: bool
   const needsEmailService = plugin.lockedReason === "not_ready" && Boolean(plugin.unavailableTools?.includes("send_email"));
   const href = needsEmailService
     ? teamSettingsPath("email-service")
-    : plugin.lockedReason === "not_ready" || plugin.lockedReason === "tools_disabled_by_team" ? "/capabilities/tools/" : "/capabilities/plugins/";
+    // One Tool to set up opens its details; otherwise the Tools page lists the ones in that state.
+    : plugin.lockedReason === "not_ready"
+      ? toolsPageHref(plugin.unavailableTools?.length === 1 ? { tool: plugin.unavailableTools[0] } : { state: "needs_setup" })
+      : plugin.lockedReason === "tools_disabled_by_team" ? toolsPageHref({ state: "team_off" }) : "/capabilities/plugins/";
   return (
     <small className={styles.reason}>
       {needsEmailService ? t("reason_email_service_missing") : t(`reason_${plugin.lockedReason}`)}

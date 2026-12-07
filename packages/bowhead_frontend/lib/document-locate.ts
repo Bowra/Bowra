@@ -67,8 +67,9 @@ function itemsOf(pages: ReadonlyArray<LocatePage>): Item[][] {
     for (const raw of page.items) {
       if (!("str" in raw) || typeof raw.str !== "string" || !raw.str) continue;
       const [a, b, c, d, e, f] = Array.from(raw.transform);
-      // Rotated or skewed text is not body text of a Word page; it would only confuse the line rule.
-      if (Math.abs(b) > 1e-3 || Math.abs(c) > 1e-3 || a <= 0 || d <= 0) continue;
+      // Rotated text (a watermark) is not body text of a Word page; it would only confuse the line rule. Slanted text
+      // is: LibreOffice draws italics of a CJK font without an italic face as an oblique on the same baseline (c ≠ 0).
+      if (Math.abs(b) > 1e-3 || a <= 0 || d <= 0) continue;
       const fontSize = raw.height || d;
       const baseline = page.height - f;
       out.push({

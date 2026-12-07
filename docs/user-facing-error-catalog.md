@@ -671,6 +671,9 @@ Disclosure levels are `public-neutral` (anonymous, without confirming another su
 
 <!-- ERROR_CATALOG_TABLE_END -->
 
+| `file_cleaned_up` | 无法打开 {filename}：这是任务过程中的中间文件，已在任务结束 24 小时后清理。 | Can't open {filename}: it was an intermediate file of a task and was removed 24 hours after the task ended. | authenticated | Files / Management | page-mapped |
+| `file_cleaned_up_with_result` | 无法打开 {filename}：这是任务过程中的中间文件，已在任务结束 24 小时后清理。请打开这次任务的最终文件 {result_filename}。 | Can't open {filename}: it was an intermediate file of a task and was removed 24 hours after the task ended. Open the task's final file, {result_filename}. | authenticated | Files / Management | page-mapped |
+
 ## Diagnostic disclosure policies
 
 <!-- ERROR_DIAGNOSTIC_POLICY_TABLE_START -->

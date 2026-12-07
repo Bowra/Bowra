@@ -191,8 +191,8 @@ class TeamPluginStore:
                 row = await cursor.fetchone()
             if row is None:
                 raise TeamPluginError("capability_not_found")
-            if row["status"] != "active":
-                raise TeamPluginError("capability_disabled")
+            # A disabled Plugin can be edited (plugins page D5): the new revision waits until someone turns it on,
+            # and the save leaves its status alone.
             if int(row["row_version"]) != expected_row_version:
                 raise TeamPluginError("capability_version_conflict")
             revision = int(row["current_revision"]) + 1
@@ -350,7 +350,90 @@ class TeamPluginStore:
             "tool_refs": [str(item["resource_ref"]) for item in resources if item["kind"] == "tool"],
             "skill_grants": [json.loads(str(item["grant_json"])) for item in resources if item["kind"] == "skill"],
             "agent_count": agent_count,
+            # When the Plugin was created and who saved the current revision (a user id; routes add the name).
+            "created_at": str(row["created_at"]),
+            "revision_created_at": str(details["created_at"]),
+            "revision_created_by": str(details["created_by"]) if details["created_by"] is not None else None,
         }
+
+    async def revisions(self, team_id: str, plugin_id: str, *, before: int | None = None, limit: int = 10) -> dict[str, Any] | None:
+        """Saved revisions newest first, each compared with the one before it; None when the Plugin is not in the team.
+
+        Status changes never write a revision. A Skill grant's revision is a content hash, so an updated Skill is
+        reported by id only.
+        """
+        async with open_shared_ctx(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute("SELECT current_revision FROM team_capability WHERE team_id=? AND id=?", (team_id, plugin_id)) as cursor:
+                found = await cursor.fetchone()
+            if found is None:
+                return None
+            current = int(found["current_revision"])
+            upper = current + 1 if before is None else min(before, current + 1)
+            # One extra row: the base the oldest shown revision is compared with, and whether older ones exist.
+            async with db.execute(
+                """SELECT revision,name,description,content_hash,created_by,created_at FROM team_capability_revision
+                   WHERE capability_id=? AND revision<? ORDER BY revision DESC LIMIT ?""",
+                (plugin_id, upper, limit + 1),
+            ) as cursor:
+                rows = list(await cursor.fetchall())
+            numbers = [int(item["revision"]) for item in rows]
+            contents: dict[int, tuple[set[str], dict[str, str]]] = {number: (set(), {}) for number in numbers}
+            if numbers:
+                marks = ",".join("?" for _ in numbers)
+                async with db.execute(
+                    f"SELECT revision,kind,resource_ref,grant_json FROM team_capability_resource WHERE capability_id=? AND revision IN ({marks})",  # noqa: S608 — placeholders only
+                    (plugin_id, *numbers),
+                ) as cursor:
+                    for item in await cursor.fetchall():
+                        tools, skills = contents[int(item["revision"])]
+                        if item["kind"] == "tool":
+                            tools.add(str(item["resource_ref"]))
+                        else:
+                            skills[str(item["resource_ref"])] = str(item["grant_json"])
+        shown = rows[:limit]
+        items = []
+        for index, item in enumerate(shown):
+            number = int(item["revision"])
+            previous = rows[index + 1] if index + 1 < len(rows) else None
+            items.append(
+                {
+                    "revision": number,
+                    "current": number == current,
+                    "created_at": str(item["created_at"]),
+                    "created_by": str(item["created_by"]) if item["created_by"] is not None else None,
+                    "name": str(item["name"]),
+                    "change": _revision_change(item, contents[number], previous, contents.get(int(previous["revision"])) if previous else None),
+                }
+            )
+        older = len(rows) > limit
+        return {"items": items, "next_before": int(shown[-1]["revision"]) if older and shown else None}
+
+
+def _revision_change(
+    row: Mapping[str, Any],
+    contents: tuple[set[str], dict[str, str]],
+    previous: Mapping[str, Any] | None,
+    previous_contents: tuple[set[str], dict[str, str]] | None,
+) -> dict[str, Any]:
+    """What one saved revision changed against the one before it (the Plugin page's change history)."""
+    tools, skills = contents
+    if previous is None or previous_contents is None:
+        return {"kind": "created", "tools": len(tools), "skills": len(skills)}
+    if str(row["content_hash"]) == str(previous["content_hash"]):
+        return {"kind": "unchanged"}
+    old_tools, old_skills = previous_contents
+    return {
+        "kind": "changed",
+        "tools_added": sorted(tools - old_tools),
+        "tools_removed": sorted(old_tools - tools),
+        "skills_added": sorted(set(skills) - set(old_skills)),
+        "skills_removed": sorted(set(old_skills) - set(skills)),
+        # Same Skill, different stored grant: a newer approved revision or other permissions.
+        "skills_updated": sorted(skill for skill in set(skills) & set(old_skills) if skills[skill] != old_skills[skill]),
+        "renamed_from": str(previous["name"]) if str(previous["name"]) != str(row["name"]) else None,
+        "description_changed": str(previous["description"]) != str(row["description"]),
+    }
 
 
 async def expand_plugins_conn(

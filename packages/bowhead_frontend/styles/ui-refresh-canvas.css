@@ -1302,9 +1302,6 @@
 :root:root .results-report-object-toolbar[data-phone-reading="true"] > span:first-child {
   display: none;
 }
-:root:root .v2-ws-right[data-phone-reading-bar="true"] > .v2-ws-right-head {
-  display: none;
-}
 :root:root .results-report-object-toolbar[data-phone-reading="true"] {
   flex-wrap: wrap;
   row-gap: 0;
@@ -1607,8 +1604,8 @@
     .results-nav-footer button,
     .results-explorer-state button,
     .result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
-    .result-file-viewer .artifact-content-toolbar button,
-    .result-file-viewer .safe-html-preview-status button,
+    .result-file-viewer .artifact-content-toolbar button:where(:not(.ui-icon-btn)),
+    .result-file-viewer .safe-html-preview-status button:where(:not(.ui-icon-btn)),
     .result-file-viewer .artifact-recovery-actions a,
     .result-file-viewer .artifact-recovery-actions button,
     .code-run-actions button,
@@ -1643,8 +1640,8 @@
     .results-nav-footer button,
     .results-explorer-state button,
     .result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
-    .result-file-viewer .artifact-content-toolbar button,
-    .result-file-viewer .safe-html-preview-status button,
+    .result-file-viewer .artifact-content-toolbar button:where(:not(.ui-icon-btn)),
+    .result-file-viewer .safe-html-preview-status button:where(:not(.ui-icon-btn)),
     .result-file-viewer .artifact-recovery-actions a,
     .result-file-viewer .artifact-recovery-actions button,
     .code-run-actions button,
@@ -1658,8 +1655,8 @@
     .results-nav-footer button,
     .results-explorer-state button,
     .result-file-viewer .artifact-viewer-actions :is(a, button):where(:not(.settings-button)),
-    .result-file-viewer .artifact-content-toolbar button,
-    .result-file-viewer .safe-html-preview-status button,
+    .result-file-viewer .artifact-content-toolbar button:where(:not(.ui-icon-btn)),
+    .result-file-viewer .safe-html-preview-status button:where(:not(.ui-icon-btn)),
     .result-file-viewer .artifact-recovery-actions a,
     .result-file-viewer .artifact-recovery-actions button,
     .code-run-actions button,
@@ -1682,14 +1679,13 @@
   width: 14px;
   height: 14px;
 }
-/* Code run primary action: accent text on the secondary fill (legacy uses !important accent border/text). The result toolbar's
- * one emphasized action is the shared Button / ButtonLink `variant="accent"` (components/canvas/result-object-actions.tsx). */
-:root:root .code-run-actions button.primary {
+/* Keep the code output action accented through the secondary button's hover styles. */
+:root:root .code-run-actions button.code-run-open-output {
   border-color: transparent !important;
   color: var(--c-accent-text) !important;
   font-weight: 600 !important;
 }
-.shared-html-page {
+:root:root .shared-html-page {
   padding: clamp(12px, 2vw, 28px);
 }
 /* ⋯ more actions: square icon button with a 16 glyph */
@@ -1753,6 +1749,132 @@
   padding: 12px 0 0;
   background: transparent;
 }
+
+/* The Results pane and the full-view panel each allocate space below their own chrome. */
+:root:root .results-body--artifact:has(> .results-object-surface--artifact .artifact-viewer--results),
+:root:root .results-object-surface--artifact:has(> .result-file-viewer > .artifact-viewer--results),
+:root:root .result-file-viewer.standalone:has(> .artifact-viewer--results),
+:root:root .artifact-viewer--results,
+:root:root .artifact-viewer--results > .artifact-viewer-modal-body {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+:root:root .results-object-surface--artifact:has(> .result-file-viewer > .artifact-viewer--results),
+:root:root .result-file-viewer.standalone:has(> .artifact-viewer--results),
+:root:root .artifact-viewer--results:not(.artifact-viewer-modal-panel) {
+  flex: 1;
+}
+:root:root .results-body--artifact:has(> .results-object-surface--artifact .artifact-viewer--results),
+:root:root .result-file-viewer.standalone:has(> .artifact-viewer--results),
+:root:root .artifact-viewer--results > .artifact-viewer-modal-body {
+  overflow: hidden;
+}
+:root:root .results-object-surface--artifact > .results-return-context,
+:root:root .result-file-viewer.standalone:has(> .artifact-viewer--results) > :not(.artifact-viewer--results),
+:root:root .artifact-viewer--results > .artifact-viewer-head {
+  flex-shrink: 0;
+}
+:root:root .artifact-viewer--results .artifact-viewer-body {
+  block-size: auto;
+  min-block-size: 0;
+  max-block-size: none;
+}
+:root:root .artifact-viewer--results .artifact-viewer-body:focus-visible {
+  outline: 2px solid var(--c-focus, var(--c-accent));
+  outline-offset: -2px;
+}
+
+/* Let the row grid scroll under its sticky headers while the outer controls stay in view. */
+:root:root .artifact-viewer--results :is(
+  .artifact-viewer-body:has(> :is(.artifact-viewer-rows, .artifact-workbook-preview)),
+  .artifact-workbook-preview,
+  .artifact-viewer-rows
+) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: hidden;
+}
+:root:root .artifact-viewer--results .artifact-table-scroll {
+  min-block-size: 0;
+  max-block-size: none;
+}
+:root:root .artifact-viewer--results :is(
+  .artifact-table-head,
+  .artifact-sheet-tabs,
+  .artifact-viewer-body > .artifact-viewer-footnote
+) {
+  flex-shrink: 0;
+}
+
+/* Media and HTML use the remaining space after their controls and status rows. */
+:root:root .artifact-viewer--results :is(
+  .artifact-viewer-body:has(> .artifact-image-preview),
+  .artifact-image-preview,
+  .artifact-image-stage,
+  .video-artifact-preview,
+  .video-artifact-stage,
+  .safe-html-preview,
+  .safe-html-preview-frame
+) {
+  flex: 1;
+  block-size: auto;
+  min-block-size: 0;
+}
+:root:root .artifact-viewer--results :is(.artifact-viewer-body:has(> .artifact-image-preview), .artifact-image-preview) {
+  display: flex;
+  flex-direction: column;
+}
+:root:root .artifact-viewer--results :is(.artifact-image-stage, .video-artifact-stage) {
+  aspect-ratio: auto;
+}
+:root:root .artifact-viewer--results .artifact-image-stage {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+:root:root .artifact-viewer--results .artifact-image-stage.fit img {
+  max-block-size: 100%;
+}
+:root:root .artifact-viewer--results :is(
+  .artifact-image-preview > .artifact-content-toolbar,
+  .video-artifact-meta,
+  .safe-html-preview-status,
+  .safe-html-preview-hint
+) {
+  flex-shrink: 0;
+}
+
+/* HTML Fit width (results toolbar design D4; html-preview-mode.tsx): the stage takes the frame's place in the flex
+ * chain. Fitted, the frame is lifted out of the flow, laid out at 1280px and scaled to the stage; its height is the
+ * stage's divided by the scale, so the scaled page fills the stage. */
+:root:root .safe-html-fit-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* Outside a Results pane nothing else sizes the stage once the frame leaves the flow: keep the frame's floor. */
+:root:root .safe-html-fit-stage[data-fitted="true"] {
+  min-height: 360px;
+  overflow: hidden;
+}
+:root:root .artifact-viewer--results .safe-html-fit-stage[data-fitted="true"] {
+  min-height: 0;
+}
+:root:root .safe-html-fit-stage[data-fitted="true"] > .safe-html-preview-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  flex: none;
+  width: 1280px;
+  height: calc(100% / var(--html-fit-scale));
+  min-height: 0;
+  transform: scale(var(--html-fit-scale));
+  transform-origin: 0 0;
+}
+
 /* Content frames: one hairline frame, r3 */
 :root:root
   :is(
@@ -1787,16 +1909,20 @@
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
-:root:root .result-file-viewer .artifact-content-toolbar button {
+:root:root .result-file-viewer .artifact-content-toolbar button:where(:not(.ui-icon-btn)) {
   min-height: var(--control-h-sm);
   padding: 0 10px;
   border-radius: var(--r-1);
   font-size: var(--fs-sm);
 }
-:root:root .result-file-viewer .artifact-content-toolbar button.active {
+:root:root .result-file-viewer .artifact-content-toolbar button:where(:not(.ui-icon-btn)).active {
   background: var(--c-accent-soft);
   color: var(--c-accent-text);
   font-weight: 600;
+}
+/* Column chooser: the shared Disclosure's panel floats over the table (globals.css) instead of pushing it down. */
+:root:root .artifact-column-chooser > .ui-disclosure__panel {
+  margin-top: 0;
 }
 :root:root .result-file-viewer .artifact-text-toolbar input {
   min-height: var(--control-h-sm);
@@ -1814,9 +1940,9 @@
     inset 0 0 0 1px var(--c-focus, var(--c-accent)),
     0 0 0 3px var(--c-accent-soft);
 }
-/* Status rows inside the frame (safe-HTML status, page count, workbook notice) and footnotes: 12 system font ink-3, hairlines */
+/* Status rows inside the frame (safe-HTML status, page count) and footnotes: 12 system font ink-3, hairlines */
 :root:root
-  :is(.result-file-viewer .safe-html-preview-status, .result-file-viewer .artifact-document-status, .result-file-viewer .artifact-workbook-notice) {
+  :is(.result-file-viewer .safe-html-preview-status, .result-file-viewer .artifact-document-status) {
   border-bottom: var(--hairline) solid var(--c-separator);
   background: transparent;
   color: var(--c-ink-3);
@@ -1824,7 +1950,7 @@
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
-:root:root .result-file-viewer .safe-html-preview-status button {
+:root:root .result-file-viewer .safe-html-preview-status button:where(:not(.ui-icon-btn)) {
   min-height: var(--control-h-sm);
   margin-left: auto;
   padding: 0 10px;
@@ -1939,7 +2065,7 @@
 :root:root .result-file-viewer--compact .artifact-viewer > .artifact-viewer-body {
   padding-inline: 12px;
 }
-.result-file-details-note {
+:root:root .result-file-details-note {
   margin: 10px 12px 4px;
   color: var(--c-ink-3);
   font: var(--fs-sm) var(--font-control);
@@ -1987,6 +2113,11 @@
 
 /* ── R8 · Code runs: one hairline card per run (r3, no shadow), plain head, meta 12 system font; outputs are filled file chips;
  * run details a ghost disclosure. Running / failed runs keep a status edge. ── */
+/* The code page keeps its inset when the pane fills the window (desktop maximize, phone Results): there
+ * `.canvas-maxed .v2-ws-right-body` clears the body padding, and the intro text sat on the screen edge. */
+:root:root .v2-ws-right-body.results-body--code {
+  padding: var(--space-4);
+}
 :root:root .code-result-intro h3 {
   font-family: var(--font-control);
   font-size: var(--fs-dialog-title);
@@ -2056,9 +2187,8 @@
   background: var(--c-fill-1);
   color: var(--c-ink);
 }
-:root:root .code-run-details > summary:focus-visible {
-  outline: 2px solid var(--c-focus, var(--c-accent));
-  outline-offset: 2px;
+:root:root .code-run-details > .ui-disclosure__panel {
+  margin-top: 0;
 }
 :root:root :is(.code-run-details dt, .code-run-stdout > strong, .code-run-pending) {
   color: var(--c-ink-3);
@@ -2102,7 +2232,8 @@
 /* ═══ Narrow desktop layout (docs/sprints/narrow-desktop-layout-2026-11-24, design §4): measured priority overflow ═══
  * lib/use-toolbar-fit.ts writes `data-fit` tokens on the desktop report toolbar, first to last: a transient
  * mode row (`mode-status` / `mode-edit`), then trust-short, export-icon, edit-icon, figures-short,
- * export-menu, share-menu. Nothing is clipped; compressed items keep their full label as visually hidden text. */
+ * export-menu, share-menu, title-shrink. Nothing is clipped; compressed items keep their full label as visually hidden
+ * text, and the truncated title keeps its full text as its tooltip. */
 :root:root .results-report-unified-toolbar > .results-report-source-summary {
   flex: 0 1 auto;
 }
@@ -2138,6 +2269,14 @@
 :root:root .results-report-unified-toolbar[data-fit~="export-menu"] .ws-menu-wrap:has(> .ws-export),
 :root:root .results-report-unified-toolbar[data-fit~="share-menu"] .results-report-share {
   display: none;
+}
+/* Last step: the title takes no width of its own when the row breaks into lines (a wrapping row breaks before anything
+ * shrinks), grows back up to its full width, and truncates down to the title's 96px minimum (results toolbar design D6).
+ * `.v2-ws-right-head` outranks the Results head context's own `flex: 0 1 auto` (results-list.module.css). */
+:root:root .v2-ws-right-head.results-report-unified-toolbar[data-fit~="title-shrink"] > .results-head-context {
+  flex: 1 1 0;
+  min-width: auto;
+  max-width: max-content;
 }
 /* Mode row: a flex line break, then the writing hint and the active mode group share the second row. */
 :root:root .results-report-unified-toolbar:is([data-fit~="mode-status"], [data-fit~="mode-edit"])::after {

@@ -28,7 +28,7 @@ const TABLES: ReadonlyArray<[name: string, file: string, selector: RegExp]> = [
   ["Feishu linkage table (hooks)", "styles/ui-refresh-pages-settings.css", /\.ui-integ-linkage-table/],
   ["team operations table", "components/settings/team-operations.module.css", /^\.table (th|td)$/],
   ["presentation inspector grid", "components/canvas/presentation-edit/presentation-editor.module.css", /^\.grid(Frame)?( |$)/],
-  ["Skills description tables", "styles/skills-settings.css", /\.dmd (th|td)$/],
+  ["Skills description tables", "components/skill-drawer.module.css", /\.markdown (th|td)$/],
 ];
 
 function tableRules(file: string, selector: RegExp) {

@@ -4,7 +4,7 @@
  * SkillImportFindings — package inventory display (shared by upload receipt/settings drawer).
  *
  * Match Claude Design (docs/sprints/skill-import-adaptation-2026-09-08, batch 3):
- * blockers first with distinct backgrounds, collapsed hints afterward. Must render inside `.sset` (styles/skills-settings.css).
+ * blockers first with distinct backgrounds, collapsed hints afterward. Styles: skill-import-findings.module.css.
  *
  * Server tech-design §3.3: severity has red/yellow only. **Red blocks activation, yellow does not**;
  * yellow starts collapsed and does not urge action. Truncated findings permit only at-least-N counts.
@@ -14,6 +14,10 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import type { SkillImportFinding, SkillImportReport } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+import styles from "./skill-import-findings.module.css";
 
 const MAX_RED_SHOWN = 3;
 const MAX_YELLOW_SHOWN = 2;
@@ -37,13 +41,13 @@ function whereLabel(f: SkillImportFinding): string {
 function FindingRow({ f, locale }: { f: SkillImportFinding; locale: string }) {
   const t = useTranslations("skill_import");
   return (
-    <div className={`imp-row${f.severity === "red" ? " red" : ""}`}>
-      <span className={`imp-sev ${f.severity === "red" ? "red" : "yel"}`}>
+    <div className={`${styles.row}${f.severity === "red" ? ` ${styles.blocking}` : ""}`} data-severity={f.severity}>
+      <Badge tone={f.severity === "red" ? "danger" : "warning"} size="sm" className={styles.severity}>
         {f.severity === "red" ? t("sev_red") : t("sev_yellow")}
-      </span>
-      <div className="imp-main">
-        <div className="imp-msg">{findingMessage(f, locale, t)}</div>
-        <div className="imp-where">{whereLabel(f)}</div>
+      </Badge>
+      <div className={styles.main}>
+        <div className={styles.message}>{findingMessage(f, locale, t)}</div>
+        <div className={styles.where}>{whereLabel(f)}</div>
       </div>
     </div>
   );
@@ -72,7 +76,7 @@ export function SkillImportFindings({
     ? 0
     : reds.length - shownReds.length + (yellows.length - shownYellows.length);
   return (
-    <div className="imp-list">
+    <div className={styles.list} data-testid="skill-import-findings">
       {shownReds.map((f) => (
         <FindingRow key={f.id} f={f} locale={locale} />
       ))}
@@ -80,10 +84,12 @@ export function SkillImportFindings({
         <FindingRow key={f.id} f={f} locale={locale} />
       ))}
       {hidden ? (
-        <button type="button" className="imp-more" onClick={() => setExpanded(true)}>
-          {/* Truncated report cannot show all even when expanded; never promise that (re-review P2-4). */}
-          {report.truncated ? t("more_findings_partial", { count: hidden }) : t("more_findings", { count: hidden })}
-        </button>
+        <div className={styles.more}>
+          <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>
+            {/* Truncated report cannot show all even when expanded; never promise that (re-review P2-4). */}
+            {report.truncated ? t("more_findings_partial", { count: hidden }) : t("more_findings", { count: hidden })}
+          </Button>
+        </div>
       ) : null}
     </div>
   );

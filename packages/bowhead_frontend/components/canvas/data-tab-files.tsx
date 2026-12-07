@@ -76,6 +76,11 @@ export type ArtifactScope = "session" | "report";
  */
 export type FocusedMissing = {
   latestVersion: { number: number; onOpen: () => void } | null;
+  /**
+   * Cleanup removed it as a process file (its owner only): `message` names the file, and `resultFile` is the Turn's
+   * final file while it still exists.
+   */
+  cleaned?: { message: string; resultFile: { filename: string; onOpen: () => void } | null } | null;
 };
 export type ArtifactRefreshReason =
   | "retry"
@@ -389,6 +394,22 @@ export function DataTabFiles({
             primaryAction={{ label: t("open_latest_version", { number: latest.number }), onClick: latest.onOpen }}
             secondaryActions={back ? [back] : undefined}
             data-testid="focused-version-unavailable"
+          />
+        );
+      }
+      const cleaned = focusedMissing?.cleaned;
+      if (cleaned) {
+        const openResult = cleaned.resultFile
+          ? { label: t("open_result_file", { filename: cleaned.resultFile.filename }), onClick: cleaned.resultFile.onOpen }
+          : undefined;
+        return (
+          <EmptyState
+            layout="plain"
+            title={t("focused_gone_title")}
+            body={cleaned.message}
+            primaryAction={openResult ?? back}
+            secondaryActions={openResult && back ? [back] : undefined}
+            data-testid="focused-file-cleaned"
           />
         );
       }
@@ -782,6 +803,7 @@ export function FilePreviewer({
           onEditingChange={setEditorOpen}
           fileId={item.id}
           filename={item.filename}
+          resultsLayout={standalone && mode !== "details"}
           compactToolbar={compactToolbar}
           headerHost={headerHost}
           mime={item.mime}

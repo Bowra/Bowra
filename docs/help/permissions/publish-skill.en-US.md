@@ -14,14 +14,14 @@ To make a Skill a persistent Agent dependency, configure it directly or through 
 
 To use a method for one task, select it from `/` in the message box; it does not need to be a saved dependency of the Agent. You can choose an Agent with `@`, or let Bowhead choose a compatible one. If automatic selection fails, your draft is preserved: select an Agent with `@` and send again. The method shares the selected model's context capacity with the rest of the conversation. If the task exceeds that capacity, shorten the input, compact the conversation or select a suitable larger model before resending. Method selection grants no additional script or Tool permissions.
 
-**Upload a Skill.** The ZIP can be up to 40 MB, with up to 32 MB and 2,000 files and folders after unpacking. Bowhead checks the Skill's chat entry and required text during upload. If together they exceed 0.25 MB, the upload receipt marks the Skill as pending. Open the Skill, shorten the entry or leave task-specific files to be read when needed, then save it. You can select a ready Skill with `/` in ordinary chat or alongside an `@Agent`.
+**Upload a Skill.** The ZIP can be up to 40 MB, with up to 32 MB and 2,000 files and folders after unpacking. Bowhead checks the Skill's chat entry and required text during upload. If together they exceed 0.25 MB, the receipt explains the issue and marks the Skill as pending. A pending Skill appears as unavailable in the `/` picker. Open the Skill, shorten the entry or leave task-specific files to be read when needed, then save it. You can select a ready Skill with `/` in ordinary chat or alongside an `@Agent`.
 
 ## First submission
 
 1. Open **My Skills** and finish editing and saving your personal version.
 2. Choose **Submit to team** when the entry is available.
 3. Review the name, description, instructions, dependencies, and intended use, then submit.
-4. Where approval is required, a team owner or administrator reviews the submission in **Capability Center → Skills → Team Skills**.
+4. Where approval is required, a team owner or administrator reviews the submission in **Capability Center → Skills → Team Skills**. The approval notification opens that page with the submission's card marked; **Needs attention** in Capability Center also links there.
 
 After approval, members can discover the team version. A team-wide availability setting and each person's personal enablement still affect whether it can be used in a session.
 

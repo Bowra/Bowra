@@ -510,7 +510,7 @@ async def test_team_turned_off_tool_is_hidden_from_new_selections_but_still_comp
     monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", no_team_tools)
 
     async def build(turned_off: frozenset[str]):
-        async def state(_db_path, _team_id, _user_id):
+        async def state(_db_path, _team_id):
             return resource_disable.DisableState(team_tools=turned_off)
 
         monkeypatch.setattr(resource_disable, "load_disable_state", state)
@@ -546,7 +546,7 @@ async def test_tools_this_deployment_lacks_are_hidden_but_kept(monkeypatch) -> N
     async def no_team_tools(_team_id, _store):
         return [], {}
 
-    async def nothing_turned_off(_db_path, _team_id, _user_id):
+    async def nothing_turned_off(_db_path, _team_id):
         return resource_disable.DisableState()
 
     monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", no_team_tools)
@@ -584,7 +584,7 @@ async def test_tools_a_deployment_does_not_register_are_hidden_like_switched_off
     async def no_team_tools(_team_id, _store):
         return [], {}
 
-    async def nothing_turned_off(_db_path, _team_id, _user_id):
+    async def nothing_turned_off(_db_path, _team_id):
         return resource_disable.DisableState()
 
     monkeypatch.setattr("bowhead_core.subagent_authoring_catalog.load_team_tool_entries", no_team_tools)
