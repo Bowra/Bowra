@@ -3,8 +3,8 @@
  * One table line: every rule a table draws (frame, header rule, row rules, vertical rules) is
  * `var(--hairline) solid var(--c-separator)`, and headers sit on the table surface instead of a `--c-surface-2` band.
  * `--c-line` / `--c-line-2` are control-border tokens. jsdom does not cascade, so the winning rules are pinned from
- * source; chart tables (team chart style), the docx preview (document fidelity) and the Google sheet snapshot keep
- * their own lines and are not listed.
+ * source; chart tables keep their team chart-style colours inline on the cells (only the chat surface's stylesheet
+ * lines are listed), and the docx preview (document fidelity) and the Google sheet snapshot keep their own lines.
  */
 import { describe, expect, it } from "vitest";
 
@@ -18,6 +18,7 @@ const TABLES: ReadonlyArray<[name: string, file: string, selector: RegExp]> = [
   ["report narrative tables (report sheet)", "styles/report-canvas.css", /\[data-section-kind="narrative"\].* (th|td)$/],
   ["report narrative tables (content sheet)", "styles/ui-refresh-content.css", /\[data-section-kind="narrative"\].* :is\(th, td\)$/],
   ["chat tool-result tables", "app/globals.css", /^\.tbl (th|td)$/],
+  ["chat data tables", "styles/ui-refresh-content.css", /^\.v2-chart-table\[data-table-surface="chat"\] .*(frame|th|td|footer)$/],
   ["sheet and CSV preview", "app/globals.css", /^\.artifact-(viewer-rows |table-scroll$)/],
   ["Files Run tab hint", "app/globals.css", /^\.f-hint$/],
   ["chat source card rows", "app/globals.css", /^\.bh-chat-source-card-rows (th|td)/],

@@ -2,6 +2,7 @@
 
 Community source snapshots have independent history. Application versions do not imply that images or a hosted service have been published.
 
+- [v1.8.60](releases/v1.8.60.en-US.md) — Read decimal data previews more clearly, see accurate report-save status and follow completed reasoning after reconnecting.
 - [v1.8.54](releases/v1.8.54.en-US.md) — Open conversations directly, analyze multiple measures together and review spreadsheet membership or archived Space cleanup.
 - [v1.8.41](releases/v1.8.41.en-US.md) — Keep saved conversation context after process-file cleanup and open management pages directly.
 - [v1.8.40](releases/v1.8.40.en-US.md) — Manage members and Spaces through reviewed chat proposals, browse resources more clearly and recover stopped work.

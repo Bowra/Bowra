@@ -29,7 +29,8 @@ from bowhead_core.chart.date_display import apply_date_patterns
 from bowhead_core.chart.explicit import PLOT_KINDS, ExplicitPresentationError, compile_view, input_properties, validate_request
 from bowhead_core.chart.expression import composition, derive_columns, schema_properties, structured
 from bowhead_core.chart.numeric_display import apply_column_display, currency_identity
-from bowhead_core.chart.presentation_plan import ChartPlanError, compile_notes_plan, evidence_notes_schema, parse_plan_input, verify_plan_notes
+from bowhead_core.chart.plan_guide import PLAN_GUIDE_POINTER, presentation_plan_declaration
+from bowhead_core.chart.presentation_plan import ChartPlanError, compile_notes_plan, parse_plan_input, verify_plan_notes
 from bowhead_core.chart.units_enrich import (
     can_enrich_from_current_datarc_turn,
     enrich_columns_with_units,
@@ -255,7 +256,8 @@ def _add_chart_schema() -> ToolSchema:
                     ),
                 },
                 **schema_properties(),
-                "presentation_plan": evidence_notes_schema(),
+                # The full plan contract is read on demand (chart/plan_guide.py); the host validator enforces it.
+                "presentation_plan": presentation_plan_declaration(),
             },
         },
     )
@@ -442,7 +444,7 @@ async def _draw_chart(
     misplaced = [key for key in misplaced if key not in {"evidence_notes", "guide_steps"}]
     if misplaced:
         return {
-            "error": "Place authoring notes/interactions inside presentation_plan, not at the add_chart root. Server-owned dataset/bindings cannot be authored.",
+            "error": f"Place authoring notes/interactions inside presentation_plan, not at the add_chart root. Server-owned dataset/bindings cannot be authored. {PLAN_GUIDE_POINTER}",
             "error_kind": "invalid_chart_expression",
             "code": "plan_shape",
             "path": "/" + misplaced[0],
@@ -461,7 +463,7 @@ async def _draw_chart(
             plan_input = parse_plan_input(args.get("presentation_plan", {"version": 1}), root_fields=fields)
         except ChartPlanError as exc:
             return {
-                "error": str(exc),
+                "error": f"{exc} {PLAN_GUIDE_POINTER}",
                 "error_kind": "invalid_chart_expression",
                 "code": exc.code,
                 "path": exc.path,
@@ -805,7 +807,7 @@ async def _draw_chart(
             validate_stored_notes_plan(spec_to_dict(spec))
         except ChartPlanError as exc:
             return {
-                "error": str(exc),
+                "error": f"{exc} {PLAN_GUIDE_POINTER}",
                 "error_kind": "invalid_chart_expression",
                 "code": exc.code,
                 "path": exc.path,

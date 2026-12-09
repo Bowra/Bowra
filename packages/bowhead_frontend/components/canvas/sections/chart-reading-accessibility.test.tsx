@@ -71,6 +71,34 @@ it.each(["en-US", "zh-CN", "de-DE", "fr-FR"] as const)("keeps distinct source-un
   expect(view.container.querySelector("[data-chart-unit-note]")).toBeNull();
 });
 
+it("says a unit note shared by every numeric column once, without the measure names", () => {
+  document.documentElement.lang = "en-US";
+  const spec: ChartSpec = { kind: "table", title: "Monthly revenue", row_count: 1,
+    columns: [{ key: "cat", header: "Category", type: "categorical" },
+      { key: "jan", header: "January", type: "numeric", unit: "万元" },
+      { key: "feb", header: "February", type: "numeric", unit: "万元" },
+      { key: "mar", header: "March", type: "numeric", unit: "万元" }],
+    rows: [{ cat: "Shoes", jan: 1.5, feb: 2.5, mar: 3.5 }] };
+  const view = renderIntl(<ChartTable spec={spec} surface="chat" />, { locale: "en-US" });
+  const note = view.container.querySelector("[data-chart-unit-note]")!;
+  expect(note.textContent).toBe("Source values are in 万元; table values are in 元.");
+  expect(view.container.querySelector('.v2-chart-table[data-table-surface="chat"] .v2-chart-table-frame .v2-chart-table-scroll')).not.toBeNull();
+});
+
+it("names each group of columns that share a unit note once", () => {
+  document.documentElement.lang = "en-US";
+  const spec: ChartSpec = { kind: "table", title: "Mixed units", row_count: 1,
+    columns: [{ key: "a", header: "Revenue", type: "numeric", unit: "万元" },
+      { key: "b", header: "Budget", type: "numeric", unit: "万元" },
+      { key: "c", header: "Cost", type: "numeric", unit: "million USD" }],
+    rows: [{ a: 1.5, b: 2.5, c: 3.5 }] };
+  const view = renderIntl(<ChartTable spec={spec} />, { locale: "en-US" });
+  const note = view.container.querySelector("[data-chart-unit-note]")!.textContent!;
+  expect(note).toContain("Revenue and Budget: source values are in 万元");
+  expect(note.split("万元").length - 1).toBe(1);
+  expect(note).toContain("Cost: source values are in million USD");
+});
+
 it("keeps a stable polite save-status host across editing and saving states", () => {
   function Harness() {
     const [state, setState] = useState("view");

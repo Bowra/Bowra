@@ -159,7 +159,12 @@ export interface NarrativeDeltaEvent {
  */
 export interface ThinkingDeltaEvent {
   card_id: string;
-  delta: string;
+  /** Streamed chunk: delivered live only and not stored (older Turns stored every chunk). */
+  delta?: string;
+  /** Stored opening record of Lead's reasoning (no text). */
+  open?: boolean;
+  /** Stored closing record: the call's whole reasoning so far. */
+  text?: string;
   /** Reasoning time of this call so far, measured by the server. */
   elapsed_ms?: number;
   done?: boolean;

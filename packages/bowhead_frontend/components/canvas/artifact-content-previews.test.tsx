@@ -104,6 +104,65 @@ describe("ArtifactRowsPreview head", () => {
   });
 });
 
+describe("ArtifactRowsPreview number columns", () => {
+  it("right-aligns columns whose filled cells are all plain numbers", () => {
+    const { container } = render(
+      <ArtifactRowsPreview
+        preview={{
+          family: "table",
+          mode: "rows",
+          columns: ["region", "revenue", "share", "code"],
+          rows: [
+            { region: "华东", revenue: "24058.80013888889", share: "12.5%", code: "A-01" },
+            { region: "华南", revenue: "1,013,286.4", share: "", code: "17" },
+            { region: "华北", revenue: 1236, share: "-3%", code: "B-02" },
+          ],
+          shown_rows: 3,
+          total_rows: 3,
+        }}
+      />,
+    );
+    const heads = Array.from(container.querySelectorAll("thead th"));
+    expect(heads.map((th) => th.classList.contains("is-num"))).toEqual([false, true, true, false]);
+    const first = Array.from(container.querySelectorAll("tbody tr")[0]!.querySelectorAll("td"));
+    expect(first.map((td) => td.classList.contains("is-num"))).toEqual([false, true, true, false]);
+    expect(container.querySelectorAll(".artifact-table-sort")).toHaveLength(4);
+  });
+
+  it("reads decimal columns like chat tables, keeps integer-only columns and authored formats as written, and sorts and details by the file's values", async () => {
+    document.documentElement.lang = "en-US";
+    const { container } = render(
+      <ArtifactRowsPreview
+        preview={{
+          family: "table",
+          mode: "rows",
+          columns: ["region", "revenue", "year", "authored"],
+          rows: [
+            { region: "East", revenue: "24058.80013888889", year: "2025", authored: "1,013,286.4" },
+            { region: "South", revenue: "1236.0", year: 2026, authored: "2.5" },
+            { region: "North", revenue: 0.00001234, year: "2024", authored: "12" },
+            { region: "West", revenue: "12345678901234567890", year: "2023", authored: "7" },
+          ],
+          shown_rows: 4,
+          total_rows: 4,
+        }}
+      />,
+    );
+    const column = (index: number) => Array.from(container.querySelectorAll("tbody tr")).map((row) => row.querySelectorAll("td")[index]!.textContent);
+    expect(column(1)).toEqual(["24,058.8001", "1,236", "0.000012", "12,345,678,901,234,567,890"]);
+    expect(column(2)).toEqual(["2025", "2026", "2024", "2023"]);
+    expect(column(3)).toEqual(["1,013,286.4", "2.5", "12", "7"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /revenue/ }));
+    expect(column(0)).toEqual(["North", "South", "East", "West"]);
+
+    fireEvent.click(container.querySelectorAll("tbody tr")[2]!);
+    const detail = await screen.findByRole("dialog", { name: /table_row_details/ });
+    expect(detail).toHaveTextContent("24058.80013888889");
+    document.documentElement.lang = "";
+  });
+});
+
 describe("ArtifactImagePreview toolbar", () => {
   it("names Fit once: a fitted image shows no zoom readout, and zoom uses icon buttons", () => {
     const onViewChange = vi.fn();

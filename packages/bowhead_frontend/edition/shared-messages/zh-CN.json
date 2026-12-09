@@ -8944,6 +8944,8 @@
         "source_column_nickname": "昵称列 {columns}",
         "source_column_space": "空间列 {columns}",
         "planned_spaces_summary": "确认后将创建的空间（{count} 个）",
+        "planned_spaces_result": "空间创建结果（已创建 {created}/{count} 个）",
+        "planned_space_reused": "已使用现有空间。",
         "missing_spaces_summary": "找不到的空间（{count} 个）",
         "missing_spaces_hint": "可指定已有空间，请团队管理员创建空间，或跳过这些项。",
         "missing_space_rows": "原表 {count} 行",
@@ -11835,7 +11837,9 @@
     "collapse": "收起",
     "source_scale": "{measure}：来源数值单位为{source}，表格数值单位为{displayed}。",
     "source_unit_label": "来源单位：{unit}",
-    "source_unit": "{measure}：来源数值单位为{source}。"
+    "source_unit": "{measure}：来源数值单位为{source}。",
+    "source_scale_all": "来源数值单位为{source}，表格数值单位为{displayed}。",
+    "source_unit_all": "来源数值单位为{source}。"
   },
   "chart_inspect": {
     "view": "视图",

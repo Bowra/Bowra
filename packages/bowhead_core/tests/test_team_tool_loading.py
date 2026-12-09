@@ -19,7 +19,6 @@ from bowhead_core.team_tool_loading import (
     CATALOG_NAMES_ONLY_CHARS,
     LOAD_TEAM_TOOLS,
     TeamToolLoading,
-    on_demand_team_tools_enabled,
     plan_team_tool_loading,
     render_catalog,
 )
@@ -71,16 +70,11 @@ def _schemas(view: ToolRegistry) -> list[ToolSchema]:
     return [view.get(name).schema for name in sorted(view.list_names())]
 
 
-@pytest.fixture
-def on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FEATURE_ON_DEMAND_TEAM_TOOLS", "1")
-
-
 # ── Applicability and catalog ────────────────────────────────
 
 
 @pytest.mark.unit
-def test_external_team_tools_are_loadable_and_dataset_connections_stay_declared(on: None) -> None:
+def test_external_team_tools_are_loadable_and_dataset_connections_stay_declared() -> None:
     view = _view()
 
     loading = plan_team_tool_loading(_schemas(view), view, team_tool_bundle=None, reference_run=False, source_labels={SEARCH: "Notion"})
@@ -92,26 +86,12 @@ def test_external_team_tools_are_loadable_and_dataset_connections_stay_declared(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(("value", "enabled"), [(None, True), ("", True), ("1", True), ("0", False), ("off", False), ("No", False)])
-def test_switch_is_on_unless_turned_off(monkeypatch: pytest.MonkeyPatch, value: str | None, enabled: bool) -> None:
-    if value is None:
-        monkeypatch.delenv("FEATURE_ON_DEMAND_TEAM_TOOLS", raising=False)
-    else:
-        monkeypatch.setenv("FEATURE_ON_DEMAND_TEAM_TOOLS", value)
-
-    assert on_demand_team_tools_enabled() is enabled
-
-
-@pytest.mark.unit
 @pytest.mark.parametrize(
-    ("enabled", "bundle", "reference_run"),
-    [(False, None, False), (True, (SEARCH,), False), (True, (), False), (True, None, True)],
-    ids=["switch-off", "declared-bundle", "no-team-tools", "selected-reference"],
+    ("bundle", "reference_run"),
+    [((SEARCH,), False), ((), False), (None, True)],
+    ids=["declared-bundle", "no-team-tools", "selected-reference"],
 )
-def test_runs_outside_scope_keep_every_tool_declared(
-    monkeypatch: pytest.MonkeyPatch, enabled: bool, bundle: tuple[str, ...] | None, reference_run: bool
-) -> None:
-    monkeypatch.setenv("FEATURE_ON_DEMAND_TEAM_TOOLS", "1" if enabled else "0")
+def test_runs_outside_scope_keep_every_tool_declared(bundle: tuple[str, ...] | None, reference_run: bool) -> None:
     view = _view()
 
     assert plan_team_tool_loading(_schemas(view), view, team_tool_bundle=bundle, reference_run=reference_run, source_labels=None) is None
@@ -296,9 +276,7 @@ def helper_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.integration
-async def test_helper_loads_before_calling_and_an_unloaded_call_does_not_run(
-    on: None, helper_profile: None, caplog: pytest.LogCaptureFixture
-) -> None:
+async def test_helper_loads_before_calling_and_an_unloaded_call_does_not_run(helper_profile: None, caplog: pytest.LogCaptureFixture) -> None:
     calls: list[str] = []
     view = _view(calls)
     ctx = _helper_context(view)
@@ -340,22 +318,3 @@ async def test_helper_loads_before_calling_and_an_unloaded_call_does_not_run(
     later = [content for _role, name, content in adapter.requests[3]["messages"] if name == TOOLS_LOADED_NOTE_NAME]
     assert later == [json.dumps([SEARCH]), json.dumps([FETCH])]
     assert [inv.tool_name for inv in result.tool_invocations] == [SEARCH, LOAD_TEAM_TOOLS, "subagent_return"]
-
-
-@pytest.mark.integration
-async def test_switch_off_keeps_every_team_tool_declared(monkeypatch: pytest.MonkeyPatch, helper_profile: None) -> None:
-    monkeypatch.setenv("FEATURE_ON_DEMAND_TEAM_TOOLS", "0")
-    calls: list[str] = []
-    view = _view(calls)
-    ctx = _helper_context(view)
-    router, adapter = _router([_call("search", SEARCH, {"query": "launch"}), _return()])
-
-    result = await SubagentRunner(router=router, tool_registry=view).run(
-        profile_name=PROFILE, task="Find the launch page.", parent_turn_id=ctx.turn_id, parent_ctx=ctx, parent_bus=TurnEventBus()
-    )
-
-    assert result.ok and calls == [SEARCH]
-    first = adapter.requests[0]
-    assert "<team_tools" not in first["system"]
-    assert LOAD_TEAM_TOOLS not in first["tools"]
-    assert not any(first["tools"].values())

@@ -314,6 +314,46 @@ describe("useDebouncedSync", () => {
     expect(patchCanvasSection).toHaveBeenCalledTimes(1);
   });
 
+  it("clears the unsaved state after an autosave when the caller passes inline callbacks", async () => {
+    const editor = createEditorMock({
+      type: "doc",
+      content: [{ type: "section_narrative", attrs: { sectionId: "sec_1" } }],
+    });
+    vi.mocked(pmDocToSections).mockImplementation((_doc, baseline) => {
+      const current = baseline[0] as { markdown?: string } | undefined;
+      return [
+        {
+          sectionId: "sec_1",
+          kind: "narrative",
+          changed: current?.markdown !== "changed",
+          patch: { markdown: "changed" },
+        },
+      ];
+    });
+    vi.mocked(patchCanvasSection).mockResolvedValue({ ok: true, rev: 8 });
+    const saved = vi.fn();
+
+    const syncHook = renderHook(() =>
+      useDebouncedSync({
+        editor: editor as never,
+        baseline: [{ id: "sec_1", kind: "narrative", markdown: "old", rev: 7 }],
+        canvasId: "cv_1",
+        debounceMs: 50,
+        // New functions on every render, the way ReportView passes them.
+        onSaved: (sectionId, rev, patch) => saved(sectionId, rev, patch),
+        onSectionMissing: () => {},
+      }),
+    );
+
+    act(() => editor.emitUpdate());
+    expect(syncHook.result.current.dirty).toEqual(["sec_1"]);
+
+    await waitFor(() => expect(patchCanvasSection).toHaveBeenCalledTimes(1));
+    expect(saved).toHaveBeenCalledWith("sec_1", 8, { markdown: "changed" });
+    await waitFor(() => expect(syncHook.result.current.dirty).toEqual([]));
+    expect(syncHook.result.current.saving).toBe(false);
+  });
+
   it("serializes overlapping flush requests and skips duplicate acknowledged diffs", async () => {
     const editor = createEditorMock({
       type: "doc",

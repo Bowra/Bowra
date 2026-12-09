@@ -96,6 +96,9 @@ _TOOL_KIND_MAP: Final[dict[str, str]] = {
     # Previously unregistered ⇒ default compute fallback ⇒ finding-eligible.
     "read_report": "lookup",
     "find_results": "lookup",
+    # Run-local read-only helpers: their results are fixed text or load receipts, with no numbers to summarize.
+    "read_chart_plan_guide": "lookup",
+    "load_team_tools": "lookup",
     "write_report": "write",
     "remove_report_section": "write",
     # Web

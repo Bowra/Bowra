@@ -1343,6 +1343,10 @@ export interface ApplyThinkingDeltaInput {
   peerId?: string;
   callId?: string;
   delta: string;
+  /** The stored opening record of Lead's reasoning (no text): its place in the Turn; a second one starts the call over. */
+  open?: boolean;
+  /** The stored closing record's whole text: replaces what streamed. */
+  text?: string;
   elapsedMs: number;
   done: boolean;
   frameBatched?: boolean;
@@ -1350,8 +1354,10 @@ export interface ApplyThinkingDeltaInput {
 
 /**
  * `thinking.delta`: a model call's reasoning. Lead's builds one `thinking` beat per call, kept where the reasoning
- * began (reasoning that resumes later in the call appends to it); a helper's keeps only its latest call's newest
- * characters. Shared by live and replay. Returns whether a new Lead beat began.
+ * began: the stored opening record (or, in older Turns that stored every chunk, the first delta) places it, live-only chunks
+ * append, and the stored closing text replaces them (reasoning that resumes later in the call appends again until
+ * its next close). A helper's keeps only its latest call's newest characters. Shared by live and replay. Returns
+ * whether a new Lead beat began.
  */
 export function applyThinkingDelta(input: ApplyThinkingDeltaInput): boolean {
   if (!input.turnId) return false;
@@ -1360,7 +1366,7 @@ export function applyThinkingDelta(input: ApplyThinkingDeltaInput): boolean {
   if (input.peerId) {
     const before = prev.peerThinking?.[input.peerId];
     const same = before !== undefined && before.callId === input.callId;
-    const text = ((same ? before.text : "") + input.delta).slice(-PEER_THINKING_KEEP_CHARS);
+    const text = (input.text ?? (same ? before.text : "") + input.delta).slice(-PEER_THINKING_KEEP_CHARS);
     const done = input.done || (same && before.done);
     const peerThinking = { ...prev.peerThinking, [input.peerId]: { ...(input.callId ? { callId: input.callId } : {}), text, done } };
     _commit(input.turnId, { ...prev, peerThinking }, mode);
@@ -1369,22 +1375,24 @@ export function applyThinkingDelta(input: ApplyThinkingDeltaInput): boolean {
   const at = _thinkingBeatIndex(prev.beats, input.callId);
   if (at >= 0) {
     const beat = prev.beats[at] as Extract<TurnBeat, { kind: "thinking" }>;
-    const next: TurnBeat = {
-      ...beat,
-      text: beat.text + input.delta,
-      elapsedMs: beat.done ? beat.elapsedMs : Math.max(beat.elapsedMs, input.elapsedMs),
-      ...(beat.done || input.done ? { done: true as const } : {}),
-    };
+    const next: TurnBeat = input.open
+      ? { kind: "thinking", key: beat.key, ...(beat.callId ? { callId: beat.callId } : {}), text: "", elapsedMs: 0 }
+      : {
+          ...beat,
+          text: input.text ?? beat.text + input.delta,
+          elapsedMs: beat.done ? beat.elapsedMs : Math.max(beat.elapsedMs, input.elapsedMs),
+          ...(beat.done || input.done ? { done: true as const } : {}),
+        };
     _commit(input.turnId, { ...prev, beats: prev.beats.map((item, i) => (i === at ? next : item)) }, mode);
     return false;
   }
-  if (!input.delta && !input.done) return false;
+  if (!input.delta && !input.done && !input.open && input.text === undefined) return false;
   const ordinal = prev.beats.filter((beat) => beat.kind === "thinking").length + 1;
   const beat: TurnBeat = {
     kind: "thinking",
     key: input.callId ? `think:${input.callId}` : `think:${ordinal}`,
     ...(input.callId ? { callId: input.callId } : {}),
-    text: input.delta,
+    text: input.text ?? input.delta,
     elapsedMs: input.elapsedMs,
     ...(input.done ? { done: true as const } : {}),
   };

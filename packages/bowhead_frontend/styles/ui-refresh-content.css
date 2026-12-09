@@ -197,6 +197,107 @@
   border-bottom: var(--hairline) solid var(--c-separator);
 }
 
+/* Data tables in chat (ChartTable, `data-table-surface="chat"`; DESIGN.md "Data tables"): one framed object — a
+   hairline frame on the surface around the rows and their footer; a 32 header in 12 / 600 on the surface; rows in
+   13 / 1.45 with 8 px block padding and the one table line between them; numbers right-aligned and never broken;
+   text cells as wide as their text up to 32ch (the report table's sizing), so a short label such as 鞋包皮件 stays on
+   one line beside wide numbers. Team chart-style colours stay inline on the cells. The unit note and footer read as
+   captions in the control font, not as answer prose or monospace. */
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-frame {
+  overflow: hidden;
+  border: var(--hairline) solid var(--c-separator);
+  border-radius: var(--r-3);
+  background: var(--c-surface);
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el {
+  font-family: var(--font-control);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el thead th {
+  height: var(--table-head-h);
+  padding: 0 12px;
+  border-bottom: var(--hairline) solid var(--c-separator);
+  background: var(--c-surface);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  vertical-align: middle;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el td {
+  padding: 8px 12px;
+  border-bottom: var(--hairline) solid var(--c-separator);
+  vertical-align: middle;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el tbody tr:last-child td {
+  border-bottom: 0;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el td.is-num {
+  white-space: nowrap;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-scroll:not(.is-virtual) {
+  container-type: inline-size;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-scroll:not(.is-virtual) .v2-chart-table-text {
+  display: inline-block;
+  inline-size: max-content;
+  max-inline-size: 32ch;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+/* The row's identity stays readable beside the scrolling values in a narrow chat column (Results open). */
+:root:root
+  .v2-chart-table[data-table-surface="chat"]
+  .v2-chart-table-scroll:not(.is-virtual)
+  td:first-child:not(:last-child)
+  .v2-chart-table-text:not(.is-date) {
+  max-inline-size: min(32ch, calc(50cqi - 12px));
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-scroll:not(.is-virtual) .v2-chart-table-text.is-date {
+  max-inline-size: none;
+  white-space: nowrap;
+}
+/* Hover lays the shared row tint over the surface; the sticky first cell repeats it over its own fill. */
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-el tbody tr:hover {
+  background: var(--row-hover-bg);
+}
+:root:root
+  .v2-chart-table[data-table-surface="chat"]
+  .v2-chart-table-scroll:is(.has-more-left, .has-more-right)
+  .v2-chart-table-el
+  :is(thead th, td):first-child {
+  background: var(--c-surface);
+}
+:root:root
+  .v2-chart-table[data-table-surface="chat"]
+  .v2-chart-table-scroll:is(.has-more-left, .has-more-right)
+  .v2-chart-table-el
+  tbody
+  tr:hover
+  td:first-child {
+  background: linear-gradient(var(--row-hover-bg), var(--row-hover-bg)) var(--c-surface);
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-footer {
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  border-top: var(--hairline) solid var(--c-separator);
+  background: var(--c-surface);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-footer > .settings-button {
+  flex-shrink: 0;
+}
+:root:root .v2-chart-table[data-table-surface="chat"] .v2-chart-table-unit-note {
+  max-width: none;
+  margin: 0 0 8px;
+  color: var(--c-ink-3);
+  font-family: var(--font-control);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
 /* ═══ 5 · Report body (.canvas-report-article) ═══ */
 /* Report title 28 / 1.3 / 700 sans (Serif display: serif 600); was serif 38 / 600 in every font setting */
 :root:root .canvas-report-article .v2-report-h1 {

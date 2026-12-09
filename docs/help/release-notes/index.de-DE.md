@@ -2,6 +2,7 @@
 
 Community-Quellstände haben eine eigene Historie. Eine Anwendungsversion bedeutet nicht, dass Images oder ein gehosteter Dienst veröffentlicht wurden.
 
+- [v1.8.60](releases/v1.8.60.de-DE.md) — Dezimaldaten leichter lesen, korrekten Speicherstatus sehen und abgeschlossene Überlegungen nach Wiederverbindung öffnen.
 - [v1.8.54](releases/v1.8.54.de-DE.md) — Gespräche direkt öffnen, mehrere Kennzahlen analysieren und Mitgliedschaften oder archivierte Spaces prüfen.
 - [v1.8.41](releases/v1.8.41.de-DE.md) — Gespeicherten Gesprächskontext nach Prozessdatei-Bereinigung behalten und Verwaltungsseiten direkt öffnen.
 - [v1.8.40](releases/v1.8.40.de-DE.md) — Mitglieder und Bereiche über geprüfte Chat-Vorschläge verwalten, Ressourcen klarer durchsuchen und gestoppte Arbeit fortsetzen.

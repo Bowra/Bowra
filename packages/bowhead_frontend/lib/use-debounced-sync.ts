@@ -425,6 +425,14 @@ export function useDebouncedSync({
   // #1: suspension flag uses ref, outside effect deps (avoid toggle cleanup-flush writing intermediate state)
   const suspendedRef = useRef(suspended);
   suspendedRef.current = suspended;
+  // Callers pass these callbacks inline, so they change on every render. Read them through refs: if they were
+  // flush dependencies, every render would rebuild flushPatches and re-run the editor-update effect, whose cleanup
+  // turns the pending debounce into a background flush (updateState=false). That flush saves the edit but never
+  // clears `dirty`, so the report stays "unsaved" after a successful save.
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  const onSectionMissingRef = useRef(onSectionMissing);
+  onSectionMissingRef.current = onSectionMissing;
   // #12: compare reorder against display-order baseline (ref-backed, refreshed each render, outside doSync deps).
   const reorderBaselineRef = useRef(reorderBaseline);
   reorderBaselineRef.current = reorderBaseline;
@@ -737,7 +745,7 @@ export function useDebouncedSync({
           p.patch,
           res.rev,
         );
-        onSaved?.(p.sectionId, res.rev, p.patch);
+        onSavedRef.current?.(p.sectionId, res.rev, p.patch);
         settleReferencedPatch(p.sectionId, p.patch);
       } else if (res.status === "conflict") {
         if (updateState) {
@@ -776,7 +784,7 @@ export function useDebouncedSync({
         revisionsRef.current.delete(p.sectionId);
         settleReferencedPatch(p.sectionId, p.patch);
         toast({ kind: "info", text: _t("section_deleted_synced") });
-        onSectionMissing?.(p.sectionId);
+        onSectionMissingRef.current?.(p.sectionId);
       } else {
         const message = (res as { message: string }).message;
         setFailure(
@@ -813,7 +821,7 @@ export function useDebouncedSync({
     // An edit queued while this flush was saving stays dirty; its own debounce saves it.
     update((s) => ({ ...s, saving: false, dirty: unsavedReferencedIds(), lastError: null }));
     return { ok: true, saved_revisions: savedRevisions };
-  }, [editor, canvasId, enabled, onSaved, onSectionMissing, publishReferencedPatches, settleReferencedPatch]);
+  }, [editor, canvasId, enabled, publishReferencedPatches, settleReferencedPatch]);
 
   const flushPatches = useCallback((updateState = true): Promise<FlushResult> => {
     const run = async (): Promise<FlushResult> => {
@@ -886,7 +894,7 @@ export function useDebouncedSync({
         c.localPatch,
         res.rev,
       );
-      onSaved?.(c.sectionId, res.rev, c.localPatch);
+      onSavedRef.current?.(c.sectionId, res.rev, c.localPatch);
       settleReferencedPatch(c.sectionId, c.localPatch);
       setState((s) => ({ ...s, conflict: null, lastError: null }));
     } else {
@@ -908,7 +916,7 @@ export function useDebouncedSync({
         },
       }));
     }
-  }, [state.conflict, canvasId, onSaved, settleReferencedPatch]);
+  }, [state.conflict, canvasId, settleReferencedPatch]);
 
   const resolveConflictByReload = useCallback(() => {
     // Caller fetches latest sections + reloads (canvas-store)
@@ -948,9 +956,9 @@ export function useDebouncedSync({
       const patch = Object.fromEntries(
         Object.entries(section).filter(([key]) => key !== "id" && key !== "kind"),
       ) as Partial<ReportSection>;
-      onSaved?.(section.id, rev, patch);
+      onSavedRef.current?.(section.id, rev, patch);
     }
-  }, [onSaved]);
+  }, []);
 
   const patchReferencedSection = useCallback((sectionId: string, patch: Partial<ReportSection>): boolean => {
     if (!editor || !canvasId || !enabled) return false;

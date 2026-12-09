@@ -8944,6 +8944,8 @@
         "source_column_nickname": "Nickname column {columns}",
         "source_column_space": "Space column {columns}",
         "planned_spaces_summary": "Spaces to create on approval ({count})",
+        "planned_spaces_result": "Space creation results ({created} of {count} created)",
+        "planned_space_reused": "Existing Space reused.",
         "missing_spaces_summary": "Spaces not found ({count})",
         "missing_spaces_hint": "Use an existing Space name, ask a Team administrator to create the Space, or leave these entries skipped.",
         "missing_space_rows": "{count, plural, one {# source row} other {# source rows}}",
@@ -11835,7 +11837,9 @@
     "collapse": "Collapse",
     "source_scale": "{measure}: source values are in {source}; table values are in {displayed}.",
     "source_unit_label": "Source unit: {unit}",
-    "source_unit": "{measure}: source values are in {source}."
+    "source_unit": "{measure}: source values are in {source}.",
+    "source_scale_all": "Source values are in {source}; table values are in {displayed}.",
+    "source_unit_all": "Source values are in {source}."
   },
   "chart_inspect": {
     "view": "View",

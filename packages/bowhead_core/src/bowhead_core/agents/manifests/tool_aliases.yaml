@@ -1998,6 +1998,24 @@ tools:
     kind: part
     role_binding: false
 
+  # Chart plan guide (docs/sprints/chart-plan-on-demand-2026-12-09/tech-design.md): a run-local, read-only
+  # Tool added with add_chart. `role_binding: false` keeps its admission with the run that adds it.
+  - canonical: read_chart_plan_guide
+    display_zh: 读取图表计划说明
+    display_en: Read chart plan guide
+    display_de: "Leitfaden zum Diagrammplan lesen"
+    display_fr: "Lire le guide du plan de graphique"
+    display_es: "Leer la guía del plan de gráfico"
+    blurb_zh: "读取图表展示计划可用的字段和规则。只读取，不执行任何操作。"
+    blurb_en: "Read the fields and rules a chart's presentation plan can use. Reading runs nothing."
+    blurb_de: "Felder und Regeln lesen, die ein Präsentationsplan für Diagramme nutzen kann. Lesen führt nichts aus."
+    blurb_fr: "Lire les champs et les règles qu’un plan de présentation de graphique peut utiliser. La lecture n’exécute rien."
+    blurb_es: "Leer los campos y las reglas que puede usar un plan de presentación de gráficos. Leer no ejecuta nada."
+    sigil: "▤"
+    category: orchestrate
+    kind: part
+    role_binding: false
+
   - canonical: review_delivery
     display_zh: 核对交付
     display_en: Review delivery

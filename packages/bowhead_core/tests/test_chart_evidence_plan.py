@@ -14,6 +14,7 @@ from bowhead_core.artifact_store import ArtifactStore, LocalBackend
 from bowhead_core.canvas_store import CanvasStore
 from bowhead_core.canvas_tools import _add_chart
 from bowhead_core.chart.expression import ChartExpressionError, validate_stored_composition
+from bowhead_core.chart.plan_guide import PLAN_GUIDE_POINTER
 from bowhead_core.chart.presentation_plan import ChartPlanError, parse_plan_input, verify_saved_plan_evidence
 from bowhead_core.export_ir import iter_export_blocks, normalize_export_snapshot
 from bowhead_core.export_snapshot import ExportSnapshotStore, SnapshotError
@@ -126,6 +127,8 @@ async def test_invalid_notes_fail_before_canvas_or_artifact_writes(prepared, dam
     files_before = set(artifacts.backend.root_dir.rglob("*"))
     result = await _add_chart(args, ctx)
     assert result["code"] == code, result
+    # A model that wrote the plan without reading the guide learns where the contract is.
+    assert PLAN_GUIDE_POINTER in result["error"]
     assert await canvas.get_canvas_by_session(ctx.session_id) is None
     assert set(artifacts.backend.root_dir.rglob("*")) == files_before
 

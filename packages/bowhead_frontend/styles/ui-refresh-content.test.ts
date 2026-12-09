@@ -196,6 +196,44 @@ describe("content type scale (P2 Icons & Type Spec)", () => {
   });
 });
 
+describe("chat data tables (DESIGN.md Data tables)", () => {
+  const CHAT = '.v2-chart-table[data-table-surface="chat"]';
+
+  it("frames the rows and footer as one object on the surface", () => {
+    expect(rule(`${CHAT} .v2-chart-table-frame`)).toMatchObject({
+      border: "var(--hairline) solid var(--c-separator)",
+      "border-radius": "var(--r-3)",
+      background: "var(--c-surface)",
+    });
+  });
+
+  it("sets a 32 header in 12 / 600 on the surface and 13 / 1.45 rows with numbers that never wrap", () => {
+    expect(rule(`${CHAT} .v2-chart-table-el thead th`)).toMatchObject({
+      height: "var(--table-head-h)",
+      background: "var(--c-surface)",
+      "font-size": "var(--fs-sm)",
+      "font-weight": "600",
+    });
+    expect(rule(`${CHAT} .v2-chart-table-el`)).toMatchObject({ "font-size": "var(--fs-md)", "line-height": "1.45" });
+    expect(rule(`${CHAT} .v2-chart-table-el td.is-num`)).toEqual({ "white-space": "nowrap" });
+    expect(rule(`${CHAT} .v2-chart-table-scroll:not(.is-virtual) .v2-chart-table-text`)).toMatchObject({
+      "inline-size": "max-content",
+      "max-inline-size": "32ch",
+    });
+  });
+
+  it("reads the footer and unit note as captions in the control font, not as prose or monospace", () => {
+    const footer = rule(`${CHAT} .v2-chart-table-footer`);
+    expect(footer).toMatchObject({ "font-family": "var(--font-control)", "font-size": "var(--fs-sm)" });
+    expect(footer["font-family"]).not.toContain("mono");
+    expect(rule(`${CHAT} .v2-chart-table-unit-note`)).toMatchObject({
+      color: "var(--c-ink-3)",
+      "font-family": "var(--font-control)",
+      "font-size": "var(--fs-sm)",
+    });
+  });
+});
+
 describe("brand appears once", () => {
   it("hides the agent pages' brand link", () => {
     expect(rule(".am-topbar > .am-brand")).toEqual({ display: "none" });

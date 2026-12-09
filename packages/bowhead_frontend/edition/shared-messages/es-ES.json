@@ -5477,6 +5477,8 @@
         "source_column_nickname": "Columna de nombre visible {columns}",
         "source_column_space": "Columna de espacio {columns}",
         "planned_spaces_summary": "Espacios que se crearán tras la confirmación ({count})",
+        "planned_spaces_result": "Creación de espacios ({created} de {count} creados)",
+        "planned_space_reused": "Se ha usado el espacio existente.",
         "missing_spaces_summary": "Espacios no encontrados ({count})",
         "missing_spaces_hint": "Indica un espacio existente, pide a un administrador del equipo que cree el espacio o deja estas entradas sin aplicar.",
         "missing_space_rows": "{count, plural, one {# fila de origen} other {# filas de origen}}",
@@ -16764,7 +16766,9 @@
     "collapse": "Contraer",
     "source_scale": "{measure}: los valores de origen están en {source}; los valores de la tabla están en {displayed}.",
     "source_unit_label": "Unidad de origen: {unit}",
-    "source_unit": "{measure}: los valores de origen están en {source}."
+    "source_unit": "{measure}: los valores de origen están en {source}.",
+    "source_scale_all": "Los valores de origen están en {source}; los valores de la tabla están en {displayed}.",
+    "source_unit_all": "Los valores de origen están en {source}."
   },
   "google_drive": {
     "composer_entry": "Seleccionar desde Google Drive",

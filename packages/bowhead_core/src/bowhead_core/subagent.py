@@ -4040,6 +4040,18 @@ class SubagentRunner:
                 profile = replace(profile, tool_whitelist=(*profile.tool_whitelist, VIEW_FILE_TOOL))
                 effective_whitelist.add(VIEW_FILE_TOOL)
                 filtered_schemas.append(view_spec.schema)
+        # add_chart declares presentation_plan in one paragraph; a run that can draw charts reads the plan's
+        # fields on demand (docs/sprints/chart-plan-on-demand-2026-12-09/tech-design.md §3.3).
+        from bowhead_core.chart.plan_guide import CHART_PLAN_GUIDE_TOOL, chart_plan_guide_spec
+
+        if any(schema.name == "add_chart" for schema in filtered_schemas) and CHART_PLAN_GUIDE_TOOL not in _run_tool_deny:
+            guide_spec = chart_plan_guide_spec()
+            effective = effective.clone_with_spec_override(guide_spec)
+            parent_ctx = copy.copy(parent_ctx)
+            parent_ctx.tool_view = effective
+            profile = replace(profile, tool_whitelist=(*profile.tool_whitelist, CHART_PLAN_GUIDE_TOOL))
+            effective_whitelist.add(CHART_PLAN_GUIDE_TOOL)
+            filtered_schemas.append(guide_spec.schema)
         # On-demand Team Tools (docs/sprints/on-demand-team-tools-2026-12-07/tech-design.md §3.1): a built-in helper
         # with the whole Team overlay keeps every loadable Tool in its Tool set (whitelist, resume names) and sees a
         # catalog; each Tool is declared to the model once loaded. Other runs are unchanged.
@@ -9521,50 +9533,93 @@ class SubagentRunner:
             # could not distinguish endless thinking, unfinished tool arguments (large code), or prose. Record only lengths and timestamps.
             _t_start = time.perf_counter()
             _deadline_stats: dict[str, Any] = {"chunks": 0, "first_s": None, "last_s": None, "tool_args_chars": 0, "tool_name": ""}
-            # The call's reasoning as it streams (`thinking.delta`): combined like streamed code and closed at the
-            # call's first text or Tool-argument chunk, or at the end of the stream.
-            _thinking: dict[str, Any] = {"pending": "", "last_send": 0.0, "started": None, "done": False}
+            # The call's reasoning as it streams (`thinking.delta`). Chunks are combined like streamed code and go
+            # live-only; only the final text is stored. Lead stores an opening record (its place in the Turn) and,
+            # when the reasoning closes, the whole text; a helper's reasoning shows only while it streams, so
+            # nothing of it is stored.
+            _thinking: dict[str, Any] = {
+                "text": "",
+                "pending": "",
+                "last_send": 0.0,
+                "started": None,
+                "elapsed_ms": None,
+                "stored_chars": 0,
+                "done": False,
+            }
+            _thinking_peer_scope = subagent_id if profile_name != "lead" else None
 
-            async def _send_thinking(*, done: bool) -> None:
+            async def _emit_thinking(payload: dict[str, Any], *, live_only: bool) -> None:
                 if bus is None or turn_id is None or subagent_id is None:
-                    _thinking["pending"] = ""
                     return
+                try:
+                    await bus.emit(
+                        OrchestratorEvent(
+                            event_type="thinking.delta",
+                            turn_id=turn_id,
+                            payload={"card_id": turn_id, **payload},
+                            parent_agent_id=_thinking_peer_scope,
+                            live_only=live_only,
+                        )
+                    )
+                except Exception:
+                    raise_if_terminal_bus_failed(bus)
+                    logger.warning("thinking.delta_emit_failed turn=%s sub=%s", turn_id, subagent_id, exc_info=True)
+
+            def _thinking_elapsed_ms(now: float) -> int:
+                return round((now - (_thinking["started"] or now)) * 1000)
+
+            async def _send_thinking(*, done: bool = False) -> None:
+                """Send the combined chunks to the views open now (not stored)."""
                 now = time.perf_counter()
                 delta = _thinking["pending"]
                 _thinking["pending"] = ""
                 _thinking["last_send"] = now
-                payload: dict[str, Any] = {
-                    "card_id": turn_id,
-                    "delta": delta,
-                    "elapsed_ms": round((now - (_thinking["started"] or now)) * 1000),
-                }
+                payload: dict[str, Any] = {"delta": delta, "elapsed_ms": _thinking["elapsed_ms"] or _thinking_elapsed_ms(now)}
                 if done:
                     payload["done"] = True
-                peer_scope = subagent_id if profile_name != "lead" else None
-                try:
-                    await bus.emit(OrchestratorEvent(event_type="thinking.delta", turn_id=turn_id, payload=payload, parent_agent_id=peer_scope))
-                except Exception:
-                    raise_if_terminal_bus_failed(bus)
-                    logger.warning("thinking.delta_emit_failed turn=%s sub=%s", turn_id, subagent_id, exc_info=True)
+                await _emit_thinking(payload, live_only=True)
 
             async def _on_thinking(delta: str) -> None:
                 now = time.perf_counter()
                 if _thinking["started"] is None:
                     _thinking["started"] = now
                     _thinking["last_send"] = now
+                    if _thinking_peer_scope is None:
+                        # Stored opening record: a reload places Lead's line where the reasoning began.
+                        await _emit_thinking({"open": True, "elapsed_ms": 0}, live_only=False)
+                _thinking["text"] += delta
                 _thinking["pending"] += delta
                 if len(_thinking["pending"]) >= _WRITING_FLUSH_CHARS or now - _thinking["last_send"] >= _WRITING_FLUSH_SECONDS:
-                    await _send_thinking(done=False)
+                    await _send_thinking()
 
             async def _close_thinking() -> None:
-                """The call's reasoning ended: send the rest with `done` once; reasoning that resumes later only appends."""
+                """The reasoning ended. Lead stores the whole text (again after reasoning resumed); a helper's closes live."""
                 if _thinking["started"] is None:
+                    return
+                if _thinking["elapsed_ms"] is None:
+                    _thinking["elapsed_ms"] = _thinking_elapsed_ms(time.perf_counter())
+                if _thinking_peer_scope is None:
+                    if len(_thinking["text"]) > _thinking["stored_chars"]:
+                        _thinking["pending"] = ""
+                        _thinking["stored_chars"] = len(_thinking["text"])
+                        _thinking["done"] = True
+                        await _emit_thinking(
+                            {"text": _thinking["text"], "elapsed_ms": _thinking["elapsed_ms"], "done": True},
+                            live_only=False,
+                        )
                     return
                 if not _thinking["done"]:
                     _thinking["done"] = True
                     await _send_thinking(done=True)
                 elif _thinking["pending"]:
-                    await _send_thinking(done=False)
+                    await _send_thinking()
+
+            async def _close_thinking_on_exit() -> None:
+                """A call that stops early (deadline, failure, Stop) keeps the reasoning it showed."""
+                try:
+                    await _close_thinking()
+                except Exception:
+                    logger.warning("thinking.close_on_exit_failed turn=%s sub=%s", turn_id, subagent_id, exc_info=True)
 
             async def _on_writing_partial(raw_tool: str, call_id: str, partial: str) -> None:
                 """Open, fill and attribute the writing step of a call whose arguments are streaming.
@@ -9666,7 +9721,7 @@ class SubagentRunner:
                 full_text = ""
                 thinking_text = ""
                 # The restart event names the call: views drop its reasoning, and the new attempt starts over.
-                _thinking.update(pending="", last_send=0.0, started=None, done=False)
+                _thinking.update(text="", pending="", last_send=0.0, started=None, elapsed_ms=None, stored_chars=0, done=False)
                 provider_reasoning = None
                 visible_output_seen = False
                 accumulated_tool_calls.clear()
@@ -9858,6 +9913,7 @@ class SubagentRunner:
                 if bus is not None:
                     raise_if_terminal_bus_failed(bus)
             except TimeoutError as exc:
+                await _close_thinking_on_exit()
                 logger.warning(
                     "llm.stream_deadline_exceeded turn=%s sub=%s profile=%s timeout_s=%.0f chunks=%d "
                     "first_chunk_s=%s last_chunk_s=%s thinking_chars=%d text_chars=%d tool_args_chars=%d tool=%s",
@@ -9887,6 +9943,9 @@ class SubagentRunner:
                 if visible_output_seen:
                     raise StreamingInterruptedError([failure]) from exc
                 raise StreamingTargetsExhaustedError([failure]) from exc
+            except BaseException:
+                await _close_thinking_on_exit()
+                raise
             finally:
                 _STREAM_ATTEMPT.reset(attempt_token)
             return LLMResponse(

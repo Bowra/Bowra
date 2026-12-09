@@ -979,6 +979,13 @@ def test_production_tool_effect_specs_and_ticketed_catch_boundaries_are_exact() 
                     )
 
     assert effect_sites == {
+        # Chart plan guide: returns the presentation_plan schema and rules and writes nothing.
+        (
+            "chart/plan_guide.py",
+            "chart_plan_guide_spec",
+            "CHART_PLAN_GUIDE_TOOL",
+            "TOOL_EFFECT_READ_ONLY",
+        ),
         # 5ccb0efd9 (reference Office reads): attachment_read only reads the confirmed upload's
         # bytes; its receiver revalidation opens BEGIN IMMEDIATE and always rolls back.
         (

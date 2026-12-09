@@ -477,6 +477,7 @@ it.each([
       replace_from: "Company",
       source_records: 103,
       source_sheet: "Directory",
+      planned_spaces: ["Northeast", "Southwest", "Central"],
       counts: { team_enrollments: 1, space_grants: 2, space_removals: 1, space_retained: 1 },
       seats: { available: 1, blocked: 10 },
       batches: [
@@ -486,6 +487,7 @@ it.each([
       issues: [{ line: 104, code: "invalid_email" }],
     }) },
     rows: [
+      { batch: 1, field: "membership_space_create", label: "Northeast", from: null, to: "space_creator_admin", from_unset: true },
       { batch: 1, field: "membership_space_member_remove", label: "first@example.com · C · #2, #103", from: "admin", to: "removed", from_unset: true },
       { batch: 2, field: "membership_space_member_add", label: "second@example.com · A · #102", from: null, to: "viewer", from_unset: true },
     ],
@@ -498,6 +500,7 @@ it.each([
   expect(screen.getByText(/Plan for 103 source rows in 2 batches · Team enrollments: 1 · Space grants: 2/)).toBeTruthy();
   expect(screen.getByText(/Free Team seats at preview: 1. Excluded for lack of seats: 10/)).toBeTruthy();
   expect(screen.getByText(modeLabel)).toBeTruthy();
+  expect(screen.getByText("Spaces to create on approval (3)")).toBeTruthy();
   fireEvent.click(screen.getByText("Batch 1 · Members: 100"));
   const file = await screen.findByRole("link", { name: "Download batch file" });
   expect(file.getAttribute("href")).toContain("/api/v1/files/art_batch1");
@@ -509,15 +512,23 @@ it.each([
     ...proposed,
     status: "applied",
     membership_result: { completed_batches: [1, 2], counts: { team_enrollments: 0, invitations_pending: 0, space_grants: 1, space_removals: 0 }, rows: [
-      { batch: 1, label: proposal.rows[0].label, status: "failed", code: "workspace_archived" },
-      { batch: 2, label: proposal.rows[1].label, status: "space_added" },
+      { batch: 1, label: "Northeast", status: "space_created" },
+      { batch: 1, label: "Southwest", status: "space_existing" },
+      { batch: 2, label: "Central", status: "failed", code: "workspace_not_found" },
+      { batch: 1, label: proposal.rows[1].label, status: "failed", code: "workspace_archived" },
+      { batch: 2, label: proposal.rows[2].label, status: "space_added" },
     ] },
   });
   fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
   await screen.findByText("Membership results");
   expect(screen.getByText(/Completed so far · Team enrollments: 0 · Invitations pending: 0 · Space grants: 1/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Space creation results (1 of 3 created)"));
+  expect(screen.getByText("Northeast").closest("li")?.textContent).toContain("Space created. You are its administrator.");
+  expect(screen.getByText("Southwest").closest("li")?.textContent).toContain("Existing Space reused.");
+  expect(screen.getByText("Central").closest("li")?.textContent).toContain("This Space is unavailable in the current Team. Check the ID.");
   fireEvent.click(screen.getByText("Batch 1 · Members: 100"));
   expect(await screen.findByText(/The Space is archived. Restore it or choose an active Space/)).toBeTruthy();
+  expect(screen.getAllByText("Northeast")).toHaveLength(1);
   fireEvent.click(screen.getByText("Batch 2 · Members: 1"));
   expect(await screen.findByText(/Added to the Space/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();

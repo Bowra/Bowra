@@ -747,7 +747,9 @@ class TerminalProtocolBusAdapter:
             try:
                 if self._closed:
                     return False
-                if event.event_type in _TRANSPORT_EVENT_TYPES:
+                if event.event_type in _TRANSPORT_EVENT_TYPES or event.live_only:
+                    # Never durable: protocol-v1 views only see stored events (a live-only
+                    # reasoning chunk shows there through its stored closing text).
                     return await self._live.emit(event)
                 if event.event_type in {"error", "turn_failed"} and _actor_scope(event) is ActorScope.ROOT:
                     event = OrchestratorEvent(

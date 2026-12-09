@@ -56,6 +56,8 @@ The preview counts Team enrollments separately from Space grants. If seats are l
 
 Confirm the combined preview once. The batches run in order, and the card reports completed Team enrollments, pending invitations, Space grants and removals separately. Successful actions take effect individually. Fix failed rows and submit just those rows, or update them in Settings. If removing the last administrator of a Space fails, first appoint another administrator. If a destination was archived, restore it or select an active Space, then preview the affected rows again. A pending invitation takes effect after acceptance.
 
+After applying the import, open **Space creation results** on the same card to check how many Spaces were created and see the outcome for each Space the preview listed.
+
 If a member or Space operation fails, expand the failed step in the conversation to see the cause and suggested action. For an invalid input, the step can show the parameter, what it expects, and the safe value sent by the Agent. If this request is limited to a settings form, start the membership task from ordinary chat.
 
 ### List members or add the entire Team to a Space in Chat

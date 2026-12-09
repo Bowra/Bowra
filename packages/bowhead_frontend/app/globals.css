@@ -10513,9 +10513,9 @@ textarea {
   gap: 7px;
   color: var(--c-ink-2);
 }
-/* Sheet / CSV preview: a comparison grid in the one table line — hairline frame, header rule, row rules and
-   vertical rules. Separate borders so the sticky header and first column carry their own rules while scrolling;
-   the last row and column leave their outer edge to the frame. */
+/* Sheet / CSV preview: the data-table look shared with chat tables (DESIGN.md "Data tables") — a hairline frame,
+   the header rule and row rules in the one table line, no vertical rules. Separate borders so the sticky header and
+   first column carry their own rules while scrolling; the last row leaves its outer edge to the frame. */
 .artifact-table-scroll {
   max-width: 100%;
   max-height: min(58vh, 720px);
@@ -10528,12 +10528,10 @@ textarea {
   border-collapse: separate;
   border-spacing: 0;
   font-family: var(--font-control);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
   width: 100%;
-}
-.artifact-viewer-rows :is(th, td):not(:last-child) {
-  border-right: var(--hairline) solid var(--c-separator);
 }
 .artifact-viewer-rows tbody tr:last-child td {
   border-bottom: 0;
@@ -10541,7 +10539,9 @@ textarea {
 .artifact-viewer-rows th {
   background: var(--c-surface);
   border-bottom: var(--hairline) solid var(--c-separator);
-  color: var(--c-ink-2);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
   padding: 0;
   position: sticky;
   text-align: left;
@@ -10551,12 +10551,12 @@ textarea {
 }
 .artifact-viewer-rows th button {
   width: 100%;
-  min-height: 36px;
-  padding: 6px 8px;
+  min-height: var(--table-head-h);
+  padding: 0 12px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 9px;
+  justify-content: flex-start;
+  gap: 4px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -10567,9 +10567,34 @@ textarea {
 .artifact-viewer-rows td {
   border-bottom: var(--hairline) solid var(--c-separator);
   color: var(--c-ink);
-  padding: 5px 8px;
+  padding: 8px 12px;
   background: var(--c-surface);
   white-space: nowrap;
+}
+/* Number columns (every filled cell a plain number) sit right with their header, so digits line up; the header's
+   sort mark moves to the label's leading side to keep the label on the column edge. */
+.artifact-viewer-rows :is(th, td).is-num {
+  text-align: right;
+}
+.artifact-viewer-rows th.is-num button {
+  flex-direction: row-reverse;
+}
+/* The sort mark shows on the sorted column, and on others only while pointed at or focused; touch shows it always. */
+.artifact-viewer-rows .artifact-table-sort {
+  color: var(--c-ink-4);
+  opacity: 0;
+  transition: opacity var(--dur-fast) linear;
+}
+.artifact-viewer-rows th:is(:hover, :focus-within, [aria-sort="ascending"], [aria-sort="descending"]) .artifact-table-sort {
+  opacity: 1;
+}
+.artifact-viewer-rows th:is([aria-sort="ascending"], [aria-sort="descending"]) .artifact-table-sort {
+  color: var(--c-ink-2);
+}
+@media (hover: none) {
+  .artifact-viewer-rows .artifact-table-sort {
+    opacity: 1;
+  }
 }
 .artifact-viewer-rows th:first-child,
 .artifact-viewer-rows td:first-child {
@@ -10585,9 +10610,11 @@ textarea {
 .artifact-viewer-rows tbody tr {
   cursor: pointer;
 }
+/* Cells paint the surface (the sticky first column covers what scrolls under it), so hover lays the shared
+   translucent row tint over that surface instead of replacing it. */
 .artifact-viewer-rows tbody tr:hover td,
 .artifact-viewer-rows tbody tr:focus td {
-  background: color-mix(in srgb, var(--c-accent) 7%, var(--c-surface));
+  background: linear-gradient(var(--row-hover-bg), var(--row-hover-bg)) var(--c-surface);
 }
 .artifact-viewer-rows tbody tr:focus-visible {
   outline: 2px solid var(--c-accent);

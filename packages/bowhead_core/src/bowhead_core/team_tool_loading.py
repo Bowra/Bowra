@@ -13,7 +13,6 @@ Design: docs/sprints/on-demand-team-tools-2026-12-07/tech-design.md §3.1–3.4.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -26,7 +25,6 @@ if TYPE_CHECKING:
     from bowhead_core.tool_registry import ToolRegistry, ToolSpec
 
 LOAD_TEAM_TOOLS = "load_team_tools"
-FEATURE_ENV = "FEATURE_ON_DEMAND_TEAM_TOOLS"
 CATALOG_NAMES_ONLY_CHARS = 12_000
 DESCRIPTION_CHARS = 160
 
@@ -52,17 +50,6 @@ LOAD_TEAM_TOOLS_SCHEMA = ToolSchema(
         },
     },
 )
-
-
-_OFF = frozenset({"0", "false", "no", "off"})
-
-
-def on_demand_team_tools_enabled() -> bool:
-    """On unless set to 0/false/no/off (the maintainer's decision, 2026-12-08).
-
-    Read at each run start, so a deployment change applies to the next run.
-    """
-    return os.environ.get(FEATURE_ENV, "").strip().lower() not in _OFF
 
 
 def is_loadable_team_tool(spec: ToolSpec | None) -> bool:
@@ -224,7 +211,7 @@ def plan_team_tool_loading(
     source_labels: Mapping[str, str] | None,
 ) -> TeamToolLoading | None:
     """On-demand loading for this run, or None when the run keeps every Tool declared from the first step."""
-    if not on_demand_team_tools_enabled() or team_tool_bundle is not None or reference_run:
+    if team_tool_bundle is not None or reference_run:
         return None
     loadable = [schema for schema in schemas if view.has(schema.name) and is_loadable_team_tool(view.get(schema.name))]
     if not loadable:
@@ -233,12 +220,10 @@ def plan_team_tool_loading(
 
 
 __all__ = [
-    "FEATURE_ENV",
     "LOAD_TEAM_TOOLS",
     "LOAD_TEAM_TOOLS_SCHEMA",
     "TeamToolLoading",
     "is_loadable_team_tool",
-    "on_demand_team_tools_enabled",
     "plan_team_tool_loading",
     "render_catalog",
 ]

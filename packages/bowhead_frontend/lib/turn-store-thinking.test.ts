@@ -110,6 +110,71 @@ describe("Lead reasoning beats", () => {
   });
 });
 
+describe("Lead reasoning from stored opening and closing records", () => {
+  // Stored: the opening record and the closing text. Live only (seq 0, never stored): the streamed chunks.
+  const open = (seq: number, call: string): Row => ({
+    event_type: "thinking.delta",
+    payload: { seq, card_id: T, open: true, trace_call_id: call, elapsed_ms: 0 },
+  });
+  const chunk = (delta: string, call: string): Row => think(0, delta, call, { elapsed_ms: 800 });
+  const close = (seq: number, text: string, call: string): Row => think(seq, "", call, { delta: undefined, text, done: true, elapsed_ms: 3400 });
+
+  it("streams chunks into the opened beat and keeps the closing text", () => {
+    dispatchLive([open(1, "c1"), chunk("The user asks ", "c1"), chunk("for sales.", "c1")]);
+    expect(shape()).toEqual([["thinking", "The user asks for sales.", false]]);
+
+    dispatchLive([close(2, "The user asks for sales.", "c1"), lead(3, "我先查一下。", "c1")]);
+    expect(shape()).toEqual([
+      ["thinking", "The user asks for sales.", true],
+      ["narrative", "我先查一下。"],
+    ]);
+    const beat = getTurnSnapshot(T)?.beats[0];
+    expect(beat?.kind === "thinking" && beat.elapsedMs).toBe(3400);
+  });
+
+  it("replays the stored records to the same beats", () => {
+    const stored = [open(1, "c1"), close(2, "The user asks for sales.", "c1"), lead(3, "我先查一下。", "c1")];
+    replayTurnEventRows(T, stored.map((row) => ({ ...row, payload: { ...row.payload } })) as never);
+    expect(shape()).toEqual([
+      ["thinking", "The user asks for sales.", true],
+      ["narrative", "我先查一下。"],
+    ]);
+  });
+
+  it("lets the closing text fill what a reconnect missed", () => {
+    // A reload mid-reasoning: the stored opening record, then only the chunks sent after it.
+    replayTurnEventRows(T, [open(1, "c1")].map((row) => ({ ...row, payload: { ...row.payload } })) as never);
+    dispatchLive([chunk("for sales.", "c1")]);
+    expect(shape()).toEqual([["thinking", "for sales.", false]]);
+
+    dispatchLive([close(2, "The user asks for sales.", "c1")]);
+    expect(shape()).toEqual([["thinking", "The user asks for sales.", true]]);
+  });
+
+  it("starts the call over at a second opening record", () => {
+    dispatchLive([open(1, "c1"), chunk("old attempt", "c1"), open(2, "c1")]);
+    expect(shape()).toEqual([["thinking", "", false]]);
+
+    dispatchLive([chunk("new attempt", "c1"), close(3, "new attempt", "c1")]);
+    expect(shape()).toEqual([["thinking", "new attempt", true]]);
+  });
+
+  it("replaces the text again when reasoning resumes later in the call", () => {
+    dispatchLive([
+      open(1, "c1"),
+      close(2, "plan", "c1"),
+      lead(3, "第一句。", "c1"),
+      chunk(" more", "c1"),
+      close(4, "plan more", "c1"),
+      lead(5, "第二句。", "c1"),
+    ]);
+    expect(shape()).toEqual([
+      ["thinking", "plan more", true],
+      ["narrative", "第一句。第二句。"],
+    ]);
+  });
+});
+
 describe("helper reasoning", () => {
   const helper = (seq: number, delta: string, call: string, extra: Record<string, unknown> = {}): Row =>
     think(seq, delta, call, { parent_agent_id: "sub_a", ...extra });

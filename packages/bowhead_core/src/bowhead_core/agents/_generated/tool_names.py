@@ -95,6 +95,7 @@ PRESENT_ARTIFACTS = "present_artifacts"
 PYTHON_EXEC = "python_exec"
 PYTHON_SANDBOX = "python_sandbox"
 READ_CHART = "read_chart"
+READ_CHART_PLAN_GUIDE = "read_chart_plan_guide"
 READ_REPORT = "read_report"
 RECALL = "recall"
 REMEMBER = "remember"
@@ -215,6 +216,7 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset({
     "python_exec",
     "python_sandbox",
     "read_chart",
+    "read_chart_plan_guide",
     "read_report",
     "recall",
     "remember",

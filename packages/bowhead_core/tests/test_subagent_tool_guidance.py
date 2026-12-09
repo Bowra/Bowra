@@ -686,3 +686,65 @@ async def test_chart_guidance_follows_admitted_tool_availability(monkeypatch: py
     assert result.ok, result.error
     system = router.requests[0].system or ""
     assert ("This execution uses explicit native presentation" in system) == chart_available
+
+
+@pytest.mark.parametrize(("chart_available", "denied"), [(False, False), (True, False), (True, True)])
+async def test_runs_that_can_draw_charts_get_the_plan_guide(monkeypatch: pytest.MonkeyPatch, chart_available: bool, denied: bool) -> None:
+    from bowhead_core.canvas_tools import _add_chart_schema
+    from bowhead_core.chart.plan_guide import CHART_PLAN_GUIDE_TOOL
+
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "0")
+
+    async def chart(_args: dict, _ctx: ToolExecutionContext) -> dict:
+        return {"ok": True}
+
+    registry = ToolRegistry()
+    registry.register(ToolSpec(schema=_add_chart_schema(), handler=chart, visible_to_llm=chart_available))
+    router = _ScriptedRouter(LLMResponse(content="No chart was needed."))
+    profile = _profile(monkeypatch, ("add_chart",))
+    result = await SubagentRunner(router=router, tool_registry=registry).run(
+        profile_name=profile.name,
+        task="Summarize the verified result.",
+        parent_turn_id="t_guidance",
+        parent_bus=TurnEventBus(),
+        parent_ctx=_context(),
+        tool_deny=frozenset({CHART_PLAN_GUIDE_TOOL}) if denied else frozenset(),
+    )
+
+    assert result.ok, result.error
+    names = {schema.name for schema in router.requests[0].tools or []}
+    assert (CHART_PLAN_GUIDE_TOOL in names) == (chart_available and not denied)
+
+
+async def test_the_plan_guide_returns_the_validator_contract_in_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from bowhead_core.canvas_tools import _add_chart_schema
+    from bowhead_core.chart.plan_guide import CHART_PLAN_GUIDE_TOOL
+    from bowhead_core.chart.presentation_plan import evidence_notes_schema
+
+    monkeypatch.setenv("FEATURE_TOOL_DELIVERY_REVIEW", "0")
+
+    async def chart(_args: dict, _ctx: ToolExecutionContext) -> dict:
+        return {"ok": True}
+
+    registry = ToolRegistry()
+    registry.register(ToolSpec(schema=_add_chart_schema(), handler=chart))
+    router = _ScriptedRouter(
+        LLMResponse(content="", tool_calls=[ToolCall(id="guide", name=CHART_PLAN_GUIDE_TOOL, arguments={})]),
+        LLMResponse(content="The plan contract is available."),
+    )
+    profile = _profile(monkeypatch, ("add_chart",))
+    result = await SubagentRunner(router=router, tool_registry=registry).run(
+        profile_name=profile.name,
+        task="Prepare a chart with a date window.",
+        parent_turn_id="t_guidance",
+        parent_bus=TurnEventBus(),
+        parent_ctx=_context(),
+    )
+
+    assert result.ok, result.error
+    reply = next(message for message in router.requests[-1].messages if message.tool_call_id == "guide")
+    body = json.loads(reply.content)
+    assert body["schema"] == evidence_notes_schema()
+    assert "analytical_views" in body["rules"]

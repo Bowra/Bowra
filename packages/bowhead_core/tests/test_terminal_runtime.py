@@ -587,6 +587,27 @@ async def test_runtime_persists_before_live_and_commits_last_root_answer(
 
 
 @pytest.mark.anyio
+async def test_runtime_keeps_live_only_events_out_of_the_durable_stream(
+    tmp_path: Path,
+) -> None:
+    runtime = await _runtime(_create_db(tmp_path))
+    await runtime.bus.emit(OrchestratorEvent("turn_started", "t_1", {"session_id": "s_1"}))
+    await runtime.bus.emit(OrchestratorEvent("thinking.delta", "t_1", {"card_id": "t_1", "delta": "Check "}, live_only=True))
+    await runtime.bus.emit(OrchestratorEvent("thinking.delta", "t_1", {"card_id": "t_1", "text": "Check sales.", "done": True}))
+    await runtime.bus.emit(
+        OrchestratorEvent(
+            "done",
+            "t_1",
+            {"status": "completed", "intent": "lookup", "tokens_input": 1, "tokens_output": 1, "cost_usd": 0.0},
+        )
+    )
+
+    read_context = TerminalReadContext("team_1", "s_1", "t_1", "u_1", runtime.identity.authz_snapshot_digest)
+    events = await runtime.store.list_protocol_events(read_context)
+    assert [event.payload.get("text") for event in events if event.event_type == "thinking.delta"] == ["Check sales."]
+
+
+@pytest.mark.anyio
 async def test_dormant_v2_runtime_binds_billing_to_primary_receipt(
     tmp_path: Path,
 ) -> None:

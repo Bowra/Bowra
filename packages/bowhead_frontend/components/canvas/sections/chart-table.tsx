@@ -452,6 +452,9 @@ export function ChartTable({
       role="region"
       aria-label={qualify(spec.title)}
       data-chart-chrome={chromeless ? "none" : undefined}
+      // Hosts style the table by where it is read: a framed data table in chat, the report's reading surface, the
+      // frozen export frame. Team chart-style colours stay inline on the cells on every surface.
+      data-table-surface={surface ?? "canvas"}
       aria-busy={exportFetching || undefined}
     >
       {chromeless ? null : (
@@ -479,6 +482,9 @@ export function ChartTable({
           `th{position:sticky}` **requires scroll ancestor**. Long inspection table lost header
           after two screens (same failure fixed in batch 3 4.1); DOM also laid out thousands of rows.
           Omit on export (no max-height in PDF); interactive gets it whenever all rows render. */}
+      {/* The frame holds the rows and their footer, so a host can draw one outline around both while the scroll
+          box below keeps its own clipping and edge fade. */}
+      <div className="v2-chart-table-frame">
       <div
         ref={scrollRef}
         className={`v2-chart-table-scroll${scrollable ? " is-expanded" : ""}${virtualize ? " is-virtual" : ""}${edges.left ? " has-more-left" : ""}${edges.right ? " has-more-right" : ""}`}
@@ -627,9 +633,9 @@ export function ChartTable({
             {truncated && !loadFailed ? ` · ${t("expand_truncated", { limit: rows.length })}` : ""}
           </span>
           {collapsible ? (
-            <button
-              type="button"
-              className="v2-chart-action-btn"
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={expanding || !chartDatasetAvailable(spec)}
               onClick={() => {
                 if (!expanded) { void expand(); return; }
@@ -641,10 +647,11 @@ export function ChartTable({
               }}
             >
               {expanded ? t("collapse") : expanding ? t("expanding") : t("expand_all", { total: totalRows })}
-            </button>
+            </Button>
           ) : null}
         </div>
       )}
+      </div>
     </div>
   );
 }

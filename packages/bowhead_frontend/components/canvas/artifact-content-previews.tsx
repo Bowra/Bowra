@@ -24,6 +24,7 @@ import { Markdown } from "@/lib/md";
 import type { ArtifactViewerProfile } from "@/lib/artifact-viewer-profile";
 import { useCopyFeedback } from "@/components/ui/copy-button";
 import { CharIcon } from "@/components/char-icon";
+import { formatObservedValue, isUnsafeIntegerCell } from "@/lib/chart/format";
 import { HighlightedCode } from "@/components/highlighted-code";
 
 export type PreviewLike = {
@@ -295,6 +296,14 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
   const rowRefs = useRef(new Map<number, HTMLTableRowElement>());
   const detailCloseRef = useRef<HTMLButtonElement | null>(null);
   const shownColumns = columns.filter((column) => visibleColumns.has(column));
+  const numericColumns = useMemo(
+    () => new Set(columns.filter((column) => isNumberColumn(rows, column))),
+    [columns, rows],
+  );
+  const decimalColumns = useMemo(
+    () => new Set([...numericColumns].filter((column) => hasDecimalCell(rows, column))),
+    [numericColumns, rows],
+  );
   const shownRows = preview.shown_rows ?? rows.length;
   const totalRows = preview.total_rows ?? rows.length;
   const sortedRows = useMemo(() => {
@@ -375,10 +384,14 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
           <thead>
             <tr>
               {shownColumns.map((column) => (
-                <th key={column} aria-sort={sort?.column === column ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
+                <th
+                  key={column}
+                  className={numericColumns.has(column) ? "is-num" : undefined}
+                  aria-sort={sort?.column === column ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
+                >
                   <button type="button" onClick={() => toggleSort(column)}>
                     <span>{column}</span>
-                    <span aria-hidden="true">
+                    <span className="artifact-table-sort" aria-hidden="true">
                       <CharIcon ch={sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"} aria-hidden />
                     </span>
                   </button>
@@ -406,7 +419,11 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
                 aria-expanded={selectedRowIndex === sourceIndex}
                 aria-label={t("table_open_row", { row: index + 1 })}
               >
-                {shownColumns.map((column) => <td key={column}>{String(row[column] ?? "")}</td>)}
+                {shownColumns.map((column) => (
+                  <td key={column} className={numericColumns.has(column) ? "is-num" : undefined}>
+                    {previewCell(row[column], decimalColumns.has(column))}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -454,6 +471,53 @@ export function ArtifactRowsPreview({ preview }: { preview: PreviewLike }) {
       ) : null}
     </div>
   );
+}
+
+/** A plain number as a file writes it: optional sign, digits with or without thousands commas, decimals, an exponent
+ *  or a trailing percent sign. */
+const NUMBER_CELL = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?%?$/;
+
+/** A column reads as numbers when it has a value and every filled cell is a plain number. Such columns are
+ *  right-aligned so their digits line up; `previewCell` decides how each value reads. */
+function isNumberColumn(rows: readonly Record<string, unknown>[], column: string): boolean {
+  let filled = false;
+  for (const row of rows) {
+    const value = row[column];
+    if (value === null || value === undefined || value === "") continue;
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return false;
+    } else if (typeof value !== "string" || !NUMBER_CELL.test(value.trim())) {
+      return false;
+    }
+    filled = true;
+  }
+  return filled;
+}
+
+/** A number as a program writes it, with no grouping, exponent or percent sign. */
+const PLAIN_NUMBER = /^[-+]?\d+(?:\.\d+)?$/;
+
+/** A number column holds decimals when any cell carries a fractional part (`24058.80013888889`, `1236.0`). */
+function hasDecimalCell(rows: readonly Record<string, unknown>[], column: string): boolean {
+  return rows.some((row) => {
+    const value = row[column];
+    if (typeof value === "number") return Number.isFinite(value) && !Number.isInteger(value);
+    return typeof value === "string" && PLAIN_NUMBER.test(value.trim()) && value.includes(".");
+  });
+}
+
+/** Preview text for one cell. Plain numbers in a column with decimals read like chat tables (the shared readout:
+ *  locale grouping, at most four decimals, small values kept to two significant digits). Integer-only columns, cells an
+ *  author already formatted (grouping commas, %, exponents) and text stay as written; Raw, row details and sorting
+ *  always use the file's own values. */
+function previewCell(value: unknown, decimal: boolean): string {
+  if (decimal) {
+    if (typeof value === "number" && Number.isFinite(value)) return formatObservedValue(value, undefined, undefined, false);
+    const text = typeof value === "string" ? value.trim() : "";
+    // Integers past 2^53 keep every digit: the readout groups their exact token instead of a rounded Number.
+    if (PLAIN_NUMBER.test(text)) return formatObservedValue(isUnsafeIntegerCell(text) ? text : Number(text), undefined, undefined, false);
+  }
+  return String(value ?? "");
 }
 
 function compareCells(left: unknown, right: unknown): number {

@@ -77,6 +77,12 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
   }
   const removal = review.mode === "remove_team" || review.mode === "remove_spaces";
   const failures = review.space ? result?.rows.filter((row) => row.code) : undefined;
+  const plannedSpaces = review.planned_spaces ?? [];
+  const pendingSpaceNames = new Set(plannedSpaces);
+  // The receipt lists Space creation outcomes before member actions, including when they share a batch.
+  const creationRows = plannedSpaces.length ? result?.rows.filter((row) => pendingSpaceNames.delete(row.label)) ?? [] : [];
+  const spaceResults = new Map(creationRows.map((row) => [row.label, row]));
+  const createdSpaces = plannedSpaces.filter((name) => spaceResults.get(name)?.status === "space_created").length;
 
   return (
     <div className="ui-card-stack">
@@ -125,10 +131,23 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
           </ul>
         </Disclosure>
       )}
-      {!result && !!review.planned_spaces?.length && (
-        <Disclosure summary={t("planned_spaces_summary", { count: review.planned_spaces.length })} appearance="row">
+      {plannedSpaces.length > 0 && (
+        <Disclosure
+          summary={result
+            ? t("planned_spaces_result", { created: createdSpaces, count: plannedSpaces.length })
+            : t("planned_spaces_summary", { count: plannedSpaces.length })}
+          appearance="row"
+        >
           <ul className="ui-card-stack">
-            {review.planned_spaces.map((name) => <li key={name}>{name}</li>)}
+            {plannedSpaces.map((name) => {
+              const row = spaceResults.get(name);
+              const status = row?.status === "space_existing" ? "planned_space_reused" : row?.status;
+              return (
+                <li key={name}>
+                  <strong>{name}</strong>{status && <>{" · "}{issueText(row?.code ?? status, "unknown")}</>}
+                </li>
+              );
+            })}
           </ul>
         </Disclosure>
       )}
@@ -160,7 +179,7 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
               )}
               {result && (result.completed_batches?.includes(batch.number) ?? true) ? (
                 <ul className="ui-card-stack">
-                  {result.rows.filter((row) => row.batch === batch.number).map((row, index) => (
+                  {result.rows.filter((row) => row.batch === batch.number && spaceResults.get(row.label) !== row).map((row, index) => (
                     <li key={index}><strong>{row.label}</strong>{" "}{issueText(
                       row.code ?? (row.email_sent === false ? "invitation_not_sent" : row.status),
                       row.status === "skipped" ? "skipped" : "unknown",
@@ -169,7 +188,7 @@ export function MembershipBatchReview({ review, rows, result }: Props) {
                 </ul>
               ) : (
                 <ul className="ui-card-stack">
-                  {rows.filter((row) => row.batch === batch.number).map((row, index) => (
+                  {rows.filter((row) => row.batch === batch.number && (plannedSpaces.length === 0 || row.field !== "membership_space_create")).map((row, index) => (
                     <li key={index}>
                       <strong>{row.label}</strong>{" · "}{t(`${row.field}`)}{" "}
                       {typeof row.from === "string" ? `${t(row.from)} → ` : ""}{typeof row.to === "string" ? t(row.to) : ""}

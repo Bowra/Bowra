@@ -993,8 +993,19 @@ export function dispatchToTurnStore(
       const peerId = typeof ev.parent_agent_id === "string" && ev.parent_agent_id ? ev.parent_agent_id : undefined;
       const callId = typeof ev.trace_call_id === "string" && ev.trace_call_id ? ev.trace_call_id : undefined;
       const delta = typeof ev.delta === "string" ? ev.delta : "";
+      const text = typeof ev.text === "string" ? ev.text : undefined;
       const elapsedMs = typeof ev.elapsed_ms === "number" && Number.isFinite(ev.elapsed_ms) && ev.elapsed_ms >= 0 ? ev.elapsed_ms : 0;
-      const opened = applyThinkingDelta({ turnId: cardId, peerId, callId, delta, elapsedMs, done: ev.done === true, frameBatched: options?.frameBatchedText === true });
+      const opened = applyThinkingDelta({
+        turnId: cardId,
+        peerId,
+        callId,
+        delta,
+        ...(ev.open === true ? { open: true } : {}),
+        ...(text !== undefined ? { text } : {}),
+        elapsedMs,
+        done: ev.done === true,
+        frameBatched: options?.frameBatchedText === true,
+      });
       // The call's text starts a new segment below its reasoning.
       if (opened) _invalidateNarrativeSeg(cardId);
       return true;

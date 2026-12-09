@@ -385,6 +385,10 @@ class OrchestratorEvent:
     # Internal producer hint for a fact committed by its owning transaction
     # before the original bus has delivered it. Store identity checks still apply.
     deliver_existing_durable: bool = field(default=False, repr=False, compare=False)
+    # Delivered to the views subscribed at emit time only: never stored, no seq, and a
+    # later subscriber (reconnect, reload) skips it. For streamed fragments whose final
+    # state a stored event carries (reasoning chunks before the closing `thinking.delta`).
+    live_only: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         scope = model_trace_call.get()
@@ -399,11 +403,13 @@ class OrchestratorEvent:
         # `TurnEventBus.emit`). Hard-raise scheduled for 0.11.3+ after
         # 7-day soak shows the counter is 0/day.
         if self.seq < 0:
-            logger.warning(
-                "OrchestratorEvent.to_sse seq=-1 (turn_id=%s type=%s) — bypassed bus.emit auto-population.",
-                self.turn_id,
-                self.event_type,
-            )
+            # A live-only event has no seq by design; the browser never deduplicates seq 0.
+            if not self.live_only:
+                logger.warning(
+                    "OrchestratorEvent.to_sse seq=-1 (turn_id=%s type=%s) — bypassed bus.emit auto-population.",
+                    self.turn_id,
+                    self.event_type,
+                )
             seq_safe = 0
         else:
             seq_safe = self.seq
@@ -867,6 +873,18 @@ class TurnEventBus:
         # Uncertain early classification (none of three states speaks) leaves _early_chat_surface unset ⇒ byte-identical.
         if getattr(self, "_early_chat_surface", False) and event.event_type in _CHAT_SURFACE_SUPPRESSED:
             return True
+        if event.live_only and not terminal:
+            # Current subscribers only: no seq, no log sink, and `subscribe` skips it for
+            # a subscriber that joins later, which reads the stored state instead.
+            if event.parent_agent_id is not None:
+                event.payload.setdefault("parent_agent_id", event.parent_agent_id)
+            if self._fanout:
+                self._events.append(event)
+                async with self._cond:
+                    self._cond.notify_all()
+            else:
+                await self._queue.put(event)
+            return True
         if terminal:
             # Claim the only terminal attempt before awaiting its continuation
             # hook. A second done/error must not bypass a hook that is still
@@ -1137,11 +1155,16 @@ class TurnEventBus:
                 assert isinstance(item, OrchestratorEvent)
                 yield item
         # Fanout: subscriber private cursor reads ring from start; bus holds no subscriber state.
+        # Live-only events emitted before this subscriber joined are skipped: it reads their
+        # stored final state, and replaying fragments would duplicate them.
         cursor = 0
+        joined_at = len(self._events)
         while True:
             while cursor < len(self._events):
                 ev = self._events[cursor]
                 cursor += 1
+                if ev.live_only and cursor <= joined_at:
+                    continue
                 yield ev
             if self._closed:
                 return

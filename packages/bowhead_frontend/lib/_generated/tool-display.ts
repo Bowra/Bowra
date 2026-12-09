@@ -648,6 +648,13 @@ export const TOOL_DISPLAY: Record<string, GeneratedToolDisplay> = {
     kind: "tool",
     risk: "read",
   },
+  read_chart_plan_guide: {
+    label: { "zh-CN": "读取图表计划说明", "en-US": "Read chart plan guide", "de-DE": "Leitfaden zum Diagrammplan lesen", "fr-FR": "Lire le guide du plan de graphique", "es-ES": "Leer la guía del plan de gráfico" },
+    blurb: { "zh-CN": "读取图表展示计划可用的字段和规则。只读取，不执行任何操作。", "en-US": "Read the fields and rules a chart's presentation plan can use. Reading runs nothing.", "de-DE": "Felder und Regeln lesen, die ein Präsentationsplan für Diagramme nutzen kann. Lesen führt nichts aus.", "fr-FR": "Lire les champs et les règles qu’un plan de présentation de graphique peut utiliser. La lecture n’exécute rien.", "es-ES": "Leer los campos y las reglas que puede usar un plan de presentación de gráficos. Leer no ejecuta nada." },
+    sigil: "▤",
+    category: "orchestrate",
+    kind: "part",
+  },
   read_report: {
     label: { "zh-CN": "读取报告", "en-US": "Read Report", "de-DE": "Bericht lesen", "fr-FR": "Lire le rapport", "es-ES": "Leer informe" },
     blurb: { "zh-CN": "读取当前画布报告：段落顺序、每段归属，以及已有图表的真实 id；也可以只读你在当前 Space 其他会话里的报告。", "en-US": "Read the current canvas report: section order, ownership, and the real ids of existing figures. Can also read, without changing, the report of your other conversation in this Space.", "de-DE": "Den aktuellen Bericht auf der Arbeitsfläche lesen, einschließlich Abschnittsreihenfolge, Zuständigkeiten und Kennungen vorhandener Abbildungen. Liest auch, ohne ihn zu ändern, den Bericht eines Ihrer anderen Gespräche in diesem Space.", "fr-FR": "Lire le rapport actuel du canevas, avec l’ordre des sections, leurs responsables et les identifiants des figures existantes. Peut aussi lire, sans le modifier, le rapport d’une autre de vos conversations de ce Space.", "es-ES": "Leer el informe actual del lienzo: orden y propiedad de las secciones e identificadores reales de los gráficos existentes. También lee, sin cambiarlo, el informe de otra de sus conversaciones de este Space." },

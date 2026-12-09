@@ -80,7 +80,7 @@ A link to a report, file or code result opens Results directly on a phone. Choos
 
 - On a narrow chart, fewer dates or numeric labels may be printed to leave room for series identity. All observations remain available through the existing exact-value details and Table. A visible legend identifies lines when endpoint names cannot fit.
 - Shared time-window controls appear before the charts they affect. The range explanation states which views change and what the export includes.
-- When source values use a different scale, the table explains its displayed unit and the source unit. For example, a source value in ten-thousand yuan may appear as a full yuan amount in Table. Source inspection preserves the supplied values; a missing conversion note does not prove that unspecified units are equivalent.
+- When source values use a different scale, the table explains its displayed unit and the source unit. For example, a source value in ten-thousand yuan may appear as a full yuan amount in Table. Source inspection preserves the supplied values; a missing conversion note does not prove that unspecified units are equivalent. Columns with the same unit explanation share one note; when every value column shares it, the note no longer lists each measure.
 - Use **Show all rows**, then **Collapse**, to return from a long table without fetching the same rows again. Interactive remarks offer **Details**; keyboard instructions appear when an interactive chart receives keyboard focus.
 - In manual editing, **Done** saves pending input, including text that still has focus. A failed save keeps editing available. Browser refresh/close protection also includes pending input and saving; wait for **Saved** before leaving.
 

@@ -8944,6 +8944,8 @@
         "source_column_nickname": "Namensspalte {columns}",
         "source_column_space": "Bereichsspalte {columns}",
         "planned_spaces_summary": "Nach Bestätigung zu erstellende Bereiche ({count})",
+        "planned_spaces_result": "Bereichserstellung ({created} von {count} erstellt)",
+        "planned_space_reused": "Der vorhandene Bereich wird verwendet.",
         "missing_spaces_summary": "Nicht gefundene Bereiche ({count})",
         "missing_spaces_hint": "Geben Sie einen vorhandenen Bereich an, bitten Sie einen Team-Administrator, den Bereich zu erstellen, oder überspringen Sie diese Einträge.",
         "missing_space_rows": "{count, plural, one {# Quellzeile} other {# Quellzeilen}}",
@@ -11835,7 +11837,9 @@
     "collapse": "Zuklappen",
     "source_scale": "{measure}: Quellwerte in {source}; Tabellenwerte in {displayed}.",
     "source_unit_label": "Quelleinheit: {unit}",
-    "source_unit": "{measure}: Quellwerte in {source}."
+    "source_unit": "{measure}: Quellwerte in {source}.",
+    "source_scale_all": "Quellwerte in {source}; Tabellenwerte in {displayed}.",
+    "source_unit_all": "Quellwerte in {source}."
   },
   "chart_inspect": {
     "view": "Anzeigen",

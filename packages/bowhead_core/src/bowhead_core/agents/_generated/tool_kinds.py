@@ -104,6 +104,7 @@ TOOL_KINDS: dict[str, ToolKind] = {
     "python_exec": "part",
     "python_sandbox": "tool",
     "read_chart": "tool",
+    "read_chart_plan_guide": "part",
     "read_report": "tool",
     "recall": "part",
     "remember": "part",

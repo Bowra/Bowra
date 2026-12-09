@@ -8944,6 +8944,8 @@
         "source_column_nickname": "Colonne du nom affiché {columns}",
         "source_column_space": "Colonne de l’espace {columns}",
         "planned_spaces_summary": "Espaces à créer après confirmation ({count})",
+        "planned_spaces_result": "Création des espaces ({created} sur {count} créés)",
+        "planned_space_reused": "L’espace existant a été utilisé.",
         "missing_spaces_summary": "Espaces introuvables ({count})",
         "missing_spaces_hint": "Indiquez un espace existant, demandez à un administrateur de l’équipe de créer l’espace ou ignorez ces entrées.",
         "missing_space_rows": "{count, plural, one {# ligne source} other {# lignes source}}",
@@ -11835,7 +11837,9 @@
     "collapse": "Réduire",
     "source_scale": "{measure} : valeurs source en {source} ; valeurs du tableau en {displayed}.",
     "source_unit_label": "Unité source : {unit}",
-    "source_unit": "{measure} : valeurs source en {source}."
+    "source_unit": "{measure} : valeurs source en {source}.",
+    "source_scale_all": "Valeurs source en {source} ; valeurs du tableau en {displayed}.",
+    "source_unit_all": "Valeurs source en {source}."
   },
   "chart_inspect": {
     "view": "Vue",
