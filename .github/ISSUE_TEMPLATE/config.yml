@@ -3,9 +3,6 @@ contact_links:
   - name: Ask a question
     url: https://github.com/Bowra/Bowra/discussions/categories/q-a
     about: Ask and answer questions about setting up and using Bowra.
-  - name: Report a security vulnerability
-    url: https://github.com/Bowra/Bowra/security/advisories/new
-    about: Report vulnerabilities privately. Do not open a public issue.
   - name: Bowhead Business
     url: https://bowra.ai/editions/business/#contact
     about: Contact us about the commercial edition.
